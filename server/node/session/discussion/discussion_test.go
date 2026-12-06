@@ -413,6 +413,10 @@ func (b *fakeBackend) WaitIdle(_ context.Context, _, session string, _ time.Dura
 	return nil
 }
 
+func (b *fakeBackend) SetWrite(context.Context, string, string, bool) error { return nil }
+
+func (b *fakeBackend) Diff(context.Context, string) (string, error) { return "", nil }
+
 func (b *fakeBackend) complete(p *fakeParticipant, reply string, tokens int64, cost float64) {
 	b.completeWithDenied(p, reply, tokens, cost, nil)
 }

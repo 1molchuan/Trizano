@@ -205,7 +205,7 @@ def run(room):
 	if res.Err != nil {
 		t.Fatalf("DryRun run error: %v\n%s", res.Err, res.Format())
 	}
-	want := ".trizano/discussions/dryrun/report.md"
+	want := "dryrun/report.md"
 	if !slices.Contains(res.Graph.GetArtifacts(), want) {
 		t.Fatalf("artifacts = %v, want %q", res.Graph.GetArtifacts(), want)
 	}

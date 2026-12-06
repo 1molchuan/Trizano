@@ -41,6 +41,8 @@ type CreateParticipantSpec struct {
 	Model             string
 	Mode              string
 	CanEdit           bool
+	Writable          bool   // room is writable: create a switchable (not read_only) session
+	WorktreePath      string // the room's worktree; empty runs in the workspace checkout
 	PresetTitle       string
 	RoleLabel         string
 	CustomInstruction string
@@ -86,6 +88,12 @@ type Backend interface {
 	AnswerPrompt(ctx context.Context, nodeID, session, itemID, option, text string, answers []*nodev1.QuestionAnswer) error
 	Interrupt(ctx context.Context, nodeID, session string) error
 	WaitIdle(ctx context.Context, nodeID, session string, timeout time.Duration) error
+	// SetWrite switches a writable room's participant between its write
+	// posture (write=True steps) and its read-only posture before a turn.
+	SetWrite(ctx context.Context, nodeID, session string, write bool) error
+	// Diff returns the uncommitted and branch changes of the room worktree dir
+	// against its base, capped like room.read.
+	Diff(ctx context.Context, dir string) (string, error)
 }
 
 type dispatchTrace struct {
@@ -100,7 +108,9 @@ type Options struct {
 	RoomSession     string
 	RoomTitle       string
 	Workspace       string
-	WorkspaceDir    string // absolute; room.read and room.write resolve against it
+	WorkspaceDir    string // absolute; the room worktree when it has one, else the workspace
+	WorktreePath    string // the room's worktree; empty when the room runs in the workspace checkout
+	RoomDir         string // node-private room.write directory; fills Config.RoomDir for older rooms
 	ParentHopCount  int32
 	Config          *nodev1.DiscussionConfig
 	ExistingEntries []*nodev1.DiscussionEntry
@@ -245,6 +255,7 @@ type Conn struct {
 	roomTitle      string
 	workspace      string
 	workspaceDir   string
+	worktreePath   string
 	parentHopCount int32
 	backend        Backend
 	mode           *nodev1.DiscussionMode
@@ -300,9 +311,7 @@ var (
 func NewConn(opts Options) (*Conn, error) {
 	cfg := proto.Clone(opts.Config).(*nodev1.DiscussionConfig)
 	mode := cfg.ModeSnapshot
-	if cfg.RoomDir == "" { // rooms created before room_dir existed
-		cfg.RoomDir = path.Join(".trizano", "discussions", path.Base(opts.RoomSession))
-	}
+	cfg.RoomDir = cmp.Or(cfg.RoomDir, opts.RoomDir)
 	clk := opts.Clock
 	if clk == nil {
 		clk = time.Now
@@ -323,6 +332,7 @@ func NewConn(opts Options) (*Conn, error) {
 		roomTitle:      opts.RoomTitle,
 		workspace:      opts.Workspace,
 		workspaceDir:   opts.WorkspaceDir,
+		worktreePath:   opts.WorktreePath,
 		parentHopCount: opts.ParentHopCount,
 		backend:        opts.Backend,
 		mode:           mode,
@@ -1074,6 +1084,8 @@ func (c *Conn) prepareParticipants(list []*nodev1.DiscussionParticipant) bool {
 			Model:             p.Model,
 			Mode:              p.Mode,
 			CanEdit:           roleSpec.GetCanEdit(),
+			Writable:          ModeWritable(c.mode),
+			WorktreePath:      c.worktreePath,
 			PresetTitle:       c.mode.Title,
 			RoleLabel:         roleSpec.GetLabel(),
 			CustomInstruction: p.CustomInstruction,

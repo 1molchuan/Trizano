@@ -183,6 +183,7 @@ func DryRunConfig(cfg *nodev1.DiscussionConfig, seed int64, topic string) (*DryR
 		RoomSession: "sessions/dryrun",
 		RoomTitle:   mode.Title,
 		Workspace:   "workspaces/dryrun",
+		RoomDir:     "dryrun",
 		Config:      cfg,
 		Backend:     backend,
 		onDispatch: func(dt dispatchTrace) {
@@ -491,3 +492,5 @@ func (b *dryRunBackend) AnswerPrompt(_ context.Context, _, _, _, _, _ string, _ 
 func (b *dryRunBackend) Interrupt(_ context.Context, _, _ string) error { return nil }
 
 func (b *dryRunBackend) WaitIdle(_ context.Context, _, _ string, _ time.Duration) error { return nil }
+func (b *dryRunBackend) SetWrite(context.Context, string, string, bool) error           { return nil }
+func (b *dryRunBackend) Diff(context.Context, string) (string, error)                   { return "", nil }

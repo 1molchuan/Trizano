@@ -308,7 +308,7 @@ func (m *Manager) createDiscussion(ctx context.Context, req *nodev1.CreateSessio
 
 	now := timestamppb.Now()
 	id := ids.New()
-	cfg.RoomDir = discussion.RoomDir(id, now.AsTime().Local())
+	cfg.RoomDir = discussion.RoomDir(m.NodeRoot(), id, now.AsTime().Local())
 	data := &nodev1.Session{
 		Name:       ids.Name("sessions", id),
 		Workspace:  req.Workspace,
@@ -393,4 +393,12 @@ func (m *Manager) archiveDiscussionParticipants(ctx context.Context, roomName st
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (b *localDiscussionBackend) SetWrite(ctx context.Context, _, sessionName string, write bool) error {
+	return connect.NewError(connect.CodeUnimplemented, "SetWrite")
+}
+
+func (b *localDiscussionBackend) Diff(ctx context.Context, dir string) (string, error) {
+	return "", connect.NewError(connect.CodeUnimplemented, "Diff")
 }

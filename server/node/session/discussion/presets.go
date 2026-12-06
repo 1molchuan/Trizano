@@ -5,7 +5,8 @@ package discussion
 import (
 	"cmp"
 	"fmt"
-	"path"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -175,7 +176,14 @@ func pickDefaultRole(roles []*nodev1.DiscussionRole, counts map[string]int) stri
 	return roles[0].Id
 }
 
-// RoomDir returns the workspace-relative directory of a room created at t.
-func RoomDir(id string, t time.Time) string {
-	return path.Join(".trizano", "discussions", t.Format("2006-01-02")+"-"+id)
+// RoomDir returns the node-private directory (outside any repository) for
+// room.write output of a room created at t.
+func RoomDir(nodeRoot, id string, t time.Time) string {
+	return filepath.Join(nodeRoot, "discussions", t.Format("2006-01-02")+"-"+id)
+}
+
+// ModeWritable reports whether rooms of mode get their own git worktree where
+// write=True steps may edit. A legacy can_edit role makes a mode writable.
+func ModeWritable(mode *nodev1.DiscussionMode) bool {
+	return mode.GetWritable() || slices.ContainsFunc(mode.GetRoles(), (*nodev1.DiscussionRole).GetCanEdit)
 }
