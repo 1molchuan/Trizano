@@ -168,7 +168,7 @@ function PanelChat({ nodeId, agents, sessionName }: { nodeId: string; agents: Ag
         onBackToBottom={takeBackToBottom}
         highlightedItemId={highlightedItemId}
         scrollTarget={scrollTarget}
-        onQuote={(itemId, quote) => annotationsStore.add(scope, itemId, quote, "")}
+        onQuote={(itemId, quote, note) => annotationsStore.add(scope, itemId, quote, note)}
         bottomInset={composerHeight}
       />
       {activeSubagent && (
