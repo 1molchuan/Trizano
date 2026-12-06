@@ -200,7 +200,7 @@ function DocxPreview({ src, fallbackAction }: { src: string; fallbackAction: { l
       await renderAsync(buf, container.current!);
       if (live) setState({ src });
     })().catch((err) => {
-      if (live) setState({ src, error: err instanceof Error ? err.message : String(err) });
+      if (live) setState({ src, error: `无法预览此文件：${err instanceof Error ? err.message : String(err)}` });
     });
     return () => {
       live = false;
