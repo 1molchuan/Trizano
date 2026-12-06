@@ -40,6 +40,8 @@ func emit(v any) {
 var state struct {
 	session, model, mode string
 	fast, bypass         bool
+	transcriptPath       string
+	parentUUID           string
 }
 
 func main() {
@@ -64,6 +66,16 @@ func main() {
 		}
 	}
 	state.bypass = slices.Contains(os.Args, "--allow-dangerously-skip-permissions")
+	if !slices.Contains(os.Args, "--no-session-persistence") {
+		if home, err := os.UserHomeDir(); err == nil {
+			state.transcriptPath = filepath.Join(home, ".claude", "projects", "fake", state.session+".jsonl")
+		}
+		if at := flag("--resume-session-at"); at != "" {
+			state.parentUUID = at
+		} else if flag("--resume") != "" {
+			state.parentUUID = lastTranscriptUUID(state.transcriptPath)
+		}
+	}
 
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 1<<20), 1<<20)
@@ -77,6 +89,24 @@ func main() {
 		case "user":
 			turn++
 			text := contentText(msg["message"].(map[string]any)["content"])
+			uUUID, _ := msg["uuid"].(string)
+			if uUUID == "" {
+				uUUID = fmt.Sprintf("u-%d-%d", run, turn)
+			}
+			cwd, _ := os.Getwd()
+			var parent any
+			if state.parentUUID != "" {
+				parent = state.parentUUID
+			}
+			appendTranscript(map[string]any{
+				"type":       "user",
+				"uuid":       uUUID,
+				"parentUuid": parent,
+				"sessionId":  state.session,
+				"cwd":        cwd,
+				"message":    map[string]any{"role": "user", "content": text},
+			})
+			state.parentUUID = uUUID
 			reply(in, turn, text)
 		}
 	}
@@ -541,11 +571,66 @@ func bgAgents(msgID string, turn int, slow bool) {
 }
 
 func result(turn int, text string) {
+	aUUID := fmt.Sprintf("a-%d-%d", run, turn)
+	sUUID := fmt.Sprintf("s-%d-%d", run, turn)
+	appendTranscript(map[string]any{
+		"type":       "assistant",
+		"uuid":       aUUID,
+		"parentUuid": state.parentUUID,
+		"sessionId":  state.session,
+		"message":    map[string]any{"role": "assistant", "content": []any{map[string]any{"type": "text", "text": text}}},
+	})
+	appendTranscript(map[string]any{
+		"type":       "system",
+		"subtype":    "stop_hook_summary",
+		"uuid":       sUUID,
+		"parentUuid": aUUID,
+		"sessionId":  state.session,
+	})
+	state.parentUUID = sUUID
 	emit(map[string]any{
 		"type": "result", "subtype": "success", "is_error": false, "result": text, "session_id": state.session,
 		"usage":          map[string]any{"input_tokens": 10, "cache_read_input_tokens": 90, "output_tokens": 5},
 		"total_cost_usd": 0.01 * float64(turn),
 	})
+}
+
+func appendTranscript(rec map[string]any) {
+	if state.transcriptPath == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(state.transcriptPath), 0o755); err != nil {
+		return
+	}
+	f, err := os.OpenFile(state.transcriptPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	json.NewEncoder(f).Encode(rec)
+}
+
+func lastTranscriptUUID(path string) string {
+	if path == "" {
+		return ""
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	var last string
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	for sc.Scan() {
+		var rec struct {
+			UUID string `json:"uuid"`
+		}
+		if json.Unmarshal(sc.Bytes(), &rec) == nil && rec.UUID != "" {
+			last = rec.UUID
+		}
+	}
+	return last
 }
 
 func system(subtype string, fields map[string]any) {
