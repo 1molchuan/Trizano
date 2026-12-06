@@ -40,17 +40,7 @@ func (s eventService) Watch(ctx context.Context, req *hubv1.WatchRequest, stream
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	fs := &followers{
-		ctx:     ctx,
-		nodes:   s.h.nodes,
-		cursors: make(map[string]cursor, len(req.Nodes)),
-		running: make(map[string]*follower),
-		events:  make(chan followed),
-		ended:   make(chan *follower),
-	}
-	for name, c := range req.Nodes {
-		fs.cursors[name] = cursor{boot: c.GetBoot(), seq: c.GetSeq()}
-	}
+	fs := newFollowers(ctx, s.h.nodes, req.Nodes)
 	entry := func(ev *hubv1.Event) error {
 		fs.entryEvent(ev)
 		return send(ev)
@@ -60,11 +50,7 @@ func (s eventService) Watch(ctx context.Context, req *hubv1.WatchRequest, stream
 			return err
 		}
 	}
-	for _, n := range s.h.nodes.List() {
-		if n.State == hubv1.NodeState_NODE_STATE_ONLINE {
-			fs.follow(n.Name)
-		}
-	}
+	fs.followOnline()
 	heartbeat := time.NewTicker(heartbeatInterval)
 	defer heartbeat.Stop()
 	for {
@@ -101,7 +87,7 @@ type cursor struct {
 	seq  uint64
 }
 
-// followers follows the online nodes for one Watch, whose loop alone uses it.
+// followers follows the online nodes for one consumer, whose loop alone uses it.
 type followers struct {
 	ctx   context.Context
 	nodes *nodes.Registry
@@ -111,6 +97,30 @@ type followers struct {
 	running map[string]*follower
 	events  chan followed
 	ended   chan *follower
+}
+
+func newFollowers(ctx context.Context, reg *nodes.Registry, initial map[string]*hubv1.Cursor) *followers {
+	fs := &followers{
+		ctx:     ctx,
+		nodes:   reg,
+		cursors: make(map[string]cursor, len(initial)),
+		running: make(map[string]*follower),
+		events:  make(chan followed),
+		ended:   make(chan *follower),
+	}
+	for name, c := range initial {
+		fs.cursors[name] = cursor{boot: c.GetBoot(), seq: c.GetSeq()}
+	}
+	return fs
+}
+
+// followOnline starts following every node currently online.
+func (fs *followers) followOnline() {
+	for _, n := range fs.nodes.List() {
+		if n.State == hubv1.NodeState_NODE_STATE_ONLINE {
+			fs.follow(n.Name)
+		}
+	}
 }
 
 // follower hands over one node's events.

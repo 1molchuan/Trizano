@@ -29,6 +29,7 @@ import (
 	rosterv1 "github.com/1molchuan/trizano/server/gen/trizano/roster/v1"
 	"github.com/1molchuan/trizano/server/hub/auth"
 	"github.com/1molchuan/trizano/server/hub/nodes"
+	"github.com/1molchuan/trizano/server/hub/notify"
 	"github.com/1molchuan/trizano/server/hub/selfupdate"
 	"github.com/1molchuan/trizano/server/hub/sshx"
 	"github.com/1molchuan/trizano/server/hub/store"
@@ -86,6 +87,8 @@ type Hub struct {
 	ssh               *sshx.Client
 	events            *eventlog.Log[*hubv1.Event]
 	nodes             *nodes.Registry
+	notify            *notify.Manager
+	notifyWatcher     *notifyWatcher
 	updater           *selfupdate.Updater
 	localInstanceHash string
 	// localNode is the id of the node on the hub's own machine, empty with
@@ -189,6 +192,10 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 		}
 	}
 	h.roster.startEntrySync()
+	if h.notify, err = notify.NewManager(ctx, st, h.nodes, h.publish); err != nil {
+		return nil, err
+	}
+	h.notifyWatcher = startNotifyWatcher(ctx, h.events, h.nodes, h.notify, cfg.Origin)
 	if cfg.SelfUpdate != nil {
 		su := *cfg.SelfUpdate
 		su.OnChange = func(u *hubv1.HubUpdate) {
@@ -222,6 +229,8 @@ func (h *Hub) localNodeID(hostname string) (string, error) {
 // Close disconnects every node, ends the ssh master connections and closes
 // the store. Node daemons keep running on their machines.
 func (h *Hub) Close() error {
+	h.notifyWatcher.Close()
+	h.notify.Close()
 	h.nodes.Close()
 	saved, err := h.store.Nodes()
 	if err != nil {
@@ -314,6 +323,7 @@ func (h *Hub) Handler() http.Handler {
 	hubv1connect.RegisterOrchestrationServiceHandler(server, orchService{h})
 	hubv1connect.RegisterUsageServiceHandler(server, usageService{h})
 	hubv1connect.RegisterHubServiceHandler(server, hubService{h})
+	hubv1connect.RegisterNotifyServiceHandler(server, h.notify)
 
 	// Public unauthenticated node enrollment endpoints get a tight 8 KiB body cap.
 	enrollServer := connect.NewServer()
