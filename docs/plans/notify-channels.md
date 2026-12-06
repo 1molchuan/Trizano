@@ -235,3 +235,28 @@ T、L 只依赖 `channel.go`，用自己的假服务器和假 Inbox 测试。C �
   - 30 秒内的多条通知合成一条发。
   - 引用路由：入站消息 `ref_msg.svr_id` 对 `sendmessage` 响应里的 `message_id`，能否对上要实测。审批靠引用通知后回序号。
   - ret/errcode=-14 时，渠道状态置为 ERROR，提示重新扫码。
+
+## 8. 第一期落地记录
+
+和前文规范不同的地方：
+
+- **watcher 的位置**：watcher 放在 hub 包（`server/hub/notify.go`），这样能和 `EventService.Watch` 共用 `newFollowers`/`followOnline`。规则、manager 和各渠道在 `server/hub/notify`，这个包不 import hub。
+- **INPUT 延迟**：每个不同的延迟值各起一个定时器。到点时只发给设了这个延迟的渠道；设了更短延迟、早先发过的渠道，靠路由表判重跳过。
+- **绑定成功后**：立即用新的绑定重建发送端，接收端不动，所以“已绑定”这条回复不会被打断。不需要收消息时（`allow_inbound=false`），等 2 秒再停掉接收端。
+- **“已处理”的编辑**：`SessionChanged` 里没有 item id，所以 attention 由 true 变 false 时，查出这个会话所有带 item 的路由，跳过已标记处理的，编辑成功后把新的 Notice 写回路由表。hub 重启后也能编辑重启前发出的消息。
+- **Telegram**：
+  - 首次连接和每次重连后，第一次 `getUpdates` 用 `timeout=0`，让状态尽快变成 READY。
+  - 关闭链接预览。
+  - 没填代理时显式不读环境变量里的代理。
+- **飞书**：
+  - 收到的文本事件和卡片回调一样，先回 ACK，再在新的 goroutine 里交给 Inbox，免得节点慢了超过 3 秒、被重复投递。
+  - 卡片回调的 ACK 格式为 `{"code":200,"data":base64(Toast)}`。
+  - 卡片声明了 `update_multi`，否则 PATCH 改不了。
+  - 不理会服务端下发的 `ReconnectCount`，一直重连。
+- **ntfy**：标题和链接放在 query 参数里。请求头带中文要用 RFC 2047 编码，query 参数直接支持 UTF-8。
+- **命令审批的正文**：去掉 Markdown 代码块的包裹，和安卓通知的做法一致。
+
+没做或没实测的：
+
+- 真实的 Telegram 和飞书都还没有实测，测试只用了假服务器。待实测的是：飞书 1.0 卡片的按钮回调能否经长连接的 `card.action.trigger` 送到；`update_multi` 卡片能否正常编辑。
+- 绑定码没有限制输错次数。按“个人自托管”的安全强度暂不加：只有在绑定时这个窗口才开着，而且平台本身限制发消息的速率。
