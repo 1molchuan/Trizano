@@ -19,7 +19,7 @@ export function KeybindingSettings() {
           <SettingsGroup>
             {BINDINGS.filter((b) => b.group === group).map((b) => (
               <div
-                key={b.command}
+                key={b.keys}
                 data-keys={b.keys}
                 className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-border/50 border-t px-3 py-2.5 text-sm first:border-t-0 sm:grid-cols-[minmax(0,1fr)_9rem_6rem] sm:px-4"
               >

@@ -230,7 +230,7 @@ function SessionPalette({ nodeId, session, extra, run, onRename }: { nodeId: str
 }
 
 const RECENT = 8;
-const LIMIT = 10;
+const LIMIT = 20;
 
 function Results({ here, run, omitSettingsShortcuts }: { here: Item[]; run: Run; omitSettingsShortcuts?: boolean }) {
   const [query, setQuery] = useState("");
