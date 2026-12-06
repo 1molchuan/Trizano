@@ -601,7 +601,7 @@ private fun ImportNativeBottomSheet(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     Text("发现并导入本机 CLI 会话", style = MaterialTheme.typography.titleMedium)
-                    Muted("扫描工作区「$workspaceTitle」的 Claude Code、Codex、OpenCode 等原生会话")
+                    Muted("扫描工作区「$workspaceTitle」的本机原生会话")
                 }
                 IconButton(onClick = ::scan, enabled = !loading) {
                     Icon(Icons.Filled.Refresh, contentDescription = "重新扫描")

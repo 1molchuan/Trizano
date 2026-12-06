@@ -10,6 +10,7 @@ import top.onemolchuan.code.ui.AppearanceConfig
 import top.onemolchuan.code.ui.CLAWD_NAP_AFTER_MS
 import top.onemolchuan.code.ui.SurfacePreset
 import top.onemolchuan.code.ui.ThemeMode
+import top.onemolchuan.code.ui.agentBadgeColor
 import top.onemolchuan.code.ui.agentProductName
 import top.onemolchuan.code.ui.agentShortName
 import top.onemolchuan.code.ui.canonicalAgentId
@@ -19,6 +20,7 @@ import top.onemolchuan.code.ui.contrastForeground
 import top.onemolchuan.code.ui.isClaudeAgent
 import top.onemolchuan.code.ui.isDarkSurface
 import top.onemolchuan.code.ui.normalizeHexColor
+import top.onemolchuan.code.ui.parseAllBrandPathNodes
 import top.onemolchuan.code.ui.resolveTheme
 
 class AgentBrandTest {
@@ -38,6 +40,48 @@ class AgentBrandTest {
         assertTrue(isClaudeAgent("claude"))
         assertFalse(isClaudeAgent("agy"))
         assertFalse(isClaudeAgent("codex"))
+    }
+
+    @Test
+    fun issue10AgentsMapCanonicalNamesAndShortNames() {
+        assertEquals("kimi", canonicalAgentId("kimi"))
+        assertEquals("Kimi Code", agentProductName("kimi"))
+        assertEquals("Kimi", agentShortName("kimi"))
+
+        assertEquals("grok", canonicalAgentId("grok"))
+        assertEquals("Grok Build", agentProductName("grok"))
+        assertEquals("Grok", agentShortName("grok"))
+
+        assertEquals("pi", canonicalAgentId("pi"))
+        assertEquals("Pi", agentProductName("pi"))
+        assertEquals("Pi", agentShortName("pi"))
+
+        assertEquals("omp", canonicalAgentId("omp"))
+        assertEquals("oh-my-pi", agentProductName("omp"))
+        assertEquals("omp", agentShortName("omp"))
+
+        assertEquals("hermes", canonicalAgentId("hermes"))
+        assertEquals("Hermes Agent", agentProductName("hermes"))
+        assertEquals("Hermes", agentShortName("hermes"))
+
+        assertEquals("zcode", canonicalAgentId("zcode"))
+        assertEquals("ZCode", agentProductName("zcode"))
+        assertEquals("ZCode", agentShortName("zcode"))
+    }
+
+    @Test
+    fun unknownAgentFallbackColorMatchesWeb() {
+        // Exact FNV-1a 32-bit palette parity with web/src/components/AgentIcon.tsx.
+        assertEquals(Color(0xFF4F46E5), agentBadgeColor("cursor"))
+        assertEquals(Color(0xFF0F766E), agentBadgeColor("aider"))
+        assertEquals(Color(0xFFDB2777), agentBadgeColor("my-acp-bot"))
+        assertEquals(Color(0xFF2563EB), agentBadgeColor("custom_agent"))
+
+        // Every bundled brand SVG path parses cleanly via Compose PathParser.
+        val parsed = parseAllBrandPathNodes()
+        for ((name, count) in parsed) {
+            assertTrue("Expected non-empty path nodes for $name", count > 0)
+        }
     }
 
     @Test
