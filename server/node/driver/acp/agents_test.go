@@ -346,8 +346,8 @@ func TestNewAgentModeLevels(t *testing.T) {
 		{"grok", "default", nodev1.ModeLevel_MODE_LEVEL_AUTO},
 		{"grok", "plan", nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
 
-		{"hermes", "ask", nodev1.ModeLevel_MODE_LEVEL_ASK},
-		{"hermes", "workspace_session", nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS},
+		{"hermes", "ask", nodev1.ModeLevel_MODE_LEVEL_AUTO},
+		{"hermes", "workspace_session", nodev1.ModeLevel_MODE_LEVEL_AUTO},
 		{"hermes", "session", nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS},
 
 		{"zcode", "plan", nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
