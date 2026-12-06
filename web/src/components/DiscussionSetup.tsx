@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { AlertCircleIcon, CrownIcon, EllipsisIcon, PlusIcon, Trash2Icon, UsersIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
-import type { Agent } from "@trizano/proto/node/v1/agent";
+import type { Agent, AgentOption } from "@trizano/proto/node/v1/agent";
 import type { DiscussionGraph } from "@trizano/proto/node/v1/item";
 import type { DiscussionMode, DiscussionModeInfo } from "@trizano/proto/node/v1/session";
 
@@ -16,6 +16,7 @@ import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Switch } from "~/components/ui/switch";
+import { accepts, choiceTitle, isBoolean, modelOf, optionsOf, pruneOptions } from "~/lib/agentOptions";
 import {
   brokenModeEditTarget,
   defaultDiscussionForMode,
@@ -36,9 +37,29 @@ import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { wsKey } from "~/state/panes";
 import { acceptUnreviewedPaths, pendingReviewPaths, watchReview } from "~/state/review";
+import { useAppStore } from "~/state/store";
 import { attempt } from "~/state/toast";
 
 const PREVIEW_DEBOUNCE_MS = 400;
+
+function effectiveParticipantModel(agent: Agent, explicitModel: string, delegationModel: string): string {
+  if (explicitModel) return explicitModel;
+  if (delegationModel && (agent.models.length === 0 || agent.customModels || modelOf(agent, delegationModel))) {
+    return delegationModel;
+  }
+  return agent.defaultModel;
+}
+
+function effectiveOptionDefault(opt: AgentOption, delegationOptions: Record<string, string> | undefined): string {
+  const configured = delegationOptions?.[opt.id];
+  if (configured !== undefined && accepts(opt, configured)) return configured;
+  return opt.defaultValue;
+}
+
+function optionValueLabel(opt: AgentOption, value: string): string {
+  if (isBoolean(opt)) return value === "true" ? "开" : value === "false" ? "关" : "";
+  return choiceTitle(opt, value);
+}
 
 /**
  * Compact Claude-warm configuration surface for launching a multi-agent
@@ -70,6 +91,7 @@ export function DiscussionSetup({
   onModesChanged: () => void;
 }) {
   const navigate = useNavigate();
+  const nodeSettings = useAppStore((s) => (nodeId ? s.nodes[nodeId]?.settings : undefined));
   const enabledAgents = agents.filter((a) => a.unavailableReason === "");
   const writable = selectedMode ? modeIsWritable(selectedMode) : false;
   const minParticipants = selectedMode ? minParticipantsForMode(selectedMode) : 2;
@@ -173,6 +195,7 @@ export function DiscussionSetup({
           agent: picked?.id ?? "",
           model: picked?.defaultModel ?? "",
           role: defaultRole,
+          options: {},
         },
       ],
     });
@@ -534,6 +557,11 @@ export function DiscussionSetup({
           <div className="space-y-1.5">
             {value.participants.map((p, idx) => {
               const ag = enabledAgents.find((a) => a.id === p.agent);
+              const agentSettings = nodeSettings?.agents[p.agent];
+              const effectiveModel = ag
+                ? effectiveParticipantModel(ag, p.model, agentSettings?.delegationModel ?? "")
+                : p.model;
+              const agentOptions = ag ? optionsOf(ag, effectiveModel) : [];
               const isChair = value.chairId === p.id;
               return (
                 <div
@@ -566,6 +594,7 @@ export function DiscussionSetup({
                       updateParticipant(idx, {
                         agent: e.target.value,
                         model: nextAgent?.defaultModel ?? "",
+                        options: {},
                         name: uniqueParticipantName(base, otherNames),
                       });
                     }}
@@ -581,7 +610,16 @@ export function DiscussionSetup({
                   <select
                     aria-label={`参与者 ${idx + 1} 模型`}
                     value={p.model}
-                    onChange={(e) => updateParticipant(idx, { model: e.target.value })}
+                    onChange={(e) => {
+                      const nextModel = e.target.value;
+                      const nextEffective = ag
+                        ? effectiveParticipantModel(ag, nextModel, agentSettings?.delegationModel ?? "")
+                        : nextModel;
+                      updateParticipant(idx, {
+                        model: nextModel,
+                        options: ag ? pruneOptions(ag, nextEffective, p.options) : {},
+                      });
+                    }}
                     className="max-w-40 truncate rounded-md border border-border/70 bg-card px-2 py-1 text-foreground text-xs outline-none focus:border-clay/50"
                   >
                     <option value="">默认模型</option>
@@ -591,6 +629,46 @@ export function DiscussionSetup({
                       </option>
                     ))}
                   </select>
+
+                  {agentOptions.map((opt) => {
+                    const optTitle = opt.title || opt.id;
+                    const defLabel = optionValueLabel(opt, effectiveOptionDefault(opt, agentSettings?.delegationOptions));
+                    return (
+                      <label
+                        key={opt.id}
+                        title={optTitle}
+                        className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-card px-1.5 py-0.5 text-xs focus-within:border-clay/50"
+                      >
+                        <span className="max-w-14 shrink-0 truncate text-[11px] text-muted-foreground">{optTitle}</span>
+                        <select
+                          aria-label={`参与者 ${idx + 1} ${optTitle}`}
+                          title={optTitle}
+                          value={p.options[opt.id] ?? ""}
+                          onChange={(e) => {
+                            const next = { ...p.options };
+                            if (e.target.value === "") delete next[opt.id];
+                            else next[opt.id] = e.target.value;
+                            updateParticipant(idx, { options: next });
+                          }}
+                          className="max-w-24 truncate bg-transparent py-0.5 text-foreground text-xs outline-none"
+                        >
+                          <option value="">{defLabel ? `默认（${defLabel}）` : "默认"}</option>
+                          {isBoolean(opt) ? (
+                            <>
+                              <option value="true">开</option>
+                              <option value="false">关</option>
+                            </>
+                          ) : (
+                            opt.choices.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.title || c.id}
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      </label>
+                    );
+                  })}
 
                   <select
                     aria-label={`参与者 ${idx + 1} 角色`}

@@ -29,6 +29,7 @@ import { Hint } from "~/components/ui/hint";
 import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
+import { choiceTitle, isBoolean, optionsOf, pruneOptions } from "~/lib/agentOptions";
 import { getSetting } from "~/lib/settings";
 import { nodeApi } from "~/rpc/client";
 import { useAppStore } from "~/state/store";
@@ -86,9 +87,10 @@ function updateAgent(
   nodeId: string,
   settings: NodeSettings,
   id: string,
-  patch: Partial<Pick<AgentSettings, "disabled" | "command" | "delegationModel" | "delegationMode">>,
+  patch: Partial<Pick<AgentSettings, "disabled" | "command" | "delegationModel" | "delegationMode" | "delegationOptions">>,
 ) {
-  const { disabled, command, delegationModel, delegationMode } = settings.agents[id] ?? create(AgentSettingsSchema);
+  const { disabled, command, delegationModel, delegationMode, delegationOptions } =
+    settings.agents[id] ?? create(AgentSettingsSchema);
   return attempt("无法保存设置", () =>
     nodeApi(nodeId).system.updateSettings({
       settings: {
@@ -97,7 +99,14 @@ function updateAgent(
         customAgents: settings.customAgents,
         agents: {
           ...settings.agents,
-          [id]: create(AgentSettingsSchema, { disabled, command, delegationModel, delegationMode, ...patch }),
+          [id]: create(AgentSettingsSchema, {
+            disabled,
+            command,
+            delegationModel,
+            delegationMode,
+            delegationOptions,
+            ...patch,
+          }),
         },
       },
     }),
@@ -346,6 +355,8 @@ function CustomAgentDialog({
 function AgentRow({ nodeId, agent, settings }: { nodeId: string; agent: Agent; settings: NodeSettings }) {
   const own = settings.agents[agent.id];
   const [command, setCommand] = useState(own?.command ?? "");
+  const effectiveModel = own?.delegationModel || agent.defaultModel;
+  const options = optionsOf(agent, effectiveModel);
   return (
     <SettingsRow
       id={`agent-${nodeId}-${agent.id}`}
@@ -405,14 +416,22 @@ function AgentRow({ nodeId, agent, settings }: { nodeId: string; agent: Agent; s
               留空用 PATH 里找到的命令。Mac 上 <code>~/.local/bin/claude</code> 若是带{" "}
               <code>--dangerously-skip-permissions</code> 的包装脚本，会让这里选的权限模式失效，可指向真正的可执行文件。
             </p>
-            {(agent.models.length > 0 || agent.modes.length > 0) && (
+            {(agent.models.length > 0 || agent.modes.length > 0 || options.length > 0) && (
               <div className="mt-2 grid gap-3 border-divider border-t pt-3 sm:grid-cols-2 sm:max-w-lg">
                 {agent.models.length > 0 && (
                   <label className="flex flex-col gap-1">
                     <span className="text-xs">被委派时默认模型</span>
                     <select
                       value={own?.delegationModel ?? ""}
-                      onChange={(e) => void updateAgent(nodeId, settings, agent.id, { delegationModel: e.target.value })}
+                      onChange={(e) => {
+                        const delegationModel = e.target.value;
+                        const delegationOptions = pruneOptions(
+                          agent,
+                          delegationModel || agent.defaultModel,
+                          own?.delegationOptions ?? {},
+                        );
+                        void updateAgent(nodeId, settings, agent.id, { delegationModel, delegationOptions });
+                      }}
                       className="h-8 rounded-md border border-input bg-background px-2 text-foreground text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <option value="">跟随智能体默认</option>
@@ -441,6 +460,44 @@ function AgentRow({ nodeId, agent, settings }: { nodeId: string; agent: Agent; s
                     </select>
                   </label>
                 )}
+                {options.map((opt) => {
+                  const defLabel = isBoolean(opt)
+                    ? opt.defaultValue === "true"
+                      ? "开"
+                      : opt.defaultValue === "false"
+                        ? "关"
+                        : ""
+                    : choiceTitle(opt, opt.defaultValue);
+                  return (
+                    <label key={opt.id} className="flex flex-col gap-1">
+                      <span className="text-xs">{opt.title || opt.id}</span>
+                      <select
+                        value={own?.delegationOptions[opt.id] ?? ""}
+                        onChange={(e) => {
+                          const next = { ...(own?.delegationOptions ?? {}) };
+                          if (e.target.value === "") delete next[opt.id];
+                          else next[opt.id] = e.target.value;
+                          void updateAgent(nodeId, settings, agent.id, { delegationOptions: next });
+                        }}
+                        className="h-8 rounded-md border border-input bg-background px-2 text-foreground text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <option value="">{defLabel ? `跟随智能体默认（${defLabel}）` : "跟随智能体默认"}</option>
+                        {isBoolean(opt) ? (
+                          <>
+                            <option value="true">开</option>
+                            <option value="false">关</option>
+                          </>
+                        ) : (
+                          opt.choices.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.title || c.id}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </label>
+                  );
+                })}
               </div>
             )}
           </div>
