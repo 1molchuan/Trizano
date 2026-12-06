@@ -9,8 +9,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -99,6 +102,8 @@ func Start(rt desktop.Runtime) (*Server, error) {
 	mux.HandleFunc("GET /_desktop/device-key/public", s.requireSecret(s.apiDeviceKeyPublic))
 	mux.HandleFunc("POST /_desktop/device-key/sign", s.requireSecret(s.apiDeviceKeySign))
 	mux.HandleFunc("POST /_desktop/open-external", s.requireSecret(s.apiOpenExternal))
+	mux.HandleFunc("POST /_desktop/open-path", s.requireSecret(s.apiOpenPath))
+	mux.HandleFunc("POST /_desktop/open-copy", s.requireSecret(s.apiOpenCopy))
 	mux.HandleFunc("POST /_desktop/badge", s.requireSecret(s.apiSetBadge))
 	mux.HandleFunc("POST /_desktop/notify", s.requireSecret(s.apiNotify))
 	mux.HandleFunc("GET /_desktop/notify/permission", s.requireSecret(s.apiNotifyPermission))
@@ -424,6 +429,71 @@ func (s *Server) apiOpenExternal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func validOpenAction(action string) bool {
+	return action == "open" || action == "reveal" || action == "openWith"
+}
+
+func (s *Server) runOpenAction(path, action string) error {
+	switch action {
+	case "open":
+		return s.rt.Native.OpenPath(path)
+	case "reveal":
+		s.rt.Native.ShowItemInFolder(path)
+		return nil
+	default:
+		return s.rt.Native.OpenWith(path)
+	}
+}
+
+func (s *Server) apiOpenPath(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Path   string `json:"path"`
+		Action string `json:"action"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if !validOpenAction(body.Action) {
+		writeJSONError(w, http.StatusBadRequest, "无效的打开方式")
+		return
+	}
+	if err := s.runOpenAction(body.Path, body.Action); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// apiOpenCopy writes the request body, a file of a remote node, to a fresh
+// temp dir (never over a copy the user may have edited) and opens it there.
+func (s *Server) apiOpenCopy(w http.ResponseWriter, r *http.Request) {
+	name, action := r.URL.Query().Get("name"), r.URL.Query().Get("action")
+	if name != filepath.Base(name) || name == "." || name == ".." || !validOpenAction(action) {
+		writeJSONError(w, http.StatusBadRequest, "无效的文件名或打开方式")
+		return
+	}
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("读取文件内容失败：%v", err))
+		return
+	}
+	dir, err := os.MkdirTemp("", "trizano-open-")
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("无法创建临时目录：%v", err))
+		return
+	}
+	dst := filepath.Join(dir, name)
+	if err := os.WriteFile(dst, data, 0o600); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("无法写入临时文件：%v", err))
+		return
+	}
+	if err := s.runOpenAction(dst, action); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"path": dst})
 }
 
 func (s *Server) apiSetBadge(w http.ResponseWriter, r *http.Request) {

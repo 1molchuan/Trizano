@@ -27,7 +27,7 @@ import {
 import { confirm } from "~/components/ui/confirm";
 import { Hint } from "~/components/ui/hint";
 import { useIsMobile } from "~/hooks/useMediaQuery";
-import { isMarkdown, isPdf } from "~/lib/fileIcon";
+import { isDocx, isMarkdown, isPdf } from "~/lib/fileIcon";
 import { isIdeSettingsPath } from "~/lib/ideSettings";
 import { isExternalPath } from "~/lib/paths";
 import { changesOf } from "~/lib/workLog";
@@ -201,7 +201,7 @@ export function OpenFile(props: {
     />
   );
   const edits = useEditsFile(path);
-  if (!edits || (md && !showSource) || isPdf(path)) return preview;
+  if (!edits || (md && !showSource) || isPdf(path) || isDocx(path)) return preview;
   return (
     <div ref={box} className="contents">
       <EditorTab

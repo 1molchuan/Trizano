@@ -88,17 +88,7 @@ function secretHeader(): Record<string, string> {
   return secret ? { "X-Trizano-Desktop-Secret": secret } : {};
 }
 
-async function desktopRequest<T>(path: string, init?: { method?: "GET" | "POST"; body?: unknown }): Promise<T> {
-  if (!isDesktop()) throw new Error("当前不在桌面客户端环境中");
-  const method = init?.method ?? (init?.body !== undefined ? "POST" : "GET");
-  const res = await fetch(path, {
-    method,
-    headers: {
-      ...secretHeader(),
-      ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}),
-    },
-    body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
-  });
+async function parseDesktopResponse<T>(res: Response): Promise<T> {
   const text = await res.text();
   let parsed: unknown = null;
   if (text) {
@@ -116,6 +106,20 @@ async function desktopRequest<T>(path: string, init?: { method?: "GET" | "POST";
     throw new Error(msg);
   }
   return parsed as T;
+}
+
+async function desktopRequest<T>(path: string, init?: { method?: "GET" | "POST"; body?: unknown }): Promise<T> {
+  if (!isDesktop()) throw new Error("当前不在桌面客户端环境中");
+  const method = init?.method ?? (init?.body !== undefined ? "POST" : "GET");
+  const res = await fetch(path, {
+    method,
+    headers: {
+      ...secretHeader(),
+      ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}),
+    },
+    body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+  });
+  return parseDesktopResponse<T>(res);
 }
 
 /** Standard base64url without padding (matches Go base64.RawURLEncoding). */
@@ -244,8 +248,24 @@ export interface DesktopForward {
   port: number;
 }
 
+export type DesktopOpenAction = "open" | "reveal" | "openWith";
+
 export async function desktopOpenExternal(url: string): Promise<void> {
   await desktopRequest("/_desktop/open-external", { body: { url } });
+}
+
+export async function desktopOpenPath(path: string, action: DesktopOpenAction): Promise<void> {
+  await desktopRequest("/_desktop/open-path", { body: { path, action } });
+}
+
+export async function desktopOpenCopy(name: string, bytes: ArrayBuffer, action: DesktopOpenAction): Promise<{ path: string }> {
+  const query = `name=${encodeURIComponent(name)}&action=${encodeURIComponent(action)}`;
+  const res = await fetch(`/_desktop/open-copy?${query}`, {
+    method: "POST",
+    headers: { ...secretHeader(), "Content-Type": "application/octet-stream" },
+    body: bytes,
+  });
+  return parseDesktopResponse<{ path: string }>(res);
 }
 
 export function desktopStartForward(node: string, port: number): Promise<DesktopForward> {

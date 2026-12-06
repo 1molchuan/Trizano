@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -32,14 +33,17 @@ import (
 const testSecret = "test-secret-123"
 
 type fakeNative struct {
-	mu          sync.Mutex
-	trayWebURL  string
-	lastNotify  [3]string
-	lastBadge   [2]uint32
-	openedURL   string
-	focused     bool
-	windowTheme string
-	permission  desktop.NotificationPermission
+	mu             sync.Mutex
+	trayWebURL     string
+	lastNotify     [3]string
+	lastBadge      [2]uint32
+	openedURL      string
+	openedPath     string
+	revealedPath   string
+	openedWithPath string
+	focused        bool
+	windowTheme    string
+	permission     desktop.NotificationPermission
 }
 
 func newFakeNative() *fakeNative {
@@ -49,6 +53,26 @@ func newFakeNative() *fakeNative {
 func (f *fakeNative) OpenExternal(url string) error {
 	f.mu.Lock()
 	f.openedURL = url
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeNative) OpenPath(path string) error {
+	f.mu.Lock()
+	f.openedPath = path
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeNative) ShowItemInFolder(path string) {
+	f.mu.Lock()
+	f.revealedPath = path
+	f.mu.Unlock()
+}
+
+func (f *fakeNative) OpenWith(path string) error {
+	f.mu.Lock()
+	f.openedWithPath = path
 	f.mu.Unlock()
 	return nil
 }
@@ -434,6 +458,41 @@ func TestProxySecurityAndControlAPI(t *testing.T) {
 	env.native.mu.Unlock()
 	if gotNotify != [3]string{"通知", "内容", "session-1"} {
 		t.Fatalf("notify args = %v", gotNotify)
+	}
+
+	// 5. open-copy writes the file to a fresh temp dir and invokes OpenPath.
+	req, _ = http.NewRequest(http.MethodPost, env.srv.Origin()+"/_desktop/open-copy?name=report.docx&action=open", bytes.NewReader([]byte("docx-bytes")))
+	req.Header.Set(desktop.SecretHeader, testSecret)
+	resp, err = env.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var copyRes struct {
+		Path string `json:"path"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&copyRes); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("open-copy status = %d, want 200", resp.StatusCode)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(copyRes.Path)) })
+	if filepath.Base(copyRes.Path) != "report.docx" {
+		t.Fatalf("open-copy basename = %q, want report.docx", filepath.Base(copyRes.Path))
+	}
+	gotBytes, err := os.ReadFile(copyRes.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotBytes) != "docx-bytes" {
+		t.Fatalf("open-copy content = %q, want docx-bytes", string(gotBytes))
+	}
+	env.native.mu.Lock()
+	gotOpenedPath := env.native.openedPath
+	env.native.mu.Unlock()
+	if gotOpenedPath != copyRes.Path {
+		t.Fatalf("OpenPath arg = %q, want %q", gotOpenedPath, copyRes.Path)
 	}
 }
 

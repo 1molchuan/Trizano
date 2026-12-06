@@ -1,11 +1,13 @@
-import { ClipboardCopyIcon, CopyIcon, DownloadIcon, UploadIcon } from "lucide-react";
+import { AppWindowIcon, ClipboardCopyIcon, CopyIcon, DownloadIcon, ExternalLinkIcon, FolderOpenIcon, UploadIcon } from "lucide-react";
 
 import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { absolutePath, download, rawUrl } from "~/components/panes/files/files";
 import { copyText } from "~/components/session/SessionActions";
 import { MenuItem } from "~/components/ui/menu";
+import { desktopPlatform, isDesktop } from "~/lib/desktop";
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
+import { openLocally } from "~/lib/openLocal";
 import { useSetting } from "~/lib/settings";
 import { useNode } from "~/state/store";
 
@@ -35,6 +37,24 @@ export function FileMenuItems(props: {
         <MenuItem onClick={() => openIn(editor.id, node, absolute, { line: props.line, directory })}>
           <editor.icon className="size-4" />在 {editor.title} 中打开
         </MenuItem>
+      )}
+      {!directory && isDesktop() && (
+        <>
+          <MenuItem onClick={() => openLocally(node, workspace, path, "open")}>
+            <ExternalLinkIcon />
+            用本机默认程序打开
+          </MenuItem>
+          <MenuItem onClick={() => openLocally(node, workspace, path, "reveal")}>
+            <FolderOpenIcon />
+            在本机文件夹中显示
+          </MenuItem>
+          {desktopPlatform() === "windows" && (
+            <MenuItem onClick={() => openLocally(node, workspace, path, "openWith")}>
+              <AppWindowIcon />
+              打开方式…
+            </MenuItem>
+          )}
+        </>
       )}
       <MenuItem onClick={() => void copyText(absolute, "已复制路径")}>
         <CopyIcon />
