@@ -196,8 +196,8 @@ function DocxPreview({ src, fallbackAction }: { src: string; fallbackAction: { l
       const res = await fetch(src);
       if (!res.ok) throw new Error((await res.text()).trim() || `读取文件失败（${res.status}）`);
       const [buf, { renderAsync }] = await Promise.all([res.arrayBuffer(), import("docx-preview")]);
-      if (!live || !container.current) return;
-      await renderAsync(buf, container.current);
+      if (!live) return;
+      await renderAsync(buf, container.current!);
       if (live) setState({ src });
     })().catch((err) => {
       if (live) setState({ src, error: err instanceof Error ? err.message : String(err) });
@@ -222,7 +222,7 @@ function DocxPreview({ src, fallbackAction }: { src: string; fallbackAction: { l
       <div
         ref={container}
         className={cn(
-          "pane-scroll size-full overflow-auto bg-[#e5e5e5] dark:bg-[#2a2a2a] [&_.docx-wrapper]:w-max! [&_.docx-wrapper]:min-w-full! [&_.docx-wrapper]:min-h-full! [&_.docx-wrapper]:bg-transparent!",
+          "pane-scroll size-full overflow-auto bg-muted [&_.docx-wrapper]:w-max! [&_.docx-wrapper]:min-w-full! [&_.docx-wrapper]:min-h-full! [&_.docx-wrapper]:bg-transparent!",
           loading && "invisible",
         )}
       />

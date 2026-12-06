@@ -455,10 +455,6 @@ func (s *Server) apiOpenPath(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	if body.Path == "" {
-		writeJSONError(w, http.StatusBadRequest, "缺少文件路径")
-		return
-	}
 	if !validOpenAction(body.Action) {
 		writeJSONError(w, http.StatusBadRequest, "无效的打开方式")
 		return
@@ -470,41 +466,27 @@ func (s *Server) apiOpenPath(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// apiOpenCopy writes the request body, a file of a remote node, to a fresh
+// temp dir (never over a copy the user may have edited) and opens it there.
 func (s *Server) apiOpenCopy(w http.ResponseWriter, r *http.Request) {
-	name := r.URL.Query().Get("name")
-	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") {
-		writeJSONError(w, http.StatusBadRequest, "无效的文件名")
+	name, action := r.URL.Query().Get("name"), r.URL.Query().Get("action")
+	if name != filepath.Base(name) || name == "." || name == ".." || !validOpenAction(action) {
+		writeJSONError(w, http.StatusBadRequest, "无效的文件名或打开方式")
 		return
 	}
-	action := r.URL.Query().Get("action")
-	if !validOpenAction(action) {
-		writeJSONError(w, http.StatusBadRequest, "无效的打开方式")
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("读取文件内容失败：%v", err))
 		return
 	}
-	base := filepath.Join(os.TempDir(), "trizano-open")
-	if err := os.MkdirAll(base, 0o700); err != nil {
-		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("无法创建临时目录：%v", err))
-		return
-	}
-	dir, err := os.MkdirTemp(base, "")
+	dir, err := os.MkdirTemp("", "trizano-open-")
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("无法创建临时目录：%v", err))
 		return
 	}
 	dst := filepath.Join(dir, name)
-	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
+	if err := os.WriteFile(dst, data, 0o600); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("无法写入临时文件：%v", err))
-		return
-	}
-	_, copyErr := io.Copy(f, r.Body)
-	closeErr := f.Close()
-	if copyErr != nil {
-		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("无法写入临时文件：%v", copyErr))
-		return
-	}
-	if closeErr != nil {
-		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("无法写入临时文件：%v", closeErr))
 		return
 	}
 	if err := s.runOpenAction(dst, action); err != nil {
