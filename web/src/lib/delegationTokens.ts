@@ -66,17 +66,3 @@ export function parseDelegationSegments(text: string): TextSegment[] {
   }
   return segments;
 }
-
-/** Extracts only the structured delegation / session-reference tokens from draft text. */
-export function extractDelegationTokens(text: string): DelegationToken[] {
-  return parseDelegationSegments(text).filter((s): s is DelegationToken => s.kind !== "text");
-}
-
-/** Removes a specific token occurrence (plus one trailing space if present) from text. */
-export function removeDelegationToken(text: string, token: Pick<DelegationToken, "start" | "end">): string {
-  let end = token.end;
-  if (text[end] === " ") end++;
-  const before = text.slice(0, token.start);
-  const after = text.slice(end);
-  return `${before}${after}`;
-}

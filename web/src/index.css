@@ -1349,3 +1349,12 @@ html.dark .shiki mark {
   border-radius: 0.75rem;
   animation: quote-flash 1.4s ease-out;
 }
+
+/* The composer's placeholder, on the empty first line of its editor (Tiptap's Placeholder). */
+[data-composer-input] p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: var(--placeholder);
+}

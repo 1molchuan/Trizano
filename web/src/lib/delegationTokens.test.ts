@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { extractDelegationTokens, parseDelegationSegments, removeDelegationToken } from "./delegationTokens";
+import { parseDelegationSegments } from "./delegationTokens";
 
 describe("delegationTokens", () => {
   it("parses delegate and session chips alongside plain text", () => {
@@ -24,12 +24,5 @@ describe("delegationTokens", () => {
       sessionName: "sessions/s9",
     });
     expect(segs[4]).toEqual({ kind: "text", text: " 修复" });
-  });
-
-  it("extracts tokens and removes a chosen token cleanly", () => {
-    const text = "[#Claude Code](trizano-delegate://local-self/claude) 检查测试";
-    const tokens = extractDelegationTokens(text);
-    expect(tokens).toHaveLength(1);
-    expect(removeDelegationToken(text, tokens[0]!)).toBe("检查测试");
   });
 });
