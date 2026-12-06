@@ -17,7 +17,7 @@ import {
   ServerIcon,
   type LucideIcon,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { NodeState } from "@trizano/proto/hub/v1/node";
 
@@ -39,7 +39,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "~/components/ui/menu";
-import { agentLabel } from "~/lib/rateLimits";
+import { agentLabel, agentRank } from "~/lib/rateLimits";
 import { isUnseenCompletion, markManySeen, useSeenRevision } from "~/lib/seen";
 import { setSetting, useSetting, type DeviceSettings } from "~/lib/settings";
 import { cn } from "~/lib/utils";
@@ -69,8 +69,13 @@ const STATUS_CATS: { id: StatusCat; label: string; icon: LucideIcon }[] = [
   { id: "idle", label: "空闲", icon: CircleCheckIcon },
 ];
 
-const AGENT_RANK: Record<string, number> = { claude: 0, codex: 1, antigravity: 2 };
-const agentOrder = (agent: string) => AGENT_RANK[agent] ?? 99;
+type Detail = "sidebarShowTime" | "sidebarShowWorkspace" | "sidebarShowMachine" | "sidebarShowBranch";
+
+const DETAILS: { setting: Detail; label: string; icon: LucideIcon }[] = [
+  { setting: "sidebarShowWorkspace", label: "工作区", icon: FolderIcon },
+  { setting: "sidebarShowMachine", label: "机器", icon: ServerIcon },
+  { setting: "sidebarShowBranch", label: "分支", icon: GitBranchIcon },
+];
 
 /** Section header above the session list: grouping label (folds the whole list), layered filter menu, and add-workspace action. */
 export function SidebarSectionBar() {
@@ -84,10 +89,6 @@ export function SidebarSectionBar() {
   const group = useSetting("sidebarGroup");
   const sort = useSetting("sessionSort");
   const hideChildSessions = useSetting("hideChildSessions");
-  const showTime = useSetting("sidebarShowTime");
-  const showWorkspace = useSetting("sidebarShowWorkspace");
-  const showMachine = useSetting("sidebarShowMachine");
-  const showBranch = useSetting("sidebarShowBranch");
 
   const groupLabel = GROUPINGS.find((g) => g.id === group)!.label;
   const hasFilters = filtersActive(view);
@@ -103,7 +104,7 @@ export function SidebarSectionBar() {
     for (const id of nodeOrder) {
       for (const s of Object.values(nodes[id]!.sessions)) seen.add(s.agent);
     }
-    return [...seen].sort((a, b) => agentOrder(a) - agentOrder(b) || a.localeCompare(b));
+    return [...seen].sort((a, b) => agentRank(a) - agentRank(b) || a.localeCompare(b));
   }, [nodes, nodeOrder]);
 
   const unread = useMemo(() => {
@@ -148,10 +149,7 @@ export function SidebarSectionBar() {
                 <MenuRadioGroup value={group} onValueChange={(v) => setSetting("sidebarGroup", v as SidebarGroup)}>
                   {GROUPINGS.map(({ id, label, icon: Icon }) => (
                     <MenuRadioItem key={id} value={id} closeOnClick={false}>
-                      <span className="flex items-center gap-2">
-                        <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-                        <span>{label}</span>
-                      </span>
+                      <IconLabel icon={Icon}>{label}</IconLabel>
                     </MenuRadioItem>
                   ))}
                 </MenuRadioGroup>
@@ -163,10 +161,7 @@ export function SidebarSectionBar() {
                 <MenuRadioGroup value={sort} onValueChange={(v) => setSetting("sessionSort", v as SessionSort)}>
                   {SORTS.map(({ id, label, icon: Icon }) => (
                     <MenuRadioItem key={id} value={id} closeOnClick={false}>
-                      <span className="flex items-center gap-2">
-                        <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-                        <span>{label}</span>
-                      </span>
+                      <IconLabel icon={Icon}>{label}</IconLabel>
                     </MenuRadioItem>
                   ))}
                 </MenuRadioGroup>
@@ -176,36 +171,13 @@ export function SidebarSectionBar() {
               <MenuSubTrigger>显示</MenuSubTrigger>
               <MenuSubPopup className="w-40">
                 <MenuCheckboxItem checked={!hideChildSessions} onCheckedChange={(v) => setSetting("hideChildSessions", !v)}>
-                  <span className="flex items-center gap-2">
-                    <ListTreeIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                    <span>子会话</span>
-                  </span>
+                  <IconLabel icon={ListTreeIcon}>子会话</IconLabel>
                 </MenuCheckboxItem>
-                <MenuCheckboxItem checked={showTime} onCheckedChange={(v) => setSetting("sidebarShowTime", v)}>
-                  <span className="flex items-center gap-2">
-                    <ClockIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                    <span>时间</span>
-                  </span>
-                </MenuCheckboxItem>
+                <ShowItem setting="sidebarShowTime" label="时间" icon={ClockIcon} />
                 <MenuSeparator />
-                <MenuCheckboxItem checked={showWorkspace} onCheckedChange={(v) => setSetting("sidebarShowWorkspace", v)}>
-                  <span className="flex items-center gap-2">
-                    <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                    <span>工作区</span>
-                  </span>
-                </MenuCheckboxItem>
-                <MenuCheckboxItem checked={showMachine} onCheckedChange={(v) => setSetting("sidebarShowMachine", v)}>
-                  <span className="flex items-center gap-2">
-                    <ServerIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                    <span>机器</span>
-                  </span>
-                </MenuCheckboxItem>
-                <MenuCheckboxItem checked={showBranch} onCheckedChange={(v) => setSetting("sidebarShowBranch", v)}>
-                  <span className="flex items-center gap-2">
-                    <GitBranchIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                    <span>分支</span>
-                  </span>
-                </MenuCheckboxItem>
+                {DETAILS.map((d) => (
+                  <ShowItem key={d.setting} {...d} />
+                ))}
               </MenuSubPopup>
             </MenuSub>
             <MenuGroup>
@@ -230,10 +202,7 @@ export function SidebarSectionBar() {
                       checked={!view.hiddenStatuses.includes(id)}
                       onCheckedChange={() => sidebarView.toggleHidden("hiddenStatuses", id)}
                     >
-                      <span className="flex items-center gap-2">
-                        <Icon className="size-3.5 shrink-0 text-muted-foreground" />
-                        <span>{label}</span>
-                      </span>
+                      <IconLabel icon={Icon}>{label}</IconLabel>
                     </MenuCheckboxItem>
                   ))}
                 </MenuSubPopup>
@@ -268,13 +237,10 @@ export function SidebarSectionBar() {
                           checked={!view.hiddenNodes.includes(id)}
                           onCheckedChange={() => sidebarView.toggleHidden("hiddenNodes", id)}
                         >
-                          <span className="flex items-center gap-2">
-                            <MonitorIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                            <span className="truncate">
-                              {n.title}
-                              {!online && " · 离线"}
-                            </span>
-                          </span>
+                          <IconLabel icon={MonitorIcon}>
+                            {n.title}
+                            {!online && " · 离线"}
+                          </IconLabel>
                         </MenuCheckboxItem>
                       );
                     })}
@@ -310,5 +276,25 @@ export function SidebarSectionBar() {
         onCreated={(node, workspace) => void navigate({ to: "/", search: { node, workspace } })}
       />
     </div>
+  );
+}
+
+/** A menu entry's icon and name. */
+function IconLabel({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="truncate">{children}</span>
+    </span>
+  );
+}
+
+/** Whether rows show one more detail. */
+function ShowItem({ setting, label, icon }: { setting: Detail; label: string; icon: LucideIcon }) {
+  const on = useSetting(setting);
+  return (
+    <MenuCheckboxItem checked={on} onCheckedChange={(v) => setSetting(setting, v)}>
+      <IconLabel icon={icon}>{label}</IconLabel>
+    </MenuCheckboxItem>
   );
 }

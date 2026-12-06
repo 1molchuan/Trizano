@@ -145,7 +145,6 @@ export function SessionRow({
   const subMachine = place || showMachine;
   const subWorkspace = place || showWorkspace;
   const subBranch = showBranch && session.worktreeBranch !== "";
-  const hasMeta = Boolean(awayNode || (toggle && kids) || tail);
 
   return (
     <ContextMenu>
@@ -199,26 +198,24 @@ export function SessionRow({
             }
             onTitleDoubleClick={renameShown}
             meta={
-              hasMeta ? (
-                <>
-                  {awayNode && <span className="text-[11px] text-sidebar-muted-foreground/80">@{awayNode}</span>}
-                  {toggle && kids && (
-                    <span
-                      className={cn(
-                        "text-[10px] leading-4 tabular-nums",
-                        childrenOpen
-                          ? "px-0.5 text-sidebar-muted-foreground/70"
-                          : kids.waiting > 0
-                            ? cn("rounded bg-amber-500/18 px-1 dark:bg-amber-300/18", STATUS.waiting.text)
-                            : "rounded bg-sidebar-accent/70 px-1 text-sidebar-muted-foreground",
-                      )}
-                    >
-                      {kids.total}
-                    </span>
-                  )}
-                  {tail}
-                </>
-              ) : undefined
+              <>
+                {awayNode && <span className="text-[11px] text-sidebar-muted-foreground/80">@{awayNode}</span>}
+                {toggle && kids && (
+                  <span
+                    className={cn(
+                      "text-[10px] leading-4 tabular-nums",
+                      childrenOpen
+                        ? "px-0.5 text-sidebar-muted-foreground/70"
+                        : kids.waiting > 0
+                          ? cn("rounded bg-amber-500/18 px-1 dark:bg-amber-300/18", STATUS.waiting.text)
+                          : "rounded bg-sidebar-accent/70 px-1 text-sidebar-muted-foreground",
+                    )}
+                  >
+                    {kids.total}
+                  </span>
+                )}
+                {tail}
+              </>
             }
             action={
               archived ? (
@@ -375,7 +372,7 @@ function Row({
   titleGenerating?: boolean;
   subtitle?: ReactNode;
   onTitleDoubleClick?: () => void;
-  meta?: ReactNode;
+  meta: ReactNode;
   /** Shown over meta while the row is hovered. */
   action?: ReactNode;
 } & Omit<ComponentProps<"li">, "prefix">) {
@@ -425,16 +422,14 @@ function Row({
             </span>
             {subtitle}
           </span>,
-          meta && (
-            <span
-              className={cn(
-                "flex shrink-0 items-center gap-1.5",
-                action && "group-has-focus-visible/row:invisible group-hover/row:invisible group-has-data-confirming/row:invisible",
-              )}
-            >
-              {meta}
-            </span>
-          ),
+          <span
+            className={cn(
+              "flex shrink-0 items-center gap-1.5",
+              action && "group-has-focus-visible/row:invisible group-hover/row:invisible group-has-data-confirming/row:invisible",
+            )}
+          >
+            {meta}
+          </span>,
         )}
       </Hint>
       {toggle && (

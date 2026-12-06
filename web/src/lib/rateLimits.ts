@@ -32,7 +32,7 @@ export interface Pace {
   warn: boolean;
 }
 
-function agentRank(agent: string): number {
+export function agentRank(agent: string): number {
   return AGENT_ORDER[agent] ?? 99;
 }
 
