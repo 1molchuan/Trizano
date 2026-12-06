@@ -123,7 +123,7 @@ Manifests use **JSONC** (`//` comments and trailing commas are allowed). The top
 | `title` | Yes | Display name shown on the setup card |
 | `description` | No | One-line summary shown under the title |
 | `script` | Yes | Path to the `.star` file, **relative to the manifest's directory** |
-| `writable` | No | Default `false` (all read-only). Set `true` to open an isolated Git worktree branch and allow per-step `write=True` (see Chapter 7) |
+| `writable` | No | Default `false` (read-only mode). Set `true` to open an isolated Git worktree branch and allow per-step `write=True` (see Chapter 7) |
 | `roles` | Yes | Role definitions (at least one) |
 | `defaults` | Yes | Default budgets (`maxRounds` required and ≥ 1; `maxWallSeconds` in seconds; `maxCostUsd` in USD, `0` = unlimited) |
 
@@ -443,7 +443,7 @@ room.ask(targets, "User follow-up: " + ans.text, group = "Follow-Up")
 
 This chapter solves one problem: **let agents edit code and run tests inside a discussion, then have others review read-only—without ever dirtying your current Git branch**.
 
-All rooms are read-only by default. To enable editing safely, remember three rules (see [Discussion Rooms](Discussion-Rooms.md#participant-child-sessions-and-approval-proxying) for the underlying worktree and posture-switching mechanics):
+Modes are read-only by default (their card on the setup page says 「只读」, Read-only). To enable editing safely, remember three rules (see [Discussion Rooms](Discussion-Rooms.md#participant-child-sessions-and-approval-proxying) for the underlying worktree and posture-switching mechanics):
 
 1. **Declare `"writable": true` in the manifest**: On room creation, the Node automatically creates an isolated Git worktree on branch `discussion/<session-id>`. Everyone runs inside it, **your current branch is never touched, and nothing is ever auto-committed**. Afterward you can review, commit, merge, or delete the worktree in the Git pane. (Creating a writable room in a non-Git workspace returns an error.)
 2. **Grant write access per step with `write = True`**: Even inside a writable room, every step defaults to read-only. Only the speakers asked in a step with `room.ask(..., write = True)` can edit files and run commands; on the next read step the engine switches them back to read-only. When multiple speakers share a write step, pass `parallel = False` so they do not overwrite each other.

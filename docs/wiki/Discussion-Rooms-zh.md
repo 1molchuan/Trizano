@@ -60,7 +60,7 @@ flowchart TB
 |---|---|---|---|---|
 | `committee` | 圆桌会诊 | `member`（2–6） | 3 轮 / 1800 秒 | 全员先无可见上下文独立盲答，随后多轮增量交叉质询，直到无待处理插话且全员 `STATUS=PASS` 或 `STANCE` 收敛，最后由主席综合共识、分歧与建议。 |
 | `oxford` | 正反辩论 | `pro`（1–2）、`con`（1–2）、`judge`（1，主席） | 3 轮 / 1800 秒 | 正反方先独立立论，再多轮交锋质询直至全员 `PASS`，最后由中立裁判依据完整交锋证据裁决。 |
-| `review` | 方案评审 | `author`（1，主席）、`reviewer`（1–4） | 4 轮 / 1800 秒 | 主讲人先单独陈述方案，多位评审者并行独立盲审（互不可见），再由主讲人与评审者共同答辩复审至全员 `PASS` 或立场收敛，最后输出评审结论清单（全员只读）。 |
+| `review` | 方案评审 | `author`（1，主席）、`reviewer`（1–4） | 4 轮 / 1800 秒 | 主讲人先单独陈述方案，多位评审者并行独立盲审（互不可见），再由主讲人与评审者共同答辩复审至全员 `PASS` 或立场收敛，最后输出评审结论清单。 |
 | `knockout` | 方案淘汰赛 | `contender`（2–8）、`judge`（1，主席） | 16 轮 / 3600 秒 | 选手两两分组对决（奇数轮空直接晋级），裁判逐场评出 `WINNER` 并标注 `winner`/`eliminated` 与 `advance` 晋级边；若裁判未给出有效胜者则调用 `ask_user` 请用户裁定，最后由裁判作冠军点评。 |
 | `moderated` | 主持人点名 | `host`（1，主席）、`member`（2–6） | 12 轮 / 1800 秒 | 主持人每轮拆解焦点并在 `NEXT` 中点名下一位发言成员（缺失时自动选发言最少者），被点名成员增量回应，直到主持人给出 `DONE: true`（或连续点同一人），最后由主持人总结。 |
 
@@ -147,7 +147,7 @@ trizano-h3 discuss modes --dry-run my-mode --participants claude,codex,opencode 
 Web 端把「发现与启动」放在新建会话页，把「编辑与实时验证」放在内置 IDE 中（目前仅编辑仓库级 `.trizano/`；已开房间因快照冻结不受修改影响）：
 
 1. **建房页模式网格与卡片菜单**（`web/src/components/DiscussionSetup.tsx`）：
-   - 切换至「讨论室」后经 `ListDiscussionModes` 加载全部模式，标出来源角标（`内置` / `用户` / `仓库` / 覆盖内置时的 `已自定义`）及模式读写标签（`全员只读` / `可写（独立分支）`），并经 `PreviewDiscussion`（400ms 防抖）展示流程示意树。在 Git 窗格的 Worktrees 卡片中也可点「发起讨论」，带着对应 `worktree_path` 跳转建房页并沿用该 worktree。
+   - 切换至「讨论室」后经 `ListDiscussionModes` 加载全部模式，标出来源角标（`内置` / `用户` / `仓库` / 覆盖内置时的 `已自定义`）及每张模式卡片上的读写标签（`只读` / `可写（独立分支）`），并经 `PreviewDiscussion`（400ms 防抖）展示流程示意树。在 Git 窗格的 Worktrees 卡片中也可点「发起讨论」，带着对应 `worktree_path` 跳转建房页并沿用该 worktree。
    - 建房页提供「每轮结束后由我决定」开关（写入 `DiscussionConfig.human_checkpoints` → `room.human`）：打开时自动将最多轮数调至上限并带入流程预览（预览树会显示人工关口节点），关闭时恢复模式默认值。
    - 点击每张有效卡片右上角「⋯」：内置模式提供「自定义此模式」（调用 `CreateDiscussionMode(override=true)` 在 `.trizano/` 生成同 ID 覆盖副本并跳到 IDE）与「基于此新建模式」；仓库模式提供「在 IDE 中编辑」「基于此新建模式」及「恢复默认」/「删除模式」（`DeleteDiscussionMode`）；用户级模式提供「复制到当前仓库以编辑」。
    - 损坏的仓库模式卡片会置灰显示错误原文，并提供「在 IDE 中修复」直接跳到出错的清单或脚本行。
