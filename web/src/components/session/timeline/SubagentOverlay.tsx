@@ -11,6 +11,8 @@ import type { Agent } from "@trizano/proto/node/v1/agent";
 import { ItemSchema, TurnOutcome, type Item } from "@trizano/proto/node/v1/item";
 import { SessionState, type Session } from "@trizano/proto/node/v1/session";
 
+import { MarkdownUrlContext } from "~/components/Markdown";
+import { openBrowserUrl } from "~/components/panes/browser/open";
 import { useSessionHandlers } from "~/components/session/useSessionHandlers";
 import { SubagentSpinner } from "~/components/SubagentMarks";
 import { Button } from "~/components/ui/button";
@@ -168,6 +170,11 @@ function DelegatedOverlayContent({
   const timeline = useTimeline(nodeId, sessionName);
   const handlers = useSessionHandlers(nodeId, sessionName, scope);
   const agent = node?.agents.find((a) => a.id === session?.agent);
+  const workspace = session?.workspace;
+  const openUrl = useMemo(
+    () => (workspace !== undefined ? (url: string) => void openBrowserUrl(scope, nodeId, workspace, url) : undefined),
+    [scope, nodeId, workspace],
+  );
 
   useEffect(() => {
     if (live && node) void attempt("无法打开子代理会话", () => openTimeline(nodeId, sessionName));
@@ -185,22 +192,24 @@ function DelegatedOverlayContent({
           {live ? "找不到这个子代理会话" : <Spinner />}
         </div>
       ) : (
-        <Timeline
-          key={`${nodeId}/${sessionName}`}
-          nodeId={nodeId}
-          session={session}
-          agent={agent}
-          items={timeline?.items}
-          earlier={timeline?.earlier ?? 0}
-          onLoadEarlier={() => attempt("无法加载更早的对话", () => loadTimeline(nodeId, sessionName, true))}
-          onAnswer={handlers.onAnswer}
-          onOpenFile={handlers.onOpenFile}
-          onRunCommand={handlers.onRunCommand}
-          resolveMediaUrl={handlers.resolveMediaUrl}
-          onOpenSubagent={onOpenSubagent}
-          stickyUser={false}
-          bottomInset={12}
-        />
+        <MarkdownUrlContext value={openUrl}>
+          <Timeline
+            key={`${nodeId}/${sessionName}`}
+            nodeId={nodeId}
+            session={session}
+            agent={agent}
+            items={timeline?.items}
+            earlier={timeline?.earlier ?? 0}
+            onLoadEarlier={() => attempt("无法加载更早的对话", () => loadTimeline(nodeId, sessionName, true))}
+            onAnswer={handlers.onAnswer}
+            onOpenFile={handlers.onOpenFile}
+            onRunCommand={handlers.onRunCommand}
+            resolveMediaUrl={handlers.resolveMediaUrl}
+            onOpenSubagent={onOpenSubagent}
+            stickyUser={false}
+            bottomInset={12}
+          />
+        </MarkdownUrlContext>
       )}
     </OverlayFrame>
   );

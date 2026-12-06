@@ -6,6 +6,8 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
+import { MarkdownUrlContext } from "~/components/Markdown";
+import { openBrowserUrl } from "~/components/panes/browser/open";
 import { PaneArea } from "~/components/panes/PaneArea";
 import { askInSideChat } from "~/components/panes/sidechat/SideChatPane";
 import { ChatHeader } from "~/components/session/ChatHeader";
@@ -242,6 +244,14 @@ export function SessionView({
   }, [scrolledAway, composerHeight]);
   const timelineBottomInset = scrolledAway ? Math.max(composerHeight, reservedHeight) : composerHeight;
 
+  const wsName = workspace?.name;
+  const openUrl = useCallback(
+    (url: string) => {
+      void openBrowserUrl(scope, nodeId, wsName!, url);
+    },
+    [scope, nodeId, wsName],
+  );
+
   if (!node || !session || !workspace) {
     if (!pane.isMulti) return <MissingView loading={!live} message="找不到这个会话" />;
     const titleBar = hasCustomTitleBar();
@@ -272,7 +282,8 @@ export function SessionView({
   const isDiscussion = isDiscussionSession(session);
 
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1 bg-background">
+    <MarkdownUrlContext value={openUrl}>
+      <div className="relative flex min-h-0 min-w-0 flex-1 bg-background">
       {/* The chat and the panes beside it: a maximized pane covers both, up to the work rail. */}
       {/* A composer floating over the maximized Git pane: its views scroll their ends out from under it. */}
       <div
@@ -433,6 +444,7 @@ export function SessionView({
         initialAgentId={handoff.agentId}
         onCreated={showMade}
       />
-    </div>
+      </div>
+    </MarkdownUrlContext>
   );
 }
