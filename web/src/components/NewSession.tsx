@@ -37,7 +37,7 @@ import { hasCustomTitleBar, onDesktopDragMouseDown } from "~/lib/desktop";
 import {
   DISCUSSION_AGENT_ID,
   defaultDiscussionForMode,
-  modeHasEditableRole,
+  modeIsWritable,
   toDiscussionConfig,
   validateDiscussionParticipants,
   type DraftDiscussion,
@@ -495,8 +495,8 @@ export function NewSession({
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-clay/30 bg-clay/10 px-2.5 py-0.5 text-[11px] text-clay">
                     <UsersIcon className="size-3" />
                     <span>
-                      {selectedMode.title} · {discussionDraft.participants.length} 位
-                      {modeHasEditableRole(selectedMode) ? "参与者（可写）" : "只读参与者"} · 最多 {discussionDraft.maxRounds} 轮
+                      {selectedMode.title} · {discussionDraft.participants.length} 位 ·{" "}
+                      {modeIsWritable(selectedMode) ? "可写（独立分支）" : "全员只读"} · 最多 {discussionDraft.maxRounds} 轮
                     </span>
                   </span>
                 )

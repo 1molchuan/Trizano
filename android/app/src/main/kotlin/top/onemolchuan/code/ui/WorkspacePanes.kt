@@ -73,11 +73,11 @@ import trizano.node.v1.GitChange
 import trizano.node.v1.GitDiffScope
 import trizano.node.v1.GitFile
 import trizano.node.v1.GitStatus
-import trizano.node.v1.ReadFileResponse
 import trizano.node.v1.getGitDiffRequest
 import trizano.node.v1.getGitStatusRequest
 import trizano.node.v1.listCommitsRequest
 import trizano.node.v1.listDirectoryRequest
+import trizano.node.v1.readExternalFileRequest
 import trizano.node.v1.readFileRequest
 import trizano.node.v1.searchFilesRequest
 import top.onemolchuan.code.net.Hub
@@ -946,6 +946,19 @@ private fun FileEntryRow(
     }
 }
 
+private val WINDOWS_DRIVE_RE = Regex("^[A-Za-z]:[/\\\\]")
+
+private fun isExternalPath(path: String): Boolean =
+    path.startsWith("/") || path.startsWith("~/") || WINDOWS_DRIVE_RE.containsMatchIn(path)
+
+private data class PreviewFile(
+    val size: Long,
+    val mimeType: String,
+    val text: String,
+    val binary: Boolean,
+    val truncated: Boolean,
+)
+
 @Composable
 private fun FilePreviewPane(
     hub: Hub,
@@ -956,7 +969,9 @@ private fun FilePreviewPane(
     onBack: () -> Unit,
 ) {
     val fileApi = remember(hub, nodeId) { hub.node(nodeId).files }
-    var meta by remember(path) { mutableStateOf<ReadFileResponse?>(null) }
+    val external = remember(path) { isExternalPath(path) }
+    val fileName = remember(path) { path.substringAfterLast('/').substringAfterLast('\\') }
+    var meta by remember(path) { mutableStateOf<PreviewFile?>(null) }
     var bitmap by remember(path) { mutableStateOf<ImageBitmap?>(null) }
     var loading by remember(path) { mutableStateOf(true) }
     var error by remember(path) { mutableStateOf<String?>(null) }
@@ -966,11 +981,18 @@ private fun FilePreviewPane(
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     var copied by remember(path) { mutableStateOf(false) }
+    var pathCopied by remember(path) { mutableStateOf(false) }
 
     LaunchedEffect(copied) {
         if (copied) {
             delay(1_400)
             copied = false
+        }
+    }
+    LaunchedEffect(pathCopied) {
+        if (pathCopied) {
+            delay(1_400)
+            pathCopied = false
         }
     }
 
@@ -980,13 +1002,19 @@ private fun FilePreviewPane(
         bitmap = null
         meta = null
         try {
-            val res = fileApi.readFile(readFileRequest {
-                this.workspace = workspace
-                this.path = path
-            }).getOrThrow()
-            meta = res
-            if (isImagePathOrMime(path, res.mimeType)) {
-                val raw = hub.fetchRawFileBytes(nodeId, workspace, path)
+            val loaded = if (external) {
+                val res = fileApi.readExternalFile(readExternalFileRequest { this.path = path }).getOrThrow()
+                PreviewFile(res.file.size, res.mimeType, res.text, res.binary, truncated = false)
+            } else {
+                val res = fileApi.readFile(readFileRequest {
+                    this.workspace = workspace
+                    this.path = path
+                }).getOrThrow()
+                PreviewFile(res.file.size, res.mimeType, res.text, res.binary, res.truncated)
+            }
+            meta = loaded
+            if (isImagePathOrMime(path, loaded.mimeType)) {
+                val raw = if (external) hub.fetchMediaFileBytes(nodeId, path) else hub.fetchRawFileBytes(nodeId, workspace, path)
                 bitmap = withContext(Dispatchers.Default) { decodeSampledBitmap(raw, 2048) }
             }
         } catch (e: CancellationException) {
@@ -1015,17 +1043,24 @@ private fun FilePreviewPane(
                 containerColor = extra.raised,
                 borderColor = extra.ring,
             )
-            Column(Modifier.weight(1f)) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clickable {
+                        clipboard.setText(AnnotatedString(path))
+                        pathCopied = true
+                    },
+            ) {
                 Text(
-                    path.substringAfterLast('/'),
+                    fileName,
                     style = MaterialTheme.typography.titleSmall,
                     color = cs.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 val info = buildList {
-                    add(path)
-                    meta?.file?.size?.takeIf { it > 0 }?.let { add(formatBytes(it)) }
+                    add(if (pathCopied) "已复制路径" else path)
+                    meta?.size?.takeIf { it > 0 }?.let { add(formatBytes(it)) }
                 }.joinToString(" · ")
                 Muted(info)
             }
@@ -1054,7 +1089,18 @@ private fun FilePreviewPane(
                 CircularProgressIndicator(Modifier.size(24.dp))
             }
             error != null -> Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                Text("无法读取文件：$error", color = cs.error)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("无法读取文件：$error", color = cs.error)
+                    Muted(path)
+                    PillChip(
+                        label = if (pathCopied) "已复制路径" else "复制路径",
+                        onClick = {
+                            clipboard.setText(AnnotatedString(path))
+                            pathCopied = true
+                        },
+                        textColor = if (pathCopied) extra.success else cs.onSurface,
+                    )
+                }
             }
             bitmap != null -> {
                 Column(
@@ -1089,7 +1135,7 @@ private fun FilePreviewPane(
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("二进制文件", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
                             Muted("类型：${meta!!.mimeType.ifBlank { "application/octet-stream" }}")
-                            Muted("大小：${formatBytes(meta!!.file.size)}")
+                            Muted("大小：${formatBytes(meta!!.size)}")
                         }
                     }
                 }
@@ -1124,7 +1170,7 @@ private fun FilePreviewPane(
 
     if (fullscreenImage && bitmap != null) {
         FullscreenImageDialog(
-            title = path.substringAfterLast('/'),
+            title = fileName,
             bitmap = bitmap!!,
             onDismiss = { fullscreenImage = false },
         )

@@ -170,7 +170,7 @@ export function ChatHeader(props: {
           {session.worktreeBranch && (
             <span
               title={session.worktreePath ? `Git Worktree: ${session.worktreePath}` : session.worktreeBranch}
-              className={cn(crumbChip, "hidden max-w-44 font-mono @3xl/header:inline-flex")}
+              className={cn(crumbChip, "hidden max-w-44 font-mono @xl/header:inline-flex")}
             >
               <GitBranchIcon className="size-3 shrink-0 text-clay" />
               <span className="truncate">{session.worktreeBranch}</span>

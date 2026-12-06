@@ -260,7 +260,7 @@ fun DiscussionGraphCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     for (path in graph.artifactsList) {
-                        val label = path.substringAfterLast('/').ifBlank { path }
+                        val label = path.substringAfterLast('/').substringAfterLast('\\').ifBlank { path }
                         Row(
                             Modifier
                                 .clip(CircleShape)

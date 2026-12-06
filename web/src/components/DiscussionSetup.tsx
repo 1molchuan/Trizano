@@ -14,6 +14,7 @@ import { closeFileTab } from "~/components/panes/files/FileEditor";
 import { DiscussionGraphCard } from "~/components/session/timeline/DiscussionGraphCard";
 import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
+import { Hint } from "~/components/ui/hint";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Switch } from "~/components/ui/switch";
 import {
@@ -21,13 +22,14 @@ import {
   defaultDiscussionForMode,
   maxParticipantsForMode,
   minParticipantsForMode,
-  modeHasEditableRole,
+  modeIsWritable,
   modeSourceLabel,
   pickDefaultRole,
   toDiscussionConfig,
   uniqueParticipantName,
   validateDiscussionParticipants,
   workspaceModeScriptPath,
+  WRITABLE_MODE_HINT,
   type DraftDiscussion,
   type DraftParticipant,
 } from "~/lib/discussion";
@@ -70,7 +72,7 @@ export function DiscussionSetup({
 }) {
   const navigate = useNavigate();
   const enabledAgents = agents.filter((a) => a.unavailableReason === "");
-  const editable = selectedMode ? modeHasEditableRole(selectedMode) : false;
+  const writable = selectedMode ? modeIsWritable(selectedMode) : false;
   const minParticipants = selectedMode ? minParticipantsForMode(selectedMode) : 2;
   const maxParticipants = selectedMode ? maxParticipantsForMode(selectedMode) : null;
   const maxRoundsCap = selectedMode ? Math.max(16, selectedMode.defaults!.maxRounds) : 16;
@@ -270,19 +272,25 @@ export function DiscussionSetup({
           </span>
           <span className="font-medium text-foreground text-sm">多智能体讨论室</span>
           {selectedMode && (
-            <span
-              className={cn(
-                "rounded-full px-2 py-0.5 text-[11px]",
-                editable
-                  ? "border border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300"
-                  : "bg-clay/10 text-clay",
-              )}
-            >
-              {editable ? "可写" : "全员只读"}
-            </span>
+            <Hint label={writable ? WRITABLE_MODE_HINT : undefined} side="bottom">
+              <span
+                className={cn(
+                  "rounded-full px-2 py-0.5 text-[11px]",
+                  writable
+                    ? "border border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300"
+                    : "bg-clay/10 text-clay",
+                )}
+              >
+                {writable ? "可写（独立分支）" : "全员只读"}
+              </span>
+            </Hint>
           )}
         </div>
       </div>
+
+      {writable && (
+        <p className="mb-2.5 text-[11px] text-amber-700/90 dark:text-amber-300/90">{WRITABLE_MODE_HINT}</p>
+      )}
 
       {loading && modes.length === 0 ? (
         <p className="py-3 text-center text-muted-foreground text-xs">正在加载讨论模式…</p>
@@ -292,7 +300,7 @@ export function DiscussionSetup({
             const broken = info.error !== "";
             const mode = info.mode;
             const active = !broken && mode !== undefined && mode.id === selectedMode?.id;
-            const canEdit = !broken && mode !== undefined && modeHasEditableRole(mode);
+            const modeWritable = !broken && mode !== undefined && modeIsWritable(mode);
             const title = mode?.title || mode?.id || info.path || "清单解析失败";
             const customized = info.source === "workspace" && info.overridesBuiltin;
             return (
@@ -338,9 +346,12 @@ export function DiscussionSetup({
                     >
                       {modeSourceLabel(info.source, info.overridesBuiltin)}
                     </span>
-                    {canEdit && (
-                      <span className="rounded-full border border-amber-500/35 bg-amber-500/12 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
-                        可写
+                    {modeWritable && (
+                      <span
+                        title={WRITABLE_MODE_HINT}
+                        className="rounded-full border border-amber-500/35 bg-amber-500/12 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300"
+                      >
+                        可写（独立分支）
                       </span>
                     )}
                   </div>
