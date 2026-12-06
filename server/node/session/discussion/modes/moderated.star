@@ -61,9 +61,8 @@ def run(room):
 
 def finale(room):
     room.stage("主持总结")
-    res = room.ask(
+    room.ask(
         room.chair,
         "作为主持人，请回顾整场讨论并分三节输出定稿：1) 核心共识；2) 关键权衡与未决风险；3) 建议行动项。",
         see = "all",
     )
-    room.write("summary.md", res[0].text)

@@ -36,6 +36,7 @@ const (
 	reqMark
 	reqReadFile
 	reqWriteFile
+	reqDiff
 )
 
 type seeKind int
@@ -57,6 +58,7 @@ type askRequest struct {
 	outputs        []OutputSpec
 	parallel       bool
 	group          string
+	write          *bool
 }
 
 type askUserRequest struct {
@@ -279,7 +281,7 @@ func (r *roomVal) Hash() (uint32, error) { return 0, errors.New("unhashable type
 func (r *roomVal) AttrNames() []string {
 	return []string{
 		"ask", "ask_user", "budget", "by_role", "chair",
-		"cost", "dir", "elapsed", "entries", "human", "link", "mark",
+		"cost", "diff", "dir", "elapsed", "entries", "human", "link", "mark",
 		"participants", "read", "rounds", "say", "stage", "steers", "topic", "write",
 	}
 }
@@ -324,6 +326,8 @@ func (r *roomVal) Attr(name string) (starlark.Value, error) {
 		return starlark.NewBuiltin("room.read", r.builtinRead), nil
 	case "write":
 		return starlark.NewBuiltin("room.write", r.builtinWrite), nil
+	case "diff":
+		return starlark.NewBuiltin("room.diff", r.builtinDiff), nil
 	}
 
 	st, err := r.readState()
@@ -423,6 +427,17 @@ func (r *roomVal) builtinWrite(_ *starlark.Thread, _ *starlark.Builtin, args sta
 		return nil, err
 	}
 	resp, err := r.send(scriptReq{kind: reqWriteFile, path: p, text: text})
+	if err != nil {
+		return nil, err
+	}
+	return starlark.String(resp.text), nil
+}
+
+func (r *roomVal) builtinDiff(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	if err := starlark.UnpackPositionalArgs("room.diff", args, kwargs, 0); err != nil {
+		return nil, err
+	}
+	resp, err := r.send(scriptReq{kind: reqDiff})
 	if err != nil {
 		return nil, err
 	}
@@ -541,6 +556,7 @@ func (r *roomVal) builtinAsk(th *starlark.Thread, _ *starlark.Builtin, args star
 	var outputsVal starlark.Value = starlark.None
 	parallel := true
 	var group string
+	var writeVal starlark.Value = starlark.None
 	if err := starlark.UnpackArgs("room.ask", args, kwargs,
 		"who", &whoVal,
 		"prompt", &prompt,
@@ -548,8 +564,19 @@ func (r *roomVal) builtinAsk(th *starlark.Thread, _ *starlark.Builtin, args star
 		"outputs?", &outputsVal,
 		"parallel?", &parallel,
 		"group?", &group,
+		"write?", &writeVal,
 	); err != nil {
 		return nil, err
+	}
+
+	var writePtr *bool
+	if writeVal != starlark.None {
+		b, ok := writeVal.(starlark.Bool)
+		if !ok {
+			return nil, fmt.Errorf("room.ask: write must be bool, got %s", writeVal.Type())
+		}
+		v := bool(b)
+		writePtr = &v
 	}
 
 	speakers, err := unpackParticipants("room.ask", whoVal)
@@ -571,6 +598,7 @@ func (r *roomVal) builtinAsk(th *starlark.Thread, _ *starlark.Builtin, args star
 		outputs:    outputs,
 		parallel:   parallel,
 		group:      strings.TrimSpace(group),
+		write:      writePtr,
 	}
 	for i, sp := range speakers {
 		req.speakerIDs[i] = sp.p.Id

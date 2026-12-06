@@ -81,9 +81,8 @@ def run(room):
 
 def finale(room):
     room.stage("冠军点评")
-    res = room.ask(
+    room.ask(
         room.chair,
         "作为裁判，请对最终冠军方案作总结点评：1) 胜出关键优势；2) 淘汰方案中值得吸收的亮点；3) 落地实施建议。",
         see = "all",
     )
-    room.write("summary.md", res[0].text)

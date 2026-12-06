@@ -851,7 +851,7 @@ func TestKnockoutInvalidWinnerAsksUser(t *testing.T) {
 	}
 }
 
-// P3 #1: room.write escape backtrace, room.read escape error, lazy dir creation & artifacts.
+// P3 #1 & Q2 #4: room.write escape backtrace, room.read escape error, lazy room_dir creation & absolute artifacts.
 func TestScriptRoomReadWriteAndArtifacts(t *testing.T) {
 	newTwoParticipants := func() []*nodev1.DiscussionParticipant {
 		return []*nodev1.DiscussionParticipant{
@@ -863,6 +863,7 @@ func TestScriptRoomReadWriteAndArtifacts(t *testing.T) {
 
 	t.Run("write escape returns error with backtrace", func(t *testing.T) {
 		wsDir := t.TempDir()
+		roomDir := filepath.Join(t.TempDir(), "2026-12-06-esc")
 		mode := customScriptMode("write-escape", `
 def helper(room):
     room.write("../outside.md", "nope")
@@ -876,7 +877,7 @@ def run(room):
 			Participants:       newTwoParticipants(),
 			ChairParticipantId: "p1",
 			MaxRounds:          2,
-			RoomDir:            ".trizano/discussions/2026-12-05-esc",
+			RoomDir:            roomDir,
 			ModeSnapshot:       mode,
 		}
 		conn, err := NewConn(Options{
@@ -937,10 +938,13 @@ def run(room):
 		}
 	})
 
-	t.Run("first write creates dir and registers deduplicated artifacts", func(t *testing.T) {
+	t.Run("first write creates room_dir outside workspace and registers absolute artifacts", func(t *testing.T) {
 		wsDir := t.TempDir()
-		roomDir := ".trizano/discussions/2026-12-05-rw"
-		if _, err := os.Stat(filepath.Join(wsDir, filepath.FromSlash(roomDir))); !os.IsNotExist(err) {
+		if err := os.WriteFile(filepath.Join(wsDir, "notes.txt"), []byte("ws-content"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		roomDir := filepath.Join(t.TempDir(), "2026-12-06-rw")
+		if _, err := os.Stat(roomDir); !os.IsNotExist(err) {
 			t.Fatalf("room dir should not exist before write: %v", err)
 		}
 
@@ -949,12 +953,14 @@ def run(room):
     missing = room.read("no-such-file.md")
     if missing != None:
         fail("expected None for missing file")
+    got = room.read("notes.txt")
+    if got != "ws-content":
+        fail("unexpected room.read result: %s" % got)
     p1 = room.write("summary.md", "v1")
     p2 = room.write(room.dir + "/summary.md", "v2")
     p3 = room.write("notes/extra.md", "extra")
-    got = room.read(p1)
-    if got != "v2" or p1 != p2 or p3 != room.dir + "/notes/extra.md":
-        fail("unexpected read/write result: %s %s %s %s" % (got, p1, p2, p3))
+    if p1 != p2 or not p1.endswith("/summary.md") or not p3.endswith("/notes/extra.md"):
+        fail("unexpected write paths: %s %s %s" % (p1, p2, p3))
     room.stage("完成")
     room.ask(room.chair, "读取结果：" + got, see = "none")
 `, roles, 2)
@@ -989,13 +995,16 @@ def run(room):
 			t.Fatalf("unexpected error: %v", end.Err)
 		}
 
-		b, err := os.ReadFile(filepath.Join(wsDir, filepath.FromSlash(roomDir), "summary.md"))
+		b, err := os.ReadFile(filepath.Join(roomDir, "summary.md"))
 		if err != nil || string(b) != "v2" {
 			t.Fatalf("summary.md = %q (err=%v), want v2", string(b), err)
 		}
-		b2, err := os.ReadFile(filepath.Join(wsDir, filepath.FromSlash(roomDir), "notes", "extra.md"))
+		b2, err := os.ReadFile(filepath.Join(roomDir, "notes", "extra.md"))
 		if err != nil || string(b2) != "extra" {
 			t.Fatalf("notes/extra.md = %q (err=%v), want extra", string(b2), err)
+		}
+		if _, err := os.Stat(filepath.Join(wsDir, "summary.md")); !os.IsNotExist(err) {
+			t.Fatalf("workspace must not receive room.write files, stat err = %v", err)
 		}
 
 		var graph *nodev1.DiscussionGraph
@@ -1004,9 +1013,96 @@ def run(room):
 				graph = u.Item.GetDiscussionGraph()
 			}
 		}
-		wantArtifacts := []string{roomDir + "/summary.md", roomDir + "/notes/extra.md"}
+		wantArtifacts := []string{
+			filepath.Join(roomDir, "summary.md"),
+			filepath.Join(roomDir, "notes", "extra.md"),
+		}
 		if graph == nil || !slices.Equal(graph.Artifacts, wantArtifacts) {
 			t.Fatalf("artifacts = %v, want %v", graph.GetArtifacts(), wantArtifacts)
+		}
+		for _, a := range graph.Artifacts {
+			if !filepath.IsAbs(a) {
+				t.Fatalf("artifact %q is not an absolute path", a)
+			}
+		}
+	})
+}
+
+// Q2 #5: room.diff() returns backend diff when worktree is set, and "" otherwise.
+func TestScriptRoomDiff(t *testing.T) {
+	roles := []*nodev1.DiscussionRole{{Id: "member", Label: "成员", MinCount: 2}}
+	mode := customScriptMode("diff-check", `
+def run(room):
+    d = room.diff()
+    room.stage("检查改动")
+    room.ask(room.chair, "DIFF=" + d, see = "none")
+`, roles, 2)
+
+	runOnce := func(t *testing.T, worktreePath, backendDiff string) (string, []string) {
+		t.Helper()
+		fb := newFakeBackend()
+		fb.diffText = backendDiff
+		var mu sync.Mutex
+		var gotPrompt string
+		fb.onSend = func(p *fakeParticipant, text string, _ int64) {
+			mu.Lock()
+			gotPrompt = text
+			mu.Unlock()
+			fb.complete(p, "ok", 10, 0.01)
+		}
+		cfg := &nodev1.DiscussionConfig{
+			Preset: "diff-check",
+			Participants: []*nodev1.DiscussionParticipant{
+				{Id: "p1", Name: "A", Agent: "claude", Role: "member"},
+				{Id: "p2", Name: "B", Agent: "codex", Role: "member"},
+			},
+			ChairParticipantId: "p1",
+			MaxRounds:          2,
+			ModeSnapshot:       mode,
+		}
+		conn, err := NewConn(Options{
+			RoomSession:  "sessions/diff",
+			Workspace:    "workspaces/1",
+			WorktreePath: worktreePath,
+			Config:       cfg,
+			Backend:      fb,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		fb.conn = conn
+
+		_ = conn.Send(driver.Input{Text: "diff 测试"})
+		_, end := collectUntilTurnEnd(t, conn)
+		if end.Err != nil {
+			t.Fatalf("unexpected error: %v", end.Err)
+		}
+		fb.mu.Lock()
+		dirs := slices.Clone(fb.diffDirs)
+		fb.mu.Unlock()
+		mu.Lock()
+		defer mu.Unlock()
+		return gotPrompt, dirs
+	}
+
+	t.Run("with worktree returns backend diff", func(t *testing.T) {
+		prompt, dirs := runOnce(t, "/tmp/repo.worktrees/discussion-1", "+added line\n")
+		if !slices.Equal(dirs, []string{"/tmp/repo.worktrees/discussion-1"}) {
+			t.Fatalf("backend.Diff dirs = %v, want [/tmp/repo.worktrees/discussion-1]", dirs)
+		}
+		if !strings.Contains(prompt, "DIFF=+added line") {
+			t.Fatalf("prompt missing diff:\n%s", prompt)
+		}
+	})
+
+	t.Run("without worktree returns empty string", func(t *testing.T) {
+		prompt, dirs := runOnce(t, "", "+should not be called\n")
+		if len(dirs) != 0 {
+			t.Fatalf("backend.Diff must not be called without worktree, got %v", dirs)
+		}
+		if strings.Contains(prompt, "+should not be called") || !strings.Contains(prompt, "DIFF=\n") && !strings.HasSuffix(prompt, "DIFF=") {
+			t.Fatalf("expected empty DIFF= in prompt:\n%s", prompt)
 		}
 	})
 }
