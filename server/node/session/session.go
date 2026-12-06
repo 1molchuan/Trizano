@@ -65,9 +65,13 @@ type Session struct {
 	pendingContext string
 	// forkFrom is the handle of the conversation this one branches off: until
 	// the agent told a handle of its own, every start forks that one.
-	forkFrom     string
+	forkFrom string
+	// resumeAt is the anchor passed via Spec.ResumeAt on the next start after
+	// native truncation (Claude --resume-session-at); cleared once Send succeeds.
+	resumeAt     string
 	pinnedState  sessionPinState
 	pendingSteer *pendingSteerMsg
+	pendingEdit  *pendingEdit
 	// items is the timeline and index where each of its items is in it. The
 	// store holds the timeline too, so a session holds it only while it is
 	// in use: both are nil while the session sleeps, see wake and sleep.
@@ -304,6 +308,10 @@ func (s *Session) run() {
 				s.sleep()
 			}
 		case <-s.quit:
+			if s.pendingEdit != nil {
+				s.pendingEdit.done <- pendingEditResult{err: errStopped}
+				s.pendingEdit = nil
+			}
 			if s.conn != nil {
 				s.closeConn()
 			}
@@ -707,10 +715,11 @@ func (s *Session) steerLocked(text string, resolved []driver.Attachment) error {
 		}
 	}
 	if steerer, ok := s.conn.(driver.Steerer); ok {
-		if err := steerer.Steer(driver.Input{Text: promptText, Attachments: resolved}); err == nil {
+		userItemID := "user-" + ids.New()
+		if err := steerer.Steer(driver.Input{ID: userItemID, Text: promptText, Attachments: resolved}); err == nil {
 			s.commitPinsLocked(nextPins)
 			s.lastProgress = s.mgr.now()
-			s.upsert(&nodev1.Item{Id: "user-" + ids.New(), Body: &nodev1.Item_User{User: &nodev1.UserMessage{
+			s.upsert(&nodev1.Item{Id: userItemID, Body: &nodev1.Item_User{User: &nodev1.UserMessage{
 				Text:        text,
 				Attachments: protoAttachments(resolved),
 				Pinned:      pinnedItems,
@@ -793,7 +802,8 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 			Size:     a.Size,
 		})
 	}
-	s.upsert(&nodev1.Item{Id: "user-" + ids.New(), Body: &nodev1.Item_User{User: &nodev1.UserMessage{
+	userItemID := "user-" + ids.New()
+	s.upsert(&nodev1.Item{Id: userItemID, Body: &nodev1.Item_User{User: &nodev1.UserMessage{
 		Text:           text,
 		Attachments:    pbAttachments,
 		WatchCallbacks: callbacks,
@@ -828,10 +838,21 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 	if r, dir := s.reviewTarget(); r != nil {
 		r.OnTurnStart(ctx, s.data.Workspace, dir)
 	}
-	if err := s.conn.Send(driver.Input{Text: promptText, Attachments: resolved}); err != nil {
+	if r, ws, dir := s.checkpointTarget(); r != nil {
+		if err := r.Checkpoint(ctx, ws, dir, s.id, s.turn, false); err != nil {
+			slog.Error("record turn start checkpoint", "session", s.id, "turn", s.turn, "err", err)
+		}
+	}
+	if err := s.conn.Send(driver.Input{ID: userItemID, Text: promptText, Attachments: resolved}); err != nil {
 		s.data.LastTurnOutcome = nodev1.TurnOutcome_TURN_OUTCOME_FAILED
 		s.setState(nodev1.SessionState_SESSION_STATE_FAILED, err.Error())
 		return err
+	}
+	if s.resumeAt != "" {
+		s.resumeAt = ""
+		if err := s.mgr.store.PutResumeAt(s.id, ""); err != nil {
+			slog.Error("clear resume_at", "session", s.id, "err", err)
+		}
 	}
 	if consumePending {
 		s.pendingContext = ""
@@ -988,6 +1009,7 @@ func (s *Session) startConn(ctx context.Context) error {
 		Cwd:      cwd,
 		Resume:   cmp.Or(s.handle, s.forkFrom),
 		Fork:     s.handle == "" && s.forkFrom != "",
+		ResumeAt: s.resumeAt,
 		ReadOnly: s.data.ReadOnly,
 		Settings: effective(agent, settings(s.data)),
 		Env:      s.mgr.sessionEnv(s.data.Name, int(s.data.GetParent().GetHopCount())),
@@ -1018,22 +1040,47 @@ func sameSettings(a, b *nodev1.Session) bool {
 	return a.Model == b.Model && a.Mode == b.Mode && a.Plan == b.Plan && maps.Equal(a.Options, b.Options)
 }
 
-// Interrupt stops the running turn. With withdrawIfOnlyThinking it returns
-// once the turn has ended, and gives the turn's user message when the turn
-// held nothing but it and the agent's thinking and was withdrawn (see
-// InterruptRequest.withdraw_if_only_thinking).
+// Interrupt stops the running turn. A second Interrupt while already
+// interrupting forcefully closes the agent process so the turn settles and any
+// waiting edit or withdraw completes. With withdrawIfOnlyThinking, the first
+// Interrupt waits for turnEnded and withdraws the turn when it held only the
+// prompt and thinking.
 func (s *Session) Interrupt(ctx context.Context, withdrawIfOnlyThinking bool) (*nodev1.UserMessage, error) {
-	if withdrawIfOnlyThinking {
-		return nil, errEditPending
-	}
-	return nil, s.do(ctx, func() error {
+	var pe *pendingEdit
+	err := s.do(ctx, func() error {
 		if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {
 			return connect.NewError(connect.CodeFailedPrecondition, "没有正在进行的对话")
 		}
+		if s.interrupting {
+			s.closeConn()
+			s.turnEnded(nil, driver.Usage{}, nil)
+			return nil
+		}
 		s.pendingSteer = nil
 		s.interrupting = true
-		return s.conn.Interrupt()
+		if withdrawIfOnlyThinking && s.data.Agent != DiscussionAgentID {
+			pe = &pendingEdit{withdrawOnlyThinking: true, done: make(chan pendingEditResult, 1)}
+			s.pendingEdit = pe
+		}
+		if err := s.conn.Interrupt(); err != nil {
+			s.interrupting = false
+			if pe != nil {
+				s.pendingEdit = nil
+				pe = nil
+			}
+			return err
+		}
+		return nil
 	})
+	if err != nil || pe == nil {
+		return nil, err
+	}
+	select {
+	case res := <-pe.done:
+		return res.withdrawn, res.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // Answer settles a pending prompt. Questions are answered together, one
@@ -1486,6 +1533,11 @@ func (s *Session) turnEnded(err error, usage driver.Usage, unconsumedSteers []st
 	if r, dir := s.reviewTarget(); r != nil {
 		r.OnTurnEnd(s.data.Workspace, dir)
 	}
+	if r, ws, dir := s.checkpointTarget(); r != nil {
+		if cerr := r.Checkpoint(context.Background(), ws, dir, s.id, endedTurn, true); cerr != nil {
+			slog.Error("record turn end checkpoint", "session", s.id, "turn", endedTurn, "err", cerr)
+		}
+	}
 	if rl := s.mgr.getRateLimits(); rl != nil && s.data.Agent != DiscussionAgentID {
 		rl.OnTurnEnd(s.data.Agent)
 	}
@@ -1493,6 +1545,27 @@ func (s *Session) turnEnded(err error, usage driver.Usage, unconsumedSteers []st
 	s.interrupting = false
 	s.genStart = time.Time{}
 	s.genElapsed = 0
+
+	if pe := s.pendingEdit; pe != nil {
+		s.pendingEdit = nil
+		if pe.withdrawOnlyThinking {
+			withdrawn, werr := s.tryWithdrawOnlyThinkingLocked(endedTurn)
+			pe.done <- pendingEditResult{withdrawn: withdrawn, err: werr}
+			if withdrawn != nil || werr != nil {
+				if s.mgr.watches != nil {
+					s.mgr.watches.OnTurnEnded()
+				}
+				return
+			}
+		} else {
+			resp, eerr := s.executeEditLocked(context.Background(), pe.spec)
+			pe.done <- pendingEditResult{resp: resp, err: eerr}
+			if s.mgr.watches != nil {
+				s.mgr.watches.OnTurnEnded()
+			}
+			return
+		}
+	}
 
 	// T3code-style Turn-1 refinement pass when the opening message was too vague.
 	if end.Outcome == nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED && s.titleNeedsRefine && !s.titleLocked {
@@ -1693,6 +1766,26 @@ func (s *Session) reviewTarget() (Reviewer, string) {
 		return nil, ""
 	}
 	return r, dir
+}
+
+// checkpointTarget returns the reviewer, workspace ("" for worktree sessions),
+// and actual working directory for turn checkpoints of non-discussion sessions.
+func (s *Session) checkpointTarget() (Reviewer, string, string) {
+	if s.data.Agent == DiscussionAgentID {
+		return nil, "", ""
+	}
+	r := s.mgr.getReviewer()
+	if r == nil {
+		return nil, "", ""
+	}
+	if s.data.WorktreePath != "" {
+		return r, "", s.data.WorktreePath
+	}
+	dir, err := s.mgr.workspaces.Path(s.data.Workspace)
+	if err != nil {
+		return nil, "", ""
+	}
+	return r, s.data.Workspace, dir
 }
 
 func (s *Session) handleReadOnlyPromptLocked(it *nodev1.Item, driverID string) *nodev1.Item {

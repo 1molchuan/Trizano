@@ -3,12 +3,17 @@
 package claude
 
 import (
+	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/sha1"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -33,6 +38,8 @@ type Driver struct {
 	// streamed seven_day_overage_included events map to the same window id.
 	overageName atomic.Pointer[string]
 }
+
+var _ driver.Truncator = (*Driver)(nil)
 
 // New runs command, or claude when it is empty.
 func New(command string) *Driver { return &Driver{Bin: cmp.Or(command, "claude")} }
@@ -119,6 +126,9 @@ func args(spec driver.Spec, session string) []string {
 	}
 	if spec.Resume != "" {
 		out = append(out, "--resume", session)
+		if spec.ResumeAt != "" {
+			out = append(out, "--resume-session-at", spec.ResumeAt)
+		}
 		if spec.Fork {
 			out = append(out, "--fork-session")
 		}
@@ -141,6 +151,92 @@ func newUUID() string {
 	b[6] = b[6]&0x0f | 0x40 // version 4
 	b[8] = b[8]&0x3f | 0x80 // RFC 4122 variant
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// messageUUIDNamespace is a fixed RFC 4122 namespace for deriving Claude
+// stream-json message UUIDs from Trizano UserMessage item IDs.
+var messageUUIDNamespace = [16]byte{
+	0x7a, 0x3b, 0x8e, 0x10, 0x9f, 0x2c, 0x4b, 0x6a,
+	0x8d, 0x51, 0x2e, 0x4f, 0x91, 0x3c, 0xa7, 0x05,
+}
+
+func messageUUID(id string) string {
+	if id == "" {
+		return ""
+	}
+	h := sha1.New()
+	h.Write(messageUUIDNamespace[:])
+	h.Write([]byte(id))
+	var b [16]byte
+	copy(b[:], h.Sum(nil))
+	b[6] = b[6]&0x0f | 0x50 // version 5
+	b[8] = b[8]&0x3f | 0x80 // RFC 4122 variant
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// ResumePoint locates the user message derived from id inside handle's Claude
+// transcript and returns its parentUuid so the next start can pass it to
+// --resume-session-at.
+func (d *Driver) ResumePoint(_, handle, id string) (string, bool, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", false, err
+	}
+	projectsRoot := filepath.Join(home, ".claude", "projects")
+	dirs, err := os.ReadDir(projectsRoot)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	want := messageUUID(id)
+	for _, dir := range dirs {
+		if !dir.IsDir() {
+			continue
+		}
+		path := filepath.Join(projectsRoot, dir.Name(), handle+".jsonl")
+		f, err := os.Open(path)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return "", false, err
+		}
+		point, ok, err := findParentUUID(f, want, path)
+		f.Close()
+		return point, ok, err
+	}
+	return "", false, nil
+}
+
+func findParentUUID(f *os.File, want, path string) (string, bool, error) {
+	r := bufio.NewReaderSize(f, 64*1024)
+	for {
+		line, err := r.ReadBytes('\n')
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) > 0 {
+			var rec struct {
+				UUID       string `json:"uuid"`
+				ParentUUID string `json:"parentUuid"`
+			}
+			if uerr := json.Unmarshal(trimmed, &rec); uerr != nil {
+				return "", false, fmt.Errorf("parse claude transcript %s: %w", path, uerr)
+			}
+			if rec.UUID == want {
+				if rec.ParentUUID == "" {
+					return "", false, nil
+				}
+				return rec.ParentUUID, true, nil
+			}
+		}
+		if err == io.EOF {
+			return "", false, nil
+		}
+		if err != nil {
+			return "", false, err
+		}
+	}
 }
 
 // process is what a conn needs of proc.Process.
@@ -366,6 +462,7 @@ func (c *conn) sendWithPriority(in driver.Input, priority string) error {
 	}
 	return c.p.WriteJSON(userInput{
 		Type:     "user",
+		UUID:     messageUUID(in.ID),
 		Message:  userMessage{Role: "user", Content: content},
 		Priority: priority,
 	})

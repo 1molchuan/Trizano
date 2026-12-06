@@ -262,3 +262,92 @@ func TestPlanApproval(t *testing.T) {
 	}
 	t.Fatal("events ended before the turn")
 }
+
+// TestResumeSessionAt verifies deterministic UUIDv5 tagging on sent messages,
+// ResumePoint lookup (hit, miss, corrupt JSON), and --resume-session-at launch.
+func TestResumeSessionAt(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	bin, log := fakeClaude(t)
+	d := &Driver{Bin: bin}
+	cwd := t.TempDir()
+
+	conn, err := d.Start(context.Background(), driver.Spec{Cwd: cwd, Settings: driver.Settings{Model: "default", Mode: "default"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var handle string
+	runTurn := func(c driver.Conn, id, text string) {
+		t.Helper()
+		if err := c.Send(driver.Input{ID: id, Text: text}); err != nil {
+			t.Fatal(err)
+		}
+		for ev := range c.Events() {
+			if h, ok := ev.(driver.Handle); ok && handle == "" {
+				handle = h.Value
+			}
+			if te, ok := ev.(driver.TurnEnded); ok {
+				if te.Err != nil {
+					t.Fatalf("turn %s: %v", id, te.Err)
+				}
+				return
+			}
+		}
+		t.Fatalf("events closed during turn %s", id)
+	}
+	runTurn(conn, "user-1", "first")
+	runTurn(conn, "user-2", "second")
+	conn.Close()
+	for range conn.Events() {
+	}
+
+	// Deterministic UUIDv5 written into transcript and resolved via ResumePoint.
+	if messageUUID("user-2") != messageUUID("user-2") || len(messageUUID("user-2")) != 36 {
+		t.Fatalf("messageUUID = %q", messageUUID("user-2"))
+	}
+	anchor, ok, err := d.ResumePoint(cwd, handle, "user-2")
+	if err != nil || !ok || anchor == "" {
+		t.Fatalf("ResumePoint(user-2) = (%q, %v, %v)", anchor, ok, err)
+	}
+	if pt, ok, err := d.ResumePoint(cwd, handle, "user-missing"); err != nil || ok || pt != "" {
+		t.Fatalf("ResumePoint(missing) = (%q, %v, %v)", pt, ok, err)
+	}
+
+	// Resume with --resume-session-at <anchor> and verify argv.
+	conn2, err := d.Start(context.Background(), driver.Spec{
+		Cwd:      cwd,
+		Resume:   handle,
+		ResumeAt: anchor,
+		Settings: driver.Settings{Model: "default", Mode: "default"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runTurn(conn2, "user-2b", "second edited")
+	conn2.Close()
+	for range conn2.Events() {
+	}
+
+	var resumedArgv []any
+	for _, r := range logRecords(t, log) {
+		if argv, ok := r["argv"].([]any); ok {
+			resumedArgv = argv
+		}
+	}
+	ri := slices.Index(resumedArgv, "--resume")
+	ai := slices.Index(resumedArgv, "--resume-session-at")
+	if ri < 0 || resumedArgv[ri+1] != handle || ai < 0 || resumedArgv[ai+1] != anchor {
+		t.Fatalf("resumed argv = %v, want --resume %s --resume-session-at %s", resumedArgv, handle, anchor)
+	}
+	if slices.Contains(resumedArgv, "--resume-drops-turn") {
+		t.Fatalf("unexpected --resume-drops-turn in %v", resumedArgv)
+	}
+
+	// Corrupt transcript returns an error rather than ok=false.
+	transcript := filepath.Join(os.Getenv("HOME"), ".claude", "projects", "fake", handle+".jsonl")
+	if err := os.WriteFile(transcript, []byte("{bad json\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := d.ResumePoint(cwd, handle, "user-2"); err == nil {
+		t.Fatal("expected parse error for corrupt transcript")
+	}
+}

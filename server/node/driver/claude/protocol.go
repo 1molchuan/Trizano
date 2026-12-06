@@ -368,6 +368,7 @@ type settingsResponse struct {
 
 type userInput struct {
 	Type            string      `json:"type"`
+	UUID            string      `json:"uuid,omitempty"`
 	Message         userMessage `json:"message"`
 	ParentToolUseID *string     `json:"parent_tool_use_id"`
 	SessionID       string      `json:"session_id,omitempty"`

@@ -242,6 +242,7 @@ func (m *Manager) load() error {
 		sess := newSession(m, s.Session, s.Handle, s.PendingContext, tasks[id])
 		sess.titleLocked = true
 		sess.forkFrom = s.ForkFrom
+		sess.resumeAt = s.ResumeAt
 		sess.pinnedState = decodePinnedState(s.PinnedState)
 		if err := sess.recover(); err != nil {
 			return err
