@@ -65,6 +65,7 @@ vi.mock("~/rpc/client", () => ({
     },
     devices: { listEntries: async () => ({ entries: rpc.entries }), listPairings: async () => ({ pairings: [] }) },
     nodes: { listNodes: async () => ({ nodes: [] }), listNodeEnrollments: async () => ({ enrollments: [] }) },
+    notify: { listChannels: async () => ({ channels: [] }) },
     hub: {
       getHubUpdate: async () => {
         if (rpc.hubUpdateError) throw rpc.hubUpdateError;

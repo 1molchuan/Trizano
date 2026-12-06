@@ -6,6 +6,7 @@ import { AuthService, DeviceService } from "@trizano/proto/hub/v1/auth";
 import { EventService as HubEventService } from "@trizano/proto/hub/v1/event";
 import { HubService } from "@trizano/proto/hub/v1/hub";
 import { NodeService } from "@trizano/proto/hub/v1/node";
+import { NotifyService } from "@trizano/proto/hub/v1/notify";
 import { OrchestrationService } from "@trizano/proto/hub/v1/orchestration";
 import { UsageService as HubUsageService } from "@trizano/proto/hub/v1/usage";
 import { AgentService } from "@trizano/proto/node/v1/agent";
@@ -103,6 +104,7 @@ export const hub = {
   devices: createClient(DeviceService, hubTransport),
   hub: createClient(HubService, hubTransport),
   nodes: createClient(NodeService, hubTransport),
+  notify: createClient(NotifyService, hubTransport),
   events: createClient(HubEventService, hubTransport),
   orchestration: createClient(OrchestrationService, hubTransport),
   usage: createClient(HubUsageService, hubTransport),

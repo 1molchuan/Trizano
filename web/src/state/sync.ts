@@ -146,6 +146,9 @@ async function applyHubEvent(ev: HubEvent, cursors: Cursors, desktop: { lastOrig
     case "hubUpdate":
       applyHubUpdate(ev.kind.value.update!);
       break;
+    case "notifyChannels":
+      useAppStore.setState({ notifyChannels: ev.kind.value.channels });
+      break;
   }
   cursors.entry!.seq = ev.seq;
 }
@@ -174,12 +177,13 @@ async function refreshDesktopState(desktop: { lastOrigin?: string }) {
   desktop.lastOrigin = active.currentOrigin;
 }
 
-/** Reloads the entry's own state: its nodes, pairings, enrollments and hub update status. Each node's state goes by that node's hello. */
+/** Reloads the entry's own state: its nodes, pairings, enrollments, notify channels and hub update status. Each node's state goes by that node's hello. */
 async function reloadEntry() {
-  const [{ nodes }, { pairings }, { enrollments }, hubUpdateResult] = await Promise.all([
+  const [{ nodes }, { pairings }, { enrollments }, { channels }, hubUpdateResult] = await Promise.all([
     hub.nodes.listNodes({}),
     hub.devices.listPairings({}),
     hub.nodes.listNodeEnrollments({}),
+    hub.notify.listChannels({}),
     fetchHubUpdate(),
   ]);
   const entryHost = nodes.find((n) => n.entryHost);
@@ -187,6 +191,7 @@ async function reloadEntry() {
   useAppStore.setState((s) => ({
     pairings,
     nodeEnrollments: enrollments,
+    notifyChannels: channels,
     nodeOrder: nodes.map((n) => nodeIdOf(n.name)),
     nodes: Object.fromEntries(
       nodes.map((n) => {
