@@ -1045,7 +1045,7 @@ private fun EmptySessionsHero(searching: Boolean, onNew: () -> Unit) {
         )
         Muted(
             if (searching) "换个关键词试试，或切换到「按机器」浏览全部工作区。"
-            else "支持 Claude Code、Antigravity、Codex、Gemini 等多机智能体统一调度。",
+            else "支持多机各类编程智能体统一调度。",
         )
         if (!searching) {
             Button(onClick = onNew, shape = CircleShape) {

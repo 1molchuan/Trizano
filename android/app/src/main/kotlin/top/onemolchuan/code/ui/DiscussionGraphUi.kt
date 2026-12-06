@@ -273,9 +273,7 @@ fun DiscussionGraphDialog(
     val density = LocalDensity.current.density
     val textMeasurer = rememberTextMeasurer()
 
-    val claudePath = remember { parseClaudeSparkPath() }
-    val codexPath = remember { parseCodexKnotPath() }
-    val geminiPath = remember { parseGeminiStarPath() }
+    val brandPaths = remember { parseAgentBrandPaths() }
     val antigravityBitmap = ImageBitmap.imageResource(R.drawable.ic_agent_antigravity)
 
     val hasActiveNode = remember(graph.nodesList) { graph.nodesList.any { it.state == "active" } }
@@ -525,10 +523,7 @@ fun DiscussionGraphDialog(
                                         topLeft = Offset(nx + 10f * u, ny + (nh - 16f * u) / 2f),
                                         sizePx = 16f * u,
                                         onSurface = cs.onSurface.copy(alpha = style.alpha),
-                                        primaryContainer = cs.primaryContainer.copy(alpha = style.alpha),
-                                        claudePath = claudePath,
-                                        codexPath = codexPath,
-                                        geminiPath = geminiPath,
+                                        paths = brandPaths,
                                         antigravityBitmap = antigravityBitmap,
                                     )
                                 } else if (isAskUser) {

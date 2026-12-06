@@ -105,6 +105,7 @@ fun KnowledgeScreen(
 
     val nodeData = state.nodes[route.nodeId]
     val nodeTitle = nodeData?.node?.title ?: route.nodeId
+    val homeDir = nodeData?.node?.info?.homeDir.orEmpty()
     val workspacePath = nodeData?.workspaces?.get(route.workspace)?.path.orEmpty()
     val knowledge = state.knowledge[workspaceKey(route.nodeId, route.workspace)] ?: WorkspaceKnowledge()
     val boundSession = route.sessionName?.let { nodeData?.sessions?.get(it) }
@@ -249,7 +250,7 @@ fun KnowledgeScreen(
             }
             PlanDetail(host, d.name, plan, planTodos, d.startInEdit) { detail = null }
         }
-        is KnowledgeDetail.MemoryFileItem -> MemoryFileDetail(host, workspacePath, d.file, onSaved = { memoryNonce++ }) { detail = null }
+        is KnowledgeDetail.MemoryFileItem -> MemoryFileDetail(host, workspacePath, homeDir, d.file, onSaved = { memoryNonce++ }) { detail = null }
         null -> {
             val deleted = pendingDeletes.keys.toSet()
             val visibleNotes = remember(knowledge.notes, deleted) { knowledge.notes.filterNot { it.name in deleted } }
@@ -298,7 +299,7 @@ fun KnowledgeScreen(
                         KnowledgeTab.NOTES -> NotesTabContent(host, filteredNotes, loadingKnowledge && !knowledge.loaded, q.isNotEmpty())
                         KnowledgeTab.TODOS -> TodosTabContent(host, filteredTodos, knowledge.todos, visiblePlans, loadingKnowledge && !knowledge.loaded, q.isNotEmpty())
                         KnowledgeTab.PLANS -> PlansTabContent(host, filteredPlans, loadingKnowledge && !knowledge.loaded, q.isNotEmpty())
-                        KnowledgeTab.MEMORY -> MemoryTabContent(host, filteredMemory, workspacePath, nodeTitle, memoryScope, memoryLoading && !memoryLoaded) { memoryScope = it }
+                        KnowledgeTab.MEMORY -> MemoryTabContent(host, filteredMemory, workspacePath, homeDir, nodeTitle, memoryScope, memoryLoading && !memoryLoaded) { memoryScope = it }
                     }
                 }
             }
@@ -648,6 +649,7 @@ private fun MemoryTabContent(
     host: KnowledgeHost,
     files: List<AgentMemoryFile>,
     workspacePath: String,
+    homeDir: String,
     nodeTitle: String,
     scopeTab: MemoryScopeTab,
     loading: Boolean,
@@ -684,7 +686,7 @@ private fun MemoryTabContent(
                     SurfaceGroup {
                         agentFiles.forEachIndexed { idx, file ->
                             if (idx > 0) GroupDivider(14.dp)
-                            val shownPath = remember(file.path, workspacePath) { displayMemoryPath(file.path, workspacePath) }
+                            val shownPath = remember(file.path, workspacePath, homeDir) { displayMemoryPath(file.path, workspacePath, homeDir) }
                             val kindText = when (file.kind) {
                                 AgentMemoryKind.AGENT_MEMORY_KIND_RULE -> "规则"
                                 AgentMemoryKind.AGENT_MEMORY_KIND_MEMORY -> "自动记忆"
@@ -847,8 +849,8 @@ private fun PlanDetail(host: KnowledgeHost, planName: String, summary: Plan?, pl
 }
 
 @Composable
-private fun MemoryFileDetail(host: KnowledgeHost, workspacePath: String, file: AgentMemoryFile, onSaved: () -> Unit, onBack: () -> Unit) {
-    val displayPath = remember(file.path, workspacePath) { displayMemoryPath(file.path, workspacePath) }
+private fun MemoryFileDetail(host: KnowledgeHost, workspacePath: String, homeDir: String, file: AgentMemoryFile, onSaved: () -> Unit, onBack: () -> Unit) {
+    val displayPath = remember(file.path, workspacePath, homeDir) { displayMemoryPath(file.path, workspacePath, homeDir) }
     KnowledgeEditorScreen(
         host = host,
         docKey = file.path,

@@ -375,20 +375,14 @@ fun workspaceRelativePath(filePath: String, workspacePath: String): String? {
     return file.removePrefix("$ws/").takeIf { it.isNotEmpty() }
 }
 
-/** Compact display path for agent memory/rule files (workspace-relative or `~/.dir/...`). */
-fun displayMemoryPath(filePath: String, workspacePath: String): String {
+/** Compact display path for agent memory/rule files (workspace-relative or `~/...` inside [homeDir]). */
+fun displayMemoryPath(filePath: String, workspacePath: String, homeDir: String): String {
     workspaceRelativePath(filePath, workspacePath)?.let { return it }
     val norm = filePath.replace('\\', '/')
     val memIdx = norm.indexOf("/memory/")
     if (memIdx >= 0) return norm.substring(memIdx + 1)
-    for (marker in HOME_MARKERS) {
-        val i = norm.indexOf(marker)
-        if (i >= 0) return "~${norm.substring(i)}"
-    }
-    return norm
+    return tildifyPath(norm, homeDir.replace('\\', '/'))
 }
-
-private val HOME_MARKERS = listOf("/.claude/", "/.codex/", "/.gemini/", "/.agents/", "/.config/opencode/")
 
 private fun countLeading(s: String, ch: Char): Int {
     var n = 0
