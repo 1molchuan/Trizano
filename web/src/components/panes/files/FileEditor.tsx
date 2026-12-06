@@ -131,7 +131,7 @@ function formatRejectedHunkQuote(h: RejectedHunk): string {
 
 function focusSessionComposer(from: HTMLElement | null) {
   for (let el = from?.parentElement ?? null; el; el = el.parentElement) {
-    const inputs = el.querySelectorAll<HTMLTextAreaElement>("textarea[data-composer-input]");
+    const inputs = el.querySelectorAll<HTMLElement>("[data-composer-input]");
     for (const input of inputs) {
       if (!input.closest("[data-pane]")) {
         input.focus();

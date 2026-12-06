@@ -1,7 +1,7 @@
 // Adapted from t3code (MIT License, see web/LICENSE-t3code): apps/web/src/components/chat/ComposerCommandMenu.tsx.
 
 import { MessageSquareIcon, ServerIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { NodeState } from "@trizano/proto/hub/v1/node";
 import type { SlashCommand } from "@trizano/proto/node/v1/agent";

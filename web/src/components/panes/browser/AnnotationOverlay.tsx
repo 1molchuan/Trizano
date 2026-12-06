@@ -38,8 +38,8 @@ export function useSpaceHold(active: boolean): boolean {
     }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== "Space") return;
-      const el = document.activeElement;
-      if (el?.tagName === "INPUT" || el?.tagName === "TEXTAREA") return;
+      const el = document.activeElement as HTMLElement | null;
+      if (el?.tagName === "INPUT" || el?.tagName === "TEXTAREA" || el?.isContentEditable) return;
       e.preventDefault();
       setHeld(true);
     };

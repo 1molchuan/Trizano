@@ -1,13 +1,12 @@
 // Adapted from t3code (MIT License, see web/LICENSE-t3code): apps/web/src/components/chat/ComposerSurface.tsx.
 
-import { BookmarkIcon, ClockIcon, MessageSquareIcon, PaperclipIcon, SparklesIcon, Trash2Icon, UsersIcon, XIcon, ZapIcon } from "lucide-react";
+import { BookmarkIcon, ClockIcon, PaperclipIcon, SparklesIcon, Trash2Icon, UsersIcon, XIcon, ZapIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition, type DragEvent, type ReactNode } from "react";
 
 import type { Agent } from "@trizano/proto/node/v1/agent";
 import type { Item } from "@trizano/proto/node/v1/item";
 import { SendMode, SessionState, type Session, type UpdateSessionRequest } from "@trizano/proto/node/v1/session";
 
-import { AgentIcon } from "~/components/AgentIcon";
 import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/hint";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
@@ -15,8 +14,8 @@ import { Spinner } from "~/components/ui/spinner";
 import { optionChanges } from "~/lib/agentOptions";
 import { formatAnnotationsForPrompt, type TextAnnotation } from "~/lib/annotations";
 import { formatWebAnnotationsForPrompt } from "~/lib/webAnnotations";
+import { DelegationText } from "~/components/session/DelegationBadge";
 import { BackToBottom } from "~/components/session/timeline/BackToBottom";
-import { extractDelegationTokens, removeDelegationToken } from "~/lib/delegationTokens";
 import { isDiscussionSession } from "~/lib/discussion";
 import { fileIcon } from "~/lib/fileIcon";
 import { formatBytes } from "~/lib/format";
@@ -28,7 +27,7 @@ import { mergeSkillCommands, useWorkspaceSkills } from "~/lib/skills";
 import { clearStashedPrompts, removeStashedPrompt, stashPrompt, usePromptStash } from "~/lib/stash";
 import type { SubagentRef } from "~/lib/subagents";
 import { attachmentUrl, isImageMime, transferFiles, uploadAttachment, type UploadedAttachment } from "~/lib/uploads";
-import { cn, isComposing } from "~/lib/utils";
+import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { panes, wsKey } from "~/state/panes";
 import { focusKnowledge } from "~/state/knowledge";
@@ -44,6 +43,7 @@ import { AnnotationDock } from "./AnnotationDock";
 import { WebAnnotationDock } from "./WebAnnotationDock";
 import { ChangesDock } from "./ChangesDock";
 import { useCommandMenu, type MenuSource } from "./CommandMenu";
+import { ComposerEditor, type ComposerEditorHandle } from "./ComposerEditor";
 import { ContextRing } from "./ContextRing";
 import { ModelPicker, type ModelChoice } from "./ModelPicker";
 import { ModeMenu } from "./ModeMenu";
@@ -62,9 +62,6 @@ let draftSeq = 0;
 
 /** How long a first Esc away from the input waits for the second that stops the turn. */
 export const ESC_ARM_MS = 1500;
-
-/** Browsers that size a textarea to its text from CSS; the others are sized from its scrollHeight. */
-const FIELD_SIZING = typeof CSS !== "undefined" && CSS.supports("field-sizing", "content");
 
 /** Whether a key sends: Enter, or with "mod-enter" only ⌘/Ctrl+Enter; Shift+Enter always breaks the line. */
 export function isSendKey(e: Pick<KeyboardEvent, "key" | "shiftKey" | "metaKey" | "ctrlKey">, shortcut: DeviceSettings["sendShortcut"]): boolean {
@@ -146,13 +143,12 @@ export function Composer({
   const stashes = usePromptStash();
   const sendShortcut = useSetting("sendShortcut");
   const rootRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const inputRef = useRef<ComposerEditorHandle | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const movedCaret = useRef<number | null>(null);
 
   const uploading = attachments.some((a) => !a.uploaded);
   const readyAttachments = attachments.flatMap((a) => (a.uploaded ? [a.uploaded] : []));
-  const delegationTokens = extractDelegationTokens(text);
   const hasContent = text.trim() !== "" || readyAttachments.length > 0 || hasExtraContent;
   const canAttach = !!uploadNodeId && !disabled && !onSubmit;
   const canSend = hasContent && !uploading && (!running || queued !== undefined) && !sending && !disabled;
@@ -177,10 +173,10 @@ export function Composer({
     movedCaret.current = next.caret;
   });
 
-  // A completion puts the caret after what it inserted, once the new text is in the textarea.
+  // A completion puts the caret after what it inserted, once the new text is in the input.
   useLayoutEffect(() => {
     if (movedCaret.current === null) return;
-    inputRef.current!.setSelectionRange(movedCaret.current, movedCaret.current);
+    inputRef.current!.focus(movedCaret.current);
     movedCaret.current = null;
   });
 
@@ -209,7 +205,7 @@ export function Composer({
     "composer",
     running && !!onStop,
     () => {
-      if (document.activeElement !== inputRef.current && !stopArmed) return setStopArmed(true);
+      if (!inputRef.current?.hasFocus() && !stopArmed) return setStopArmed(true);
       setStopArmed(false);
       onStop!();
     },
@@ -230,13 +226,6 @@ export function Composer({
     },
     [ownsAttachments],
   );
-
-  useLayoutEffect(() => {
-    if (FIELD_SIZING) return;
-    const el = inputRef.current!;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [text]);
 
   const addFiles = (files: File[]) => {
     if (!uploadNodeId || files.length === 0) return;
@@ -411,65 +400,30 @@ export function Composer({
             ))}
           </div>
         )}
-        {delegationTokens.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 px-4 pt-2.5">
-            {delegationTokens.map((tok, i) => (
-              <span
-                key={`${tok.kind}:${tok.start}:${i}`}
-                className="inline-flex h-6 max-w-64 items-center gap-1 rounded-md border border-border bg-accent/55 ps-2 pe-1 text-foreground text-xs"
-              >
-                {tok.kind === "delegate" ? (
-                  <AgentIcon agent={tok.agentId} className="size-3.5 shrink-0" />
-                ) : (
-                  <MessageSquareIcon className="size-3 shrink-0 text-muted-foreground" />
-                )}
-                <span className="min-w-0 truncate">
-                  {tok.kind === "delegate" ? `#${tok.label}` : `@${tok.label}`}
-                </span>
-                <button
-                  type="button"
-                  aria-label={`移除 ${tok.label}`}
-                  onClick={() => setText(removeDelegationToken(text, tok))}
-                  className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-                >
-                  <XIcon className="size-2.5" />
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
         <div className="px-4 pt-3.5 pb-2">
-          <textarea
+          <ComposerEditor
             ref={inputRef}
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              setCaret(e.target.selectionStart);
+            text={text}
+            placeholder={placeholder}
+            disabled={disabled}
+            onChange={(next, at) => {
+              setText(next);
+              setCaret(at);
             }}
-            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-            onPaste={(e) => {
-              if (!canAttach) return;
-              const files = transferFiles(e.clipboardData);
-              if (files.length === 0) return;
-              if (!e.clipboardData.getData("text/plain")) e.preventDefault();
-              addFiles(files);
-            }}
+            onCaret={setCaret}
+            onPaste={(data) => canAttach && addFiles(transferFiles(data))}
             onKeyDown={(e) => {
-              if (isComposing(e.nativeEvent) || commandMenu.onKeyDown(e)) return;
+              if (commandMenu.onKeyDown(e)) return true;
               if (e.key === "Enter" && e.altKey && !e.shiftKey && canSteer) {
                 e.preventDefault();
                 void steerNow();
-                return;
+                return true;
               }
-              if (!isSendKey(e, sendShortcut)) return;
+              if (!isSendKey(e, sendShortcut)) return false;
               e.preventDefault();
               submit();
+              return true;
             }}
-            placeholder={placeholder}
-            disabled={disabled}
-            rows={1}
-            className="field-sizing-content max-h-52 min-h-[calc(2lh)] w-full resize-none bg-transparent text-[15px] leading-[21px] outline-none placeholder:text-placeholder"
-            data-composer-input
           />
         </div>
         {/* The footer's controls name themselves by icon alone as it narrows, the least needed first. */}
@@ -563,7 +517,7 @@ export function Composer({
                           }}
                           className="min-w-0 flex-1 cursor-pointer text-left text-xs leading-relaxed line-clamp-2 text-foreground"
                         >
-                          {item.text}
+                          <DelegationText text={item.text} />
                         </button>
                         <button
                           type="button"
@@ -675,7 +629,7 @@ function QueuedList({
           <ClockIcon className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="shrink-0 text-muted-foreground text-xs">排队中</span>
           <span className="min-w-0 flex-1 truncate">
-            {item.text || item.attachments?.map((a) => a.name).join("、")}
+            {item.text ? <DelegationText text={item.text} /> : item.attachments?.map((a) => a.name).join("、")}
             {item.text && item.attachments?.length ? `（+${item.attachments.length} 个附件）` : ""}
           </span>
           {onSteer && (
