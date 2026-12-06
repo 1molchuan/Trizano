@@ -142,7 +142,7 @@ ACP 驱动实现 Agent Client Protocol v1 客户端，与 `codex` 共用 `server
 
 - **Claude**（`server/node/driver/claude/rate_limits.go`）：复用 `probeControl` 发送 `initialize` + `get_usage` 获取 5 小时、7 天、按模型配额及月度额外用量；运行中会话收到 `rate_limit_event` 时被动合并更新。
 - **Codex**（`server/node/driver/codex/rate_limits.go`）：起短命 `codex app-server` 调用 `account/read` + `account/rateLimits/read`；API Key 计费账号标为 `USAGE_BILLED`；运行中会话收到 `account/rateLimits/updated` 时被动更新。
-- **Antigravity**（`server/node/driver/acp/rate_limits.go`）：运行 `agy usage --json`（agy 1.5.24 起提供），每个模型组（如 Gemini、Claude 与 GPT）各有 5 小时和每周两个窗口，窗口名写作「组名 · 时长」；agy 不报账号邮箱，客户端按节点区分。只有 antigravity 用一个包了一层的驱动类型实现该接口，其他 ACP 智能体不读额度。
+- **Antigravity**（`server/node/driver/acp/rate_limits.go`）：运行 `agy usage --json`（agy 1.5.24 起提供），每个模型组（如 Gemini、Claude 与 GPT）各有 5 小时和每周两个窗口，窗口名写作「组名 · 时长」；`agy usage` 不报账号邮箱，节点从 agy 保存的登录信息里读 `id_token_email`：macOS 经 `/usr/bin/security` 读钥匙串条目 `gemini`/`antigravity`，Windows 读凭据管理器目标 `gemini:antigravity`，其余读 `~/.gemini/antigravity-cli/antigravity-oauth-token`。客户端据此把同一账号跨节点合并；读不到邮箱时按节点区分。只有 antigravity 用一个包了一层的驱动类型实现该接口，其他 ACP 智能体不读额度。
 - **刷新时机**：仅在节点启动、轮次结束、收到被动事件或客户端调用 `UsageService.GetRateLimits(refresh=true)` 时更新，不做后台定时轮询；单次读取超时 20 秒，失败时保留上次窗口并置 `ERROR` 状态。
 
 ## 原生 TUI（`Interactive()`）

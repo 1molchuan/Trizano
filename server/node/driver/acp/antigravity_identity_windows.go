@@ -37,10 +37,7 @@ type winCredential struct {
 }
 
 func readAntigravityIdentity(_ context.Context) string {
-	target, err := windows.UTF16PtrFromString(antigravityWinCredTargetKey)
-	if err != nil {
-		return ""
-	}
+	target, _ := windows.UTF16PtrFromString(antigravityWinCredTargetKey) // constant without NUL
 	var cred *winCredential
 	r1, _, callErr := credReadW.Call(
 		uintptr(unsafe.Pointer(target)),
@@ -50,9 +47,6 @@ func readAntigravityIdentity(_ context.Context) string {
 	)
 	if r1 != 0 {
 		defer credFree.Call(uintptr(unsafe.Pointer(cred)))
-		if cred.CredentialBlob == nil || cred.CredentialBlobSize == 0 {
-			return ""
-		}
 		return parseAntigravityEmail(unsafe.Slice(cred.CredentialBlob, cred.CredentialBlobSize))
 	}
 	if errors.Is(callErr, windows.ERROR_NOT_FOUND) {
