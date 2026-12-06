@@ -63,11 +63,16 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 	if session == "" {
 		session = newUUID()
 	}
+	dir, err := claudeDir(spec.Env)
+	if err != nil {
+		return nil, err
+	}
 	p, err := proc.StartWithEnv(spec.Cwd, spec.Env, d.Bin, args(spec, session)...)
 	if err != nil {
 		return nil, err
 	}
 	c := newConn(p, spec.Settings)
+	c.claudeDir = dir
 	c.overageName = &d.overageName
 	c.resumed = spec.Resume != ""
 	if !spec.Fork {
@@ -203,7 +208,11 @@ type conn struct {
 	streams         map[string]*streamState // "" for root; parent_tool_use_id for subagents
 	tools           map[string]*nodev1.Item
 	tasks           map[string]*nodev1.Task
-	cost            float64 // the CLI's running total of the conversation's cost
+	claudeDir       string          // the CLI's state directory, which holds its task lists
+	sessionID       string          // as the CLI's init tells it
+	taskListCalls   map[string]bool // root TaskCreate and TaskUpdate calls awaiting their result
+	todoItem        string          // the item showing the task list in this turn
+	cost            float64         // the CLI's running total of the conversation's cost
 	costInitialized bool
 	fastWarning     string // the fast mode warning shown last
 }
@@ -221,6 +230,7 @@ func newConn(p process, s driver.Settings) *conn {
 		streams:         make(map[string]*streamState),
 		tools:           make(map[string]*nodev1.Item),
 		tasks:           make(map[string]*nodev1.Task),
+		taskListCalls:   make(map[string]bool),
 	}
 }
 
@@ -602,6 +612,7 @@ func (c *conn) handle(line []byte) error {
 func (c *conn) system(m *message, line []byte) {
 	switch m.Subtype {
 	case "init":
+		c.sessionID = m.SessionID
 		c.emit(driver.Handle{Value: m.SessionID})
 		if m.PermissionMode != "" {
 			c.permissionModeIs(m.PermissionMode, m.Model)
@@ -705,6 +716,7 @@ func (c *conn) result(m *message) {
 	if root, ok := c.streams[""]; ok {
 		clear(root.queued)
 	}
+	c.todoItem = ""
 	var err error
 	if m.IsError {
 		err = errors.New(firstNonEmpty(strings.Join(m.Errors, "\n"), m.Result, m.Subtype))
@@ -835,6 +847,10 @@ func (c *conn) assistant(parent string, msg *apiMessage) {
 			if parent != "" && b.Name == "TodoWrite" {
 				continue
 			}
+			if parent == "" && isTaskListTool(b.Name) {
+				c.taskListCalls[b.ID] = true
+				continue
+			}
 			it := toolItem(b.ID, b.Name, b.Input)
 			it.ParentToolId = parent
 			c.tools[b.ID] = it
@@ -886,6 +902,11 @@ func (c *conn) blockID(parent, msgID, kind string, index int) string {
 func (c *conn) toolResults(msg *apiMessage) {
 	for _, b := range msg.blocks() {
 		if b.Type != "tool_result" {
+			continue
+		}
+		if c.taskListCalls[b.ToolUseID] {
+			delete(c.taskListCalls, b.ToolUseID)
+			c.showTaskList(b.ToolUseID)
 			continue
 		}
 		if it, ok := c.tools[b.ToolUseID]; ok {

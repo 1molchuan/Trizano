@@ -21,7 +21,7 @@ type toolInput struct {
 	NewString    string `json:"new_string"`
 	NewSource    string `json:"new_source"`
 	Content      string `json:"content"`
-	Edits       []struct {
+	Edits        []struct {
 		OldString string `json:"old_string"`
 		NewString string `json:"new_string"`
 	} `json:"edits"`
@@ -124,16 +124,19 @@ func fileChanges(name string, in toolInput) *nodev1.FileChangesDetail {
 func todoList(in toolInput) *nodev1.TodoList {
 	list := &nodev1.TodoList{}
 	for _, t := range in.Todos {
-		state := nodev1.TodoState_TODO_STATE_PENDING
-		switch t.Status {
-		case "in_progress":
-			state = nodev1.TodoState_TODO_STATE_IN_PROGRESS
-		case "completed":
-			state = nodev1.TodoState_TODO_STATE_COMPLETED
-		}
-		list.Todos = append(list.Todos, &nodev1.Todo{Text: t.Content, State: state})
+		list.Todos = append(list.Todos, &nodev1.Todo{Text: t.Content, State: todoState(t.Status)})
 	}
 	return list
+}
+
+func todoState(status string) nodev1.TodoState {
+	switch status {
+	case "in_progress":
+		return nodev1.TodoState_TODO_STATE_IN_PROGRESS
+	case "completed":
+		return nodev1.TodoState_TODO_STATE_COMPLETED
+	}
+	return nodev1.TodoState_TODO_STATE_PENDING
 }
 
 // structInput converts a tool input, always a JSON object, for display.

@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -1100,5 +1102,70 @@ func TestBgAgentsErrorMainResultEndsImmediately(t *testing.T) {
 	req := f.request(t, "stop_task")
 	if req.Request["task_id"] != "ag1" {
 		t.Fatalf("expected stop_task for ag1, got %+v", req)
+	}
+}
+
+func TestTaskListTodos(t *testing.T) {
+	f := newFake()
+	c := newConn(f, driver.Settings{})
+	c.claudeDir = t.TempDir()
+	dir := filepath.Join(c.claudeDir, "tasks", "s1")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(id, subject, status string) {
+		task := fmt.Sprintf(`{"id":%q,"subject":%q,"status":%q,"blocks":[],"blockedBy":[]}`, id, subject, status)
+		if err := os.WriteFile(filepath.Join(dir, id+".json"), []byte(task), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("1", "读代码", "completed")
+	write("2", "改驱动", "in_progress")
+	write("10", "补测试", "pending")
+	todosOf := func(events []driver.Event) []*nodev1.Item {
+		var out []*nodev1.Item
+		for _, ev := range events {
+			if up, ok := ev.(driver.Upsert); ok {
+				if up.Item.GetTool() != nil {
+					t.Fatalf("task list call shown as a tool: %v", up.Item)
+				}
+				if up.Item.GetTodos() != nil {
+					out = append(out, up.Item)
+				}
+			}
+		}
+		return out
+	}
+	texts := func(it *nodev1.Item) []string {
+		var out []string
+		for _, td := range it.GetTodos().Todos {
+			out = append(out, td.Text+":"+td.State.String())
+		}
+		return out
+	}
+
+	c.beginTurn()
+	got := todosOf(feed(t, c,
+		[]byte(`{"type":"system","subtype":"init","session_id":"s1"}`),
+		[]byte(`{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"tool_use","id":"tc1","name":"TaskCreate","input":{"subject":"补测试","description":"x"}},{"type":"tool_use","id":"tu1","name":"TaskUpdate","input":{"taskId":"2","status":"in_progress"}}]}}`),
+		[]byte(`{"type":"user","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tc1","content":"Task #10 created successfully: 补测试"},{"type":"tool_result","tool_use_id":"tu1","content":"Updated task #2 status"}]}}`),
+		[]byte(`{"type":"result","subtype":"success","is_error":false,"result":"ok"}`),
+	))
+	want := []string{"读代码:TODO_STATE_COMPLETED", "改驱动:TODO_STATE_IN_PROGRESS", "补测试:TODO_STATE_PENDING"}
+	if len(got) != 2 || got[0].Id != "todos-tc1" || got[1].Id != "todos-tc1" || !slices.Equal(texts(got[1]), want) {
+		t.Fatalf("first turn todos %v", got)
+	}
+
+	// The next turn shows the list in an item of its own; a deleted task has no file.
+	if err := os.Remove(filepath.Join(dir, "1.json")); err != nil {
+		t.Fatal(err)
+	}
+	c.beginTurn()
+	got = todosOf(feed(t, c,
+		[]byte(`{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m2","content":[{"type":"tool_use","id":"tu2","name":"TaskUpdate","input":{"taskId":"1","status":"deleted"}}]}}`),
+		[]byte(`{"type":"user","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu2","content":"Updated task #1 deleted"}]}}`),
+	))
+	if len(got) != 1 || got[0].Id != "todos-tu2" || !slices.Equal(texts(got[0]), want[1:]) {
+		t.Fatalf("second turn todos %v", got)
 	}
 }
