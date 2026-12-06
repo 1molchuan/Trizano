@@ -31,7 +31,17 @@ import (
 func main() {
 	switch {
 	case len(os.Args) > 1 && os.Args[1] == "--version":
-		fmt.Println("2.0.20")
+		if v := os.Getenv("FAKEACP_VERSION"); v != "" {
+			fmt.Println(v)
+		} else {
+			fmt.Println("2.0.20")
+		}
+	case os.Getenv("FAKEACP_REPLAY") != "":
+		if p := os.Getenv("FAKEACP_ARGS_LOG"); p != "" {
+			b, _ := json.Marshal(os.Args[1:])
+			os.WriteFile(p, b, 0o644)
+		}
+		replay(os.Getenv("FAKEACP_REPLAY"))
 	case len(os.Args) > 1 && os.Args[1] == "acp":
 		serve()
 	default:
@@ -401,5 +411,87 @@ func interactive() {
 			return
 		}
 		fmt.Println("you said: " + in.Text())
+	}
+}
+
+type replayStep struct {
+	method  string
+	reqID   string
+	replies []json.RawMessage
+	used    bool
+}
+
+// replay serves a recorded {dir, msg} JSONL transcript from $FAKEACP_REPLAY.
+// Each incoming client request matches the next unused ">>" step with the same
+// method, emits all subsequent "<<" frames in order, and rewrites the matching
+// response id to the caller's request id.
+func replay(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		panic(err)
+	}
+	defer f.Close()
+
+	var steps []replayStep
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 4<<20), 4<<20)
+	for sc.Scan() {
+		var row struct {
+			Dir string          `json:"dir"`
+			Msg json.RawMessage `json:"msg"`
+		}
+		if json.Unmarshal(sc.Bytes(), &row) != nil {
+			continue
+		}
+		switch row.Dir {
+		case ">>":
+			var req message
+			if json.Unmarshal(row.Msg, &req) == nil && req.Method != "" {
+				steps = append(steps, replayStep{
+					method: req.Method,
+					reqID:  strings.TrimSpace(string(req.ID)),
+				})
+			}
+		case "<<":
+			if len(steps) > 0 {
+				steps[len(steps)-1].replies = append(steps[len(steps)-1].replies, row.Msg)
+			}
+		}
+	}
+
+	in := bufio.NewScanner(os.Stdin)
+	in.Buffer(make([]byte, 1<<20), 1<<20)
+	for in.Scan() {
+		logLine(in.Bytes())
+		var m message
+		if json.Unmarshal(in.Bytes(), &m) != nil || m.Method == "" {
+			continue
+		}
+		idx := -1
+		for i := range steps {
+			if !steps[i].used && steps[i].method == m.Method {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			if m.Method == "session/close" || m.Method == "session/delete" {
+				respond(m.ID, map[string]any{})
+			} else if m.ID != nil {
+				fail(m.ID, -32601, "fakeacp replay has no step for "+m.Method)
+			}
+			continue
+		}
+		steps[idx].used = true
+		for _, raw := range steps[idx].replies {
+			var obj map[string]json.RawMessage
+			if json.Unmarshal(raw, &obj) == nil {
+				if idRaw, ok := obj["id"]; ok && strings.TrimSpace(string(idRaw)) == steps[idx].reqID && m.ID != nil {
+					obj["id"] = m.ID
+					raw, _ = json.Marshal(obj)
+				}
+			}
+			emit(raw)
+		}
 	}
 }
