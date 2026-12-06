@@ -1,3 +1,5 @@
+import { useRef } from "react";
+
 import {
   CheckpointAvailability,
   ConversationTruncation,
@@ -143,10 +145,12 @@ export function EditConfirmDialog({
   spec: EditConfirmSpec | undefined;
   onChoose: (choice: EditConfirmChoice) => void;
 }) {
+  // Enter takes the primary choice, as in Cursor: restoring files when offered.
+  const primary = useRef<HTMLButtonElement>(null);
   return (
     <AlertDialog open={spec !== undefined} onOpenChange={(open) => !open && onChoose("cancel")}>
       {spec && (
-        <AlertDialogPopup>
+        <AlertDialogPopup initialFocus={primary}>
           <AlertDialogHeader>
             <AlertDialogTitle>{spec.title}</AlertDialogTitle>
             {spec.notices.length > 0 && (
@@ -184,12 +188,12 @@ export function EditConfirmDialog({
                 <Button variant="outline" onClick={() => onChoose("keep-files")}>
                   不回退文件
                 </Button>
-                <Button variant="default" onClick={() => onChoose("restore-files")}>
+                <Button ref={primary} variant="default" onClick={() => onChoose("restore-files")}>
                   回退文件
                 </Button>
               </>
             ) : (
-              <Button variant={spec.destructive ? "destructive" : "default"} onClick={() => onChoose("keep-files")}>
+              <Button ref={primary} variant={spec.destructive ? "destructive" : "default"} onClick={() => onChoose("keep-files")}>
                 {spec.confirmLabel}
               </Button>
             )}
