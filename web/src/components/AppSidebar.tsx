@@ -1,40 +1,28 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { BarChart3Icon, ServerIcon, SquarePenIcon } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { BarChart3Icon, SearchIcon, ServerIcon, SquarePenIcon } from "lucide-react";
+import { useEffect, useRef } from "react";
 
 import { NodeState } from "@trizano/proto/hub/v1/node";
 
 import { SidebarFooter, useArchiveUndoShortcut } from "~/components/sidebar/SidebarFooter";
 import { SidebarHeader } from "~/components/sidebar/SidebarHeader";
 import { SidebarList } from "~/components/sidebar/SidebarList";
-import { SidebarSearch } from "~/components/sidebar/SidebarSearch";
-import { activityGroups, sidebarOrder } from "~/components/sidebar/model";
-import { sidebarView, useSidebarView } from "~/components/sidebar/view";
+import { SidebarSectionBar } from "~/components/sidebar/SidebarSectionBar";
+import { sidebarOrder } from "~/components/sidebar/model";
+import { useSidebarView } from "~/components/sidebar/view";
 import { useSidebar } from "~/components/ui/sidebar";
-import { useCommand } from "~/lib/keybindings";
-import { isUnseenCompletion, markManySeen, useSeenRevision } from "~/lib/seen";
+import { BINDINGS, keysLabel, run, useCommand } from "~/lib/keybindings";
 import { getSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { focusedLeaf, useFocusedContent, useSplitSession } from "~/state/split";
 import { sessionIdOf, useAppStore } from "~/state/store";
 
+const paletteKeys = keysLabel(BINDINGS.find((b) => b.command === "palette.toggle")!.keys);
+
 export function AppSidebar() {
   const nodes = useAppStore((s) => s.nodes);
   const nodeOrder = useAppStore((s) => s.nodeOrder);
-  const query = useSidebarView((s) => s.query);
-  const seenRev = useSeenRevision();
   const pathname = useLocation({ select: (l) => l.pathname });
-  const trimmed = query.trim();
-
-  const activity = useMemo(() => {
-    void seenRev;
-    return activityGroups(nodes, nodeOrder, trimmed, isUnseenCompletion);
-  }, [nodes, nodeOrder, trimmed, seenRev]);
-  const activityCount = activity.working.length + activity.completed.length;
-
-  const markAllCompletedSeen = () => {
-    markManySeen(activity.completed.map((p) => ({ nodeId: p.nodeId, sessionName: p.session.name, rev: p.session.rev })));
-  };
 
   const onlineCount = nodeOrder.filter((id) => nodes[id]?.node.state === NodeState.ONLINE).length;
 
@@ -56,6 +44,13 @@ export function AppSidebar() {
           <SquarePenIcon className="size-4 shrink-0 text-sidebar-muted-foreground" />
           <span className="flex-1 truncate">新会话</span>
         </Link>
+        <button type="button" onClick={() => run("palette.toggle")} className={cn(navItemClass(), "group/nav text-left")}>
+          <SearchIcon className="size-4 shrink-0 text-sidebar-muted-foreground" />
+          <span className="flex-1 truncate">搜索</span>
+          <kbd className="font-sans text-[11px] text-sidebar-muted-foreground opacity-0 transition-opacity group-hover/nav:opacity-100 group-focus-visible/nav:opacity-100">
+            {paletteKeys}
+          </kbd>
+        </button>
         <Link to="/usage" className={navItemClass(pathname === "/usage")}>
           <BarChart3Icon className="size-4 shrink-0 text-sidebar-muted-foreground" />
           <span className="flex-1 truncate">用量统计</span>
@@ -71,13 +66,7 @@ export function AppSidebar() {
         </Link>
       </nav>
       <div className="mx-3 mt-2 border-sidebar-border/80 border-t" />
-      <SidebarSearch
-        value={query}
-        onChange={sidebarView.search}
-        activityCount={activityCount}
-        completedCount={activity.completed.length}
-        onMarkAllRead={markAllCompletedSeen}
-      />
+      <SidebarSectionBar />
       <SidebarList />
       <SidebarFooter />
     </>

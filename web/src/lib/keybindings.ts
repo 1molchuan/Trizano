@@ -53,6 +53,7 @@ export interface Binding {
 // which switch its tabs: none is used.
 export const BINDINGS: Binding[] = [
   { command: "palette.toggle", keys: "mod+k", title: "命令面板", group: "通用", when: "notTerminal" },
+  { command: "palette.toggle", keys: "/", title: "命令面板", group: "通用", when: "notTerminal" },
   { command: "file.picker", keys: "mod+p", title: "跳转到文件", group: "通用", when: "notTerminal" },
   { command: "settings.open", keys: "mod+,", title: "设置", group: "通用", when: "always" },
   { command: "shortcuts.show", keys: "mod+/", title: "快捷键", group: "通用", when: "always" },
@@ -207,6 +208,11 @@ function inEditor(): boolean {
   return document.activeElement?.closest("[data-editor]") != null;
 }
 
+function inInput(): boolean {
+  const el = document.activeElement as HTMLElement | null;
+  return Boolean(el && (el.isContentEditable || el.closest("input, textarea, select")));
+}
+
 // Keys yielded to Monaco while focus is inside the editor (find/replace, comment, chord, goto line/symbol).
 const EDITOR_KEYS = new Set(["mod+f", "mod+h", "mod+alt+f", "mod+/", "mod+k", "ctrl+g", "mod+shift+o"]);
 
@@ -232,17 +238,19 @@ function terminalOwns(keys: string): boolean {
   return mods.size === 1 && mods.has("ctrl") && TERMINAL_CTRL.test(key);
 }
 
-// In inputs too: mod+k in the composer opens the palette.
+// In inputs too: mod+k in the composer opens the palette; bare keys like "/" stay out of inputs, editors and modals.
 export function onKeydown(e: KeyboardEvent) {
   if (isComposing(e)) return;
   const modal = modalOpen();
   const terminal = inTerminal();
   const editor = inEditor();
+  const input = inInput();
   for (const b of BINDINGS) {
     const run = handlers.get(b.command)?.at(-1);
     if (!run || (b.when === "terminal" && !terminal) || (b.when === "notTerminal" && terminal) || !matches(e, b.keys)) continue;
     if (terminal && terminalOwns(b.keys)) continue;
     if (editor && EDITOR_KEYS.has(b.keys)) continue;
+    if (!b.keys.includes("+") && (input || editor || modal)) continue;
     // Under a modal the shortcut does nothing, and neither does what the browser has on its keys (⌘P prints);
     // the key still reaches the dialog, which may take it.
     e.preventDefault();
