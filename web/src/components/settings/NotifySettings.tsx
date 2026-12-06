@@ -326,7 +326,7 @@ function BindPrompt({ code, expireMs, bot }: { code: string; expireMs: number; b
       </div>
       <span className="text-muted-foreground">
         {remaining > 0
-          ? `把上面的消息${bot ? `发给 ${bot}` : "发给机器人"}即可完成绑定（剩余 ${formatElapsed(remaining)}）。`
+          ? `把上面的消息${bot ? `发给 ${bot} ` : "发给机器人"}即可完成绑定（剩余 ${formatElapsed(remaining)}）。`
           : "绑定码已过期，请重新点击「绑定」。"}
       </span>
     </div>

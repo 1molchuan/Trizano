@@ -139,7 +139,7 @@ func BuildNotice(kind hubv1.NoticeKind, sess *nodev1.Session, items []*nodev1.It
 		default:
 			n.Title = sess.Title + " 需要权限确认"
 			if p != nil {
-				n.Body = cmp.Or(p.Body, p.Title)
+				n.Body = unfence(cmp.Or(p.Body, p.Title))
 				if p.Kind == nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL {
 					for _, o := range p.Options {
 						if o.Kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE ||
@@ -154,6 +154,16 @@ func BuildNotice(kind hubv1.NoticeKind, sess *nodev1.Session, items []*nodev1.It
 	}
 	n.Body = TruncateBody(n.Body, MaxBody)
 	return n, itemID, answers
+}
+
+// unfence drops the Markdown code fence an approval's command comes in,
+// which IM bots would show as is.
+func unfence(s string) string {
+	if !strings.HasPrefix(s, "```") {
+		return s
+	}
+	_, body, _ := strings.Cut(s, "\n")
+	return strings.TrimSuffix(body, "\n```")
 }
 
 func lastAssistantText(items []*nodev1.Item) string {
