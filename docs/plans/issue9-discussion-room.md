@@ -178,3 +178,54 @@ P2 与 P3 都动 `conn.go`，但函数不重叠；合并由协调者处理。
   6. `--check` 对非法 `write`（含 `..`）报错。
 - **P4**：名字去重函数放进 `lib/discussion.ts`，一个 vitest 用例；其余靠 `tsc` 和协调者的浏览器走查。
 - **P5**：编译通过；不加测试。
+
+## 9. 第二轮：读写不污染分支、权限由模式代码决定
+
+> 仓主反馈：「读写污染分支，目前这个处理不好」「成员手动加权限也不好，我们用代码生成自定义模式就规定了成员的职能，自定义模式的设计哲学是简洁、高自由度」；读写设置留在代码层（清单字段、Starlark 名字）是对的。与 Antigravity 讨论后的方案（报告 `/root/1molchuan-work/issue9/r2/review-agy.md`）经仓主同意。本节与前文冲突时以本节为准：§4 B1 的仓库内讨论室目录、B2 的角色 `write` 与受限写、内置模式写 `summary.md` 都作废。
+
+### 9.0 结论
+
+- **只读讨论**（内置五个模式都是）：照旧在房间工作区当前检出里跑，能看到未提交的改动；不往仓库写任何文件。内置模式去掉 `room.write("summary.md", …)`，结论留在时间线，要留存就点「存为计划」。
+- **脚本写**：`room.write` 写到节点私有目录 `<node-root>/discussions/<日期>-<会话 id>/`（`DiscussionConfig.room_dir`，绝对路径），仓库里不出现；`artifacts` 存绝对路径，客户端经 `ReadExternalFile` 只读预览；删讨论室时一并删除该目录。
+- **成员写**：清单模式级 `"writable": true`（或旧的 `canEdit` 角色）的房间，建房时开独立 worktree，分支 `discussion/<会话 id>`，全员都在里面跑；**不自动提交**，用户在 Git 窗格看改动、提交、合并或删除 worktree。建房请求带了 `worktree_path` 时直接用那个 worktree（只读模式也一样，讨论就在那个 worktree 里跑）。非 git 工作区建可写房间直接报错。
+- **谁能写、什么时候写**：`room.ask(who, prompt, write=True)`，只有这一步、这些人能写，其余步骤只读；只能在可写房间用，否则报错。旧 `canEdit` 角色的成员在未显式传 `write` 时默认 `write=True`。
+- **实现方式**：可写房间的成员子会话不是 `read_only`；每次 `ask` 前引擎调 `Backend.SetWrite`：写步切到「可写角色」的姿态（`ResolveDiscussionMode(agent, "", true)`，即各智能体的接受编辑档），读步切回只读姿态（`ResolveDiscussionMode(agent, "", false)`）并打开会话层只读策略（内存里的 `turnReadOnly`，不持久化；引擎每次 `ask` 前都会重新设置）。实测（2026-12-06，`/root/1molchuan-work/issue9/r2/live/`）：Claude（default↔acceptEdits）、Codex（read-only↔default）、OpenCode（plan↔build）、agy（default↔accept-edits）在同一会话里切换都即时生效，切回只读后不再写文件。
+- 可写房间里转给用户的代理批准**去掉「总是允许」类选项**，免得写步点了之后读步也被放行。
+- 新原语 `room.diff()`：可写房间返回讨论分支相对基线的改动（含未提交和未跟踪文件，超过 256KB 截断并注明）；没有 worktree 的房间和 dry-run 返回 `""`。
+- 第一轮的路径限定可写整套（`Session.write_scope`、`DiscussionRole.write`、glob 匹配、ACP 补路径、Codex 拒建、「限定可写」界面）已在基础分支 `cead0e7` 删除。Codex 不再受限。
+
+### 9.1 契约与共用接口（基础分支 `53131e7` 已提交，各包不要改）
+
+- proto：`DiscussionMode.writable = 8`；`DiscussionConfig.room_dir` 改为节点私有绝对路径；`DiscussionRole.can_edit` 注释为旧字段。
+- `discussion.ModeWritable(mode)`：`writable` 或任一角色 `can_edit`。
+- `discussion.RoomDir(nodeRoot, id, t)`：`<nodeRoot>/discussions/<日期>-<id>`；建房时写入 `room_dir`，旧房间由 `Options.RoomDir` 补上。
+- `discussion.Backend` 新增 `SetWrite(ctx, nodeID, session, write bool) error` 和 `Diff(ctx, dir) (string, error)`；`localDiscussionBackend` 里目前是 Unimplemented 桩，`dryRunBackend` 和测试 `fakeBackend` 是空实现。
+- `CreateParticipantSpec` 新增 `Writable`（房间可写：建非 `read_only` 的可切换子会话）和 `WorktreePath`（房间 worktree）。
+- `discussion.Options` 新增 `WorktreePath`、`RoomDir`；`WorkspaceDir` 在有 worktree 时就是 worktree。`session.go` 已接好（读的是讨论室 `Session.worktree_path`）。
+
+### 9.2 分包
+
+| 包 | 分支 | 范围 |
+|---|---|---|
+| Q1 节点 | `feat/i9r2-node` | 建房开/复用 worktree；成员子会话带 worktree、可写房间不设 `read_only`；`SetWrite`、`Diff` 的实现与会话层 `turnReadOnly`；`ReadExternalFile` 加 `<node-root>/discussions`；删讨论室时删 `room_dir`、`remove_worktree` 对讨论室生效 |
+| Q2 引擎 | `feat/i9r2-engine` | `ask(write=)`、旧 `canEdit` 默认；每次派发前 `SetWrite`；写步/读步提示词；`room.write` 改到 `room_dir`；`room.diff()`；可写房间代理批准去掉「总是允许」；内置模式删写纪要；GUIDE.md 与 `docs/discussion-modes.md` |
+| Q3 客户端 | `feat/i9r2-clients` | Web 与安卓：可写模式角标「可写（独立分支）」；产出胶囊打开节点绝对路径；从 worktree 发起讨论时带 `worktree_path`（Web）；讨论室头部能看出在哪个分支（已有就复用） |
+
+主要文件：Q1 是 `server/node/session/{discussion_backend.go,session.go,manager.go,readonly_policy.go}`、`server/node/svc_files.go`；Q2 是 `server/node/session/discussion/` 下除 `presets.go` 之外的文件；Q3 是 `web/src/` 与 `android/`。Q1 不动 `discussion/` 包，Q2 不动 `session/` 包本身。
+
+### 9.3 细节
+
+- **Q1 建房**：`createDiscussion` 里，`req.worktree_path` 非空时用 `git.ResolveWorktree` 校验并把讨论室 `Session.worktree_path`/`worktree_branch` 设成它；否则 `ModeWritable(mode)` 时 `git.CreateWorktree(ctx, wsPath, "discussion/<id>", "")`，失败原样冒泡（非 git 工作区等）。成员 `CreateParticipant` 时把 `spec.WorktreePath` 作为子会话的 `worktree_path`；`ReadOnly = !spec.CanEdit && !spec.Writable`；可写房间成员初始模式取只读姿态。
+- **Q1 SetWrite**：在成员会话 actor 里：`turnReadOnly = !write`，模式切到对应姿态（与当前相同就不动），走和 `UpdateSession` 改模式同一条路径（`conn.Apply`）。会话层只读策略的判定条件改为 `data.ReadOnly || turnReadOnly`。可写房间忽略建房页给成员单独选的模式（写在 GUIDE 里）。
+- **Q1 Diff**：复用 `node/git` 里 Git 窗格分支对比用的逻辑（`GIT_DIFF_SCOPE_BRANCH`，含未提交和未跟踪），拼成一段 unified diff 文本，超过 256KB 截断并在末尾注明「（diff 过长，已截断）」。
+- **Q2 派发**：可写房间里每个被问到的成员派发前都调 `SetWrite(p, write_p)`（读步也调，传 false）；出错按该成员初始化失败处理。只读房间不调。
+- **Q2 提示词**：写步的规则段：「本步可以修改当前讨论分支（独立 worktree）里的文件并运行命令，其他成员会看到你的改动。」读步沿用只读规则段。
+- **Q2 room.write**：`path` 相对 `room.dir`（也接受以 `room.dir` 开头的绝对路径），越界报错；第一次写时建目录；返回并登记绝对路径。dry-run（`WorkspaceDir` 为空）只登记不落盘。
+- **Q2 代理批准**：可写房间的 `syncPendingPrompts` 生成代理 Prompt 时过滤 `PROMPT_OPTION_KIND_ALLOW_ALWAYS`。
+- **Q3 角标**：`writable || roles.some(canEdit)` 显示「可写（独立分支）」，提示文字「讨论室会在独立分支 discussion/… 里改动，不影响当前分支」；否则「全员只读」。
+
+### 9.4 测试（只写这些，加上因改动必须修改的现有测试）
+
+- **Q1**：① 可写模式建房后讨论室和成员子会话都在 `discussion/<id>` worktree 里，成员不是 `read_only`；② 只读模式带 `worktree_path` 建房，房间和成员都在该 worktree；③ 非 git 工作区建可写房间报错；④ `SetWrite(false)` 后成员会话的编辑审批被自动拒绝、`SetWrite(true)` 后不再自动拒绝（用现有 mock 驱动）；⑤ `Diff` 能返回 worktree 里新增文件的内容；⑥ 删除讨论室后 `room_dir` 不存在。
+- **Q2**：① 只读房间 `ask(write=True)` 报错；② 可写房间里写步对被问成员调 `SetWrite(true)`、随后的读步调 `SetWrite(false)`，旧 `canEdit` 角色默认 `true`；③ 写步与读步提示词各自的规则段；④ `room.write` 落在 `room_dir`（临时目录），`artifacts` 为绝对路径；⑤ `room.diff()` 在有 worktree 时返回 backend 的结果、没有时为 `""`；⑥ 可写房间代理批准没有「总是允许」；⑦ 内置模式 dry-run 没有 `artifacts`。
+- **Q3**：Web 若新增判定函数，一个 vitest；安卓只要求编译通过。
