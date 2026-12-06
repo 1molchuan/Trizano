@@ -25,6 +25,7 @@ sealed interface Step {
 }
 
 fun Timeline.apply(ev: ItemsChanged): Step = position(ev.rev) ?: run {
+    if (earlier > 0 && ev.removeCount > 0) return Step.Gap
     val removed = ev.removeList.toSet()
     val items = items.filterNot { it.id in removed }.toMutableList()
     for (item in ev.upsertList) {
