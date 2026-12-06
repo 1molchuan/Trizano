@@ -1,0 +1,197 @@
+syntax = "proto3";
+
+package trizano.hub.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+
+// NotifyService manages the entry's notification channels: IM bots and
+// webhooks that tell the owner when a session on any node finishes, fails
+// or waits for an answer; bots also take answers and follow-ups back from
+// the chat they are bound to. Channels live on this entry only and are not
+// synced to other entries, so one bot is enabled on one entry at a time.
+service NotifyService {
+  rpc ListChannels(ListChannelsRequest) returns (ListChannelsResponse);
+  rpc CreateChannel(CreateChannelRequest) returns (CreateChannelResponse);
+  // Replaces the channel's settings with `channel`'s. Write-only secrets left
+  // empty keep their value.
+  rpc UpdateChannel(UpdateChannelRequest) returns (UpdateChannelResponse);
+  rpc DeleteChannel(DeleteChannelRequest) returns (DeleteChannelResponse);
+  // Sends a test notice through the channel and fails with the platform's
+  // error as is. Bots need a binding first.
+  rpc TestChannel(TestChannelRequest) returns (TestChannelResponse);
+  // Starts binding a bot to the owner's chat: the owner sends "/bind <code>"
+  // to the bot before the code expires. A new code replaces the old one.
+  // Progress and the binding arrive as NotifyChannelsChanged.
+  rpc StartBinding(StartBindingRequest) returns (StartBindingResponse);
+}
+
+message NotifyChannel {
+  // Resource name: "notifyChannels/{id}".
+  string name = 1;
+  string title = 2;
+  bool enabled = 3;
+  // The notices the channel sends.
+  repeated NoticeKind events = 4;
+  // Seconds a prompt stays unanswered before the channel tells of it, so one
+  // answered at a screen meanwhile is no news.
+  int32 input_delay_seconds = 5;
+  // Bots only: whether button presses and quoted replies from the bound chat
+  // reach the sessions. Off makes the bot notify only.
+  bool allow_inbound = 6;
+  oneof config {
+    TelegramConfig telegram = 10;
+    LarkConfig lark = 11;
+    WebhookConfig webhook = 12;
+  }
+  // Bots only: the chat the bot talks to and the one person it takes
+  // messages from; unset until bound. Output only.
+  NotifyBinding binding = 20;
+  // Output only.
+  NotifyChannelStatus status = 21;
+  // Bots only: the bot as the platform shows it, like "@trizano_bot", learnt
+  // when the credentials were checked. Output only.
+  string bot = 22;
+}
+
+enum NoticeKind {
+  NOTICE_KIND_UNSPECIFIED = 0;
+  // A prompt waits for the owner: a tool approval, a question or a plan.
+  NOTICE_KIND_INPUT = 1;
+  NOTICE_KIND_COMPLETED = 2;
+  NOTICE_KIND_FAILED = 3;
+}
+
+// Fields marked write-only are taken on create and update and never
+// returned; their has_ field tells whether one is set.
+message TelegramConfig {
+  // Write-only.
+  string bot_token = 1;
+  bool has_bot_token = 2;
+  // "http://host:port", "https://…" or "socks5://host:port"; empty connects
+  // directly. The hub often runs as a service without proxy variables.
+  string proxy_url = 3;
+  // Bot API base of a relay; empty for https://api.telegram.org.
+  string api_base = 4;
+}
+
+// A Feishu self-built app talking over the long connection.
+message LarkConfig {
+  string app_id = 1;
+  // Write-only.
+  string app_secret = 2;
+  bool has_app_secret = 3;
+  // Open platform base; empty for https://open.feishu.cn, and
+  // https://open.larksuite.com for Lark.
+  string api_base = 4;
+}
+
+message WebhookConfig {
+  WebhookPreset preset = 1;
+  // Write-only: such URLs often carry the key (a Server酱 SendKey, a group
+  // bot's token).
+  string url = 2;
+  bool has_url = 3;
+  // WEBHOOK_PRESET_CUSTOM only: request headers, and a Go text/template for
+  // the body (see docs/plans/notify-channels.md for its fields).
+  map<string, string> headers = 4;
+  string body_template = 5;
+  // DINGTALK and LARK_BOT only: the bot's signing secret; empty when the
+  // bot does not sign. Write-only.
+  string sign_secret = 6;
+  bool has_sign_secret = 7;
+}
+
+enum WebhookPreset {
+  WEBHOOK_PRESET_UNSPECIFIED = 0;
+  WEBHOOK_PRESET_CUSTOM = 1;
+  WEBHOOK_PRESET_SERVERCHAN = 2;
+  // A Feishu group's custom bot.
+  WEBHOOK_PRESET_LARK_BOT = 3;
+  // A WeCom group bot.
+  WEBHOOK_PRESET_WECOM_BOT = 4;
+  WEBHOOK_PRESET_DINGTALK = 5;
+  WEBHOOK_PRESET_NTFY = 6;
+}
+
+message NotifyBinding {
+  // Ids as the platform gives them: Telegram chat and user ids, Feishu
+  // chat_id and open_id.
+  string chat_id = 1;
+  string user_id = 2;
+  // The person's name, for the settings page.
+  string display_name = 3;
+  google.protobuf.Timestamp bind_time = 4;
+}
+
+message NotifyChannelStatus {
+  NotifyChannelState state = 1;
+  // Why the channel is in NOTIFY_CHANNEL_STATE_ERROR, or the last failed
+  // delivery, as the platform said it.
+  string error = 2;
+  // While binding: the code to send and when it expires.
+  string bind_code = 3;
+  google.protobuf.Timestamp bind_expire_time = 4;
+}
+
+enum NotifyChannelState {
+  NOTIFY_CHANNEL_STATE_UNSPECIFIED = 0;
+  // Disabled.
+  NOTIFY_CHANNEL_STATE_STOPPED = 1;
+  NOTIFY_CHANNEL_STATE_CONNECTING = 2;
+  // Sending, and receiving when the channel receives.
+  NOTIFY_CHANNEL_STATE_READY = 3;
+  NOTIFY_CHANNEL_STATE_ERROR = 4;
+}
+
+message ListChannelsRequest {}
+
+message ListChannelsResponse {
+  repeated NotifyChannel channels = 1;
+}
+
+message CreateChannelRequest {
+  // Without name, binding and status.
+  NotifyChannel channel = 1;
+}
+
+message CreateChannelResponse {
+  NotifyChannel channel = 1;
+}
+
+message UpdateChannelRequest {
+  // Identified by name; the kind of config cannot change.
+  NotifyChannel channel = 1;
+}
+
+message UpdateChannelResponse {
+  NotifyChannel channel = 1;
+}
+
+message DeleteChannelRequest {
+  string name = 1;
+}
+
+message DeleteChannelResponse {}
+
+message TestChannelRequest {
+  string name = 1;
+}
+
+message TestChannelResponse {}
+
+message StartBindingRequest {
+  string name = 1;
+}
+
+message StartBindingResponse {
+  string code = 1;
+  google.protobuf.Timestamp expire_time = 2;
+}
+
+// NotifyChannelsChanged carries every channel whenever one changes: settings,
+// connection state, a binding code issued or used.
+message NotifyChannelsChanged {
+  repeated NotifyChannel channels = 1;
+}

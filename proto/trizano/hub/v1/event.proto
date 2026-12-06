@@ -5,6 +5,7 @@ package trizano.hub.v1;
 import "trizano/hub/v1/auth.proto";
 import "trizano/hub/v1/hub.proto";
 import "trizano/hub/v1/node.proto";
+import "trizano/hub/v1/notify.proto";
 import "trizano/node/v1/event.proto";
 
 option java_multiple_files = true;
@@ -50,6 +51,7 @@ message Event {
     NodeEnrollmentsChanged node_enrollments = 16;
     RosterChanged roster = 17;
     HubUpdateChanged hub_update = 18;
+    NotifyChannelsChanged notify_channels = 19;
   }
 }
 
