@@ -173,7 +173,8 @@ Trizano 允许将节点本机在面板外启动过的历史对话导入为普通
 
 1. **驱动事件类型**：`Upsert`（新增或整体替换条目）、`Delta`（向指定条目追加流式文本）、`Handle`（持久化原生续接句柄）、`Catalog`/`Selection`（更新目录与当前选中项）、`Context`（上下文窗口占用）、`TaskUpdate`、`Commands`、`RateLimits`、`TurnEnded`（结轮并汇总 token/费用/吞吐率）。
 2. **统一 `Item` 模型**（`proto/trizano/node/v1/item.proto`）：每个条目带会话内唯一 `id`、所属 `turn`、创建时间及可选 `parent_tool_id`（用于把原生子代理内部步骤归属到父工具调用下）；`body` 为 `UserMessage`、`AssistantText`、`Reasoning`（流式结束时节点自动补算思考耗时 `duration`）、`ToolCall`（含 `ShellDetail`、`FileChangesDetail`、`SubagentDetail`）、`Prompt`（工具批准、提问、计划）、`TodoList`、`Notice`、`TurnEnd` 以及讨论室专用条目。
-3. **50ms 流式攒批**：`Delta` 文本不会逐字广播，而是暂存在内存缓冲中，最多攒 `streamWindow = 50ms` 后按条目合并成一条 `ItemDelta` 事件发送；若期间收到非 `Delta` 事件或外部请求则立即刷出，确保流式增量与 `rev` 顺序严格一致。
+3. **待办来源**：每轮最多一条 `TodoList`，随变化原地更新。Claude 用 `TaskCreate` / `TaskUpdate` 逐条改任务，节点不把这两个工具显示成工具行，而是在每次调用返回后读回 CLI 存的 `<配置目录>/tasks/<会话 id>/*.json`（配置目录取 `CLAUDE_CONFIG_DIR`，默认 `~/.claude`），按编号整份展示，所以 `--resume` 之后列表也完整；子代理的 `TodoWrite` 不覆盖主会话的待办。Codex 来自 `turn/plan/updated`，ACP 智能体来自标准 `plan` 更新，Antigravity 另有自带的 `update_steps` 工具（每次传完整列表）也转成待办。
+4. **50ms 流式攒批**：`Delta` 文本不会逐字广播，而是暂存在内存缓冲中，最多攒 `streamWindow = 50ms` 后按条目合并成一条 `ItemDelta` 事件发送；若期间收到非 `Delta` 事件或外部请求则立即刷出，确保流式增量与 `rev` 顺序严格一致。
 
 ## 自定义 ACP 智能体（设置页配置）
 
