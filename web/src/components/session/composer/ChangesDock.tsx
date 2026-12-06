@@ -18,12 +18,15 @@ export interface ChangedFile {
   path: string;
   adds: number;
   dels: number;
+  /** The loaded tool item that changed the file last; absent for a file changed only in the earlier turns. */
+  itemId?: string;
 }
 
 /**
  * Each file the session changed, the one changed last first, with the lines
- * its loaded changes add and remove. Files changed only in the earlier turns
- * not loaded come after, latest first, with no counts (0 and 0).
+ * its loaded changes add and remove and the item of its last change. Files
+ * changed only in the earlier turns not loaded come after, latest first, with
+ * no counts (0 and 0) and no item.
  */
 export function sessionChangedFiles(items: Item[] | undefined, earlier?: FileChangeTotals): ChangedFile[] {
   const files = new Map<string, ChangedFile>();
@@ -35,7 +38,7 @@ export function sessionChangedFiles(items: Item[] | undefined, earlier?: FileCha
       const was = files.get(ch.path);
       // Deleted and set again, so the map's order is the order of the last change.
       files.delete(ch.path);
-      files.set(ch.path, { path: ch.path, adds: (was?.adds ?? 0) + adds, dels: (was?.dels ?? 0) + dels });
+      files.set(ch.path, { path: ch.path, adds: (was?.adds ?? 0) + adds, dels: (was?.dels ?? 0) + dels, itemId: it.id });
     }
   }
   const loaded = [...files.values()].reverse();
@@ -96,6 +99,7 @@ export function ChangesDock({
   earlier,
   running,
   onOpenDiff,
+  onShowChange,
   onReview,
 }: {
   nodeId: string;
@@ -103,7 +107,10 @@ export function ChangesDock({
   items: Item[] | undefined;
   earlier: FileChangeTotals | undefined;
   running: boolean;
+  /** Opens the workspace's uncommitted changes in the Git pane, at path when given. */
   onOpenDiff: (path?: string) => void;
+  /** Shows the tool item of a change in the conversation, unfolded to its diff. */
+  onShowChange: (itemId: string) => void;
   onReview: (path?: string) => void;
 }) {
   const review = useReview(nodeId, workspace);
@@ -119,7 +126,7 @@ export function ChangesDock({
       />
     );
   }
-  return <SessionChangesBar items={items} earlier={earlier} running={running} onOpenDiff={onOpenDiff} />;
+  return <SessionChangesBar items={items} earlier={earlier} running={running} onOpenDiff={onOpenDiff} onShowChange={onShowChange} />;
 }
 
 /** Accepts every file awaiting review; true when it did. */
@@ -256,19 +263,24 @@ function SessionChangesBar({
   earlier,
   running,
   onOpenDiff,
+  onShowChange,
 }: {
   items: Item[] | undefined;
   earlier: FileChangeTotals | undefined;
   running: boolean;
   onOpenDiff: (path?: string) => void;
+  onShowChange: (itemId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const summary = summarizeSessionChanges(items, earlier);
   if (summary.files === 0) return null;
   const base = summary.latestFile.split(/[/\\]/).findLast(Boolean) ?? summary.latestFile;
-  const show = (path?: string) => {
+  // A file shows its last change where it happened: the Git pane has only the
+  // workspace's own files, and none of those the session already committed.
+  const show = (file?: ChangedFile) => {
     setOpen(false);
-    onOpenDiff(path);
+    if (file?.itemId) onShowChange(file.itemId);
+    else onOpenDiff(file?.path);
   };
 
   return (
@@ -297,7 +309,7 @@ function SessionChangesBar({
 }
 
 /** The changed files, each its name, then its folder dimmed and cut from the start, then its counts. */
-function ChangedFileList({ files, onOpen }: { files: ChangedFile[]; onOpen: (path: string) => void }) {
+function ChangedFileList({ files, onOpen }: { files: ChangedFile[]; onOpen: (file: ChangedFile) => void }) {
   return (
     <div className="-mx-1 flex flex-col">
       <p className="px-1.5 pt-0.5 pb-1 text-muted-foreground">点击文件查看它的差异</p>
@@ -312,7 +324,7 @@ function ChangedFileList({ files, onOpen }: { files: ChangedFile[]; onOpen: (pat
               <button
                 type="button"
                 title={f.path}
-                onClick={() => onOpen(f.path)}
+                onClick={() => onOpen(f)}
                 className="flex w-full cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left outline-none hover:bg-accent focus-visible:bg-accent"
               >
                 <Icon className="size-3.5 shrink-0 text-subtle" />

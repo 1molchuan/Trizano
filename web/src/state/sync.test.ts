@@ -1,8 +1,10 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, it, vi } from "vitest";
 
 import { EntrySchema, type Entry } from "@trizano/proto/hub/v1/auth";
 import { EventSchema as HubEventSchema } from "@trizano/proto/hub/v1/event";
+import { HubUpdateSchema, type HubUpdate } from "@trizano/proto/hub/v1/hub";
 import { NodeSchema } from "@trizano/proto/hub/v1/node";
 import { EventSchema as NodeEventSchema } from "@trizano/proto/node/v1/event";
 import { ItemSchema } from "@trizano/proto/node/v1/item";
@@ -11,7 +13,7 @@ import { GetSessionViewResponseSchema, SessionSchema, TaskSchema, TaskState } fr
 import type { DesktopState } from "~/lib/desktop";
 
 import { resetAppStore, showTimeline, useAppStore, type NodeData } from "./store";
-import { loadTimeline, openTimeline, runSync } from "./sync";
+import { loadTimeline, openTimeline, runSync, upgradeHub } from "./sync";
 import { useToastStore } from "./toast";
 
 const rpc = vi.hoisted(() => {
@@ -26,12 +28,19 @@ const rpc = vi.hoisted(() => {
     entries: [] as Entry[],
     desktop: false,
     desktopState: null as DesktopState | null,
+    hubUpdate: undefined as HubUpdate | undefined,
+    hubUpdateError: null as unknown,
+    upgraded: [] as string[],
   };
 });
 
 vi.mock("~/lib/desktop", () => ({
   isDesktop: () => rpc.desktop,
   getDesktopState: async () => rpc.desktopState!,
+}));
+
+vi.mock("~/lib/webBuild", () => ({
+  checkWebBuild: async () => {},
 }));
 
 vi.mock("~/rpc/client", () => ({
@@ -54,7 +63,18 @@ vi.mock("~/rpc/client", () => ({
         }
       },
     },
-    devices: { listEntries: async () => ({ entries: rpc.entries }) },
+    devices: { listEntries: async () => ({ entries: rpc.entries }), listPairings: async () => ({ pairings: [] }) },
+    nodes: { listNodes: async () => ({ nodes: [] }), listNodeEnrollments: async () => ({ enrollments: [] }) },
+    hub: {
+      getHubUpdate: async () => {
+        if (rpc.hubUpdateError) throw rpc.hubUpdateError;
+        return { update: rpc.hubUpdate };
+      },
+      upgradeHub: async ({ version }: { version: string }) => {
+        rpc.upgraded.push(version);
+        return {};
+      },
+    },
   },
   nodeApi: () => ({
     agents: { listAgents: async () => ({ agents: [] }) },
@@ -330,5 +350,47 @@ describe("entries and desktop entry switch", () => {
     expect(useToastStore.getState().toasts).toHaveLength(1);
     sync.abort();
     rpc.desktop = false;
+  });
+});
+
+describe("hub update sync", () => {
+  it("applies HubUpdateChanged events, marks hubTooOld on Unimplemented, and toasts once after upgrading", async () => {
+    resetAppStore();
+    useToastStore.setState({ toasts: [] });
+    rpc.desktop = false;
+    rpc.entries = [];
+    rpc.upgraded = [];
+    rpc.hubUpdateError = new ConnectError("HTTP 404", Code.Unimplemented);
+    rpc.events = [create(HubEventSchema, { seq: 1n, kind: { case: "hello", value: { resumed: false, boot: "b1" } } })];
+
+    const sync = new AbortController();
+    void runSync(sync.signal);
+    await vi.waitFor(() => expect(useAppStore.getState().hubTooOld).toBe(true));
+    expect(useAppStore.getState().hubUpdate).toBeNull();
+
+    // HubUpdateChanged event overwrites hubUpdate and clears hubTooOld.
+    const available = create(HubUpdateSchema, { currentVersion: "0.12.0", availableVersion: "0.12.1" });
+    rpc.events.push(create(HubEventSchema, { seq: 2n, kind: { case: "hubUpdate", value: { update: available } } }));
+    await vi.waitFor(() => expect(useAppStore.getState().hubUpdate?.availableVersion).toBe("0.12.1"));
+    expect(useAppStore.getState().hubTooOld).toBe(false);
+
+    // User triggers upgrade; hub restarts and reconnects on 0.12.1 -> single success toast.
+    await upgradeHub("0.12.1");
+    expect(rpc.upgraded).toEqual(["0.12.1"]);
+    expect(useAppStore.getState().upgradingTo).toBe("0.12.1");
+
+    rpc.hubUpdateError = null;
+    rpc.hubUpdate = create(HubUpdateSchema, { currentVersion: "0.12.1" });
+    rpc.events.push(create(HubEventSchema, { seq: 1n, kind: { case: "hello", value: { resumed: false, boot: "b2" } } }));
+    await vi.waitFor(() => expect(useAppStore.getState().hubUpdate?.currentVersion).toBe("0.12.1"));
+    expect(useAppStore.getState().upgradingTo).toBeNull();
+    expect(useToastStore.getState().toasts).toHaveLength(1);
+    expect(useToastStore.getState().toasts[0]).toMatchObject({ title: "Hub 已升级到 0.12.1", tone: "success" });
+
+    // Another reload at 0.12.1 does not toast a second time.
+    rpc.events.push(create(HubEventSchema, { seq: 1n, kind: { case: "hello", value: { resumed: false, boot: "b3" } } }));
+    await vi.waitFor(() => expect(useAppStore.getState().stream).toBe("live"));
+    expect(useToastStore.getState().toasts).toHaveLength(1);
+    sync.abort();
   });
 });

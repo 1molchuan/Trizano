@@ -284,7 +284,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     val session = node?.sessions?.get(sessionName)
     val timeline = state.timelines[timelineKey(nodeId, sessionName)]
     val live = state.stream == Stream.LIVE
-    val attempt = rememberAttempt()
+    val attempt = rememberAttempt(node?.node)
     val scope = rememberCoroutineScope()
     val extra = LocalExtra.current
 
@@ -433,7 +433,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        snackbar.showSnackbar("发送失败：${reason(e)}")
+        snackbar.showSnackbar("发送失败：${reason(e, node.node)}")
         false
     }
 
@@ -1351,6 +1351,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
         PreviewPickerSheet(
             hub = hub,
             nodeId = nodeId,
+            node = node.node,
             online = node.node.state == NodeState.NODE_STATE_ONLINE,
             currentWorkspace = session.workspace,
             workspaces = node.workspaces,
@@ -3119,6 +3120,7 @@ private fun WebAnnotationDock(
 private fun PreviewPickerSheet(
     hub: Hub,
     nodeId: String,
+    node: trizano.hub.v1.Node,
     online: Boolean,
     currentWorkspace: String,
     workspaces: Map<String, Workspace>,
@@ -3154,7 +3156,7 @@ private fun PreviewPickerSheet(
                 throw e
             } catch (e: Exception) {
                 loading = false
-                error = reason(e)
+                error = reason(e, node)
             }
         }
     }

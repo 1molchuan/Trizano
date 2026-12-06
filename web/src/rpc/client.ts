@@ -4,6 +4,7 @@ import type { DescService } from "@bufbuild/protobuf";
 
 import { AuthService, DeviceService } from "@trizano/proto/hub/v1/auth";
 import { EventService as HubEventService } from "@trizano/proto/hub/v1/event";
+import { HubService } from "@trizano/proto/hub/v1/hub";
 import { NodeService } from "@trizano/proto/hub/v1/node";
 import { OrchestrationService } from "@trizano/proto/hub/v1/orchestration";
 import { UsageService as HubUsageService } from "@trizano/proto/hub/v1/usage";
@@ -21,6 +22,7 @@ import { UsageService } from "@trizano/proto/node/v1/usage";
 import { WorkspaceService } from "@trizano/proto/node/v1/workspace";
 
 import { useAuth } from "~/state/auth";
+import { useAppStore } from "~/state/store";
 
 /**
  * Any call the hub refuses for want of a sign-in signs the client out. A
@@ -51,8 +53,47 @@ function signOutIfRefused(err: unknown) {
   if (ConnectError.from(err).code === Code.Unauthenticated) useAuth.setState({ me: null });
 }
 
-function transport(baseUrl: string) {
-  return createConnectTransport({ baseUrl, interceptors: [signOutWhenRefused] });
+/** Formats a Connect error for display, turning Unimplemented into a version hint. */
+export function rpcErrorMessage(err: unknown, nodeId?: string): string {
+  const ce = ConnectError.from(err);
+  if (ce.code !== Code.Unimplemented) return ce.rawMessage;
+  if (!nodeId) return "Hub 版本过旧，还不支持这个功能";
+  const node = useAppStore.getState().nodes[nodeId]?.node;
+  const name = node?.title || nodeId;
+  const version = node?.info?.version;
+  return version
+    ? `${name} 上的节点版本过旧（${version}），还不支持这个功能`
+    : `${name} 上的节点版本过旧，还不支持这个功能`;
+}
+
+/** Replaces raw Unimplemented errors (such as HTTP 404 from an older server) with a clear upgrade hint. */
+export function describeUnimplemented(nodeId?: string): Interceptor {
+  return (next) => async (req) => {
+    try {
+      const res = await next(req);
+      return res.stream ? { ...res, message: describeUnimplementedStream(res.message, nodeId) } : res;
+    } catch (err) {
+      throw rewriteUnimplemented(err, nodeId);
+    }
+  };
+}
+
+async function* describeUnimplementedStream<T>(messages: AsyncIterable<T>, nodeId?: string): AsyncIterable<T> {
+  try {
+    yield* messages;
+  } catch (err) {
+    throw rewriteUnimplemented(err, nodeId);
+  }
+}
+
+function rewriteUnimplemented(err: unknown, nodeId?: string): unknown {
+  const ce = ConnectError.from(err);
+  if (ce.code !== Code.Unimplemented) return err;
+  return new ConnectError(rpcErrorMessage(ce, nodeId), Code.Unimplemented, ce.metadata, undefined, ce);
+}
+
+function transport(baseUrl: string, nodeId?: string) {
+  return createConnectTransport({ baseUrl, interceptors: [signOutWhenRefused, describeUnimplemented(nodeId)] });
 }
 
 const hubTransport = transport(window.location.origin);
@@ -60,6 +101,7 @@ const hubTransport = transport(window.location.origin);
 export const hub = {
   auth: createClient(AuthService, hubTransport),
   devices: createClient(DeviceService, hubTransport),
+  hub: createClient(HubService, hubTransport),
   nodes: createClient(NodeService, hubTransport),
   events: createClient(HubEventService, hubTransport),
   orchestration: createClient(OrchestrationService, hubTransport),
@@ -88,7 +130,7 @@ const nodeClients = new Map<string, NodeClients>();
 export function nodeApi(nodeId: string): NodeClients {
   let clients = nodeClients.get(nodeId);
   if (!clients) {
-    const nodeTransport = transport(`${window.location.origin}/nodes/${nodeId}`);
+    const nodeTransport = transport(`${window.location.origin}/nodes/${nodeId}`, nodeId);
     const make = <S extends DescService>(service: S) => createClient(service, nodeTransport);
     clients = {
       agents: make(AgentService),

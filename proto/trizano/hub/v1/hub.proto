@@ -1,0 +1,74 @@
+syntax = "proto3";
+
+package trizano.hub.v1;
+
+option java_multiple_files = true;
+
+// HubService reports the entry's own version and upgrades the entry in place
+// to the newest GitHub release. Upgrading the entry is how every node gets the
+// new version too: the entry replaces each node of another build once its
+// turns end.
+service HubService {
+  rpc GetHubUpdate(GetHubUpdateRequest) returns (GetHubUpdateResponse);
+  // Asks GitHub for the newest release now instead of at the next periodic
+  // check. Fails with the check's error.
+  rpc CheckHubUpdate(CheckHubUpdateRequest) returns (CheckHubUpdateResponse);
+  // Starts upgrading to `version` and returns at once; progress and failure
+  // arrive as HubUpdateChanged events. On success the entry restarts in place,
+  // so clients reconnect and see the new current_version. FAILED_PRECONDITION
+  // when the entry cannot upgrade itself, `version` is not the available one,
+  // or an upgrade is already running.
+  rpc UpgradeHub(UpgradeHubRequest) returns (UpgradeHubResponse);
+}
+
+message HubUpdate {
+  // Version of the running entry, like "0.11.1".
+  string current_version = 1;
+  // Newest release when it is newer than current_version; empty otherwise.
+  string available_version = 2;
+  // Release notes of available_version, Markdown.
+  string notes = 3;
+  // Web page of available_version's release.
+  string release_url = 4;
+  // Unix milliseconds of the last successful check; 0 before the first.
+  int64 checked_at = 5;
+  // Error of the last check when it failed, as is; empty after a success.
+  string check_error = 6;
+  // Why this entry does not upgrade itself (development build, run inside
+  // the desktop app, install directory not managed by setup.sh); empty when
+  // it can. Clients show it with the manual way to upgrade.
+  string unsupported_reason = 7;
+  // Whether an upgrade is running.
+  bool upgrading = 8;
+  // Bytes of the archive downloaded so far and its size, while upgrading.
+  int64 downloaded_bytes = 9;
+  int64 total_bytes = 10;
+  // Error of the last upgrade when it failed, as is; cleared when the next
+  // upgrade starts.
+  string upgrade_error = 11;
+}
+
+message GetHubUpdateRequest {}
+
+message GetHubUpdateResponse {
+  HubUpdate update = 1;
+}
+
+message CheckHubUpdateRequest {}
+
+message CheckHubUpdateResponse {
+  HubUpdate update = 1;
+}
+
+message UpgradeHubRequest {
+  // The available_version the owner agreed to.
+  string version = 1;
+}
+
+message UpgradeHubResponse {}
+
+// HubUpdateChanged carries the entry's update state whenever it changes:
+// a check found a new release, an upgrade started, progressed or failed.
+message HubUpdateChanged {
+  HubUpdate update = 1;
+}

@@ -37,7 +37,7 @@ import type { UploadedAttachment } from "~/lib/uploads";
 import { nodeApi } from "~/rpc/client";
 import { annotationsStore, useScopeAnnotations } from "~/state/annotations";
 import { enterEditDraft, updateDraft, useDraft } from "~/state/drafts";
-import { panes, wsKey } from "~/state/panes";
+import { panes, useTimelineJump, wsKey } from "~/state/panes";
 import { sessionIdOf, timelineKey, useAppStore, useNode, useSession, useTimeline } from "~/state/store";
 import { loadTimeline, openTimeline, putSession } from "~/state/sync";
 import { attempt } from "~/state/toast";
@@ -140,6 +140,14 @@ function PanelChat({ nodeId, agents, sessionName }: { nodeId: string; agents: Ag
   useEffect(() => {
     if (rev !== undefined) markSeen(nodeId, sessionName, rev);
   }, [nodeId, sessionName, rev]);
+  // The composer's changes ask for an item through the store, as in the session view.
+  const paneJump = useTimelineJump((s) => s[scope]);
+  useEffect(() => {
+    if (!paneJump) return;
+    setActiveSubagent(null);
+    setScrollTarget({ itemId: paneJump.itemId, nonce: Date.now() });
+    panes.consumeTimelineJump(scope);
+  }, [paneJump, scope]);
 
   if (!session) return <Notice>{live ? "找不到这个会话" : <Spinner />}</Notice>;
   const key = wsKey(nodeId, session.workspace);

@@ -292,6 +292,23 @@ Two additional offline/initialization subcommands—`trizano-carbon entry join` 
 
 For routine upgrades, replace `trizano-carbon`, the local `trizano-h3`, and the cross-platform binaries in `dist/` on the Hub host, then restart the Hub—you do not need to log into remote machines manually. On reconnect, the Hub compares each Node's reported version and build hash: between release versions (`MAJOR.MINOR.PATCH`), Nodes **only upgrade forward**; if either side is a dev build, replacement follows the build hash (dev builds for Reverse Nodes are pushed only by the Roster root Entry). Idle Nodes upgrade immediately (local/SSH Nodes hand off to the new build; Reverse Nodes receive the push and switch in place). If any Turn is active, the Node is marked pending update and upgrades automatically as soon as the last active Turn finishes. Old build directories are cleaned up automatically on Node startup. See [Node Internals](Node-Internals.md) for build hash and process handoff details.
 
+### Upgrading the Hub
+
+Release builds of the Hub check GitHub Releases 1 minute after startup and every 6 hours thereafter, without upgrading silently in the background. When a newer release is found, any signed-in client prompts you and lets you trigger the upgrade from **Settings → About → Hub** with a single confirmation (running agent Turns on Nodes are not interrupted):
+
+1. The Hub downloads `SHA256SUMS` and `trizano_<version>_<os>_<arch>.tar.gz`, verifying the SHA-256 digest before extracting.
+2. It extracts the archive to a sibling `<AppDir>.next` directory and runs `trizano-carbon version` to confirm the binary reports the target version.
+3. It atomically swaps `<AppDir>.next` and `<AppDir>` (`renameat2` on Linux, `renamex_np` on macOS), moves the previous installation to `<AppDir>.prev`, closes its sockets and database cleanly, and restarts in place via `syscall.Exec` (keeping the same PID so `systemd` and `launchd` are unaffected).
+4. Clients reconnect within a few seconds, and the new Hub automatically upgrades Nodes as they become idle.
+
+Self-upgrade is disabled—with the reason shown in the client—for development builds, desktop standalone mode (which updates with the desktop app), platforms other than Linux and macOS, install directories containing files outside `trizano-carbon`, `trizano-h3`, and `dist/`, or Hubs started with `--node-bin` / `--node-dist` pointing outside the install directory. In those cases (or when upgrading from v0.11.0 or earlier), run the installer on the Hub host:
+
+```bash
+curl -fsSL https://github.com/1molchuan/Trizano/releases/latest/download/setup.sh | sh
+```
+
+To roll back manually after an in-place upgrade, stop the Hub, swap `<AppDir>.prev` back to `<AppDir>`, and start the Hub again.
+
 ### Upgrading to v0.10.0 (Breaking)
 
 v0.10.0 renames the remaining legacy `molchuan` identifiers in the protocol layer (RPC paths, HTTP headers, signing domains). Older clients and Nodes cannot talk to a v0.10.0 Hub, so upgrade everything in one go:

@@ -23,28 +23,29 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.connectrpc.ConnectException
 import com.google.protobuf.Timestamp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import trizano.hub.v1.Node
 import trizano.node.v1.Session
 import trizano.node.v1.SessionState
 import top.onemolchuan.code.state.SeenStore
+import top.onemolchuan.code.state.formatConnectError
 
 val LocalSnackbar = compositionLocalOf<SnackbarHostState> { error("no snackbar host") }
 val LocalSeenStore = compositionLocalOf<SeenStore?> { null }
 val LocalSeenRevs = compositionLocalOf<Map<String, Long>> { emptyMap() }
 
 /** Runs [action] in this scope and reports any non-cancellation failure in [snackbar]. */
-fun CoroutineScope.attempt(snackbar: SnackbarHostState, title: String, action: suspend () -> Unit) {
+fun CoroutineScope.attempt(snackbar: SnackbarHostState, title: String, node: Node? = null, action: suspend () -> Unit) {
     launch {
         try {
             action()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            snackbar.showSnackbar("$title：${reason(e)}")
+            snackbar.showSnackbar("$title：${reason(e, node)}")
         }
     }
 }
@@ -54,17 +55,14 @@ fun CoroutineScope.attempt(snackbar: SnackbarHostState, title: String, action: s
  * button shows why it did not work.
  */
 @Composable
-fun rememberAttempt(): (title: String, action: suspend () -> Unit) -> Unit {
+fun rememberAttempt(node: Node? = null): (title: String, action: suspend () -> Unit) -> Unit {
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbar.current
-    return { title, action -> scope.attempt(snackbar, title, action) }
+    return { title, action -> scope.attempt(snackbar, title, node, action) }
 }
 
 /** What went wrong, in the words the hub or the phone gave. */
-fun reason(e: Exception): String = when (e) {
-    is ConnectException -> e.message ?: e.code.codeName
-    else -> e.message ?: e.javaClass.simpleName
-}
+fun reason(e: Exception, node: Node? = null): String = formatConnectError(e, node)
 
 /** Trizano CT4 chemical stereo wedge-bond emblem. */
 @Composable

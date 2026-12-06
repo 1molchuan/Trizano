@@ -13,6 +13,7 @@ data class WorkspaceKnowledge(
     val plans: List<Plan> = emptyList(),
     val loaded: Boolean = false,
     val error: String? = null,
+    val unimplemented: Boolean = false,
 )
 
 fun workspaceKey(nodeId: String, workspace: String): String = "$nodeId/$workspace"

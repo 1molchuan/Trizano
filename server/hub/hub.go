@@ -29,6 +29,7 @@ import (
 	rosterv1 "github.com/1molchuan/trizano/server/gen/trizano/roster/v1"
 	"github.com/1molchuan/trizano/server/hub/auth"
 	"github.com/1molchuan/trizano/server/hub/nodes"
+	"github.com/1molchuan/trizano/server/hub/selfupdate"
 	"github.com/1molchuan/trizano/server/hub/sshx"
 	"github.com/1molchuan/trizano/server/hub/store"
 	"github.com/1molchuan/trizano/server/hub/webui"
@@ -69,6 +70,9 @@ type Config struct {
 	RemoteDir string
 	// SSHConfig replaces ~/.ssh/config when set.
 	SSHConfig string
+	// SelfUpdate enables checking GitHub Releases and upgrading the hub in
+	// place; nil when embedded inside the desktop app.
+	SelfUpdate *selfupdate.Config
 }
 
 type Hub struct {
@@ -82,6 +86,7 @@ type Hub struct {
 	ssh               *sshx.Client
 	events            *eventlog.Log[*hubv1.Event]
 	nodes             *nodes.Registry
+	updater           *selfupdate.Updater
 	localInstanceHash string
 	// localNode is the id of the node on the hub's own machine, empty with
 	// Config.NoLocalNode.
@@ -184,6 +189,14 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 		}
 	}
 	h.roster.startEntrySync()
+	if cfg.SelfUpdate != nil {
+		su := *cfg.SelfUpdate
+		su.OnChange = func(u *hubv1.HubUpdate) {
+			h.publish(&hubv1.Event{Kind: &hubv1.Event_HubUpdate{HubUpdate: &hubv1.HubUpdateChanged{Update: u}}})
+		}
+		h.updater = selfupdate.New(su)
+		h.updater.Start(ctx)
+	}
 	return h, nil
 }
 
@@ -300,6 +313,7 @@ func (h *Hub) Handler() http.Handler {
 	hubv1connect.RegisterEventServiceHandler(server, eventService{h})
 	hubv1connect.RegisterOrchestrationServiceHandler(server, orchService{h})
 	hubv1connect.RegisterUsageServiceHandler(server, usageService{h})
+	hubv1connect.RegisterHubServiceHandler(server, hubService{h})
 
 	// Public unauthenticated node enrollment endpoints get a tight 8 KiB body cap.
 	enrollServer := connect.NewServer()
