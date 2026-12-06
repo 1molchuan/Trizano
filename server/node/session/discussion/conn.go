@@ -936,37 +936,25 @@ func (c *Conn) readRoomFile(raw string) (string, bool, error) {
 	return string(data), err == nil, err
 }
 
-// writeRoomFile writes raw (relative to room_dir, or prefixed with it) into
-// the node-private room directory and returns the written path. Dry runs only
-// record the path without touching disk.
+// writeRoomFile writes raw (relative to room_dir, or an absolute path inside
+// it) into the node-private room directory and returns the absolute path. Dry
+// runs only record the path.
 func (c *Conn) writeRoomFile(raw, text string) (string, error) {
-	dir := filepath.Clean(c.cfg.RoomDir)
-	cleaned := filepath.Clean(filepath.FromSlash(raw))
-	sub := cleaned
-	if rel, err := filepath.Rel(dir, cleaned); err == nil && filepath.IsLocal(rel) && rel != "." {
-		sub = rel
+	sub := filepath.FromSlash(raw)
+	if filepath.IsAbs(sub) {
+		sub, _ = filepath.Rel(c.cfg.RoomDir, sub)
 	}
-	if !filepath.IsLocal(sub) || sub == "." {
+	if !filepath.IsLocal(sub) {
 		return "", fmt.Errorf("room.write: 路径 %q 越出讨论室目录 %s", raw, c.cfg.RoomDir)
 	}
-	full := filepath.Join(dir, sub)
+	full := filepath.Join(c.cfg.RoomDir, sub)
 	if c.workspaceDir == "" {
 		return full, nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return "", err
 	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return "", err
-	}
-	defer root.Close()
-	if subDir := filepath.Dir(sub); subDir != "." {
-		if err := root.MkdirAll(subDir, 0o755); err != nil {
-			return "", err
-		}
-	}
-	return full, root.WriteFile(sub, []byte(text), 0o644)
+	return full, os.WriteFile(full, []byte(text), 0o644)
 }
 
 func (c *Conn) handleScriptDone(done scriptDone) {
