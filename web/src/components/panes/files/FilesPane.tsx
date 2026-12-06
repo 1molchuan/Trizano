@@ -147,7 +147,7 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
           onSelect={(path) => panes.selectFile(key, path)}
           onClose={(path) => void closeFileTab(key, path)}
         />
-        {files.active && <MarkdownModeButton wsKey={key} path={files.active} reviewing={reviewFiles.has(files.active)} />}
+        {files.active && <MarkdownModeButton wsKey={key} path={files.active} />}
         {files.active && !external && <RunButton nodeId={nodeId} scope={scope} workspace={workspace} path={files.active} active={paneActive} />}
       </div>
     ) : undefined;

@@ -72,7 +72,7 @@ export function EditorArea(props: {
             onSelect={(path) => panes.selectFile(key, path)}
             onClose={(path) => void closeFileTab(key, path)}
           />
-          {files.active && <MarkdownModeButton wsKey={key} path={files.active} reviewing={reviewFiles.has(files.active)} />}
+          {files.active && <MarkdownModeButton wsKey={key} path={files.active} />}
           {files.active && !isExternalPath(files.active) && !isIdeSettingsPath(files.active) && (
             <RunButton nodeId={nodeId} scope={props.scope ?? `ide:${key}`} workspace={workspace} path={files.active} active />
           )}

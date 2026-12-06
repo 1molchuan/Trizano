@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"mime"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -331,7 +330,7 @@ func newProxy(n *Node) *httputil.ReverseProxy {
 			res.Header.Del(auth.TicketHeader)
 			res.Header.Set("X-Content-Type-Options", "nosniff")
 			csp := "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'"
-			if mt, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type")); mt == "application/pdf" {
+			if res.Header.Get("Content-Type") == "application/pdf" {
 				// Omit sandbox for PDFs so built-in PDF viewers (notably Safari/WKWebView) render inline;
 				// nosniff prevents treating application/pdf as HTML/SVG.
 				csp = "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'"

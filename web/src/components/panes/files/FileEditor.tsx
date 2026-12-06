@@ -245,10 +245,9 @@ export function OpenFile(props: {
 }
 
 /** Toggles a Markdown tab between rendered preview and source. */
-export function MarkdownModeButton({ wsKey, path, reviewing = false }: { wsKey: string; path: string; reviewing?: boolean }) {
-  const mode = useMarkdownMode(wsKey, path);
+export function MarkdownModeButton({ wsKey, path }: { wsKey: string; path: string }) {
+  const source = useMarkdownMode(wsKey, path) === "source";
   if (!isMarkdown(path)) return null;
-  const source = mode === "source" || (mode === undefined && reviewing);
   return (
     <Hint label={source ? "切换到渲染预览" : "切换到源码"} side="bottom">
       <button

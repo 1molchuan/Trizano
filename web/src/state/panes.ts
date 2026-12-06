@@ -250,13 +250,7 @@ export function useMarkdownMode(wsKey: string, path: string): MarkdownMode | und
 }
 
 function dropMarkdownModes(wsKey: string, paths: readonly string[]) {
-  useMarkdownModes.setState((s) => {
-    const cur = s[wsKey];
-    if (!cur || !paths.some((p) => p in cur)) return s;
-    const next = { ...cur };
-    for (const p of paths) delete next[p];
-    return { [wsKey]: next };
-  });
+  useMarkdownModes.setState((s) => ({ [wsKey]: Object.fromEntries(Object.entries(s[wsKey] ?? {}).filter(([p]) => !paths.includes(p))) }));
 }
 
 export function useTasksClearedAt(scope: string): number {
@@ -502,9 +496,7 @@ export const panes = {
   /** Opens path in the workspace's single preview tab (italic), replacing any previous unpinned preview tab. */
   previewFile(wsKey: string, path: string) {
     const prev = usePanes.getState().files[wsKey];
-    if (prev && !prev.tabs.includes(path) && prev.preview !== undefined && prev.tabs.includes(prev.preview)) {
-      dropMarkdownModes(wsKey, [prev.preview]);
-    }
+    if (prev?.preview !== undefined && !prev.tabs.includes(path)) dropMarkdownModes(wsKey, [prev.preview]);
     usePanes.setState((s) => {
       const f = s.files[wsKey] ?? DEFAULT_FILES;
       const switched = f.active !== null && f.active !== path;

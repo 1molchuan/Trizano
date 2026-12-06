@@ -44,12 +44,9 @@ export async function openSessionFile(at: FileOpener, path: string, line?: numbe
     else panes.openFile(at.scope, key, target.path, line);
     return;
   }
-  if (isPdf(target.path)) {
-    panes.openFile(at.scope, key, target.path, line);
-    return;
-  }
   try {
-    holdExternal(at.nodeId, target.path, await nodeApi(at.nodeId).files.readExternalFile({ path: target.path }));
+    // A PDF shows through /media, which has no size limit; ReadExternalFile stops at 1 MiB.
+    if (!isPdf(target.path)) holdExternal(at.nodeId, target.path, await nodeApi(at.nodeId).files.readExternalFile({ path: target.path }));
     panes.openFile(at.scope, key, target.path, line);
   } catch (err) {
     const full = absolute(at.node, target.path);
