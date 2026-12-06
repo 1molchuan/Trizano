@@ -190,6 +190,53 @@ func TestDeleteSessionDeletesUsage(t *testing.T) {
 	}
 }
 
+func TestTurnCheckpoints(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "node.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	put := func(session, turn string, end bool, ovs ...ReviewOverride) {
+		t.Helper()
+		if err := st.PutTurnCheckpoint(TurnCheckpoint{SessionID: session, Turn: turn, End: end, Dir: "/w", Mode: "git", BaseCommit: "c1", Overrides: ovs}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("s1", "t1", false, ReviewOverride{Path: "a", Present: true, BlobSHA: "old"})
+	put("s1", "t1", false, ReviewOverride{Path: "a", Present: true, BlobSHA: "sa"}, ReviewOverride{Path: "gone"})
+	put("s1", "t1", true, ReviewOverride{Path: "a", Present: true, BlobSHA: "sb"})
+	put("s1", "t2", false, ReviewOverride{Path: "a", Present: true, BlobSHA: "sc"})
+	put("s2", "t1", false, ReviewOverride{Path: "a", Present: true, BlobSHA: "sd"})
+
+	got, err := st.TurnCheckpoints("s1", []string{"t1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].End || !got[1].End || len(got[0].Overrides) != 2 || got[1].Overrides[0].BlobSHA != "sb" {
+		t.Fatalf("checkpoints of t1 = %+v", got)
+	}
+	blobs, err := st.ReferencedReviewBlobs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(blobs) != 4 || blobs["old"] || !blobs["sa"] || !blobs["sd"] {
+		t.Fatalf("referenced blobs = %v", blobs)
+	}
+
+	if err := st.DeleteTurnCheckpoints("s1", []string{"t2"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.TurnCheckpoints("s1", []string{"t2"}); len(got) != 0 {
+		t.Fatalf("t2 after deleting it = %+v", got)
+	}
+	if err := st.DeleteSession("s1"); err != nil {
+		t.Fatal(err)
+	}
+	if blobs, _ := st.ReferencedReviewBlobs(); len(blobs) != 1 || !blobs["sd"] {
+		t.Fatalf("referenced blobs after deleting s1 = %v", blobs)
+	}
+}
+
 func TestNodeSettings(t *testing.T) {
 	st, err := Open(filepath.Join(t.TempDir(), "node.db"))
 	if err != nil {

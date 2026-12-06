@@ -25,6 +25,7 @@ import (
 	"github.com/1molchuan/trizano/server/internal/pricing"
 	"github.com/1molchuan/trizano/server/node/driver"
 	"github.com/1molchuan/trizano/server/node/git"
+	"github.com/1molchuan/trizano/server/node/review"
 	"github.com/1molchuan/trizano/server/node/session/discussion"
 	"github.com/1molchuan/trizano/server/node/store"
 )
@@ -46,6 +47,12 @@ type Reviewer interface {
 	OnTurnStart(ctx context.Context, workspace, dir string)
 	NotifyFileChange(workspace, dir string)
 	OnTurnEnd(workspace, dir string)
+	// Checkpoints of a session's directory, one as each turn starts and one
+	// as it ends; workspace is "" for a worktree (see review.Manager).
+	Checkpoint(ctx context.Context, workspace, dir, sessionID, turn string, end bool) error
+	PreviewRestore(ctx context.Context, workspace, dir, sessionID string, turns []string) (review.RestorePreview, error)
+	RestoreTurns(ctx context.Context, workspace, dir, sessionID string, turns []string) error
+	DropCheckpoints(sessionID string, turns []string) error
 }
 
 // RateLimits receives passive rate-limit updates and turn-end signals from sessions.

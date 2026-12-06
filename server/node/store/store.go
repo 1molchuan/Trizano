@@ -147,6 +147,26 @@ CREATE TABLE knowledge_plans (
 	PRIMARY KEY (workspace, id)
 );
 ALTER TABLE sessions ADD COLUMN pinned_state TEXT NOT NULL DEFAULT '';
+`, `
+ALTER TABLE sessions ADD COLUMN resume_at TEXT NOT NULL DEFAULT '';
+CREATE TABLE turn_checkpoints (
+	session_id  TEXT NOT NULL,
+	turn        TEXT NOT NULL,
+	phase       INTEGER NOT NULL, -- 0 as the turn started, 1 as it ended
+	dir         TEXT NOT NULL,
+	mode        TEXT NOT NULL,
+	base_commit TEXT NOT NULL,
+	PRIMARY KEY (session_id, turn, phase)
+);
+CREATE TABLE turn_checkpoint_overrides (
+	session_id TEXT NOT NULL,
+	turn       TEXT NOT NULL,
+	phase      INTEGER NOT NULL,
+	path       TEXT NOT NULL,
+	present    INTEGER NOT NULL,
+	blob_sha   TEXT NOT NULL,
+	PRIMARY KEY (session_id, turn, phase, path)
+);
 `}
 
 type Store struct {
@@ -251,10 +271,13 @@ type StoredSession struct {
 	ForkFrom string
 	// PinnedState is the JSON-encoded last attached knowledge pin hash and items.
 	PinnedState string
+	// ResumeAt is where in its conversation the agent resumes Handle when it
+	// next starts, after turns were dropped (driver.Spec.ResumeAt).
+	ResumeAt string
 }
 
 func (s *Store) Sessions() ([]StoredSession, error) {
-	rows, err := s.db.Query(`SELECT data, handle, pending_context, fork_from, pinned_state FROM sessions`)
+	rows, err := s.db.Query(`SELECT data, handle, pending_context, fork_from, pinned_state, resume_at FROM sessions`)
 	if err != nil {
 		return nil, err
 	}
@@ -262,15 +285,15 @@ func (s *Store) Sessions() ([]StoredSession, error) {
 	var out []StoredSession
 	for rows.Next() {
 		var data []byte
-		var handle, pending, forkFrom, pinnedState string
-		if err := rows.Scan(&data, &handle, &pending, &forkFrom, &pinnedState); err != nil {
+		var handle, pending, forkFrom, pinnedState, resumeAt string
+		if err := rows.Scan(&data, &handle, &pending, &forkFrom, &pinnedState, &resumeAt); err != nil {
 			return nil, err
 		}
 		sess := new(nodev1.Session)
 		if err := proto.Unmarshal(data, sess); err != nil {
 			return nil, err
 		}
-		out = append(out, StoredSession{Session: sess, Handle: handle, PendingContext: pending, ForkFrom: forkFrom, PinnedState: pinnedState})
+		out = append(out, StoredSession{Session: sess, Handle: handle, PendingContext: pending, ForkFrom: forkFrom, PinnedState: pinnedState, ResumeAt: resumeAt})
 	}
 	return out, rows.Err()
 }
@@ -296,6 +319,13 @@ func (s *Store) PutPendingContext(id, text string) error {
 // when its agent first starts.
 func (s *Store) PutForkFrom(id, handle string) error {
 	_, err := s.db.Exec(`UPDATE sessions SET fork_from = ? WHERE id = ?`, handle, id)
+	return err
+}
+
+// PutResumeAt saves or clears where a session's agent resumes its
+// conversation when it next starts.
+func (s *Store) PutResumeAt(id, point string) error {
+	_, err := s.db.Exec(`UPDATE sessions SET resume_at = ? WHERE id = ?`, point, id)
 	return err
 }
 
@@ -371,6 +401,8 @@ func (s *Store) DeleteSession(id string) error {
 		`DELETE FROM tasks WHERE session_id = ?`,
 		`DELETE FROM attachments WHERE session_id = ?`,
 		`DELETE FROM usage_records WHERE session_id = ?`,
+		`DELETE FROM turn_checkpoints WHERE session_id = ?`,
+		`DELETE FROM turn_checkpoint_overrides WHERE session_id = ?`,
 		`DELETE FROM sessions WHERE id = ?`,
 	} {
 		if _, err := tx.Exec(stmt, id); err != nil {
@@ -876,4 +908,147 @@ func (s *Store) UpdateReviewOverrides(dir string, upserts []ReviewOverride) erro
 		}
 	}
 	return tx.Commit()
+}
+
+// TurnCheckpoint is the files of a session's directory as one of its turns
+// found them: as it started, or as it ended when End.
+type TurnCheckpoint struct {
+	SessionID  string
+	Turn       string
+	End        bool
+	Dir        string
+	Mode       string
+	BaseCommit string
+	Overrides  []ReviewOverride
+}
+
+// PutTurnCheckpoint replaces the checkpoint of c's session, turn and phase.
+func (s *Store) PutTurnCheckpoint(c TurnCheckpoint) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	phase := 0
+	if c.End {
+		phase = 1
+	}
+	if _, err := tx.Exec(`INSERT INTO turn_checkpoints (session_id, turn, phase, dir, mode, base_commit) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (session_id, turn, phase) DO UPDATE SET dir = excluded.dir, mode = excluded.mode, base_commit = excluded.base_commit`,
+		c.SessionID, c.Turn, phase, c.Dir, c.Mode, c.BaseCommit); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM turn_checkpoint_overrides WHERE session_id = ? AND turn = ? AND phase = ?`,
+		c.SessionID, c.Turn, phase); err != nil {
+		return err
+	}
+	stmt, err := tx.Prepare(`INSERT INTO turn_checkpoint_overrides (session_id, turn, phase, path, present, blob_sha) VALUES (?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, o := range c.Overrides {
+		present := 0
+		if o.Present {
+			present = 1
+		}
+		if _, err := stmt.Exec(c.SessionID, c.Turn, phase, o.Path, present, o.BlobSHA); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// TurnCheckpoints returns the checkpoints the session holds of turns, with
+// their overrides; a turn has up to two, its start and its end.
+func (s *Store) TurnCheckpoints(sessionID string, turns []string) ([]TurnCheckpoint, error) {
+	var out []TurnCheckpoint
+	for _, turn := range turns {
+		rows, err := s.db.Query(`SELECT phase, dir, mode, base_commit FROM turn_checkpoints
+			WHERE session_id = ? AND turn = ? ORDER BY phase`, sessionID, turn)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			c := TurnCheckpoint{SessionID: sessionID, Turn: turn}
+			var phase int
+			if err := rows.Scan(&phase, &c.Dir, &c.Mode, &c.BaseCommit); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			c.End = phase == 1
+			out = append(out, c)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	for i := range out {
+		c := &out[i]
+		phase := 0
+		if c.End {
+			phase = 1
+		}
+		rows, err := s.db.Query(`SELECT path, present, blob_sha FROM turn_checkpoint_overrides
+			WHERE session_id = ? AND turn = ? AND phase = ?`, c.SessionID, c.Turn, phase)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var o ReviewOverride
+			var present int
+			if err := rows.Scan(&o.Path, &present, &o.BlobSHA); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			o.Present = present != 0
+			c.Overrides = append(c.Overrides, o)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// DeleteTurnCheckpoints removes the session's checkpoints of turns.
+func (s *Store) DeleteTurnCheckpoints(sessionID string, turns []string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, turn := range turns {
+		for _, stmt := range []string{
+			`DELETE FROM turn_checkpoints WHERE session_id = ? AND turn = ?`,
+			`DELETE FROM turn_checkpoint_overrides WHERE session_id = ? AND turn = ?`,
+		} {
+			if _, err := tx.Exec(stmt, sessionID, turn); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+// ReferencedReviewBlobs gives the sha256 of every blob a review baseline or a
+// turn checkpoint refers to.
+func (s *Store) ReferencedReviewBlobs() (map[string]bool, error) {
+	rows, err := s.db.Query(`SELECT blob_sha FROM review_overrides WHERE blob_sha != ''
+		UNION SELECT blob_sha FROM turn_checkpoint_overrides WHERE blob_sha != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]bool)
+	for rows.Next() {
+		var sha string
+		if err := rows.Scan(&sha); err != nil {
+			return nil, err
+		}
+		out[sha] = true
+	}
+	return out, rows.Err()
 }
