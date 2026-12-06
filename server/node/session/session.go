@@ -83,6 +83,7 @@ type Session struct {
 	sessionToDriver  map[string]string
 	conn             driver.Conn
 	turn             string
+	turnReadOnly     bool
 	turnIDBySeq      map[int64]string
 	autoDeniedByTurn map[string][]discussion.DeniedOp
 	turnStart        time.Time
@@ -1255,6 +1256,35 @@ func (s *Session) Update(ctx context.Context, req *nodev1.UpdateSessionRequest) 
 	return out, err
 }
 
+// setTurnWrite switches a writable discussion participant between its write
+// posture and read-only posture before a turn.
+func (s *Session) setTurnWrite(ctx context.Context, write bool) error {
+	agent, err := s.mgr.agent(s.data.Agent)
+	if err != nil {
+		return err
+	}
+	mode, _ := ResolveDiscussionMode(agent, "", write)
+	var needMode bool
+	err = s.look(ctx, func() error {
+		if s.data.Mode == mode {
+			s.turnReadOnly = !write
+			return nil
+		}
+		needMode = true
+		return nil
+	})
+	if err != nil || !needMode {
+		return err
+	}
+	if _, err := s.Update(ctx, &nodev1.UpdateSessionRequest{Mode: &mode}); err != nil {
+		return err
+	}
+	return s.look(ctx, func() error {
+		s.turnReadOnly = !write
+		return nil
+	})
+}
+
 // talks tells whether the request changes the conversation, not only where
 // clients list it.
 func talks(req *nodev1.UpdateSessionRequest) bool {
@@ -1666,7 +1696,7 @@ func (s *Session) upsertFromDriver(it *nodev1.Item) {
 			it = cp
 		}
 	}
-	if s.data.ReadOnly && s.conn != nil {
+	if (s.data.ReadOnly || s.turnReadOnly) && s.conn != nil {
 		if p := it.GetPrompt(); p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING {
 			it = s.handleReadOnlyPromptLocked(it, origID)
 		}
