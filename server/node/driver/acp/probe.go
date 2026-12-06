@@ -41,6 +41,7 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 	if d.agent.ProbeSessionDirFlag != "" {
 		args = append(args, d.agent.ProbeSessionDirFlag, d.probeDir)
 	}
+	args = append(args, d.agent.Subcommand...)
 	p, err := proc.StartWithEnv(d.probeDir, env, d.agent.Command, args...)
 	if err != nil {
 		return nil, err

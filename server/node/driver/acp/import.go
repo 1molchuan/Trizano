@@ -84,7 +84,7 @@ func (d *Driver) Read(ctx context.Context, cwd, handle string) ([]*nodev1.Item, 
 // lists the conversations or, with replay, reads one back. Its events end
 // when its process does.
 func (d *Driver) open(cwd string, replay bool) (*conn, error) {
-	p, err := proc.StartWithEnv(cwd, d.agent.Env, d.agent.Command, d.agent.Args...)
+	p, err := proc.StartWithEnv(cwd, d.agent.Env, d.agent.Command, buildLaunchArgs(d.agent, nil, nil)...)
 	if err != nil {
 		return nil, err
 	}

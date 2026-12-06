@@ -54,6 +54,7 @@ type Agent struct {
 	Title                   string
 	Command                 string
 	Args                    []string
+	Subcommand              []string // trailing args appended after LaunchMode.Args, AddDirFlag, and ProbeSessionDirFlag
 	InteractiveArgs         []string // command + args for Interactive(); empty defaults to [Command]
 	Env                     []string // extra KEY=VALUE or -KEY (scrub) entries for live sessions & probes
 	ProbeEnv                []string // extra KEY=VALUE entries used only during background probes
@@ -133,16 +134,26 @@ var Agents = []Agent{
 		},
 	},
 	{
-		ID:      "grok",
-		Title:   "Grok Build",
-		Command: "grok",
-		Args:    []string{"--no-auto-update", "agent", "stdio"},
+		ID:         "grok",
+		Title:      "Grok Build",
+		Command:    "grok",
+		Args:       []string{"--no-auto-update"},
+		Subcommand: []string{"agent", "stdio"},
+		AddDirFlag: "--add-dir",
 		LaunchModes: []LaunchMode{
 			{
 				ID:          "default",
 				Title:       "默认",
-				Description: "工作区内自动执行，工作区外操作需审批",
-				Level:       nodev1.ModeLevel_MODE_LEVEL_ASK,
+				Description: "工作区内改文件和执行命令自动放行，工作区外操作需审批",
+				Level:       nodev1.ModeLevel_MODE_LEVEL_AUTO,
+			},
+			{
+				ID:          "plan",
+				Title:       "只读计划",
+				Description: "仅允许读取与制定计划，禁止修改工作区文件（需重启智能体进程生效）",
+				Level:       nodev1.ModeLevel_MODE_LEVEL_READ_ONLY,
+				// Verified in real/grok/03-readonly.jsonl and real/grok/11-plan-exit-reject.jsonl.
+				Args: []string{"--permission-mode", "plan"},
 			},
 			{
 				ID:          "yolo",
@@ -152,6 +163,12 @@ var Agents = []Agent{
 				// Verified in real/grok/10-meta-yoloMode.jsonl.
 				SessionMeta: map[string]any{"yoloMode": true},
 			},
+		},
+		// --permission-mode plan causes session/new to also report native modes
+		// [default, plan] (real/grok/11-plan-exit-reject.jsonl L21).
+		ModeLevels: map[string]nodev1.ModeLevel{
+			"default": nodev1.ModeLevel_MODE_LEVEL_AUTO,
+			"plan":    nodev1.ModeLevel_MODE_LEVEL_READ_ONLY,
 		},
 	},
 	{
@@ -270,6 +287,7 @@ func buildLaunchArgs(a Agent, extraDirs []string, lm *LaunchMode) []string {
 			args = append(args, a.AddDirFlag, dir)
 		}
 	}
+	args = append(args, a.Subcommand...)
 	return args
 }
 
@@ -1094,6 +1112,12 @@ func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage
 		return c.handlePermission(id, params)
 	case "elicitation/create", "session/elicitation", "_session/elicitation":
 		return c.handleElicitation(id, method, params)
+	case "_x.ai/exit_plan_mode":
+		// Grok Build in --permission-mode plan sends a reverse RPC when the model
+		// calls exit_plan_mode (see real/grok/11-plan-exit-reject.jsonl L431-L502).
+		// Returning approved=false, abandoned=false keeps plan mode active and lets
+		// the turn end cleanly with stopReason=end_turn instead of hanging.
+		return c.peer.Reply(id, map[string]bool{"approved": false, "abandoned": false})
 	default:
 		return c.peer.ReplyError(id, rpc.MethodNotFound, "Trizano does not handle "+method)
 	}
@@ -1920,7 +1944,7 @@ func noticeLevel(severity string) nodev1.NoticeLevel {
 	switch strings.ToLower(strings.TrimSpace(severity)) {
 	case "error":
 		return nodev1.NoticeLevel_NOTICE_LEVEL_ERROR
-	case "warning", "warn":
+	case "warning":
 		return nodev1.NoticeLevel_NOTICE_LEVEL_WARNING
 	default:
 		return nodev1.NoticeLevel_NOTICE_LEVEL_INFO

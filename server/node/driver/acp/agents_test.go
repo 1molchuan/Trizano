@@ -176,8 +176,45 @@ func TestGrokReplay(t *testing.T) {
 	if len(cat.Models) != 4 || sel.Model != "deepseek-flash" {
 		t.Errorf("models=%v sel=%+v", idsOf(cat.Models), sel)
 	}
-	if !slices.Equal(idsOf(cat.Modes), []string{"default", "yolo"}) || sel.Mode != "default" {
-		t.Errorf("synthetic modes=%v sel.Mode=%q, want [default yolo] default", idsOf(cat.Modes), sel.Mode)
+	if !slices.Equal(idsOf(cat.Modes), []string{"default", "plan", "yolo"}) || sel.Mode != "default" {
+		t.Errorf("synthetic modes=%v sel.Mode=%q, want [default plan yolo] default", idsOf(cat.Modes), sel.Mode)
+	}
+	wantLevels := []nodev1.ModeLevel{
+		nodev1.ModeLevel_MODE_LEVEL_AUTO,
+		nodev1.ModeLevel_MODE_LEVEL_READ_ONLY,
+		nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS,
+	}
+	for i, want := range wantLevels {
+		if cat.Modes[i].Level != want {
+			t.Errorf("grok mode %q level = %v, want %v", cat.Modes[i].Id, cat.Modes[i].Level, want)
+		}
+	}
+
+	// Verify Grok Subcommand stays after LaunchMode.Args and --add-dir.
+	grokAgent := agentByID("grok")
+	gotPlanArgs := buildLaunchArgs(grokAgent, []string{"/extra/dir"}, grokAgent.launchMode("plan"))
+	wantPlanArgs := []string{"--no-auto-update", "--permission-mode", "plan", "--add-dir", "/extra/dir", "agent", "stdio"}
+	if !slices.Equal(gotPlanArgs, wantPlanArgs) {
+		t.Errorf("grok plan launch args = %v, want %v", gotPlanArgs, wantPlanArgs)
+	}
+
+	// Verify Grok Probe appends Subcommand ("agent", "stdio").
+	dProbe, _, probeArgsLog := replayDriver(t, "grok", "grok_01_text.jsonl", "grok 1.0.104")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if _, err := dProbe.Probe(ctx); err != nil {
+		t.Fatalf("grok Probe: %v", err)
+	}
+	rawArgs, err := os.ReadFile(probeArgsLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotProbeArgs []string
+	if err := json.Unmarshal(rawArgs, &gotProbeArgs); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(gotProbeArgs, []string{"--no-auto-update", "agent", "stdio"}) {
+		t.Errorf("grok probe args = %v, want [--no-auto-update agent stdio]", gotProbeArgs)
 	}
 
 	// Verify yolo mode injects _meta.yoloMode=true into session/new.
@@ -305,6 +342,9 @@ func TestNewAgentModeLevels(t *testing.T) {
 		{"kimi", "plan", nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
 		{"kimi", "yolo", nodev1.ModeLevel_MODE_LEVEL_AUTO},
 		{"kimi", "auto", nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS},
+
+		{"grok", "default", nodev1.ModeLevel_MODE_LEVEL_AUTO},
+		{"grok", "plan", nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
 
 		{"hermes", "ask", nodev1.ModeLevel_MODE_LEVEL_ASK},
 		{"hermes", "workspace_session", nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS},
@@ -446,5 +486,27 @@ func TestIdleStreamClosesOnAutonomousTurn(t *testing.T) {
 	}
 	if grokText == nil || grokText.Streaming || grokText.Text != "后台完成" {
 		t.Fatalf("grok idle stream = %v, want closed text '后台完成'", grokText)
+	}
+}
+
+func TestGrokExitPlanModeRejected(t *testing.T) {
+	w := &captureWriter{}
+	c := newConn(w, nil, driver.Spec{})
+	c.agent = agentByID("grok")
+
+	// Reverse RPC shape from real/grok/11-plan-exit-reject.jsonl L431.
+	req := `{"jsonrpc":"2.0","id":0,"method":"_x.ai/exit_plan_mode","params":{"sessionId":"01a24a8f-31cd-7c93-bb47-21999c65760b","toolCallId":"call_00_ET_FpHnz2bQHzZVsTYKkfdJ1713","planContent":"# Plan"}}`
+	if err := c.peer.Dispatch([]byte(req), c); err != nil {
+		t.Fatalf("dispatch _x.ai/exit_plan_mode: %v", err)
+	}
+	if len(w.lines) != 1 {
+		t.Fatalf("got %d replies, want 1: %v", len(w.lines), w.lines)
+	}
+	if w.lines[0]["error"] != nil {
+		t.Fatalf("unexpected error reply: %v", w.lines[0])
+	}
+	res, ok := w.lines[0]["result"].(map[string]any)
+	if !ok || res["approved"] != false || res["abandoned"] != false {
+		t.Fatalf("reply result = %v, want {approved:false, abandoned:false}", w.lines[0]["result"])
 	}
 }

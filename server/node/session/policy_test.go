@@ -200,6 +200,15 @@ func TestResolveDiscussionModeByAgent(t *testing.T) {
 			{Id: "plan", Level: nodev1.ModeLevel_MODE_LEVEL_UNSPECIFIED},
 		},
 	}
+	grok := &nodev1.Agent{
+		Id:          "grok",
+		DefaultMode: "default",
+		Modes: []*nodev1.AgentMode{
+			{Id: "default", Level: nodev1.ModeLevel_MODE_LEVEL_AUTO},
+			{Id: "plan", Level: nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
+			{Id: "yolo", Level: nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS},
+		},
+	}
 
 	for _, tc := range []struct {
 		name     string
@@ -213,6 +222,8 @@ func TestResolveDiscussionModeByAgent(t *testing.T) {
 		{"codex readonly", codex, "", false, "read-only", false},
 		{"opencode readonly", opencode, "", false, "plan", false},
 		{"antigravity readonly", antigravity, "", false, "default", false},
+		{"grok readonly", grok, "", false, "plan", false},
+		{"grok canEdit", grok, "", true, "default", false},
 		{"claude canEdit", claude, "", true, "auto", false},
 		{"antigravity canEdit", antigravity, "", true, "auto", false},
 		{"explicit overrides readonly", claude, "acceptEdits", false, "acceptEdits", false},
