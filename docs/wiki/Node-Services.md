@@ -21,7 +21,7 @@ This page lists all Node RPC services defined under `proto/trizano/node/v1/*.pro
 | `UsageService` | `usage.proto` | Per-Turn token/cost records and agent subscription rate-limit windows | Below |
 | `WorkspaceService` | `workspace.proto` | Workspace CRUD, directory browsing/creation, and three-layer project script merging | Project Scripts section below |
 | `TerminalService` | `terminal.proto` | PTY/tmux/ConPTY terminal management, shell probing, and bidirectional attach | [Node Internals](Node-Internals.md) |
-| `SessionService` | `session.proto` | Session lifecycle, queued steering, tasks, fork/rewind, import, orchestration, and Discussion Rooms | [Node Internals](Node-Internals.md) / [Multi-Agent Orchestration](Orchestration.md) / [Discussion Rooms](Discussion-Rooms.md) |
+| `SessionService` | `session.proto` | Session lifecycle, queued steering, tasks, fork, message edit/withdraw, import, orchestration, and Discussion Rooms | [Node Internals](Node-Internals.md) / [Multi-Agent Orchestration](Orchestration.md) / [Discussion Rooms](Discussion-Rooms.md) |
 | `AgentService` | `agent.proto` | Available coding agents on the Node plus probed models, modes, and options | [Agent Drivers](Agent-Drivers.md) |
 | `EventService` | `event.proto` | Node-level `Watch` real-time event stream with `boot` and `node_seq` cursors | [Event Synchronization](Event-Sync.md) |
 

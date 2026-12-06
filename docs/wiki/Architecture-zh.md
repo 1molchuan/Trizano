@@ -132,7 +132,7 @@ hub 对节点 API 采用无解码反向代理，因此向 `trizano.node.v1` 新�
 | `server/hub/store/` | hub 的 SQLite 持久化层（`hub.db`） |
 | `server/hub/webui/` | `-tags embedweb` 内嵌 Web 构建产物并提供静态服务 |
 | `server/node/` | 节点守护进程生命周期（`daemon.go`、`node.go`、`builds.go`）、反向入网与连接器（`join.go`、`connect.go`、`roster.go`）、应急 CLI（`admin_cli.go`）、控制桥与编排 HTTP 端点（`bridge.go`、`orch_http.go`）、主机遥测（`health*.go`）、订阅额度（`rate_limits.go`）、脚本清单（`scripts.go`）及各 Connect 服务薄封装（`svc_*.go`） |
-| `server/node/session/` | 会话 actor 与生命周期管理、原生会话导入、排队插话、fork/rewind、watch 订阅，以及 `discussion/` 多智能体讨论室 Starlark 引擎 |
+| `server/node/session/` | 会话 actor 与生命周期管理、原生会话导入、排队插话、fork、编辑与撤回、watch 订阅，以及 `discussion/` 多智能体讨论室 Starlark 引擎 |
 | `server/node/driver/` | 驱动抽象与 `claude/`、`codex/`、`acp/` 实现，外加 `rpc/`、`proc/`、`diff/`、`elicitation/` 共享辅助包 |
 | `server/node/terminal/` | Unix PTY（含 tmux 持久化）、Windows ConPTY、shell 探测、OSC 状态扫描与脚本变量展开 |
 | `server/node/files/` | `os.Root` 沙箱文件读写、模糊搜索、内容检索、`ReadExternalFile`、`/raw`、`/media` 与 `/attachments` |
@@ -165,7 +165,7 @@ Trizano 在核心路径上保持了清晰的扩展边界，便于接入新智能
 
 - **智能体驱动与可选能力接口（`server/node/driver/driver.go`）**：
   - 核心接口 `Driver`（`Agent`、`Probe`、`Start`、`Interactive`）与 `Conn`（`Events`、`Err`、`Send`、`Interrupt`、`Answer`、`Apply`、`Close`），目前由 `claude`、`codex`、`acp` 三种驱动实现，新增智能体只需实现接口或注册 ACP 项。
-  - `Driver` 可选扩展接口：`Importer`（原生会话列举与导入）、`RateLimitReader`（账号订阅额度读取）。
+  - `Driver` 可选扩展接口：`Importer`（原生会话列举与导入）、`RateLimitReader`（账号订阅额度读取）、`Truncator`（Claude 截断续接点查询）。
   - `Conn` 可选能力接口（会话层按类型断言启用）：`Tasks`（后台任务控制与输出）、`Steerer`（轮次中插话）、`WatchReceiver`（运行中直收监控回调，供讨论室驱动参与者）、`Forker`（原生分叉）、`Rollbacker`（原生回退）。详见 [智能体驱动层](Agent-Drivers-zh.md)。
 - **节点传输抽象（`server/hub/nodes/dial.go`）**：`Dialer` 接口（`Dial`、`Transport`、`Reset`）将连接方式与监督/代理/事件解耦，现有 `LocalDialer`、`RemoteDialer`、`ReverseDialer` 三种实现，预留未来接入其他传输通道的扩展位。
 - **尚未抽象为独立接口、但保持清晰边界的模块**：登录认证方式（passkey / 设备密钥 / `admin.sock`）、客户端通知（完全从事件流状态派生）、终端持久化后端（当前为 tmux，保留扩展其他复用器的落点）以及 Web 侧命令面板、设置分区与多智能体选择器结构。
