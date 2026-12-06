@@ -107,7 +107,7 @@ func TestResolveDiscussionMode(t *testing.T) {
 			{Id: "dontAsk", Level: nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
 		},
 	}
-	if mode, plan := ResolveDiscussionMode(claude, "", false, false); mode != "default" || plan {
+	if mode, plan := ResolveDiscussionMode(claude, "", false); mode != "default" || plan {
 		t.Fatalf("claude ResolveDiscussionMode = (%q, %v), want (default, false)", mode, plan)
 	}
 
@@ -120,7 +120,7 @@ func TestResolveDiscussionMode(t *testing.T) {
 			{Id: "default", Level: nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS},
 		},
 	}
-	if mode, plan := ResolveDiscussionMode(codex, "", false, false); mode != "read-only" || plan {
+	if mode, plan := ResolveDiscussionMode(codex, "", false); mode != "read-only" || plan {
 		t.Fatalf("codex ResolveDiscussionMode = (%q, %v), want (read-only, false)", mode, plan)
 	}
 
@@ -133,11 +133,8 @@ func TestResolveDiscussionMode(t *testing.T) {
 			{Id: "read-only", Level: nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
 		},
 	}
-	if mode, plan := ResolveDiscussionMode(acp, "", false, false); mode != "read-only" || plan {
+	if mode, plan := ResolveDiscussionMode(acp, "", false); mode != "read-only" || plan {
 		t.Fatalf("acp ResolveDiscussionMode = (%q, %v), want (read-only, false)", mode, plan)
-	}
-	if mode, plan := ResolveDiscussionMode(acp, "", false, true); mode != "default" || plan {
-		t.Fatalf("acp scoped ResolveDiscussionMode = (%q, %v), want (default, false)", mode, plan)
 	}
 }
 

@@ -69,10 +69,6 @@ export function modeHasEditableRole(mode: DiscussionMode): boolean {
   return mode.roles.some((r) => r.canEdit);
 }
 
-export function modeHasWriteScope(mode: DiscussionMode): boolean {
-  return mode.roles.some((r) => !r.canEdit && r.write.length > 0);
-}
-
 /** Picks `base` or `base #2`, `base #3`, ... skipping any name already in `existing`. */
 export function uniqueParticipantName(base: string, existing: Iterable<string>): string {
   const used = new Set(Array.from(existing, (n) => n.trim()));

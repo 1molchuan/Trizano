@@ -14,7 +14,6 @@ import { closeFileTab } from "~/components/panes/files/FileEditor";
 import { DiscussionGraphCard } from "~/components/session/timeline/DiscussionGraphCard";
 import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
-import { Hint } from "~/components/ui/hint";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Switch } from "~/components/ui/switch";
 import {
@@ -23,7 +22,6 @@ import {
   maxParticipantsForMode,
   minParticipantsForMode,
   modeHasEditableRole,
-  modeHasWriteScope,
   modeSourceLabel,
   pickDefaultRole,
   toDiscussionConfig,
@@ -73,7 +71,6 @@ export function DiscussionSetup({
   const navigate = useNavigate();
   const enabledAgents = agents.filter((a) => a.unavailableReason === "");
   const editable = selectedMode ? modeHasEditableRole(selectedMode) : false;
-  const scopedWrite = selectedMode ? modeHasWriteScope(selectedMode) : false;
   const minParticipants = selectedMode ? minParticipantsForMode(selectedMode) : 2;
   const maxParticipants = selectedMode ? maxParticipantsForMode(selectedMode) : null;
   const maxRoundsCap = selectedMode ? Math.max(16, selectedMode.defaults!.maxRounds) : 16;
@@ -276,12 +273,12 @@ export function DiscussionSetup({
             <span
               className={cn(
                 "rounded-full px-2 py-0.5 text-[11px]",
-                editable || scopedWrite
+                editable
                   ? "border border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300"
                   : "bg-clay/10 text-clay",
               )}
             >
-              {editable ? "可写" : scopedWrite ? "限定可写" : "全员只读"}
+              {editable ? "可写" : "全员只读"}
             </span>
           )}
         </div>
@@ -296,7 +293,6 @@ export function DiscussionSetup({
             const mode = info.mode;
             const active = !broken && mode !== undefined && mode.id === selectedMode?.id;
             const canEdit = !broken && mode !== undefined && modeHasEditableRole(mode);
-            const hasWriteScope = !broken && mode !== undefined && !canEdit && modeHasWriteScope(mode);
             const title = mode?.title || mode?.id || info.path || "清单解析失败";
             const customized = info.source === "workspace" && info.overridesBuiltin;
             return (
@@ -342,9 +338,9 @@ export function DiscussionSetup({
                     >
                       {modeSourceLabel(info.source, info.overridesBuiltin)}
                     </span>
-                    {(canEdit || hasWriteScope) && (
+                    {canEdit && (
                       <span className="rounded-full border border-amber-500/35 bg-amber-500/12 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
-                        {canEdit ? "可写" : "限定可写"}
+                        可写
                       </span>
                     )}
                   </div>
@@ -530,7 +526,6 @@ export function DiscussionSetup({
           <div className="space-y-1.5">
             {value.participants.map((p, idx) => {
               const ag = enabledAgents.find((a) => a.id === p.agent);
-              const role = selectedMode.roles.find((r) => r.id === p.role);
               const isChair = value.chairId === p.id;
               return (
                 <div
@@ -599,22 +594,11 @@ export function DiscussionSetup({
                       const label = r.label || r.id;
                       return (
                         <option key={r.id} value={r.id}>
-                          {r.canEdit ? `${label}（可写）` : r.write.length > 0 ? `${label}（限定可写）` : label}
+                          {r.canEdit ? `${label}（可写）` : label}
                         </option>
                       );
                     })}
                   </select>
-
-                  {role && !role.canEdit && role.write.length > 0 && (
-                    <Hint label={`可写路径：${role.write.join("、")}`}>
-                      <span
-                        tabIndex={0}
-                        className="shrink-0 rounded-full border border-amber-500/35 bg-amber-500/12 px-1.5 py-0.5 text-[10px] text-amber-700 outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-amber-300"
-                      >
-                        限定可写
-                      </span>
-                    </Hint>
-                  )}
 
                   <input
                     type="text"

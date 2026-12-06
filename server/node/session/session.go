@@ -992,13 +992,12 @@ func (s *Session) startConn(ctx context.Context) error {
 		return err
 	}
 	conn, err := s.mgr.driver(s.data.Agent).Start(ctx, driver.Spec{
-		Cwd:        cwd,
-		Resume:     cmp.Or(s.handle, s.forkFrom),
-		Fork:       s.handle == "" && s.forkFrom != "",
-		ReadOnly:   s.data.ReadOnly,
-		WriteScope: slices.Clone(s.data.WriteScope),
-		Settings:   effective(agent, settings(s.data)),
-		Env:        s.mgr.sessionEnv(s.data.Name, int(s.data.GetParent().GetHopCount())),
+		Cwd:      cwd,
+		Resume:   cmp.Or(s.handle, s.forkFrom),
+		Fork:     s.handle == "" && s.forkFrom != "",
+		ReadOnly: s.data.ReadOnly,
+		Settings: effective(agent, settings(s.data)),
+		Env:      s.mgr.sessionEnv(s.data.Name, int(s.data.GetParent().GetHopCount())),
 	})
 	if err != nil {
 		return err
@@ -1708,7 +1707,7 @@ func (s *Session) handleReadOnlyPromptLocked(it *nodev1.Item, driverID string) *
 			linkedTool = s.items[idx].GetTool()
 		}
 	}
-	decision := evaluateReadOnlyPrompt(p, linkedTool, readOnlyScope{root: s.sessionCwdLocked(), globs: s.data.WriteScope})
+	decision := evaluateReadOnlyPrompt(p, linkedTool)
 	if decision.action == readOnlyPassThrough {
 		return it
 	}

@@ -293,15 +293,6 @@ func TestLoadModesCheckErrors(t *testing.T) {
 			wantID:     "bad-sym",
 			wantSubstr: "未导出符号",
 		},
-		{
-			name: "invalid role write glob with parent traversal",
-			manifest: `{ "modes": [
-				{ "id": "bad-write", "title": "非法写范围", "script": "ok.star", "roles": [{"id": "m", "minCount": 2, "write": ["{room}/../escape"]}], "defaults": {"maxRounds": 3} }
-			] }`,
-			scripts:    map[string]string{"ok.star": okScript},
-			wantID:     "bad-write",
-			wantSubstr: "..",
-		},
 	}
 
 	for _, tc := range cases {

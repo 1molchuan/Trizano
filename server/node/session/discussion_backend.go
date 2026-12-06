@@ -53,7 +53,7 @@ func (b *localDiscussionBackend) CreateParticipant(ctx context.Context, spec dis
 	if spec.CanEdit {
 		mode = cmp.Or(spec.Mode, agent.DefaultMode)
 	} else {
-		mode, plan = ResolveDiscussionMode(agent, spec.Mode, false, len(spec.WriteScope) > 0)
+		mode, plan = ResolveDiscussionMode(agent, spec.Mode, false)
 	}
 
 	title := spec.ParticipantName
@@ -73,7 +73,7 @@ func (b *localDiscussionBackend) CreateParticipant(ctx context.Context, spec dis
 			Session:  spec.RoomSession,
 			HopCount: spec.ParentHopCount,
 		},
-	}, false, spec.WriteScope)
+	}, false)
 	if err != nil {
 		return discussion.ParticipantSession{}, err
 	}
@@ -280,11 +280,6 @@ func (m *Manager) createDiscussion(ctx context.Context, req *nodev1.CreateSessio
 		a, err := m.agent(p.Agent)
 		if err != nil {
 			return nil, err
-		}
-		if p.Agent == "codex" {
-			if role, ok := discussion.ModeRole(mode, p.Role); ok && !role.CanEdit && len(role.Write) > 0 {
-				return nil, connect.NewError(connect.CodeInvalidArgument, "Codex 暂不支持限定目录可写，请把该角色设为可写或换用其他智能体")
-			}
 		}
 		if p.Model != "" || p.Mode != "" {
 			want := driver.Settings{

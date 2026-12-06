@@ -41,7 +41,6 @@ type CreateParticipantSpec struct {
 	Model             string
 	Mode              string
 	CanEdit           bool
-	WriteScope        []string // role `write` globs with {room} expanded; nil when CanEdit
 	PresetTitle       string
 	RoleLabel         string
 	CustomInstruction string
@@ -1075,7 +1074,6 @@ func (c *Conn) prepareParticipants(list []*nodev1.DiscussionParticipant) bool {
 			Model:             p.Model,
 			Mode:              p.Mode,
 			CanEdit:           roleSpec.GetCanEdit(),
-			WriteScope:        RoleWriteScope(roleSpec, c.cfg.RoomDir),
 			PresetTitle:       c.mode.Title,
 			RoleLabel:         roleSpec.GetLabel(),
 			CustomInstruction: p.CustomInstruction,
@@ -1598,7 +1596,7 @@ func (c *Conn) handleWatchCallback(cb *nodev1.WatchCallback) {
 
 func (c *Conn) retryAfterDenied(sp *activeSpeaker, denied []DeniedOp) error {
 	p := sp.participant
-	turnSeq, err := c.backend.Send(c.ctx, p.NodeId, p.Session, c.buildDeniedRetryPrompt(p, denied), nil)
+	turnSeq, err := c.backend.Send(c.ctx, p.NodeId, p.Session, c.buildDeniedRetryPrompt(denied), nil)
 	if err != nil {
 		return fmt.Errorf("补发失败：%w", err)
 	}
@@ -1617,8 +1615,7 @@ func (c *Conn) retryAfterDenied(sp *activeSpeaker, denied []DeniedOp) error {
 	return nil
 }
 
-func (c *Conn) buildDeniedRetryPrompt(p *nodev1.DiscussionParticipant, denied []DeniedOp) string {
-	roleSpec, _ := ModeRole(c.mode, p.Role)
+func (c *Conn) buildDeniedRetryPrompt(denied []DeniedOp) string {
 	var b strings.Builder
 	b.WriteString("你刚才的操作被讨论室的只读策略拦截了，这不是用户手动拒绝，可以换一种允许的方式继续：\n")
 	for _, op := range denied {
@@ -1628,7 +1625,7 @@ func (c *Conn) buildDeniedRetryPrompt(p *nodev1.DiscussionParticipant, denied []
 			fmt.Fprintf(&b, "- `%s`（%s）\n", op.Tool, op.Reason)
 		}
 	}
-	b.WriteString(c.readOnlyRules(roleSpec))
+	b.WriteString(c.readOnlyRules())
 	b.WriteString("\n请改用允许的方式继续分析，或直接基于已掌握的信息完成本轮发言，并按要求附上元信息。")
 	return b.String()
 }
@@ -2145,12 +2142,8 @@ func (c *Conn) emitNotice(level nodev1.NoticeLevel, text string) {
 	}})
 }
 
-func (c *Conn) readOnlyRules(roleSpec *nodev1.DiscussionRole) string {
-	s := "本讨论为只读分析，不要修改、创建或删除工作区文件。可以使用读文件和搜索工具。" + shellro.Summary()
-	if scope := RoleWriteScope(roleSpec, c.cfg.RoomDir); len(scope) > 0 {
-		s += "只允许编辑这些路径：" + strings.Join(scope, "、") + "。"
-	}
-	return s
+func (c *Conn) readOnlyRules() string {
+	return "本讨论为只读分析，不要修改、创建或删除工作区文件。可以使用读文件和搜索工具。" + shellro.Summary()
 }
 
 // buildPrompt constructs the bounded XML <discussion_context> prompt for one
@@ -2171,7 +2164,7 @@ func (c *Conn) buildPrompt(req askRequest, p *nodev1.DiscussionParticipant, visi
 	b.WriteString("规则：\n")
 	ruleIdx := 1
 	if !roleSpec.GetCanEdit() {
-		fmt.Fprintf(&b, "%d. %s\n", ruleIdx, c.readOnlyRules(roleSpec))
+		fmt.Fprintf(&b, "%d. %s\n", ruleIdx, c.readOnlyRules())
 		ruleIdx++
 	}
 	if roleSpec.GetPrompt() != "" {

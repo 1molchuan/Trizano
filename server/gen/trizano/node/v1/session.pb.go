@@ -401,9 +401,6 @@ type Session struct {
 	// of KnowledgeService). The agent gets their text with the next message
 	// after the set changed; other sessions of the workspace do not.
 	KnowledgePins []string `protobuf:"bytes,33,rep,name=knowledge_pins,json=knowledgePins,proto3" json:"knowledge_pins,omitempty"`
-	// Workspace-relative globs a read_only discussion participant may still
-	// edit (its role's `write` with {room} expanded). Empty: fully read-only.
-	WriteScope    []string `protobuf:"bytes,34,rep,name=write_scope,json=writeScope,proto3" json:"write_scope,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -662,13 +659,6 @@ func (x *Session) GetKnowledgePins() []string {
 	return nil
 }
 
-func (x *Session) GetWriteScope() []string {
-	if x != nil {
-		return x.WriteScope
-	}
-	return nil
-}
-
 type DiscussionConfig struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Discussion mode id (built-in "committee", "oxford", "review", or custom id).
@@ -687,9 +677,9 @@ type DiscussionConfig struct {
 	// Pause after every round and let the user continue, ask participants or
 	// stop; scripts read it as room.human.
 	HumanCheckpoints bool `protobuf:"varint,8,opt,name=human_checkpoints,json=humanCheckpoints,proto3" json:"human_checkpoints,omitempty"`
-	// Workspace-relative directory of this room, e.g.
-	// ".trizano/discussions/2026-12-05-keor4ugj5lxfheeq"; set by the node at
-	// creation, created lazily on the first write.
+	// Absolute directory on the node for room.write output, outside any
+	// repository: <node-root>/discussions/<date>-<id>. Set by the node at
+	// creation, created lazily on the first write, removed with the room.
 	RoomDir       string `protobuf:"bytes,9,opt,name=room_dir,json=roomDir,proto3" json:"room_dir,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -798,7 +788,10 @@ type DiscussionMode struct {
 	// Script path as written in the manifest, relative to the manifest directory.
 	Script string `protobuf:"bytes,6,opt,name=script,proto3" json:"script,omitempty"`
 	// Starlark source code; set in snapshots only.
-	ScriptSource  string `protobuf:"bytes,7,opt,name=script_source,json=scriptSource,proto3" json:"script_source,omitempty"`
+	ScriptSource string `protobuf:"bytes,7,opt,name=script_source,json=scriptSource,proto3" json:"script_source,omitempty"`
+	// Rooms of this mode get their own git worktree (branch discussion/<id>)
+	// where room.ask(..., write=True) steps may edit; other steps stay read-only.
+	Writable      bool `protobuf:"varint,8,opt,name=writable,proto3" json:"writable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -882,19 +875,24 @@ func (x *DiscussionMode) GetScriptSource() string {
 	return ""
 }
 
+func (x *DiscussionMode) GetWritable() bool {
+	if x != nil {
+		return x.Writable
+	}
+	return false
+}
+
 type DiscussionRole struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Id       string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Label    string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
-	Prompt   string                 `protobuf:"bytes,3,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	CanEdit  bool                   `protobuf:"varint,4,opt,name=can_edit,json=canEdit,proto3" json:"can_edit,omitempty"`
-	IsChair  bool                   `protobuf:"varint,5,opt,name=is_chair,json=isChair,proto3" json:"is_chair,omitempty"`
-	MinCount int32                  `protobuf:"varint,6,opt,name=min_count,json=minCount,proto3" json:"min_count,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Id     string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Label  string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	Prompt string                 `protobuf:"bytes,3,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	// Legacy: makes the mode writable and defaults this role's asks to write=True.
+	CanEdit  bool  `protobuf:"varint,4,opt,name=can_edit,json=canEdit,proto3" json:"can_edit,omitempty"`
+	IsChair  bool  `protobuf:"varint,5,opt,name=is_chair,json=isChair,proto3" json:"is_chair,omitempty"`
+	MinCount int32 `protobuf:"varint,6,opt,name=min_count,json=minCount,proto3" json:"min_count,omitempty"`
 	// 0 means unlimited.
-	MaxCount int32 `protobuf:"varint,7,opt,name=max_count,json=maxCount,proto3" json:"max_count,omitempty"`
-	// Workspace-relative globs a read-only role may edit; "{room}" expands to
-	// DiscussionConfig.room_dir. Ignored when can_edit is set.
-	Write         []string `protobuf:"bytes,8,rep,name=write,proto3" json:"write,omitempty"`
+	MaxCount      int32 `protobuf:"varint,7,opt,name=max_count,json=maxCount,proto3" json:"max_count,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -976,13 +974,6 @@ func (x *DiscussionRole) GetMaxCount() int32 {
 		return x.MaxCount
 	}
 	return 0
-}
-
-func (x *DiscussionRole) GetWrite() []string {
-	if x != nil {
-		return x.Write
-	}
-	return nil
 }
 
 type DiscussionBudget struct {
@@ -5973,7 +5964,8 @@ var File_trizano_node_v1_session_proto protoreflect.FileDescriptor
 
 const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"\n" +
-	"\x1dtrizano/node/v1/session.proto\x12\x0ftrizano.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1btrizano/node/v1/agent.proto\x1a\x1atrizano/node/v1/item.proto\"\x9b\v\n" +
+	"\x1dtrizano/node/v1/session.proto\x12\x0ftrizano.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1btrizano/node/v1/agent.proto\x1a\x1atrizano/node/v1/item.proto\"\xfa\n" +
+	"\n" +
 	"\aSession\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\tworkspace\x18\x02 \x01(\tR\tworkspace\x12\x14\n" +
@@ -6012,9 +6004,7 @@ const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"discussion\x12\x1b\n" +
 	"\tread_only\x18\x1f \x01(\bR\breadOnly\x12B\n" +
 	"\x0fturn_start_time\x18  \x01(\v2\x1a.google.protobuf.TimestampR\rturnStartTime\x12%\n" +
-	"\x0eknowledge_pins\x18! \x03(\tR\rknowledgePins\x12\x1f\n" +
-	"\vwrite_scope\x18\" \x03(\tR\n" +
-	"writeScope\x1a:\n" +
+	"\x0eknowledge_pins\x18! \x03(\tR\rknowledgePins\x1a:\n" +
 	"\fOptionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa1\x03\n" +
@@ -6029,7 +6019,7 @@ const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"\x14chair_participant_id\x18\x06 \x01(\tR\x12chairParticipantId\x12D\n" +
 	"\rmode_snapshot\x18\a \x01(\v2\x1f.trizano.node.v1.DiscussionModeR\fmodeSnapshot\x12+\n" +
 	"\x11human_checkpoints\x18\b \x01(\bR\x10humanCheckpoints\x12\x19\n" +
-	"\broom_dir\x18\t \x01(\tR\aroomDir\"\x8b\x02\n" +
+	"\broom_dir\x18\t \x01(\tR\aroomDir\"\xa7\x02\n" +
 	"\x0eDiscussionMode\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
@@ -6037,7 +6027,8 @@ const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"\x05roles\x18\x04 \x03(\v2\x1f.trizano.node.v1.DiscussionRoleR\x05roles\x12=\n" +
 	"\bdefaults\x18\x05 \x01(\v2!.trizano.node.v1.DiscussionBudgetR\bdefaults\x12\x16\n" +
 	"\x06script\x18\x06 \x01(\tR\x06script\x12#\n" +
-	"\rscript_source\x18\a \x01(\tR\fscriptSource\"\xd4\x01\n" +
+	"\rscript_source\x18\a \x01(\tR\fscriptSource\x12\x1a\n" +
+	"\bwritable\x18\b \x01(\bR\bwritable\"\xbe\x01\n" +
 	"\x0eDiscussionRole\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x16\n" +
@@ -6045,8 +6036,7 @@ const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"\bcan_edit\x18\x04 \x01(\bR\acanEdit\x12\x19\n" +
 	"\bis_chair\x18\x05 \x01(\bR\aisChair\x12\x1b\n" +
 	"\tmin_count\x18\x06 \x01(\x05R\bminCount\x12\x1b\n" +
-	"\tmax_count\x18\a \x01(\x05R\bmaxCount\x12\x14\n" +
-	"\x05write\x18\b \x03(\tR\x05write\"}\n" +
+	"\tmax_count\x18\a \x01(\x05R\bmaxCount\"}\n" +
 	"\x10DiscussionBudget\x12\x1d\n" +
 	"\n" +
 	"max_rounds\x18\x01 \x01(\x05R\tmaxRounds\x12(\n" +

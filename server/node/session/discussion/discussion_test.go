@@ -586,48 +586,6 @@ func TestStateMachineCommitteeAndDeltaCursor(t *testing.T) {
 	if !strings.Contains(alice.promptsSent[3], "Blind-p1") || !strings.Contains(alice.promptsSent[3], "Cross3-p2") {
 		t.Errorf("synthesis missing full transcript: %s", alice.promptsSent[3])
 	}
-
-	// Read-only role with WriteScope includes expanded paths in prompt.
-	wfb := newFakeBackend()
-	wMode := proto.Clone(mustBuiltinMode(t, "committee")).(*nodev1.DiscussionMode)
-	wMode.Roles[0].Write = []string{"{room}/**", "docs/**"}
-	wCfg := &nodev1.DiscussionConfig{
-		Preset:  "committee",
-		RoomDir: ".trizano/discussions/r-scope",
-		Participants: []*nodev1.DiscussionParticipant{
-			{Id: "p1", Name: "Alice", Agent: "claude", Role: "member"},
-			{Id: "p2", Name: "Bob", Agent: "codex", Role: "member"},
-		},
-		ChairParticipantId: "p1",
-		ModeSnapshot:       wMode,
-	}
-	wfb.onSend = func(p *fakeParticipant, _ string, _ int64) {
-		wfb.complete(p, "ok", 10, 0.01)
-	}
-	wConn, err := NewConn(Options{RoomSession: "sessions/scope", Workspace: "workspaces/1", Config: wCfg, Backend: wfb})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer wConn.Close()
-	wfb.conn = wConn
-	if err := wConn.Send(driver.Input{Text: "@Alice 写文档"}); err != nil {
-		t.Fatal(err)
-	}
-	_, wEnd := collectUntilTurnEnd(t, wConn)
-	if wEnd.Err != nil {
-		t.Fatal(wEnd.Err)
-	}
-	wfb.mu.Lock()
-	var wPrompt string
-	for _, p := range wfb.sessions {
-		if p.spec.ParticipantID == "p1" && len(p.promptsSent) > 0 {
-			wPrompt = p.promptsSent[0]
-		}
-	}
-	wfb.mu.Unlock()
-	if !strings.Contains(wPrompt, shellro.Summary()) || !strings.Contains(wPrompt, ".trizano/discussions/r-scope/**") || !strings.Contains(wPrompt, "docs/**") {
-		t.Fatalf("write-scope prompt missing summary or expanded paths:\n%s", wPrompt)
-	}
 }
 
 func TestStoppingConditions(t *testing.T) {

@@ -1,7 +1,6 @@
 package session
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,7 +28,7 @@ func TestEvaluateReadOnlyPrompt(t *testing.T) {
 			Kind:    nodev1.PromptKind_PROMPT_KIND_QUESTION,
 			State:   nodev1.PromptState_PROMPT_STATE_PENDING,
 			Options: stdOptions(),
-		}, nil, readOnlyScope{})
+		}, nil)
 		if d.action != readOnlyPassThrough {
 			t.Fatalf("got %+v, want pass-through", d)
 		}
@@ -40,7 +39,7 @@ func TestEvaluateReadOnlyPrompt(t *testing.T) {
 			Kind:    nodev1.PromptKind_PROMPT_KIND_PLAN,
 			State:   nodev1.PromptState_PROMPT_STATE_PENDING,
 			Options: stdOptions(),
-		}, nil, readOnlyScope{})
+		}, nil)
 		if d.action != readOnlyDeny || d.optionID != "deny" || !strings.Contains(d.reason, "只读分析模式") {
 			t.Fatalf("got %+v", d)
 		}
@@ -51,7 +50,7 @@ func TestEvaluateReadOnlyPrompt(t *testing.T) {
 			Kind:    nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
 			State:   nodev1.PromptState_PROMPT_STATE_PENDING,
 			Options: stdOptions(),
-		}, nil, readOnlyScope{})
+		}, nil)
 		if d.action != readOnlyDeny || d.optionID != "deny" {
 			t.Fatalf("got %+v, want deny", d)
 		}
@@ -68,7 +67,7 @@ func TestEvaluateReadOnlyPrompt(t *testing.T) {
 				Kind:    nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
 				State:   nodev1.PromptState_PROMPT_STATE_PENDING,
 				Options: stdOptions(),
-			}, &nodev1.ToolCall{Kind: kind}, readOnlyScope{})
+			}, &nodev1.ToolCall{Kind: kind})
 			if d.action != readOnlyAllow || d.optionID != "allow_once" {
 				t.Fatalf("got %+v, want allow_once", d)
 			}
@@ -83,7 +82,7 @@ func TestEvaluateReadOnlyPrompt(t *testing.T) {
 		}, &nodev1.ToolCall{
 			Kind:   nodev1.ToolKind_TOOL_KIND_SHELL,
 			Detail: &nodev1.ToolCall_Shell{Shell: &nodev1.ShellDetail{Command: "find . -maxdepth 2 | sort"}},
-		}, readOnlyScope{})
+		})
 		if d.action != readOnlyAllow || d.optionID != "allow_once" {
 			t.Fatalf("got %+v, want allow_once", d)
 		}
@@ -97,7 +96,7 @@ func TestEvaluateReadOnlyPrompt(t *testing.T) {
 		}, &nodev1.ToolCall{
 			Kind:   nodev1.ToolKind_TOOL_KIND_SHELL,
 			Detail: &nodev1.ToolCall_Shell{Shell: &nodev1.ShellDetail{Command: "rm -rf /tmp/x"}},
-		}, readOnlyScope{})
+		})
 		if d.action != readOnlyDeny || d.optionID != "deny" || !strings.Contains(d.reason, "只读命令") {
 			t.Fatalf("got %+v", d)
 		}
@@ -113,7 +112,7 @@ func TestEvaluateReadOnlyPrompt(t *testing.T) {
 			Kind:   nodev1.ToolKind_TOOL_KIND_SHELL,
 			Input:  in,
 			Detail: &nodev1.ToolCall_Shell{Shell: &nodev1.ShellDetail{Command: "ls -la"}},
-		}, readOnlyScope{})
+		})
 		if d.action != readOnlyAllow || d.optionID != "allow_once" {
 			t.Fatalf("got %+v, want allow_once for readonly cmd with BypassSandbox", d)
 		}
@@ -124,50 +123,9 @@ func TestEvaluateReadOnlyPrompt(t *testing.T) {
 			Kind:    nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
 			State:   nodev1.PromptState_PROMPT_STATE_PENDING,
 			Options: stdOptions(),
-		}, &nodev1.ToolCall{Kind: nodev1.ToolKind_TOOL_KIND_EDIT}, readOnlyScope{})
+		}, &nodev1.ToolCall{Kind: nodev1.ToolKind_TOOL_KIND_EDIT})
 		if d.action != readOnlyDeny || !strings.Contains(d.reason, "修改、创建或删除文件") {
 			t.Fatalf("got %+v", d)
-		}
-	})
-
-	t.Run("edit with write_scope", func(t *testing.T) {
-		ws := t.TempDir()
-		scope := readOnlyScope{root: ws, globs: []string{"docs/**"}}
-		prompt := &nodev1.Prompt{
-			Kind:    nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
-			State:   nodev1.PromptState_PROMPT_STATE_PENDING,
-			Options: stdOptions(),
-		}
-		editTool := func(paths ...string) *nodev1.ToolCall {
-			changes := make([]*nodev1.FileChange, len(paths))
-			for i, p := range paths {
-				changes[i] = &nodev1.FileChange{Path: p}
-			}
-			return &nodev1.ToolCall{
-				Kind:   nodev1.ToolKind_TOOL_KIND_EDIT,
-				Detail: &nodev1.ToolCall_FileChanges{FileChanges: &nodev1.FileChangesDetail{Changes: changes}},
-			}
-		}
-
-		// Inside write_scope -> ALLOW_ONCE.
-		if d := evaluateReadOnlyPrompt(prompt, editTool("docs/sub/plan.md"), scope); d.action != readOnlyAllow || d.optionID != "allow_once" {
-			t.Fatalf("in-scope edit got %+v, want allow_once", d)
-		}
-		// Outside write_scope -> denied with scope in reason.
-		if d := evaluateReadOnlyPrompt(prompt, editTool("src/main.go"), scope); d.action != readOnlyDeny || !strings.Contains(d.reason, "docs/**") {
-			t.Fatalf("out-of-scope edit got %+v, want deny mentioning docs/**", d)
-		}
-		// Traversal escaping workspace -> denied.
-		if d := evaluateReadOnlyPrompt(prompt, editTool("docs/../../outside.md"), scope); d.action != readOnlyDeny {
-			t.Fatalf("traversal edit got %+v, want deny", d)
-		}
-		// Missing target paths -> denied.
-		if d := evaluateReadOnlyPrompt(prompt, &nodev1.ToolCall{Kind: nodev1.ToolKind_TOOL_KIND_EDIT}, scope); d.action != readOnlyDeny {
-			t.Fatalf("pathless edit got %+v, want deny", d)
-		}
-		// Codex rename with one endpoint outside scope -> denied.
-		if d := evaluateReadOnlyPrompt(prompt, editTool("docs/a.md → src/a.md"), scope); d.action != readOnlyDeny {
-			t.Fatalf("codex rename out of scope got %+v, want deny", d)
 		}
 	})
 
@@ -176,7 +134,7 @@ func TestEvaluateReadOnlyPrompt(t *testing.T) {
 			Kind:    nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
 			State:   nodev1.PromptState_PROMPT_STATE_PENDING,
 			Options: stdOptions(),
-		}, &nodev1.ToolCall{Kind: nodev1.ToolKind_TOOL_KIND_OTHER, Name: "ToolSearch"}, readOnlyScope{})
+		}, &nodev1.ToolCall{Kind: nodev1.ToolKind_TOOL_KIND_OTHER, Name: "ToolSearch"})
 		if allow.action != readOnlyAllow || allow.optionID != "allow_once" {
 			t.Fatalf("ToolSearch got %+v, want allow_once", allow)
 		}
@@ -185,7 +143,7 @@ func TestEvaluateReadOnlyPrompt(t *testing.T) {
 			Kind:    nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
 			State:   nodev1.PromptState_PROMPT_STATE_PENDING,
 			Options: stdOptions(),
-		}, &nodev1.ToolCall{Kind: nodev1.ToolKind_TOOL_KIND_OTHER, Name: "mcp__custom__mutate"}, readOnlyScope{})
+		}, &nodev1.ToolCall{Kind: nodev1.ToolKind_TOOL_KIND_OTHER, Name: "mcp__custom__mutate"})
 		if deny.action != readOnlyDeny {
 			t.Fatalf("unknown other tool got %+v, want deny", deny)
 		}
@@ -202,7 +160,7 @@ func TestEvaluateReadOnlyPrompt(t *testing.T) {
 			Kind:    nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
 			State:   nodev1.PromptState_PROMPT_STATE_PENDING,
 			Options: codexOpts,
-		}, &nodev1.ToolCall{Kind: nodev1.ToolKind_TOOL_KIND_EDIT}, readOnlyScope{})
+		}, &nodev1.ToolCall{Kind: nodev1.ToolKind_TOOL_KIND_EDIT})
 		if d.action != readOnlyDeny || d.optionID != "decline" {
 			t.Fatalf("codex deny option = %+v, want decline", d)
 		}
@@ -218,7 +176,7 @@ func TestEvaluateReadOnlyPrompt(t *testing.T) {
 			Kind:    nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
 			State:   nodev1.PromptState_PROMPT_STATE_PENDING,
 			Options: acpOpts,
-		}, &nodev1.ToolCall{Kind: nodev1.ToolKind_TOOL_KIND_EDIT}, readOnlyScope{})
+		}, &nodev1.ToolCall{Kind: nodev1.ToolKind_TOOL_KIND_EDIT})
 		if d.action != readOnlyDeny || d.optionID != "reject_once" {
 			t.Fatalf("acp deny option = %+v, want reject_once", d)
 		}
@@ -566,70 +524,5 @@ func TestDiscussionReadOnlyNotices(t *testing.T) {
 	}
 	if claudeBlocked == 0 {
 		t.Errorf("expected info block notice for Claude edit denial, items=%v", view.Items)
-	}
-}
-
-func TestCreateDiscussionRejectsCodexWithWriteScope(t *testing.T) {
-	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "node.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
-
-	codexDrv := &discMockDriver{
-		agentInfo: &nodev1.Agent{
-			Id: "codex", Title: "Codex", Version: "1.0",
-			DefaultModel: "gpt-5", DefaultMode: "default",
-			Models: []*nodev1.AgentModel{{Id: "gpt-5"}},
-			Modes:  []*nodev1.AgentMode{{Id: "read-only", Level: nodev1.ModeLevel_MODE_LEVEL_ASK}},
-		},
-	}
-	claudeDrv := &discMockDriver{
-		agentInfo: &nodev1.Agent{
-			Id: "claude", Title: "Claude", Version: "1.0",
-			DefaultModel: "sonnet", DefaultMode: "default",
-			Models: []*nodev1.AgentModel{{Id: "sonnet"}},
-			Modes:  []*nodev1.AgentMode{{Id: "default", Level: nodev1.ModeLevel_MODE_LEVEL_ASK}},
-		},
-	}
-
-	mgr, err := NewManager(t.Context(), st, func(*nodev1.Event) {}, discTestWS{"workspaces/w": dir}, discTestAtt{},
-		map[string]driver.Driver{"codex": codexDrv, "claude": claudeDrv}, []string{"codex", "claude"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(mgr.Close)
-	eventually(t, "agents probed", func() bool {
-		a1, err1 := mgr.agent("codex")
-		a2, err2 := mgr.agent("claude")
-		return err1 == nil && err2 == nil && len(a1.Models) > 0 && len(a2.Models) > 0
-	})
-
-	trizanoDir := filepath.Join(dir, ".trizano")
-	if err := os.MkdirAll(trizanoDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	manifest := `{"modes":[{"id":"scoped_scribe","title":"受限执笔","script":"scoped_scribe.star","roles":[{"id":"scribe","label":"执笔","minCount":1,"maxCount":1,"write":["{room}/**"]},{"id":"member","label":"成员","minCount":1}],"defaults":{"maxRounds":1}}]}`
-	if err := os.WriteFile(filepath.Join(trizanoDir, "discussion-modes.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(trizanoDir, "scoped_scribe.star"), []byte("def run(room):\n    room.ask(room.participants, 'discuss')\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = mgr.Create(t.Context(), &nodev1.CreateSessionRequest{
-		Workspace: "workspaces/w",
-		Agent:     DiscussionAgentID,
-		Discussion: &nodev1.DiscussionConfig{
-			Preset: "scoped_scribe",
-			Participants: []*nodev1.DiscussionParticipant{
-				{Id: "p1", Name: "Codex", Agent: "codex", Role: "scribe"},
-				{Id: "p2", Name: "Claude", Agent: "claude", Role: "member"},
-			},
-		},
-	})
-	if connect.CodeOf(err) != connect.CodeInvalidArgument {
-		t.Fatalf("Create discussion with Codex in write-scoped role err = %v, want CodeInvalidArgument", err)
 	}
 }

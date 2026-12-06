@@ -201,26 +201,23 @@ func TestResolveDiscussionModeByAgent(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name          string
-		agent         *nodev1.Agent
-		explicit      string
-		canEdit       bool
-		hasWriteScope bool
-		wantMode      string
-		wantPlan      bool
+		name     string
+		agent    *nodev1.Agent
+		explicit string
+		canEdit  bool
+		wantMode string
+		wantPlan bool
 	}{
-		{"claude readonly", claude, "", false, false, "default", false},
-		{"claude write_scope", claude, "", false, true, "default", false},
-		{"codex readonly", codex, "", false, false, "read-only", false},
-		{"opencode readonly", opencode, "", false, false, "plan", false},
-		{"opencode write_scope", opencode, "", false, true, "build", false},
-		{"antigravity readonly", antigravity, "", false, false, "default", false},
-		{"claude canEdit", claude, "", true, false, "auto", false},
-		{"antigravity canEdit", antigravity, "", true, false, "auto", false},
-		{"explicit overrides readonly", claude, "acceptEdits", false, false, "acceptEdits", false},
+		{"claude readonly", claude, "", false, "default", false},
+		{"codex readonly", codex, "", false, "read-only", false},
+		{"opencode readonly", opencode, "", false, "plan", false},
+		{"antigravity readonly", antigravity, "", false, "default", false},
+		{"claude canEdit", claude, "", true, "auto", false},
+		{"antigravity canEdit", antigravity, "", true, "auto", false},
+		{"explicit overrides readonly", claude, "acceptEdits", false, "acceptEdits", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			mode, plan := ResolveDiscussionMode(tc.agent, tc.explicit, tc.canEdit, tc.hasWriteScope)
+			mode, plan := ResolveDiscussionMode(tc.agent, tc.explicit, tc.canEdit)
 			if mode != tc.wantMode || plan != tc.wantPlan {
 				t.Fatalf("ResolveDiscussionMode = (%q, %v), want (%q, %v)", mode, plan, tc.wantMode, tc.wantPlan)
 			}

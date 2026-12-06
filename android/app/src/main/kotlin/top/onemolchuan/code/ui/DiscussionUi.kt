@@ -1,10 +1,8 @@
 package top.onemolchuan.code.ui
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -93,11 +91,6 @@ fun discussionModeSourceLabel(source: String, overridesBuiltin: Boolean = false)
 }
 
 fun discussionModeCanEdit(mode: DiscussionMode): Boolean = mode.rolesList.any { it.canEdit }
-
-fun discussionRoleScopedWrite(role: DiscussionRole): Boolean = !role.canEdit && role.writeCount > 0
-
-fun discussionModeScopedWrite(mode: DiscussionMode): Boolean =
-    !discussionModeCanEdit(mode) && mode.rolesList.any(::discussionRoleScopedWrite)
 
 fun maxRoundsCapForMode(mode: DiscussionMode): Int = maxOf(16, mode.defaults.maxRounds)
 
@@ -284,7 +277,7 @@ fun applyMentionCompletion(text: String, name: String): String {
     return text.substring(0, at) + "@$name "
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiscussionSetupSection(
     agents: List<Agent>,
@@ -324,7 +317,6 @@ fun DiscussionSetupSection(
                     val mode = info.mode
                     val selected = !broken && selectedMode != null && mode.id == selectedMode.id
                     val canEdit = !broken && discussionModeCanEdit(mode)
-                    val scopedWrite = !broken && discussionModeScopedWrite(mode)
                     val customized = info.source == "workspace" && info.overridesBuiltin
                     val modeTitle = mode.title.ifBlank { mode.id.ifBlank { info.path.ifBlank { "清单解析失败" } } }
                     var menuOpen by remember(info.source, mode.id, info.path) { mutableStateOf(false) }
@@ -383,9 +375,9 @@ fun DiscussionSetupSection(
                                         )
                                         .padding(horizontal = 6.dp, vertical = 1.dp),
                                 )
-                                if (canEdit || scopedWrite) {
+                                if (canEdit) {
                                     Text(
-                                        text = if (canEdit) "可写" else "限定可写",
+                                        text = "可写",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = extra.warning,
                                         modifier = Modifier
@@ -489,7 +481,6 @@ fun DiscussionSetupSection(
 
         if (selectedMode != null) {
             val editable = discussionModeCanEdit(selectedMode)
-            val scopedWrite = discussionModeScopedWrite(selectedMode)
             val minParticipants = minParticipantsForMode(selectedMode)
             val maxParticipants = maxParticipantsForMode(selectedMode)
             val roundsCap = maxRoundsCapForMode(selectedMode)
@@ -547,17 +538,12 @@ fun DiscussionSetupSection(
             }
 
             // Participants list
-            val writeModeLabel = when {
-                editable -> "可写"
-                scopedWrite -> "限定可写"
-                else -> "全员只读"
-            }
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SectionHeading(
-                    "参与者（$writeModeLabel · ${participants.size} 人）",
+                    "参与者（${if (editable) "可写" else "全员只读"} · ${participants.size} 人）",
                     Modifier.weight(1f).padding(start = 0.dp),
                 )
                 if ((maxParticipants == null || participants.size < maxParticipants) && enabled.isNotEmpty()) {
@@ -695,110 +681,26 @@ fun DiscussionSetupSection(
                                 for (r in selectedMode.rolesList) {
                                     val sel = r.id == p.role
                                     val roleText = r.label.ifBlank { r.id }
-                                    val roleScoped = discussionRoleScopedWrite(r)
-                                    var scopeMenuOpen by remember(p.id, r.id) { mutableStateOf(false) }
-                                    Box {
-                                        Row(
-                                            Modifier
-                                                .clip(CircleShape)
-                                                .background(if (sel) ClaudeClay.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface)
-                                                .border(
-                                                    1.dp,
-                                                    if (sel) ClaudeClay.copy(alpha = 0.45f) else extra.ring,
-                                                    CircleShape,
-                                                )
-                                                .combinedClickable(
-                                                    onClick = {
-                                                        onParticipantsChange(
-                                                            participants.mapIndexed { i, it -> if (i == idx) it.copy(role = r.id) else it },
-                                                        )
-                                                    },
-                                                    onLongClick = if (roleScoped) {
-                                                        { scopeMenuOpen = true }
-                                                    } else {
-                                                        null
-                                                    },
-                                                )
-                                                .padding(horizontal = 11.dp, vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        ) {
-                                            Text(
-                                                text = if (r.canEdit) "$roleText（可写）" else roleText,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = if (sel) ClaudeClay else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                    PillChip(
+                                        label = if (r.canEdit) "$roleText（可写）" else roleText,
+                                        onClick = {
+                                            onParticipantsChange(
+                                                participants.mapIndexed { i, it -> if (i == idx) it.copy(role = r.id) else it },
                                             )
-                                            if (roleScoped) {
-                                                Text(
-                                                    text = "限定可写",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = extra.warning,
-                                                    modifier = Modifier
-                                                        .clip(CircleShape)
-                                                        .background(extra.warning.copy(alpha = 0.14f))
-                                                        .border(1.dp, extra.warning.copy(alpha = 0.35f), CircleShape)
-                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                                                )
-                                            }
-                                        }
-                                        if (roleScoped) {
-                                            WriteScopeDropdown(
-                                                expanded = scopeMenuOpen,
-                                                paths = r.writeList,
-                                                onDismiss = { scopeMenuOpen = false },
-                                            )
-                                        }
-                                    }
+                                        },
+                                        textColor = if (sel) ClaudeClay else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        containerColor = if (sel) ClaudeClay.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                                        borderColor = if (sel) ClaudeClay.copy(alpha = 0.45f) else extra.ring,
+                                    )
                                 }
                             }
                         } else {
-                            val singleRole = selectedMode.rolesList.firstOrNull { it.id == p.role }
-                            val singleScoped = singleRole != null && discussionRoleScopedWrite(singleRole)
-                            var scopeMenuOpen by remember(p.id, p.role) { mutableStateOf(false) }
-                            Row(
-                                Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    "角色：${discussionRoleLabel(selectedMode, p.role)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                if (singleRole != null && (singleRole.canEdit || singleScoped)) {
-                                    Box {
-                                        Text(
-                                            text = if (singleRole.canEdit) "可写" else "限定可写",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = extra.warning,
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .background(extra.warning.copy(alpha = 0.14f))
-                                                .border(1.dp, extra.warning.copy(alpha = 0.35f), CircleShape)
-                                                .then(
-                                                    if (singleScoped) {
-                                                        Modifier.combinedClickable(
-                                                            onClick = { scopeMenuOpen = true },
-                                                            onLongClick = { scopeMenuOpen = true },
-                                                        )
-                                                    } else {
-                                                        Modifier
-                                                    },
-                                                )
-                                                .padding(horizontal = 6.dp, vertical = 1.dp),
-                                        )
-                                        if (singleScoped) {
-                                            WriteScopeDropdown(
-                                                expanded = scopeMenuOpen,
-                                                paths = singleRole.writeList,
-                                                onDismiss = { scopeMenuOpen = false },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                            Text(
+                                "角色：${discussionRoleLabel(selectedMode, p.role)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
                         }
 
                         val visibleModels = ag?.modelsList.orEmpty().filter { !it.hidden }
@@ -831,30 +733,6 @@ fun DiscussionSetupSection(
                 dialogTitle = "流程预览（示意）",
                 error = previewError,
                 loading = previewLoading,
-            )
-        }
-    }
-}
-
-@Composable
-private fun WriteScopeDropdown(
-    expanded: Boolean,
-    paths: List<String>,
-    onDismiss: () -> Unit,
-) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        Text(
-            text = "限定可写路径",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-        )
-        for (path in paths) {
-            Text(
-                text = path,
-                style = Mono,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
             )
         }
     }

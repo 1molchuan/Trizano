@@ -1,9 +1,6 @@
 package session
 
 import (
-	"path"
-	"path/filepath"
-	"slices"
 	"strings"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -31,29 +28,22 @@ type readOnlyDecision struct {
 	reason   string
 }
 
-// readOnlyScope is what a read-only session may still edit: globs relative
-// to root, the session's working directory.
-type readOnlyScope struct {
-	root  string
-	globs []string
-}
-
 // evaluateReadOnlyPrompt decides how a read-only session handles an incoming
 // pending prompt synchronously.
-func evaluateReadOnlyPrompt(p *nodev1.Prompt, linkedTool *nodev1.ToolCall, scope readOnlyScope) readOnlyDecision {
+func evaluateReadOnlyPrompt(p *nodev1.Prompt, linkedTool *nodev1.ToolCall) readOnlyDecision {
 	switch p.Kind {
 	case nodev1.PromptKind_PROMPT_KIND_QUESTION:
 		return readOnlyDecision{action: readOnlyPassThrough}
 	case nodev1.PromptKind_PROMPT_KIND_PLAN:
 		return denyDecision(p.Options, denyReasonPlan)
 	case nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL:
-		return evaluateReadOnlyToolPrompt(p.Options, linkedTool, scope)
+		return evaluateReadOnlyToolPrompt(p.Options, linkedTool)
 	default:
 		return denyDecision(p.Options, denyReasonShell)
 	}
 }
 
-func evaluateReadOnlyToolPrompt(options []*nodev1.PromptOption, tool *nodev1.ToolCall, scope readOnlyScope) readOnlyDecision {
+func evaluateReadOnlyToolPrompt(options []*nodev1.PromptOption, tool *nodev1.ToolCall) readOnlyDecision {
 	if tool == nil {
 		return denyDecision(options, denyReasonShell)
 	}
@@ -69,13 +59,7 @@ func evaluateReadOnlyToolPrompt(options []*nodev1.PromptOption, tool *nodev1.Too
 		}
 		return denyDecision(options, denyReasonShell)
 	case nodev1.ToolKind_TOOL_KIND_EDIT:
-		if len(scope.globs) == 0 {
-			return denyDecision(options, denyReasonEdit)
-		}
-		if editAllowedByScope(tool, scope) {
-			return allowDecision(options)
-		}
-		return denyDecision(options, denyReasonWriteScope(scope.globs))
+		return denyDecision(options, denyReasonEdit)
 	case nodev1.ToolKind_TOOL_KIND_OTHER:
 		if tool.Name == "ToolSearch" {
 			return allowDecision(options)
@@ -136,71 +120,16 @@ func selectDenyOption(options []*nodev1.PromptOption) string {
 	return firstDeny
 }
 
-func denyReasonWriteScope(globs []string) string {
-	return "当前角色受限写，只允许编辑：" + strings.Join(globs, ", ")
-}
-
-func editAllowedByScope(tool *nodev1.ToolCall, scope readOnlyScope) bool {
-	paths := editTargetPaths(tool)
-	for _, p := range paths {
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(scope.root, p)
-		}
-		rel, err := filepath.Rel(scope.root, p)
-		if err != nil || !filepath.IsLocal(rel) || !slices.ContainsFunc(scope.globs, func(g string) bool {
-			return matchSegments(strings.Split(g, "/"), strings.Split(filepath.ToSlash(rel), "/"))
-		}) {
-			return false
-		}
-	}
-	return len(paths) > 0
-}
-
-func editTargetPaths(tool *nodev1.ToolCall) []string {
-	var paths []string
-	for _, ch := range tool.GetFileChanges().GetChanges() {
-		// Codex renders renames as "old → new"; both endpoints must be checked.
-		if oldP, newP, ok := strings.Cut(ch.Path, " → "); ok {
-			paths = append(paths, oldP, newP)
-		} else {
-			paths = append(paths, ch.Path)
-		}
-	}
-	return paths
-}
-
-// matchSegments matches path segments against glob segments, where "**"
-// spans any number of directories (validated when the mode was loaded).
-func matchSegments(pat, segs []string) bool {
-	for len(pat) > 0 {
-		if pat[0] == "**" {
-			if len(pat) == 1 {
-				return len(segs) > 0
-			}
-			for i := range len(segs) + 1 {
-				if matchSegments(pat[1:], segs[i:]) {
-					return true
-				}
-			}
-			return false
-		}
-		if len(segs) == 0 {
-			return false
-		}
-		if ok, _ := path.Match(pat[0], segs[0]); !ok {
-			return false
-		}
-		pat, segs = pat[1:], segs[1:]
-	}
-	return len(segs) == 0
-}
-
 func deniedOp(p *nodev1.Prompt, tool *nodev1.ToolCall, reason string) discussion.DeniedOp {
 	switch {
 	case tool.GetKind() == nodev1.ToolKind_TOOL_KIND_SHELL:
 		return discussion.DeniedOp{Tool: "shell", Target: extractShellCommand(tool), Reason: reason}
-	case tool.GetKind() == nodev1.ToolKind_TOOL_KIND_EDIT && len(editTargetPaths(tool)) > 0:
-		return discussion.DeniedOp{Tool: "edit", Target: strings.Join(editTargetPaths(tool), " "), Reason: reason}
+	case tool.GetKind() == nodev1.ToolKind_TOOL_KIND_EDIT && len(tool.GetFileChanges().GetChanges()) > 0:
+		var paths []string
+		for _, ch := range tool.GetFileChanges().GetChanges() {
+			paths = append(paths, ch.Path)
+		}
+		return discussion.DeniedOp{Tool: "edit", Target: strings.Join(paths, " "), Reason: reason}
 	case tool != nil:
 		return discussion.DeniedOp{Tool: tool.Name, Target: tool.Title, Reason: reason}
 	default:

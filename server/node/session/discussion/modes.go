@@ -342,38 +342,12 @@ func validateModeFields(mode *nodev1.DiscussionMode) error {
 		if r.MaxCount > 0 && r.MinCount > r.MaxCount {
 			return fmt.Errorf("角色 %q 的 minCount(%d) 大于 maxCount(%d)", r.Id, r.MinCount, r.MaxCount)
 		}
-		for _, g := range r.Write {
-			if err := validateWriteGlob(g); err != nil {
-				return fmt.Errorf("角色 %q 的 write 规则 %q 无效：%v", r.Id, g, err)
-			}
-		}
 	}
 	if mode.Defaults == nil || mode.Defaults.MaxRounds < 1 {
 		return errors.New("defaults.maxRounds 必须 ≥ 1")
 	}
 	if mode.Defaults.MaxWallSeconds < 0 || mode.Defaults.MaxCostUsd < 0 {
 		return errors.New("defaults 中的预算字段不能为负数")
-	}
-	return nil
-}
-
-func validateWriteGlob(g string) error {
-	if strings.TrimSpace(g) == "" {
-		return errors.New("不能为空")
-	}
-	if strings.HasPrefix(g, "/") || filepath.IsAbs(g) {
-		return errors.New("必须是相对路径")
-	}
-	for _, seg := range strings.Split(g, "/") {
-		if seg == ".." {
-			return errors.New("不能包含 ..")
-		}
-		if seg == "**" {
-			continue
-		}
-		if _, err := path.Match(seg, ""); err != nil {
-			return fmt.Errorf("glob 语法无效：%v", err)
-		}
 	}
 	return nil
 }

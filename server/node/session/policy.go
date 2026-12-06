@@ -100,21 +100,18 @@ func ResolveDelegationModel(target *nodev1.Agent, explicitModel, settingsDefault
 
 // ResolveDiscussionMode selects a discussion participant's permission mode and
 // plan flag. Unless explicitMode or canEdit is set, participants run with
-// plan=false in a true read-only sandbox/mode (excluding Claude's dontAsk) when
-// hasWriteScope is false, or an ASK mode so session-level read-only policy can
-// gate scoped edits cleanly.
-func ResolveDiscussionMode(target *nodev1.Agent, explicitMode string, canEdit, hasWriteScope bool) (mode string, plan bool) {
+// plan=false in a true read-only sandbox/mode (excluding Claude's dontAsk) or
+// an ASK mode so session-level read-only policy can gate tool calls cleanly.
+func ResolveDiscussionMode(target *nodev1.Agent, explicitMode string, canEdit bool) (mode string, plan bool) {
 	if explicitMode != "" {
 		return explicitMode, false
 	}
 	if canEdit {
 		return ResolveDelegationMode(target, "", "", "", ""), false
 	}
-	if !hasWriteScope {
-		for _, m := range target.Modes {
-			if isReadOnlySandboxID(m.Id) || (m.Level == nodev1.ModeLevel_MODE_LEVEL_READ_ONLY && !isDontAskMode(m.Id)) {
-				return m.Id, false
-			}
+	for _, m := range target.Modes {
+		if isReadOnlySandboxID(m.Id) || (m.Level == nodev1.ModeLevel_MODE_LEVEL_READ_ONLY && !isDontAskMode(m.Id)) {
+			return m.Id, false
 		}
 	}
 	for _, m := range target.Modes {
