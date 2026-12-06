@@ -1,6 +1,7 @@
 package session
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
@@ -128,6 +129,82 @@ func TestResolveDelegationMode(t *testing.T) {
 	}
 	if got := ResolveDelegationMode(claudeWithAuto, "default", "acceptEdits", "claude", "auto"); got != "default" {
 		t.Fatalf("explicit default mode = %q, want default", got)
+	}
+}
+
+func TestResolveDelegationOptions(t *testing.T) {
+	claude := &nodev1.Agent{
+		Id:           "claude",
+		DefaultModel: "opus",
+		Models: []*nodev1.AgentModel{
+			{
+				Id: "opus",
+				Options: []*nodev1.AgentOption{
+					{
+						Id:           "effort",
+						Role:         nodev1.OptionRole_OPTION_ROLE_REASONING,
+						DefaultValue: "high",
+						Choices: []*nodev1.OptionChoice{
+							{Id: "low"},
+							{Id: "medium"},
+							{Id: "high"},
+						},
+					},
+					{
+						Id:           "fast",
+						Role:         nodev1.OptionRole_OPTION_ROLE_SPEED,
+						DefaultValue: "false",
+					},
+				},
+			},
+			{
+				Id: "haiku",
+				Options: []*nodev1.AgentOption{
+					{
+						Id:           "thinking",
+						Role:         nodev1.OptionRole_OPTION_ROLE_THINKING,
+						DefaultValue: "true",
+					},
+				},
+			},
+		},
+	}
+
+	// Precedence: explicit > settings defaults > omitted (agent default).
+	got := ResolveDelegationOptions(
+		claude,
+		"opus",
+		map[string]string{"effort": "low"},
+		map[string]string{"effort": "medium", "fast": "true"},
+	)
+	want := map[string]string{"effort": "low", "fast": "true"}
+	if !maps.Equal(got, want) {
+		t.Fatalf("explicit override = %v, want %v", got, want)
+	}
+
+	// Empty explicit and defaults returns nil so agent defaults apply.
+	if got := ResolveDelegationOptions(claude, "opus", nil, nil); got != nil {
+		t.Fatalf("empty options = %v, want nil", got)
+	}
+
+	// Model switch prunes inapplicable settings defaults.
+	if got := ResolveDelegationOptions(
+		claude,
+		"haiku",
+		nil,
+		map[string]string{"effort": "medium", "fast": "false", "thinking": "false"},
+	); !maps.Equal(got, map[string]string{"thinking": "false"}) {
+		t.Fatalf("pruned settings defaults for haiku = %v, want map[thinking:false]", got)
+	}
+
+	// Explicit invalid options are preserved verbatim for validate() to reject.
+	if got := ResolveDelegationOptions(
+		claude,
+		"haiku",
+		map[string]string{"fast": "true", "unknown": "x"},
+		map[string]string{"effort": "medium"},
+	); !maps.Equal(got, map[string]string{"fast": "true", "unknown": "x"}) {
+		t.Fatalf("explicit invalid options = %v, want map[fast:true unknown:x]", got)
 	}
 }
 

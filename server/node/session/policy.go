@@ -2,6 +2,7 @@ package session
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"strings"
 
@@ -96,6 +97,25 @@ func ResolveDelegationModel(target *nodev1.Agent, explicitModel, settingsDefault
 		return settingsDefault
 	}
 	return target.DefaultModel
+}
+
+// ResolveDelegationOptions selects the child session's option overrides with
+// precedence: explicit > settingsDefaults (pruned to model). Explicit entries
+// are kept verbatim so validate rejects unknown option ids or values.
+func ResolveDelegationOptions(target *nodev1.Agent, model string, explicit, settingsDefaults map[string]string) map[string]string {
+	pruned := prune(target, model, settingsDefaults)
+	if len(pruned) == 0 && len(explicit) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(pruned)+len(explicit))
+	maps.Copy(out, pruned)
+	maps.Copy(out, explicit)
+	return out
+}
+
+// OptionsOf returns the options of model and those of target.
+func OptionsOf(target *nodev1.Agent, model string) []*nodev1.AgentOption {
+	return optionsOf(target, model)
 }
 
 // ResolveDiscussionMode selects a discussion participant's permission mode and

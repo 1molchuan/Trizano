@@ -49,8 +49,9 @@ func (b *localDiscussionBackend) CreateParticipant(ctx context.Context, spec dis
 	if agent.UnavailableReason != "" {
 		return discussion.ParticipantSession{}, connect.NewError(connect.CodeFailedPrecondition, agent.UnavailableReason)
 	}
-	defModel, _ := b.mgr.DelegationDefault(agent.Id)
+	defModel, _, defOptions := b.mgr.DelegationDefault(agent.Id)
 	model := ResolveDelegationModel(agent, spec.Model, defModel)
+	options := ResolveDelegationOptions(agent, model, spec.Options, defOptions)
 	var mode string
 	var plan bool
 	var warning string
@@ -77,6 +78,7 @@ func (b *localDiscussionBackend) CreateParticipant(ctx context.Context, spec dis
 		Agent:        spec.Agent,
 		Model:        model,
 		Mode:         mode,
+		Options:      options,
 		Plan:         plan,
 		Title:        title,
 		ReadOnly:     !spec.CanEdit && !spec.Writable,
@@ -294,10 +296,12 @@ func (m *Manager) createDiscussion(ctx context.Context, req *nodev1.CreateSessio
 		if err != nil {
 			return nil, err
 		}
-		if p.Model != "" || p.Mode != "" {
+		if p.Model != "" || p.Mode != "" || len(p.Options) > 0 {
+			defModel, _, _ := m.DelegationDefault(a.Id)
 			want := driver.Settings{
-				Model: firstNonEmpty(p.Model, a.DefaultModel),
-				Mode:  firstNonEmpty(p.Mode, a.DefaultMode),
+				Model:   ResolveDelegationModel(a, p.Model, defModel),
+				Mode:    firstNonEmpty(p.Mode, a.DefaultMode),
+				Options: p.Options,
 			}
 			if err := validate(a, driver.Settings{}, want); err != nil {
 				return nil, err

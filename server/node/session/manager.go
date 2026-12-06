@@ -69,8 +69,9 @@ type RateLimitDriver struct {
 }
 
 type delegationDefault struct {
-	model string
-	mode  string
+	model   string
+	mode    string
+	options map[string]string
 }
 
 type Manager struct {
@@ -192,8 +193,12 @@ func disabledOf(settings *nodev1.NodeSettings) map[string]bool {
 func delegationDefaultsOf(settings *nodev1.NodeSettings) map[string]delegationDefault {
 	out := make(map[string]delegationDefault)
 	for id, a := range settings.Agents {
-		if a.DelegationModel != "" || a.DelegationMode != "" {
-			out[id] = delegationDefault{model: a.DelegationModel, mode: a.DelegationMode}
+		if a.DelegationModel != "" || a.DelegationMode != "" || len(a.DelegationOptions) > 0 {
+			out[id] = delegationDefault{
+				model:   a.DelegationModel,
+				mode:    a.DelegationMode,
+				options: maps.Clone(a.DelegationOptions),
+			}
 		}
 	}
 	return out
@@ -678,12 +683,12 @@ func (m *Manager) RegisteredAgents() map[string]bool {
 	return out
 }
 
-// DelegationDefault returns the configured delegation default model and mode for agentID.
-func (m *Manager) DelegationDefault(agentID string) (model, mode string) {
+// DelegationDefault returns the configured delegation default model, mode, and options for agentID.
+func (m *Manager) DelegationDefault(agentID string) (model, mode string, options map[string]string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	d := m.delegationDefaults[agentID]
-	return d.model, d.mode
+	return d.model, d.mode, maps.Clone(d.options)
 }
 
 // Reprobe asks the agent's CLI again, in the background, what it is and
@@ -952,8 +957,9 @@ func (m *Manager) createSession(ctx context.Context, req *nodev1.CreateSessionRe
 	model := req.Model
 	mode := req.Mode
 	plan := req.Plan
+	options := req.Options
 	if resolveParent && req.Parent != nil {
-		defModel, defMode := m.DelegationDefault(agent.Id)
+		defModel, defMode, defOptions := m.DelegationDefault(agent.Id)
 		var parentAgent, parentMode string
 		if req.Parent.NodeId == "" || req.Parent.NodeId == m.LocalNodeID() {
 			if ps, err := m.Get(req.Parent.Session); err == nil {
@@ -964,13 +970,14 @@ func (m *Manager) createSession(ctx context.Context, req *nodev1.CreateSessionRe
 		}
 		model = ResolveDelegationModel(agent, model, defModel)
 		mode = ResolveDelegationMode(agent, mode, defMode, parentAgent, parentMode)
+		options = ResolveDelegationOptions(agent, model, options, defOptions)
 	}
 
 	want := driver.Settings{
 		Model:   firstNonEmpty(model, agent.DefaultModel),
 		Mode:    firstNonEmpty(mode, agent.DefaultMode),
 		Plan:    plan && agent.SupportsPlan,
-		Options: req.Options,
+		Options: options,
 	}
 	if err := validate(agent, driver.Settings{}, want); err != nil {
 		return nil, err

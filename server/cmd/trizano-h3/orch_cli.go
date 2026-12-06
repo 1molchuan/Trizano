@@ -46,6 +46,8 @@ func runOrchCLI(ctx context.Context, cmd string, args []string) error {
 		ws := fs.String("workspace", "", "target workspace resource name")
 		model := fs.String("model", "", "override model id")
 		mode := fs.String("mode", "", "override permission mode id")
+		var options optionMapFlag
+		fs.Var(&options, "option", "repeatable agent option override: id=value (see `nodes` output)")
 		title := fs.String("task-name", "", "short child session title")
 		task := fs.String("task", "", "task instructions for the child session")
 		wtBranch := fs.String("worktree", "", "optional git worktree branch name")
@@ -65,6 +67,7 @@ func runOrchCLI(ctx context.Context, cmd string, args []string) error {
 			Agent:           *agent,
 			Model:           *model,
 			Mode:            *mode,
+			Options:         options,
 			Title:           *title,
 			Task:            *task,
 			WorktreeBranch:  *wtBranch,
@@ -335,6 +338,29 @@ func (f *stringListFlag) Set(v string) error {
 	return nil
 }
 
+type optionMapFlag map[string]string
+
+func (f *optionMapFlag) String() string {
+	var parts []string
+	for k, v := range *f {
+		parts = append(parts, k+"="+v)
+	}
+	return strings.Join(parts, ",")
+}
+
+func (f *optionMapFlag) Set(raw string) error {
+	k, v, ok := strings.Cut(raw, "=")
+	k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+	if !ok || k == "" || v == "" {
+		return fmt.Errorf("无效的 --option 参数 %q，格式应为 id=value", raw)
+	}
+	if *f == nil {
+		*f = make(map[string]string)
+	}
+	(*f)[k] = v
+	return nil
+}
+
 // parseParticipantFlag parses "agent[:model[:role[:name]]]".
 func parseParticipantFlag(raw string) orch.DiscussParticipantSpec {
 	parts := strings.SplitN(raw, ":", 4)
@@ -359,7 +385,7 @@ func runDiscussCLI(ctx context.Context, sub string, args []string) error {
 		title := fs.String("title", "", "discussion room title")
 		topic := fs.String("topic", "", "initial topic/question for the discussion")
 		ws := fs.String("workspace", "", "target workspace resource name")
-		participantsJSON := fs.String("participants-json", "", "JSON array of participant objects ({agent, model, mode, role, name, customInstruction})")
+		participantsJSON := fs.String("participants-json", "", "JSON array of participant objects ({agent, model, mode, options, role, name, customInstruction})")
 		var participantFlags stringListFlag
 		fs.Var(&participantFlags, "participant", "repeatable participant spec: agent[:model[:role[:name]]]")
 		maxRounds := fs.Int("max-rounds", 0, "override max discussion rounds (excluding chair synthesis)")

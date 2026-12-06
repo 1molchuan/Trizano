@@ -196,17 +196,18 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 
 	case "trizano_delegate_start":
 		var args struct {
-			Agent          string `json:"agent"`
-			Task           string `json:"task"`
-			Node           string `json:"node"`
-			Workspace      string `json:"workspace"`
-			Model          string `json:"model"`
-			Mode           string `json:"mode"`
-			TaskName       string `json:"taskName"`
-			WorktreeBranch string `json:"worktreeBranch"`
-			WorktreeBase   string `json:"worktreeBase"`
-			Watch          bool   `json:"watch"`
-			Note           string `json:"note"`
+			Agent          string            `json:"agent"`
+			Task           string            `json:"task"`
+			Node           string            `json:"node"`
+			Workspace      string            `json:"workspace"`
+			Model          string            `json:"model"`
+			Mode           string            `json:"mode"`
+			Options        map[string]string `json:"options"`
+			TaskName       string            `json:"taskName"`
+			WorktreeBranch string            `json:"worktreeBranch"`
+			WorktreeBase   string            `json:"worktreeBase"`
+			Watch          bool              `json:"watch"`
+			Note           string            `json:"note"`
 		}
 		if err := json.Unmarshal(rawArgs, &args); err != nil {
 			return nil, err
@@ -218,6 +219,7 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			Agent:           args.Agent,
 			Model:           args.Model,
 			Mode:            args.Mode,
+			Options:         args.Options,
 			Title:           args.TaskName,
 			Task:            args.Task,
 			WorktreeBranch:  args.WorktreeBranch,
@@ -524,6 +526,11 @@ func mcpTools() []mcpTool {
 				"workspace":      str("Optional target workspace resource name."),
 				"model":          str("Optional model override."),
 				"mode":           str("Optional permission mode override."),
+				"options": map[string]any{
+					"type":                 "object",
+					"description":          "Optional agent option overrides (id -> value, see trizano_nodes).",
+					"additionalProperties": map[string]any{"type": "string"},
+				},
 				"taskName":       str("Short human-readable child session title."),
 				"worktreeBranch": str("Optional git branch name to run the child inside an isolated worktree."),
 				"worktreeBase":   str("Optional git base ref for the worktree (defaults to HEAD)."),
@@ -645,6 +652,11 @@ func mcpTools() []mcpTool {
 						"agent":             str("Agent id (e.g. claude, codex, antigravity, opencode, copilot)."),
 						"model":             str("Optional model override."),
 						"mode":              str("Optional permission mode override (defaults to read-only)."),
+						"options": map[string]any{
+							"type":                 "object",
+							"description":          "Optional agent option overrides (id -> value, see trizano_nodes).",
+							"additionalProperties": map[string]any{"type": "string"},
+						},
 						"role":              str("Optional role id defined by the discussion mode."),
 						"customInstruction": str("Optional custom stance or focus instruction."),
 					}, "agent"),

@@ -40,6 +40,7 @@ You are running inside Trizano. The environment already provides:
    Optional flags:
    - ` + "`--node <node-id>`" + ` and ` + "`--workspace <workspaces/...>`" + ` to delegate to another machine on the hub (max 1 cross-node hop)
    - ` + "`--model <id>`" + ` / ` + "`--mode <id>`" + ` to override the default model or permission mode
+   - ` + "`--option id=value`" + ` (repeatable) to override agent options such as effort or fast mode; see ` + "`nodes`" + ` output for available option IDs and values
    - ` + "`--worktree <branch>`" + ` (and optional ` + "`--base <ref>`" + `) to isolate parallel code edits in ` + "`<repo>.worktrees/<branch>`" + `
 
 3. **List and inspect sessions or earlier turns** (` + "`<ref>`" + ` is ` + "`sessions/<id>`" + ` or ` + "`<node>/sessions/<id>`" + `)
@@ -86,7 +87,7 @@ When you want multiple agents on this node to independently analyze a design, de
      --watch \
      --topic "Compare JWT vs opaque session tokens for our hub API."
    ` + "```" + `
-   - Repeatable ` + "`--participant agent[:model[:role[:name]]]`" + ` or ` + "`--participants-json '[...]'" + ` configures participants (min 2; same node).
+   - Repeatable ` + "`--participant agent[:model[:role[:name]]]`" + ` or ` + "`--participants-json '[...]'" + ` (supports per-participant ` + "`options`" + `) configures participants (min 2; same node).
    - End your turn concisely after starting with ` + "`--watch`" + `; Trizano will wake you automatically when the chair finishes synthesis (or if a participant triggers ` + "`needs_input`" + `, which you can answer on the room ref via ` + "`thread answer`" + `).
 
 2. **Read the synthesis & entries, follow up, summarize early, or stop**:
