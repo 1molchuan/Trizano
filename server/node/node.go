@@ -39,7 +39,9 @@ const (
 	eventMaxAge   = time.Hour
 	// unsentAttachmentAge is how long an upload may wait for its message to
 	// be sent before the node, when it starts, removes it.
-	unsentAttachmentAge = 24 * time.Hour
+	unsentAttachmentAge     = 24 * time.Hour
+	reviewBlobGrace         = 10 * time.Minute
+	reviewBlobSweepInterval = 6 * time.Hour
 )
 
 type Node struct {
@@ -131,12 +133,16 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 	if err == nil {
 		err = n.attachments.Sweep(kept, time.Now().Add(-unsentAttachmentAge))
 	}
+	if err == nil {
+		err = n.review.SweepBlobs(time.Now().Add(-reviewBlobGrace))
+	}
 	if err != nil {
 		n.sessions.Close()
 		n.review.Close()
 		st.Close()
 		return nil, err
 	}
+	n.review.StartSweeper(reviewBlobSweepInterval, reviewBlobGrace)
 	n.connectors = newConnectors(ctx, key, spki, entries.Bootstrap)
 	if n.roster, err = openRoster(st, n.publish, n.sessions, spki, entries.Root, n.connectors); err != nil {
 		n.sessions.Close()
