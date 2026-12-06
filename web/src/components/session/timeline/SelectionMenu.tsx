@@ -67,24 +67,20 @@ export function SelectionMenu({
   const [target, setTarget] = useState<SelectionTarget | null>(null);
   const [annotating, setAnnotating] = useState(false);
   const [note, setNote] = useState("");
-  const [cardPos, setCardPos] = useState<{ left: number; top: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const annotatingRef = useRef(false);
   annotatingRef.current = annotating;
-  const onQuoteRef = useRef(onQuote);
-  onQuoteRef.current = onQuote;
   const enabled = Boolean(onQuote);
 
   const close = useCallback(() => {
     annotatingRef.current = false;
     setAnnotating(false);
     setNote("");
-    setCardPos(null);
     setTarget(null);
   }, []);
 
-  useOverlay("bar", annotating && enabled, close);
+  useOverlay("bar", annotating, close);
 
   useEffect(() => {
     if (!enabled) return;
@@ -152,12 +148,14 @@ export function SelectionMenu({
     };
   }, [containerRef, enabled, close]);
 
+  // The card is placed once its size is known, and again when the viewport (or the soft keyboard) changes.
   useLayoutEffect(() => {
-    if (!annotating || !target || !enabled) return;
+    if (!annotating) return;
+    const el = menuRef.current!;
     const update = () => {
-      const el = menuRef.current!;
-      const next = placeCard(target.rect, el.offsetWidth, el.offsetHeight);
-      setCardPos((prev) => (prev && prev.left === next.left && prev.top === next.top ? prev : next));
+      const { left, top } = placeCard(target!.rect, el.offsetWidth, el.offsetHeight);
+      el.style.left = `${left}px`;
+      el.style.top = `${top}px`;
     };
     update();
     const vv = window.visualViewport;
@@ -167,7 +165,7 @@ export function SelectionMenu({
       vv?.removeEventListener("resize", update);
       window.removeEventListener("resize", update);
     };
-  }, [annotating, target, enabled]);
+  }, [annotating, target]);
 
   useEffect(() => {
     if (annotating) noteRef.current?.focus({ preventScroll: true });
@@ -177,18 +175,15 @@ export function SelectionMenu({
 
   if (annotating) {
     const submit = () => {
-      onQuoteRef.current!(target.itemId, target.quote, note.trim());
+      onQuote(target.itemId, target.quote, note.trim());
       window.getSelection()?.removeAllRanges();
       close();
     };
-    const pos = cardPos ?? placeCard(target.rect, Math.min(352, window.innerWidth - 24), 180);
-
     return (
       <div
         ref={menuRef}
         role="dialog"
         aria-label="批注并加入对话"
-        style={{ left: pos.left, top: pos.top }}
         className="fixed z-40 w-88 max-w-[calc(100vw-24px)] rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-panel"
       >
         <div className="mb-2 flex items-start justify-between gap-2">
