@@ -24,6 +24,11 @@ func WritableAgentDirs(home string) []string {
 		filepath.Join(home, ".gemini"),
 		filepath.Join(home, ".agents"),
 		filepath.Join(home, ".config", "opencode"),
+		filepath.Join(home, ".kimi-code"),
+		filepath.Join(home, ".grok"),
+		filepath.Join(home, ".omp"),
+		filepath.Join(home, ".hermes"),
+		filepath.Join(home, ".zcode"),
 	}
 }
 
@@ -41,6 +46,7 @@ var secretDirs = []string{".ssh", ".gnupg", ".aws", ".kube", ".docker"}
 var secretNames = []string{
 	".netrc", ".git-credentials", ".npmrc", ".pypirc",
 	"credentials", ".credentials.json", "auth.json", "oauth_creds.json",
+	"acp-accounts.json", "provider_config.json",
 	"shadow", "gshadow", "sudoers", "master.key",
 }
 

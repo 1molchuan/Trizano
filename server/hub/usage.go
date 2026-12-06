@@ -273,6 +273,16 @@ func agentDisplayTitle(id string) string {
 		return "OpenCode"
 	case "copilot":
 		return "GitHub Copilot"
+	case "kimi":
+		return "Kimi Code"
+	case "grok":
+		return "Grok Build"
+	case "omp":
+		return "oh-my-pi"
+	case "hermes":
+		return "Hermes Agent"
+	case "zcode":
+		return "ZCode"
 	default:
 		return id
 	}

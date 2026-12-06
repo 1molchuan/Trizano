@@ -247,6 +247,9 @@ var agentAliases = map[string]string{
 	"claude-code": "claude",
 	"claudecode":  "claude",
 	"agy":         "antigravity",
+	"kimi-code":   "kimi",
+	"grok-build":  "grok",
+	"oh-my-pi":    "omp",
 }
 
 func canonicalAgentAlias(raw string, known, remoteAgents map[string]bool, remote bool) string {

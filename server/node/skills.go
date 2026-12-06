@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const managedDelegationSkill = `---
@@ -109,6 +110,7 @@ func ensureDelegationSkills(homeDir string) {
 		filepath.Join(homeDir, ".agents", "skills"),
 		filepath.Join(homeDir, ".claude", "skills"),
 	}
+	roots = append(roots, hermesSkillRoots(homeDir, os.Getenv("HERMES_HOME"))...)
 	for _, root := range roots {
 		dir := filepath.Join(root, "trizano-delegation")
 		if err := installManagedSkill(dir, managedDelegationSkill); err != nil {
@@ -116,6 +118,33 @@ func ensureDelegationSkills(homeDir string) {
 			continue
 		}
 	}
+}
+
+// hermesSkillRoots returns Hermes Agent's active skills directory when its
+// home directory already exists, respecting HERMES_HOME and active_profile.
+func hermesSkillRoots(homeDir, hermesHomeEnv string) []string {
+	target := strings.TrimSpace(hermesHomeEnv)
+	if target != "" {
+		if target == "~" {
+			target = homeDir
+		} else if rest, ok := strings.CutPrefix(target, "~/"); ok {
+			target = filepath.Join(homeDir, rest)
+		}
+	} else {
+		base := filepath.Join(homeDir, ".hermes")
+		target = base
+		if raw, err := os.ReadFile(filepath.Join(base, "active_profile")); err == nil {
+			profile := strings.TrimSpace(string(raw))
+			if profile != "" && profile != "default" && !strings.ContainsAny(profile, `/\`) && profile != "." && profile != ".." {
+				target = filepath.Join(base, "profiles", profile)
+			}
+		}
+	}
+	info, err := os.Stat(target)
+	if err != nil || !info.IsDir() {
+		return nil
+	}
+	return []string{filepath.Join(target, "skills")}
 }
 
 func installManagedSkill(dir, content string) error {
