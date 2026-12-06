@@ -1,31 +1,30 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronDownIcon, FolderPlusIcon, PlusIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { NodeState } from "@trizano/proto/hub/v1/node";
 
 import { PendingUpdateBadge } from "~/components/NodeUpdate";
 import { AggregateDot } from "~/components/SessionBits";
 import { WorkspaceDialog } from "~/components/WorkspaceDialog";
-import { Hint } from "~/components/ui/hint";
 import { Button } from "~/components/ui/button";
+import { Hint } from "~/components/ui/hint";
 import { Spinner } from "~/components/ui/spinner";
 import { formatBytes, formatClock } from "~/lib/format";
 import { formatUptime, loadNote, percentOf, useNodeHealth } from "~/lib/health";
-import { isUnseenCompletion, useSeenRevision } from "~/lib/seen";
-import { useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { useAppStore } from "~/state/store";
 
-import { aggregateStatus, collectSubtreePlaced, nodeFolderLists, type DelegationIndex } from "./model";
+import type { MachineSection } from "./model";
+import { sidebarView } from "./view";
 import { WorkspaceFolder } from "./WorkspaceFolder";
 
-/** A machine with its workspaces; with a query, only the workspaces holding matches, and nothing when none do. */
-export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; query: string; delegation: DelegationIndex }) {
+/** A machine with its workspace folders. */
+export function NodeFolder({ section }: { section: MachineSection }) {
+  const { nodeId, folded, folders, hasWorkspaces, aggregate } = section;
   const data = useAppStore((s) => s.nodes[nodeId]!);
   const [adding, setAdding] = useState(false);
-  const [folded, setFolded] = useState(false);
   const navigate = useNavigate();
   const online = data.node.state === NodeState.ONLINE;
   const connecting = data.node.state === NodeState.CONNECTING;
@@ -34,21 +33,7 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
   const healthTooltip = health
     ? `CPU ${Math.round(health.cpuPercent)}% · 内存 ${memPct}% (${formatBytes(Number(health.memUsedBytes))}/${formatBytes(Number(health.memTotalBytes))}) · 磁盘 ${percentOf(health.diskUsedBytes, health.diskTotalBytes)}%${loadNote(data.node, health)} · 运行 ${formatUptime(health.uptimeSeconds)}`
     : undefined;
-  const sort = useSetting("sessionSort");
-  const seenRev = useSeenRevision();
-  const { workspaces, sessions, terminals, shown } = useMemo(
-    () => nodeFolderLists(nodeId, data, sort, query, delegation.nested),
-    [nodeId, data, sort, query, delegation.nested],
-  );
-
-  const open = query !== "" || !folded;
-  const agg = useMemo(() => {
-    void seenRev;
-    if (open || !online) return undefined;
-    const roots = [...sessions.values()].flatMap((list) => list.map((session) => ({ nodeId, session })));
-    return aggregateStatus(collectSubtreePlaced(roots, delegation), isUnseenCompletion);
-  }, [open, online, nodeId, sessions, delegation, seenRev]);
-  if (query && shown.length === 0) return null;
+  const open = !folded;
 
   return (
     <section className="flex flex-col">
@@ -56,7 +41,7 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
         <button
           type="button"
           aria-expanded={open}
-          onClick={() => setFolded((f) => !f)}
+          onClick={() => sidebarView.toggleNodeFolded(nodeId)}
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
           title={healthTooltip || (online ? data.node.transport : data.node.error || "离线")}
         >
@@ -71,7 +56,7 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
           <span className="flex-1" />
           {connecting && <Spinner className="size-3 shrink-0" />}
           {data.node.state === NodeState.OFFLINE && <span className="shrink-0 opacity-70">离线</span>}
-          {agg && <AggregateDot kind={agg} />}
+          {aggregate && <AggregateDot kind={aggregate} />}
         </button>
         <span className="flex items-center opacity-0 focus-within:opacity-100 group-hover/node-head:opacity-100 pointer-coarse:opacity-100">
           <Hint label="添加工作区">
@@ -91,19 +76,11 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
       {open && (
         <>
           <ul className="flex flex-col">
-            {shown.map((ws) => (
-              <WorkspaceFolder
-                key={ws.name}
-                nodeId={nodeId}
-                workspace={ws}
-                sessions={sessions.get(ws.name) ?? []}
-                terminals={terminals.get(ws.name) ?? []}
-                delegation={delegation}
-                searching={query !== ""}
-              />
+            {folders.map((folder) => (
+              <WorkspaceFolder key={folder.key} folder={folder} />
             ))}
           </ul>
-          {online && workspaces.length === 0 && (
+          {online && !hasWorkspaces && (
             <button
               type="button"
               onClick={() => setAdding(true)}
@@ -113,8 +90,8 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
               <span>添加工作区目录</span>
             </button>
           )}
-          {connecting && !query && <p className="px-(--sidebar-row-content-inset) py-1 text-muted-foreground text-xs">{data.node.phase}…</p>}
-          {data.node.state === NodeState.OFFLINE && !query && (
+          {connecting && <p className="px-(--sidebar-row-content-inset) py-1 text-muted-foreground text-xs">{data.node.phase}…</p>}
+          {data.node.state === NodeState.OFFLINE && (
             <p
               className={cn(
                 "break-words px-(--sidebar-row-content-inset) py-1 text-xs",

@@ -112,16 +112,22 @@ export function SidebarCommands() {
 
   const step = (by: 1 | -1) => {
     const { nodes, nodeOrder } = useAppStore.getState();
-    const order = sidebarOrder(
+    const cur = inStage ? focusedLeaf(useSplitSession.getState()).content : undefined;
+    const focused = cur?.kind === "session" ? { nodeId: cur.nodeId, sessionName: cur.sessionName } : undefined;
+    const order = sidebarOrder({
       nodes,
       nodeOrder,
-      getSetting("sessionSort"),
-      getSetting("runningShelf"),
-      useSidebarView.getState(),
-      getSetting("hideChildSessions"),
-    );
-    const cur = inStage ? focusedLeaf(useSplitSession.getState()).content : undefined;
-    const at = cur?.kind === "session" ? order.findIndex((p) => p.nodeId === cur.nodeId && p.session.name === cur.sessionName) : -1;
+      settings: {
+        sessionSort: getSetting("sessionSort"),
+        sidebarGroup: getSetting("sidebarGroup"),
+        hideChildSessions: getSetting("hideChildSessions"),
+      },
+      view: useSidebarView.getState(),
+      focused,
+      isUnread: isUnseenCompletion,
+      now: Date.now(),
+    });
+    const at = focused ? order.findIndex((p) => p.nodeId === focused.nodeId && p.session.name === focused.sessionName) : -1;
     const next = order[at === -1 ? (by === 1 ? 0 : order.length - 1) : at + by];
     if (next) void navigate({ to: "/s/$node/$session", params: { node: next.nodeId, session: sessionIdOf(next.session.name) } });
   };
