@@ -72,6 +72,8 @@ data class AppState(
     val timelines: Map<String, Timeline> = emptyMap(),
     /** Pending web preview annotations waiting to be sent, by timelineKey. */
     val webAnnotations: Map<String, List<WebAnnotation>> = emptyMap(),
+    /** Unsent composer drafts and message edit state, by timelineKey. */
+    val drafts: Map<String, ComposerDraft> = emptyMap(),
     /** Cached workspace knowledge (notes, project todos, plans), by workspaceKey. */
     val knowledge: Map<String, WorkspaceKnowledge> = emptyMap(),
     /** Devices waiting for the owner to let them in. */
@@ -264,6 +266,7 @@ class Store(private val hub: Hub) {
                 nodes = s.nodes - id,
                 timelines = s.timelines.filterKeys { !it.startsWith("$id/") },
                 webAnnotations = s.webAnnotations.filterKeys { !it.startsWith("$id/") },
+                drafts = s.drafts.filterKeys { !it.startsWith("$id/") },
                 knowledge = s.knowledge.filterKeys { !it.startsWith("$id/") },
             )
         }
@@ -422,6 +425,15 @@ class Store(private val hub: Hub) {
         }
     }
 
+    fun updateDraft(nodeId: String, sessionName: String, f: (ComposerDraft) -> ComposerDraft) {
+        val key = timelineKey(nodeId, sessionName)
+        _state.update { s ->
+            val next = f(s.drafts[key] ?: ComposerDraft())
+            val empty = next.text.isEmpty() && next.attachments.isEmpty() && next.edit == null
+            s.copy(drafts = if (empty) s.drafts - key else s.drafts + (key to next))
+        }
+    }
+
     private suspend fun applyNodeEvent(nodeId: String, ev: NodeEvent) {
         when (ev.kindCase) {
             NodeEvent.KindCase.HELLO -> {
@@ -443,6 +455,7 @@ class Store(private val hub: Hub) {
                 s.copy(
                     timelines = s.timelines - timelineKey(nodeId, ev.sessionRemoved.name),
                     webAnnotations = s.webAnnotations - timelineKey(nodeId, ev.sessionRemoved.name),
+                    drafts = s.drafts - timelineKey(nodeId, ev.sessionRemoved.name),
                     nodes = if (held == null) s.nodes else s.nodes + (
                         nodeId to held.copy(
                             sessions = held.sessions - ev.sessionRemoved.name,

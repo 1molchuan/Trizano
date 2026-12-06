@@ -25,6 +25,7 @@ sealed interface Step {
 }
 
 fun Timeline.apply(ev: ItemsChanged): Step = position(ev.rev) ?: run {
+    if (earlier > 0 && ev.removeCount > 0) return Step.Gap
     val removed = ev.removeList.toSet()
     val items = items.filterNot { it.id in removed }.toMutableList()
     for (item in ev.upsertList) {
@@ -63,3 +64,24 @@ fun newer(held: Session?, incoming: Session): Boolean =
 
 private fun compare(a: Timestamp, b: Timestamp): Int =
     if (a.seconds != b.seconds) a.seconds.compareTo(b.seconds) else a.nanos.compareTo(b.nanos)
+
+/**
+ * Maps each editable turn's first user message item id to its 1-based turn index.
+ * Steered follow-up messages, watch-callback turns, and discussion rooms are excluded.
+ */
+fun editableUserTurns(items: List<Item>, earlier: Int, isDiscussion: Boolean): Map<String, Int> {
+    if (isDiscussion) return emptyMap()
+    val turnIndices = LinkedHashMap<String, Int>()
+    val userSeen = HashSet<String>()
+    val editable = HashMap<String, Int>()
+    for (it in items) {
+        if (it.parentToolId.isNotEmpty()) continue
+        if (it.turn.isEmpty() && it.bodyCase == Item.BodyCase.NOTICE) continue
+        val key = it.turn.ifEmpty { it.id }
+        val turnIdx = turnIndices.getOrPut(key) { earlier + turnIndices.size + 1 }
+        if (it.bodyCase == Item.BodyCase.USER && userSeen.add(key) && it.user.watchCallbacksCount == 0) {
+            editable[it.id] = turnIdx
+        }
+    }
+    return editable
+}
