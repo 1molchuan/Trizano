@@ -24,6 +24,7 @@ import trizano.node.v1.PromptOptionKind
 import trizano.node.v1.PromptState
 import trizano.node.v1.Session
 import trizano.node.v1.SessionState
+import trizano.node.v1.TurnOutcome
 import trizano.node.v1.answerPromptRequest
 import trizano.node.v1.getSessionViewRequest
 import top.onemolchuan.code.MainActivity
@@ -89,11 +90,13 @@ class ConnectionService : Service() {
                 val (nodeId, session) = entry
                 val before = held[key]?.second
                 val away = !app.foreground.value
-                val delegated = session.hasParent() && session.parent.session.isNotEmpty()
-                if (session.attention && before?.attention != true && away && !delegated) app.scope.launch { notifyPrompt(store, nodeId, session) }
+                // Delegated sessions answer to their parent agent, and archived ones are out of sight.
+                val quiet = (session.hasParent() && session.parent.session.isNotEmpty()) || session.hasArchiveTime()
+                if (session.attention && before?.attention != true && away && !quiet) app.scope.launch { notifyPrompt(store, nodeId, session) }
                 // An answer from anywhere, the app, a browser or the notification, takes the reminder away.
                 if (!session.attention && before?.attention == true) NotificationManagerCompat.from(this).cancel(key.hashCode())
-                if (before?.state == SessionState.SESSION_STATE_RUNNING && session.state != SessionState.SESSION_STATE_RUNNING && away) {
+                val ended = before?.state == SessionState.SESSION_STATE_RUNNING && session.state != SessionState.SESSION_STATE_RUNNING
+                if (ended && away && !quiet && session.lastTurnOutcome != TurnOutcome.TURN_OUTCOME_INTERRUPTED) {
                     post(key, nodeId, session, CHANNEL_DONE, if (session.state == SessionState.SESSION_STATE_FAILED) "出错了" else "已完成", session.error)
                 }
             }
