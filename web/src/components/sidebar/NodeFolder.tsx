@@ -1,31 +1,30 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronDownIcon, FolderPlusIcon, PlusIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { NodeState } from "@trizano/proto/hub/v1/node";
 
 import { PendingUpdateBadge } from "~/components/NodeUpdate";
 import { AggregateDot } from "~/components/SessionBits";
 import { WorkspaceDialog } from "~/components/WorkspaceDialog";
-import { Hint } from "~/components/ui/hint";
 import { Button } from "~/components/ui/button";
+import { Hint } from "~/components/ui/hint";
 import { Spinner } from "~/components/ui/spinner";
 import { formatBytes, formatClock } from "~/lib/format";
 import { formatUptime, loadNote, percentOf, useNodeHealth } from "~/lib/health";
-import { isUnseenCompletion, useSeenRevision } from "~/lib/seen";
-import { useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { useAppStore } from "~/state/store";
 
-import { aggregateStatus, collectSubtreePlaced, nodeFolderLists, type DelegationIndex } from "./model";
+import type { MachineSection } from "./model";
+import { sidebarView } from "./view";
 import { WorkspaceFolder } from "./WorkspaceFolder";
 
-/** A machine with its workspaces; with a query, only the workspaces holding matches, and nothing when none do. */
-export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; query: string; delegation: DelegationIndex }) {
+/** A machine with its workspace folders. */
+export function NodeFolder({ section }: { section: MachineSection }) {
+  const { nodeId, folded, folders, hasWorkspaces, aggregate } = section;
   const data = useAppStore((s) => s.nodes[nodeId]!);
   const [adding, setAdding] = useState(false);
-  const [folded, setFolded] = useState(false);
   const navigate = useNavigate();
   const online = data.node.state === NodeState.ONLINE;
   const connecting = data.node.state === NodeState.CONNECTING;
@@ -34,59 +33,41 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
   const healthTooltip = health
     ? `CPU ${Math.round(health.cpuPercent)}% · 内存 ${memPct}% (${formatBytes(Number(health.memUsedBytes))}/${formatBytes(Number(health.memTotalBytes))}) · 磁盘 ${percentOf(health.diskUsedBytes, health.diskTotalBytes)}%${loadNote(data.node, health)} · 运行 ${formatUptime(health.uptimeSeconds)}`
     : undefined;
-  const sort = useSetting("sessionSort");
-  const seenRev = useSeenRevision();
-  const { workspaces, sessions, terminals, shown } = useMemo(
-    () => nodeFolderLists(nodeId, data, sort, query, delegation.nested),
-    [nodeId, data, sort, query, delegation.nested],
-  );
-
-  const open = query !== "" || !folded;
-  const agg = useMemo(() => {
-    void seenRev;
-    if (open || !online) return undefined;
-    const roots = [...sessions.values()].flatMap((list) => list.map((session) => ({ nodeId, session })));
-    return aggregateStatus(collectSubtreePlaced(roots, delegation), isUnseenCompletion);
-  }, [open, online, nodeId, sessions, delegation, seenRev]);
-  if (query && shown.length === 0) return null;
+  const open = !folded;
 
   return (
-    <section className="group/node-folder flex flex-col gap-0.5">
-      <div className="relative flex h-7 items-center gap-1.5 rounded-lg px-(--sidebar-row-content-inset) text-sidebar-muted-foreground text-xs transition-colors hover:bg-sidebar-accent/60">
+    <section className="flex flex-col">
+      <div className="group/node-head flex h-7 items-center gap-1 px-(--sidebar-row-content-inset) text-sidebar-muted-foreground text-xs">
         <button
           type="button"
           aria-expanded={open}
-          onClick={() => setFolded((f) => !f)}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left outline-none"
+          onClick={() => sidebarView.toggleNodeFolded(nodeId)}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
           title={healthTooltip || (online ? data.node.transport : data.node.error || "离线")}
         >
-          {connecting ? (
-            <Spinner className="size-3 shrink-0" />
-          ) : (
-            <span
-              className={cn(
-                "size-1.5 shrink-0 rounded-full",
-                !online ? "bg-muted-foreground/40" : data.node.pendingBuild ? "bg-warning" : "bg-success",
-              )}
-            />
-          )}
-          <span className="min-w-0 truncate font-medium text-[12px] text-sidebar-muted-foreground">{data.node.title}</span>
+          <span className={cn("min-w-0 truncate", !online && "opacity-60")}>{data.node.title}</span>
+          <ChevronDownIcon
+            className={cn(
+              "size-3 shrink-0 transition",
+              open ? "opacity-0 group-has-focus-visible/node-head:opacity-100 group-hover/node-head:opacity-100" : "-rotate-90",
+            )}
+          />
           <PendingUpdateBadge node={data.node} />
           <span className="flex-1" />
-          {agg && <AggregateDot kind={agg} />}
-          <ChevronDownIcon className={cn("size-3 shrink-0 opacity-50 transition-transform", !open && "-rotate-90")} />
+          {connecting && <Spinner className="size-3 shrink-0" />}
+          {data.node.state === NodeState.OFFLINE && <span className="shrink-0 opacity-70">离线</span>}
+          {aggregate && <AggregateDot kind={aggregate} />}
         </button>
-        {online && health && health.memTotalBytes > 0n && (
-          <span
-            title={healthTooltip}
-            className="shrink-0 font-mono text-[10px] text-sidebar-muted-foreground/70 tabular-nums group-focus-within/node-folder:hidden group-hover/node-folder:hidden pointer-coarse:hidden"
-          >
-            {Math.round(health.cpuPercent)}%·{memPct}%
-          </span>
-        )}
-        <span className="flex items-center gap-0.5 opacity-0 focus-within:opacity-100 group-hover/node-folder:opacity-100 pointer-coarse:opacity-100">
+        <span className="flex items-center opacity-0 focus-within:opacity-100 group-hover/node-head:opacity-100 pointer-coarse:opacity-100">
           <Hint label="添加工作区">
-            <Button variant="ghost" size="icon-xs" onClick={() => setAdding(true)} disabled={!online} aria-label="添加工作区">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="text-sidebar-muted-foreground hover:text-sidebar-foreground"
+              onClick={() => setAdding(true)}
+              disabled={!online}
+              aria-label="添加工作区"
+            >
               <FolderPlusIcon />
             </Button>
           </Hint>
@@ -94,20 +75,12 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
       </div>
       {open && (
         <>
-          <ul className="flex flex-col gap-0.5">
-            {shown.map((ws) => (
-              <WorkspaceFolder
-                key={ws.name}
-                nodeId={nodeId}
-                workspace={ws}
-                sessions={sessions.get(ws.name) ?? []}
-                terminals={terminals.get(ws.name) ?? []}
-                delegation={delegation}
-                searching={query !== ""}
-              />
+          <ul className="flex flex-col">
+            {folders.map((folder) => (
+              <WorkspaceFolder key={folder.key} folder={folder} />
             ))}
           </ul>
-          {online && workspaces.length === 0 && (
+          {online && !hasWorkspaces && (
             <button
               type="button"
               onClick={() => setAdding(true)}
@@ -117,8 +90,8 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
               <span>添加工作区目录</span>
             </button>
           )}
-          {connecting && !query && <p className="px-(--sidebar-row-content-inset) py-1 text-muted-foreground text-xs">{data.node.phase}…</p>}
-          {data.node.state === NodeState.OFFLINE && !query && (
+          {connecting && <p className="px-(--sidebar-row-content-inset) py-1 text-muted-foreground text-xs">{data.node.phase}…</p>}
+          {data.node.state === NodeState.OFFLINE && (
             <p
               className={cn(
                 "break-words px-(--sidebar-row-content-inset) py-1 text-xs",

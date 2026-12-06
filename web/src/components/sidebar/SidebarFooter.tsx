@@ -123,7 +123,7 @@ export function SidebarFooter() {
             aria-label={streamHint}
           >
             <span className={cn("size-1.5 rounded-full", stream.dot)} />
-            <span className="hidden sm:inline">{stream.label}</span>
+            {streamKey !== "live" && <span className="hidden sm:inline">{stream.label}</span>}
           </span>
         </Hint>
       </div>
@@ -186,7 +186,8 @@ function UndoBar() {
   return (
     <div
       role="status"
-      className="absolute inset-0 z-10 flex items-center gap-2 rounded-lg bg-sidebar-accent ps-(--sidebar-row-content-inset) pe-1 text-[13px] text-sidebar-foreground"
+      // Opaque: the translucent accent let the settings row show through.
+      className="absolute inset-0 z-10 flex items-center gap-2 rounded-lg bg-[color-mix(in_srgb,var(--sidebar-foreground)_7%,var(--sidebar))] ps-(--sidebar-row-content-inset) pe-1 text-[13px] text-sidebar-foreground"
     >
       <ArchiveIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
       <span className="min-w-0 flex-1 truncate">已归档“{pending.session.title}”</span>

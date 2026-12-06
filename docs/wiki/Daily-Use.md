@@ -21,7 +21,8 @@ Every Session renders its history Turn by Turn:
 - **To-dos**: When the agent keeps a to-do list (such as Claude's TodoWrite or a Codex plan), a chip above the composer shows **「待办 3/7」** (**「已完成 7/7」** once all are done); click it for the full list. It goes away when you send your next message and returns when the agent updates its list.
 - **Sticky user prompts**: While scrolling through a long reply, the prompt for the current Turn pins to the top of the viewport for context.
 - **On-demand loading and search**: Opening a Session loads the latest 2 Turns; scroll to the top to load older Turns. Click the Session title or press `⌘/Ctrl+F` for **in-session search** (earlier Turns load automatically if needed).
-- **Subagent overlay**: When an agent delegates work to a Subagent session, a status card appears inline showing its progress. Click it to inspect the full Subagent stream or continue chatting in an overlay; the sidebar also displays parent/child Sessions as a tree alongside each Session's Git Worktree branch.
+- **Subagent overlay**: When an agent delegates work to a Subagent session, a status card appears inline showing its progress. Click it to inspect the full Subagent stream or continue chatting in an overlay; the sidebar also displays parent/child Sessions as a tree (hover a parent's icon to expand or collapse it), and hovering a Session shows its machine, Workspace, and Git Worktree branch.
+- **Sidebar grouping and filters**: The funnel above the Session list groups it by **Machine** (「机器」), **Workspace** (「工作区」), **Time** (「时间」), or **Status** (「状态」), sets the sort, picks what rows show (time, child Sessions, and a second line with Workspace, machine, or branch), and filters by status, agent, machine, or archived Sessions; **Collapse all** (「全部收起」) folds every Workspace but keeps the open Session in view. Click the group name to fold the whole list. **Search** (「搜索」) in the navigation, `mod+K`, or `/` opens the command palette.
 
 ![Subagent session tree and isolated Worktree branches](../assets/shots/subagents.png)
 
@@ -188,7 +189,7 @@ In the table below, `mod` is `⌘` (Command) on macOS and `Ctrl` on Windows/Linu
 
 | Category | Shortcut | Action |
 |---|---|---|
-| **General** | `mod+K` | Open command palette |
+| **General** | `mod+K` / `/` | Open command palette |
 | | `mod+P` | Fuzzy jump to Workspace file |
 | | `mod+B` | Toggle left sidebar |
 | | `mod+O` | Open Workspace in preferred external editor |

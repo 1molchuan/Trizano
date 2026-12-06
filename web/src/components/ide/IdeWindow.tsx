@@ -7,8 +7,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { FolderOpenIcon, FolderPlusIcon, MonitorIcon, ServerIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { NodeState } from "@trizano/proto/hub/v1/node";
-
+import { AddWorkspaceDialog } from "~/components/AddWorkspaceDialog";
 import { InIdeWindow } from "~/components/ide/context";
 import { ProjectPicker, useProjects } from "~/components/ide/ProjectPicker";
 import { ideLink, type IdePlace } from "~/components/ide/route";
@@ -16,15 +15,11 @@ import { StatusBar, TitleBar } from "~/components/ide/WindowBars";
 import { Workbench } from "~/components/ide/Workbench";
 import { useOpenSettings } from "~/components/settings/navigation";
 import { Button } from "~/components/ui/button";
-import { Dialog, DialogDescription, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { Spinner } from "~/components/ui/spinner";
-import { WorkspaceDialog } from "~/components/WorkspaceDialog";
 import { useIsMobile } from "~/hooks/useMediaQuery";
 import { registerAddWorkspaceOpener, registerProjectPickerOpener, useIdeCommands } from "~/lib/commands";
 import { useSetting } from "~/lib/settings";
-import { cn } from "~/lib/utils";
 import { useAppStore, useNode } from "~/state/store";
-import { toast } from "~/state/toast";
 
 const RECENT = 5;
 
@@ -68,10 +63,8 @@ export function IdeWindow({ place }: { place: IdePlace | undefined }) {
 function DesktopWindow({ place }: { place: IdePlace | undefined }) {
   const navigate = useNavigate();
   const [picking, setPicking] = useState(false);
-  const [adding, setAdding] = useState<{ step: "node" } | { step: "dir"; nodeId: string } | null>(null);
+  const [adding, setAdding] = useState(false);
   const statusBarVisible = useSetting("ideStatusBarVisible");
-  const nodes = useAppStore((s) => s.nodes);
-  const nodeOrder = useAppStore((s) => s.nodeOrder);
   const node = useNode(place?.nodeId ?? "");
   const workspace = place && node?.workspaces[place.workspace];
   const live = useAppStore((s) => s.stream === "live");
@@ -79,22 +72,8 @@ function DesktopWindow({ place }: { place: IdePlace | undefined }) {
   const picker = <ProjectPicker label={label} open={picking} onOpenChange={setPicking} />;
   const welcomeCommands = useIdeCommands(undefined);
 
-  const startAddWorkspace = () => {
-    const state = useAppStore.getState();
-    const online = state.nodeOrder.filter((id) => state.nodes[id]!.node.state === NodeState.ONLINE);
-    if (online.length === 0) {
-      toast("没有在线的机器", "请先在机器页面连接至少一台机器。", { tone: "error" });
-      return;
-    }
-    if (online.length === 1) {
-      setAdding({ step: "dir", nodeId: online[0]! });
-      return;
-    }
-    setAdding({ step: "node" });
-  };
-
   useEffect(() => registerProjectPickerOpener(() => setPicking(true)), []);
-  useEffect(() => registerAddWorkspaceOpener(startAddWorkspace), []);
+  useEffect(() => registerAddWorkspaceOpener(() => setAdding(true)), []);
 
   const openCreated = (nodeId: string, workspaceName: string) => {
     void waitForWorkspace(nodeId, workspaceName).then(() => void navigate(ideLink(nodeId, workspaceName)));
@@ -121,52 +100,12 @@ function DesktopWindow({ place }: { place: IdePlace | undefined }) {
               </Button>
             </main>
           ) : (
-            <Welcome onOpenProject={() => setPicking(true)} onAddWorkspace={startAddWorkspace} />
+            <Welcome onOpenProject={() => setPicking(true)} onAddWorkspace={() => setAdding(true)} />
           )}
           {statusBarVisible && <StatusBar />}
         </>
       )}
-      {adding?.step === "node" && (
-        <Dialog open onOpenChange={(open) => !open && setAdding(null)}>
-          <DialogPopup className="sm:max-w-sm">
-            <DialogHeader>
-              <DialogTitle>选择机器</DialogTitle>
-              <DialogDescription>选择要打开文件夹的机器。</DialogDescription>
-            </DialogHeader>
-            <DialogPanel className="flex flex-col gap-1">
-              {nodeOrder.map((id) => {
-                const n = nodes[id]!.node;
-                const online = n.state === NodeState.ONLINE;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    disabled={!online}
-                    onClick={() => setAdding({ step: "dir", nodeId: id })}
-                    className={cn(
-                      "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm outline-none transition-colors",
-                      online ? "cursor-pointer hover:bg-accent focus-visible:bg-accent" : "cursor-not-allowed opacity-45",
-                    )}
-                  >
-                    <ServerIcon className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate">{n.title}</span>
-                    {!online && <span className="shrink-0 text-muted-foreground text-xs">离线</span>}
-                  </button>
-                );
-              })}
-            </DialogPanel>
-          </DialogPopup>
-        </Dialog>
-      )}
-      {adding?.step === "dir" && (
-        <WorkspaceDialog
-          nodeId={adding.nodeId}
-          nodeTitle={nodes[adding.nodeId]!.node.title}
-          open
-          onOpenChange={(open) => !open && setAdding(null)}
-          onCreated={(ws) => openCreated(adding.nodeId, ws)}
-        />
-      )}
+      <AddWorkspaceDialog open={adding} onOpenChange={setAdding} onCreated={openCreated} />
     </div>
   );
 }

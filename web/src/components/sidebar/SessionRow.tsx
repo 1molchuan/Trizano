@@ -3,7 +3,7 @@
 
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { Link, useLocation } from "@tanstack/react-router";
-import { ArchiveIcon, ChevronDownIcon, GitBranchIcon, SparklesIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, ChevronRightIcon, GitBranchIcon, SparklesIcon } from "lucide-react";
 import {
   cloneElement,
   useEffect,
@@ -20,12 +20,11 @@ import { NodeState } from "@trizano/proto/hub/v1/node";
 import type { Session } from "@trizano/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
-import { StatusPill, useSessionStatus, useTurnElapsed } from "~/components/SessionBits";
+import { STATUS, StatusDot, useSessionStatus, useTurnElapsed, type SessionStatus } from "~/components/SessionBits";
 import { SessionActionItems, renameSession, setArchived, useSessionActions } from "~/components/session/SessionActions";
 import { Button } from "~/components/ui/button";
 import { ContextMenu, ContextMenuPopup, ContextMenuTrigger } from "~/components/ui/context-menu";
 import { Hint } from "~/components/ui/hint";
-import { isDelegatedSession } from "~/lib/notifications";
 import { useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
 import { useFocusedContent } from "~/state/split";
@@ -33,39 +32,43 @@ import { sessionIdOf, useAppStore, useNode } from "~/state/store";
 
 import { MAX_TREE_DEPTH, type ChildStats } from "./model";
 
+/** Where a row's icon starts at depth 0: the sidebar's row inset, under a workspace's folder icon. */
+const INSET = 10;
+/** One tree level: an icon and its gap, so a child's icon starts under its parent's title. */
+const INDENT = 24;
+
+/** The x of the middle of the icon of a row at depth, where the rail down its children runs. */
+const railX = (depth: number) => INSET + depth * INDENT + 8;
+
 /**
- * A session in the sidebar: right click for its actions (renaming among
- * them), double click the title of the one shown to rename it, hover for the
- * archive button. Supports nested delegation
- * tree rows with single-paint curved SVG connectors and collapsed child
- * summary rows; descendants deeper than MAX_TREE_DEPTH keep its indent.
+ * A session in the sidebar, one line high: the agent's mark with the status
+ * as a dot on its corner, the title, and the time. Its place, branch and
+ * delegation show in the hint on hover; right click for its actions (renaming
+ * among them), double click the title of the one shown to rename it, hover
+ * for the archive button. A row with delegated children swaps its mark for
+ * the chevron on hover, in the same spot, so every icon of a level stays in
+ * one column; open, its children hang under it on straight rails.
  */
 export function SessionRow({
   nodeId,
   session,
   place = false,
-  showRole = false,
-  roleChildCount = 0,
   depth = 0,
-  isLastChild = false,
-  ancestorsLast = [],
+  railEnds,
   childStats,
   childrenOpen = false,
   onToggleChildren,
-  remoteNodeTitle,
 }: {
   nodeId: string;
   session: Session;
+  /** In a list across machines: says on a second line which machine and workspace. */
   place?: boolean;
-  showRole?: boolean;
-  roleChildCount?: number;
   depth?: number;
-  isLastChild?: boolean;
-  ancestorsLast?: boolean[];
+  /** Per rail level: true when this row closes that ancestor's subtree. */
+  railEnds?: readonly boolean[];
   childStats?: ChildStats;
   childrenOpen?: boolean;
   onToggleChildren?: () => void;
-  remoteNodeTitle?: string;
 }) {
   const pathname = useLocation({ select: (l) => l.pathname });
   const inStage = pathname === "/" || pathname.startsWith("/s/");
@@ -73,14 +76,22 @@ export function SessionRow({
   const id = sessionIdOf(session.name);
   const active = inStage && focused.kind === "session" && focused.nodeId === nodeId && focused.sessionName === session.name;
   const nodeOnline = useAppStore((s) => s.nodes[nodeId]?.node.state === NodeState.ONLINE);
-  const status = useSessionStatus(nodeId, session);
+  const awayNode = useAppStore((s) =>
+    depth > 0 && session.parent?.nodeId && session.parent.nodeId !== nodeId ? s.nodes[nodeId]!.node.title : undefined,
+  );
+  const showTime = useSetting("sidebarShowTime");
+  const showMachine = useSetting("sidebarShowMachine");
+  const showWorkspace = useSetting("sidebarShowWorkspace");
+  const showBranch = useSetting("sidebarShowBranch");
+  const archived = session.archiveTime !== undefined;
+  const rawStatus = useSessionStatus(nodeId, session);
+  const status = archived ? undefined : rawStatus;
   const elapsed = useTurnElapsed(session.turnStartTime, nodeOnline && status === "working");
   const [renaming, setRenaming] = useState(false);
   const actions = useSessionActions(nodeId, session, { onRename: () => setRenaming(true) });
-  const hasChildren = (childStats?.total ?? 0) > 0;
   const shownDepth = Math.min(depth, MAX_TREE_DEPTH);
-  const shownAncestors = ancestorsLast.slice(0, Math.max(shownDepth - 1, 0));
-  const indentPx = shownDepth * 18;
+  const kids = childStats && childStats.total > 0 ? childStats : undefined;
+  const toggle = kids ? onToggleChildren : undefined;
 
   // A click opens the row at once. Double clicking renames only the row that
   // was already shown when the double click began: the first click of one on
@@ -95,10 +106,7 @@ export function SessionRow({
 
   if (renaming) {
     return (
-      <li
-        className={cn("flex list-none items-center pe-2", place ? "h-11 ps-2.5" : "h-9 ps-9")}
-        style={indentPx ? { paddingInlineStart: `${36 + indentPx}px` } : undefined}
-      >
+      <li className="flex h-8 list-none items-center pe-2" style={{ paddingInlineStart: `${INSET + shownDepth * INDENT + 20}px` }}>
         <RenameInput
           title={session.title}
           onDone={(title) => {
@@ -110,251 +118,234 @@ export function SessionRow({
     );
   }
 
-  const isBold =
-    nodeOnline &&
-    (status === "waiting" ||
-      status === "approval" ||
-      status === "question" ||
-      status === "plan" ||
-      status === "completed");
-  const isSeenIdle = nodeOnline && status === undefined;
-  const icon = <AgentIcon agent={session.agent} className={cn((!nodeOnline || isSeenIdle) && "opacity-50")} />;
-  const titleTone = !nodeOnline
-    ? "font-normal text-muted-foreground opacity-75"
-    : isBold
-      ? "font-semibold text-sidebar-foreground"
-      : isSeenIdle
-        ? active
-          ? "font-medium text-sidebar-foreground"
-          : "font-normal text-muted-foreground"
-        : active
-          ? "font-semibold text-sidebar-foreground"
-          : "font-normal text-sidebar-foreground/90";
-  const meta = !nodeOnline ? (
-    <span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground text-xs">
-      <span className="size-1.5 shrink-0 rounded-full bg-muted-foreground/40" />
-      已离线
-    </span>
-  ) : status === "working" ? (
-    <StatusPill status="working" label={elapsed} className="tabular-nums" />
-  ) : status ? (
-    <StatusPill status={status} />
-  ) : (
+  const collapsedKids = toggle && !childrenOpen ? kids : undefined;
+  // What needs a hand says so in words; the rest is a dot on the mark. Shut,
+  // the children's state shows on the parent when it has none of its own.
+  const label = nodeOnline && status && SAID.has(status) ? status : undefined;
+  const dot = !nodeOnline || label
+    ? undefined
+    : (status ?? (collapsedKids ? (collapsedKids.waiting > 0 ? "waiting" : collapsedKids.running > 0 ? "working" : undefined) : undefined));
+  const quiet = nodeOnline && !archived && !status && !active;
+  const titleTone = !nodeOnline || archived
+    ? "text-sidebar-muted-foreground"
+    : label || status === "completed"
+      ? "font-medium text-sidebar-foreground"
+      : quiet
+        ? "text-sidebar-muted-foreground"
+        : "text-sidebar-foreground";
+  const tail = archived ? (
+    <span className="text-sidebar-muted-foreground text-xs">已归档</span>
+  ) : label ? (
+    <span className={cn("font-medium text-xs", STATUS[label].text)}>{STATUS[label].label}</span>
+  ) : nodeOnline && status === "working" ? (
+    <span className="text-sidebar-muted-foreground text-xs tabular-nums">{elapsed}</span>
+  ) : showTime ? (
     <Ago time={session.updateTime} />
-  );
-
-  const metaBadges =
-    showRole || remoteNodeTitle || session.worktreeBranch ? (
-      <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground leading-none">
-        {showRole && <AgentRoleBadge nodeId={nodeId} session={session} childCount={roleChildCount} />}
-        {remoteNodeTitle && (
-          <span className="truncate rounded bg-accent px-1 py-0.5 text-[10px] text-foreground/80">{remoteNodeTitle}</span>
-        )}
-        {session.worktreeBranch && (
-          <span className="inline-flex min-w-0 items-center gap-0.5 truncate" title={session.worktreePath || session.worktreeBranch}>
-            <GitBranchIcon className="size-2.5 shrink-0" />
-            <span className="truncate">{session.worktreeBranch}</span>
-          </span>
-        )}
-      </span>
-    ) : undefined;
+  ) : null;
+  const subMachine = place || showMachine;
+  const subWorkspace = place || showWorkspace;
+  const subBranch = showBranch && session.worktreeBranch !== "";
 
   return (
-    <>
-      <ContextMenu>
-        <ContextMenuTrigger
-          render={
-            <Row
-              link={<Link to="/s/$node/$session" params={{ node: nodeId, session: id }} onClick={noteClick} />}
-              active={active}
-              flush={place}
-              draggable
-              onDragStart={(e) => {
-                e.dataTransfer.setData(
-                  "application/x-trizano-session",
-                  JSON.stringify({ nodeId, sessionName: session.name, title: session.title }),
-                );
-                e.dataTransfer.setData("text/plain", session.title);
-                e.dataTransfer.effectAllowed = "copy";
-              }}
-              depth={shownDepth}
-              isLastChild={isLastChild}
-              ancestorsLast={shownAncestors}
-              prefix={
-                hasChildren && onToggleChildren ? (
-                  <button
-                    type="button"
-                    aria-label={childrenOpen ? "折叠子会话" : "展开子会话"}
-                    aria-expanded={childrenOpen}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      onToggleChildren();
-                    }}
-                    className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-sidebar-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
+    <ContextMenu>
+      <ContextMenuTrigger
+        render={
+          <Row
+            link={<Link to="/s/$node/$session" params={{ node: nodeId, session: id }} onClick={noteClick} />}
+            hint={<SessionHint nodeId={nodeId} session={session} status={status} elapsed={elapsed} childStats={childStats} />}
+            active={active}
+            dimmed={!nodeOnline || archived}
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.setData(
+                "application/x-trizano-session",
+                JSON.stringify({ nodeId, sessionName: session.name, title: session.title }),
+              );
+              e.dataTransfer.setData("text/plain", session.title);
+              e.dataTransfer.effectAllowed = "copy";
+            }}
+            depth={shownDepth}
+            railEnds={railEnds}
+            railDown={childrenOpen && toggle !== undefined && depth < MAX_TREE_DEPTH}
+            icon={
+              <span
+                className={cn(
+                  "relative flex size-4 shrink-0 items-center justify-center transition-opacity",
+                  quiet && "opacity-55",
+                  toggle
+                    ? "group-has-focus-visible/row:opacity-0 group-hover/row:opacity-0 pointer-coarse:opacity-0"
+                    : quiet && "group-hover/row:opacity-100",
+                )}
+              >
+                <AgentIcon agent={session.agent} className={depth > 0 ? "size-3.5" : undefined} />
+                {dot && <StatusDot status={dot} className="absolute -right-0.5 -bottom-0.5 ring-2 ring-sidebar" />}
+              </span>
+            }
+            toggle={toggle && <ChildrenToggle open={childrenOpen} onToggle={toggle} />}
+            title={session.title}
+            titleClass={titleTone}
+            titleGenerating={nodeOnline && !archived && session.titleGenerating}
+            subtitle={
+              subMachine || subWorkspace || subBranch ? (
+                <Subtitle
+                  nodeId={nodeId}
+                  session={session}
+                  showMachine={subMachine}
+                  showWorkspace={subWorkspace}
+                  showBranch={subBranch}
+                />
+              ) : undefined
+            }
+            onTitleDoubleClick={renameShown}
+            meta={
+              <>
+                {awayNode && <span className="text-[11px] text-sidebar-muted-foreground/80">@{awayNode}</span>}
+                {toggle && kids && (
+                  <span
+                    className={cn(
+                      "text-[10px] leading-4 tabular-nums",
+                      childrenOpen
+                        ? "px-0.5 text-sidebar-muted-foreground/70"
+                        : kids.waiting > 0
+                          ? cn("rounded bg-amber-500/18 px-1 dark:bg-amber-300/18", STATUS.waiting.text)
+                          : "rounded bg-sidebar-accent/70 px-1 text-sidebar-muted-foreground",
+                    )}
                   >
-                    <ChevronDownIcon className={cn("size-3 transition-transform", !childrenOpen && "-rotate-90")} />
-                  </button>
-                ) : undefined
-              }
-              icon={icon}
-              title={session.title}
-              titleClass={titleTone}
-              titleGenerating={nodeOnline && session.titleGenerating}
-              subtitle={place ? <Place nodeId={nodeId} session={session} showRole={showRole} roleChildCount={roleChildCount} /> : metaBadges}
-              onTitleDoubleClick={renameShown}
-              meta={meta}
-              action={<ArchiveButton onArchive={() => void setArchived(nodeId, session, true)} />}
-            />
-          }
-        />
-        {/* Focus stays where the menu leaves it, on the rename field. */}
-        <ContextMenuPopup className="w-52" finalFocus={false}>
-          <SessionActionItems actions={actions} />
-        </ContextMenuPopup>
-      </ContextMenu>
-      {hasChildren && !childrenOpen && onToggleChildren && (
-        <li
-          className="relative flex list-none items-center gap-1 pe-2"
-          style={{ paddingInlineStart: `${40 + indentPx}px` }}
-        >
-          {/* The collapsed children hang off the row as one more child, the lines of its ancestors going on past it. */}
-          <TreeConnector
-            depth={shownDepth + 1}
-            isLast
-            ancestorsLast={shownDepth > 0 ? [...shownAncestors, isLastChild] : []}
+                    {kids.total}
+                  </span>
+                )}
+                {tail}
+              </>
+            }
+            action={
+              archived ? (
+                <RestoreButton onRestore={() => void setArchived(nodeId, session, false)} />
+              ) : (
+                <ArchiveButton onArchive={() => void setArchived(nodeId, session, true)} />
+              )
+            }
           />
-          <button
-            type="button"
-            onClick={onToggleChildren}
-            className="flex h-5 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded px-1.5 text-[11px] text-sidebar-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
-          >
-            <span>{childStats!.total} 个子会话</span>
-            {childStats!.waiting > 0 && <span className="text-warning-foreground">· {childStats!.waiting} 待处理</span>}
-            {childStats!.running > 0 && <span className="text-primary">· {childStats!.running} 运行中</span>}
-          </button>
-        </li>
-      )}
-    </>
+        }
+      />
+      {/* Focus stays where the menu leaves it, on the rename field. */}
+      <ContextMenuPopup className="w-52" finalFocus={false}>
+        <SessionActionItems actions={actions} />
+      </ContextMenuPopup>
+    </ContextMenu>
   );
 }
+
+/** States a person has to act on, said in words at the end of the row. */
+const SAID = new Set<SessionStatus>(["waiting", "approval", "question", "plan", "failed"]);
 
 /**
- * Single-paint SVG curved elbow connector (no double-painted alpha joints), plus
- * ancestor continuation guides for depth >= 2. A leaf's elbow reaches on to its
- * icon, past where a parent's chevron would start.
+ * Shows or hides a row's children. It lies over the row's mark, seen while
+ * the row is hovered or focused, and always on touch screens, which have no
+ * hover; a sibling of the row's link, which must not hold a button.
  */
-function TreeConnector({ depth, isLast, ancestorsLast, leaf = false }: { depth: number; isLast: boolean; ancestorsLast: boolean[]; leaf?: boolean }) {
-  const left = 18 + (depth - 1) * 18;
-  const reach = leaf ? 34 : 18;
+function ChildrenToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   return (
-    <>
-      {ancestorsLast.map((ancestorEnded, idx) =>
-        ancestorEnded ? null : (
-          <svg
-            key={idx}
-            aria-hidden
-            className="pointer-events-none absolute top-0 bottom-0 h-full w-3 text-sidebar-border"
-            style={{ insetInlineStart: `${18 + idx * 18}px` }}
-            viewBox="0 0 12 36"
-            preserveAspectRatio="none"
-          >
-            <path d="M 6 0 L 6 36" fill="none" stroke="currentColor" strokeWidth="1.25" vectorEffect="non-scaling-stroke" />
-          </svg>
-        ),
-      )}
-      <svg
-        aria-hidden
-        className="pointer-events-none absolute top-0 bottom-0 h-full text-sidebar-border"
-        style={{ insetInlineStart: `${left}px`, width: `${reach + 2}px` }}
-        viewBox={`0 0 ${reach + 2} 36`}
-        preserveAspectRatio="none"
-      >
-        <path
-          d={`${isLast ? "M 6 0 L 6 12" : "M 6 0 L 6 36 M 6 12"} Q 6 18 12 18 L ${reach} 18`}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.25"
-          strokeLinecap="round"
-          vectorEffect="non-scaling-stroke"
-        />
-      </svg>
-    </>
+    <button
+      type="button"
+      aria-label={open ? "折叠子会话" : "展开子会话"}
+      aria-expanded={open}
+      onClick={onToggle}
+      className="flex size-4 cursor-pointer items-center justify-center rounded text-sidebar-muted-foreground opacity-0 outline-none transition-opacity after:absolute hover:text-sidebar-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-has-focus-visible/row:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100 pointer-coarse:after:-inset-2"
+    >
+      <ChevronRightIcon className={cn("size-3.5 transition-transform", open && "rotate-90")} />
+    </button>
   );
 }
 
-/** Distinguishes top-level main agents from delegated subagents in flat session lists. */
-export function AgentRoleBadge({
+/** What a row keeps off its line: its state, place, branch, and where it sits in a delegation. */
+function SessionHint({
   nodeId,
   session,
-  childCount = 0,
+  status,
+  elapsed,
+  childStats,
 }: {
   nodeId: string;
   session: Session;
-  childCount?: number;
+  status: SessionStatus | undefined;
+  elapsed: string | undefined;
+  childStats?: ChildStats;
 }) {
-  const subagent = isDelegatedSession(session);
+  const node = useNode(nodeId)!;
   const parentTitle = useAppStore((s) => {
     if (!session.parent?.session) return undefined;
-    const parentNodeId = session.parent.nodeId || nodeId;
-    return s.nodes[parentNodeId]?.sessions[session.parent.session]?.title;
+    return s.nodes[session.parent.nodeId || nodeId]?.sessions[session.parent.session]?.title;
   });
-  const label = subagent ? "子代理" : "主代理";
-  const tip = subagent
-    ? parentTitle
-      ? `子代理 · 主代理：${parentTitle}`
-      : "子代理"
-    : childCount > 0
-      ? `主代理 · ${childCount} 个子代理`
-      : "主代理";
   return (
-    <span
-      title={tip}
-      className={cn(
-        "inline-flex shrink-0 items-center rounded px-1 py-px font-medium text-[10px] leading-tight",
-        subagent
-          ? "border border-sidebar-border bg-sidebar-accent/70 text-sidebar-muted-foreground"
-          : "border border-clay/25 bg-clay/12 text-clay-foreground",
+    <span className="flex flex-col gap-0.5">
+      <span className="font-medium">{session.title}</span>
+      {status && (
+        <span className={STATUS[status].text}>
+          {STATUS[status].label}
+          {elapsed && ` ${elapsed}`}
+        </span>
       )}
-    >
-      {label}
+      <span className="text-muted-foreground">
+        {node.node.title} / {node.workspaces[session.workspace]?.title ?? session.workspace}
+      </span>
+      {session.worktreeBranch && <span className="text-muted-foreground">分支 {session.worktreeBranch}</span>}
+      {parentTitle && <span className="text-muted-foreground">主代理：{parentTitle}</span>}
+      {childStats && childStats.total > 0 && (
+        <span className="text-muted-foreground">
+          {childStats.total} 个子会话
+          {childStats.waiting > 0 && ` · ${childStats.waiting} 个待处理`}
+          {childStats.running > 0 && ` · ${childStats.running} 个运行中`}
+        </span>
+      )}
     </span>
   );
 }
 
-function Place({
+function Subtitle({
   nodeId,
   session,
-  showRole = false,
-  roleChildCount = 0,
+  showMachine,
+  showWorkspace,
+  showBranch,
 }: {
   nodeId: string;
   session: Session;
-  showRole?: boolean;
-  roleChildCount?: number;
+  showMachine: boolean;
+  showWorkspace: boolean;
+  showBranch: boolean;
 }) {
   const node = useNode(nodeId)!;
-  const location = `${node.node.title} / ${node.workspaces[session.workspace]?.title ?? session.workspace}`;
-  if (!showRole) {
-    return <span className="block truncate text-muted-foreground text-xs">{location}</span>;
-  }
+  const where = [showMachine && node.node.title, showWorkspace && (node.workspaces[session.workspace]?.title ?? session.workspace)]
+    .filter(Boolean)
+    .join(" / ");
   return (
-    <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-muted-foreground text-xs">
-      <AgentRoleBadge nodeId={nodeId} session={session} childCount={roleChildCount} />
-      <span className="min-w-0 truncate">{location}</span>
+    <span className="flex items-center gap-1 overflow-hidden whitespace-nowrap text-sidebar-muted-foreground text-xs">
+      {where && <span className="truncate">{where}</span>}
+      {where && showBranch && (
+        <span aria-hidden className="shrink-0">
+          ·
+        </span>
+      )}
+      {showBranch && (
+        <>
+          <GitBranchIcon className="size-3 shrink-0" aria-hidden />
+          <span className="truncate">{session.worktreeBranch}</span>
+        </>
+      )}
     </span>
   );
 }
 
 function Row({
   link,
+  hint,
   active,
-  flush = false,
+  dimmed,
   depth = 0,
-  isLastChild = false,
-  ancestorsLast = [],
-  prefix,
+  railEnds,
+  railDown = false,
   icon,
+  toggle,
   title,
   titleClass,
   titleGenerating = false,
@@ -366,14 +357,16 @@ function Row({
   ...props
 }: {
   link: ReactElement<{ className?: string; style?: React.CSSProperties; children?: ReactNode }>;
+  hint: ReactNode;
   active: boolean;
-  /** Starts at the list's own inset, as rows of the shelves do, rather than under a workspace. */
-  flush?: boolean;
+  dimmed: boolean;
   depth?: number;
-  isLastChild?: boolean;
-  ancestorsLast?: boolean[];
-  prefix?: ReactNode;
+  railEnds?: readonly boolean[];
+  /** Open with children: the rail starts under this row's icon. */
+  railDown?: boolean;
   icon: ReactNode;
+  /** Laid over the icon. */
+  toggle?: ReactNode;
   title: string;
   titleClass?: string;
   titleGenerating?: boolean;
@@ -383,14 +376,12 @@ function Row({
   /** Shown over meta while the row is hovered. */
   action?: ReactNode;
 } & Omit<ComponentProps<"li">, "prefix">) {
-  const baseInset = flush ? 10 : prefix ? 18 : 36;
-  const inset = depth > 0 ? 36 + depth * 18 - (prefix ? 18 : 0) : baseInset;
   const linkClass = cn(
-    "flex items-center gap-2 rounded-lg pe-2 text-[13px] outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+    "relative flex items-center gap-2 rounded-lg pe-2 outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+    depth > 0 ? "text-[12.5px]" : "text-[13px]",
     subtitle ? "min-h-10 py-1" : "h-8",
-    active
-      ? "bg-sidebar-selected text-sidebar-foreground not-dark:ring-1 not-dark:ring-sidebar-border/70 not-dark:ring-inset hover:bg-sidebar-selected"
-      : "text-sidebar-foreground/85",
+    active && "bg-sidebar-selected hover:bg-sidebar-selected",
+    dimmed && "opacity-55",
   );
   return (
     <li
@@ -401,31 +392,74 @@ function Row({
       )}
       {...props}
     >
-      {depth > 0 && <TreeConnector depth={depth} isLast={isLastChild} ancestorsLast={ancestorsLast} leaf={!prefix} />}
-      {cloneElement(
-        link,
-        { className: linkClass, style: { paddingInlineStart: `${inset}px` } },
-        prefix,
-        icon,
-        <span className="min-w-0 flex-1" onDoubleClick={onTitleDoubleClick}>
+      {Array.from({ length: depth }, (_, level) => (
+        <span
+          key={level}
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute top-0 w-px bg-sidebar-foreground/20 transition-colors group-hover/tree:bg-sidebar-foreground/45",
+            railEnds?.[level] ? "bottom-1.5" : "bottom-0",
+          )}
+          style={{ left: railX(level) - 0.5 }}
+        />
+      ))}
+      {railDown && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute bottom-0 w-px bg-sidebar-foreground/20 transition-colors group-hover/tree:bg-sidebar-foreground/45"
+          style={{ left: railX(depth) - 0.5, top: "calc(50% + 10px)" }}
+        />
+      )}
+      <Hint label={hint} side="right">
+        {cloneElement(
+          link,
+          { className: linkClass, style: { paddingInlineStart: `${INSET + depth * INDENT}px` } },
+          icon,
+          <span className="min-w-0 flex-1" onDoubleClick={onTitleDoubleClick}>
+            <span className={cn("flex items-center gap-1 truncate", titleClass, titleGenerating && "animate-pulse opacity-80")}>
+              {titleGenerating && <SparklesIcon className="size-3 shrink-0 text-primary" aria-hidden />}
+              <span className="truncate">{title}</span>
+            </span>
+            {subtitle}
+          </span>,
           <span
-            className={cn("flex items-center gap-1 truncate", titleClass, titleGenerating && "animate-pulse opacity-80")}
-            title={titleGenerating ? `${title}（正在自动生成标题…）` : title}
+            className={cn(
+              "flex shrink-0 items-center gap-1.5",
+              action && "group-has-focus-visible/row:invisible group-hover/row:invisible group-has-data-confirming/row:invisible",
+            )}
           >
-            {titleGenerating && <SparklesIcon className="size-3 shrink-0 text-primary" aria-hidden />}
-            <span className="truncate">{title}</span>
-          </span>
-          {subtitle}
-        </span>,
-        <span className={cn("flex shrink-0 items-center", action && "group-focus-within/row:invisible group-hover/row:invisible group-has-data-confirming/row:invisible")}>{meta}</span>,
+            {meta}
+          </span>,
+        )}
+      </Hint>
+      {toggle && (
+        <span className="absolute top-1/2 -translate-y-1/2" style={{ left: INSET + depth * INDENT }}>
+          {toggle}
+        </span>
       )}
       {action && (
         // Hidden, it takes no taps: on touch screens rows archive from the long-press menu.
-        <span className="pointer-events-none absolute inset-y-0 right-1.5 flex items-center opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100 has-data-confirming:pointer-events-auto has-data-confirming:opacity-100">
+        <span className="pointer-events-none absolute inset-y-0 right-1.5 flex items-center opacity-0 group-hover/row:pointer-events-auto group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 group-hover/row:opacity-100 has-data-confirming:pointer-events-auto has-data-confirming:opacity-100">
           {action}
         </span>
       )}
     </li>
+  );
+}
+
+function RestoreButton({ onRestore }: { onRestore: () => void }) {
+  return (
+    <Hint label="取回">
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        className="text-sidebar-muted-foreground hover:text-sidebar-foreground"
+        aria-label="取回"
+        onClick={onRestore}
+      >
+        <ArchiveRestoreIcon className="size-3.5" />
+      </Button>
+    </Hint>
   );
 }
 

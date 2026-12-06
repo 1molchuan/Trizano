@@ -1,77 +1,16 @@
-import { useMemo } from "react";
+import { sessionKey, type TreeNode } from "./model";
+import { SessionTree } from "./SessionTree";
 
-import { useSetting } from "~/lib/settings";
-import { useAppStore } from "~/state/store";
-
-import { allSessions, matchesQuery, sessionKey, shelves, subtreeStats, type DelegationIndex, type Placed } from "./model";
-import { SessionRow } from "./SessionRow";
-import { SessionTreeBranch } from "./WorkspaceFolder";
-
-/** The groups above the machines: pinned sessions, then those working or waiting, from every machine. */
-export function SessionShelves({ query, delegation }: { query: string; delegation: DelegationIndex }) {
-  const nodes = useAppStore((s) => s.nodes);
-  const nodeOrder = useAppStore((s) => s.nodeOrder);
-  const sort = useSetting("sessionSort");
-  const runningShelf = useSetting("runningShelf");
-  const hideChildSessions = useSetting("hideChildSessions");
-  const { pinned, running } = useMemo(() => {
-    const all = allSessions(nodes, nodeOrder).filter(
-      (p) => matchesQuery(p.session.title, query) && (!hideChildSessions || query !== "" || !delegation.nested.has(sessionKey(p.nodeId, p.session.name))),
-    );
-    return shelves(all, sort, runningShelf);
-  }, [nodes, nodeOrder, sort, runningShelf, query, hideChildSessions, delegation.nested]);
+/** The pinned shelf above the active grouping, from every listed machine. */
+export function SessionShelves({ pinned }: { pinned: TreeNode[] }) {
+  if (pinned.length === 0) return null;
   return (
-    <>
-      <Shelf title="置顶" sessions={pinned} delegation={delegation} searching={query !== ""} />
-      <Shelf title="进行中" sessions={running} roleDelegation={delegation} />
-    </>
-  );
-}
-
-function Shelf({
-  title,
-  sessions,
-  delegation,
-  roleDelegation,
-  searching = false,
-}: {
-  title: string;
-  sessions: Placed[];
-  delegation?: DelegationIndex;
-  roleDelegation?: DelegationIndex;
-  searching?: boolean;
-}) {
-  if (sessions.length === 0) return null;
-  return (
-    <section className="flex flex-col gap-0.5" aria-label={title}>
-      <h2 className="flex h-8 items-center px-(--sidebar-row-content-inset) font-medium text-muted-foreground text-xs uppercase tracking-wide">
-        {title}
-      </h2>
-      <ul className="flex flex-col gap-px">
-        {sessions.map((p) => {
-          const key = sessionKey(p.nodeId, p.session.name);
-          return delegation ? (
-            <SessionTreeBranch
-              key={key}
-              placed={p}
-              parentNodeId={p.nodeId}
-              delegation={delegation}
-              depth={0}
-              isLastChild={false}
-              searching={searching}
-              place
-            />
-          ) : (
-            <SessionRow
-              key={key}
-              nodeId={p.nodeId}
-              session={p.session}
-              place
-              showRole
-              roleChildCount={roleDelegation ? subtreeStats(key, roleDelegation).total : 0}
-            />
-          );
-        })}
+    <section className="flex flex-col gap-0.5" aria-label="置顶">
+      <h2 className="flex h-7 items-center px-(--sidebar-row-content-inset) text-sidebar-muted-foreground text-xs">置顶</h2>
+      <ul className="flex flex-col">
+        {pinned.map((node) => (
+          <SessionTree key={sessionKey(node.placed.nodeId, node.placed.session.name)} node={node} place />
+        ))}
       </ul>
     </section>
   );
