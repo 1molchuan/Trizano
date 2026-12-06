@@ -90,7 +90,10 @@ fun discussionModeSourceLabel(source: String, overridesBuiltin: Boolean = false)
     else -> source
 }
 
-fun discussionModeCanEdit(mode: DiscussionMode): Boolean = mode.rolesList.any { it.canEdit }
+private const val WRITABLE_MODE_HINT = "讨论室会在独立分支 discussion/… 里改动，不影响当前分支"
+
+fun discussionModeWritable(mode: DiscussionMode): Boolean =
+    mode.writable || mode.rolesList.any { it.canEdit }
 
 fun maxRoundsCapForMode(mode: DiscussionMode): Int = maxOf(16, mode.defaults.maxRounds)
 
@@ -316,7 +319,7 @@ fun DiscussionSetupSection(
                     val broken = info.error.isNotEmpty()
                     val mode = info.mode
                     val selected = !broken && selectedMode != null && mode.id == selectedMode.id
-                    val canEdit = !broken && discussionModeCanEdit(mode)
+                    val writable = !broken && discussionModeWritable(mode)
                     val customized = info.source == "workspace" && info.overridesBuiltin
                     val modeTitle = mode.title.ifBlank { mode.id.ifBlank { info.path.ifBlank { "清单解析失败" } } }
                     var menuOpen by remember(info.source, mode.id, info.path) { mutableStateOf(false) }
@@ -375,9 +378,9 @@ fun DiscussionSetupSection(
                                         )
                                         .padding(horizontal = 6.dp, vertical = 1.dp),
                                 )
-                                if (canEdit) {
+                                if (writable) {
                                     Text(
-                                        text = "可写",
+                                        text = "可写（独立分支）",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = extra.warning,
                                         modifier = Modifier
@@ -480,11 +483,19 @@ fun DiscussionSetupSection(
         }
 
         if (selectedMode != null) {
-            val editable = discussionModeCanEdit(selectedMode)
+            val writable = discussionModeWritable(selectedMode)
             val minParticipants = minParticipantsForMode(selectedMode)
             val maxParticipants = maxParticipantsForMode(selectedMode)
             val roundsCap = maxRoundsCapForMode(selectedMode)
             val validationError = validateDiscussionParticipants(selectedMode, participants)
+
+            if (writable) {
+                Text(
+                    text = WRITABLE_MODE_HINT,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = extra.warning,
+                )
+            }
 
             // Title + round cap row
             Row(
@@ -543,7 +554,7 @@ fun DiscussionSetupSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SectionHeading(
-                    "参与者（${if (editable) "可写" else "全员只读"} · ${participants.size} 人）",
+                    "参与者 · ${if (writable) "可写（独立分支）" else "全员只读"} · ${participants.size} 人",
                     Modifier.weight(1f).padding(start = 0.dp),
                 )
                 if ((maxParticipants == null || participants.size < maxParticipants) && enabled.isNotEmpty()) {
