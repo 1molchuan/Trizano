@@ -629,6 +629,18 @@ func (m *Manager) KnownAgents() map[string]bool {
 	return out
 }
 
+// RegisteredAgents returns every agent id registered on this node, whether or
+// not its CLI is installed locally.
+func (m *Manager) RegisteredAgents() map[string]bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[string]bool, len(m.order))
+	for _, id := range m.order {
+		out[id] = true
+	}
+	return out
+}
+
 // DelegationDefault returns the configured delegation default model and mode for agentID.
 func (m *Manager) DelegationDefault(agentID string) (model, mode string) {
 	m.mu.Lock()

@@ -166,7 +166,10 @@ var (
 // RewriteDelegationMentions translates UI delegation chips and plain #agent /
 // ＃agent mentions into clean natural text plus an explicit model-facing
 // instruction pointing the agent to "$TRIZANO_CLI" and trizano-delegation.
-func RewriteDelegationMentions(text string, knownAgents map[string]bool) string {
+// knownAgents lists locally enabled agents; remoteAgents lists all registered
+// agent ids so cross-node #node/agent mentions still resolve when the target
+// agent is not installed locally.
+func RewriteDelegationMentions(text string, knownAgents, remoteAgents map[string]bool) string {
 	var delegates []DelegationMention
 	var sessions []string
 	seen := make(map[string]bool)
@@ -205,7 +208,7 @@ func RewriteDelegationMentions(text string, knownAgents map[string]bool) string 
 		} else {
 			agentID = token
 		}
-		canonical := canonicalAgentAlias(agentID, knownAgents, nodeID != "")
+		canonical := canonicalAgentAlias(agentID, knownAgents, remoteAgents, nodeID != "")
 		if canonical != "" {
 			addDelegate(DelegationMention{NodeID: nodeID, AgentID: canonical})
 		}
@@ -240,26 +243,18 @@ func RewriteDelegationMentions(text string, knownAgents map[string]bool) string 
 	return b.String()
 }
 
-var builtinAgentIDs = map[string]bool{
-	"claude":      true,
-	"codex":       true,
-	"antigravity": true,
-	"opencode":    true,
-	"copilot":     true,
+var agentAliases = map[string]string{
+	"claude-code": "claude",
+	"claudecode":  "claude",
+	"agy":         "antigravity",
 }
 
-func canonicalAgentAlias(raw string, known map[string]bool, remote bool) string {
+func canonicalAgentAlias(raw string, known, remoteAgents map[string]bool, remote bool) string {
 	id := strings.ToLower(strings.TrimSpace(raw))
-	aliases := map[string]string{
-		"claude-code": "claude",
-		"claudecode":  "claude",
-		"agy":         "antigravity",
-		"antigravity": "antigravity",
-	}
-	if mapped, ok := aliases[id]; ok {
+	if mapped, ok := agentAliases[id]; ok {
 		id = mapped
 	}
-	if known[id] || (remote && builtinAgentIDs[id]) {
+	if known[id] || (remote && remoteAgents[id]) {
 		return id
 	}
 	return ""

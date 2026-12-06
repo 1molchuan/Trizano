@@ -697,7 +697,7 @@ func (s *Session) steerLocked(text string, resolved []driver.Attachment) error {
 	}
 	promptText := text
 	if s.data.Agent != DiscussionAgentID {
-		promptText = RewriteDelegationMentions(text, s.mgr.KnownAgents())
+		promptText = RewriteDelegationMentions(text, s.mgr.KnownAgents(), s.mgr.RegisteredAgents())
 	}
 	if pinBlock != "" {
 		if promptText != "" {
@@ -804,7 +804,7 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 
 	promptText := text
 	if len(callbacks) == 0 && s.data.Agent != DiscussionAgentID && !skipMentionRewrite {
-		promptText = RewriteDelegationMentions(promptText, s.mgr.KnownAgents())
+		promptText = RewriteDelegationMentions(promptText, s.mgr.KnownAgents(), s.mgr.RegisteredAgents())
 	}
 	// Lazily prepend handoff context on the first non-slash user message;
 	// UserMessage above keeps only the clean user text for UI replay.
