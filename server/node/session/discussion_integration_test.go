@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/node/driver"
+	"github.com/1molchuan/trizano/server/node/git"
 	"github.com/1molchuan/trizano/server/node/store"
 )
 
@@ -458,9 +460,53 @@ func TestDiscussionNodeRestartRecovery(t *testing.T) {
 	}
 }
 
-// 7. can_edit 角色的子会话不是只读
+func initDiscTestRepo(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	runGit("init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "README.md")
+	runGit("commit", "-m", "initial")
+	return dir
+}
+
+func waitDiscussionIdle(t *testing.T, roomSess *Session) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		s := roomSess.snapshot()
+		if s.State != nodev1.SessionState_SESSION_STATE_RUNNING {
+			if s.State == nodev1.SessionState_SESSION_STATE_FAILED {
+				t.Fatalf("discussion failed: %s", s.Error)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for discussion to finish")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// 7. legacy can_edit role makes the room writable: worktree + non-read_only children
 func TestDiscussionCanEditRoleChildSessionNotReadOnly(t *testing.T) {
-	dir := t.TempDir()
+	dir := initDiscTestRepo(t)
 	modeDir := filepath.Join(dir, ".trizano")
 	if err := os.MkdirAll(modeDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -538,38 +584,27 @@ def run(room):
 	}
 
 	roomSess, _ := mgr.Get(room.Name)
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		s := roomSess.snapshot()
-		if s.State != nodev1.SessionState_SESSION_STATE_RUNNING {
-			if s.State == nodev1.SessionState_SESSION_STATE_FAILED {
-				t.Fatalf("discussion failed: %s", s.Error)
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("timed out waiting for can_edit discussion")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitDiscussionIdle(t, roomSess)
 
 	snap := roomSess.snapshot()
-	editorChild, err := mgr.Get(snap.Discussion.Participants[0].Session)
-	if err != nil {
-		t.Fatalf("get editor child: %v", err)
+	if wantBranch := "discussion/" + idOf(room.Name); snap.WorktreeBranch != wantBranch || snap.WorktreePath == "" {
+		t.Fatalf("room worktree = (%q, %q), want branch %q", snap.WorktreePath, snap.WorktreeBranch, wantBranch)
 	}
-	reviewerChild, err := mgr.Get(snap.Discussion.Participants[1].Session)
-	if err != nil {
-		t.Fatalf("get reviewer child: %v", err)
-	}
-	if editorChild.snapshot().ReadOnly {
-		t.Fatalf("expected can_edit role child session to have ReadOnly=false")
-	}
-	if editorChild.snapshot().Mode != "default" {
-		t.Fatalf("expected can_edit role child mode=default, got %q", editorChild.snapshot().Mode)
-	}
-	if !reviewerChild.snapshot().ReadOnly {
-		t.Fatalf("expected read-only role child session to have ReadOnly=true")
+	for _, p := range snap.Discussion.Participants {
+		child, err := mgr.Get(p.Session)
+		if err != nil {
+			t.Fatalf("get child %s: %v", p.Id, err)
+		}
+		cs := child.snapshot()
+		if cs.ReadOnly {
+			t.Fatalf("writable room participant %s has ReadOnly=true, want false", p.Id)
+		}
+		if cs.Mode != "read-only" {
+			t.Fatalf("writable room participant %s initial mode = %q, want read-only", p.Id, cs.Mode)
+		}
+		if cs.WorktreePath != snap.WorktreePath {
+			t.Fatalf("participant %s WorktreePath = %q, want %q", p.Id, cs.WorktreePath, snap.WorktreePath)
+		}
 	}
 }
 
@@ -628,4 +663,269 @@ func TestPreviewDiscussionCommittee(t *testing.T) {
 		}
 	}
 	t.Logf("committee 3-participant preview: stages=%v nodes=%d", graph.Stages, len(graph.Nodes))
+}
+
+func writeWritableMode(t *testing.T, wsDir string) {
+	t.Helper()
+	modeDir := filepath.Join(wsDir, ".trizano")
+	if err := os.MkdirAll(modeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(modeDir, "impl.star"), []byte(`
+def run(room):
+    room.stage("协作")
+    room.ask(room.participants, "开始工作", see = "none")
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(modeDir, "discussion-modes.json"), []byte(`{
+  "modes": [{
+    "id": "impl-mode",
+    "title": "可写实现",
+    "writable": true,
+    "script": "impl.star",
+    "roles": [
+      { "id": "member", "label": "成员", "minCount": 2 }
+    ],
+    "defaults": { "maxRounds": 1, "maxWallSeconds": 300 }
+  }]
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDiscussionWritableWorktreeAndCleanup(t *testing.T) {
+	ctx := context.Background()
+	repo := initDiscTestRepo(t)
+	writeWritableMode(t, repo)
+
+	newMock := func(id string) *discMockDriver {
+		return &discMockDriver{
+			agentInfo: &nodev1.Agent{
+				Id:           id,
+				Title:        id,
+				Version:      "1.0",
+				DefaultModel: "m1",
+				DefaultMode:  "default",
+				Modes: []*nodev1.AgentMode{
+					{Id: "read-only", Level: nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
+					{Id: "default", Level: nodev1.ModeLevel_MODE_LEVEL_ASK},
+					{Id: "acceptEdits", Level: nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS},
+				},
+			},
+			onSend: func(c *discMockConn, _ driver.Input) {
+				c.events <- driver.Upsert{Item: &nodev1.Item{
+					Id:   "t1",
+					Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: "完成"}},
+				}}
+				c.events <- driver.TurnEnded{}
+			},
+		}
+	}
+	claudeDrv, codexDrv := newMock("claude"), newMock("codex")
+	mgr, err := NewManager(ctx, openStore(t), func(*nodev1.Event) {}, discTestWS{"workspaces/1": repo}, discTestAtt{},
+		map[string]driver.Driver{"claude": claudeDrv, "codex": codexDrv}, []string{"claude", "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close()
+	mgr.SetLocalNodeID("local")
+	mgr.SetTitleGenerator(nil)
+
+	room, err := mgr.Create(ctx, &nodev1.CreateSessionRequest{
+		Workspace: "workspaces/1",
+		Agent:     DiscussionAgentID,
+		Title:     "可写讨论",
+		Text:      "开始",
+		Discussion: &nodev1.DiscussionConfig{
+			Preset: "impl-mode",
+			Participants: []*nodev1.DiscussionParticipant{
+				{Agent: "claude", Name: "A", Mode: "acceptEdits"},
+				{Agent: "codex", Name: "B"},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roomSess, _ := mgr.Get(room.Name)
+	waitDiscussionIdle(t, roomSess)
+
+	snap := roomSess.snapshot()
+	wantBranch := "discussion/" + idOf(room.Name)
+	if snap.WorktreeBranch != wantBranch || snap.WorktreePath == "" || snap.WorktreePath == filepath.ToSlash(repo) {
+		t.Fatalf("room worktree = (%q, %q), want new worktree on branch %q", snap.WorktreePath, snap.WorktreeBranch, wantBranch)
+	}
+	for _, p := range snap.Discussion.Participants {
+		cs, err := mgr.Get(p.Session)
+		if err != nil {
+			t.Fatalf("get child %s: %v", p.Id, err)
+		}
+		child := cs.snapshot()
+		if child.WorktreePath != snap.WorktreePath || child.WorktreeBranch != wantBranch {
+			t.Fatalf("child %s worktree = (%q, %q), want (%q, %q)", p.Id, child.WorktreePath, child.WorktreeBranch, snap.WorktreePath, wantBranch)
+		}
+		if child.ReadOnly {
+			t.Fatalf("child %s ReadOnly = true, want false", p.Id)
+		}
+		if child.Mode != "read-only" {
+			t.Fatalf("child %s initial mode = %q, want read-only", p.Id, child.Mode)
+		}
+	}
+	// Verify remove_worktree works on discussion rooms.
+	if err := mgr.Delete(ctx, room.Name, true); err != nil {
+		t.Fatalf("Delete discussion with removeWorktree: %v", err)
+	}
+	if _, err := os.Stat(filepath.FromSlash(snap.WorktreePath)); !os.IsNotExist(err) {
+		t.Fatalf("worktree %s still exists after Delete(removeWorktree=true): %v", snap.WorktreePath, err)
+	}
+}
+
+func TestDiscussionReadOnlyReusesWorktreePath(t *testing.T) {
+	ctx := context.Background()
+	repo := initDiscTestRepo(t)
+	wt, err := git.CreateWorktree(ctx, repo, "feat/review-target", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	newMock := func(id string) *discMockDriver {
+		return &discMockDriver{
+			agentInfo: &nodev1.Agent{Id: id, Title: id, Version: "1.0", DefaultModel: "m1", DefaultMode: "default"},
+			onSend: func(c *discMockConn, _ driver.Input) {
+				c.events <- driver.Upsert{Item: &nodev1.Item{
+					Id:   "t1",
+					Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: "ok\n<!-- discussion-meta -->\nSTANCE: ok\nSTATUS: PASS"}},
+				}}
+				c.events <- driver.TurnEnded{}
+			},
+		}
+	}
+	mgr, err := NewManager(ctx, openStore(t), func(*nodev1.Event) {}, discTestWS{"workspaces/1": repo}, discTestAtt{},
+		map[string]driver.Driver{"claude": newMock("claude"), "codex": newMock("codex")}, []string{"claude", "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close()
+	mgr.SetLocalNodeID("local")
+	mgr.SetTitleGenerator(nil)
+
+	room, err := mgr.Create(ctx, &nodev1.CreateSessionRequest{
+		Workspace:    "workspaces/1",
+		WorktreePath: wt.Path,
+		Agent:        DiscussionAgentID,
+		Title:        "复用 worktree",
+		Text:         "评审这个分支",
+		Discussion: &nodev1.DiscussionConfig{
+			Preset:    "committee",
+			MaxRounds: 1,
+			Participants: []*nodev1.DiscussionParticipant{
+				{Agent: "claude", Name: "A"},
+				{Agent: "codex", Name: "B"},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roomSess, _ := mgr.Get(room.Name)
+	waitDiscussionIdle(t, roomSess)
+
+	snap := roomSess.snapshot()
+	wantPath := filepath.ToSlash(wt.Path)
+	if snap.WorktreePath != wantPath || snap.WorktreeBranch != "feat/review-target" {
+		t.Fatalf("room worktree = (%q, %q), want (%q, feat/review-target)", snap.WorktreePath, snap.WorktreeBranch, wantPath)
+	}
+	for _, p := range snap.Discussion.Participants {
+		cs, err := mgr.Get(p.Session)
+		if err != nil {
+			t.Fatalf("get child %s: %v", p.Id, err)
+		}
+		child := cs.snapshot()
+		if child.WorktreePath != wantPath || child.WorktreeBranch != "feat/review-target" || !child.ReadOnly {
+			t.Fatalf("child %s = (wt=%q, branch=%q, ro=%v), want (%q, feat/review-target, true)",
+				p.Id, child.WorktreePath, child.WorktreeBranch, child.ReadOnly, wantPath)
+		}
+	}
+}
+
+func TestDiscussionWritableNonGitWorkspaceFails(t *testing.T) {
+	ctx := context.Background()
+	nonGitDir := t.TempDir()
+	writeWritableMode(t, nonGitDir)
+
+	newMock := func(id string) *discMockDriver {
+		return &discMockDriver{agentInfo: &nodev1.Agent{Id: id, Title: id, Version: "1.0", DefaultModel: "m1", DefaultMode: "default"}}
+	}
+	mgr, err := NewManager(ctx, openStore(t), func(*nodev1.Event) {}, discTestWS{"workspaces/1": nonGitDir}, discTestAtt{},
+		map[string]driver.Driver{"claude": newMock("claude"), "codex": newMock("codex")}, []string{"claude", "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close()
+	mgr.SetLocalNodeID("local")
+
+	_, err = mgr.Create(ctx, &nodev1.CreateSessionRequest{
+		Workspace: "workspaces/1",
+		Agent:     DiscussionAgentID,
+		Title:     "非 git 可写",
+		Discussion: &nodev1.DiscussionConfig{
+			Preset: "impl-mode",
+			Participants: []*nodev1.DiscussionParticipant{
+				{Agent: "claude", Name: "A"},
+				{Agent: "codex", Name: "B"},
+			},
+		},
+	})
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("Create writable discussion in non-git workspace = %v, want FailedPrecondition", err)
+	}
+}
+
+func TestDiscussionDeleteRemovesRoomDir(t *testing.T) {
+	ctx := context.Background()
+	wsDir := t.TempDir()
+	nodeRoot := t.TempDir()
+
+	newMock := func(id string) *discMockDriver {
+		return &discMockDriver{agentInfo: &nodev1.Agent{Id: id, Title: id, Version: "1.0", DefaultModel: "m1", DefaultMode: "default"}}
+	}
+	mgr, err := NewManager(ctx, openStore(t), func(*nodev1.Event) {}, discTestWS{"workspaces/1": wsDir}, discTestAtt{},
+		map[string]driver.Driver{"claude": newMock("claude"), "codex": newMock("codex")}, []string{"claude", "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close()
+	mgr.SetLocalNodeID("local")
+	mgr.SetNodeRoot(nodeRoot)
+
+	room, err := mgr.Create(ctx, &nodev1.CreateSessionRequest{
+		Workspace: "workspaces/1",
+		Agent:     DiscussionAgentID,
+		Title:     "删除清理测试",
+		Discussion: &nodev1.DiscussionConfig{
+			Preset: "committee",
+			Participants: []*nodev1.DiscussionParticipant{
+				{Agent: "claude", Name: "A"},
+				{Agent: "codex", Name: "B"},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roomDir := room.Discussion.RoomDir
+	if err := os.MkdirAll(roomDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(roomDir, "notes.md"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := mgr.Delete(ctx, room.Name, false); err != nil {
+		t.Fatalf("Delete discussion: %v", err)
+	}
+	if _, err := os.Stat(roomDir); !os.IsNotExist(err) {
+		t.Fatalf("room_dir %s still exists after Delete: %v", roomDir, err)
+	}
 }
