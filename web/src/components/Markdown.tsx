@@ -155,7 +155,7 @@ export function parseLocalLinkHref(href: string | undefined): { path: string; li
 /** The web URL an inline code span names, if it reads as one. */
 export function parseWebRef(raw: string): string | null {
   const trimmed = raw.trim();
-  if (!trimmed || /\s/.test(trimmed) || trimmed.includes("...") || trimmed.includes("…")) return null;
+  if (!trimmed || trimmed.includes("...") || trimmed.includes("…")) return null;
   if (/^https?:\/\//i.test(trimmed)) {
     if (/[<>{}$*]|[^\x20-\x7e]/.test(trimmed)) return null;
     try {

@@ -5,7 +5,7 @@
 import { create } from "@bufbuild/protobuf";
 import { durationFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
 import { Maximize2Icon, XIcon } from "lucide-react";
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, type ReactNode } from "react";
 
 import type { Agent } from "@trizano/proto/node/v1/agent";
 import { ItemSchema, TurnOutcome, type Item } from "@trizano/proto/node/v1/item";
@@ -171,10 +171,7 @@ function DelegatedOverlayContent({
   const handlers = useSessionHandlers(nodeId, sessionName, scope);
   const agent = node?.agents.find((a) => a.id === session?.agent);
   const workspace = session?.workspace;
-  const openUrl = useMemo(
-    () => (workspace !== undefined ? (url: string) => void openBrowserUrl(scope, nodeId, workspace, url) : undefined),
-    [scope, nodeId, workspace],
-  );
+  const openUrl = useCallback((url: string) => void openBrowserUrl(scope, nodeId, workspace!, url), [scope, nodeId, workspace]);
 
   useEffect(() => {
     if (live && node) void attempt("无法打开子代理会话", () => openTimeline(nodeId, sessionName));
