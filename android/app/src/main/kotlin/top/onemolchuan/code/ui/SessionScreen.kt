@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -97,8 +98,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,6 +107,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -143,12 +145,16 @@ import trizano.hub.v1.handoffSessionRequest
 import trizano.node.v1.Agent
 import trizano.node.v1.AgentMode
 import trizano.node.v1.AgentOption
+import trizano.node.v1.CheckpointAvailability
 import trizano.node.v1.ContextUsage
+import trizano.node.v1.ConversationTruncation
 import trizano.node.v1.DiscussionMode
 import trizano.node.v1.DiscussionParticipant
 import trizano.node.v1.Item
 import trizano.node.v1.ListeningPort
 import trizano.node.v1.ModeLevel
+import trizano.node.v1.PreviewEditResponse
+import trizano.node.v1.PromptState
 import trizano.node.v1.QueuedMessage
 import trizano.node.v1.SendMode
 import trizano.node.v1.Session
@@ -162,10 +168,12 @@ import trizano.node.v1.Workspace
 import trizano.node.v1.answerPromptRequest
 import trizano.node.v1.deleteQueuedMessageRequest
 import trizano.node.v1.deleteSessionRequest
+import trizano.node.v1.editMessageRequest
 import trizano.node.v1.forkSessionRequest
 import trizano.node.v1.interruptRequest
 import trizano.node.v1.knowledgePins
 import trizano.node.v1.listSkillsRequest
+import trizano.node.v1.previewEditRequest
 import trizano.node.v1.questionAnswer
 import trizano.node.v1.regenerateSessionTitleRequest
 import trizano.node.v1.sendMessageRequest
@@ -173,15 +181,22 @@ import trizano.node.v1.updateQueuedMessageRequest
 import trizano.node.v1.updateSessionRequest
 import trizano.node.v1.watchPortsRequest
 import top.onemolchuan.code.net.Hub
-import top.onemolchuan.code.net.UploadedAttachment
 import top.onemolchuan.code.state.AppState
+import top.onemolchuan.code.state.ComposerDraft
+import top.onemolchuan.code.state.DraftAttachment
+import top.onemolchuan.code.state.EditDraft
 import top.onemolchuan.code.state.ResolvedPin
 import top.onemolchuan.code.state.Store
 import top.onemolchuan.code.state.Stream
 import top.onemolchuan.code.state.WebAnnotation
+import top.onemolchuan.code.state.beginEdit
+import top.onemolchuan.code.state.editableUserTurns
 import top.onemolchuan.code.state.elapsedTurnSeconds
+import top.onemolchuan.code.state.exitEdit
 import top.onemolchuan.code.state.formatLiveDuration
 import top.onemolchuan.code.state.formatWebAnnotationsForPrompt
+import top.onemolchuan.code.state.newDraftAttachmentKey
+import top.onemolchuan.code.state.prependWithdrawn
 import top.onemolchuan.code.state.resolveLivePins
 import top.onemolchuan.code.state.sessionTasks
 import top.onemolchuan.code.state.timelineKey
@@ -371,6 +386,28 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     }
 
     val webAnnotations = state.webAnnotations[timelineKey(nodeId, sessionName)].orEmpty()
+    val draft = state.drafts[timelineKey(nodeId, sessionName)] ?: ComposerDraft()
+    val edit = draft.edit
+    val isEditing = edit != null
+    var composerFocusTrigger by remember(nodeId, sessionName) { mutableIntStateOf(0) }
+    var stoppingCount by remember(nodeId, sessionName) { mutableIntStateOf(0) }
+    var editConfirm by remember(nodeId, sessionName) { mutableStateOf<PendingEditConfirm?>(null) }
+    var editSubmitting by remember(nodeId, sessionName) { mutableStateOf(false) }
+
+    LaunchedEffect(running) {
+        if (!running) stoppingCount = 0
+    }
+    val loadedItems = timeline?.items
+    LaunchedEffect(edit?.item, loadedItems) {
+        if (edit != null && loadedItems != null && loadedItems.none { it.id == edit.item }) {
+            editConfirm = null
+            store.updateDraft(nodeId, sessionName) { it.exitEdit() }
+        }
+    }
+    BackHandler(enabled = isEditing) {
+        editConfirm = null
+        store.updateDraft(nodeId, sessionName) { it.exitEdit() }
+    }
 
     suspend fun sendWithMode(
         text: String,
@@ -397,6 +434,60 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     } catch (e: Exception) {
         snackbar.showSnackbar("发送失败：${reason(e)}")
         false
+    }
+
+    suspend fun executeEdit(
+        target: EditDraft,
+        text: String,
+        attachments: List<String>,
+        restoreFiles: Boolean,
+    ): Boolean {
+        val withdraw = text.isEmpty() && attachments.isEmpty()
+        return try {
+            val res = api.editMessage(editMessageRequest {
+                this.session = session.name
+                this.item = target.item
+                this.text = text
+                this.attachments += attachments
+                this.restoreFiles = restoreFiles
+            }).getOrThrow()
+            if (res.hasSession()) store.putSession(nodeId, res.session)
+            store.updateDraft(nodeId, sessionName) { it.exitEdit() }
+            lastTouchedMs = System.currentTimeMillis()
+            snackbar.showSnackbar(
+                when {
+                    withdraw -> "已撤回消息"
+                    restoreFiles -> "已重新发送并回退文件"
+                    else -> "已重新发送"
+                },
+            )
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            snackbar.showSnackbar("${if (withdraw) "撤回失败" else "编辑失败"}：${reason(e)}")
+            false
+        }
+    }
+
+    suspend fun submitEdit(target: EditDraft, text: String, attachments: List<String>): Boolean {
+        val withdraw = text.isEmpty() && attachments.isEmpty()
+        val preview = try {
+            api.previewEdit(previewEditRequest {
+                this.session = session.name
+                this.item = target.item
+            }).getOrThrow()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            snackbar.showSnackbar("${if (withdraw) "撤回失败" else "编辑失败"}：${reason(e)}")
+            return false
+        }
+        if (!needsEditConfirm(preview, withdraw)) {
+            return executeEdit(target, text, attachments, restoreFiles = false)
+        }
+        editConfirm = PendingEditConfirm(target, text, attachments, preview)
+        return false
     }
 
     val openPreview: (Int, String) -> Unit = { port, title ->
@@ -462,6 +553,13 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     }
     val timelineListState = rememberLazyListState()
     val timelineEntries = remember(timeline?.items) { timeline?.items?.let(::groupTimelineEntries) }
+    val editableTurns = remember(timeline?.items, timeline?.earlier, isDiscussion) {
+        editableUserTurns(timeline?.items.orEmpty(), timeline?.earlier ?: 0, isDiscussion)
+    }
+    val editEntryIdx = remember(edit?.item, timelineEntries) {
+        if (edit == null || timelineEntries == null) -1
+        else timelineEntries.indexOfFirst { it is TimelineEntry.Single && it.item.id == edit.item }
+    }
     val answerPromptAction: (Item, trizano.node.v1.PromptOption, List<List<String>>, String) -> Unit = { prompt, option, answers, feedback ->
         attempt("无法回应") {
             api.answerPrompt(answerPromptRequest {
@@ -594,27 +692,47 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                                     }
                                 }
                             }
-                            items(entries, key = { it.key }) { entry ->
-                                when (entry) {
-                                    is TimelineEntry.Tools -> ToolGroupCard(
-                                        tools = entry.items.map { it.tool },
-                                        onInspect = { inspectingTool = it },
-                                    )
-                                    is TimelineEntry.Single -> TimelineItem(
-                                        hub = hub,
-                                        nodeId = nodeId,
-                                        item = entry.item,
-                                        workspace = session.workspace,
-                                        showThinking = showThinking,
-                                        tasksByToolItem = tasksByToolItem,
-                                        childrenByParent = childrenByParent,
-                                        discussionMode = if (isDiscussion && session.hasDiscussion()) session.discussion.modeSnapshot else null,
-                                        onOpenSession = pushSession,
-                                        onJumpToItem = locateInTimeline,
-                                        onInspectTool = { inspectingTool = it },
-                                        onOpenSubagent = openSubagentDetail,
-                                        answer = answerPromptAction,
-                                    )
+                            itemsIndexed(entries, key = { _, it -> it.key }) { idx, entry ->
+                                if (isEditing &&
+                                    entry is TimelineEntry.Single &&
+                                    entry.item.bodyCase == Item.BodyCase.PROMPT &&
+                                    entry.item.prompt.state == PromptState.PROMPT_STATE_PENDING
+                                ) {
+                                    return@itemsIndexed
+                                }
+                                val dimmed = editEntryIdx >= 0 && idx > editEntryIdx
+                                Box(if (dimmed) Modifier.fillMaxWidth().alpha(0.4f) else Modifier.fillMaxWidth()) {
+                                    when (entry) {
+                                        is TimelineEntry.Tools -> ToolGroupCard(
+                                            tools = entry.items.map { it.tool },
+                                            onInspect = { inspectingTool = it },
+                                        )
+                                        is TimelineEntry.Single -> {
+                                            val turnIdx = editableTurns[entry.item.id]
+                                            TimelineItem(
+                                                hub = hub,
+                                                nodeId = nodeId,
+                                                item = entry.item,
+                                                workspace = session.workspace,
+                                                showThinking = showThinking,
+                                                tasksByToolItem = tasksByToolItem,
+                                                childrenByParent = childrenByParent,
+                                                discussionMode = if (isDiscussion && session.hasDiscussion()) session.discussion.modeSnapshot else null,
+                                                onOpenSession = pushSession,
+                                                onJumpToItem = locateInTimeline,
+                                                onInspectTool = { inspectingTool = it },
+                                                onOpenSubagent = openSubagentDetail,
+                                                onEditUser = turnIdx?.let { ti ->
+                                                    { target ->
+                                                        editConfirm = null
+                                                        store.updateDraft(nodeId, sessionName) { it.beginEdit(target.id, ti, target.user) }
+                                                        composerFocusTrigger++
+                                                    }
+                                                },
+                                                answer = answerPromptAction,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -781,6 +899,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             if (session.queuedMessagesCount > 0) {
                 QueuedMessagesStrip(
                     queued = session.queuedMessagesList,
+                    canSteer = !isEditing,
                     onSteer = { q ->
                         attempt("立即插话失败") {
                             val res = api.updateQueuedMessage(updateQueuedMessageRequest {
@@ -853,15 +972,28 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
 
             Composer(
                 placeholder = when {
+                    isEditing -> "修改消息，清空发送即撤回…"
                     isDiscussion && running -> "插话将影响下一轮 · 长按立即注入 · @ 参与者"
                     isDiscussion -> "向讨论室发言（@ 参与者 · /summarize 立即总结）"
                     running -> "发送将排队 · 长按发送立即插话"
                     else -> "输入 / 调用命令或 Skill…"
                 },
                 running = running,
+                text = draft.text,
+                onTextChange = { next -> store.updateDraft(nodeId, sessionName) { it.copy(text = next) } },
+                attachments = draft.attachments,
+                onUpdateAttachments = { f -> store.updateDraft(nodeId, sessionName) { it.copy(attachments = f(it.attachments)) } },
+                editingTurn = edit?.turnIndex,
+                onCancelEdit = {
+                    editConfirm = null
+                    store.updateDraft(nodeId, sessionName) { it.exitEdit() }
+                },
+                stopping = stoppingCount > 0,
+                submitting = editSubmitting,
+                focusTrigger = composerFocusTrigger,
                 accentColor = if ((isClaude || isDiscussion) && !hasCustomAccent) extra.clayEmphasized else MaterialTheme.colorScheme.primary,
                 allowQueueWhileRunning = true,
-                extraHasContent = webAnnotations.isNotEmpty(),
+                extraHasContent = !isEditing && webAnnotations.isNotEmpty(),
                 commands = slashMenuItems,
                 mentionParticipants = if (isDiscussion && session.hasDiscussion()) session.discussion.participantsList else emptyList(),
                 discussionMode = if (isDiscussion && session.hasDiscussion()) session.discussion.modeSnapshot else null,
@@ -883,17 +1015,42 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                     }
                 },
                 onSend = { text, attachments ->
-                    sendWithMode(
-                        text,
-                        attachments,
-                        if (running) SendMode.SEND_MODE_QUEUE else SendMode.SEND_MODE_UNSPECIFIED,
-                        includeAnnotations = true,
-                    )
+                    val activeEdit = edit
+                    if (activeEdit != null) {
+                        submitEdit(activeEdit, text, attachments)
+                    } else {
+                        sendWithMode(
+                            text,
+                            attachments,
+                            if (running) SendMode.SEND_MODE_QUEUE else SendMode.SEND_MODE_UNSPECIFIED,
+                            includeAnnotations = true,
+                        )
+                    }
                 },
-                onSteer = { text, attachments ->
+                onSteer = if (isEditing) null else { text, attachments ->
                     sendWithMode(text, attachments, SendMode.SEND_MODE_STEER, includeAnnotations = true)
                 },
-                onStop = { attempt("无法中断") { api.interrupt(interruptRequest { this.session = session.name }).getOrThrow() } },
+                onStop = {
+                    stoppingCount++
+                    scope.launch {
+                        try {
+                            val res = api.interrupt(interruptRequest {
+                                this.session = session.name
+                                this.withdrawIfOnlyThinking = true
+                            }).getOrThrow()
+                            if (res.hasWithdrawnMessage()) {
+                                store.updateDraft(nodeId, sessionName) { it.prependWithdrawn(res.withdrawnMessage) }
+                                composerFocusTrigger++
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            snackbar.showSnackbar("无法中断：${reason(e)}")
+                        } finally {
+                            stoppingCount = (stoppingCount - 1).coerceAtLeast(0)
+                        }
+                    }
+                },
             ) {
                 if (isDiscussion && session.hasDiscussion()) {
                     PillChip(
@@ -1195,6 +1352,25 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             onHandedOff = { targetNode, createdName ->
                 showHandoff = false
                 nav.push(Route.Session(targetNode, createdName))
+            },
+        )
+    }
+
+    editConfirm?.let { pending ->
+        EditConfirmDialog(
+            pending = pending,
+            agentName = agentProductName(session.agent, agent?.title.orEmpty()),
+            onDismiss = { editConfirm = null },
+            onConfirm = { restoreFiles ->
+                editConfirm = null
+                editSubmitting = true
+                scope.launch {
+                    try {
+                        executeEdit(pending.edit, pending.text, pending.attachments, restoreFiles)
+                    } finally {
+                        editSubmitting = false
+                    }
+                }
             },
         )
     }
@@ -1835,6 +2011,7 @@ private fun PinnedKnowledgeDock(
 @Composable
 private fun QueuedMessagesStrip(
     queued: List<QueuedMessage>,
+    canSteer: Boolean = true,
     onSteer: (QueuedMessage) -> Unit,
     onDelete: (QueuedMessage) -> Unit,
 ) {
@@ -1861,6 +2038,7 @@ private fun QueuedMessagesStrip(
                 )
                 TextButton(
                     onClick = { onSteer(q) },
+                    enabled = canSteer,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                 ) {
                     Text("立即插话", style = MaterialTheme.typography.labelSmall)
@@ -2063,17 +2241,137 @@ private fun HandoffBottomSheet(
     }
 }
 
-private data class DraftAttachment(
-    val key: Long,
-    val name: String,
-    val size: Long = 0L,
-    val uploaded: UploadedAttachment? = null,
-    val preview: ImageBitmap? = null,
+private data class PendingEditConfirm(
+    val edit: EditDraft,
+    val text: String,
+    val attachments: List<String>,
+    val preview: PreviewEditResponse,
 )
+
+private fun needsEditConfirm(preview: PreviewEditResponse, withdraw: Boolean): Boolean {
+    val hasFiles = preview.filesAvailability == CheckpointAvailability.CHECKPOINT_AVAILABILITY_AVAILABLE &&
+        preview.filesCount > 0
+    val filesUnavailable = preview.filesAvailability == CheckpointAvailability.CHECKPOINT_AVAILABILITY_TOO_LARGE ||
+        preview.filesAvailability == CheckpointAvailability.CHECKPOINT_AVAILABILITY_UNAVAILABLE
+    return withdraw ||
+        hasFiles ||
+        filesUnavailable ||
+        preview.droppedTurns > 1 ||
+        preview.running ||
+        preview.truncation == ConversationTruncation.CONVERSATION_TRUNCATION_REBUILD ||
+        preview.queuedMessages > 0
+}
+
+@Composable
+private fun EditConfirmDialog(
+    pending: PendingEditConfirm,
+    agentName: String,
+    onDismiss: () -> Unit,
+    onConfirm: (restoreFiles: Boolean) -> Unit,
+) {
+    val preview = pending.preview
+    val withdraw = pending.text.isEmpty() && pending.attachments.isEmpty()
+    val hasFiles = preview.filesAvailability == CheckpointAvailability.CHECKPOINT_AVAILABILITY_AVAILABLE &&
+        preview.filesCount > 0
+    val filesUnavailable = preview.filesAvailability == CheckpointAvailability.CHECKPOINT_AVAILABILITY_TOO_LARGE ||
+        preview.filesAvailability == CheckpointAvailability.CHECKPOINT_AVAILABILITY_UNAVAILABLE
+    val laterTurns = (preview.droppedTurns - 1).coerceAtLeast(0)
+    val keptTurns = (pending.edit.turnIndex - 1).coerceAtLeast(0)
+    val extra = LocalExtra.current
+
+    val notices = buildList {
+        if (preview.running) add("会先停止当前这一轮")
+        if (laterTurns > 0) add("将清掉之后的 $laterTurns 轮对话")
+        if (preview.queuedMessages > 0) add("排队中的 ${preview.queuedMessages} 条消息也会清掉")
+        if (preview.truncation == ConversationTruncation.CONVERSATION_TRUNCATION_REBUILD) {
+            add("$agentName 不支持原生截断，会开新会话并用前 $keptTurns 轮记录重建上下文")
+        }
+        if (filesUnavailable) {
+            add(
+                preview.filesUnavailableReason.ifBlank {
+                    if (preview.filesAvailability == CheckpointAvailability.CHECKPOINT_AVAILABILITY_TOO_LARGE) {
+                        "当前非 Git 目录体积过大，无法回退文件"
+                    } else {
+                        "缺少可用的文件快照，无法回退文件"
+                    }
+                },
+            )
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(if (withdraw) "撤回这条消息？" else "编辑第 ${pending.edit.turnIndex} 轮消息？")
+        },
+        text = if (notices.isNotEmpty() || hasFiles) {
+            {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (line in notices) {
+                        Text(line, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (hasFiles) {
+                        Text(
+                            "将回退以下 ${preview.filesCount} 个文件：",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 180.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            for (f in preview.filesList) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        f.path,
+                                        Modifier.weight(1f),
+                                        style = Mono,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (f.binary) {
+                                        Text("二进制", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    } else {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            if (f.added > 0) Text("+${f.added}", style = MaterialTheme.typography.labelSmall, color = extra.success)
+                                            if (f.removed > 0) Text("-${f.removed}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else null,
+        confirmButton = {
+            when {
+                hasFiles -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = { onConfirm(false) }) { Text("不回退文件") }
+                    Button(onClick = { onConfirm(true) }) { Text("回退文件") }
+                }
+                filesUnavailable -> Button(onClick = { onConfirm(false) }) { Text("仅截断对话") }
+                withdraw -> Button(onClick = { onConfirm(false) }) { Text("撤回") }
+                else -> Button(onClick = { onConfirm(false) }) { Text("确定") }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
 
 /**
  * Floating elevated message composer matching ccd-android's tactile card styling,
- * supporting attachments, `/` slash commands & skills, server-side queue, and long-press steering.
+ * supporting attachments, `/` slash commands & skills, server-side queue, long-press steering,
+ * and message edit/withdraw mode.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -2087,6 +2385,13 @@ fun Composer(
     extraHasContent: Boolean = false,
     text: String? = null,
     onTextChange: ((String) -> Unit)? = null,
+    attachments: List<DraftAttachment>? = null,
+    onUpdateAttachments: (((List<DraftAttachment>) -> List<DraftAttachment>) -> Unit)? = null,
+    editingTurn: Int? = null,
+    onCancelEdit: (() -> Unit)? = null,
+    stopping: Boolean = false,
+    submitting: Boolean = false,
+    focusTrigger: Int = 0,
     commands: List<SlashMenuItem> = emptyList(),
     mentionParticipants: List<DiscussionParticipant> = emptyList(),
     discussionMode: DiscussionMode? = null,
@@ -2102,9 +2407,12 @@ fun Composer(
     val setText: (String) -> Unit = { next ->
         if (onTextChange != null) onTextChange(next) else ownText = next
     }
+    var ownAttachments by remember(nodeId) { mutableStateOf<List<DraftAttachment>>(emptyList()) }
+    val drafts = attachments ?: ownAttachments
+    val updateAttachments: ((List<DraftAttachment>) -> List<DraftAttachment>) -> Unit = { f ->
+        if (onUpdateAttachments != null) onUpdateAttachments(f) else ownAttachments = f(ownAttachments)
+    }
     var sending by remember { mutableStateOf(false) }
-    val drafts = remember(nodeId) { mutableStateListOf<DraftAttachment>() }
-    var nextKey by remember { mutableStateOf(0L) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbar.current
@@ -2114,14 +2422,21 @@ fun Composer(
     val keyboard = LocalSoftwareKeyboardController.current
     var hadFocus by remember { mutableStateOf(false) }
 
+    LaunchedEffect(focusTrigger) {
+        if (focusTrigger > 0) {
+            focus.requestFocus()
+            keyboard?.show()
+        }
+    }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val targetHub = hub ?: return@rememberLauncherForActivityResult
         val targetNode = nodeId ?: return@rememberLauncherForActivityResult
         for (uri in uris) {
-            val key = ++nextKey
+            val key = newDraftAttachmentKey()
             val (name, size) = queryFileMeta(context.contentResolver, uri)
             val mime = context.contentResolver.getType(uri)
-            drafts += DraftAttachment(key = key, name = name, size = size)
+            updateAttachments { it + DraftAttachment(key = key, name = name, mimeType = mime.orEmpty(), size = size) }
             scope.launch {
                 try {
                     val bytes = withContext(Dispatchers.IO) { readUriBytes(context.contentResolver, uri) }
@@ -2131,29 +2446,37 @@ fun Composer(
                     } else {
                         null
                     }
-                    val idx = drafts.indexOfFirst { it.key == key }
-                    if (idx >= 0) {
-                        drafts[idx] = drafts[idx].copy(
-                            name = uploaded.name,
-                            size = uploaded.size,
-                            uploaded = uploaded,
-                            preview = preview,
-                        )
+                    updateAttachments { list ->
+                        list.map {
+                            if (it.key == key) {
+                                it.copy(
+                                    name = uploaded.name,
+                                    mimeType = uploaded.mimeType,
+                                    size = uploaded.size,
+                                    uploaded = uploaded,
+                                    preview = preview,
+                                )
+                            } else it
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    drafts.removeAll { it.key == key }
+                    updateAttachments { list -> list.filterNot { it.key == key } }
                     snackbar.showSnackbar("上传 $name 失败：${reason(e)}")
                 }
             }
         }
     }
 
+    val isEditing = editingTurn != null
     val uploading = drafts.any { it.uploaded == null }
     val readyIds = drafts.mapNotNull { it.uploaded?.id }
-    val hasContent = currentText.isNotBlank() || readyIds.isNotEmpty() || extraHasContent
-    val canSubmit = enabled && !sending && !uploading && hasContent
+    val hasOwnContent = currentText.isNotBlank() || readyIds.isNotEmpty()
+    val hasContent = hasOwnContent || (!isEditing && extraHasContent)
+    val isWithdraw = isEditing && !hasOwnContent
+    val busy = sending || submitting
+    val canSubmit = enabled && !busy && !uploading && (isEditing || hasContent)
 
     val slashQuery = slashQueryOf(currentText)
     val matchedCommands = remember(slashQuery, commands) {
@@ -2180,6 +2503,7 @@ fun Composer(
         if (!canSubmit) return
         val trimmed = currentText.trim()
         val ids = readyIds.toList()
+        val editingAtDispatch = isEditing
         sending = true
         scope.launch {
             val ok = try {
@@ -2187,9 +2511,9 @@ fun Composer(
             } finally {
                 sending = false
             }
-            if (ok) {
+            if (ok && !editingAtDispatch) {
                 setText("")
-                drafts.clear()
+                updateAttachments { emptyList() }
             }
         }
     }
@@ -2279,13 +2603,43 @@ fun Composer(
                 .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 10.dp)
                 .raisedSurface(LargeShape, lift = 12.dp),
         ) {
+            if (editingTurn != null) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 8.dp, top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(14.dp), tint = accentColor)
+                        Text(
+                            "正在编辑第 ${editingTurn} 轮的消息",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = accentColor,
+                        )
+                    }
+                    TextButton(
+                        onClick = { onCancelEdit?.invoke() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) {
+                        Text("取消", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+
             if (drafts.isNotEmpty()) {
                 LazyRow(
-                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp),
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = if (isEditing) 6.dp else 12.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(drafts, key = { it.key }) { draft ->
-                        DraftAttachmentChip(draft) { drafts.removeAll { it.key == draft.key } }
+                        DraftAttachmentChip(draft, hub, nodeId) {
+                            updateAttachments { list -> list.filterNot { it.key == draft.key } }
+                        }
                     }
                 }
             }
@@ -2296,7 +2650,7 @@ fun Composer(
                     .pointerInput(enabled) {
                         if (enabled) detectTapGestures { focus.requestFocus(); keyboard?.show() }
                     }
-                    .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = if (isEditing && drafts.isEmpty()) 6.dp else 14.dp, bottom = 8.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 BasicTextField(
@@ -2332,7 +2686,16 @@ fun Composer(
                 )
             }
 
-            if (running && allowQueueWhileRunning && currentText.isNotBlank() && !currentText.startsWith("/")) {
+            if (running && stopping && !isEditing) {
+                Text(
+                    "正在停止… 再按一次强制结束",
+                    Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = extra.warning,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else if (!isEditing && running && allowQueueWhileRunning && currentText.isNotBlank() && !currentText.startsWith("/")) {
                 Text(
                     "发送将自动排队 · 长按发送按钮立即插话",
                     Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp),
@@ -2369,24 +2732,29 @@ fun Composer(
                     verticalAlignment = Alignment.CenterVertically,
                 ) { options() }
 
-                val showStop = running && (!allowQueueWhileRunning || !hasContent)
+                val showStop = !isEditing && running && (!allowQueueWhileRunning || !hasContent)
+                val buttonMode = when {
+                    showStop -> 0
+                    isWithdraw -> 1
+                    else -> 2
+                }
                 AnimatedContent(
-                    targetState = showStop,
+                    targetState = buttonMode,
                     transitionSpec = {
                         (fadeIn(tween(120)) + scaleIn(tween(150, easing = EaseSnap), initialScale = 0.7f)) togetherWith fadeOut(tween(80))
                     },
                     label = "composerKey",
-                ) { stopMode ->
+                ) { mode ->
                     val src = remember { MutableInteractionSource() }
-                    if (stopMode) {
-                        Box(
+                    when (mode) {
+                        0 -> Box(
                             Modifier
                                 .size(38.dp)
                                 .pressFeel(src, HapticFeedbackType.LongPress, 0.9f)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.onSurface)
                                 .semantics {
-                                    contentDescription = "停止"
+                                    contentDescription = if (stopping) "正在停止… 再按一次强制结束" else "停止"
                                     role = Role.Button
                                 }
                                 .clickable(interactionSource = src, indication = null, onClick = onStop),
@@ -2399,34 +2767,59 @@ fun Composer(
                                     .background(MaterialTheme.colorScheme.surface),
                             )
                         }
-                    } else {
-                        val bg = if (canSubmit) accentColor else extra.chip
-                        val fg = if (canSubmit) contrastForeground(accentColor) else MaterialTheme.colorScheme.onSurfaceVariant
-                        Box(
-                            Modifier
-                                .size(38.dp)
-                                .pressFeel(src, if (canSubmit) HapticFeedbackType.TextHandleMove else null, 0.9f)
-                                .clip(CircleShape)
-                                .background(bg)
-                                .semantics {
-                                    contentDescription = if (running && allowQueueWhileRunning) "排队发送（长按立即插话）" else "发送"
-                                    role = Role.Button
-                                }
-                                .combinedClickable(
-                                    interactionSource = src,
-                                    indication = null,
-                                    enabled = canSubmit,
-                                    onClick = { dispatch(onSend) },
-                                    onLongClick = if (running && allowQueueWhileRunning && onSteer != null) {
-                                        {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            dispatch(onSteer)
+                        1 -> {
+                            val bg = if (canSubmit) MaterialTheme.colorScheme.error else extra.chip
+                            val fg = if (canSubmit) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onSurfaceVariant
+                            Box(
+                                Modifier
+                                    .height(38.dp)
+                                    .pressFeel(src, if (canSubmit) HapticFeedbackType.TextHandleMove else null, 0.92f)
+                                    .clip(CircleShape)
+                                    .background(bg)
+                                    .semantics {
+                                        contentDescription = "撤回"
+                                        role = Role.Button
+                                    }
+                                    .clickable(interactionSource = src, indication = null, enabled = canSubmit) { dispatch(onSend) }
+                                    .padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("撤回", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = fg)
+                            }
+                        }
+                        else -> {
+                            val bg = if (canSubmit) accentColor else extra.chip
+                            val fg = if (canSubmit) contrastForeground(accentColor) else MaterialTheme.colorScheme.onSurfaceVariant
+                            Box(
+                                Modifier
+                                    .size(38.dp)
+                                    .pressFeel(src, if (canSubmit) HapticFeedbackType.TextHandleMove else null, 0.9f)
+                                    .clip(CircleShape)
+                                    .background(bg)
+                                    .semantics {
+                                        contentDescription = when {
+                                            isEditing -> "发送修改"
+                                            running && allowQueueWhileRunning -> "排队发送（长按立即插话）"
+                                            else -> "发送"
                                         }
-                                    } else null,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = fg, modifier = Modifier.size(17.dp))
+                                        role = Role.Button
+                                    }
+                                    .combinedClickable(
+                                        interactionSource = src,
+                                        indication = null,
+                                        enabled = canSubmit,
+                                        onClick = { dispatch(onSend) },
+                                        onLongClick = if (!isEditing && running && allowQueueWhileRunning && onSteer != null) {
+                                            {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                dispatch(onSteer)
+                                            }
+                                        } else null,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = fg, modifier = Modifier.size(17.dp))
+                            }
                         }
                     }
                 }
@@ -2436,9 +2829,25 @@ fun Composer(
 }
 
 @Composable
-private fun DraftAttachmentChip(draft: DraftAttachment, onRemove: () -> Unit) {
+private fun DraftAttachmentChip(
+    draft: DraftAttachment,
+    hub: Hub?,
+    nodeId: String?,
+    onRemove: () -> Unit,
+) {
     val shape = ControlShape
     val extra = LocalExtra.current
+    val uploaded = draft.uploaded
+    var remotePreview by remember(nodeId, uploaded?.id) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(hub, nodeId, uploaded?.id, draft.preview) {
+        if (draft.preview == null && hub != null && nodeId != null && uploaded != null && uploaded.mimeType.startsWith("image/")) {
+            remotePreview = runCatching {
+                val bytes = hub.fetchAttachmentBytes(nodeId, uploaded.id)
+                withContext(Dispatchers.Default) { decodeSampledBitmap(bytes, 256) }
+            }.getOrNull()
+        }
+    }
+    val thumb = draft.preview ?: remotePreview
     Row(
         Modifier
             .widthIn(max = 220.dp)
@@ -2450,8 +2859,8 @@ private fun DraftAttachmentChip(draft: DraftAttachment, onRemove: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         when {
-            draft.preview != null -> Image(
-                bitmap = draft.preview,
+            thumb != null -> Image(
+                bitmap = thumb,
                 contentDescription = draft.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)),
