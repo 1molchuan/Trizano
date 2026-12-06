@@ -185,10 +185,13 @@ def run(room):
         room.stage("代码实现")
         room.ask(coder, "在当前讨论分支实现或按评审意见修改代码，并运行测试验证。", write = True, parallel = False)
         diff = room.diff()
-        if not diff:
-            return
+        review_prompt = (
+            "审查以下分支改动，无阻塞项请将 STATUS 设为 PASS：\n\n" + diff
+            if diff else
+            "结合实现者的说明审查本轮改动与测试覆盖（分支暂无 diff 或处于 dry-run 试跑），无阻塞项请将 STATUS 设为 PASS。"
+        )
         room.stage("代码评审")
-        res = room.ask(reviewers, "审查以下分支改动，无阻塞项请将 STATUS 设为 PASS：\n\n" + diff, outputs = REVIEW_META)
+        res = room.ask(reviewers, review_prompt, outputs = REVIEW_META)
         if can_stop(room) and all_pass(res):
             return
         if not checkpoint(room):
@@ -197,8 +200,7 @@ def run(room):
 def finale(room):
     room.stage("改动摘要")
     res = room.ask(room.chair, "汇总本次分支的主要改动、测试结果与合并注意事项。", see = "all")
-    if res:
-        room.write("summary.md", res[0].text)
+    room.write("summary.md", res[0].text)
 ```
 
 ### 进阶示例：红蓝审计（暗信息与人工介入）
