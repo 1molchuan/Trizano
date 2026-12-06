@@ -3,9 +3,11 @@ import { useMemo } from "react";
 import { useSetting } from "~/lib/settings";
 import { useAppStore } from "~/state/store";
 
-import { allSessions, matchesQuery, sessionKey, shelves, type DelegationIndex, type Placed } from "./model";
+import { useSidebarView } from "./view";
+
+import { allSessions, matchesQuery, sessionKey, shelves, treeOf, type DelegationIndex, type Placed } from "./model";
 import { SessionRow } from "./SessionRow";
-import { SessionTreeBranch } from "./WorkspaceFolder";
+import { SessionTree } from "./SessionTree";
 
 /** The groups above the machines: pinned sessions, then those working or waiting, from every machine. */
 export function SessionShelves({ query, delegation }: { query: string; delegation: DelegationIndex }) {
@@ -39,6 +41,8 @@ function Shelf({
   delegation?: DelegationIndex;
   searching?: boolean;
 }) {
+  const expanded = useSidebarView((s) => s.expandedParents);
+  const hideChildSessions = useSetting("hideChildSessions");
   if (sessions.length === 0) return null;
   return (
     <section className="flex flex-col gap-0.5" aria-label={title}>
@@ -47,15 +51,7 @@ function Shelf({
         {sessions.map((p) => {
           const key = sessionKey(p.nodeId, p.session.name);
           return delegation ? (
-            <SessionTreeBranch
-              key={key}
-              placed={p}
-              parentNodeId={p.nodeId}
-              delegation={delegation}
-              depth={0}
-              searching={searching}
-              place
-            />
+            <SessionTree key={key} node={treeOf(p, delegation, expanded, searching || hideChildSessions)} place />
           ) : (
             <SessionRow key={key} nodeId={p.nodeId} session={p.session} place />
           );

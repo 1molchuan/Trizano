@@ -25,11 +25,11 @@ import { getSetting, useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { panes } from "~/state/panes";
-import { sessionIdOf, timelineKey, useAppStore, useNode } from "~/state/store";
+import { sessionIdOf, timelineKey, useNode } from "~/state/store";
 import { attempt } from "~/state/toast";
 
-import { SHOWN, aggregateStatus, collectSubtreePlaced, sessionKey, subtreeStats, type DelegationIndex, type Placed } from "./model";
-import { SessionRow } from "./SessionRow";
+import { SHOWN, aggregateStatus, collectSubtreePlaced, treeOf, type DelegationIndex } from "./model";
+import { SessionTree } from "./SessionTree";
 import { TerminalRow } from "./TerminalRow";
 import { folderKey, sidebarView, useSidebarView } from "./view";
 
@@ -50,6 +50,8 @@ export function WorkspaceFolder(props: {
   const key = folderKey(nodeId, workspace.name);
   const collapsed = useSidebarView((s) => s.folded[key] ?? false);
   const all = useSidebarView((s) => s.more[key] ?? false);
+  const expanded = useSidebarView((s) => s.expandedParents);
+  const hideChildSessions = useSetting("hideChildSessions");
   const shown = searching || all ? sessions : sessions.slice(0, SHOWN);
   const open = searching || !collapsed;
   const agg = useMemo(() => {
@@ -125,14 +127,7 @@ export function WorkspaceFolder(props: {
             <TerminalRow key={t.name} nodeId={nodeId} terminal={t} />
           ))}
           {shown.map((s) => (
-            <SessionTreeBranch
-              key={s.name}
-              placed={{ nodeId, session: s }}
-              parentNodeId={nodeId}
-              delegation={delegation}
-              depth={0}
-              searching={searching}
-            />
+            <SessionTree key={s.name} node={treeOf({ nodeId, session: s }, delegation, expanded, searching || hideChildSessions)} />
           ))}
           {!searching && sessions.length > SHOWN && (
             <li className="list-none">
@@ -149,58 +144,6 @@ export function WorkspaceFolder(props: {
         </ul>
       )}
     </li>
-  );
-}
-
-/** Renders a session and its delegated children recursively, however deep; the rows' indent stops at MAX_TREE_DEPTH. */
-export function SessionTreeBranch({
-  placed,
-  parentNodeId,
-  delegation,
-  depth,
-  searching,
-  place = false,
-}: {
-  placed: Placed;
-  parentNodeId: string;
-  delegation: DelegationIndex;
-  depth: number;
-  searching: boolean;
-  place?: boolean;
-}) {
-  const key = sessionKey(placed.nodeId, placed.session.name);
-  const expanded = useSidebarView((s) => s.expandedParents[key]);
-  const hideChildSessions = useSetting("hideChildSessions");
-  const nodes = useAppStore((s) => s.nodes);
-  const kids = searching || hideChildSessions ? [] : (delegation.childrenByParent.get(key) ?? []);
-  const stats = kids.length > 0 ? subtreeStats(key, delegation) : undefined;
-  const open = expanded ?? (stats !== undefined && (stats.running > 0 || stats.waiting > 0));
-  const remoteTitle = depth > 0 && placed.nodeId !== parentNodeId ? (nodes[placed.nodeId]?.node.title ?? placed.nodeId) : undefined;
-
-  return (
-    <>
-      <SessionRow
-        nodeId={placed.nodeId}
-        session={placed.session}
-        place={place && depth === 0}
-        depth={depth}
-        childStats={stats}
-        childrenOpen={open}
-        onToggleChildren={kids.length > 0 ? () => sidebarView.setParentExpanded(key, !open) : undefined}
-        remoteNodeTitle={remoteTitle}
-      />
-      {open &&
-        kids.map((child) => (
-          <SessionTreeBranch
-            key={sessionKey(child.nodeId, child.session.name)}
-            placed={child}
-            parentNodeId={placed.nodeId}
-            delegation={delegation}
-            depth={depth + 1}
-            searching={searching}
-          />
-        ))}
-    </>
   );
 }
 

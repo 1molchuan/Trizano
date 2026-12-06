@@ -14,6 +14,14 @@ export interface DeviceSettings {
   sessionSort: "activity" | "created";
   runningShelf: boolean;
   hideChildSessions: boolean;
+  /** How the sidebar lists sessions under its header. */
+  sidebarGroup: "machine" | "workspace" | "time" | "status";
+  /** Rows end with the time of their last activity. */
+  sidebarShowTime: boolean;
+  /** Rows say on a second line which workspace, machine and worktree branch they are on. */
+  sidebarShowWorkspace: boolean;
+  sidebarShowMachine: boolean;
+  sidebarShowBranch: boolean;
   confirmArchive: boolean;
   confirmDelete: boolean;
   confirmTerminalClose: boolean;
@@ -56,6 +64,11 @@ export const DEFAULT_SETTINGS: DeviceSettings = {
   sessionSort: "activity",
   runningShelf: true,
   hideChildSessions: false,
+  sidebarGroup: "machine",
+  sidebarShowTime: true,
+  sidebarShowWorkspace: false,
+  sidebarShowMachine: false,
+  sidebarShowBranch: false,
   confirmArchive: false,
   confirmDelete: true,
   confirmTerminalClose: true,

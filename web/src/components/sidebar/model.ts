@@ -143,6 +143,51 @@ export interface ChildStats {
   waiting: number;
 }
 
+/** The sidebar's status buckets, for its filter and its status grouping. */
+export type StatusCat = "attn" | "working" | "unread" | "idle";
+
+/**
+ * A session's status bucket: attn waits on the person or failed, working runs
+ * or waits on a running parent that handles it, unread finished unseen, idle
+ * the rest.
+ */
+export function statusCat(
+  nodeId: string,
+  session: Session,
+  nodes: Record<string, NodeData>,
+  isUnread: (nodeId: string, session: Session) => boolean,
+): StatusCat {
+  if (session.attention) {
+    const parent = session.parent?.session ? nodes[session.parent.nodeId || nodeId]?.sessions[session.parent.session] : undefined;
+    return parent?.state === SessionState.RUNNING ? "working" : "attn";
+  }
+  if (session.state === SessionState.RUNNING) return "working";
+  if (session.state === SessionState.FAILED) return "attn";
+  return isUnread(nodeId, session) ? "unread" : "idle";
+}
+
+/** A session as the sidebar lists it, with the delegated children it shows. */
+export interface TreeNode {
+  placed: Placed;
+  /** Its listed children, in order; none when child sessions are hidden or the list is flat. */
+  children: TreeNode[];
+  /** Counts over every descendant in children, however deep. */
+  stats: ChildStats;
+  /** The children show under it. */
+  open: boolean;
+}
+
+/**
+ * The tree under a session: children open on their own while any descendant
+ * runs or waits, until opened or shut by hand. flat lists it alone.
+ */
+export function treeOf(placed: Placed, index: DelegationIndex, expanded: Record<string, boolean>, flat: boolean): TreeNode {
+  const key = sessionKey(placed.nodeId, placed.session.name);
+  const children = flat ? [] : (index.childrenByParent.get(key) ?? []).map((c) => treeOf(c, index, expanded, false));
+  const stats = subtreeStats(key, index);
+  return { placed, children, stats, open: children.length > 0 && (expanded[key] ?? (stats.running > 0 || stats.waiting > 0)) };
+}
+
 export interface DelegationIndex {
   /** Children grouped by parent sessionKey ("parentNodeId/sessions/parentId"), sorted. */
   childrenByParent: Map<string, Placed[]>;
