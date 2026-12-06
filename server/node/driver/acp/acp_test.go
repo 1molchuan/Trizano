@@ -381,7 +381,7 @@ func TestNormalizeACPUsage(t *testing.T) {
 func TestAgyUpdateStepsTodos(t *testing.T) {
 	c := newConn(&captureWriter{}, nil, driver.Spec{})
 	c.sessionID = "s-main"
-	c.agentID = "antigravity"
+	c.agent.ID = "antigravity"
 	line := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-main","update":{"sessionUpdate":"tool_call","toolCallId":"tc1","name":"update_steps","title":"Run update_steps","status":"completed","rawInput":{"steps":[{"title":"读代码","status":"done"},{"title":"改驱动","status":"in_progress"},{"title":"补测试","status":"pending"}]}}}}`
 	if err := c.peer.Dispatch([]byte(line), c); err != nil {
 		t.Fatal(err)

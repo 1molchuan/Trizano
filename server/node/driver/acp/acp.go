@@ -1417,7 +1417,7 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		c.endStream()
 		call := c.updateTool(&u)
 		// agy keeps its plan with its own update_steps tool, which sends the whole list.
-		if c.agentID == "antigravity" && call.Name == "update_steps" {
+		if c.agent.ID == "antigravity" && call.Name == "update_steps" {
 			if call.Input != nil {
 				c.emitItem(stepsItem(c.turnPlanID(), call.Input))
 			}
