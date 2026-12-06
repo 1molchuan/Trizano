@@ -72,6 +72,9 @@ type Node struct {
 // Open loads the node's state from the layout. stop ends the daemon; the
 // Shutdown RPC calls it.
 func Open(ctx context.Context, layout Layout, stop func()) (*Node, error) {
+	if err := ensurePiGuard(layout.PiGuard()); err != nil {
+		return nil, fmt.Errorf("写入 Pi 守卫扩展失败: %w", err)
+	}
 	fs, order := factories(layout)
 	return open(ctx, layout, stop, fs, order)
 }

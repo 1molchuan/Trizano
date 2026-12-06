@@ -29,6 +29,7 @@ func WritableAgentDirs(home string) []string {
 		filepath.Join(home, ".omp"),
 		filepath.Join(home, ".hermes"),
 		filepath.Join(home, ".zcode"),
+		filepath.Join(home, ".pi"),
 	}
 }
 

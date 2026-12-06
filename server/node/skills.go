@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/1molchuan/trizano/server/node/driver/pi"
 )
 
 const managedDelegationSkill = `---
@@ -173,8 +175,21 @@ func installManagedSkill(dir, content string) error {
 	return writeFileAtomic(markerPath, []byte(wantHash), 0o644)
 }
 
+// ensurePiGuard writes Pi's bundled permission guard extension to path when
+// missing or outdated (matched by content SHA-256).
+func ensurePiGuard(path string) error {
+	want := sha256Hex(pi.GuardScript)
+	if cur, err := os.ReadFile(path); err == nil && sha256Hex(cur) == want {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return writeFileAtomic(path, pi.GuardScript, 0o644)
+}
+
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".trizano-skill-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".trizano-tmp-*")
 	if err != nil {
 		return err
 	}
