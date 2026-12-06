@@ -13,16 +13,22 @@ import { TerminalSchema } from "@trizano/proto/node/v1/terminal";
 
 import {
   MAX_TREE_DEPTH,
+  REMOVED_WORKSPACE,
   activityGroups,
   aggregateStatus,
   allSessions,
   buildDelegationIndex,
+  buildSidebar,
   byWorkspace,
   nodeFolderLists,
   shelves,
   sidebarOrder,
   splitCandidates,
   subtreeStats,
+  type SidebarInput,
+  type SidebarSettings,
+  type SidebarViewState,
+  type TreeNode,
 } from "./model";
 
 function session(id: string, workspace: string, updated: number, more: MessageInitShape<typeof SessionSchema> = {}): Session {
@@ -39,10 +45,10 @@ function session(id: string, workspace: string, updated: number, more: MessageIn
 
 function node(id: string, workspaces: string[], sessions: Session[]): NodeData {
   return {
-    node: create(NodeSchema, { name: `nodes/${id}` }),
+    node: create(NodeSchema, { name: `nodes/${id}`, title: id }),
     agents: [],
     workspaces: Object.fromEntries(
-      workspaces.map((w, i) => [w, create(WorkspaceSchema, { name: w, createTime: timestampFromMs(i) })]),
+      workspaces.map((w, i) => [w, create(WorkspaceSchema, { name: w, title: w.slice("workspaces/".length), createTime: timestampFromMs(i) })]),
     ),
     sessions: Object.fromEntries(sessions.map((s) => [s.name, s])),
     terminals: {},
@@ -51,6 +57,40 @@ function node(id: string, workspaces: string[], sessions: Session[]): NodeData {
     settings: undefined,
     rateLimits: {},
   };
+}
+
+const defaultSettings: SidebarSettings = { sessionSort: "activity", sidebarGroup: "machine", hideChildSessions: false };
+const emptyView: SidebarViewState = {
+  folded: {},
+  more: {},
+  expandedParents: {},
+  nodeFolded: {},
+  listShut: false,
+  hiddenStatuses: [],
+  hiddenAgents: [],
+  hiddenNodes: [],
+  showArchived: false,
+};
+const neverUnread = () => false;
+const treeIds = (list: TreeNode[]) => list.map((n) => n.placed.session.name.slice("sessions/".length));
+
+function sidebar(
+  input: Partial<Omit<SidebarInput, "settings" | "view">> & {
+    nodes: Record<string, NodeData>;
+    nodeOrder: string[];
+    settings?: Partial<SidebarSettings>;
+    view?: Partial<SidebarViewState>;
+  },
+) {
+  return buildSidebar({
+    nodes: input.nodes,
+    nodeOrder: input.nodeOrder,
+    settings: { ...defaultSettings, ...input.settings },
+    view: { ...emptyView, ...input.view },
+    focused: input.focused,
+    isUnread: input.isUnread ?? neverUnread,
+    now: input.now ?? 0,
+  });
 }
 
 const archived = { archiveTime: timestampFromMs(1) };
@@ -224,5 +264,149 @@ describe("sidebar model", () => {
     expect(aggregateStatus([unseen, working, idle], isUnread)).toBe("working");
     expect(aggregateStatus([unseen, working, attention], isUnread)).toBe("attention");
     expect(aggregateStatus([idle, attention], isUnread)).toBe("attention");
+  });
+
+  it("machine: keeps nested children out of roots, caps at six with hidden count, and lists all when more is open", () => {
+    const many = {
+      a: node("a", ["workspaces/w1"], [
+        ...Array.from({ length: 8 }, (_, i) => session(`r${i}`, "workspaces/w1", 20 - i)),
+        session("child", "workspaces/w1", 99, { parent: { nodeId: "a", session: "sessions/r0", hopCount: 0 } }),
+      ]),
+    };
+    const capped = sidebar({ nodes: many, nodeOrder: ["a"] });
+    expect(capped.body.kind).toBe("machine");
+    if (capped.body.kind !== "machine") return;
+    const folder = capped.body.nodes[0]!.folders[0]!;
+    expect(treeIds(folder.roots)).toEqual(["r0", "r1", "r2", "r3", "r4", "r5"]);
+    expect(folder.hiddenCount).toBe(2);
+    expect(treeIds(folder.roots[0]!.children)).toEqual(["child"]);
+
+    const expanded = sidebar({ nodes: many, nodeOrder: ["a"], view: { more: { "a/workspaces/w1": true } } });
+    if (expanded.body.kind !== "machine") return;
+    expect(treeIds(expanded.body.nodes[0]!.folders[0]!.roots)).toEqual(["r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7"]);
+    expect(expanded.body.nodes[0]!.folders[0]!.hiddenCount).toBe(0);
+  });
+
+  it("workspace: suffixes workspaces whose title appears on another listed machine, leaving unique titles bare", () => {
+    const res = sidebar({
+      nodes: {
+        kvm: node("kvm", ["workspaces/demo", "workspaces/notes"], []),
+        mac: node("mac", ["workspaces/trizano", "workspaces/notes"], []),
+      },
+      nodeOrder: ["kvm", "mac"],
+      settings: { sidebarGroup: "workspace" },
+    });
+    expect(res.body.kind).toBe("workspace");
+    if (res.body.kind !== "workspace") return;
+    expect(res.body.folders.map((f) => [f.nodeId, f.title, f.nodeSuffix])).toEqual([
+      ["kvm", "demo", undefined],
+      ["kvm", "notes", "kvm"],
+      ["mac", "trizano", undefined],
+      ["mac", "notes", "mac"],
+    ]);
+  });
+
+  it("time: buckets root sessions against local midnight and seven days prior", () => {
+    const now = new Date(2026, 4, 15, 14, 30, 0).getTime();
+    const midnight = new Date(2026, 4, 15, 0, 0, 0).getTime();
+    const day = 86_400_000;
+    const timeNodes = {
+      a: node("a", ["workspaces/w1"], [
+        session("justAfter", "workspaces/w1", midnight + 1),
+        session("atMidnight", "workspaces/w1", midnight),
+        session("justBefore", "workspaces/w1", midnight - 1),
+        session("within7d", "workspaces/w1", midnight - 7 * day),
+        session("past7d", "workspaces/w1", midnight - 7 * day - 1),
+      ]),
+    };
+    const res = sidebar({ nodes: timeNodes, nodeOrder: ["a"], settings: { sidebarGroup: "time" }, now });
+    expect(res.body.kind).toBe("time");
+    if (res.body.kind !== "time") return;
+    expect(res.body.groups.map((g) => [g.id, treeIds(g.roots)])).toEqual([
+      ["today", ["justAfter", "atMidnight"]],
+      ["week", ["justBefore", "within7d"]],
+      ["older", ["past7d"]],
+    ]);
+  });
+
+  it("status: buckets every session flatly by its statusCat and folds idle by default", () => {
+    const statusNodes = {
+      a: node("a", ["workspaces/w1"], [
+        session("runParent", "workspaces/w1", 10, { state: SessionState.RUNNING }),
+        session("childAttnUnderRun", "workspaces/w1", 9, {
+          attention: true,
+          parent: { nodeId: "a", session: "sessions/runParent", hopCount: 0 },
+        }),
+        session("topAttn", "workspaces/w1", 8, { attention: true }),
+        session("childFailed", "workspaces/w1", 7, {
+          state: SessionState.FAILED,
+          parent: { nodeId: "a", session: "sessions/runParent", hopCount: 0 },
+        }),
+        session("childUnread", "workspaces/w1", 6, {
+          parent: { nodeId: "a", session: "sessions/runParent", hopCount: 0 },
+        }),
+        session("idle", "workspaces/w1", 5),
+      ]),
+    };
+    const res = sidebar({
+      nodes: statusNodes,
+      nodeOrder: ["a"],
+      settings: { sidebarGroup: "status" },
+      isUnread: (_n, s) => s.name === "sessions/childUnread",
+    });
+    expect(res.body.kind).toBe("status");
+    if (res.body.kind !== "status") return;
+    expect(res.body.groups.map((g) => [g.id, g.folded, treeIds(g.roots)])).toEqual([
+      ["attn", false, ["topAttn", "childFailed"]],
+      ["working", false, ["runParent", "childAttnUnderRun"]],
+      ["unread", false, ["childUnread"]],
+      ["idle", true, ["idle"]],
+    ]);
+  });
+
+  it("filters: flattens on status filter, hides hidden machines, and puts orphaned archived sessions in removed workspace", () => {
+    const filterNodes = {
+      a: node("a", ["workspaces/w1"], [
+        session("idleParent", "workspaces/w1", 10),
+        session("runChild", "workspaces/w1", 9, {
+          state: SessionState.RUNNING,
+          parent: { nodeId: "a", session: "sessions/idleParent", hopCount: 0 },
+        }),
+        session("keptArchived", "workspaces/w1", 8, archived),
+        session("orphanArchived", "workspaces/deleted", 7, archived),
+      ]),
+      b: node("b", ["workspaces/w2"], [session("bRun", "workspaces/w2", 6, { state: SessionState.RUNNING })]),
+    };
+
+    const statusFiltered = sidebar({
+      nodes: filterNodes,
+      nodeOrder: ["a", "b"],
+      view: { hiddenStatuses: ["idle"] },
+    });
+    expect(statusFiltered.body.kind).toBe("machine");
+    if (statusFiltered.body.kind !== "machine") return;
+    expect(treeIds(statusFiltered.body.nodes[0]!.folders[0]!.roots)).toEqual(["runChild"]);
+    expect(statusFiltered.body.nodes[0]!.folders[0]!.roots[0]!.children).toEqual([]);
+
+    const nodeHidden = sidebar({
+      nodes: filterNodes,
+      nodeOrder: ["a", "b"],
+      view: { hiddenNodes: ["b"] },
+    });
+    if (nodeHidden.body.kind !== "machine") return;
+    expect(nodeHidden.body.nodes.map((m) => m.nodeId)).toEqual(["a"]);
+
+    const withArchived = sidebar({
+      nodes: filterNodes,
+      nodeOrder: ["a"],
+      view: { showArchived: true },
+    });
+    if (withArchived.body.kind !== "machine") return;
+    expect(
+      withArchived.body.nodes[0]!.folders.map((f) => [f.key, f.title, treeIds(f.roots)]),
+    ).toEqual([
+      ["a/workspaces/w1", "w1", ["idleParent", "keptArchived"]],
+      [`a/${REMOVED_WORKSPACE}`, "已移除的工作区", ["orphanArchived"]],
+    ]);
   });
 });
