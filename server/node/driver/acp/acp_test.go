@@ -377,3 +377,27 @@ func TestNormalizeACPUsage(t *testing.T) {
 		})
 	}
 }
+
+func TestAgyUpdateStepsTodos(t *testing.T) {
+	c := newConn(&captureWriter{}, nil, driver.Spec{})
+	c.sessionID = "s-main"
+	c.agentID = "antigravity"
+	line := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-main","update":{"sessionUpdate":"tool_call","toolCallId":"tc1","name":"update_steps","title":"Run update_steps","status":"completed","rawInput":{"steps":[{"title":"读代码","status":"completed"},{"title":"改驱动","status":"in_progress"},{"title":"补测试","status":"pending"}]}}}}`
+	if err := c.peer.Dispatch([]byte(line), c); err != nil {
+		t.Fatal(err)
+	}
+	it := (<-c.events).(driver.Upsert).Item
+	var got []string
+	for _, td := range it.GetTodos().GetTodos() {
+		got = append(got, td.Text+":"+td.State.String())
+	}
+	want := []string{"读代码:TODO_STATE_COMPLETED", "改驱动:TODO_STATE_IN_PROGRESS", "补测试:TODO_STATE_PENDING"}
+	if !strings.HasPrefix(it.Id, "plan") || !slices.Equal(got, want) {
+		t.Fatalf("update_steps item %v", it)
+	}
+	select {
+	case ev := <-c.events:
+		t.Fatalf("update_steps also shown as %v", ev)
+	default:
+	}
+}

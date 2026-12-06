@@ -1220,6 +1220,13 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		}
 		c.endStream()
 		call := c.updateTool(&u)
+		// agy keeps its plan with its own update_steps tool, which sends the whole list.
+		if c.agentID == "antigravity" && call.Name == "update_steps" {
+			if call.Input != nil {
+				c.emitItem(stepsItem(c.turnPlanID(), call.Input))
+			}
+			return nil
+		}
 		c.emitItem(c.tools[u.ToolCallID])
 		if call.Status == nodev1.ToolStatus_TOOL_STATUS_COMPLETED ||
 			call.Status == nodev1.ToolStatus_TOOL_STATUS_FAILED ||
@@ -1233,13 +1240,7 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 			return nil
 		}
 		c.endStream()
-		pid := c.planID.Load()
-		if pid == nil {
-			fresh := c.newItemID("plan")
-			c.planID.CompareAndSwap(nil, &fresh)
-			pid = c.planID.Load()
-		}
-		c.emitItem(planItem(*pid, &u))
+		c.emitItem(planItem(c.turnPlanID(), &u))
 	case "current_mode_update":
 		var u modeUpdate
 		if err := json.Unmarshal(n.Update, &u); err != nil || u.CurrentModeID == "" {
@@ -1607,19 +1608,41 @@ func approvalBody(call *nodev1.ToolCall) string {
 	return ""
 }
 
+// turnPlanID names the plan item of the current turn, made on first use.
+func (c *conn) turnPlanID() string {
+	if c.planID.Load() == nil {
+		fresh := c.newItemID("plan")
+		c.planID.CompareAndSwap(nil, &fresh)
+	}
+	return *c.planID.Load()
+}
+
 func planItem(id string, u *planUpdate) *nodev1.Item {
 	list := &nodev1.TodoList{}
 	for _, e := range u.Entries {
-		state := nodev1.TodoState_TODO_STATE_PENDING
-		switch e.Status {
-		case "in_progress":
-			state = nodev1.TodoState_TODO_STATE_IN_PROGRESS
-		case "completed":
-			state = nodev1.TodoState_TODO_STATE_COMPLETED
-		}
-		list.Todos = append(list.Todos, &nodev1.Todo{Text: e.Content, State: state})
+		list.Todos = append(list.Todos, &nodev1.Todo{Text: e.Content, State: todoState(e.Status)})
 	}
 	return &nodev1.Item{Id: id, Body: &nodev1.Item_Todos{Todos: list}}
+}
+
+// stepsItem is the plan item for agy's update_steps input, {"steps":[{"title","status"}]}.
+func stepsItem(id string, in *structpb.Struct) *nodev1.Item {
+	list := &nodev1.TodoList{}
+	for _, v := range in.Fields["steps"].GetListValue().GetValues() {
+		step := v.GetStructValue().GetFields()
+		list.Todos = append(list.Todos, &nodev1.Todo{Text: step["title"].GetStringValue(), State: todoState(step["status"].GetStringValue())})
+	}
+	return &nodev1.Item{Id: id, Body: &nodev1.Item_Todos{Todos: list}}
+}
+
+func todoState(status string) nodev1.TodoState {
+	switch status {
+	case "in_progress":
+		return nodev1.TodoState_TODO_STATE_IN_PROGRESS
+	case "completed":
+		return nodev1.TodoState_TODO_STATE_COMPLETED
+	}
+	return nodev1.TodoState_TODO_STATE_PENDING
 }
 
 func toolKind(kind string) nodev1.ToolKind {
