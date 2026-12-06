@@ -67,6 +67,7 @@ function saveTitleSettings(nodeId: string, settings: NodeSettings, patch: Partia
     nodeApi(nodeId).system.updateSettings({
       settings: {
         agents: settings.agents,
+        customAgents: settings.customAgents,
         disableAutoTitle: patch.disableAutoTitle ?? settings.disableAutoTitle,
         titleInstructions: patch.titleInstructions ?? settings.titleInstructions,
       },

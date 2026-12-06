@@ -984,8 +984,10 @@ type NodeSettings struct {
 	DisableAutoTitle bool `protobuf:"varint,2,opt,name=disable_auto_title,json=disableAutoTitle,proto3" json:"disable_auto_title,omitempty"`
 	// Optional extra instructions appended to the session title generation prompt.
 	TitleInstructions string `protobuf:"bytes,3,opt,name=title_instructions,json=titleInstructions,proto3" json:"title_instructions,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// User-defined ACP agents offered by this node alongside built-in agents.
+	CustomAgents  []*CustomAgent `protobuf:"bytes,4,rep,name=custom_agents,json=customAgents,proto3" json:"custom_agents,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *NodeSettings) Reset() {
@@ -1039,6 +1041,95 @@ func (x *NodeSettings) GetTitleInstructions() string {
 	return ""
 }
 
+func (x *NodeSettings) GetCustomAgents() []*CustomAgent {
+	if x != nil {
+		return x.CustomAgents
+	}
+	return nil
+}
+
+// CustomAgent configures a user-defined ACP agent launched over stdio.
+type CustomAgent struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Unique agent identifier; lowercase ASCII letters, digits, and hyphens only.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Display name shown in clients.
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// Executable name on PATH or absolute path to launch the ACP agent.
+	Command string `protobuf:"bytes,3,opt,name=command,proto3" json:"command,omitempty"`
+	// Command-line arguments passed to command when probing and starting sessions.
+	Args []string `protobuf:"bytes,4,rep,name=args,proto3" json:"args,omitempty"`
+	// Extra environment variables passed to the process, each in "KEY=VALUE" form.
+	Env           []string `protobuf:"bytes,5,rep,name=env,proto3" json:"env,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CustomAgent) Reset() {
+	*x = CustomAgent{}
+	mi := &file_trizano_node_v1_system_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CustomAgent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CustomAgent) ProtoMessage() {}
+
+func (x *CustomAgent) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_system_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CustomAgent.ProtoReflect.Descriptor instead.
+func (*CustomAgent) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *CustomAgent) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *CustomAgent) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *CustomAgent) GetCommand() string {
+	if x != nil {
+		return x.Command
+	}
+	return ""
+}
+
+func (x *CustomAgent) GetArgs() []string {
+	if x != nil {
+		return x.Args
+	}
+	return nil
+}
+
+func (x *CustomAgent) GetEnv() []string {
+	if x != nil {
+		return x.Env
+	}
+	return nil
+}
+
 type AgentSettings struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The agent is not offered, nor probed.
@@ -1056,7 +1147,7 @@ type AgentSettings struct {
 
 func (x *AgentSettings) Reset() {
 	*x = AgentSettings{}
-	mi := &file_trizano_node_v1_system_proto_msgTypes[15]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1068,7 +1159,7 @@ func (x *AgentSettings) String() string {
 func (*AgentSettings) ProtoMessage() {}
 
 func (x *AgentSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_system_proto_msgTypes[15]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1081,7 +1172,7 @@ func (x *AgentSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentSettings.ProtoReflect.Descriptor instead.
 func (*AgentSettings) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{15}
+	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *AgentSettings) GetDisabled() bool {
@@ -1120,7 +1211,7 @@ type GetSettingsRequest struct {
 
 func (x *GetSettingsRequest) Reset() {
 	*x = GetSettingsRequest{}
-	mi := &file_trizano_node_v1_system_proto_msgTypes[16]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1132,7 +1223,7 @@ func (x *GetSettingsRequest) String() string {
 func (*GetSettingsRequest) ProtoMessage() {}
 
 func (x *GetSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_system_proto_msgTypes[16]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1145,7 +1236,7 @@ func (x *GetSettingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSettingsRequest.ProtoReflect.Descriptor instead.
 func (*GetSettingsRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{16}
+	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{17}
 }
 
 type GetSettingsResponse struct {
@@ -1157,7 +1248,7 @@ type GetSettingsResponse struct {
 
 func (x *GetSettingsResponse) Reset() {
 	*x = GetSettingsResponse{}
-	mi := &file_trizano_node_v1_system_proto_msgTypes[17]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1169,7 +1260,7 @@ func (x *GetSettingsResponse) String() string {
 func (*GetSettingsResponse) ProtoMessage() {}
 
 func (x *GetSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_system_proto_msgTypes[17]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1182,7 +1273,7 @@ func (x *GetSettingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSettingsResponse.ProtoReflect.Descriptor instead.
 func (*GetSettingsResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{17}
+	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *GetSettingsResponse) GetSettings() *NodeSettings {
@@ -1201,7 +1292,7 @@ type UpdateSettingsRequest struct {
 
 func (x *UpdateSettingsRequest) Reset() {
 	*x = UpdateSettingsRequest{}
-	mi := &file_trizano_node_v1_system_proto_msgTypes[18]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1213,7 +1304,7 @@ func (x *UpdateSettingsRequest) String() string {
 func (*UpdateSettingsRequest) ProtoMessage() {}
 
 func (x *UpdateSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_system_proto_msgTypes[18]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1226,7 +1317,7 @@ func (x *UpdateSettingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSettingsRequest.ProtoReflect.Descriptor instead.
 func (*UpdateSettingsRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{18}
+	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *UpdateSettingsRequest) GetSettings() *NodeSettings {
@@ -1245,7 +1336,7 @@ type UpdateSettingsResponse struct {
 
 func (x *UpdateSettingsResponse) Reset() {
 	*x = UpdateSettingsResponse{}
-	mi := &file_trizano_node_v1_system_proto_msgTypes[19]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1257,7 +1348,7 @@ func (x *UpdateSettingsResponse) String() string {
 func (*UpdateSettingsResponse) ProtoMessage() {}
 
 func (x *UpdateSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_system_proto_msgTypes[19]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1270,7 +1361,7 @@ func (x *UpdateSettingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateSettingsResponse.ProtoReflect.Descriptor instead.
 func (*UpdateSettingsResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{19}
+	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *UpdateSettingsResponse) GetSettings() *NodeSettings {
@@ -1293,7 +1384,7 @@ type OpenControlBridgeRequest struct {
 
 func (x *OpenControlBridgeRequest) Reset() {
 	*x = OpenControlBridgeRequest{}
-	mi := &file_trizano_node_v1_system_proto_msgTypes[20]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1305,7 +1396,7 @@ func (x *OpenControlBridgeRequest) String() string {
 func (*OpenControlBridgeRequest) ProtoMessage() {}
 
 func (x *OpenControlBridgeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_system_proto_msgTypes[20]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1318,7 +1409,7 @@ func (x *OpenControlBridgeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenControlBridgeRequest.ProtoReflect.Descriptor instead.
 func (*OpenControlBridgeRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{20}
+	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *OpenControlBridgeRequest) GetKind() isOpenControlBridgeRequest_Kind {
@@ -1381,7 +1472,7 @@ type BridgeHello struct {
 
 func (x *BridgeHello) Reset() {
 	*x = BridgeHello{}
-	mi := &file_trizano_node_v1_system_proto_msgTypes[21]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1393,7 +1484,7 @@ func (x *BridgeHello) String() string {
 func (*BridgeHello) ProtoMessage() {}
 
 func (x *BridgeHello) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_system_proto_msgTypes[21]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1406,7 +1497,7 @@ func (x *BridgeHello) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BridgeHello.ProtoReflect.Descriptor instead.
 func (*BridgeHello) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{21}
+	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *BridgeHello) GetNodeId() string {
@@ -1449,7 +1540,7 @@ type BridgeReply struct {
 
 func (x *BridgeReply) Reset() {
 	*x = BridgeReply{}
-	mi := &file_trizano_node_v1_system_proto_msgTypes[22]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1461,7 +1552,7 @@ func (x *BridgeReply) String() string {
 func (*BridgeReply) ProtoMessage() {}
 
 func (x *BridgeReply) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_system_proto_msgTypes[22]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1474,7 +1565,7 @@ func (x *BridgeReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BridgeReply.ProtoReflect.Descriptor instead.
 func (*BridgeReply) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{22}
+	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *BridgeReply) GetCallId() string {
@@ -1516,7 +1607,7 @@ type OpenControlBridgeResponse struct {
 
 func (x *OpenControlBridgeResponse) Reset() {
 	*x = OpenControlBridgeResponse{}
-	mi := &file_trizano_node_v1_system_proto_msgTypes[23]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1528,7 +1619,7 @@ func (x *OpenControlBridgeResponse) String() string {
 func (*OpenControlBridgeResponse) ProtoMessage() {}
 
 func (x *OpenControlBridgeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_system_proto_msgTypes[23]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1541,7 +1632,7 @@ func (x *OpenControlBridgeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenControlBridgeResponse.ProtoReflect.Descriptor instead.
 func (*OpenControlBridgeResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{23}
+	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *OpenControlBridgeResponse) GetCallId() string {
@@ -1576,7 +1667,7 @@ type SyncRosterRequest struct {
 
 func (x *SyncRosterRequest) Reset() {
 	*x = SyncRosterRequest{}
-	mi := &file_trizano_node_v1_system_proto_msgTypes[24]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1588,7 +1679,7 @@ func (x *SyncRosterRequest) String() string {
 func (*SyncRosterRequest) ProtoMessage() {}
 
 func (x *SyncRosterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_system_proto_msgTypes[24]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1601,7 +1692,7 @@ func (x *SyncRosterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncRosterRequest.ProtoReflect.Descriptor instead.
 func (*SyncRosterRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{24}
+	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *SyncRosterRequest) GetRoot() []byte {
@@ -1628,7 +1719,7 @@ type SyncRosterResponse struct {
 
 func (x *SyncRosterResponse) Reset() {
 	*x = SyncRosterResponse{}
-	mi := &file_trizano_node_v1_system_proto_msgTypes[25]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1640,7 +1731,7 @@ func (x *SyncRosterResponse) String() string {
 func (*SyncRosterResponse) ProtoMessage() {}
 
 func (x *SyncRosterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_system_proto_msgTypes[25]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1653,7 +1744,7 @@ func (x *SyncRosterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncRosterResponse.ProtoReflect.Descriptor instead.
 func (*SyncRosterResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{25}
+	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *SyncRosterResponse) GetStatements() []*v1.Signed {
@@ -1676,7 +1767,7 @@ type InstallBuildRequest struct {
 
 func (x *InstallBuildRequest) Reset() {
 	*x = InstallBuildRequest{}
-	mi := &file_trizano_node_v1_system_proto_msgTypes[26]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1688,7 +1779,7 @@ func (x *InstallBuildRequest) String() string {
 func (*InstallBuildRequest) ProtoMessage() {}
 
 func (x *InstallBuildRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_system_proto_msgTypes[26]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1701,7 +1792,7 @@ func (x *InstallBuildRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstallBuildRequest.ProtoReflect.Descriptor instead.
 func (*InstallBuildRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{26}
+	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *InstallBuildRequest) GetKind() isInstallBuildRequest_Kind {
@@ -1761,7 +1852,7 @@ type InstallBuildStart struct {
 
 func (x *InstallBuildStart) Reset() {
 	*x = InstallBuildStart{}
-	mi := &file_trizano_node_v1_system_proto_msgTypes[27]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1773,7 +1864,7 @@ func (x *InstallBuildStart) String() string {
 func (*InstallBuildStart) ProtoMessage() {}
 
 func (x *InstallBuildStart) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_system_proto_msgTypes[27]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1786,7 +1877,7 @@ func (x *InstallBuildStart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstallBuildStart.ProtoReflect.Descriptor instead.
 func (*InstallBuildStart) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{27}
+	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *InstallBuildStart) GetVersion() string {
@@ -1825,7 +1916,7 @@ type InstallBuildResponse struct {
 
 func (x *InstallBuildResponse) Reset() {
 	*x = InstallBuildResponse{}
-	mi := &file_trizano_node_v1_system_proto_msgTypes[28]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1837,7 +1928,7 @@ func (x *InstallBuildResponse) String() string {
 func (*InstallBuildResponse) ProtoMessage() {}
 
 func (x *InstallBuildResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_system_proto_msgTypes[28]
+	mi := &file_trizano_node_v1_system_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1850,7 +1941,7 @@ func (x *InstallBuildResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InstallBuildResponse.ProtoReflect.Descriptor instead.
 func (*InstallBuildResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{28}
+	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{29}
 }
 
 var File_trizano_node_v1_system_proto protoreflect.FileDescriptor
@@ -1936,14 +2027,21 @@ const file_trizano_node_v1_system_proto_rawDesc = "" +
 	"\x06detail\x18\x02 \x01(\v2!.trizano.node.v1.NodeHealthDetailR\x06detail\x125\n" +
 	"\ahistory\x18\x03 \x03(\v2\x1b.trizano.node.v1.NodeHealthR\ahistory\"\x11\n" +
 	"\x0fShutdownRequest\"\x12\n" +
-	"\x10ShutdownResponse\"\x89\x02\n" +
+	"\x10ShutdownResponse\"\xcc\x02\n" +
 	"\fNodeSettings\x12A\n" +
 	"\x06agents\x18\x01 \x03(\v2).trizano.node.v1.NodeSettings.AgentsEntryR\x06agents\x12,\n" +
 	"\x12disable_auto_title\x18\x02 \x01(\bR\x10disableAutoTitle\x12-\n" +
-	"\x12title_instructions\x18\x03 \x01(\tR\x11titleInstructions\x1aY\n" +
+	"\x12title_instructions\x18\x03 \x01(\tR\x11titleInstructions\x12A\n" +
+	"\rcustom_agents\x18\x04 \x03(\v2\x1c.trizano.node.v1.CustomAgentR\fcustomAgents\x1aY\n" +
 	"\vAgentsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x124\n" +
-	"\x05value\x18\x02 \x01(\v2\x1e.trizano.node.v1.AgentSettingsR\x05value:\x028\x01\"\x99\x01\n" +
+	"\x05value\x18\x02 \x01(\v2\x1e.trizano.node.v1.AgentSettingsR\x05value:\x028\x01\"s\n" +
+	"\vCustomAgent\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
+	"\acommand\x18\x03 \x01(\tR\acommand\x12\x12\n" +
+	"\x04args\x18\x04 \x03(\tR\x04args\x12\x10\n" +
+	"\x03env\x18\x05 \x03(\tR\x03env\"\x99\x01\n" +
 	"\rAgentSettings\x12\x1a\n" +
 	"\bdisabled\x18\x01 \x01(\bR\bdisabled\x12\x18\n" +
 	"\acommand\x18\x02 \x01(\tR\acommand\x12)\n" +
@@ -2022,7 +2120,7 @@ func file_trizano_node_v1_system_proto_rawDescGZIP() []byte {
 	return file_trizano_node_v1_system_proto_rawDescData
 }
 
-var file_trizano_node_v1_system_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_trizano_node_v1_system_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_trizano_node_v1_system_proto_goTypes = []any{
 	(*GetInfoRequest)(nil),            // 0: trizano.node.v1.GetInfoRequest
 	(*GetInfoResponse)(nil),           // 1: trizano.node.v1.GetInfoResponse
@@ -2039,30 +2137,31 @@ var file_trizano_node_v1_system_proto_goTypes = []any{
 	(*ShutdownRequest)(nil),           // 12: trizano.node.v1.ShutdownRequest
 	(*ShutdownResponse)(nil),          // 13: trizano.node.v1.ShutdownResponse
 	(*NodeSettings)(nil),              // 14: trizano.node.v1.NodeSettings
-	(*AgentSettings)(nil),             // 15: trizano.node.v1.AgentSettings
-	(*GetSettingsRequest)(nil),        // 16: trizano.node.v1.GetSettingsRequest
-	(*GetSettingsResponse)(nil),       // 17: trizano.node.v1.GetSettingsResponse
-	(*UpdateSettingsRequest)(nil),     // 18: trizano.node.v1.UpdateSettingsRequest
-	(*UpdateSettingsResponse)(nil),    // 19: trizano.node.v1.UpdateSettingsResponse
-	(*OpenControlBridgeRequest)(nil),  // 20: trizano.node.v1.OpenControlBridgeRequest
-	(*BridgeHello)(nil),               // 21: trizano.node.v1.BridgeHello
-	(*BridgeReply)(nil),               // 22: trizano.node.v1.BridgeReply
-	(*OpenControlBridgeResponse)(nil), // 23: trizano.node.v1.OpenControlBridgeResponse
-	(*SyncRosterRequest)(nil),         // 24: trizano.node.v1.SyncRosterRequest
-	(*SyncRosterResponse)(nil),        // 25: trizano.node.v1.SyncRosterResponse
-	(*InstallBuildRequest)(nil),       // 26: trizano.node.v1.InstallBuildRequest
-	(*InstallBuildStart)(nil),         // 27: trizano.node.v1.InstallBuildStart
-	(*InstallBuildResponse)(nil),      // 28: trizano.node.v1.InstallBuildResponse
-	nil,                               // 29: trizano.node.v1.NodeSettings.AgentsEntry
-	nil,                               // 30: trizano.node.v1.BridgeHello.RenamedEntry
-	(*timestamppb.Timestamp)(nil),     // 31: google.protobuf.Timestamp
-	(*v1.Signed)(nil),                 // 32: trizano.roster.v1.Signed
+	(*CustomAgent)(nil),               // 15: trizano.node.v1.CustomAgent
+	(*AgentSettings)(nil),             // 16: trizano.node.v1.AgentSettings
+	(*GetSettingsRequest)(nil),        // 17: trizano.node.v1.GetSettingsRequest
+	(*GetSettingsResponse)(nil),       // 18: trizano.node.v1.GetSettingsResponse
+	(*UpdateSettingsRequest)(nil),     // 19: trizano.node.v1.UpdateSettingsRequest
+	(*UpdateSettingsResponse)(nil),    // 20: trizano.node.v1.UpdateSettingsResponse
+	(*OpenControlBridgeRequest)(nil),  // 21: trizano.node.v1.OpenControlBridgeRequest
+	(*BridgeHello)(nil),               // 22: trizano.node.v1.BridgeHello
+	(*BridgeReply)(nil),               // 23: trizano.node.v1.BridgeReply
+	(*OpenControlBridgeResponse)(nil), // 24: trizano.node.v1.OpenControlBridgeResponse
+	(*SyncRosterRequest)(nil),         // 25: trizano.node.v1.SyncRosterRequest
+	(*SyncRosterResponse)(nil),        // 26: trizano.node.v1.SyncRosterResponse
+	(*InstallBuildRequest)(nil),       // 27: trizano.node.v1.InstallBuildRequest
+	(*InstallBuildStart)(nil),         // 28: trizano.node.v1.InstallBuildStart
+	(*InstallBuildResponse)(nil),      // 29: trizano.node.v1.InstallBuildResponse
+	nil,                               // 30: trizano.node.v1.NodeSettings.AgentsEntry
+	nil,                               // 31: trizano.node.v1.BridgeHello.RenamedEntry
+	(*timestamppb.Timestamp)(nil),     // 32: google.protobuf.Timestamp
+	(*v1.Signed)(nil),                 // 33: trizano.roster.v1.Signed
 }
 var file_trizano_node_v1_system_proto_depIdxs = []int32{
 	2,  // 0: trizano.node.v1.GetInfoResponse.info:type_name -> trizano.node.v1.NodeInfo
-	31, // 1: trizano.node.v1.NodeInfo.start_time:type_name -> google.protobuf.Timestamp
+	32, // 1: trizano.node.v1.NodeInfo.start_time:type_name -> google.protobuf.Timestamp
 	3,  // 2: trizano.node.v1.NodeInfo.health:type_name -> trizano.node.v1.NodeHealth
-	31, // 3: trizano.node.v1.NodeHealth.sample_time:type_name -> google.protobuf.Timestamp
+	32, // 3: trizano.node.v1.NodeHealth.sample_time:type_name -> google.protobuf.Timestamp
 	4,  // 4: trizano.node.v1.NodeHealthDetail.net_interfaces:type_name -> trizano.node.v1.NetInterface
 	5,  // 5: trizano.node.v1.NodeHealthDetail.disks:type_name -> trizano.node.v1.DiskUsage
 	6,  // 6: trizano.node.v1.NodeHealthDetail.top_cpu:type_name -> trizano.node.v1.ProcessUsage
@@ -2071,40 +2170,41 @@ var file_trizano_node_v1_system_proto_depIdxs = []int32{
 	3,  // 9: trizano.node.v1.WatchHealthResponse.health:type_name -> trizano.node.v1.NodeHealth
 	7,  // 10: trizano.node.v1.WatchHealthResponse.detail:type_name -> trizano.node.v1.NodeHealthDetail
 	3,  // 11: trizano.node.v1.WatchHealthResponse.history:type_name -> trizano.node.v1.NodeHealth
-	29, // 12: trizano.node.v1.NodeSettings.agents:type_name -> trizano.node.v1.NodeSettings.AgentsEntry
-	14, // 13: trizano.node.v1.GetSettingsResponse.settings:type_name -> trizano.node.v1.NodeSettings
-	14, // 14: trizano.node.v1.UpdateSettingsRequest.settings:type_name -> trizano.node.v1.NodeSettings
-	14, // 15: trizano.node.v1.UpdateSettingsResponse.settings:type_name -> trizano.node.v1.NodeSettings
-	21, // 16: trizano.node.v1.OpenControlBridgeRequest.hello:type_name -> trizano.node.v1.BridgeHello
-	22, // 17: trizano.node.v1.OpenControlBridgeRequest.reply:type_name -> trizano.node.v1.BridgeReply
-	30, // 18: trizano.node.v1.BridgeHello.renamed:type_name -> trizano.node.v1.BridgeHello.RenamedEntry
-	32, // 19: trizano.node.v1.SyncRosterRequest.statements:type_name -> trizano.roster.v1.Signed
-	32, // 20: trizano.node.v1.SyncRosterResponse.statements:type_name -> trizano.roster.v1.Signed
-	27, // 21: trizano.node.v1.InstallBuildRequest.start:type_name -> trizano.node.v1.InstallBuildStart
-	15, // 22: trizano.node.v1.NodeSettings.AgentsEntry.value:type_name -> trizano.node.v1.AgentSettings
-	0,  // 23: trizano.node.v1.SystemService.GetInfo:input_type -> trizano.node.v1.GetInfoRequest
-	12, // 24: trizano.node.v1.SystemService.Shutdown:input_type -> trizano.node.v1.ShutdownRequest
-	16, // 25: trizano.node.v1.SystemService.GetSettings:input_type -> trizano.node.v1.GetSettingsRequest
-	18, // 26: trizano.node.v1.SystemService.UpdateSettings:input_type -> trizano.node.v1.UpdateSettingsRequest
-	20, // 27: trizano.node.v1.SystemService.OpenControlBridge:input_type -> trizano.node.v1.OpenControlBridgeRequest
-	8,  // 28: trizano.node.v1.SystemService.GetHealth:input_type -> trizano.node.v1.GetHealthRequest
-	10, // 29: trizano.node.v1.SystemService.WatchHealth:input_type -> trizano.node.v1.WatchHealthRequest
-	24, // 30: trizano.node.v1.SystemService.SyncRoster:input_type -> trizano.node.v1.SyncRosterRequest
-	26, // 31: trizano.node.v1.SystemService.InstallBuild:input_type -> trizano.node.v1.InstallBuildRequest
-	1,  // 32: trizano.node.v1.SystemService.GetInfo:output_type -> trizano.node.v1.GetInfoResponse
-	13, // 33: trizano.node.v1.SystemService.Shutdown:output_type -> trizano.node.v1.ShutdownResponse
-	17, // 34: trizano.node.v1.SystemService.GetSettings:output_type -> trizano.node.v1.GetSettingsResponse
-	19, // 35: trizano.node.v1.SystemService.UpdateSettings:output_type -> trizano.node.v1.UpdateSettingsResponse
-	23, // 36: trizano.node.v1.SystemService.OpenControlBridge:output_type -> trizano.node.v1.OpenControlBridgeResponse
-	9,  // 37: trizano.node.v1.SystemService.GetHealth:output_type -> trizano.node.v1.GetHealthResponse
-	11, // 38: trizano.node.v1.SystemService.WatchHealth:output_type -> trizano.node.v1.WatchHealthResponse
-	25, // 39: trizano.node.v1.SystemService.SyncRoster:output_type -> trizano.node.v1.SyncRosterResponse
-	28, // 40: trizano.node.v1.SystemService.InstallBuild:output_type -> trizano.node.v1.InstallBuildResponse
-	32, // [32:41] is the sub-list for method output_type
-	23, // [23:32] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	30, // 12: trizano.node.v1.NodeSettings.agents:type_name -> trizano.node.v1.NodeSettings.AgentsEntry
+	15, // 13: trizano.node.v1.NodeSettings.custom_agents:type_name -> trizano.node.v1.CustomAgent
+	14, // 14: trizano.node.v1.GetSettingsResponse.settings:type_name -> trizano.node.v1.NodeSettings
+	14, // 15: trizano.node.v1.UpdateSettingsRequest.settings:type_name -> trizano.node.v1.NodeSettings
+	14, // 16: trizano.node.v1.UpdateSettingsResponse.settings:type_name -> trizano.node.v1.NodeSettings
+	22, // 17: trizano.node.v1.OpenControlBridgeRequest.hello:type_name -> trizano.node.v1.BridgeHello
+	23, // 18: trizano.node.v1.OpenControlBridgeRequest.reply:type_name -> trizano.node.v1.BridgeReply
+	31, // 19: trizano.node.v1.BridgeHello.renamed:type_name -> trizano.node.v1.BridgeHello.RenamedEntry
+	33, // 20: trizano.node.v1.SyncRosterRequest.statements:type_name -> trizano.roster.v1.Signed
+	33, // 21: trizano.node.v1.SyncRosterResponse.statements:type_name -> trizano.roster.v1.Signed
+	28, // 22: trizano.node.v1.InstallBuildRequest.start:type_name -> trizano.node.v1.InstallBuildStart
+	16, // 23: trizano.node.v1.NodeSettings.AgentsEntry.value:type_name -> trizano.node.v1.AgentSettings
+	0,  // 24: trizano.node.v1.SystemService.GetInfo:input_type -> trizano.node.v1.GetInfoRequest
+	12, // 25: trizano.node.v1.SystemService.Shutdown:input_type -> trizano.node.v1.ShutdownRequest
+	17, // 26: trizano.node.v1.SystemService.GetSettings:input_type -> trizano.node.v1.GetSettingsRequest
+	19, // 27: trizano.node.v1.SystemService.UpdateSettings:input_type -> trizano.node.v1.UpdateSettingsRequest
+	21, // 28: trizano.node.v1.SystemService.OpenControlBridge:input_type -> trizano.node.v1.OpenControlBridgeRequest
+	8,  // 29: trizano.node.v1.SystemService.GetHealth:input_type -> trizano.node.v1.GetHealthRequest
+	10, // 30: trizano.node.v1.SystemService.WatchHealth:input_type -> trizano.node.v1.WatchHealthRequest
+	25, // 31: trizano.node.v1.SystemService.SyncRoster:input_type -> trizano.node.v1.SyncRosterRequest
+	27, // 32: trizano.node.v1.SystemService.InstallBuild:input_type -> trizano.node.v1.InstallBuildRequest
+	1,  // 33: trizano.node.v1.SystemService.GetInfo:output_type -> trizano.node.v1.GetInfoResponse
+	13, // 34: trizano.node.v1.SystemService.Shutdown:output_type -> trizano.node.v1.ShutdownResponse
+	18, // 35: trizano.node.v1.SystemService.GetSettings:output_type -> trizano.node.v1.GetSettingsResponse
+	20, // 36: trizano.node.v1.SystemService.UpdateSettings:output_type -> trizano.node.v1.UpdateSettingsResponse
+	24, // 37: trizano.node.v1.SystemService.OpenControlBridge:output_type -> trizano.node.v1.OpenControlBridgeResponse
+	9,  // 38: trizano.node.v1.SystemService.GetHealth:output_type -> trizano.node.v1.GetHealthResponse
+	11, // 39: trizano.node.v1.SystemService.WatchHealth:output_type -> trizano.node.v1.WatchHealthResponse
+	26, // 40: trizano.node.v1.SystemService.SyncRoster:output_type -> trizano.node.v1.SyncRosterResponse
+	29, // 41: trizano.node.v1.SystemService.InstallBuild:output_type -> trizano.node.v1.InstallBuildResponse
+	33, // [33:42] is the sub-list for method output_type
+	24, // [24:33] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_trizano_node_v1_system_proto_init() }
@@ -2112,11 +2212,11 @@ func file_trizano_node_v1_system_proto_init() {
 	if File_trizano_node_v1_system_proto != nil {
 		return
 	}
-	file_trizano_node_v1_system_proto_msgTypes[20].OneofWrappers = []any{
+	file_trizano_node_v1_system_proto_msgTypes[21].OneofWrappers = []any{
 		(*OpenControlBridgeRequest_Hello)(nil),
 		(*OpenControlBridgeRequest_Reply)(nil),
 	}
-	file_trizano_node_v1_system_proto_msgTypes[26].OneofWrappers = []any{
+	file_trizano_node_v1_system_proto_msgTypes[27].OneofWrappers = []any{
 		(*InstallBuildRequest_Start)(nil),
 		(*InstallBuildRequest_Chunk)(nil),
 	}
@@ -2126,7 +2226,7 @@ func file_trizano_node_v1_system_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_trizano_node_v1_system_proto_rawDesc), len(file_trizano_node_v1_system_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   31,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

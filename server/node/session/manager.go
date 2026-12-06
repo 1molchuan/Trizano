@@ -148,7 +148,7 @@ func NewManager(ctx context.Context, st *store.Store, publish func(*nodev1.Event
 		publish:            publish,
 		workspaces:         ws,
 		attachments:        att,
-		order:              order,
+		order:              slices.Clone(order),
 		tokens:             NewTokenIssuer(),
 		probeCtx:           probeCtx,
 		stopProbes:         stopProbes,
@@ -376,20 +376,23 @@ func (m *Manager) NodeRoot() string {
 func (m *Manager) RefreshAgents(ctx context.Context, force bool) []*nodev1.Agent {
 	m.mu.Lock()
 	drivers := maps.Clone(m.drivers)
+	order := slices.Clone(m.order)
 	m.mu.Unlock()
-	installed := make([]*nodev1.Agent, len(m.order))
+	installed := make([]*nodev1.Agent, len(order))
 	var wg sync.WaitGroup
-	for i, id := range m.order {
+	for i, id := range order {
 		wg.Go(func() { installed[i] = drivers[id].Agent(ctx) })
 	}
 	wg.Wait()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for i, id := range m.order {
+	for i, id := range order {
 		// A driver set meanwhile describes itself in its Reprobe.
 		if m.drivers[id] == drivers[id] {
 			m.installed[id] = installed[i]
 		}
+	}
+	for _, id := range m.order {
 		m.offer(id, force)
 	}
 	return m.agentList()
@@ -424,12 +427,37 @@ func (m *Manager) agentList() []*nodev1.Agent {
 	return list
 }
 
-// SetDriver makes d the agent's driver. Sessions with a running agent
-// process keep it; the next process starts with d.
+// SetDriver makes d the agent's driver, registering id when new. Sessions with
+// a running agent process keep it; the next process starts with d.
 func (m *Manager) SetDriver(id string, d driver.Driver) {
 	m.mu.Lock()
+	if _, known := m.drivers[id]; known {
+		m.drivers[id] = d
+		m.mu.Unlock()
+		return
+	}
+	m.mu.Unlock()
+	a := d.Agent(m.probeCtx)
+	m.mu.Lock()
 	defer m.mu.Unlock()
+	if _, known := m.drivers[id]; !known {
+		m.order = append(m.order, id)
+	}
 	m.drivers[id] = d
+	m.installed[id] = a
+	m.offer(id, false)
+}
+
+// RemoveDriver stops offering id. Sessions that already have a running process
+// keep it until it stops; new sessions can no longer use id.
+func (m *Manager) RemoveDriver(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.drivers, id)
+	delete(m.installed, id)
+	delete(m.agents, id)
+	delete(m.catalogs, id)
+	m.order = slices.DeleteFunc(m.order, func(s string) bool { return s == id })
 }
 
 // SetDisabled turns off the agents in disabled and on the others, and
@@ -716,6 +744,10 @@ func (m *Manager) learn(agentID string, cat driver.Catalog) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	a := m.agents[agentID]
+	if a == nil {
+		// A removed custom agent may still have a running session whose late catalog arrives here.
+		return
+	}
 	known := catalogOf(a)
 	c := catalogOf(a)
 	if cat.Models != nil {
