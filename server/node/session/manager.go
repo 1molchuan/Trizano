@@ -197,7 +197,7 @@ func delegationDefaultsOf(settings *nodev1.NodeSettings) map[string]delegationDe
 			out[id] = delegationDefault{
 				model:   a.DelegationModel,
 				mode:    a.DelegationMode,
-				options: maps.Clone(a.DelegationOptions),
+				options: a.DelegationOptions,
 			}
 		}
 	}
@@ -688,7 +688,7 @@ func (m *Manager) DelegationDefault(agentID string) (model, mode string, options
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	d := m.delegationDefaults[agentID]
-	return d.model, d.mode, maps.Clone(d.options)
+	return d.model, d.mode, d.options
 }
 
 // Reprobe asks the agent's CLI again, in the background, what it is and

@@ -66,18 +66,18 @@ type NodesListResponse struct {
 }
 
 type DelegateStartRequest struct {
-	TargetNode      string `json:"targetNode,omitempty"`
-	TargetWorkspace string `json:"targetWorkspace,omitempty"`
+	TargetNode      string            `json:"targetNode,omitempty"`
+	TargetWorkspace string            `json:"targetWorkspace,omitempty"`
 	Agent           string            `json:"agent"`
 	Model           string            `json:"model,omitempty"`
 	Mode            string            `json:"mode,omitempty"`
 	Options         map[string]string `json:"options,omitempty"`
 	Title           string            `json:"title,omitempty"`
-	Task            string `json:"task"`
-	WorktreeBranch  string `json:"worktreeBranch,omitempty"`
-	WorktreeBase    string `json:"worktreeBase,omitempty"`
-	Watch           bool   `json:"watch,omitempty"`
-	Note            string `json:"note,omitempty"`
+	Task            string            `json:"task"`
+	WorktreeBranch  string            `json:"worktreeBranch,omitempty"`
+	WorktreeBase    string            `json:"worktreeBase,omitempty"`
+	Watch           bool              `json:"watch,omitempty"`
+	Note            string            `json:"note,omitempty"`
 
 	// Filled by the originating node before forwarding across the hub bridge.
 	CallerNodeID  string `json:"callerNodeId,omitempty"`
@@ -88,18 +88,18 @@ type DelegateStartRequest struct {
 }
 
 type DelegateStartResponse struct {
-	NodeID         string `json:"nodeId"`
-	Session        string `json:"session"`
-	Title          string `json:"title"`
+	NodeID         string            `json:"nodeId"`
+	Session        string            `json:"session"`
+	Title          string            `json:"title"`
 	Agent          string            `json:"agent"`
 	Model          string            `json:"model,omitempty"`
 	Mode           string            `json:"mode,omitempty"`
 	Options        map[string]string `json:"options,omitempty"`
 	Workspace      string            `json:"workspace"`
-	WorktreePath   string `json:"worktreePath,omitempty"`
-	WorktreeBranch string `json:"worktreeBranch,omitempty"`
-	WatchID        string `json:"watchId,omitempty"`
-	WatchState     string `json:"watchState,omitempty"`
+	WorktreePath   string            `json:"worktreePath,omitempty"`
+	WorktreeBranch string            `json:"worktreeBranch,omitempty"`
+	WatchID        string            `json:"watchId,omitempty"`
+	WatchState     string            `json:"watchState,omitempty"`
 }
 
 type ThreadListRequest struct {
@@ -302,15 +302,15 @@ type WatchDeliverResponse struct {
 }
 
 type DiscussParticipantSpec struct {
-	ID                string `json:"id,omitempty"`
-	Name              string `json:"name,omitempty"`
+	ID                string            `json:"id,omitempty"`
+	Name              string            `json:"name,omitempty"`
 	Agent             string            `json:"agent"`
 	Model             string            `json:"model,omitempty"`
 	Mode              string            `json:"mode,omitempty"`
 	Options           map[string]string `json:"options,omitempty"`
 	Role              string            `json:"role,omitempty"`
-	CustomInstruction string `json:"customInstruction,omitempty"`
-	Session           string `json:"session,omitempty"`
+	CustomInstruction string            `json:"customInstruction,omitempty"`
+	Session           string            `json:"session,omitempty"`
 }
 
 type DiscussStartRequest struct {

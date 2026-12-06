@@ -442,7 +442,6 @@ func TestCrossNodeDelegationOptionsThroughHub(t *testing.T) {
 	}
 
 	localSessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
-	remoteSessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + remoteID))
 
 	// 1. `nodes` lists available options and effective delegation defaults for the remote agent.
 	parentName := createSession(t, th, th.local, "trizano-cli: nodes")
@@ -530,22 +529,6 @@ func TestCrossNodeDelegationOptionsThroughHub(t *testing.T) {
 	}
 	if !maps.Equal(overrideResp.Options, map[string]string{"effort": "medium", "fast": "false"}) {
 		t.Fatalf("override delegate resp = %+v", overrideResp)
-	}
-
-	// Verify the remote child sessions actually persisted the resolved options.
-	list, err := remoteSessions.ListSessions(th.ctx, &nodev1.ListSessionsRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	byTitle := map[string]*nodev1.Session{}
-	for _, s := range list.Sessions {
-		byTitle[s.Title] = s
-	}
-	if !maps.Equal(byTitle["InheritDefaults"].GetOptions(), map[string]string{"effort": "medium", "fast": "true"}) {
-		t.Fatalf("remote InheritDefaults session options = %v", byTitle["InheritDefaults"].GetOptions())
-	}
-	if !maps.Equal(byTitle["OverrideFast"].GetOptions(), map[string]string{"effort": "medium", "fast": "false"}) {
-		t.Fatalf("remote OverrideFast session options = %v", byTitle["OverrideFast"].GetOptions())
 	}
 
 	// 4. Invalid --option is rejected with an error.

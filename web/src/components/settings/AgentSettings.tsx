@@ -29,7 +29,7 @@ import { Hint } from "~/components/ui/hint";
 import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
-import { choiceTitle, isBoolean, optionsOf, pruneOptions } from "~/lib/agentOptions";
+import { isBoolean, optionsOf, pruneOptions, valueTitle } from "~/lib/agentOptions";
 import { getSetting } from "~/lib/settings";
 import { nodeApi } from "~/rpc/client";
 import { useAppStore } from "~/state/store";
@@ -460,44 +460,35 @@ function AgentRow({ nodeId, agent, settings }: { nodeId: string; agent: Agent; s
                     </select>
                   </label>
                 )}
-                {options.map((opt) => {
-                  const defLabel = isBoolean(opt)
-                    ? opt.defaultValue === "true"
-                      ? "开"
-                      : opt.defaultValue === "false"
-                        ? "关"
-                        : ""
-                    : choiceTitle(opt, opt.defaultValue);
-                  return (
-                    <label key={opt.id} className="flex flex-col gap-1">
-                      <span className="text-xs">{opt.title || opt.id}</span>
-                      <select
-                        value={own?.delegationOptions[opt.id] ?? ""}
-                        onChange={(e) => {
-                          const next = { ...(own?.delegationOptions ?? {}) };
-                          if (e.target.value === "") delete next[opt.id];
-                          else next[opt.id] = e.target.value;
-                          void updateAgent(nodeId, settings, agent.id, { delegationOptions: next });
-                        }}
-                        className="h-8 rounded-md border border-input bg-background px-2 text-foreground text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <option value="">{defLabel ? `跟随智能体默认（${defLabel}）` : "跟随智能体默认"}</option>
-                        {isBoolean(opt) ? (
-                          <>
-                            <option value="true">开</option>
-                            <option value="false">关</option>
-                          </>
-                        ) : (
-                          opt.choices.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.title || c.id}
-                            </option>
-                          ))
-                        )}
-                      </select>
-                    </label>
-                  );
-                })}
+                {options.map((opt) => (
+                  <label key={opt.id} className="flex flex-col gap-1">
+                    <span className="text-xs">{opt.title || opt.id}</span>
+                    <select
+                      value={own?.delegationOptions[opt.id] ?? ""}
+                      onChange={(e) => {
+                        const next = { ...(own?.delegationOptions ?? {}) };
+                        if (e.target.value === "") delete next[opt.id];
+                        else next[opt.id] = e.target.value;
+                        void updateAgent(nodeId, settings, agent.id, { delegationOptions: next });
+                      }}
+                      className="h-8 rounded-md border border-input bg-background px-2 text-foreground text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <option value="">跟随智能体默认（{valueTitle(opt, opt.defaultValue)}）</option>
+                      {isBoolean(opt) ? (
+                        <>
+                          <option value="true">开</option>
+                          <option value="false">关</option>
+                        </>
+                      ) : (
+                        opt.choices.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.title || c.id}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </label>
+                ))}
               </div>
             )}
           </div>

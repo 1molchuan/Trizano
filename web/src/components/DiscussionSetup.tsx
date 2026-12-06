@@ -16,7 +16,7 @@ import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Switch } from "~/components/ui/switch";
-import { accepts, choiceTitle, isBoolean, modelOf, optionsOf, pruneOptions } from "~/lib/agentOptions";
+import { accepts, isBoolean, modelOf, optionsOf, pruneOptions, valueTitle } from "~/lib/agentOptions";
 import {
   brokenModeEditTarget,
   defaultDiscussionForMode,
@@ -54,11 +54,6 @@ function effectiveOptionDefault(opt: AgentOption, delegationOptions: Record<stri
   const configured = delegationOptions?.[opt.id];
   if (configured !== undefined && accepts(opt, configured)) return configured;
   return opt.defaultValue;
-}
-
-function optionValueLabel(opt: AgentOption, value: string): string {
-  if (isBoolean(opt)) return value === "true" ? "开" : value === "false" ? "关" : "";
-  return choiceTitle(opt, value);
 }
 
 /**
@@ -632,7 +627,7 @@ export function DiscussionSetup({
 
                   {agentOptions.map((opt) => {
                     const optTitle = opt.title || opt.id;
-                    const defLabel = optionValueLabel(opt, effectiveOptionDefault(opt, agentSettings?.delegationOptions));
+                    const defLabel = valueTitle(opt, effectiveOptionDefault(opt, agentSettings?.delegationOptions));
                     return (
                       <label
                         key={opt.id}
@@ -652,7 +647,7 @@ export function DiscussionSetup({
                           }}
                           className="max-w-24 truncate bg-transparent py-0.5 text-foreground text-xs outline-none"
                         >
-                          <option value="">{defLabel ? `默认（${defLabel}）` : "默认"}</option>
+                          <option value="">默认（{defLabel}）</option>
                           {isBoolean(opt) ? (
                             <>
                               <option value="true">开</option>
