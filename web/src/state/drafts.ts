@@ -163,7 +163,7 @@ export function prependWithdrawnDraft(scope: string, msg: UserMessage) {
   updateDraft(scope, (d) => ({
     ...d,
     text: msg.text ? (d.text ? `${msg.text}\n${d.text}` : msg.text) : d.text,
-    attachments: msg.attachments.length > 0 ? [...msg.attachments.map(toDraftAttachment), ...d.attachments] : d.attachments,
+    attachments: [...msg.attachments.map(toDraftAttachment), ...d.attachments],
   }));
 }
 

@@ -299,7 +299,7 @@ export function SessionView({
                 onAnswer={handlers.onAnswer}
                 onHandoff={(cutoffTurn = 0) => openHandoff(cutoffTurn)}
                 onFork={isDiscussion ? undefined : (cutoffTurn) => void handleFork(cutoffTurn)}
-                onEditMessage={isDiscussion ? undefined : handleEditMessage}
+                onEditMessage={handleEditMessage}
                 editingItemId={editingItemId}
                 onOpenFile={handlers.onOpenFile}
                 onRunCommand={handlers.onRunCommand}

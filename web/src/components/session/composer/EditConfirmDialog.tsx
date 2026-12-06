@@ -54,12 +54,7 @@ export function editConfirmSpec(
   if (preview.running) notices.push("会先停止当前这一轮");
   if (preview.queuedMessages > 0) notices.push(`排队中的 ${preview.queuedMessages} 条消息也会清掉`);
   if (rebuild) notices.push(`${agentTitle} 不支持原生截断，会开新会话并用前 ${turnIndex - 1} 轮记录重建上下文`);
-  if (filesUnavailable) {
-    const reason =
-      preview.filesUnavailableReason ||
-      (preview.filesAvailability === CheckpointAvailability.TOO_LARGE ? "非 Git 目录且文件过多" : "无可用快照");
-    notices.push(`无法回退文件：${reason}`);
-  }
+  if (filesUnavailable) notices.push(`无法回退文件：${preview.filesUnavailableReason}`);
   if (!withdraw && !canRestoreFiles && notices.length === 0) return undefined;
   return {
     title: withdraw ? "撤回这条消息？" : canRestoreFiles ? "重发并回退文件？" : "确认重新发送？",

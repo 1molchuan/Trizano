@@ -67,8 +67,8 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
   const { text: draft, prompt: promptDraft } = useDraft(draftScope);
   const setDraft = (text: string) => updateDraft(draftScope, (d) => ({ ...d, text }));
   const [busy, setBusy] = useState(false);
-  const [stopping, setStopping] = useState(false);
-  const stoppingCount = useRef(0);
+  const [stops, setStops] = useState(0);
+  const stopping = stops > 0;
   const inFlight = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -91,12 +91,6 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
   const sideTimeline = useTimeline(nodeId, sideName ?? "");
   const agent = useNode(nodeId)?.agents.find((a) => a.id === sideSession?.agent);
   const running = sideSession?.state === SessionState.RUNNING;
-  useEffect(() => {
-    if (!running) {
-      stoppingCount.current = 0;
-      setStopping(false);
-    }
-  }, [running, sideName]);
   const handlers = useSessionHandlers(nodeId, sideName ?? "", scope);
   const items = sideTimeline?.items;
 
@@ -192,14 +186,8 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
 
   const stop = () => {
     if (!sideName) return;
-    stoppingCount.current++;
-    setStopping(true);
-    const target = sideName;
-    const targetDraft = draftScope;
-    void interruptWithWithdraw(nodeId, target, targetDraft, "无法停止").finally(() => {
-      stoppingCount.current = Math.max(0, stoppingCount.current - 1);
-      if (stoppingCount.current === 0) setStopping(false);
-    });
+    setStops((n) => n + 1);
+    void interruptWithWithdraw(nodeId, sideName, draftScope, "无法停止").finally(() => setStops((n) => n - 1));
   };
 
   return (

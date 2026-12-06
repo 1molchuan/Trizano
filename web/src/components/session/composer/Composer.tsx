@@ -510,8 +510,7 @@ export function Composer({
             }}
             onKeyDown={(e) => {
               if (isComposing(e.nativeEvent) || commandMenu.onKeyDown(e)) return;
-              if (e.key === "Enter" && e.altKey && !e.shiftKey) {
-                if (!canSteer) return;
+              if (e.key === "Enter" && e.altKey && !e.shiftKey && canSteer) {
                 e.preventDefault();
                 void steerNow();
                 return;
@@ -879,8 +878,7 @@ export function SessionComposer({
   const hasDiscussionEntries = useMemo(() => (items ?? []).some((it) => it.body.case === "discussion"), [items]);
   const [summarizing, setSummarizing] = useState(false);
   const [editConfirm, setEditConfirm] = useState<{ spec: EditConfirmSpec; resolve: (choice: EditConfirmChoice) => void }>();
-  const stoppingCount = useRef(0);
-  const [stopping, setStopping] = useState(false);
+  const [stops, setStops] = useState(0);
 
   // Leave edit mode and restore the saved draft if the edited message disappears from the timeline.
   useEffect(() => {
@@ -889,25 +887,12 @@ export function SessionComposer({
     }
   }, [edit, items, scope]);
 
-  useEffect(() => {
-    if (!running) {
-      stoppingCount.current = 0;
-      setStopping(false);
-    }
-  }, [running, session.name]);
-
   const askEditConfirm = (spec: EditConfirmSpec) =>
     new Promise<EditConfirmChoice>((resolve) => setEditConfirm({ spec, resolve }));
 
   const handleStop = () => {
-    stoppingCount.current++;
-    setStopping(true);
-    const targetSession = session.name;
-    const targetScope = scope;
-    void interruptWithWithdraw(nodeId, targetSession, targetScope).finally(() => {
-      stoppingCount.current = Math.max(0, stoppingCount.current - 1);
-      if (stoppingCount.current === 0) setStopping(false);
-    });
+    setStops((n) => n + 1);
+    void interruptWithWithdraw(nodeId, session.name, scope).finally(() => setStops((n) => n - 1));
   };
 
   const summarizeNow = async () => {
@@ -987,7 +972,7 @@ export function SessionComposer({
                   : "继续对话")
         }
         running={running}
-        stopping={stopping}
+        stopping={stops > 0}
         text={text}
         onTextChange={setText}
         attachments={attachments}

@@ -29,7 +29,6 @@ import { Hint } from "~/components/ui/hint";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
 import { diffAnnotationLine } from "~/lib/diff";
-import { isDiscussionSession } from "~/lib/discussion";
 import { usePrefs, type NewSessionPrefs } from "~/lib/prefs";
 import { markSeen } from "~/lib/seen";
 import { mergeSkillCommands, useWorkspaceSkills } from "~/lib/skills";
@@ -145,7 +144,6 @@ function PanelChat({ nodeId, agents, sessionName }: { nodeId: string; agents: Ag
   if (!session) return <Notice>{live ? "找不到这个会话" : <Spinner />}</Notice>;
   const key = wsKey(nodeId, session.workspace);
   const agent = agents.find((a) => a.id === session.agent);
-  const isDiscussion = isDiscussionSession(session);
   const handleEditMessage = (item: Item, turnIndex: number) => {
     if (item.body.case === "user") enterEditDraft(scope, item.id, turnIndex, item.body.value);
   };
@@ -168,7 +166,7 @@ function PanelChat({ nodeId, agents, sessionName }: { nodeId: string; agents: Ag
         earlier={timeline?.earlier ?? 0}
         onLoadEarlier={() => attempt("无法加载更早的对话", () => loadTimeline(nodeId, sessionName, true))}
         onAnswer={handlers.onAnswer}
-        onEditMessage={isDiscussion ? undefined : handleEditMessage}
+        onEditMessage={handleEditMessage}
         editingItemId={editingItemId}
         onOpenFile={handlers.onOpenFile}
         onRunCommand={handlers.onRunCommand}
