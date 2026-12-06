@@ -174,7 +174,7 @@ func newChannel(ch *hubv1.NotifyChannel) (Channel, error) {
 	case *hubv1.NotifyChannel_Telegram:
 		return newTelegram(ch)
 	case *hubv1.NotifyChannel_Lark:
-		return nil, connect.NewError(connect.CodeUnimplemented, "尚未实现")
+		return newLark(ch)
 	default:
 		return nil, connect.NewError(connect.CodeInvalidArgument, "缺少渠道配置")
 	}

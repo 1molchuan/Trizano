@@ -328,16 +328,13 @@ func (l *lark) Receive(ctx context.Context, in Inbox) error {
 	var (
 		cfg            larkClientConfig
 		backoff        = larkMinBackoff
-		attempts       int
 		firstReconnect bool
 	)
 
+	// waitReconnect fails only when ctx ends: the hub keeps reconnecting
+	// however often it fails, ignoring the server's ReconnectCount.
 	waitReconnect := func(err error) error {
 		in.State(hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_CONNECTING, err)
-		attempts++
-		if cfg.ReconnectCount > 0 && attempts > cfg.ReconnectCount {
-			return err
-		}
 		var d time.Duration
 		if cfg.ReconnectInterval > 0 {
 			d = time.Duration(cfg.ReconnectInterval) * time.Second
@@ -365,11 +362,8 @@ func (l *lark) Receive(ctx context.Context, in Inbox) error {
 			if errors.As(err, &authErr) {
 				return err
 			}
-			if waitErr := waitReconnect(err); waitErr != nil {
-				if ctx.Err() != nil {
-					return nil
-				}
-				return waitErr
+			if waitReconnect(err) != nil {
+				return nil
 			}
 			continue
 		}
@@ -379,7 +373,6 @@ func (l *lark) Receive(ctx context.Context, in Inbox) error {
 
 		conn.SetReadLimit(1 << 20)
 		backoff = larkMinBackoff
-		attempts = 0
 		firstReconnect = true
 		in.State(hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_READY, nil)
 
@@ -389,11 +382,8 @@ func (l *lark) Receive(ctx context.Context, in Inbox) error {
 			return nil
 		}
 		_ = conn.CloseNow()
-		if waitErr := waitReconnect(err); waitErr != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return waitErr
+		if waitReconnect(err) != nil {
+			return nil
 		}
 	}
 }
@@ -700,7 +690,8 @@ func marshalLarkCard(n Notice, route int64) ([]byte, error) {
 	}
 
 	return json.Marshal(map[string]any{
-		"config": map[string]any{"wide_screen_mode": true},
+		// update_multi makes the card shared, which PATCH needs to edit it.
+		"config": map[string]any{"wide_screen_mode": true, "update_multi": true},
 		"header": map[string]any{
 			"title":    plainText(n.Title),
 			"template": template,
