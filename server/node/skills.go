@@ -126,18 +126,12 @@ func ensureDelegationSkills(homeDir string) {
 // home directory already exists, respecting HERMES_HOME and active_profile.
 func hermesSkillRoots(homeDir, hermesHomeEnv string) []string {
 	target := strings.TrimSpace(hermesHomeEnv)
-	if target != "" {
-		if target == "~" {
-			target = homeDir
-		} else if rest, ok := strings.CutPrefix(target, "~/"); ok {
-			target = filepath.Join(homeDir, rest)
-		}
-	} else {
+	if target == "" {
 		base := filepath.Join(homeDir, ".hermes")
 		target = base
 		if raw, err := os.ReadFile(filepath.Join(base, "active_profile")); err == nil {
 			profile := strings.TrimSpace(string(raw))
-			if profile != "" && profile != "default" && !strings.ContainsAny(profile, `/\`) && profile != "." && profile != ".." {
+			if profile != "" && profile != "default" {
 				target = filepath.Join(base, "profiles", profile)
 			}
 		}
