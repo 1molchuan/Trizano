@@ -785,15 +785,6 @@ func TestArgsReadOnly(t *testing.T) {
 	if strings.Contains(rwArgs, "--disallowedTools") {
 		t.Fatalf("non-ReadOnly args unexpectedly contain --disallowedTools: %s", rwArgs)
 	}
-
-	scopedArgs := strings.Join(args(driver.Spec{
-		ReadOnly:   true,
-		WriteScope: []string{"docs/**"},
-		Settings:   driver.Settings{Model: "default", Mode: "default"},
-	}, "S"), " ")
-	if strings.Contains(scopedArgs, "--disallowedTools") {
-		t.Fatalf("scoped ReadOnly args unexpectedly contain --disallowedTools: %s", scopedArgs)
-	}
 }
 
 func newReadyConn() (*fakeProcess, *conn) {

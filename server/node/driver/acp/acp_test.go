@@ -377,28 +377,3 @@ func TestNormalizeACPUsage(t *testing.T) {
 		})
 	}
 }
-
-func TestEditToolPathsFromLocations(t *testing.T) {
-	c := newConn(&captureWriter{}, nil, driver.Spec{})
-	c.sessionID = "s-main"
-
-	line := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-main","update":{"sessionUpdate":"tool_call","toolCallId":"ed1","kind":"edit","title":"Edit docs","locations":[{"path":"docs/a.md"},{"path":"docs/b.md"}]}}}`
-	if err := c.peer.Dispatch([]byte(line), c); err != nil {
-		t.Fatal(err)
-	}
-	tool := (<-c.events).(driver.Upsert).Item.GetTool()
-	changes := tool.GetFileChanges().GetChanges()
-	if len(changes) != 2 || changes[0].Path != "docs/a.md" || changes[1].Path != "docs/b.md" {
-		t.Fatalf("FileChanges = %v, want [docs/a.md, docs/b.md]", changes)
-	}
-
-	rawLine := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-main","update":{"sessionUpdate":"tool_call","toolCallId":"ed2","kind":"edit","rawInput":{"TargetFile":"docs/c.md"}}}}`
-	if err := c.peer.Dispatch([]byte(rawLine), c); err != nil {
-		t.Fatal(err)
-	}
-	tool2 := (<-c.events).(driver.Upsert).Item.GetTool()
-	changes2 := tool2.GetFileChanges().GetChanges()
-	if len(changes2) != 1 || changes2[0].Path != "docs/c.md" {
-		t.Fatalf("rawInput FileChanges = %v, want [docs/c.md]", changes2)
-	}
-}

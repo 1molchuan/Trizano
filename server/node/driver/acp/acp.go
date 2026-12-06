@@ -1470,9 +1470,6 @@ func (c *conn) updateTool(u *toolCallUpdate) *nodev1.ToolCall {
 	if u.Content != nil {
 		applyContent(call, *u.Content)
 	}
-	if call.Kind == nodev1.ToolKind_TOOL_KIND_EDIT && len(call.GetFileChanges().GetChanges()) == 0 {
-		fillEditPaths(call, u.Locations)
-	}
 	if len(u.RawOutput) > 0 && !bytes.Equal(bytes.TrimSpace(u.RawOutput), []byte("null")) {
 		applyRawOutput(call, u.RawOutput, u.Content != nil)
 	}
@@ -1592,42 +1589,13 @@ func applyContent(call *nodev1.ToolCall, content []toolContent) {
 	}
 }
 
-func fillEditPaths(call *nodev1.ToolCall, locs []toolLocation) {
-	var paths []string
-	seen := make(map[string]bool)
-	add := func(p string) {
-		if p != "" && !seen[p] {
-			seen[p] = true
-			paths = append(paths, p)
-		}
-	}
-	for _, loc := range locs {
-		add(loc.Path)
-	}
-	if len(paths) == 0 && call.Input != nil {
-		if p, ok := firstPresent(call.Input.AsMap(), "path", "file_path", "filePath", "TargetFile", "Path").(string); ok {
-			add(p)
-		}
-	}
-	if len(paths) == 0 {
-		return
-	}
-	changes := make([]*nodev1.FileChange, len(paths))
-	for i, p := range paths {
-		changes[i] = &nodev1.FileChange{Path: p}
-	}
-	call.Detail = &nodev1.ToolCall_FileChanges{FileChanges: &nodev1.FileChangesDetail{Changes: changes}}
-}
-
 func approvalBody(call *nodev1.ToolCall) string {
-	var diffs strings.Builder
-	for _, ch := range call.GetFileChanges().GetChanges() {
-		if ch.UnifiedDiff != "" {
-			fmt.Fprintf(&diffs, "```diff\n%s```\n", ch.UnifiedDiff)
+	if changes := call.GetFileChanges().GetChanges(); len(changes) > 0 {
+		var b strings.Builder
+		for _, ch := range changes {
+			fmt.Fprintf(&b, "```diff\n%s```\n", ch.UnifiedDiff)
 		}
-	}
-	if diffs.Len() > 0 {
-		return diffs.String()
+		return b.String()
 	}
 	if cmd := call.GetShell().GetCommand(); cmd != "" {
 		return fmt.Sprintf("```sh\n%s\n```", cmd)
