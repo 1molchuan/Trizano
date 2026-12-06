@@ -31,4 +31,11 @@ class TimelineTest {
         val whole = Timeline(rev = 7, items = listOf(item("user-3", 300)))
         assertEquals(listOf("user-3", "child-of-turn-1"), whole.upsert(8, item("child-of-turn-1", 120)).items.map { it.id })
     }
+
+    @Test
+    fun removeOnPartialTimelineIsAGap() {
+        val tail = Timeline(rev = 7, items = listOf(item("user-3", 300), item("text-3", 310)), earlier = 2)
+        val ev = ItemsChanged.newBuilder().setRev(8).addRemove("user-3").build()
+        assertEquals(Step.Gap, tail.apply(ev))
+    }
 }

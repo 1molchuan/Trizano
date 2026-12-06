@@ -24,4 +24,9 @@ describe("applyItems", () => {
     if (typeof step === "string") throw new Error(step);
     expect(step.timeline.items.map((it) => it.id)).toEqual(["first", "old", "new"]);
   });
+
+  it("returns gap when a truncated timeline receives removals", () => {
+    const removal = create(ItemsChangedSchema, { rev: 2n, remove: ["first"] });
+    expect(applyItems({ rev: 1n, items: [item("first", 10)], earlier: 2 }, removal)).toBe("gap");
+  });
 });

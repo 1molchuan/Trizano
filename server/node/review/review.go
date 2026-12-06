@@ -33,6 +33,7 @@ import (
 const (
 	modeGit      = "git"
 	modeSnapshot = "snapshot"
+	modeTooLarge = "too_large"
 	// whole reads a file whole.
 	whole = math.MaxInt64
 )
@@ -48,9 +49,11 @@ type Manager struct {
 	blobs   *blobStore
 	publish func(*nodev1.Event)
 
-	mu     sync.Mutex
-	dirs   map[string]*dirActor
-	closed bool
+	mu        sync.Mutex
+	dirs      map[string]*dirActor
+	closed    bool
+	sweepStop chan struct{}
+	sweepDone chan struct{}
 }
 
 // NewManager creates a review Manager backed by st and blobsDir.
@@ -63,16 +66,55 @@ func NewManager(st *store.Store, blobsDir string, publish func(*nodev1.Event)) *
 	}
 }
 
-// Close stops the directories' owners, waiting for the requests they serve.
+// Close stops the directories' owners and any background sweeper, waiting for
+// them to finish.
 func (m *Manager) Close() {
 	m.mu.Lock()
 	m.closed = true
 	actors := slices.Collect(maps.Values(m.dirs))
+	sweepStop, sweepDone := m.sweepStop, m.sweepDone
 	m.mu.Unlock()
+	if sweepStop != nil {
+		close(sweepStop)
+		<-sweepDone
+	}
 	for _, a := range actors {
 		close(a.quit)
 		<-a.stopped
 	}
+}
+
+// SweepBlobs removes unreferenced blobs and leftover temp files older than before.
+func (m *Manager) SweepBlobs(before time.Time) error {
+	keep, err := m.store.ReferencedReviewBlobs()
+	if err != nil {
+		return err
+	}
+	return m.blobs.sweep(keep, before)
+}
+
+// StartSweeper runs SweepBlobs every interval with a grace period of grace
+// until Close is called.
+func (m *Manager) StartSweeper(interval, grace time.Duration) {
+	m.mu.Lock()
+	stop, done := make(chan struct{}), make(chan struct{})
+	m.sweepStop, m.sweepDone = stop, done
+	m.mu.Unlock()
+	go func() {
+		defer close(done)
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-t.C:
+				if err := m.SweepBlobs(time.Now().Add(-grace)); err != nil {
+					slog.Warn("review blob sweep", "err", err)
+				}
+			case <-stop:
+				return
+			}
+		}
+	}()
 }
 
 func (m *Manager) actor(dir string) (*dirActor, error) {
@@ -105,10 +147,8 @@ type result[T any] struct {
 	err error
 }
 
-// call runs f on the owner of dir, the directory of workspace, once the
-// baseline is prepared, and gives what f gives. f's result comes back through
-// a channel of its own, so a caller that stops waiting shares nothing with f.
-func call[T any](ctx context.Context, m *Manager, workspace, dir string, f func(*dirActor, context.Context) (T, error)) (T, error) {
+// do runs f on the owner of dir without preparing a review baseline.
+func do[T any](ctx context.Context, m *Manager, workspace, dir string, f func(*dirActor, context.Context) (T, error)) (T, error) {
 	var zero T
 	a, err := m.actor(dir)
 	if err != nil {
@@ -117,11 +157,8 @@ func call[T any](ctx context.Context, m *Manager, workspace, dir string, f func(
 	done := make(chan result[T], 1)
 	cmd := func() {
 		a.workspace = workspace
-		var r result[T]
-		if r.err = a.prepare(ctx); r.err == nil {
-			r.v, r.err = f(a, ctx)
-		}
-		done <- r
+		v, err := f(a, ctx)
+		done <- result[T]{v: v, err: err}
 	}
 	select {
 	case a.cmds <- cmd:
@@ -136,6 +173,18 @@ func call[T any](ctx context.Context, m *Manager, workspace, dir string, f func(
 	case <-ctx.Done():
 		return zero, ctx.Err()
 	}
+}
+
+// call runs f on the owner of dir, the directory of workspace, once the
+// baseline is prepared, and gives what f gives.
+func call[T any](ctx context.Context, m *Manager, workspace, dir string, f func(*dirActor, context.Context) (T, error)) (T, error) {
+	return do(ctx, m, workspace, dir, func(a *dirActor, ctx context.Context) (T, error) {
+		if err := a.prepare(ctx); err != nil {
+			var zero T
+			return zero, err
+		}
+		return f(a, ctx)
+	})
 }
 
 // GetReview returns the pending review summary for workspace at dir.
@@ -398,7 +447,7 @@ func (a *dirActor) buildGitBaseline(ctx context.Context, head string) error {
 }
 
 func (a *dirActor) buildSnapshotBaseline() error {
-	snap, err := walkSnapshot(a.dir)
+	snap, err := walkSnapshot(a.dir, a.mgr.blobs)
 	if errors.Is(err, errTooLarge) {
 		a.setTooLarge()
 		return nil
@@ -406,12 +455,8 @@ func (a *dirActor) buildSnapshotBaseline() error {
 	if err != nil {
 		return err
 	}
-	var ovs []store.ReviewOverride
-	for p, data := range snap {
-		sha, err := a.mgr.blobs.put(data)
-		if err != nil {
-			return err
-		}
+	ovs := make([]store.ReviewOverride, 0, len(snap))
+	for p, sha := range snap {
 		ovs = append(ovs, store.ReviewOverride{Path: p, Present: true, BlobSHA: sha})
 	}
 	return a.setBaseline(modeSnapshot, "", ovs)
@@ -594,7 +639,7 @@ func (a *dirActor) listGit(ctx context.Context, l *listing) error {
 }
 
 func (a *dirActor) listSnapshot(l *listing) error {
-	snap, err := walkSnapshot(a.dir)
+	snap, err := walkSnapshot(a.dir, nil)
 	if errors.Is(err, errTooLarge) {
 		a.setTooLarge()
 		return nil
@@ -602,10 +647,25 @@ func (a *dirActor) listSnapshot(l *listing) error {
 	if err != nil {
 		return err
 	}
+	root, err := os.OpenRoot(a.dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	for _, p := range union(slices.Collect(maps.Keys(snap)), slices.Collect(maps.Keys(a.overrides))) {
-		disk, onDisk := snap[p]
-		sha := a.overrides[p].BlobSHA
-		if err := l.compare(p, sha, a.blob(sha), disk, onDisk); err != nil {
+		diskSHA, onDisk := snap[p]
+		baseSHA := a.overrides[p].BlobSHA
+		if baseSHA == diskSHA {
+			continue
+		}
+		var disk []byte
+		if onDisk {
+			disk, onDisk, _, err = readDisk(root, p, whole)
+			if err != nil {
+				return err
+			}
+		}
+		if err := l.compare(p, baseSHA, a.blob(baseSHA), disk, onDisk); err != nil {
 			return err
 		}
 	}
@@ -712,24 +772,28 @@ func (a *dirActor) rejectFiles(ctx context.Context, rels []string) (*nodev1.Revi
 		if err != nil {
 			return nil, err
 		}
-		osRel := filepath.FromSlash(rel)
-		if !ok {
-			if err := root.Remove(osRel); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return nil, err
-			}
-			continue
-		}
-		info, err := root.Lstat(osRel)
-		keepPerm := err == nil && info.Mode().IsRegular()
-		perm := fs.FileMode(0o644)
-		if keepPerm {
-			perm = info.Mode().Perm()
-		}
-		if err := files.WriteBytes(root, osRel, base, perm, keepPerm); err != nil {
+		if err := restoreFile(root, rel, base, ok); err != nil {
 			return nil, err
 		}
 	}
 	return a.check(ctx)
+}
+
+func restoreFile(root *os.Root, rel string, data []byte, ok bool) error {
+	osRel := filepath.FromSlash(rel)
+	if !ok {
+		if err := root.Remove(osRel); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	info, err := root.Lstat(osRel)
+	keepPerm := err == nil && info.Mode().IsRegular()
+	perm := fs.FileMode(0o644)
+	if keepPerm {
+		perm = info.Mode().Perm()
+	}
+	return files.WriteBytes(root, osRel, data, perm, keepPerm)
 }
 
 func (a *dirActor) setReviewBase(ctx context.Context, rel, baseText, expectedBaseSHA string) (*nodev1.SetReviewBaseResponse, error) {
@@ -823,9 +887,10 @@ func (a *dirActor) check(ctx context.Context) (*nodev1.Review, error) {
 	return a.emit(a.computeReview(ctx))
 }
 
-// emit emits ReviewChanged for rev unless it was emitted already.
+// emit emits ReviewChanged for rev unless it was emitted already or the
+// directory belongs to no workspace (e.g. a session worktree).
 func (a *dirActor) emit(rev *nodev1.Review, err error) (*nodev1.Review, error) {
-	if err != nil || rev.Rev == a.lastEmittedRev {
+	if err != nil || rev.Rev == a.lastEmittedRev || a.workspace == "" {
 		return rev, err
 	}
 	a.lastEmittedRev = rev.Rev

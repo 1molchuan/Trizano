@@ -47,7 +47,10 @@ type Spec struct {
 	// Fork, when true alongside Resume, instructs drivers that support native
 	// CLI session forking (e.g. Claude --fork-session) to branch into a new
 	// conversation handle instead of mutating the resumed conversation.
-	Fork     bool
+	Fork bool
+	// ResumeAt, with Resume, continues the conversation from this point of it
+	// instead of its end, leaving out what came after (Truncator.ResumePoint).
+	ResumeAt string
 	ReadOnly bool
 	Settings Settings
 	// Extra KEY=VALUE environment variables injected into the agent subprocess.
@@ -77,6 +80,10 @@ type Attachment struct {
 
 // Input is one user message sent to an agent.
 type Input struct {
+	// ID is the id of the message's UserMessage item. A driver that can tag
+	// the message in the agent's conversation does, so that Truncator can
+	// find the message there later.
+	ID          string
 	Text        string
 	Attachments []Attachment
 }
@@ -288,6 +295,16 @@ type Forker interface {
 // on the active thread (e.g. Codex thread/revert).
 type Rollbacker interface {
 	Rollback(ctx context.Context, numTurns int) error
+}
+
+// Truncator is a Driver whose conversations can resume cut short before one
+// of their turns (Claude --resume-session-at).
+type Truncator interface {
+	// ResumePoint gives the Spec.ResumeAt that leaves out the turn whose first
+	// Input had id, and every later turn, of conversation handle in cwd. ok is
+	// false when the conversation holds no message tagged id: it was sent
+	// before messages were tagged, or the agent has not stored it yet.
+	ResumePoint(cwd, handle, id string) (point string, ok bool, err error)
 }
 
 // Importer is a Driver whose agent keeps its conversations and tells them:

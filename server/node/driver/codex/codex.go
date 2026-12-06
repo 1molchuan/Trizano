@@ -328,9 +328,18 @@ const turnsPage = 100
 
 // Rollback drops the last numTurns turns from the active Codex thread.
 // Codex reverts a thread to before a turn it names, so the turns are counted
-// off its list, latest first.
+// off its list, latest first. When the process was just started to resume a
+// thread, Rollback waits for the handshake to finish before issuing the RPC.
 func (c *conn) Rollback(ctx context.Context, numTurns int) error {
-	if !c.handshaken() || c.threadID == "" {
+	select {
+	case <-c.ready:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if c.readyErr != nil {
+		return c.readyErr
+	}
+	if c.threadID == "" {
 		return errors.New("codex thread is not open")
 	}
 	if numTurns <= 0 {

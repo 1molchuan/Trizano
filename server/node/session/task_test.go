@@ -185,7 +185,7 @@ func TestSettleRunningToolsOnInterrupt(t *testing.T) {
 		return len(m.ListTasks("")) == 1 && slices.ContainsFunc(v.Items, func(it *nodev1.Item) bool { return it.Id == "bg-child" })
 	})
 
-	if err := s.Interrupt(t.Context()); err != nil {
+	if _, err := s.Interrupt(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)

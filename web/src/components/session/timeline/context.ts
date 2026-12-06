@@ -25,8 +25,8 @@ export interface TimelineCtx {
   onHandoff?: (cutoffTurn?: number) => void;
   /** Forks the session from a 1-based completed turn index (0 = latest). */
   onFork?: (cutoffTurn: number) => void;
-  /** Rewinds the session back to a 1-based completed turn index. */
-  onRewind?: (toTurn: number) => void;
+  /** Opens a turn's first user message in the composer to edit or withdraw it. */
+  onEditMessage?: (item: Item, turnIndex: number) => void;
   /** Opens a workspace file in the Files pane at an optional 1-based line number. */
   onOpenFile?: (path: string, line?: number) => void;
   /** Inserts or runs a command in the workspace terminal pane. */

@@ -298,7 +298,7 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 			return nil, err
 		}
 		if req.Interrupt {
-			_ = s.Interrupt(ctx)
+			_, _ = s.Interrupt(ctx, false)
 			if err := waitSessionIdle(ctx, s, 30*time.Second); err != nil {
 				return nil, err
 			}
@@ -365,7 +365,7 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 		if err != nil {
 			return nil, err
 		}
-		if err := s.Interrupt(ctx); err != nil {
+		if _, err := s.Interrupt(ctx, false); err != nil {
 			return nil, err
 		}
 		return orch.ThreadCancelResponse{OK: true}, nil
@@ -706,7 +706,7 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 		if snap.Agent != session.DiscussionAgentID {
 			return nil, connect.NewError(connect.CodeInvalidArgument, "目标会话不是讨论室")
 		}
-		if err := s.Interrupt(ctx); err != nil {
+		if _, err := s.Interrupt(ctx, false); err != nil {
 			return nil, err
 		}
 		return orch.DiscussStopResponse{OK: true}, nil

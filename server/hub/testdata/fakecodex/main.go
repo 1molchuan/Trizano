@@ -15,6 +15,8 @@ package main
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -237,7 +239,17 @@ func handle(m message) {
 	case "thread/turns/list":
 		respond(m.ID, turnsPage(params))
 	case "thread/revert":
-		turnIDs = turnIDs[:slices.Index(turnIDs, params["beforeTurnId"].(string))]
+		if os.Getenv("FAKECODEX_FAIL_REVERT") != "" {
+			emit(map[string]any{"id": m.ID, "error": map[string]any{"code": -32000, "message": "revert rejected"}})
+			return
+		}
+		idx := slices.Index(turnIDs, params["beforeTurnId"].(string))
+		if idx < 0 {
+			emit(map[string]any{"id": m.ID, "error": map[string]any{"code": -32000, "message": "turn not found"}})
+			return
+		}
+		turnIDs = turnIDs[:idx]
+		saveThreadTurns()
 		respond(m.ID, map[string]any{"thread": thread})
 		notify("thread/reverted", map[string]any{"threadId": thread["id"]})
 	default:
@@ -315,8 +327,10 @@ func modelPage(params map[string]any) map[string]any {
 func openThread(params map[string]any) map[string]any {
 	threads++
 	id := fmt.Sprintf("fake-thread-%d", threads)
-	if resume, ok := params["threadId"].(string); ok {
+	resumed := false
+	if resume, ok := params["threadId"].(string); ok && resume != "" {
 		id = resume
+		resumed = true
 	}
 	model := "gpt-6.2-sol"
 	if m, ok := params["model"].(string); ok {
@@ -328,10 +342,59 @@ func openThread(params map[string]any) map[string]any {
 		"sandboxPolicy":     map[string]any{"type": sandboxType(params["sandbox"])},
 		"collaborationMode": map[string]any{"mode": "default", "settings": map[string]any{"model": model}},
 	}
+	if resumed {
+		loadThreadTurns()
+	} else {
+		turnIDs = nil
+		turns = 0
+		saveThreadTurns()
+	}
 	return map[string]any{
 		"thread": map[string]any{"id": id}, "model": model, "modelProvider": "openai", "cwd": params["cwd"],
 		"reasoningEffort": "low", "serviceTier": params["serviceTier"],
 		"approvalPolicy": params["approvalPolicy"], "approvalsReviewer": params["approvalsReviewer"], "sandbox": params["sandbox"],
+	}
+}
+
+func threadStatePath() string {
+	id, _ := thread["id"].(string)
+	cwd, _ := thread["cwd"].(string)
+	if id == "" || cwd == "" {
+		return ""
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(cwd))
+	return filepath.Join(home, ".codex", "fake-threads", hex.EncodeToString(sum[:8]), id+".json")
+}
+
+func saveThreadTurns() {
+	p := threadStatePath()
+	if p == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return
+	}
+	data, _ := json.Marshal(turnIDs)
+	_ = os.WriteFile(p, data, 0o644)
+}
+
+func loadThreadTurns() {
+	p := threadStatePath()
+	if p == "" {
+		return
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return
+	}
+	var loaded []string
+	if json.Unmarshal(data, &loaded) == nil {
+		turnIDs = loaded
+		turns = len(loaded)
 	}
 }
 
@@ -355,6 +418,7 @@ type turn struct {
 func newTurn() turn {
 	turns++
 	turnIDs = append(turnIDs, fmt.Sprintf("turn_%d", turns))
+	saveThreadTurns()
 	return turn{id: turnIDs[len(turnIDs)-1], threadID: thread["id"], cwd: thread["cwd"]}
 }
 

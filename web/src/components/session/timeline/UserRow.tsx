@@ -2,7 +2,7 @@
 
 import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { Link } from "@tanstack/react-router";
-import { ChevronDownIcon, DownloadIcon, MessageSquareIcon, PinIcon, PinOffIcon } from "lucide-react";
+import { ChevronDownIcon, DownloadIcon, MessageSquareIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { Fragment, useState } from "react";
 
 import type { Attachment, PinnedKnowledge } from "@trizano/proto/node/v1/item";
@@ -41,6 +41,7 @@ export function UserRow({
   pinned = [],
   time,
   sticky = false,
+  onEdit,
   className,
 }: {
   nodeId: string;
@@ -49,6 +50,7 @@ export function UserRow({
   pinned?: PinnedKnowledge[];
   time: Timestamp | undefined;
   sticky?: boolean;
+  onEdit?: () => void;
   className?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -217,11 +219,26 @@ export function UserRow({
               );
             })}
           </div>
-          {(time || plainCopyText) && (
+          {(time || plainCopyText || onEdit) && (
             <div className={cn(hoverReveal, "absolute top-1.5 right-2 rounded-md bg-card/90 px-1 backdrop-blur-xs")}>
               <RowTime time={time} className="opacity-100" />
+              {onEdit && (
+                <Button variant="ghost" size="icon-xs" aria-label="编辑" title="编辑" onClick={onEdit}>
+                  <PencilIcon className="size-3" />
+                </Button>
+              )}
               {plainCopyText && <CopyButton text={plainCopyText} />}
             </div>
+          )}
+        </div>
+      )}
+      {!text && (time || onEdit) && (
+        <div className={cn(hoverReveal, "absolute top-0 right-0 rounded-md bg-background/90 px-1 backdrop-blur-xs")}>
+          <RowTime time={time} className="opacity-100" />
+          {onEdit && (
+            <Button variant="ghost" size="icon-xs" aria-label="编辑" title="编辑" onClick={onEdit}>
+              <PencilIcon className="size-3" />
+            </Button>
           )}
         </div>
       )}

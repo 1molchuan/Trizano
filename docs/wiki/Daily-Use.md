@@ -136,10 +136,14 @@ When building web apps on a remote host, you do not need to set up manual SSH po
 
 ---
 
-## Fork, Rewind, and Importing Local Sessions
+## Fork, Edit & Withdraw, and Importing Local Sessions
 
 - **Fork**: Want to test a different approach from an earlier point without losing your current thread? Hover a historical reply and click the fork icon (branching a new Session from Turn N). The original Session stays intact. The **Side Chat** (「侧栏对话」) pane also offers **Fork follow-up from current context** (「基于当前上下文分叉追问」).
-- **Rewind**: Click **Rewind** (「回滚」) beside a historical Turn to discard all subsequent Turns and reset session state (unavailable while a Turn is actively running; use Fork if you want to keep the original history).
+- **Edit and withdraw messages**: Hover the first user message of any Turn (or long-press it on Android) and click **Edit** (「编辑」). Its text and attachments return to the bottom composer with an **Editing Turn N message · Cancel** (「正在编辑第 N 轮的消息 · 取消」) banner above it, and all later messages dim in the timeline. Nothing takes effect until you send—sending discards that Turn and everything after it (you can also edit while a Turn is running, in which case sending stops the active Turn first):
+  - If the dropped Turns modified files, a dialog lists the affected files with **Revert files** (「回退文件」, default on Enter), **Keep files** (「不回退文件」), and **Cancel** (「取消」).
+  - Clearing the text and attachments before sending withdraws the message (asking once to confirm). Editing and resending when only the latest Turn is dropped and no files need reverting runs directly without a dialog.
+  - **Stop to withdraw**: Pressing Stop while the agent is still only thinking—before any reply text or tool calls—discards the Turn and puts the message straight back into the composer.
+  - **ACP agents**: ACP agents such as Antigravity (`agy`) and OpenCode do not support native mid-session truncation. Editing or withdrawing to a middle Turn opens a new session and rebuilds context from the earlier transcript (explained in the dialog), and stopping mid-session does not auto-withdraw.
 - **Import local session**: Already started a conversation directly in a CLI? Click **Import local session** (「导入本机会话」) in the **New Session** (「新会话」) header. The Node scans native sessions in the current Workspace (supporting Claude Code, Codex, and ACP agents such as OpenCode and Antigravity); click **Import and take over** (「导入并接管」) to load its history and continue inside Trizano.
 
 ---
@@ -160,7 +164,7 @@ All three clients connect to the same Hub and share the same real-time state:
 | Messaging, queuing, steering, Discussion Rooms | ✅ | ✅ | ✅ |
 | Approvals & question prompts | ✅ | ✅ | ✅ (including notification-shade actions) |
 | Session Fork & import local session | ✅ | ✅ | ✅ |
-| Session Rewind | ✅ | ✅ | ❌ |
+| Message edit & withdraw | ✅ | ✅ | ✅ |
 | Interactive terminal & "Open native CLI" | ✅ | ✅ | ❌ |
 | Files & Git Diff | ✅ Edit & commit | ✅ Edit & commit | Read-only view |
 | Review baseline (Accept/Reject) & Worktrees management | ✅ | ✅ | ❌ |

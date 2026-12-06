@@ -1,4 +1,7 @@
+import { create } from "@bufbuild/protobuf";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { AttachmentSchema, UserMessageSchema } from "@trizano/proto/node/v1/item";
 
 let held: Map<string, string>;
 
@@ -52,6 +55,56 @@ describe("drafts", () => {
     const d = await load();
     expect(d.draftOf("s")).toEqual({ text: "", attachments: [] });
     expect(d.draftOf("t")).toEqual({ text: "", attachments: [] });
+  });
+
+  it("saves and restores the prior draft across edit mode and reloads, without overwriting saved when retargeting", async () => {
+    const d = await load();
+    const savedAtt = { key: "k1", name: "shot.png", mimeType: "image/png", size: 10, uploaded };
+    d.updateDraft("n1/sessions/a", (x) => ({ ...x, text: "未发草稿", attachments: [savedAtt] }));
+
+    const msg1 = create(UserMessageSchema, {
+      text: "第一轮消息",
+      attachments: [create(AttachmentSchema, { id: "att-1", name: "a.txt", mimeType: "text/plain", size: 42n })],
+    });
+    const msg2 = create(UserMessageSchema, { text: "第二轮消息" });
+
+    d.enterEditDraft("n1/sessions/a", "u1", 1, msg1);
+    expect(d.draftOf("n1/sessions/a")).toMatchObject({
+      text: "第一轮消息",
+      attachments: [{ name: "a.txt", uploaded: { id: "att-1", name: "a.txt", mimeType: "text/plain", size: 42 } }],
+      edit: { item: "u1", turnIndex: 1, savedText: "未发草稿", savedAttachments: [savedAtt] },
+    });
+
+    // Switching edit target preserves the original saved draft.
+    d.enterEditDraft("n1/sessions/a", "u2", 2, msg2);
+    const reloaded = await (vi.resetModules(), load());
+    expect(reloaded.draftOf("n1/sessions/a")).toMatchObject({
+      text: "第二轮消息",
+      attachments: [],
+      edit: { item: "u2", turnIndex: 2, savedText: "未发草稿", savedAttachments: [savedAtt] },
+    });
+
+    reloaded.exitEditDraft("n1/sessions/a");
+    expect(reloaded.draftOf("n1/sessions/a")).toEqual({ text: "未发草稿", attachments: [savedAtt] });
+  });
+
+  it("prepends a withdrawn message ahead of existing draft text and attachments without entering edit mode", async () => {
+    const d = await load();
+    const existing = { key: "k1", name: "shot.png", mimeType: "image/png", size: 10, uploaded };
+    d.updateDraft("n1/sessions/a", (x) => ({ ...x, text: "已经打了一半", attachments: [existing] }));
+
+    d.prependWithdrawnDraft(
+      "n1/sessions/a",
+      create(UserMessageSchema, {
+        text: "撤回的提问",
+        attachments: [create(AttachmentSchema, { id: "att-w", name: "log.txt", mimeType: "text/plain", size: 8n })],
+      }),
+    );
+
+    const draft = d.draftOf("n1/sessions/a");
+    expect(draft.edit).toBeUndefined();
+    expect(draft.text).toBe("撤回的提问\n已经打了一半");
+    expect(draft.attachments.map((a) => a.uploaded?.id)).toEqual(["att-w", "a1"]);
   });
 });
 

@@ -89,7 +89,7 @@ Trizano drives the agent CLIs already installed and signed in on each machine â€
 | **OpenCode** | `opencode` | ACP (`opencode acp`) |
 | **GitHub Copilot** | `copilot` | ACP (`copilot --acp`) |
 
-Sessions can be forked, rewound, and imported from the agent's own history where the CLI keeps one. Claude Code and Codex additionally report account rate limits and accept messages mid-turn.
+Sessions can be forked; a sent message can be edited and resent or withdrawn, truncating the agent's own context and optionally reverting the files those turns changed, and stopping a turn that has only been thinking puts the message back in the composer. Sessions can also be imported from the agent's own history where the CLI keeps one. Claude Code and Codex additionally report account rate limits and accept messages mid-turn.
 
 ### Clients
 
@@ -97,7 +97,7 @@ Sessions can be forked, rewound, and imported from the agent's own history where
 |---|---|---|---|
 | **Web** | Any modern browser (Chrome 132+, Safari 18.4+) | WebAuthn passkey (single origin) | Zero install; full workbench (timeline, tmux terminal, review, IDE, up to 4 split panes, machines, usage) + remote Chromium preview |
 | **Desktop (MyGo)** | macOS Apple Silicon (`trizano-<ver>-arm64.dmg`)<br />Windows x64 (`trizano-setup-<ver>-amd64.exe`)<br />Linux x64 (`.deb`, `.rpm`, `.tar.gz` + `install.sh`) | Local P-256 device key + multi-entry failover | Full workbench, built-in **Local Standalone Endpoint** (in-process Hub + local Node), system tray, native notifications, local port-forward preview |
-| **Android** | Android 12+ / API 31+ (`trizano_<ver>_android.apk`, no GMS) | Biometric hardware key + multi-entry failover | Background foreground-service notifications with approve/deny actions, chat/queue/steer, Discussion Rooms, fork & import, read-only files/diffs, touch-annotated preview, machines & usage |
+| **Android** | Android 12+ / API 31+ (`trizano_<ver>_android.apk`, no GMS) | Biometric hardware key + multi-entry failover | Background foreground-service notifications with approve/deny actions, chat/queue/steer, message edit & withdraw, Discussion Rooms, fork & import, read-only files/diffs, touch-annotated preview, machines & usage |
 
 ## Architecture
 

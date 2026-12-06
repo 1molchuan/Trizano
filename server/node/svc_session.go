@@ -50,7 +50,11 @@ func (s sessionService) Interrupt(ctx context.Context, req *nodev1.InterruptRequ
 	if err != nil {
 		return nil, err
 	}
-	return &nodev1.InterruptResponse{}, sess.Interrupt(ctx)
+	withdrawn, err := sess.Interrupt(ctx, req.WithdrawIfOnlyThinking)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.InterruptResponse{WithdrawnMessage: withdrawn}, nil
 }
 
 func (s sessionService) AnswerPrompt(ctx context.Context, req *nodev1.AnswerPromptRequest) (*nodev1.AnswerPromptResponse, error) {
@@ -171,6 +175,22 @@ func (s sessionService) RewindSession(ctx context.Context, req *nodev1.RewindSes
 		return nil, err
 	}
 	return &nodev1.RewindSessionResponse{Session: updated, DroppedTurns: dropped}, nil
+}
+
+func (s sessionService) PreviewEdit(ctx context.Context, req *nodev1.PreviewEditRequest) (*nodev1.PreviewEditResponse, error) {
+	sess, err := s.n.sessions.Get(req.Session)
+	if err != nil {
+		return nil, err
+	}
+	return sess.PreviewEdit(ctx, req.Item)
+}
+
+func (s sessionService) EditMessage(ctx context.Context, req *nodev1.EditMessageRequest) (*nodev1.EditMessageResponse, error) {
+	sess, err := s.n.sessions.Get(req.Session)
+	if err != nil {
+		return nil, err
+	}
+	return sess.EditMessage(ctx, req)
 }
 
 func (s sessionService) ListSkills(ctx context.Context, req *nodev1.ListSkillsRequest) (*nodev1.ListSkillsResponse, error) {

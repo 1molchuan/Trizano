@@ -1,6 +1,6 @@
 // After t3code apps/web/src/components/chat/MessagesTimeline.tsx TurnFoldTimelineRow (MIT, see web/LICENSE-t3code).
 
-import { ArrowRightLeftIcon, Undo2Icon } from "lucide-react";
+import { ArrowRightLeftIcon } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 
 import { WatchOutcome, type Item, type TurnEnd, type WatchCallback } from "@trizano/proto/node/v1/item";
@@ -240,8 +240,7 @@ function watchAlertView(
 }
 
 function TurnActions({ end, turnIndex }: { end: TurnEnd; turnIndex?: number }) {
-  const { nodeId, session, byId, onHandoff, onRewind } = useTimelineCtx();
-  const running = session.state === SessionState.RUNNING;
+  const { nodeId, session, byId, onHandoff } = useTimelineCtx();
   const tokens = Number(end.inputTokens + end.outputTokens);
   const stat = turnStat(byId, end);
   const showChanges = () => {
@@ -255,19 +254,6 @@ function TurnActions({ end, turnIndex }: { end: TurnEnd; turnIndex?: number }) {
           <span className={cn("text-muted-foreground text-xs tabular-nums", hoverMeta)}>
             ${end.costUsd < 0.01 ? end.costUsd.toFixed(4) : end.costUsd.toFixed(2)} · {compactCount(tokens)} tokens
           </span>
-        )}
-        {onRewind && turnIndex !== undefined && (
-          <button
-            type="button"
-            disabled={running}
-            title={running ? "回合运行中不可回滚" : `回滚到第 ${turnIndex} 轮（丢弃后续轮次）`}
-            aria-label={`回滚到第 ${turnIndex} 轮`}
-            onClick={() => onRewind(turnIndex)}
-            className={rowAction}
-          >
-            <Undo2Icon className="size-3" />
-            <span>回滚</span>
-          </button>
         )}
         {onHandoff && turnIndex !== undefined && (
           <button

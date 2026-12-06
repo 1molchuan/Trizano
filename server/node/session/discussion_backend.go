@@ -165,7 +165,7 @@ func (b *localDiscussionBackend) Interrupt(ctx context.Context, _, sessionName s
 	if err != nil {
 		return err
 	}
-	err = s.Interrupt(ctx)
+	_, err = s.Interrupt(ctx, false)
 	if connect.CodeOf(err) == connect.CodeFailedPrecondition {
 		return nil
 	}

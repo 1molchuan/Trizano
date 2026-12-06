@@ -339,6 +339,119 @@ func (WatchRegistrationState) EnumDescriptor() ([]byte, []int) {
 	return file_trizano_node_v1_session_proto_rawDescGZIP(), []int{5}
 }
 
+// How the agent's own conversation loses the dropped turns.
+type ConversationTruncation int32
+
+const (
+	ConversationTruncation_CONVERSATION_TRUNCATION_UNSPECIFIED ConversationTruncation = 0
+	// Every turn goes: a new native conversation starts, nothing is lost.
+	ConversationTruncation_CONVERSATION_TRUNCATION_RESET ConversationTruncation = 1
+	// The agent drops the turns itself (Codex thread/revert, Claude
+	// --resume-session-at).
+	ConversationTruncation_CONVERSATION_TRUNCATION_NATIVE ConversationTruncation = 2
+	// The agent cannot drop turns: a new native conversation starts with the
+	// kept turns' transcript as context.
+	ConversationTruncation_CONVERSATION_TRUNCATION_REBUILD ConversationTruncation = 3
+)
+
+// Enum value maps for ConversationTruncation.
+var (
+	ConversationTruncation_name = map[int32]string{
+		0: "CONVERSATION_TRUNCATION_UNSPECIFIED",
+		1: "CONVERSATION_TRUNCATION_RESET",
+		2: "CONVERSATION_TRUNCATION_NATIVE",
+		3: "CONVERSATION_TRUNCATION_REBUILD",
+	}
+	ConversationTruncation_value = map[string]int32{
+		"CONVERSATION_TRUNCATION_UNSPECIFIED": 0,
+		"CONVERSATION_TRUNCATION_RESET":       1,
+		"CONVERSATION_TRUNCATION_NATIVE":      2,
+		"CONVERSATION_TRUNCATION_REBUILD":     3,
+	}
+)
+
+func (x ConversationTruncation) Enum() *ConversationTruncation {
+	p := new(ConversationTruncation)
+	*p = x
+	return p
+}
+
+func (x ConversationTruncation) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ConversationTruncation) Descriptor() protoreflect.EnumDescriptor {
+	return file_trizano_node_v1_session_proto_enumTypes[6].Descriptor()
+}
+
+func (ConversationTruncation) Type() protoreflect.EnumType {
+	return &file_trizano_node_v1_session_proto_enumTypes[6]
+}
+
+func (x ConversationTruncation) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ConversationTruncation.Descriptor instead.
+func (ConversationTruncation) EnumDescriptor() ([]byte, []int) {
+	return file_trizano_node_v1_session_proto_rawDescGZIP(), []int{6}
+}
+
+type CheckpointAvailability int32
+
+const (
+	CheckpointAvailability_CHECKPOINT_AVAILABILITY_UNSPECIFIED CheckpointAvailability = 0
+	CheckpointAvailability_CHECKPOINT_AVAILABILITY_AVAILABLE   CheckpointAvailability = 1
+	// The directory is no git work tree and holds too much to snapshot.
+	CheckpointAvailability_CHECKPOINT_AVAILABILITY_TOO_LARGE CheckpointAvailability = 2
+	// The dropped turns have no usable checkpoint: they ran before checkpoints
+	// were taken, or the commit a checkpoint refers to is gone.
+	CheckpointAvailability_CHECKPOINT_AVAILABILITY_UNAVAILABLE CheckpointAvailability = 3
+)
+
+// Enum value maps for CheckpointAvailability.
+var (
+	CheckpointAvailability_name = map[int32]string{
+		0: "CHECKPOINT_AVAILABILITY_UNSPECIFIED",
+		1: "CHECKPOINT_AVAILABILITY_AVAILABLE",
+		2: "CHECKPOINT_AVAILABILITY_TOO_LARGE",
+		3: "CHECKPOINT_AVAILABILITY_UNAVAILABLE",
+	}
+	CheckpointAvailability_value = map[string]int32{
+		"CHECKPOINT_AVAILABILITY_UNSPECIFIED": 0,
+		"CHECKPOINT_AVAILABILITY_AVAILABLE":   1,
+		"CHECKPOINT_AVAILABILITY_TOO_LARGE":   2,
+		"CHECKPOINT_AVAILABILITY_UNAVAILABLE": 3,
+	}
+)
+
+func (x CheckpointAvailability) Enum() *CheckpointAvailability {
+	p := new(CheckpointAvailability)
+	*p = x
+	return p
+}
+
+func (x CheckpointAvailability) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (CheckpointAvailability) Descriptor() protoreflect.EnumDescriptor {
+	return file_trizano_node_v1_session_proto_enumTypes[7].Descriptor()
+}
+
+func (CheckpointAvailability) Type() protoreflect.EnumType {
+	return &file_trizano_node_v1_session_proto_enumTypes[7]
+}
+
+func (x CheckpointAvailability) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use CheckpointAvailability.Descriptor instead.
+func (CheckpointAvailability) EnumDescriptor() ([]byte, []int) {
+	return file_trizano_node_v1_session_proto_rawDescGZIP(), []int{7}
+}
+
 type Session struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Resource name: "sessions/{session}".
@@ -2850,10 +2963,15 @@ func (x *SendMessageResponse) GetTurnSeq() int64 {
 }
 
 type InterruptRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Session       string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Session string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	// Withdraw the running turn when, by the time it ends, it holds nothing but
+	// its user message and the agent's thinking and the agent's conversation can
+	// drop it losslessly (CONVERSATION_TRUNCATION_RESET or _NATIVE). The call
+	// then returns once the turn has ended.
+	WithdrawIfOnlyThinking bool `protobuf:"varint,2,opt,name=withdraw_if_only_thinking,json=withdrawIfOnlyThinking,proto3" json:"withdraw_if_only_thinking,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *InterruptRequest) Reset() {
@@ -2893,10 +3011,20 @@ func (x *InterruptRequest) GetSession() string {
 	return ""
 }
 
+func (x *InterruptRequest) GetWithdrawIfOnlyThinking() bool {
+	if x != nil {
+		return x.WithdrawIfOnlyThinking
+	}
+	return false
+}
+
 type InterruptResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The withdrawn turn's user message, for the client to put back into its
+	// composer; unset when the turn was stopped and kept.
+	WithdrawnMessage *UserMessage `protobuf:"bytes,1,opt,name=withdrawn_message,json=withdrawnMessage,proto3" json:"withdrawn_message,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *InterruptResponse) Reset() {
@@ -2927,6 +3055,13 @@ func (x *InterruptResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use InterruptResponse.ProtoReflect.Descriptor instead.
 func (*InterruptResponse) Descriptor() ([]byte, []int) {
 	return file_trizano_node_v1_session_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *InterruptResponse) GetWithdrawnMessage() *UserMessage {
+	if x != nil {
+		return x.WithdrawnMessage
+	}
+	return nil
 }
 
 type AnswerPromptRequest struct {
@@ -5707,6 +5842,302 @@ func (x *RewindSessionResponse) GetDroppedTurns() int32 {
 	return 0
 }
 
+type PreviewEditRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Session string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	// Id of the user message that starts the turn to edit: the turn's first user
+	// message, not a watch callback.
+	Item          string `protobuf:"bytes,2,opt,name=item,proto3" json:"item,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PreviewEditRequest) Reset() {
+	*x = PreviewEditRequest{}
+	mi := &file_trizano_node_v1_session_proto_msgTypes[77]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewEditRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewEditRequest) ProtoMessage() {}
+
+func (x *PreviewEditRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_session_proto_msgTypes[77]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewEditRequest.ProtoReflect.Descriptor instead.
+func (*PreviewEditRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_session_proto_rawDescGZIP(), []int{77}
+}
+
+func (x *PreviewEditRequest) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
+}
+
+func (x *PreviewEditRequest) GetItem() string {
+	if x != nil {
+		return x.Item
+	}
+	return ""
+}
+
+type PreviewEditResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Turns EditMessage would drop: the item's turn and every later one.
+	DroppedTurns int32 `protobuf:"varint,1,opt,name=dropped_turns,json=droppedTurns,proto3" json:"dropped_turns,omitempty"`
+	// Queued messages EditMessage would clear.
+	QueuedMessages int32 `protobuf:"varint,2,opt,name=queued_messages,json=queuedMessages,proto3" json:"queued_messages,omitempty"`
+	// A turn is running and would be interrupted first.
+	Running           bool                   `protobuf:"varint,3,opt,name=running,proto3" json:"running,omitempty"`
+	Truncation        ConversationTruncation `protobuf:"varint,4,opt,name=truncation,proto3,enum=trizano.node.v1.ConversationTruncation" json:"truncation,omitempty"`
+	FilesAvailability CheckpointAvailability `protobuf:"varint,5,opt,name=files_availability,json=filesAvailability,proto3,enum=trizano.node.v1.CheckpointAvailability" json:"files_availability,omitempty"`
+	// Why files cannot be restored, when files_availability is not AVAILABLE.
+	FilesUnavailableReason string `protobuf:"bytes,6,opt,name=files_unavailable_reason,json=filesUnavailableReason,proto3" json:"files_unavailable_reason,omitempty"`
+	// Files restore_files would write, each differing on disk from its state
+	// before the item's turn; paths are relative to the session's directory.
+	Files         []*ReviewFile `protobuf:"bytes,7,rep,name=files,proto3" json:"files,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PreviewEditResponse) Reset() {
+	*x = PreviewEditResponse{}
+	mi := &file_trizano_node_v1_session_proto_msgTypes[78]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PreviewEditResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PreviewEditResponse) ProtoMessage() {}
+
+func (x *PreviewEditResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_session_proto_msgTypes[78]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PreviewEditResponse.ProtoReflect.Descriptor instead.
+func (*PreviewEditResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_session_proto_rawDescGZIP(), []int{78}
+}
+
+func (x *PreviewEditResponse) GetDroppedTurns() int32 {
+	if x != nil {
+		return x.DroppedTurns
+	}
+	return 0
+}
+
+func (x *PreviewEditResponse) GetQueuedMessages() int32 {
+	if x != nil {
+		return x.QueuedMessages
+	}
+	return 0
+}
+
+func (x *PreviewEditResponse) GetRunning() bool {
+	if x != nil {
+		return x.Running
+	}
+	return false
+}
+
+func (x *PreviewEditResponse) GetTruncation() ConversationTruncation {
+	if x != nil {
+		return x.Truncation
+	}
+	return ConversationTruncation_CONVERSATION_TRUNCATION_UNSPECIFIED
+}
+
+func (x *PreviewEditResponse) GetFilesAvailability() CheckpointAvailability {
+	if x != nil {
+		return x.FilesAvailability
+	}
+	return CheckpointAvailability_CHECKPOINT_AVAILABILITY_UNSPECIFIED
+}
+
+func (x *PreviewEditResponse) GetFilesUnavailableReason() string {
+	if x != nil {
+		return x.FilesUnavailableReason
+	}
+	return ""
+}
+
+func (x *PreviewEditResponse) GetFiles() []*ReviewFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+type EditMessageRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Session string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	// As in PreviewEditRequest.
+	Item string `protobuf:"bytes,2,opt,name=item,proto3" json:"item,omitempty"`
+	// The new message. With no text and no attachments the message is withdrawn
+	// and no turn starts.
+	Text string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	// Attachment ids uploaded through POST /attachments, or the edited message's
+	// own.
+	Attachments []string `protobuf:"bytes,4,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	// Write back the files the dropped turns changed, as they were before the
+	// item's turn. FAILED_PRECONDITION when no checkpoint allows it.
+	RestoreFiles  bool `protobuf:"varint,5,opt,name=restore_files,json=restoreFiles,proto3" json:"restore_files,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EditMessageRequest) Reset() {
+	*x = EditMessageRequest{}
+	mi := &file_trizano_node_v1_session_proto_msgTypes[79]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EditMessageRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EditMessageRequest) ProtoMessage() {}
+
+func (x *EditMessageRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_session_proto_msgTypes[79]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EditMessageRequest.ProtoReflect.Descriptor instead.
+func (*EditMessageRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_session_proto_rawDescGZIP(), []int{79}
+}
+
+func (x *EditMessageRequest) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
+}
+
+func (x *EditMessageRequest) GetItem() string {
+	if x != nil {
+		return x.Item
+	}
+	return ""
+}
+
+func (x *EditMessageRequest) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *EditMessageRequest) GetAttachments() []string {
+	if x != nil {
+		return x.Attachments
+	}
+	return nil
+}
+
+func (x *EditMessageRequest) GetRestoreFiles() bool {
+	if x != nil {
+		return x.RestoreFiles
+	}
+	return false
+}
+
+type EditMessageResponse struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Session      *Session               `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	DroppedTurns int32                  `protobuf:"varint,2,opt,name=dropped_turns,json=droppedTurns,proto3" json:"dropped_turns,omitempty"`
+	// Turn sequence of the new turn; 0 when the message was withdrawn.
+	TurnSeq       int64 `protobuf:"varint,3,opt,name=turn_seq,json=turnSeq,proto3" json:"turn_seq,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EditMessageResponse) Reset() {
+	*x = EditMessageResponse{}
+	mi := &file_trizano_node_v1_session_proto_msgTypes[80]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EditMessageResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EditMessageResponse) ProtoMessage() {}
+
+func (x *EditMessageResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_session_proto_msgTypes[80]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EditMessageResponse.ProtoReflect.Descriptor instead.
+func (*EditMessageResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_session_proto_rawDescGZIP(), []int{80}
+}
+
+func (x *EditMessageResponse) GetSession() *Session {
+	if x != nil {
+		return x.Session
+	}
+	return nil
+}
+
+func (x *EditMessageResponse) GetDroppedTurns() int32 {
+	if x != nil {
+		return x.DroppedTurns
+	}
+	return 0
+}
+
+func (x *EditMessageResponse) GetTurnSeq() int64 {
+	if x != nil {
+		return x.TurnSeq
+	}
+	return 0
+}
+
 type Skill struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Name         string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -5721,7 +6152,7 @@ type Skill struct {
 
 func (x *Skill) Reset() {
 	*x = Skill{}
-	mi := &file_trizano_node_v1_session_proto_msgTypes[77]
+	mi := &file_trizano_node_v1_session_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5733,7 +6164,7 @@ func (x *Skill) String() string {
 func (*Skill) ProtoMessage() {}
 
 func (x *Skill) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_session_proto_msgTypes[77]
+	mi := &file_trizano_node_v1_session_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5746,7 +6177,7 @@ func (x *Skill) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Skill.ProtoReflect.Descriptor instead.
 func (*Skill) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_session_proto_rawDescGZIP(), []int{77}
+	return file_trizano_node_v1_session_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *Skill) GetName() string {
@@ -5793,7 +6224,7 @@ type ListSkillsRequest struct {
 
 func (x *ListSkillsRequest) Reset() {
 	*x = ListSkillsRequest{}
-	mi := &file_trizano_node_v1_session_proto_msgTypes[78]
+	mi := &file_trizano_node_v1_session_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5805,7 +6236,7 @@ func (x *ListSkillsRequest) String() string {
 func (*ListSkillsRequest) ProtoMessage() {}
 
 func (x *ListSkillsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_session_proto_msgTypes[78]
+	mi := &file_trizano_node_v1_session_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5818,7 +6249,7 @@ func (x *ListSkillsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSkillsRequest.ProtoReflect.Descriptor instead.
 func (*ListSkillsRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_session_proto_rawDescGZIP(), []int{78}
+	return file_trizano_node_v1_session_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *ListSkillsRequest) GetWorkspace() string {
@@ -5837,7 +6268,7 @@ type ListSkillsResponse struct {
 
 func (x *ListSkillsResponse) Reset() {
 	*x = ListSkillsResponse{}
-	mi := &file_trizano_node_v1_session_proto_msgTypes[79]
+	mi := &file_trizano_node_v1_session_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5849,7 +6280,7 @@ func (x *ListSkillsResponse) String() string {
 func (*ListSkillsResponse) ProtoMessage() {}
 
 func (x *ListSkillsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_session_proto_msgTypes[79]
+	mi := &file_trizano_node_v1_session_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5862,7 +6293,7 @@ func (x *ListSkillsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSkillsResponse.ProtoReflect.Descriptor instead.
 func (*ListSkillsResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_session_proto_rawDescGZIP(), []int{79}
+	return file_trizano_node_v1_session_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *ListSkillsResponse) GetSkills() []*Skill {
@@ -5881,7 +6312,7 @@ type RegenerateSessionTitleRequest struct {
 
 func (x *RegenerateSessionTitleRequest) Reset() {
 	*x = RegenerateSessionTitleRequest{}
-	mi := &file_trizano_node_v1_session_proto_msgTypes[80]
+	mi := &file_trizano_node_v1_session_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5893,7 +6324,7 @@ func (x *RegenerateSessionTitleRequest) String() string {
 func (*RegenerateSessionTitleRequest) ProtoMessage() {}
 
 func (x *RegenerateSessionTitleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_session_proto_msgTypes[80]
+	mi := &file_trizano_node_v1_session_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5906,7 +6337,7 @@ func (x *RegenerateSessionTitleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegenerateSessionTitleRequest.ProtoReflect.Descriptor instead.
 func (*RegenerateSessionTitleRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_session_proto_rawDescGZIP(), []int{80}
+	return file_trizano_node_v1_session_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *RegenerateSessionTitleRequest) GetName() string {
@@ -5925,7 +6356,7 @@ type RegenerateSessionTitleResponse struct {
 
 func (x *RegenerateSessionTitleResponse) Reset() {
 	*x = RegenerateSessionTitleResponse{}
-	mi := &file_trizano_node_v1_session_proto_msgTypes[81]
+	mi := &file_trizano_node_v1_session_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5937,7 +6368,7 @@ func (x *RegenerateSessionTitleResponse) String() string {
 func (*RegenerateSessionTitleResponse) ProtoMessage() {}
 
 func (x *RegenerateSessionTitleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_session_proto_msgTypes[81]
+	mi := &file_trizano_node_v1_session_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5950,7 +6381,7 @@ func (x *RegenerateSessionTitleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegenerateSessionTitleResponse.ProtoReflect.Descriptor instead.
 func (*RegenerateSessionTitleResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_session_proto_rawDescGZIP(), []int{81}
+	return file_trizano_node_v1_session_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *RegenerateSessionTitleResponse) GetSession() *Session {
@@ -5964,7 +6395,7 @@ var File_trizano_node_v1_session_proto protoreflect.FileDescriptor
 
 const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"\n" +
-	"\x1dtrizano/node/v1/session.proto\x12\x0ftrizano.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1btrizano/node/v1/agent.proto\x1a\x1atrizano/node/v1/item.proto\"\xfa\n" +
+	"\x1dtrizano/node/v1/session.proto\x12\x0ftrizano.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1btrizano/node/v1/agent.proto\x1a\x1atrizano/node/v1/item.proto\x1a\x1ctrizano/node/v1/review.proto\"\xfa\n" +
 	"\n" +
 	"\aSession\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
@@ -6191,10 +6622,12 @@ const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"\vcreate_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\"0\n" +
 	"\x13SendMessageResponse\x12\x19\n" +
-	"\bturn_seq\x18\x01 \x01(\x03R\aturnSeq\",\n" +
+	"\bturn_seq\x18\x01 \x01(\x03R\aturnSeq\"g\n" +
 	"\x10InterruptRequest\x12\x18\n" +
-	"\asession\x18\x01 \x01(\tR\asession\"\x13\n" +
-	"\x11InterruptResponse\"\xaa\x01\n" +
+	"\asession\x18\x01 \x01(\tR\asession\x129\n" +
+	"\x19withdraw_if_only_thinking\x18\x02 \x01(\bR\x16withdrawIfOnlyThinking\"^\n" +
+	"\x11InterruptResponse\x12I\n" +
+	"\x11withdrawn_message\x18\x01 \x01(\v2\x1c.trizano.node.v1.UserMessageR\x10withdrawnMessage\"\xaa\x01\n" +
 	"\x13AnswerPromptRequest\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x12\x12\n" +
 	"\x04item\x18\x02 \x01(\tR\x04item\x12\x16\n" +
@@ -6413,7 +6846,30 @@ const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"\ato_turn\x18\x02 \x01(\x05R\x06toTurn\"p\n" +
 	"\x15RewindSessionResponse\x122\n" +
 	"\asession\x18\x01 \x01(\v2\x18.trizano.node.v1.SessionR\asession\x12#\n" +
-	"\rdropped_turns\x18\x02 \x01(\x05R\fdroppedTurns\"\x8e\x01\n" +
+	"\rdropped_turns\x18\x02 \x01(\x05R\fdroppedTurns\"B\n" +
+	"\x12PreviewEditRequest\x12\x18\n" +
+	"\asession\x18\x01 \x01(\tR\asession\x12\x12\n" +
+	"\x04item\x18\x02 \x01(\tR\x04item\"\x8b\x03\n" +
+	"\x13PreviewEditResponse\x12#\n" +
+	"\rdropped_turns\x18\x01 \x01(\x05R\fdroppedTurns\x12'\n" +
+	"\x0fqueued_messages\x18\x02 \x01(\x05R\x0equeuedMessages\x12\x18\n" +
+	"\arunning\x18\x03 \x01(\bR\arunning\x12G\n" +
+	"\n" +
+	"truncation\x18\x04 \x01(\x0e2'.trizano.node.v1.ConversationTruncationR\n" +
+	"truncation\x12V\n" +
+	"\x12files_availability\x18\x05 \x01(\x0e2'.trizano.node.v1.CheckpointAvailabilityR\x11filesAvailability\x128\n" +
+	"\x18files_unavailable_reason\x18\x06 \x01(\tR\x16filesUnavailableReason\x121\n" +
+	"\x05files\x18\a \x03(\v2\x1b.trizano.node.v1.ReviewFileR\x05files\"\x9d\x01\n" +
+	"\x12EditMessageRequest\x12\x18\n" +
+	"\asession\x18\x01 \x01(\tR\asession\x12\x12\n" +
+	"\x04item\x18\x02 \x01(\tR\x04item\x12\x12\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\x12 \n" +
+	"\vattachments\x18\x04 \x03(\tR\vattachments\x12#\n" +
+	"\rrestore_files\x18\x05 \x01(\bR\frestoreFiles\"\x89\x01\n" +
+	"\x13EditMessageResponse\x122\n" +
+	"\asession\x18\x01 \x01(\v2\x18.trizano.node.v1.SessionR\asession\x12#\n" +
+	"\rdropped_turns\x18\x02 \x01(\x05R\fdroppedTurns\x12\x19\n" +
+	"\bturn_seq\x18\x03 \x01(\x03R\aturnSeq\"\x8e\x01\n" +
 	"\x05Skill\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12#\n" +
@@ -6457,7 +6913,17 @@ const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"$WATCH_REGISTRATION_STATE_UNSPECIFIED\x10\x00\x12%\n" +
 	"!WATCH_REGISTRATION_STATE_WATCHING\x10\x01\x12-\n" +
 	")WATCH_REGISTRATION_STATE_ALREADY_TERMINAL\x10\x02\x120\n" +
-	",WATCH_REGISTRATION_STATE_ALREADY_NEEDS_INPUT\x10\x032\xf2\x17\n" +
+	",WATCH_REGISTRATION_STATE_ALREADY_NEEDS_INPUT\x10\x03*\xad\x01\n" +
+	"\x16ConversationTruncation\x12'\n" +
+	"#CONVERSATION_TRUNCATION_UNSPECIFIED\x10\x00\x12!\n" +
+	"\x1dCONVERSATION_TRUNCATION_RESET\x10\x01\x12\"\n" +
+	"\x1eCONVERSATION_TRUNCATION_NATIVE\x10\x02\x12#\n" +
+	"\x1fCONVERSATION_TRUNCATION_REBUILD\x10\x03*\xb8\x01\n" +
+	"\x16CheckpointAvailability\x12'\n" +
+	"#CHECKPOINT_AVAILABILITY_UNSPECIFIED\x10\x00\x12%\n" +
+	"!CHECKPOINT_AVAILABILITY_AVAILABLE\x10\x01\x12%\n" +
+	"!CHECKPOINT_AVAILABILITY_TOO_LARGE\x10\x02\x12'\n" +
+	"#CHECKPOINT_AVAILABILITY_UNAVAILABLE\x10\x032\xab\x19\n" +
 	"\x0eSessionService\x12[\n" +
 	"\fListSessions\x12$.trizano.node.v1.ListSessionsRequest\x1a%.trizano.node.v1.ListSessionsResponse\x12^\n" +
 	"\rCreateSession\x12%.trizano.node.v1.CreateSessionRequest\x1a&.trizano.node.v1.CreateSessionResponse\x12a\n" +
@@ -6481,8 +6947,10 @@ const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"\x13DeleteQueuedMessage\x12+.trizano.node.v1.DeleteQueuedMessageRequest\x1a,.trizano.node.v1.DeleteQueuedMessageResponse\x12y\n" +
 	"\x16DiscoverNativeSessions\x12..trizano.node.v1.DiscoverNativeSessionsRequest\x1a/.trizano.node.v1.DiscoverNativeSessionsResponse\x12p\n" +
 	"\x13ImportNativeSession\x12+.trizano.node.v1.ImportNativeSessionRequest\x1a,.trizano.node.v1.ImportNativeSessionResponse\x12X\n" +
-	"\vForkSession\x12#.trizano.node.v1.ForkSessionRequest\x1a$.trizano.node.v1.ForkSessionResponse\x12^\n" +
-	"\rRewindSession\x12%.trizano.node.v1.RewindSessionRequest\x1a&.trizano.node.v1.RewindSessionResponse\x12U\n" +
+	"\vForkSession\x12#.trizano.node.v1.ForkSessionRequest\x1a$.trizano.node.v1.ForkSessionResponse\x12c\n" +
+	"\rRewindSession\x12%.trizano.node.v1.RewindSessionRequest\x1a&.trizano.node.v1.RewindSessionResponse\"\x03\x88\x02\x01\x12X\n" +
+	"\vPreviewEdit\x12#.trizano.node.v1.PreviewEditRequest\x1a$.trizano.node.v1.PreviewEditResponse\x12X\n" +
+	"\vEditMessage\x12#.trizano.node.v1.EditMessageRequest\x1a$.trizano.node.v1.EditMessageResponse\x12U\n" +
 	"\n" +
 	"ListSkills\x12\".trizano.node.v1.ListSkillsRequest\x1a#.trizano.node.v1.ListSkillsResponse\x12p\n" +
 	"\x13ListDiscussionModes\x12+.trizano.node.v1.ListDiscussionModesRequest\x1a,.trizano.node.v1.ListDiscussionModesResponse\x12j\n" +
@@ -6504,8 +6972,8 @@ func file_trizano_node_v1_session_proto_rawDescGZIP() []byte {
 	return file_trizano_node_v1_session_proto_rawDescData
 }
 
-var file_trizano_node_v1_session_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_trizano_node_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 86)
+var file_trizano_node_v1_session_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
+var file_trizano_node_v1_session_proto_msgTypes = make([]protoimpl.MessageInfo, 90)
 var file_trizano_node_v1_session_proto_goTypes = []any{
 	(ContextCategoryKind)(0),               // 0: trizano.node.v1.ContextCategoryKind
 	(SessionState)(0),                      // 1: trizano.node.v1.SessionState
@@ -6513,246 +6981,263 @@ var file_trizano_node_v1_session_proto_goTypes = []any{
 	(TaskKind)(0),                          // 3: trizano.node.v1.TaskKind
 	(TaskState)(0),                         // 4: trizano.node.v1.TaskState
 	(WatchRegistrationState)(0),            // 5: trizano.node.v1.WatchRegistrationState
-	(*Session)(nil),                        // 6: trizano.node.v1.Session
-	(*DiscussionConfig)(nil),               // 7: trizano.node.v1.DiscussionConfig
-	(*DiscussionMode)(nil),                 // 8: trizano.node.v1.DiscussionMode
-	(*DiscussionRole)(nil),                 // 9: trizano.node.v1.DiscussionRole
-	(*DiscussionBudget)(nil),               // 10: trizano.node.v1.DiscussionBudget
-	(*DiscussionModeInfo)(nil),             // 11: trizano.node.v1.DiscussionModeInfo
-	(*ListDiscussionModesRequest)(nil),     // 12: trizano.node.v1.ListDiscussionModesRequest
-	(*ListDiscussionModesResponse)(nil),    // 13: trizano.node.v1.ListDiscussionModesResponse
-	(*PreviewDiscussionRequest)(nil),       // 14: trizano.node.v1.PreviewDiscussionRequest
-	(*PreviewDiscussionResponse)(nil),      // 15: trizano.node.v1.PreviewDiscussionResponse
-	(*CreateDiscussionModeRequest)(nil),    // 16: trizano.node.v1.CreateDiscussionModeRequest
-	(*CreateDiscussionModeResponse)(nil),   // 17: trizano.node.v1.CreateDiscussionModeResponse
-	(*DeleteDiscussionModeRequest)(nil),    // 18: trizano.node.v1.DeleteDiscussionModeRequest
-	(*DeleteDiscussionModeResponse)(nil),   // 19: trizano.node.v1.DeleteDiscussionModeResponse
-	(*DiscussionParticipant)(nil),          // 20: trizano.node.v1.DiscussionParticipant
-	(*SessionParent)(nil),                  // 21: trizano.node.v1.SessionParent
-	(*SessionHandoff)(nil),                 // 22: trizano.node.v1.SessionHandoff
-	(*ContextUsage)(nil),                   // 23: trizano.node.v1.ContextUsage
-	(*ContextCategory)(nil),                // 24: trizano.node.v1.ContextCategory
-	(*ContextFile)(nil),                    // 25: trizano.node.v1.ContextFile
-	(*ListSessionsRequest)(nil),            // 26: trizano.node.v1.ListSessionsRequest
-	(*ListSessionsResponse)(nil),           // 27: trizano.node.v1.ListSessionsResponse
-	(*CreateSessionRequest)(nil),           // 28: trizano.node.v1.CreateSessionRequest
-	(*CreateSessionResponse)(nil),          // 29: trizano.node.v1.CreateSessionResponse
-	(*GetSessionViewRequest)(nil),          // 30: trizano.node.v1.GetSessionViewRequest
-	(*GetSessionViewResponse)(nil),         // 31: trizano.node.v1.GetSessionViewResponse
-	(*FileChangeTotals)(nil),               // 32: trizano.node.v1.FileChangeTotals
-	(*SendMessageRequest)(nil),             // 33: trizano.node.v1.SendMessageRequest
-	(*QueuedMessage)(nil),                  // 34: trizano.node.v1.QueuedMessage
-	(*SendMessageResponse)(nil),            // 35: trizano.node.v1.SendMessageResponse
-	(*InterruptRequest)(nil),               // 36: trizano.node.v1.InterruptRequest
-	(*InterruptResponse)(nil),              // 37: trizano.node.v1.InterruptResponse
-	(*AnswerPromptRequest)(nil),            // 38: trizano.node.v1.AnswerPromptRequest
-	(*QuestionAnswer)(nil),                 // 39: trizano.node.v1.QuestionAnswer
-	(*AnswerPromptResponse)(nil),           // 40: trizano.node.v1.AnswerPromptResponse
-	(*UpdateSessionRequest)(nil),           // 41: trizano.node.v1.UpdateSessionRequest
-	(*KnowledgePins)(nil),                  // 42: trizano.node.v1.KnowledgePins
-	(*UpdateSessionResponse)(nil),          // 43: trizano.node.v1.UpdateSessionResponse
-	(*DeleteSessionRequest)(nil),           // 44: trizano.node.v1.DeleteSessionRequest
-	(*DeleteSessionResponse)(nil),          // 45: trizano.node.v1.DeleteSessionResponse
-	(*Task)(nil),                           // 46: trizano.node.v1.Task
-	(*ListTasksRequest)(nil),               // 47: trizano.node.v1.ListTasksRequest
-	(*ListTasksResponse)(nil),              // 48: trizano.node.v1.ListTasksResponse
-	(*StopTaskRequest)(nil),                // 49: trizano.node.v1.StopTaskRequest
-	(*StopTaskResponse)(nil),               // 50: trizano.node.v1.StopTaskResponse
-	(*GetTaskOutputRequest)(nil),           // 51: trizano.node.v1.GetTaskOutputRequest
-	(*GetTaskOutputResponse)(nil),          // 52: trizano.node.v1.GetTaskOutputResponse
-	(*BuildHandoffContextRequest)(nil),     // 53: trizano.node.v1.BuildHandoffContextRequest
-	(*BuildHandoffContextResponse)(nil),    // 54: trizano.node.v1.BuildHandoffContextResponse
-	(*HandoffSessionRequest)(nil),          // 55: trizano.node.v1.HandoffSessionRequest
-	(*HandoffSessionResponse)(nil),         // 56: trizano.node.v1.HandoffSessionResponse
-	(*ReadSessionSummaryRequest)(nil),      // 57: trizano.node.v1.ReadSessionSummaryRequest
-	(*ReadSessionSummaryResponse)(nil),     // 58: trizano.node.v1.ReadSessionSummaryResponse
-	(*TurnSummary)(nil),                    // 59: trizano.node.v1.TurnSummary
-	(*PendingQuestionSummary)(nil),         // 60: trizano.node.v1.PendingQuestionSummary
-	(*WatchSessionRequest)(nil),            // 61: trizano.node.v1.WatchSessionRequest
-	(*WatchSessionResponse)(nil),           // 62: trizano.node.v1.WatchSessionResponse
-	(*UnwatchSessionRequest)(nil),          // 63: trizano.node.v1.UnwatchSessionRequest
-	(*UnwatchSessionResponse)(nil),         // 64: trizano.node.v1.UnwatchSessionResponse
-	(*SessionWatch)(nil),                   // 65: trizano.node.v1.SessionWatch
-	(*ListWatchesRequest)(nil),             // 66: trizano.node.v1.ListWatchesRequest
-	(*ListWatchesResponse)(nil),            // 67: trizano.node.v1.ListWatchesResponse
-	(*DeliverWatchNoticeRequest)(nil),      // 68: trizano.node.v1.DeliverWatchNoticeRequest
-	(*DeliverWatchNoticeResponse)(nil),     // 69: trizano.node.v1.DeliverWatchNoticeResponse
-	(*UpdateQueuedMessageRequest)(nil),     // 70: trizano.node.v1.UpdateQueuedMessageRequest
-	(*UpdateQueuedMessageResponse)(nil),    // 71: trizano.node.v1.UpdateQueuedMessageResponse
-	(*DeleteQueuedMessageRequest)(nil),     // 72: trizano.node.v1.DeleteQueuedMessageRequest
-	(*DeleteQueuedMessageResponse)(nil),    // 73: trizano.node.v1.DeleteQueuedMessageResponse
-	(*NativeSession)(nil),                  // 74: trizano.node.v1.NativeSession
-	(*DiscoverNativeSessionsRequest)(nil),  // 75: trizano.node.v1.DiscoverNativeSessionsRequest
-	(*DiscoverNativeSessionsResponse)(nil), // 76: trizano.node.v1.DiscoverNativeSessionsResponse
-	(*ImportNativeSessionRequest)(nil),     // 77: trizano.node.v1.ImportNativeSessionRequest
-	(*ImportNativeSessionResponse)(nil),    // 78: trizano.node.v1.ImportNativeSessionResponse
-	(*ForkSessionRequest)(nil),             // 79: trizano.node.v1.ForkSessionRequest
-	(*ForkSessionResponse)(nil),            // 80: trizano.node.v1.ForkSessionResponse
-	(*RewindSessionRequest)(nil),           // 81: trizano.node.v1.RewindSessionRequest
-	(*RewindSessionResponse)(nil),          // 82: trizano.node.v1.RewindSessionResponse
-	(*Skill)(nil),                          // 83: trizano.node.v1.Skill
-	(*ListSkillsRequest)(nil),              // 84: trizano.node.v1.ListSkillsRequest
-	(*ListSkillsResponse)(nil),             // 85: trizano.node.v1.ListSkillsResponse
-	(*RegenerateSessionTitleRequest)(nil),  // 86: trizano.node.v1.RegenerateSessionTitleRequest
-	(*RegenerateSessionTitleResponse)(nil), // 87: trizano.node.v1.RegenerateSessionTitleResponse
-	nil,                                    // 88: trizano.node.v1.Session.OptionsEntry
-	nil,                                    // 89: trizano.node.v1.CreateSessionRequest.OptionsEntry
-	nil,                                    // 90: trizano.node.v1.UpdateSessionRequest.OptionsEntry
-	nil,                                    // 91: trizano.node.v1.HandoffSessionRequest.TargetOptionsEntry
-	(*timestamppb.Timestamp)(nil),          // 92: google.protobuf.Timestamp
-	(TurnOutcome)(0),                       // 93: trizano.node.v1.TurnOutcome
-	(*DiscussionGraph)(nil),                // 94: trizano.node.v1.DiscussionGraph
-	(*Item)(nil),                           // 95: trizano.node.v1.Item
-	(*SlashCommand)(nil),                   // 96: trizano.node.v1.SlashCommand
-	(*Attachment)(nil),                     // 97: trizano.node.v1.Attachment
-	(*PromptQuestion)(nil),                 // 98: trizano.node.v1.PromptQuestion
-	(*PromptOption)(nil),                   // 99: trizano.node.v1.PromptOption
-	(PromptKind)(0),                        // 100: trizano.node.v1.PromptKind
-	(WatchOutcome)(0),                      // 101: trizano.node.v1.WatchOutcome
-	(*WatchCallback)(nil),                  // 102: trizano.node.v1.WatchCallback
+	(ConversationTruncation)(0),            // 6: trizano.node.v1.ConversationTruncation
+	(CheckpointAvailability)(0),            // 7: trizano.node.v1.CheckpointAvailability
+	(*Session)(nil),                        // 8: trizano.node.v1.Session
+	(*DiscussionConfig)(nil),               // 9: trizano.node.v1.DiscussionConfig
+	(*DiscussionMode)(nil),                 // 10: trizano.node.v1.DiscussionMode
+	(*DiscussionRole)(nil),                 // 11: trizano.node.v1.DiscussionRole
+	(*DiscussionBudget)(nil),               // 12: trizano.node.v1.DiscussionBudget
+	(*DiscussionModeInfo)(nil),             // 13: trizano.node.v1.DiscussionModeInfo
+	(*ListDiscussionModesRequest)(nil),     // 14: trizano.node.v1.ListDiscussionModesRequest
+	(*ListDiscussionModesResponse)(nil),    // 15: trizano.node.v1.ListDiscussionModesResponse
+	(*PreviewDiscussionRequest)(nil),       // 16: trizano.node.v1.PreviewDiscussionRequest
+	(*PreviewDiscussionResponse)(nil),      // 17: trizano.node.v1.PreviewDiscussionResponse
+	(*CreateDiscussionModeRequest)(nil),    // 18: trizano.node.v1.CreateDiscussionModeRequest
+	(*CreateDiscussionModeResponse)(nil),   // 19: trizano.node.v1.CreateDiscussionModeResponse
+	(*DeleteDiscussionModeRequest)(nil),    // 20: trizano.node.v1.DeleteDiscussionModeRequest
+	(*DeleteDiscussionModeResponse)(nil),   // 21: trizano.node.v1.DeleteDiscussionModeResponse
+	(*DiscussionParticipant)(nil),          // 22: trizano.node.v1.DiscussionParticipant
+	(*SessionParent)(nil),                  // 23: trizano.node.v1.SessionParent
+	(*SessionHandoff)(nil),                 // 24: trizano.node.v1.SessionHandoff
+	(*ContextUsage)(nil),                   // 25: trizano.node.v1.ContextUsage
+	(*ContextCategory)(nil),                // 26: trizano.node.v1.ContextCategory
+	(*ContextFile)(nil),                    // 27: trizano.node.v1.ContextFile
+	(*ListSessionsRequest)(nil),            // 28: trizano.node.v1.ListSessionsRequest
+	(*ListSessionsResponse)(nil),           // 29: trizano.node.v1.ListSessionsResponse
+	(*CreateSessionRequest)(nil),           // 30: trizano.node.v1.CreateSessionRequest
+	(*CreateSessionResponse)(nil),          // 31: trizano.node.v1.CreateSessionResponse
+	(*GetSessionViewRequest)(nil),          // 32: trizano.node.v1.GetSessionViewRequest
+	(*GetSessionViewResponse)(nil),         // 33: trizano.node.v1.GetSessionViewResponse
+	(*FileChangeTotals)(nil),               // 34: trizano.node.v1.FileChangeTotals
+	(*SendMessageRequest)(nil),             // 35: trizano.node.v1.SendMessageRequest
+	(*QueuedMessage)(nil),                  // 36: trizano.node.v1.QueuedMessage
+	(*SendMessageResponse)(nil),            // 37: trizano.node.v1.SendMessageResponse
+	(*InterruptRequest)(nil),               // 38: trizano.node.v1.InterruptRequest
+	(*InterruptResponse)(nil),              // 39: trizano.node.v1.InterruptResponse
+	(*AnswerPromptRequest)(nil),            // 40: trizano.node.v1.AnswerPromptRequest
+	(*QuestionAnswer)(nil),                 // 41: trizano.node.v1.QuestionAnswer
+	(*AnswerPromptResponse)(nil),           // 42: trizano.node.v1.AnswerPromptResponse
+	(*UpdateSessionRequest)(nil),           // 43: trizano.node.v1.UpdateSessionRequest
+	(*KnowledgePins)(nil),                  // 44: trizano.node.v1.KnowledgePins
+	(*UpdateSessionResponse)(nil),          // 45: trizano.node.v1.UpdateSessionResponse
+	(*DeleteSessionRequest)(nil),           // 46: trizano.node.v1.DeleteSessionRequest
+	(*DeleteSessionResponse)(nil),          // 47: trizano.node.v1.DeleteSessionResponse
+	(*Task)(nil),                           // 48: trizano.node.v1.Task
+	(*ListTasksRequest)(nil),               // 49: trizano.node.v1.ListTasksRequest
+	(*ListTasksResponse)(nil),              // 50: trizano.node.v1.ListTasksResponse
+	(*StopTaskRequest)(nil),                // 51: trizano.node.v1.StopTaskRequest
+	(*StopTaskResponse)(nil),               // 52: trizano.node.v1.StopTaskResponse
+	(*GetTaskOutputRequest)(nil),           // 53: trizano.node.v1.GetTaskOutputRequest
+	(*GetTaskOutputResponse)(nil),          // 54: trizano.node.v1.GetTaskOutputResponse
+	(*BuildHandoffContextRequest)(nil),     // 55: trizano.node.v1.BuildHandoffContextRequest
+	(*BuildHandoffContextResponse)(nil),    // 56: trizano.node.v1.BuildHandoffContextResponse
+	(*HandoffSessionRequest)(nil),          // 57: trizano.node.v1.HandoffSessionRequest
+	(*HandoffSessionResponse)(nil),         // 58: trizano.node.v1.HandoffSessionResponse
+	(*ReadSessionSummaryRequest)(nil),      // 59: trizano.node.v1.ReadSessionSummaryRequest
+	(*ReadSessionSummaryResponse)(nil),     // 60: trizano.node.v1.ReadSessionSummaryResponse
+	(*TurnSummary)(nil),                    // 61: trizano.node.v1.TurnSummary
+	(*PendingQuestionSummary)(nil),         // 62: trizano.node.v1.PendingQuestionSummary
+	(*WatchSessionRequest)(nil),            // 63: trizano.node.v1.WatchSessionRequest
+	(*WatchSessionResponse)(nil),           // 64: trizano.node.v1.WatchSessionResponse
+	(*UnwatchSessionRequest)(nil),          // 65: trizano.node.v1.UnwatchSessionRequest
+	(*UnwatchSessionResponse)(nil),         // 66: trizano.node.v1.UnwatchSessionResponse
+	(*SessionWatch)(nil),                   // 67: trizano.node.v1.SessionWatch
+	(*ListWatchesRequest)(nil),             // 68: trizano.node.v1.ListWatchesRequest
+	(*ListWatchesResponse)(nil),            // 69: trizano.node.v1.ListWatchesResponse
+	(*DeliverWatchNoticeRequest)(nil),      // 70: trizano.node.v1.DeliverWatchNoticeRequest
+	(*DeliverWatchNoticeResponse)(nil),     // 71: trizano.node.v1.DeliverWatchNoticeResponse
+	(*UpdateQueuedMessageRequest)(nil),     // 72: trizano.node.v1.UpdateQueuedMessageRequest
+	(*UpdateQueuedMessageResponse)(nil),    // 73: trizano.node.v1.UpdateQueuedMessageResponse
+	(*DeleteQueuedMessageRequest)(nil),     // 74: trizano.node.v1.DeleteQueuedMessageRequest
+	(*DeleteQueuedMessageResponse)(nil),    // 75: trizano.node.v1.DeleteQueuedMessageResponse
+	(*NativeSession)(nil),                  // 76: trizano.node.v1.NativeSession
+	(*DiscoverNativeSessionsRequest)(nil),  // 77: trizano.node.v1.DiscoverNativeSessionsRequest
+	(*DiscoverNativeSessionsResponse)(nil), // 78: trizano.node.v1.DiscoverNativeSessionsResponse
+	(*ImportNativeSessionRequest)(nil),     // 79: trizano.node.v1.ImportNativeSessionRequest
+	(*ImportNativeSessionResponse)(nil),    // 80: trizano.node.v1.ImportNativeSessionResponse
+	(*ForkSessionRequest)(nil),             // 81: trizano.node.v1.ForkSessionRequest
+	(*ForkSessionResponse)(nil),            // 82: trizano.node.v1.ForkSessionResponse
+	(*RewindSessionRequest)(nil),           // 83: trizano.node.v1.RewindSessionRequest
+	(*RewindSessionResponse)(nil),          // 84: trizano.node.v1.RewindSessionResponse
+	(*PreviewEditRequest)(nil),             // 85: trizano.node.v1.PreviewEditRequest
+	(*PreviewEditResponse)(nil),            // 86: trizano.node.v1.PreviewEditResponse
+	(*EditMessageRequest)(nil),             // 87: trizano.node.v1.EditMessageRequest
+	(*EditMessageResponse)(nil),            // 88: trizano.node.v1.EditMessageResponse
+	(*Skill)(nil),                          // 89: trizano.node.v1.Skill
+	(*ListSkillsRequest)(nil),              // 90: trizano.node.v1.ListSkillsRequest
+	(*ListSkillsResponse)(nil),             // 91: trizano.node.v1.ListSkillsResponse
+	(*RegenerateSessionTitleRequest)(nil),  // 92: trizano.node.v1.RegenerateSessionTitleRequest
+	(*RegenerateSessionTitleResponse)(nil), // 93: trizano.node.v1.RegenerateSessionTitleResponse
+	nil,                                    // 94: trizano.node.v1.Session.OptionsEntry
+	nil,                                    // 95: trizano.node.v1.CreateSessionRequest.OptionsEntry
+	nil,                                    // 96: trizano.node.v1.UpdateSessionRequest.OptionsEntry
+	nil,                                    // 97: trizano.node.v1.HandoffSessionRequest.TargetOptionsEntry
+	(*timestamppb.Timestamp)(nil),          // 98: google.protobuf.Timestamp
+	(TurnOutcome)(0),                       // 99: trizano.node.v1.TurnOutcome
+	(*DiscussionGraph)(nil),                // 100: trizano.node.v1.DiscussionGraph
+	(*Item)(nil),                           // 101: trizano.node.v1.Item
+	(*SlashCommand)(nil),                   // 102: trizano.node.v1.SlashCommand
+	(*Attachment)(nil),                     // 103: trizano.node.v1.Attachment
+	(*UserMessage)(nil),                    // 104: trizano.node.v1.UserMessage
+	(*PromptQuestion)(nil),                 // 105: trizano.node.v1.PromptQuestion
+	(*PromptOption)(nil),                   // 106: trizano.node.v1.PromptOption
+	(PromptKind)(0),                        // 107: trizano.node.v1.PromptKind
+	(WatchOutcome)(0),                      // 108: trizano.node.v1.WatchOutcome
+	(*WatchCallback)(nil),                  // 109: trizano.node.v1.WatchCallback
+	(*ReviewFile)(nil),                     // 110: trizano.node.v1.ReviewFile
 }
 var file_trizano_node_v1_session_proto_depIdxs = []int32{
 	1,   // 0: trizano.node.v1.Session.state:type_name -> trizano.node.v1.SessionState
-	92,  // 1: trizano.node.v1.Session.create_time:type_name -> google.protobuf.Timestamp
-	92,  // 2: trizano.node.v1.Session.update_time:type_name -> google.protobuf.Timestamp
-	88,  // 3: trizano.node.v1.Session.options:type_name -> trizano.node.v1.Session.OptionsEntry
-	23,  // 4: trizano.node.v1.Session.context:type_name -> trizano.node.v1.ContextUsage
-	92,  // 5: trizano.node.v1.Session.archive_time:type_name -> google.protobuf.Timestamp
-	21,  // 6: trizano.node.v1.Session.parent:type_name -> trizano.node.v1.SessionParent
-	22,  // 7: trizano.node.v1.Session.handoff:type_name -> trizano.node.v1.SessionHandoff
-	34,  // 8: trizano.node.v1.Session.queued_messages:type_name -> trizano.node.v1.QueuedMessage
-	93,  // 9: trizano.node.v1.Session.last_turn_outcome:type_name -> trizano.node.v1.TurnOutcome
-	7,   // 10: trizano.node.v1.Session.discussion:type_name -> trizano.node.v1.DiscussionConfig
-	92,  // 11: trizano.node.v1.Session.turn_start_time:type_name -> google.protobuf.Timestamp
-	20,  // 12: trizano.node.v1.DiscussionConfig.participants:type_name -> trizano.node.v1.DiscussionParticipant
-	8,   // 13: trizano.node.v1.DiscussionConfig.mode_snapshot:type_name -> trizano.node.v1.DiscussionMode
-	9,   // 14: trizano.node.v1.DiscussionMode.roles:type_name -> trizano.node.v1.DiscussionRole
-	10,  // 15: trizano.node.v1.DiscussionMode.defaults:type_name -> trizano.node.v1.DiscussionBudget
-	8,   // 16: trizano.node.v1.DiscussionModeInfo.mode:type_name -> trizano.node.v1.DiscussionMode
-	11,  // 17: trizano.node.v1.ListDiscussionModesResponse.modes:type_name -> trizano.node.v1.DiscussionModeInfo
-	7,   // 18: trizano.node.v1.PreviewDiscussionRequest.discussion:type_name -> trizano.node.v1.DiscussionConfig
-	94,  // 19: trizano.node.v1.PreviewDiscussionResponse.graph:type_name -> trizano.node.v1.DiscussionGraph
-	92,  // 20: trizano.node.v1.SessionHandoff.create_time:type_name -> google.protobuf.Timestamp
-	24,  // 21: trizano.node.v1.ContextUsage.categories:type_name -> trizano.node.v1.ContextCategory
+	98,  // 1: trizano.node.v1.Session.create_time:type_name -> google.protobuf.Timestamp
+	98,  // 2: trizano.node.v1.Session.update_time:type_name -> google.protobuf.Timestamp
+	94,  // 3: trizano.node.v1.Session.options:type_name -> trizano.node.v1.Session.OptionsEntry
+	25,  // 4: trizano.node.v1.Session.context:type_name -> trizano.node.v1.ContextUsage
+	98,  // 5: trizano.node.v1.Session.archive_time:type_name -> google.protobuf.Timestamp
+	23,  // 6: trizano.node.v1.Session.parent:type_name -> trizano.node.v1.SessionParent
+	24,  // 7: trizano.node.v1.Session.handoff:type_name -> trizano.node.v1.SessionHandoff
+	36,  // 8: trizano.node.v1.Session.queued_messages:type_name -> trizano.node.v1.QueuedMessage
+	99,  // 9: trizano.node.v1.Session.last_turn_outcome:type_name -> trizano.node.v1.TurnOutcome
+	9,   // 10: trizano.node.v1.Session.discussion:type_name -> trizano.node.v1.DiscussionConfig
+	98,  // 11: trizano.node.v1.Session.turn_start_time:type_name -> google.protobuf.Timestamp
+	22,  // 12: trizano.node.v1.DiscussionConfig.participants:type_name -> trizano.node.v1.DiscussionParticipant
+	10,  // 13: trizano.node.v1.DiscussionConfig.mode_snapshot:type_name -> trizano.node.v1.DiscussionMode
+	11,  // 14: trizano.node.v1.DiscussionMode.roles:type_name -> trizano.node.v1.DiscussionRole
+	12,  // 15: trizano.node.v1.DiscussionMode.defaults:type_name -> trizano.node.v1.DiscussionBudget
+	10,  // 16: trizano.node.v1.DiscussionModeInfo.mode:type_name -> trizano.node.v1.DiscussionMode
+	13,  // 17: trizano.node.v1.ListDiscussionModesResponse.modes:type_name -> trizano.node.v1.DiscussionModeInfo
+	9,   // 18: trizano.node.v1.PreviewDiscussionRequest.discussion:type_name -> trizano.node.v1.DiscussionConfig
+	100, // 19: trizano.node.v1.PreviewDiscussionResponse.graph:type_name -> trizano.node.v1.DiscussionGraph
+	98,  // 20: trizano.node.v1.SessionHandoff.create_time:type_name -> google.protobuf.Timestamp
+	26,  // 21: trizano.node.v1.ContextUsage.categories:type_name -> trizano.node.v1.ContextCategory
 	0,   // 22: trizano.node.v1.ContextCategory.kind:type_name -> trizano.node.v1.ContextCategoryKind
-	25,  // 23: trizano.node.v1.ContextCategory.files:type_name -> trizano.node.v1.ContextFile
-	6,   // 24: trizano.node.v1.ListSessionsResponse.sessions:type_name -> trizano.node.v1.Session
-	89,  // 25: trizano.node.v1.CreateSessionRequest.options:type_name -> trizano.node.v1.CreateSessionRequest.OptionsEntry
-	21,  // 26: trizano.node.v1.CreateSessionRequest.parent:type_name -> trizano.node.v1.SessionParent
-	22,  // 27: trizano.node.v1.CreateSessionRequest.handoff:type_name -> trizano.node.v1.SessionHandoff
-	7,   // 28: trizano.node.v1.CreateSessionRequest.discussion:type_name -> trizano.node.v1.DiscussionConfig
-	6,   // 29: trizano.node.v1.CreateSessionResponse.session:type_name -> trizano.node.v1.Session
-	6,   // 30: trizano.node.v1.GetSessionViewResponse.session:type_name -> trizano.node.v1.Session
-	95,  // 31: trizano.node.v1.GetSessionViewResponse.items:type_name -> trizano.node.v1.Item
-	96,  // 32: trizano.node.v1.GetSessionViewResponse.commands:type_name -> trizano.node.v1.SlashCommand
-	32,  // 33: trizano.node.v1.GetSessionViewResponse.earlier_changes:type_name -> trizano.node.v1.FileChangeTotals
+	27,  // 23: trizano.node.v1.ContextCategory.files:type_name -> trizano.node.v1.ContextFile
+	8,   // 24: trizano.node.v1.ListSessionsResponse.sessions:type_name -> trizano.node.v1.Session
+	95,  // 25: trizano.node.v1.CreateSessionRequest.options:type_name -> trizano.node.v1.CreateSessionRequest.OptionsEntry
+	23,  // 26: trizano.node.v1.CreateSessionRequest.parent:type_name -> trizano.node.v1.SessionParent
+	24,  // 27: trizano.node.v1.CreateSessionRequest.handoff:type_name -> trizano.node.v1.SessionHandoff
+	9,   // 28: trizano.node.v1.CreateSessionRequest.discussion:type_name -> trizano.node.v1.DiscussionConfig
+	8,   // 29: trizano.node.v1.CreateSessionResponse.session:type_name -> trizano.node.v1.Session
+	8,   // 30: trizano.node.v1.GetSessionViewResponse.session:type_name -> trizano.node.v1.Session
+	101, // 31: trizano.node.v1.GetSessionViewResponse.items:type_name -> trizano.node.v1.Item
+	102, // 32: trizano.node.v1.GetSessionViewResponse.commands:type_name -> trizano.node.v1.SlashCommand
+	34,  // 33: trizano.node.v1.GetSessionViewResponse.earlier_changes:type_name -> trizano.node.v1.FileChangeTotals
 	2,   // 34: trizano.node.v1.SendMessageRequest.mode:type_name -> trizano.node.v1.SendMode
-	97,  // 35: trizano.node.v1.QueuedMessage.attachments:type_name -> trizano.node.v1.Attachment
+	103, // 35: trizano.node.v1.QueuedMessage.attachments:type_name -> trizano.node.v1.Attachment
 	2,   // 36: trizano.node.v1.QueuedMessage.mode:type_name -> trizano.node.v1.SendMode
-	92,  // 37: trizano.node.v1.QueuedMessage.create_time:type_name -> google.protobuf.Timestamp
-	39,  // 38: trizano.node.v1.AnswerPromptRequest.answers:type_name -> trizano.node.v1.QuestionAnswer
-	90,  // 39: trizano.node.v1.UpdateSessionRequest.options:type_name -> trizano.node.v1.UpdateSessionRequest.OptionsEntry
-	42,  // 40: trizano.node.v1.UpdateSessionRequest.knowledge_pins:type_name -> trizano.node.v1.KnowledgePins
-	6,   // 41: trizano.node.v1.UpdateSessionResponse.session:type_name -> trizano.node.v1.Session
-	3,   // 42: trizano.node.v1.Task.kind:type_name -> trizano.node.v1.TaskKind
-	4,   // 43: trizano.node.v1.Task.state:type_name -> trizano.node.v1.TaskState
-	92,  // 44: trizano.node.v1.Task.create_time:type_name -> google.protobuf.Timestamp
-	92,  // 45: trizano.node.v1.Task.end_time:type_name -> google.protobuf.Timestamp
-	46,  // 46: trizano.node.v1.ListTasksResponse.tasks:type_name -> trizano.node.v1.Task
-	22,  // 47: trizano.node.v1.BuildHandoffContextResponse.handoff:type_name -> trizano.node.v1.SessionHandoff
-	91,  // 48: trizano.node.v1.HandoffSessionRequest.target_options:type_name -> trizano.node.v1.HandoffSessionRequest.TargetOptionsEntry
-	6,   // 49: trizano.node.v1.HandoffSessionResponse.session:type_name -> trizano.node.v1.Session
-	6,   // 50: trizano.node.v1.ReadSessionSummaryResponse.session:type_name -> trizano.node.v1.Session
-	59,  // 51: trizano.node.v1.ReadSessionSummaryResponse.turns:type_name -> trizano.node.v1.TurnSummary
-	60,  // 52: trizano.node.v1.ReadSessionSummaryResponse.pending_questions:type_name -> trizano.node.v1.PendingQuestionSummary
-	93,  // 53: trizano.node.v1.TurnSummary.outcome:type_name -> trizano.node.v1.TurnOutcome
-	98,  // 54: trizano.node.v1.PendingQuestionSummary.questions:type_name -> trizano.node.v1.PromptQuestion
-	99,  // 55: trizano.node.v1.PendingQuestionSummary.options:type_name -> trizano.node.v1.PromptOption
-	100, // 56: trizano.node.v1.PendingQuestionSummary.kind:type_name -> trizano.node.v1.PromptKind
-	5,   // 57: trizano.node.v1.WatchSessionResponse.state:type_name -> trizano.node.v1.WatchRegistrationState
-	101, // 58: trizano.node.v1.WatchSessionResponse.outcome:type_name -> trizano.node.v1.WatchOutcome
-	60,  // 59: trizano.node.v1.WatchSessionResponse.pending_questions:type_name -> trizano.node.v1.PendingQuestionSummary
-	101, // 60: trizano.node.v1.SessionWatch.outcome:type_name -> trizano.node.v1.WatchOutcome
-	92,  // 61: trizano.node.v1.SessionWatch.create_time:type_name -> google.protobuf.Timestamp
-	92,  // 62: trizano.node.v1.SessionWatch.update_time:type_name -> google.protobuf.Timestamp
-	92,  // 63: trizano.node.v1.SessionWatch.undelivered_since:type_name -> google.protobuf.Timestamp
-	65,  // 64: trizano.node.v1.ListWatchesResponse.watches:type_name -> trizano.node.v1.SessionWatch
-	102, // 65: trizano.node.v1.DeliverWatchNoticeRequest.callbacks:type_name -> trizano.node.v1.WatchCallback
-	2,   // 66: trizano.node.v1.UpdateQueuedMessageRequest.mode:type_name -> trizano.node.v1.SendMode
-	6,   // 67: trizano.node.v1.UpdateQueuedMessageResponse.session:type_name -> trizano.node.v1.Session
-	6,   // 68: trizano.node.v1.DeleteQueuedMessageResponse.session:type_name -> trizano.node.v1.Session
-	92,  // 69: trizano.node.v1.NativeSession.update_time:type_name -> google.protobuf.Timestamp
-	74,  // 70: trizano.node.v1.DiscoverNativeSessionsResponse.sessions:type_name -> trizano.node.v1.NativeSession
-	6,   // 71: trizano.node.v1.ImportNativeSessionResponse.session:type_name -> trizano.node.v1.Session
-	6,   // 72: trizano.node.v1.ForkSessionResponse.session:type_name -> trizano.node.v1.Session
-	6,   // 73: trizano.node.v1.RewindSessionResponse.session:type_name -> trizano.node.v1.Session
-	83,  // 74: trizano.node.v1.ListSkillsResponse.skills:type_name -> trizano.node.v1.Skill
-	6,   // 75: trizano.node.v1.RegenerateSessionTitleResponse.session:type_name -> trizano.node.v1.Session
-	26,  // 76: trizano.node.v1.SessionService.ListSessions:input_type -> trizano.node.v1.ListSessionsRequest
-	28,  // 77: trizano.node.v1.SessionService.CreateSession:input_type -> trizano.node.v1.CreateSessionRequest
-	30,  // 78: trizano.node.v1.SessionService.GetSessionView:input_type -> trizano.node.v1.GetSessionViewRequest
-	33,  // 79: trizano.node.v1.SessionService.SendMessage:input_type -> trizano.node.v1.SendMessageRequest
-	36,  // 80: trizano.node.v1.SessionService.Interrupt:input_type -> trizano.node.v1.InterruptRequest
-	38,  // 81: trizano.node.v1.SessionService.AnswerPrompt:input_type -> trizano.node.v1.AnswerPromptRequest
-	41,  // 82: trizano.node.v1.SessionService.UpdateSession:input_type -> trizano.node.v1.UpdateSessionRequest
-	44,  // 83: trizano.node.v1.SessionService.DeleteSession:input_type -> trizano.node.v1.DeleteSessionRequest
-	47,  // 84: trizano.node.v1.SessionService.ListTasks:input_type -> trizano.node.v1.ListTasksRequest
-	49,  // 85: trizano.node.v1.SessionService.StopTask:input_type -> trizano.node.v1.StopTaskRequest
-	51,  // 86: trizano.node.v1.SessionService.GetTaskOutput:input_type -> trizano.node.v1.GetTaskOutputRequest
-	53,  // 87: trizano.node.v1.SessionService.BuildHandoffContext:input_type -> trizano.node.v1.BuildHandoffContextRequest
-	55,  // 88: trizano.node.v1.SessionService.HandoffSession:input_type -> trizano.node.v1.HandoffSessionRequest
-	57,  // 89: trizano.node.v1.SessionService.ReadSessionSummary:input_type -> trizano.node.v1.ReadSessionSummaryRequest
-	61,  // 90: trizano.node.v1.SessionService.WatchSession:input_type -> trizano.node.v1.WatchSessionRequest
-	63,  // 91: trizano.node.v1.SessionService.UnwatchSession:input_type -> trizano.node.v1.UnwatchSessionRequest
-	66,  // 92: trizano.node.v1.SessionService.ListWatches:input_type -> trizano.node.v1.ListWatchesRequest
-	68,  // 93: trizano.node.v1.SessionService.DeliverWatchNotice:input_type -> trizano.node.v1.DeliverWatchNoticeRequest
-	70,  // 94: trizano.node.v1.SessionService.UpdateQueuedMessage:input_type -> trizano.node.v1.UpdateQueuedMessageRequest
-	72,  // 95: trizano.node.v1.SessionService.DeleteQueuedMessage:input_type -> trizano.node.v1.DeleteQueuedMessageRequest
-	75,  // 96: trizano.node.v1.SessionService.DiscoverNativeSessions:input_type -> trizano.node.v1.DiscoverNativeSessionsRequest
-	77,  // 97: trizano.node.v1.SessionService.ImportNativeSession:input_type -> trizano.node.v1.ImportNativeSessionRequest
-	79,  // 98: trizano.node.v1.SessionService.ForkSession:input_type -> trizano.node.v1.ForkSessionRequest
-	81,  // 99: trizano.node.v1.SessionService.RewindSession:input_type -> trizano.node.v1.RewindSessionRequest
-	84,  // 100: trizano.node.v1.SessionService.ListSkills:input_type -> trizano.node.v1.ListSkillsRequest
-	12,  // 101: trizano.node.v1.SessionService.ListDiscussionModes:input_type -> trizano.node.v1.ListDiscussionModesRequest
-	14,  // 102: trizano.node.v1.SessionService.PreviewDiscussion:input_type -> trizano.node.v1.PreviewDiscussionRequest
-	16,  // 103: trizano.node.v1.SessionService.CreateDiscussionMode:input_type -> trizano.node.v1.CreateDiscussionModeRequest
-	18,  // 104: trizano.node.v1.SessionService.DeleteDiscussionMode:input_type -> trizano.node.v1.DeleteDiscussionModeRequest
-	86,  // 105: trizano.node.v1.SessionService.RegenerateSessionTitle:input_type -> trizano.node.v1.RegenerateSessionTitleRequest
-	27,  // 106: trizano.node.v1.SessionService.ListSessions:output_type -> trizano.node.v1.ListSessionsResponse
-	29,  // 107: trizano.node.v1.SessionService.CreateSession:output_type -> trizano.node.v1.CreateSessionResponse
-	31,  // 108: trizano.node.v1.SessionService.GetSessionView:output_type -> trizano.node.v1.GetSessionViewResponse
-	35,  // 109: trizano.node.v1.SessionService.SendMessage:output_type -> trizano.node.v1.SendMessageResponse
-	37,  // 110: trizano.node.v1.SessionService.Interrupt:output_type -> trizano.node.v1.InterruptResponse
-	40,  // 111: trizano.node.v1.SessionService.AnswerPrompt:output_type -> trizano.node.v1.AnswerPromptResponse
-	43,  // 112: trizano.node.v1.SessionService.UpdateSession:output_type -> trizano.node.v1.UpdateSessionResponse
-	45,  // 113: trizano.node.v1.SessionService.DeleteSession:output_type -> trizano.node.v1.DeleteSessionResponse
-	48,  // 114: trizano.node.v1.SessionService.ListTasks:output_type -> trizano.node.v1.ListTasksResponse
-	50,  // 115: trizano.node.v1.SessionService.StopTask:output_type -> trizano.node.v1.StopTaskResponse
-	52,  // 116: trizano.node.v1.SessionService.GetTaskOutput:output_type -> trizano.node.v1.GetTaskOutputResponse
-	54,  // 117: trizano.node.v1.SessionService.BuildHandoffContext:output_type -> trizano.node.v1.BuildHandoffContextResponse
-	56,  // 118: trizano.node.v1.SessionService.HandoffSession:output_type -> trizano.node.v1.HandoffSessionResponse
-	58,  // 119: trizano.node.v1.SessionService.ReadSessionSummary:output_type -> trizano.node.v1.ReadSessionSummaryResponse
-	62,  // 120: trizano.node.v1.SessionService.WatchSession:output_type -> trizano.node.v1.WatchSessionResponse
-	64,  // 121: trizano.node.v1.SessionService.UnwatchSession:output_type -> trizano.node.v1.UnwatchSessionResponse
-	67,  // 122: trizano.node.v1.SessionService.ListWatches:output_type -> trizano.node.v1.ListWatchesResponse
-	69,  // 123: trizano.node.v1.SessionService.DeliverWatchNotice:output_type -> trizano.node.v1.DeliverWatchNoticeResponse
-	71,  // 124: trizano.node.v1.SessionService.UpdateQueuedMessage:output_type -> trizano.node.v1.UpdateQueuedMessageResponse
-	73,  // 125: trizano.node.v1.SessionService.DeleteQueuedMessage:output_type -> trizano.node.v1.DeleteQueuedMessageResponse
-	76,  // 126: trizano.node.v1.SessionService.DiscoverNativeSessions:output_type -> trizano.node.v1.DiscoverNativeSessionsResponse
-	78,  // 127: trizano.node.v1.SessionService.ImportNativeSession:output_type -> trizano.node.v1.ImportNativeSessionResponse
-	80,  // 128: trizano.node.v1.SessionService.ForkSession:output_type -> trizano.node.v1.ForkSessionResponse
-	82,  // 129: trizano.node.v1.SessionService.RewindSession:output_type -> trizano.node.v1.RewindSessionResponse
-	85,  // 130: trizano.node.v1.SessionService.ListSkills:output_type -> trizano.node.v1.ListSkillsResponse
-	13,  // 131: trizano.node.v1.SessionService.ListDiscussionModes:output_type -> trizano.node.v1.ListDiscussionModesResponse
-	15,  // 132: trizano.node.v1.SessionService.PreviewDiscussion:output_type -> trizano.node.v1.PreviewDiscussionResponse
-	17,  // 133: trizano.node.v1.SessionService.CreateDiscussionMode:output_type -> trizano.node.v1.CreateDiscussionModeResponse
-	19,  // 134: trizano.node.v1.SessionService.DeleteDiscussionMode:output_type -> trizano.node.v1.DeleteDiscussionModeResponse
-	87,  // 135: trizano.node.v1.SessionService.RegenerateSessionTitle:output_type -> trizano.node.v1.RegenerateSessionTitleResponse
-	106, // [106:136] is the sub-list for method output_type
-	76,  // [76:106] is the sub-list for method input_type
-	76,  // [76:76] is the sub-list for extension type_name
-	76,  // [76:76] is the sub-list for extension extendee
-	0,   // [0:76] is the sub-list for field type_name
+	98,  // 37: trizano.node.v1.QueuedMessage.create_time:type_name -> google.protobuf.Timestamp
+	104, // 38: trizano.node.v1.InterruptResponse.withdrawn_message:type_name -> trizano.node.v1.UserMessage
+	41,  // 39: trizano.node.v1.AnswerPromptRequest.answers:type_name -> trizano.node.v1.QuestionAnswer
+	96,  // 40: trizano.node.v1.UpdateSessionRequest.options:type_name -> trizano.node.v1.UpdateSessionRequest.OptionsEntry
+	44,  // 41: trizano.node.v1.UpdateSessionRequest.knowledge_pins:type_name -> trizano.node.v1.KnowledgePins
+	8,   // 42: trizano.node.v1.UpdateSessionResponse.session:type_name -> trizano.node.v1.Session
+	3,   // 43: trizano.node.v1.Task.kind:type_name -> trizano.node.v1.TaskKind
+	4,   // 44: trizano.node.v1.Task.state:type_name -> trizano.node.v1.TaskState
+	98,  // 45: trizano.node.v1.Task.create_time:type_name -> google.protobuf.Timestamp
+	98,  // 46: trizano.node.v1.Task.end_time:type_name -> google.protobuf.Timestamp
+	48,  // 47: trizano.node.v1.ListTasksResponse.tasks:type_name -> trizano.node.v1.Task
+	24,  // 48: trizano.node.v1.BuildHandoffContextResponse.handoff:type_name -> trizano.node.v1.SessionHandoff
+	97,  // 49: trizano.node.v1.HandoffSessionRequest.target_options:type_name -> trizano.node.v1.HandoffSessionRequest.TargetOptionsEntry
+	8,   // 50: trizano.node.v1.HandoffSessionResponse.session:type_name -> trizano.node.v1.Session
+	8,   // 51: trizano.node.v1.ReadSessionSummaryResponse.session:type_name -> trizano.node.v1.Session
+	61,  // 52: trizano.node.v1.ReadSessionSummaryResponse.turns:type_name -> trizano.node.v1.TurnSummary
+	62,  // 53: trizano.node.v1.ReadSessionSummaryResponse.pending_questions:type_name -> trizano.node.v1.PendingQuestionSummary
+	99,  // 54: trizano.node.v1.TurnSummary.outcome:type_name -> trizano.node.v1.TurnOutcome
+	105, // 55: trizano.node.v1.PendingQuestionSummary.questions:type_name -> trizano.node.v1.PromptQuestion
+	106, // 56: trizano.node.v1.PendingQuestionSummary.options:type_name -> trizano.node.v1.PromptOption
+	107, // 57: trizano.node.v1.PendingQuestionSummary.kind:type_name -> trizano.node.v1.PromptKind
+	5,   // 58: trizano.node.v1.WatchSessionResponse.state:type_name -> trizano.node.v1.WatchRegistrationState
+	108, // 59: trizano.node.v1.WatchSessionResponse.outcome:type_name -> trizano.node.v1.WatchOutcome
+	62,  // 60: trizano.node.v1.WatchSessionResponse.pending_questions:type_name -> trizano.node.v1.PendingQuestionSummary
+	108, // 61: trizano.node.v1.SessionWatch.outcome:type_name -> trizano.node.v1.WatchOutcome
+	98,  // 62: trizano.node.v1.SessionWatch.create_time:type_name -> google.protobuf.Timestamp
+	98,  // 63: trizano.node.v1.SessionWatch.update_time:type_name -> google.protobuf.Timestamp
+	98,  // 64: trizano.node.v1.SessionWatch.undelivered_since:type_name -> google.protobuf.Timestamp
+	67,  // 65: trizano.node.v1.ListWatchesResponse.watches:type_name -> trizano.node.v1.SessionWatch
+	109, // 66: trizano.node.v1.DeliverWatchNoticeRequest.callbacks:type_name -> trizano.node.v1.WatchCallback
+	2,   // 67: trizano.node.v1.UpdateQueuedMessageRequest.mode:type_name -> trizano.node.v1.SendMode
+	8,   // 68: trizano.node.v1.UpdateQueuedMessageResponse.session:type_name -> trizano.node.v1.Session
+	8,   // 69: trizano.node.v1.DeleteQueuedMessageResponse.session:type_name -> trizano.node.v1.Session
+	98,  // 70: trizano.node.v1.NativeSession.update_time:type_name -> google.protobuf.Timestamp
+	76,  // 71: trizano.node.v1.DiscoverNativeSessionsResponse.sessions:type_name -> trizano.node.v1.NativeSession
+	8,   // 72: trizano.node.v1.ImportNativeSessionResponse.session:type_name -> trizano.node.v1.Session
+	8,   // 73: trizano.node.v1.ForkSessionResponse.session:type_name -> trizano.node.v1.Session
+	8,   // 74: trizano.node.v1.RewindSessionResponse.session:type_name -> trizano.node.v1.Session
+	6,   // 75: trizano.node.v1.PreviewEditResponse.truncation:type_name -> trizano.node.v1.ConversationTruncation
+	7,   // 76: trizano.node.v1.PreviewEditResponse.files_availability:type_name -> trizano.node.v1.CheckpointAvailability
+	110, // 77: trizano.node.v1.PreviewEditResponse.files:type_name -> trizano.node.v1.ReviewFile
+	8,   // 78: trizano.node.v1.EditMessageResponse.session:type_name -> trizano.node.v1.Session
+	89,  // 79: trizano.node.v1.ListSkillsResponse.skills:type_name -> trizano.node.v1.Skill
+	8,   // 80: trizano.node.v1.RegenerateSessionTitleResponse.session:type_name -> trizano.node.v1.Session
+	28,  // 81: trizano.node.v1.SessionService.ListSessions:input_type -> trizano.node.v1.ListSessionsRequest
+	30,  // 82: trizano.node.v1.SessionService.CreateSession:input_type -> trizano.node.v1.CreateSessionRequest
+	32,  // 83: trizano.node.v1.SessionService.GetSessionView:input_type -> trizano.node.v1.GetSessionViewRequest
+	35,  // 84: trizano.node.v1.SessionService.SendMessage:input_type -> trizano.node.v1.SendMessageRequest
+	38,  // 85: trizano.node.v1.SessionService.Interrupt:input_type -> trizano.node.v1.InterruptRequest
+	40,  // 86: trizano.node.v1.SessionService.AnswerPrompt:input_type -> trizano.node.v1.AnswerPromptRequest
+	43,  // 87: trizano.node.v1.SessionService.UpdateSession:input_type -> trizano.node.v1.UpdateSessionRequest
+	46,  // 88: trizano.node.v1.SessionService.DeleteSession:input_type -> trizano.node.v1.DeleteSessionRequest
+	49,  // 89: trizano.node.v1.SessionService.ListTasks:input_type -> trizano.node.v1.ListTasksRequest
+	51,  // 90: trizano.node.v1.SessionService.StopTask:input_type -> trizano.node.v1.StopTaskRequest
+	53,  // 91: trizano.node.v1.SessionService.GetTaskOutput:input_type -> trizano.node.v1.GetTaskOutputRequest
+	55,  // 92: trizano.node.v1.SessionService.BuildHandoffContext:input_type -> trizano.node.v1.BuildHandoffContextRequest
+	57,  // 93: trizano.node.v1.SessionService.HandoffSession:input_type -> trizano.node.v1.HandoffSessionRequest
+	59,  // 94: trizano.node.v1.SessionService.ReadSessionSummary:input_type -> trizano.node.v1.ReadSessionSummaryRequest
+	63,  // 95: trizano.node.v1.SessionService.WatchSession:input_type -> trizano.node.v1.WatchSessionRequest
+	65,  // 96: trizano.node.v1.SessionService.UnwatchSession:input_type -> trizano.node.v1.UnwatchSessionRequest
+	68,  // 97: trizano.node.v1.SessionService.ListWatches:input_type -> trizano.node.v1.ListWatchesRequest
+	70,  // 98: trizano.node.v1.SessionService.DeliverWatchNotice:input_type -> trizano.node.v1.DeliverWatchNoticeRequest
+	72,  // 99: trizano.node.v1.SessionService.UpdateQueuedMessage:input_type -> trizano.node.v1.UpdateQueuedMessageRequest
+	74,  // 100: trizano.node.v1.SessionService.DeleteQueuedMessage:input_type -> trizano.node.v1.DeleteQueuedMessageRequest
+	77,  // 101: trizano.node.v1.SessionService.DiscoverNativeSessions:input_type -> trizano.node.v1.DiscoverNativeSessionsRequest
+	79,  // 102: trizano.node.v1.SessionService.ImportNativeSession:input_type -> trizano.node.v1.ImportNativeSessionRequest
+	81,  // 103: trizano.node.v1.SessionService.ForkSession:input_type -> trizano.node.v1.ForkSessionRequest
+	83,  // 104: trizano.node.v1.SessionService.RewindSession:input_type -> trizano.node.v1.RewindSessionRequest
+	85,  // 105: trizano.node.v1.SessionService.PreviewEdit:input_type -> trizano.node.v1.PreviewEditRequest
+	87,  // 106: trizano.node.v1.SessionService.EditMessage:input_type -> trizano.node.v1.EditMessageRequest
+	90,  // 107: trizano.node.v1.SessionService.ListSkills:input_type -> trizano.node.v1.ListSkillsRequest
+	14,  // 108: trizano.node.v1.SessionService.ListDiscussionModes:input_type -> trizano.node.v1.ListDiscussionModesRequest
+	16,  // 109: trizano.node.v1.SessionService.PreviewDiscussion:input_type -> trizano.node.v1.PreviewDiscussionRequest
+	18,  // 110: trizano.node.v1.SessionService.CreateDiscussionMode:input_type -> trizano.node.v1.CreateDiscussionModeRequest
+	20,  // 111: trizano.node.v1.SessionService.DeleteDiscussionMode:input_type -> trizano.node.v1.DeleteDiscussionModeRequest
+	92,  // 112: trizano.node.v1.SessionService.RegenerateSessionTitle:input_type -> trizano.node.v1.RegenerateSessionTitleRequest
+	29,  // 113: trizano.node.v1.SessionService.ListSessions:output_type -> trizano.node.v1.ListSessionsResponse
+	31,  // 114: trizano.node.v1.SessionService.CreateSession:output_type -> trizano.node.v1.CreateSessionResponse
+	33,  // 115: trizano.node.v1.SessionService.GetSessionView:output_type -> trizano.node.v1.GetSessionViewResponse
+	37,  // 116: trizano.node.v1.SessionService.SendMessage:output_type -> trizano.node.v1.SendMessageResponse
+	39,  // 117: trizano.node.v1.SessionService.Interrupt:output_type -> trizano.node.v1.InterruptResponse
+	42,  // 118: trizano.node.v1.SessionService.AnswerPrompt:output_type -> trizano.node.v1.AnswerPromptResponse
+	45,  // 119: trizano.node.v1.SessionService.UpdateSession:output_type -> trizano.node.v1.UpdateSessionResponse
+	47,  // 120: trizano.node.v1.SessionService.DeleteSession:output_type -> trizano.node.v1.DeleteSessionResponse
+	50,  // 121: trizano.node.v1.SessionService.ListTasks:output_type -> trizano.node.v1.ListTasksResponse
+	52,  // 122: trizano.node.v1.SessionService.StopTask:output_type -> trizano.node.v1.StopTaskResponse
+	54,  // 123: trizano.node.v1.SessionService.GetTaskOutput:output_type -> trizano.node.v1.GetTaskOutputResponse
+	56,  // 124: trizano.node.v1.SessionService.BuildHandoffContext:output_type -> trizano.node.v1.BuildHandoffContextResponse
+	58,  // 125: trizano.node.v1.SessionService.HandoffSession:output_type -> trizano.node.v1.HandoffSessionResponse
+	60,  // 126: trizano.node.v1.SessionService.ReadSessionSummary:output_type -> trizano.node.v1.ReadSessionSummaryResponse
+	64,  // 127: trizano.node.v1.SessionService.WatchSession:output_type -> trizano.node.v1.WatchSessionResponse
+	66,  // 128: trizano.node.v1.SessionService.UnwatchSession:output_type -> trizano.node.v1.UnwatchSessionResponse
+	69,  // 129: trizano.node.v1.SessionService.ListWatches:output_type -> trizano.node.v1.ListWatchesResponse
+	71,  // 130: trizano.node.v1.SessionService.DeliverWatchNotice:output_type -> trizano.node.v1.DeliverWatchNoticeResponse
+	73,  // 131: trizano.node.v1.SessionService.UpdateQueuedMessage:output_type -> trizano.node.v1.UpdateQueuedMessageResponse
+	75,  // 132: trizano.node.v1.SessionService.DeleteQueuedMessage:output_type -> trizano.node.v1.DeleteQueuedMessageResponse
+	78,  // 133: trizano.node.v1.SessionService.DiscoverNativeSessions:output_type -> trizano.node.v1.DiscoverNativeSessionsResponse
+	80,  // 134: trizano.node.v1.SessionService.ImportNativeSession:output_type -> trizano.node.v1.ImportNativeSessionResponse
+	82,  // 135: trizano.node.v1.SessionService.ForkSession:output_type -> trizano.node.v1.ForkSessionResponse
+	84,  // 136: trizano.node.v1.SessionService.RewindSession:output_type -> trizano.node.v1.RewindSessionResponse
+	86,  // 137: trizano.node.v1.SessionService.PreviewEdit:output_type -> trizano.node.v1.PreviewEditResponse
+	88,  // 138: trizano.node.v1.SessionService.EditMessage:output_type -> trizano.node.v1.EditMessageResponse
+	91,  // 139: trizano.node.v1.SessionService.ListSkills:output_type -> trizano.node.v1.ListSkillsResponse
+	15,  // 140: trizano.node.v1.SessionService.ListDiscussionModes:output_type -> trizano.node.v1.ListDiscussionModesResponse
+	17,  // 141: trizano.node.v1.SessionService.PreviewDiscussion:output_type -> trizano.node.v1.PreviewDiscussionResponse
+	19,  // 142: trizano.node.v1.SessionService.CreateDiscussionMode:output_type -> trizano.node.v1.CreateDiscussionModeResponse
+	21,  // 143: trizano.node.v1.SessionService.DeleteDiscussionMode:output_type -> trizano.node.v1.DeleteDiscussionModeResponse
+	93,  // 144: trizano.node.v1.SessionService.RegenerateSessionTitle:output_type -> trizano.node.v1.RegenerateSessionTitleResponse
+	113, // [113:145] is the sub-list for method output_type
+	81,  // [81:113] is the sub-list for method input_type
+	81,  // [81:81] is the sub-list for extension type_name
+	81,  // [81:81] is the sub-list for extension extendee
+	0,   // [0:81] is the sub-list for field type_name
 }
 
 func init() { file_trizano_node_v1_session_proto_init() }
@@ -6762,6 +7247,7 @@ func file_trizano_node_v1_session_proto_init() {
 	}
 	file_trizano_node_v1_agent_proto_init()
 	file_trizano_node_v1_item_proto_init()
+	file_trizano_node_v1_review_proto_init()
 	file_trizano_node_v1_session_proto_msgTypes[35].OneofWrappers = []any{}
 	file_trizano_node_v1_session_proto_msgTypes[64].OneofWrappers = []any{}
 	type x struct{}
@@ -6769,8 +7255,8 @@ func file_trizano_node_v1_session_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_trizano_node_v1_session_proto_rawDesc), len(file_trizano_node_v1_session_proto_rawDesc)),
-			NumEnums:      6,
-			NumMessages:   86,
+			NumEnums:      8,
+			NumMessages:   90,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

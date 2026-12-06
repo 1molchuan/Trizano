@@ -2,10 +2,12 @@ package top.onemolchuan.code.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,11 +35,13 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DoNotDisturbOn
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.PushPin
@@ -46,6 +50,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -65,6 +71,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,13 +79,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import trizano.node.v1.Attachment
 import trizano.node.v1.DiscussionEntry
@@ -170,10 +182,17 @@ fun TimelineItem(
     onJumpToItem: ((String) -> Unit)? = null,
     onInspectTool: ((ToolCall) -> Unit)? = null,
     onOpenSubagent: ((Item) -> Unit)? = null,
+    onEditUser: ((Item) -> Unit)? = null,
     answer: (Item, PromptOption, List<List<String>>, String) -> Unit,
 ) {
     when (item.bodyCase) {
-        Item.BodyCase.USER -> UserBubble(hub, nodeId, item.user, onOpenSession)
+        Item.BodyCase.USER -> UserBubble(
+            hub = hub,
+            nodeId = nodeId,
+            user = item.user,
+            onOpenSession = onOpenSession,
+            onEdit = onEditUser?.let { cb -> { cb(item) } },
+        )
         Item.BodyCase.TEXT -> StreamingMd(
             text = item.text.text,
             streaming = item.text.streaming,
@@ -700,12 +719,14 @@ fun HandoffBannerCard(
 
 private const val USER_BUBBLE_COLLAPSED_LINES = 4
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UserBubble(
     hub: Hub,
     nodeId: String,
     user: UserMessage,
     onOpenSession: ((String, String) -> Unit)?,
+    onEdit: (() -> Unit)? = null,
 ) {
     if (user.watchCallbacksCount > 0) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -715,70 +736,114 @@ private fun UserBubble(
         }
         return
     }
-    Column(
-        Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (user.pinnedCount > 0) {
-            FlowRow(
-                Modifier.widthIn(max = 320.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                for (pin in user.pinnedList) {
-                    PinnedKnowledgePill(pin)
+    val canCopy = user.text.isNotBlank()
+    val hasMenu = onEdit != null || canCopy
+    var menuOpen by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val snackbar = LocalSnackbar.current
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val openMenu: (() -> Unit)? = if (hasMenu) {
+        {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            menuOpen = true
+        }
+    } else null
+
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (user.pinnedCount > 0) {
+                FlowRow(
+                    Modifier.widthIn(max = 320.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (pin in user.pinnedList) {
+                        PinnedKnowledgePill(pin)
+                    }
                 }
             }
-        }
-        if (user.attachmentsCount > 0) {
-            FlowRow(
-                Modifier.widthIn(max = 320.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                for (att in user.attachmentsList) {
-                    if (att.mimeType.startsWith("image/")) {
-                        AttachmentImage(hub, nodeId, att)
-                    } else {
-                        AttachmentChip(att)
+            if (user.attachmentsCount > 0) {
+                FlowRow(
+                    Modifier.widthIn(max = 320.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (att in user.attachmentsList) {
+                        if (att.mimeType.startsWith("image/")) {
+                            AttachmentImage(hub, nodeId, att, onLongClick = openMenu)
+                        } else {
+                            AttachmentChip(att, onLongClick = openMenu)
+                        }
+                    }
+                }
+            }
+            if (user.text.isNotBlank()) {
+                val extra = LocalExtra.current
+                val formatted = remember(user.text) { formatDelegationText(user.text) }
+                var expanded by rememberSaveable { mutableStateOf(false) }
+                var overflowed by remember(user.text) { mutableStateOf(false) }
+                Column(
+                    Modifier.widthIn(max = 320.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(extra.bubble)
+                        .then(
+                            if (openMenu != null) Modifier.combinedClickable(onClick = {}, onLongClick = openMenu)
+                            else Modifier,
+                        )
+                        .animateContentSize()
+                        .padding(horizontal = 15.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        formatted,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = extra.bubbleText,
+                        maxLines = if (expanded) Int.MAX_VALUE else USER_BUBBLE_COLLAPSED_LINES,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { result ->
+                            if (!expanded) overflowed = result.hasVisualOverflow
+                        },
+                    )
+                    if (overflowed || expanded) {
+                        Text(
+                            if (expanded) "收起" else "展开",
+                            Modifier.align(Alignment.End)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { expanded = !expanded }
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = extra.bubbleText.copy(alpha = 0.8f),
+                        )
                     }
                 }
             }
         }
-        if (user.text.isNotBlank()) {
-            val extra = LocalExtra.current
-            val formatted = remember(user.text) { formatDelegationText(user.text) }
-            var expanded by rememberSaveable { mutableStateOf(false) }
-            var overflowed by remember(user.text) { mutableStateOf(false) }
-            Column(
-                Modifier.widthIn(max = 320.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(extra.bubble)
-                    .animateContentSize()
-                    .padding(horizontal = 15.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    formatted,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = extra.bubbleText,
-                    maxLines = if (expanded) Int.MAX_VALUE else USER_BUBBLE_COLLAPSED_LINES,
-                    overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { result ->
-                        if (!expanded) overflowed = result.hasVisualOverflow
-                    },
-                )
-                if (overflowed || expanded) {
-                    Text(
-                        if (expanded) "收起" else "展开",
-                        Modifier.align(Alignment.End)
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { expanded = !expanded }
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = extra.bubbleText.copy(alpha = 0.8f),
+        if (hasMenu) {
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                if (onEdit != null) {
+                    DropdownMenuItem(
+                        text = { Text("编辑") },
+                        leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        onClick = {
+                            menuOpen = false
+                            onEdit()
+                        },
+                    )
+                }
+                if (canCopy) {
+                    DropdownMenuItem(
+                        text = { Text("复制") },
+                        leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        onClick = {
+                            menuOpen = false
+                            clipboard.setText(AnnotatedString(user.text))
+                            scope.launch { snackbar.showSnackbar("已复制") }
+                        },
                     )
                 }
             }
@@ -854,13 +919,16 @@ private fun PinnedKnowledgePill(pin: PinnedKnowledge) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AttachmentChip(att: Attachment) {
+private fun AttachmentChip(att: Attachment, onLongClick: (() -> Unit)? = null) {
     Row(
         Modifier
             .widthIn(max = 260.dp)
+            .clip(RoundedCornerShape(12.dp))
             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .then(if (onLongClick != null) Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick) else Modifier)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -882,8 +950,9 @@ private fun AttachmentChip(att: Attachment) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AttachmentImage(hub: Hub, nodeId: String, att: Attachment) {
+private fun AttachmentImage(hub: Hub, nodeId: String, att: Attachment, onLongClick: (() -> Unit)? = null) {
     var bitmap by remember(nodeId, att.id) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(nodeId, att.id) { mutableStateOf(false) }
     var preview by remember { mutableStateOf(false) }
@@ -897,7 +966,7 @@ private fun AttachmentImage(hub: Hub, nodeId: String, att: Attachment) {
     }
 
     if (failed) {
-        AttachmentChip(att)
+        AttachmentChip(att, onLongClick = onLongClick)
         return
     }
     val shape = RoundedCornerShape(12.dp)
@@ -915,7 +984,7 @@ private fun AttachmentImage(hub: Hub, nodeId: String, att: Attachment) {
                 .sizeIn(maxWidth = 220.dp, maxHeight = 180.dp)
                 .clip(shape)
                 .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-                .clickable { preview = true },
+                .combinedClickable(onClick = { preview = true }, onLongClick = onLongClick),
         )
     }
     if (preview && bitmap != null) {

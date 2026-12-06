@@ -143,7 +143,7 @@ func TestDefect2_InterruptThenResendDoesNotQueueOntoStaleTurn(t *testing.T) {
 	<-startedR1
 
 	roomSess, _ := mgr.Get(room.Name)
-	if err := roomSess.Interrupt(ctx); err != nil {
+	if _, err := roomSess.Interrupt(ctx, false); err != nil {
 		t.Fatalf("Interrupt: %v", err)
 	}
 	// Wait until room becomes IDLE after interrupt.
