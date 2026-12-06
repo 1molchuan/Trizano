@@ -137,6 +137,28 @@ func gitUntracked(ctx context.Context, dir string) ([]string, error) {
 	return paths[:len(paths)-1], nil
 }
 
+// gitDiffNames lists tracked files in dir differing on disk from commit.
+// Submodules are left out.
+func gitDiffNames(ctx context.Context, dir, commit string) ([]string, error) {
+	out, err := runGit(ctx, dir, "diff", "--name-only", "-z", "--no-renames", "--relative", "--ignore-submodules=all", cmp.Or(commit, emptyTree))
+	if err != nil {
+		return nil, err
+	}
+	paths := strings.Split(out, "\x00")
+	return paths[:len(paths)-1], nil
+}
+
+// gitDiffCommits lists tracked files in dir differing between commits from and to.
+// Submodules are left out.
+func gitDiffCommits(ctx context.Context, dir, from, to string) ([]string, error) {
+	out, err := runGit(ctx, dir, "diff", "--name-only", "-z", "--no-renames", "--relative", "--ignore-submodules=all", cmp.Or(from, emptyTree), cmp.Or(to, emptyTree))
+	if err != nil {
+		return nil, err
+	}
+	paths := strings.Split(out, "\x00")
+	return paths[:len(paths)-1], nil
+}
+
 // catFile reads at most limit bytes of rel as commit holds it, in the form a
 // checkout writes it to disk (git cat-file --filters).
 func catFile(ctx context.Context, dir, commit, rel string, limit int64) ([]byte, bool, error) {
