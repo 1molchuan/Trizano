@@ -62,10 +62,10 @@ const WEBHOOK_PRESETS: { value: WebhookPreset; label: string; urlPlaceholder: st
 ];
 
 const DEFAULT_EVENTS: NoticeKind[] = [NoticeKind.INPUT, NoticeKind.COMPLETED, NoticeKind.FAILED];
-const DEFAULT_INPUT_DELAY = 30;
+const DEFAULT_INPUT_DELAY = 10;
 
 function presetInfo(preset: WebhookPreset) {
-  return WEBHOOK_PRESETS.find((p) => p.value === preset) ?? WEBHOOK_PRESETS[0]!;
+  return WEBHOOK_PRESETS.find((p) => p.value === preset)!;
 }
 
 function channelKindLabel(channel: NotifyChannel): string {
@@ -189,25 +189,12 @@ function ChannelRow({ channel, onEdit }: { channel: NotifyChannel; onEdit: () =>
   const [toggling, setToggling] = useState(false);
   const [testing, setTesting] = useState(false);
   const [startingBind, setStartingBind] = useState(false);
-  const [localBind, setLocalBind] = useState<{ code: string; expireMs: number } | null>(null);
-
-  useEffect(() => {
-    if (channel.binding) setLocalBind(null);
-  }, [channel.binding]);
-
-  const activeBind =
-    isBot && !channel.binding
-      ? channel.status?.bindCode && channel.status.bindExpireTime
-        ? { code: channel.status.bindCode, expireMs: timestampMs(channel.status.bindExpireTime) }
-        : localBind
-      : null;
+  // The code StartBinding issued comes back in the channel's status, through NotifyChannelsChanged.
+  const bind = isBot && !channel.binding ? channel.status : undefined;
 
   const toggle = async (enabled: boolean) => {
     const next = clone(NotifyChannelSchema, channel);
     next.enabled = enabled;
-    next.binding = undefined;
-    next.status = undefined;
-    next.bot = "";
     setToggling(true);
     await attempt("无法更新通知渠道", () => hub.notify.updateChannel({ channel: next }));
     setToggling(false);
@@ -222,9 +209,8 @@ function ChannelRow({ channel, onEdit }: { channel: NotifyChannel; onEdit: () =>
 
   const startBind = async () => {
     setStartingBind(true);
-    const res = await attempt("无法开始绑定", () => hub.notify.startBinding({ name: channel.name }));
+    await attempt("无法开始绑定", () => hub.notify.startBinding({ name: channel.name }));
     setStartingBind(false);
-    if (res) setLocalBind({ code: res.code, expireMs: timestampMs(res.expireTime!) });
   };
 
   const remove = async () => {
@@ -294,7 +280,9 @@ function ChannelRow({ channel, onEdit }: { channel: NotifyChannel; onEdit: () =>
         </div>
       }
     >
-      {activeBind && <BindPrompt code={activeBind.code} expireMs={activeBind.expireMs} bot={channel.bot} />}
+      {bind?.bindCode && (
+        <BindPrompt code={bind.bindCode} expireMs={timestampMs(bind.bindExpireTime!)} bot={channel.bot} />
+      )}
     </SettingsRow>
   );
 }
