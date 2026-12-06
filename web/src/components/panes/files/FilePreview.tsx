@@ -28,14 +28,15 @@ import {
 import { copyText } from "~/components/session/SessionActions";
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
 import { Skeleton } from "~/components/ui/skeleton";
-import { desktopOpenExternal, isDesktop } from "~/lib/desktop";
+import { isDesktop } from "~/lib/desktop";
 import { isMarkdown, isPdf, langOf } from "~/lib/fileIcon";
 import { useHighlightedLines } from "~/lib/highlight";
+import { openLocally } from "~/lib/openLocal";
 import { useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { isExternalPath } from "~/lib/paths";
 import { nodeApi } from "~/rpc/client";
-import { attempt } from "~/state/toast";
+import { useNode } from "~/state/store";
 
 /** Larger texts are shown plain: highlighting them would hold the page up. */
 const HIGHLIGHT_MAX = 200_000;
@@ -67,6 +68,7 @@ export function FilePreview(props: {
   onOpenLink: (from: string, ref: string, line?: number) => void;
 }) {
   const { nodeId, workspace, path, version } = props;
+  const node = useNode(nodeId)!.node;
   const external = isExternalPath(path);
   const pdf = isPdf(path);
   const hasText = props.text !== undefined;
@@ -97,9 +99,11 @@ export function FilePreview(props: {
     if (navigator.pdfViewerEnabled) {
       return <iframe src={url()} title={baseName(path)} className="size-full border-0" />;
     }
-    const action = isDesktop()
-      ? { label: "用系统应用打开", run: () => void attempt("无法打开文件", () => desktopOpenExternal(new URL(url(), location.origin).href)) }
-      : { label: "下载", run: () => download(url({ download: true })) };
+    const action = external
+      ? { label: "复制路径", run: () => void copyText(path, "已复制路径") }
+      : isDesktop()
+        ? { label: "用本机默认程序打开", run: () => openLocally(node, workspace, path, "open") }
+        : { label: "下载", run: () => download(url({ download: true })) };
     return <PaneEmpty action={action}>无法预览此文件。</PaneEmpty>;
   }
 
