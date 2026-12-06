@@ -172,7 +172,7 @@ func newChannel(ch *hubv1.NotifyChannel) (Channel, error) {
 	case *hubv1.NotifyChannel_Webhook:
 		return newWebhook(ch)
 	case *hubv1.NotifyChannel_Telegram:
-		return nil, connect.NewError(connect.CodeUnimplemented, "尚未实现")
+		return newTelegram(ch)
 	case *hubv1.NotifyChannel_Lark:
 		return nil, connect.NewError(connect.CodeUnimplemented, "尚未实现")
 	default:
@@ -282,7 +282,9 @@ func (m *Manager) Deliver(d Delivery) {
 		op := func(ctx context.Context) {
 			ref, err := sender.ch.Send(ctx, d.Notice, routeID)
 			if err != nil {
-				_ = m.store.DeleteNotifyRoute(routeID)
+				if err := m.store.DeleteNotifyRoute(routeID); err != nil {
+					slog.Warn("delete notify route", "route", routeID, "err", err)
+				}
 				m.recordSendError(chID, sender, err)
 				return
 			}
@@ -296,8 +298,7 @@ func (m *Manager) Deliver(d Delivery) {
 		select {
 		case sender.queue <- op:
 		default:
-			_ = m.store.DeleteNotifyRoute(routeID)
-			slog.Warn("notify channel queue full", "channel", id)
+			slog.Warn("notify channel queue full", "channel", id, "err", m.store.DeleteNotifyRoute(routeID))
 		}
 	}
 }
@@ -313,10 +314,6 @@ func (m *Manager) PromptHandled(nodeID, session string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, r := range routes {
-		var n Notice
-		if json.Unmarshal(r.Notice, &n) == nil && n.Handled != "" {
-			continue
-		}
 		mc := m.channels[r.ChannelID]
 		if mc == nil || mc.sender == nil {
 			continue
@@ -341,8 +338,12 @@ func (m *Manager) PromptHandled(nodeID, session string) {
 				slog.Warn("edit handled notice", "route", routeID, "err", err)
 				return
 			}
-			if raw, err := json.Marshal(orig); err == nil {
-				_ = m.store.SetNotifyRouteNotice(routeID, raw)
+			raw, err := json.Marshal(orig)
+			if err == nil {
+				err = m.store.SetNotifyRouteNotice(routeID, raw)
+			}
+			if err != nil {
+				slog.Warn("store handled notice", "route", routeID, "err", err)
 			}
 		}
 		select {
@@ -392,18 +393,20 @@ func (m *Manager) ListChannels(context.Context, *hubv1.ListChannelsRequest) (*hu
 	return &hubv1.ListChannelsResponse{Channels: m.listLocked()}, nil
 }
 
-func (m *Manager) CreateChannel(ctx context.Context, req *hubv1.CreateChannelRequest) (*hubv1.CreateChannelResponse, error) {
-	if req.Channel == nil || req.Channel.Config == nil {
+// build makes the channel req describes, keeping prev's secrets where req
+// leaves them empty, and checks its credentials with the platform.
+func build(ctx context.Context, id string, req *hubv1.NotifyChannel, prev channelSecrets, binding *hubv1.NotifyBinding) (*managedChannel, error) {
+	if req == nil || req.Config == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "缺少渠道配置")
 	}
-	if req.Channel.InputDelaySeconds < 0 {
+	if req.InputDelaySeconds < 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "等待秒数不能为负")
 	}
-	kind, cfgBytes, secrets, err := splitConfig(req.Channel, channelSecrets{})
+	kind, cfgBytes, secrets, err := splitConfig(req, prev)
 	if err != nil {
 		return nil, err
 	}
-	eventsJSON, err := json.Marshal(req.Channel.Events)
+	eventsJSON, err := json.Marshal(req.Events)
 	if err != nil {
 		return nil, err
 	}
@@ -411,39 +414,44 @@ func (m *Manager) CreateChannel(ctx context.Context, req *hubv1.CreateChannelReq
 	if err != nil {
 		return nil, err
 	}
-	id := ids.New()
 	mc := &managedChannel{
 		row: store.NotifyChannelRow{
 			ID:           id,
-			Title:        strings.TrimSpace(req.Channel.Title),
+			Title:        strings.TrimSpace(req.Title),
 			Kind:         kind,
-			Enabled:      req.Channel.Enabled,
-			AllowInbound: req.Channel.AllowInbound,
-			InputDelayS:  req.Channel.InputDelaySeconds,
+			Enabled:      req.Enabled,
+			AllowInbound: req.AllowInbound,
+			InputDelayS:  req.InputDelaySeconds,
 			Events:       string(eventsJSON),
 			Config:       cfgBytes,
 			Secrets:      secretsJSON,
 		},
-		events:  slices.Clone(req.Channel.Events),
+		events:  slices.Clone(req.Events),
 		secrets: secrets,
+		binding: binding,
 	}
 	ch, err := newChannel(mc.proto(true))
 	if err != nil {
 		return nil, wrapCreateErr(err)
 	}
-	bot, err := ch.Check(ctx)
-	if err != nil {
+	if mc.row.Bot, err = ch.Check(ctx); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error())
 	}
-	mc.row.Bot = bot
+	return mc, nil
+}
 
+func (m *Manager) CreateChannel(ctx context.Context, req *hubv1.CreateChannelRequest) (*hubv1.CreateChannelResponse, error) {
+	mc, err := build(ctx, ids.New(), req.Channel, channelSecrets{}, nil)
+	if err != nil {
+		return nil, err
+	}
 	m.mu.Lock()
 	if err := m.store.CreateNotifyChannel(mc.row); err != nil {
 		m.mu.Unlock()
 		return nil, err
 	}
-	m.channels[id] = mc
-	m.order = append(m.order, id)
+	m.channels[mc.row.ID] = mc
+	m.order = append(m.order, mc.row.ID)
 	m.startLocked(mc)
 	out := mc.proto(false)
 	snap := m.listLocked()
@@ -454,68 +462,26 @@ func (m *Manager) CreateChannel(ctx context.Context, req *hubv1.CreateChannelReq
 }
 
 func (m *Manager) UpdateChannel(ctx context.Context, req *hubv1.UpdateChannelRequest) (*hubv1.UpdateChannelResponse, error) {
-	if req.Channel == nil || req.Channel.Config == nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, "缺少渠道配置")
-	}
-	if req.Channel.InputDelaySeconds < 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, "等待秒数不能为负")
-	}
-	id, ok := ids.ID(channelCollection, req.Channel.Name)
+	id, ok := ids.ID(channelCollection, req.Channel.GetName())
 	if !ok {
-		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q 不是有效的渠道名", req.Channel.Name)
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q 不是有效的渠道名", req.Channel.GetName())
 	}
-
 	m.mu.Lock()
 	existing := m.channels[id]
 	if existing == nil {
 		m.mu.Unlock()
 		return nil, connect.Errorf(connect.CodeNotFound, "找不到渠道 %q", req.Channel.Name)
 	}
-	oldKind := existing.row.Kind
-	oldSecrets := existing.secrets
-	oldBinding := proto.Clone(existing.binding).(*hubv1.NotifyBinding)
+	oldKind, oldSecrets, oldBinding := existing.row.Kind, existing.secrets, existing.binding
 	m.mu.Unlock()
 
-	kind, cfgBytes, secrets, err := splitConfig(req.Channel, oldSecrets)
+	next, err := build(ctx, id, req.Channel, oldSecrets, oldBinding)
 	if err != nil {
 		return nil, err
 	}
-	if kind != oldKind {
+	if next.row.Kind != oldKind {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "不能更改渠道类型")
 	}
-	eventsJSON, err := json.Marshal(req.Channel.Events)
-	if err != nil {
-		return nil, err
-	}
-	secretsJSON, err := json.Marshal(secrets)
-	if err != nil {
-		return nil, err
-	}
-	candidate := &managedChannel{
-		row: store.NotifyChannelRow{
-			ID:           id,
-			Title:        strings.TrimSpace(req.Channel.Title),
-			Kind:         kind,
-			Enabled:      req.Channel.Enabled,
-			AllowInbound: req.Channel.AllowInbound,
-			InputDelayS:  req.Channel.InputDelaySeconds,
-			Events:       string(eventsJSON),
-			Config:       cfgBytes,
-			Secrets:      secretsJSON,
-		},
-		events:  slices.Clone(req.Channel.Events),
-		secrets: secrets,
-		binding: oldBinding,
-	}
-	ch, err := newChannel(candidate.proto(true))
-	if err != nil {
-		return nil, wrapCreateErr(err)
-	}
-	bot, err := ch.Check(ctx)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error())
-	}
-	candidate.row.Bot = bot
 
 	m.mu.Lock()
 	mc := m.channels[id]
@@ -523,22 +489,14 @@ func (m *Manager) UpdateChannel(ctx context.Context, req *hubv1.UpdateChannelReq
 		m.mu.Unlock()
 		return nil, connect.Errorf(connect.CodeNotFound, "找不到渠道 %q", req.Channel.Name)
 	}
-	if err := m.store.UpdateNotifyChannel(candidate.row); err != nil {
+	if err := m.store.UpdateNotifyChannel(next.row); err != nil {
 		m.mu.Unlock()
 		return nil, err
 	}
 	m.stopRunnersLocked(mc)
-	mc.row.Title = candidate.row.Title
-	mc.row.Enabled = candidate.row.Enabled
-	mc.row.AllowInbound = candidate.row.AllowInbound
-	mc.row.InputDelayS = candidate.row.InputDelayS
-	mc.row.Events = candidate.row.Events
-	mc.row.Config = candidate.row.Config
-	mc.row.Secrets = candidate.row.Secrets
-	mc.row.Bot = candidate.row.Bot
-	mc.events = candidate.events
-	mc.secrets = candidate.secrets
-	mc.lastErr = ""
+	// A binding made meanwhile stays.
+	next.row.Binding = mc.row.Binding
+	mc.row, mc.events, mc.secrets, mc.lastErr = next.row, next.events, next.secrets, ""
 	m.startLocked(mc)
 	out := mc.proto(false)
 	snap := m.listLocked()

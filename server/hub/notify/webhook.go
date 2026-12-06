@@ -174,22 +174,23 @@ func (w *webhook) buildRequest(ctx context.Context, n Notice) (*http.Request, er
 		return jsonPost(ctx, target, payload)
 
 	case hubv1.WebhookPreset_WEBHOOK_PRESET_NTFY:
-		var parts []string
-		if n.Body != "" {
-			parts = append(parts, n.Body)
+		// Title and link go as query parameters: ntfy takes UTF-8 there,
+		// while headers would need RFC 2047 for Chinese.
+		u, err := url.Parse(w.targetURL)
+		if err != nil {
+			return nil, err
 		}
-		if n.Location != "" {
-			parts = append(parts, n.Location)
+		q := u.Query()
+		q.Set("title", n.Title)
+		if n.URL != "" {
+			q.Set("click", n.URL)
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.targetURL, strings.NewReader(strings.Join(parts, "\n")))
+		u.RawQuery = q.Encode()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), strings.NewReader(strings.TrimSpace(n.Body+"\n"+n.Location)))
 		if err != nil {
 			return nil, err
 		}
 		req.Header.Set("Content-Type", "text/plain; charset=utf-8")
-		req.Header.Set("Title", singleLine(n.Title))
-		if n.URL != "" {
-			req.Header.Set("Click", singleLine(n.URL))
-		}
 		return req, nil
 
 	case hubv1.WebhookPreset_WEBHOOK_PRESET_CUSTOM:
@@ -253,19 +254,7 @@ func markdownDesp(n Notice) string {
 	return strings.Join(parts, "\n\n")
 }
 
-func singleLine(s string) string {
-	return strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
-}
-
+// noticeKindString is the kind CUSTOM templates see: "input", "completed" or "failed".
 func noticeKindString(k hubv1.NoticeKind) string {
-	switch k {
-	case hubv1.NoticeKind_NOTICE_KIND_INPUT:
-		return "input"
-	case hubv1.NoticeKind_NOTICE_KIND_COMPLETED:
-		return "completed"
-	case hubv1.NoticeKind_NOTICE_KIND_FAILED:
-		return "failed"
-	default:
-		return ""
-	}
+	return strings.ToLower(strings.TrimPrefix(k.String(), "NOTICE_KIND_"))
 }
