@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
@@ -927,5 +928,46 @@ func TestDiscussionDeleteRemovesRoomDir(t *testing.T) {
 	}
 	if _, err := os.Stat(roomDir); !os.IsNotExist(err) {
 		t.Fatalf("room_dir %s still exists after Delete: %v", roomDir, err)
+	}
+}
+
+func TestDiscussionBackendDiff(t *testing.T) {
+	ctx := context.Background()
+	repo := initDiscTestRepo(t)
+	wt, err := git.CreateWorktree(ctx, repo, "discussion/diff-test", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := &localDiscussionBackend{}
+
+	diff, err := backend.Diff(ctx, wt.Path)
+	if err != nil {
+		t.Fatalf("clean Diff: %v", err)
+	}
+	if diff != "" {
+		t.Fatalf("clean Diff = %q, want empty", diff)
+	}
+
+	if err := os.WriteFile(filepath.Join(wt.Path, "hello.txt"), []byte("new file line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	diff, err = backend.Diff(ctx, wt.Path)
+	if err != nil {
+		t.Fatalf("Diff with new file: %v", err)
+	}
+	if !strings.Contains(diff, "hello.txt") || !strings.Contains(diff, "+new file line") {
+		t.Fatalf("Diff missing new file content:\n%s", diff)
+	}
+
+	big := strings.Repeat("中文行内容测试\n", 20000)
+	if err := os.WriteFile(filepath.Join(wt.Path, "big.txt"), []byte(big), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	diff, err = backend.Diff(ctx, wt.Path)
+	if err != nil {
+		t.Fatalf("Diff with oversized file: %v", err)
+	}
+	if !strings.HasSuffix(diff, "（diff 过长，已截断）") || !utf8.ValidString(diff) {
+		t.Fatalf("oversized Diff should be valid UTF-8 truncated with notice, len=%d suffix=%q", len(diff), diff[max(0, len(diff)-60):])
 	}
 }

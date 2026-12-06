@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
@@ -433,6 +434,31 @@ func (b *localDiscussionBackend) SetWrite(ctx context.Context, _, sessionName st
 	return s.setTurnWrite(ctx, write)
 }
 
+const (
+	maxDiscussionDiffBytes = 256 * 1024
+	diffTruncatedSuffix    = "\n（diff 过长，已截断）"
+)
+
 func (b *localDiscussionBackend) Diff(ctx context.Context, dir string) (string, error) {
-	return "", connect.NewError(connect.CodeUnimplemented, "Diff")
+	req := &nodev1.GetGitDiffRequest{}
+	if base := git.DefaultBaseRef(ctx, dir); base != "" {
+		req.Scope = nodev1.GitDiffScope_GIT_DIFF_SCOPE_BRANCH
+		req.BaseRef = base
+	}
+	res, err := git.Diff(ctx, dir, req)
+	if err != nil {
+		return "", err
+	}
+	diff := res.UnifiedDiff
+	if len(diff) > maxDiscussionDiffBytes {
+		cut := maxDiscussionDiffBytes
+		for cut > 0 && !utf8.RuneStart(diff[cut]) {
+			cut--
+		}
+		return diff[:cut] + diffTruncatedSuffix, nil
+	}
+	if res.Truncated {
+		return diff + diffTruncatedSuffix, nil
+	}
+	return diff, nil
 }
