@@ -18,9 +18,10 @@ import { Spinner } from "~/components/ui/spinner";
 import { markSeen } from "~/lib/seen";
 import type { SubagentRef } from "~/lib/subagents";
 import { nativeSubagentState } from "~/lib/subagentStatus";
+import { enterEditDraft, useDraft } from "~/state/drafts";
 import { useOverlay } from "~/state/overlay";
 import { paneFocused } from "~/state/split";
-import { useAppStore, useNode, useSession, useTasks, useTimeline } from "~/state/store";
+import { timelineKey, useAppStore, useNode, useSession, useTasks, useTimeline } from "~/state/store";
 import { loadTimeline, openTimeline } from "~/state/sync";
 import { attempt } from "~/state/toast";
 
@@ -168,6 +169,8 @@ function DelegatedOverlayContent({
   const timeline = useTimeline(nodeId, sessionName);
   const handlers = useSessionHandlers(nodeId, sessionName, scope);
   const agent = node?.agents.find((a) => a.id === session?.agent);
+  const childScope = timelineKey(nodeId, sessionName);
+  const editingItemId = useDraft(childScope).edit?.item;
 
   useEffect(() => {
     if (live && node) void attempt("无法打开子代理会话", () => openTimeline(nodeId, sessionName));
@@ -194,6 +197,10 @@ function DelegatedOverlayContent({
           earlier={timeline?.earlier ?? 0}
           onLoadEarlier={() => attempt("无法加载更早的对话", () => loadTimeline(nodeId, sessionName, true))}
           onAnswer={handlers.onAnswer}
+          onEditMessage={(item, turnIndex) => {
+            if (item.body.case === "user") enterEditDraft(childScope, item.id, turnIndex, item.body.value);
+          }}
+          editingItemId={editingItemId}
           onOpenFile={handlers.onOpenFile}
           onRunCommand={handlers.onRunCommand}
           resolveMediaUrl={handlers.resolveMediaUrl}

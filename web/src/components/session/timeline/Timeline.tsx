@@ -8,6 +8,7 @@ import { WatchOutcome, type Item } from "@trizano/proto/node/v1/item";
 import { SessionState, type Session, type Task } from "@trizano/proto/node/v1/session";
 
 import { Spinner } from "~/components/ui/spinner";
+import { isDiscussionSession } from "~/lib/discussion";
 import { useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { deriveRows, type Row } from "~/lib/workLog";
@@ -85,7 +86,9 @@ export function Timeline(props: {
   onAnswer: TimelineCtx["onAnswer"];
   onHandoff?: (cutoffTurn?: number) => void;
   onFork?: (cutoffTurn: number) => void;
-  onRewind?: (toTurn: number) => void;
+  onEditMessage?: (item: Item, turnIndex: number) => void;
+  /** User message currently open in the composer's edit mode; later rows dim. */
+  editingItemId?: string;
   onOpenFile?: (path: string, line?: number) => void;
   onRunCommand?: TimelineCtx["onRunCommand"];
   resolveMediaUrl?: TimelineCtx["resolveMediaUrl"];
@@ -109,7 +112,8 @@ export function Timeline(props: {
     onAnswer,
     onHandoff,
     onFork,
-    onRewind,
+    onEditMessage,
+    editingItemId,
     onOpenFile,
     onRunCommand,
     resolveMediaUrl,
@@ -180,7 +184,7 @@ export function Timeline(props: {
     [items, session, tasks, nodeId, runningDelegated, showReasoning],
   );
   const minimapTurns = useMemo(() => (items ? extractMinimapTurns(items, earlier) : []), [items, earlier]);
-  // Numbered as the node numbers turns for rewind and fork.
+  // Numbered as the node numbers turns for fork and edit.
   const turnIndices = useMemo(() => {
     const map = new Map<string, number>();
     let n = earlier;
@@ -191,6 +195,24 @@ export function Timeline(props: {
     }
     return map;
   }, [items, earlier]);
+  // Only the first non-callback user message of each turn can be edited, and never in a discussion room.
+  const editableUserIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!onEditMessage || isDiscussionSession(session)) return ids;
+    const seenTurns = new Set<string>();
+    for (const it of items ?? []) {
+      if (it.parentToolId || it.body.case !== "user") continue;
+      const tid = it.turn || it.id;
+      if (seenTurns.has(tid)) continue;
+      seenTurns.add(tid);
+      if (it.body.value.watchCallbacks.length === 0) ids.add(it.id);
+    }
+    return ids;
+  }, [items, onEditMessage, session]);
+  const editRowIndex = useMemo(
+    () => (editingItemId && rows ? rows.findIndex((r) => r.kind === "user" && r.item.id === editingItemId) : -1),
+    [editingItemId, rows],
+  );
   const runnablePlan = session.plan && session.state !== SessionState.RUNNING ? items?.findLast(isPlan)?.id : undefined;
   const latestNeedsInputByChild = useMemo(() => {
     const map = new Map<string, string>();
@@ -239,7 +261,7 @@ export function Timeline(props: {
       onAnswer,
       onHandoff,
       onFork,
-      onRewind,
+      onEditMessage,
       onOpenFile,
       onRunCommand,
       onJumpToItem: requestJumpToItem,
@@ -257,7 +279,7 @@ export function Timeline(props: {
       onAnswer,
       onHandoff,
       onFork,
-      onRewind,
+      onEditMessage,
       onOpenFile,
       onRunCommand,
       requestJumpToItem,
@@ -486,6 +508,8 @@ export function Timeline(props: {
                   rows={rows}
                   stickyUser={stickyUser}
                   turnIndices={turnIndices}
+                  editableUserIds={editableUserIds}
+                  editRowIndex={editRowIndex}
                   highlightedItemId={highlightedItemId}
                   flashItemId={flashItemId}
                   forceOpenItemId={effectiveScrollTarget?.itemId}
@@ -518,6 +542,8 @@ function TurnSections({
   rows,
   stickyUser,
   turnIndices,
+  editableUserIds,
+  editRowIndex,
   highlightedItemId,
   flashItemId,
   forceOpenItemId,
@@ -525,25 +551,29 @@ function TurnSections({
   rows: Row[];
   stickyUser: boolean;
   turnIndices: Map<string, number>;
+  editableUserIds: ReadonlySet<string>;
+  editRowIndex: number;
   highlightedItemId?: string;
   flashItemId?: string;
   forceOpenItemId?: string;
 }) {
-  const sections: { key: string; rows: Row[] }[] = [];
+  const sections: { key: string; rows: { row: Row; dimmed: boolean }[] }[] = [];
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i]!;
+    const dimmed = editRowIndex >= 0 && i > editRowIndex;
     if (row.kind === "user" || sections.length === 0) {
-      sections.push({ key: keyOf(row, i), rows: [row] });
+      sections.push({ key: keyOf(row, i), rows: [{ row, dimmed }] });
     } else {
-      sections.at(-1)!.rows.push(row);
+      sections.at(-1)!.rows.push({ row, dimmed });
     }
   }
   return sections.map((section) => (
     <section key={section.key} className="flex min-w-0 flex-col">
       <RowList
-        rows={section.rows}
+        entries={section.rows}
         stickyUser={stickyUser}
         turnIndices={turnIndices}
+        editableUserIds={editableUserIds}
         highlightedItemId={highlightedItemId}
         flashItemId={flashItemId}
         forceOpenItemId={forceOpenItemId}
@@ -553,24 +583,30 @@ function TurnSections({
 }
 
 function RowList({
-  rows,
+  entries,
   stickyUser = false,
   turnIndices,
+  editableUserIds,
   highlightedItemId,
   flashItemId,
   forceOpenItemId,
 }: {
-  rows: Row[];
+  entries: { row: Row; dimmed: boolean }[];
   stickyUser?: boolean;
   turnIndices: Map<string, number>;
+  editableUserIds?: ReadonlySet<string>;
   highlightedItemId?: string;
   flashItemId?: string;
   forceOpenItemId?: string;
 }) {
   const ctx = useTimelineCtx();
-  return rows.map((row, i) => {
+  return entries.map(({ row, dimmed }, i) => {
     const id = itemIdOf(row);
     if (stickyUser && row.kind === "user" && row.item.body.case === "user") {
+      const onEdit =
+        ctx.onEditMessage && editableUserIds?.has(row.item.id)
+          ? () => ctx.onEditMessage!(row.item, turnIndices.get(row.item.turn || row.item.id)!)
+          : undefined;
       return (
         <Fragment key={keyOf(row, i)}>
           {/* Non-sticky anchor keeps document-order coordinates monotonic for scroll anchoring and minimap jumps. */}
@@ -582,7 +618,8 @@ function RowList({
             pinned={row.item.body.value.pinned}
             time={row.item.createTime}
             sticky
-            className={cn("pt-2 pb-2", id && id === flashItemId && "animate-quote-flash")}
+            onEdit={onEdit}
+            className={cn("pt-2 pb-2", dimmed && "opacity-40 transition-opacity", id && id === flashItemId && "animate-quote-flash")}
           />
         </Fragment>
       );
@@ -590,12 +627,18 @@ function RowList({
     return (
       <div
         key={keyOf(row, i)}
-        className={cn(spacing[row.kind], "min-w-0 scroll-mt-16", id && id === flashItemId && "animate-quote-flash")}
+        className={cn(
+          spacing[row.kind],
+          "min-w-0 scroll-mt-16",
+          dimmed && "opacity-40 transition-opacity",
+          id && id === flashItemId && "animate-quote-flash",
+        )}
         data-item-id={id}
       >
         <RowView
           row={row}
           turnIndices={turnIndices}
+          editableUserIds={editableUserIds}
           highlightedItemId={highlightedItemId}
           flashItemId={flashItemId}
           forceOpenItemId={forceOpenItemId}
@@ -608,12 +651,14 @@ function RowList({
 function RowView({
   row,
   turnIndices,
+  editableUserIds,
   highlightedItemId,
   flashItemId,
   forceOpenItemId,
 }: {
   row: Row;
   turnIndices: Map<string, number>;
+  editableUserIds?: ReadonlySet<string>;
   highlightedItemId?: string;
   flashItemId?: string;
   forceOpenItemId?: string;
@@ -629,6 +674,11 @@ function RowView({
             attachments={row.item.body.value.attachments}
             pinned={row.item.body.value.pinned}
             time={row.item.createTime}
+            onEdit={
+              ctx.onEditMessage && editableUserIds?.has(row.item.id)
+                ? () => ctx.onEditMessage!(row.item, turnIndices.get(row.item.turn || row.item.id)!)
+                : undefined
+            }
           />
         )
       );
@@ -641,7 +691,7 @@ function RowView({
         >
           {row.rows && (
             <RowList
-              rows={row.rows}
+              entries={row.rows.map((r) => ({ row: r, dimmed: false }))}
               turnIndices={turnIndices}
               highlightedItemId={highlightedItemId}
               flashItemId={flashItemId}
@@ -719,7 +769,7 @@ function RowView({
           forceOpen={forceOpenItemId !== undefined && rowContainsItem(row, forceOpenItemId, ctx.childrenByParent)}
         >
           <RowList
-            rows={row.rows}
+            entries={row.rows.map((r) => ({ row: r, dimmed: false }))}
             turnIndices={turnIndices}
             highlightedItemId={highlightedItemId}
             flashItemId={flashItemId}

@@ -9,6 +9,7 @@ import { CheckIcon, ChevronDownIcon, PlusIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type JSX, type ReactNode } from "react";
 
 import type { Agent } from "@trizano/proto/node/v1/agent";
+import type { Item } from "@trizano/proto/node/v1/item";
 import type { Session } from "@trizano/proto/node/v1/session";
 import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
@@ -28,6 +29,7 @@ import { Hint } from "~/components/ui/hint";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Spinner } from "~/components/ui/spinner";
 import { diffAnnotationLine } from "~/lib/diff";
+import { isDiscussionSession } from "~/lib/discussion";
 import { usePrefs, type NewSessionPrefs } from "~/lib/prefs";
 import { markSeen } from "~/lib/seen";
 import { mergeSkillCommands, useWorkspaceSkills } from "~/lib/skills";
@@ -35,7 +37,7 @@ import type { SubagentRef } from "~/lib/subagents";
 import type { UploadedAttachment } from "~/lib/uploads";
 import { nodeApi } from "~/rpc/client";
 import { annotationsStore, useScopeAnnotations } from "~/state/annotations";
-import { updateDraft, useDraft } from "~/state/drafts";
+import { enterEditDraft, updateDraft, useDraft } from "~/state/drafts";
 import { panes, wsKey } from "~/state/panes";
 import { sessionIdOf, timelineKey, useAppStore, useNode, useSession, useTimeline } from "~/state/store";
 import { loadTimeline, openTimeline, putSession } from "~/state/sync";
@@ -121,6 +123,7 @@ function PanelChat({ nodeId, agents, sessionName }: { nodeId: string; agents: Ag
   const timeline = useTimeline(nodeId, sessionName);
   const live = useAppStore((s) => s.stream === "live");
   const scope = timelineKey(nodeId, sessionName);
+  const editingItemId = useDraft(scope).edit?.item;
   const annotations = useScopeAnnotations(scope);
   const handlers = useSessionHandlers(nodeId, sessionName, scope);
   const [composerHeight, setComposerHeight] = useState(0);
@@ -142,6 +145,10 @@ function PanelChat({ nodeId, agents, sessionName }: { nodeId: string; agents: Ag
   if (!session) return <Notice>{live ? "找不到这个会话" : <Spinner />}</Notice>;
   const key = wsKey(nodeId, session.workspace);
   const agent = agents.find((a) => a.id === session.agent);
+  const isDiscussion = isDiscussionSession(session);
+  const handleEditMessage = (item: Item, turnIndex: number) => {
+    if (item.body.case === "user") enterEditDraft(scope, item.id, turnIndex, item.body.value);
+  };
   // A note on a file quote leads to it in the editor, one on a diff line to the diff, any other to its message.
   const jumpToAnnotation = (itemId: string) => {
     const ann = annotations.find((a) => a.itemId === itemId);
@@ -161,6 +168,8 @@ function PanelChat({ nodeId, agents, sessionName }: { nodeId: string; agents: Ag
         earlier={timeline?.earlier ?? 0}
         onLoadEarlier={() => attempt("无法加载更早的对话", () => loadTimeline(nodeId, sessionName, true))}
         onAnswer={handlers.onAnswer}
+        onEditMessage={isDiscussion ? undefined : handleEditMessage}
+        editingItemId={editingItemId}
         onOpenFile={handlers.onOpenFile}
         onRunCommand={handlers.onRunCommand}
         resolveMediaUrl={handlers.resolveMediaUrl}
