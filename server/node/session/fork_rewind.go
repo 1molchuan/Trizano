@@ -186,7 +186,9 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 	return snap, nil
 }
 
-// Rewind rolls an idle session back to toTurn (1-based; 0 clears all turns).
+// Rewind rolls an idle session back to toTurn (1-based; 0 clears all turns)
+// by delegating to the unified EditMessage truncation path without restoring
+// files or starting a new turn.
 func (s *Session) Rewind(ctx context.Context, toTurn int32) (*nodev1.Session, int32, error) {
 	var (
 		out          *nodev1.Session
@@ -200,107 +202,23 @@ func (s *Session) Rewind(ctx context.Context, toTurn int32) (*nodev1.Session, in
 			return connect.NewError(connect.CodeFailedPrecondition, "会话正在运行中，请先停止后再回滚")
 		}
 		turns := ExtractTurns(s.items)
-		total := len(turns)
 		target := int(toTurn)
-		if target < 0 || target >= total {
-			return connect.Errorf(connect.CodeInvalidArgument, "无效的回滚目标轮次 %d（当前共 %d 轮）", target, total)
+		if target < 0 || target >= len(turns) {
+			return connect.Errorf(connect.CodeInvalidArgument, "无效的回滚目标轮次 %d（当前共 %d 轮）", target, len(turns))
 		}
-		dropCount := total - target
-		droppedTurns = int32(dropCount)
-
-		keepTurns := make(map[string]bool, target)
-		for i := 0; i < target; i++ {
-			keepTurns[turns[i].TurnID] = true
-		}
-
-		var kept []*nodev1.Item
-		var removedIDs []string
+		targetTurnID := turns[target].TurnID
+		var itemID string
 		for _, it := range s.items {
-			if it.Turn == "" || keepTurns[it.Turn] {
-				kept = append(kept, it)
-			} else {
-				removedIDs = append(removedIDs, it.Id)
+			if tid, ok := turnOf(it); ok && tid == targetTurnID && it.GetUser() != nil {
+				itemID = it.Id
+				break
 			}
 		}
-
-		// Try native driver rollback first (Codex thread/revert).
-		rolledBackNatively := false
-		if s.conn != nil {
-			if rb, ok := s.conn.(driver.Rollbacker); ok {
-				if rerr := rb.Rollback(ctx, dropCount); rerr == nil {
-					rolledBackNatively = true
-				} else {
-					slog.Warn("native rollback failed, resetting driver context", "session", s.id, "err", rerr)
-				}
-			}
-		}
-		if !rolledBackNatively {
-			if s.conn != nil {
-				s.closeConn()
-			}
-			s.handle, s.forkFrom = "", ""
-			_ = s.mgr.store.PutForkFrom(s.id, "")
-			if target > 0 {
-				cwd := s.data.WorktreePath
-				if cwd == "" {
-					cwd, _ = s.mgr.workspaces.Path(s.data.Workspace)
-				}
-				if ctxText, _, berr := BuildHandoff(HandoffInput{
-					SourceNodeID:  s.mgr.LocalNodeID(),
-					SourceSession: s.data.Name,
-					SourceAgent:   s.data.Agent,
-					SourceModel:   s.data.Model,
-					SourceCwd:     cwd,
-					TargetAgent:   s.data.Agent,
-					TargetModel:   s.data.Model,
-					CutoffTurn:    target,
-					Items:         kept,
-				}); berr == nil {
-					s.pendingContext = ctxText
-					_ = s.mgr.store.PutPendingContext(s.id, ctxText)
-				}
-			} else {
-				s.pendingContext = ""
-				_ = s.mgr.store.PutPendingContext(s.id, "")
-			}
-		}
-
-		if err := s.mgr.store.DeleteItems(s.id, removedIDs); err != nil {
+		res, err := s.executeEditLocked(ctx, editSpec{itemID: itemID, clearQueue: true})
+		if err != nil {
 			return err
 		}
-		s.items = kept
-		s.index = make(map[string]int, len(kept))
-		for i, it := range kept {
-			s.index[it.Id] = i
-		}
-		// Clear queued messages when rewinding so stale follow-ups don't fire unexpectedly.
-		s.data.QueuedMessages = nil
-		s.data.Error = ""
-		s.data.State = nodev1.SessionState_SESSION_STATE_IDLE
-		s.data.Attention = s.pendingPrompt()
-
-		msg := fmt.Sprintf("已回滚至第 %d 轮（移除 %d 轮）", target, dropCount)
-		if target == 0 {
-			msg = fmt.Sprintf("已清空全部 %d 轮对话记录", dropCount)
-		}
-		infoItem := &nodev1.Item{
-			Id:         "notice-" + ids.New(),
-			CreateTime: timestamppb.Now(),
-			Body:       &nodev1.Item_Notice{Notice: &nodev1.Notice{Level: nodev1.NoticeLevel_NOTICE_LEVEL_INFO, Text: msg}},
-		}
-		s.index[infoItem.Id] = len(s.items)
-		s.items = append(s.items, infoItem)
-		s.mgr.persistItem(s.id, infoItem)
-
-		s.data.Rev++
-		s.mgr.publish(&nodev1.Event{Kind: &nodev1.Event_Items{Items: &nodev1.ItemsChanged{
-			Session: s.data.Name,
-			Rev:     s.data.Rev,
-			Upsert:  []*nodev1.Item{proto.Clone(infoItem).(*nodev1.Item)},
-			Remove:  removedIDs,
-		}}})
-		s.changed()
-		out = proto.Clone(s.data).(*nodev1.Session)
+		out, droppedTurns = res.Session, res.DroppedTurns
 		return nil
 	})
 	return out, droppedTurns, err

@@ -182,15 +182,16 @@ func toolActivities(tc *nodev1.ToolCall) []string {
 // HandoffInput carries the metadata and timeline items used to build a
 // deterministic, zero-LLM cross-agent handoff package.
 type HandoffInput struct {
-	SourceNodeID  string
-	SourceSession string
-	SourceAgent   string
-	SourceModel   string
-	SourceCwd     string
-	TargetAgent   string
-	TargetModel   string
-	CutoffTurn    int // 0 uses the latest completed turn
-	Items         []*nodev1.Item
+	SourceNodeID    string
+	SourceSession   string
+	SourceAgent     string
+	SourceModel     string
+	SourceCwd       string
+	TargetAgent     string
+	TargetModel     string
+	CutoffTurn      int  // 0 uses the latest completed turn
+	AllowIncomplete bool // include interrupted/failed turns (used by REBUILD truncation)
+	Items           []*nodev1.Item
 }
 
 // BuildHandoff deterministically packs completed turns up to CutoffTurn into a
@@ -199,7 +200,7 @@ func BuildHandoff(in HandoffInput) (string, *nodev1.SessionHandoff, error) {
 	all := ExtractTurns(in.Items)
 	var completed []TurnRecord
 	for _, t := range all {
-		if t.Outcome == nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED {
+		if in.AllowIncomplete || t.Outcome == nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED {
 			completed = append(completed, t)
 		}
 	}
