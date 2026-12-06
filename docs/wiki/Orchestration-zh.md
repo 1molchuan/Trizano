@@ -54,8 +54,8 @@ flowchart LR
 
 | 命令 | 主要参数 | 作用 |
 |---|---|---|
-| `nodes` | 无 | 列出 hub 上所有在线机器、工作区与可用智能体（无 hub 时回退为本机） |
-| `delegate start` | `--agent`（必填）、`--task`（必填，亦可作位置参数）、`--node`、`--workspace`、`--model`、`--mode`、`--task-name`、`--worktree <branch>`、`--base <ref>`、`--watch`、`--note` | 派生真实子会话并开始执行；成功后在父时间线记录一条 `TOOL_KIND_TASK` 子代理指针项 |
+| `nodes` | 无 | 列出 hub 上所有在线机器、工作区与可用智能体（含当前委派生效默认模型、模式及可用选项；无 hub 时回退为本机） |
+| `delegate start` | `--agent`（必填）、`--task`（必填，亦可作位置参数）、`--node`、`--workspace`、`--model`、`--mode`、`--option id=value`（可重复）、`--task-name`、`--worktree <branch>`、`--base <ref>`、`--watch`、`--note` | 派生真实子会话并开始执行；成功后在父时间线记录一条 `TOOL_KIND_TASK` 子代理指针项 |
 | `thread list` | `--node`、`--parent <sessions/...>` | 列出未归档会话，可按节点或父会话过滤 |
 | `thread read <ref>` | `--messages`、`--from N`、`--to M` | 读取最新结果、待回答提示，或按 1-based 轮次范围读取历史消息 |
 | `thread wait <ref>` | `--timeout`（默认 `5m`） | 轮询（250ms）直到目标离开 `running` 或出现待回答提示 |
@@ -134,7 +134,7 @@ flowchart LR
 - **单通道暴露**：`POST /internal/orch/{method}`（请求体上限 2 MiB）只挂载在智能体编排 socket `<root>/orch/s.sock` 上，主属主通道 `run/node.sock` 和反向连接器均不提供该路由；hub 反向代理也会对外部访问 `/nodes/{node}/internal/*` 及 `SystemService/OpenControlBridge` 等敏感 RPC 返回 403。
 - **HMAC 会话令牌**：`TokenIssuer` 在节点每次启动时生成 32 字节随机密钥，签发格式为 `mc_<base64url(sessionName|hopCount)>.<base64url(HMAC-SHA256)>` 的令牌，并以常量时间比对校验。智能体无法伪造调用方会话名或篡改跳数。
 - **跨节点跳数上限**：`orch.MaxCrossNodeHops = 1`。发起节点和 hub 两侧均校验 `hopCount < MaxCrossNodeHops`：远程委派创建的子会话 `HopCount` 递增为 `1`，因此远程子会话不能再继续跨机委派，彻底杜绝跨机成环。
-- **子会话默认模式与模型**（`server/node/session/policy.go`）：`ResolveDelegationMode` 按「显式 `--mode` > 目标节点设置的委派默认模式 > 目标智能体的 `auto` / `auto-edit` 级别模式 > 目标智能体默认模式」选取，绝不静默升级到 `full-access`；`ResolveDelegationModel` 按「显式 `--model` > 节点委派默认模型 > 智能体默认模型」选取。
+- **子会话默认模式、模型与选项**（`server/node/session/policy.go`）：在目标节点创建子会话时统一解析。`ResolveDelegationMode` 按「显式 `--mode` > 目标节点设置的委派默认模式 > 目标智能体的 `auto` / `auto-edit` 级别模式 > 目标智能体默认模式」选取，绝不静默升级到 `full-access`；`ResolveDelegationModel` 按「显式 `--model` > 节点委派默认模型 > 智能体默认模型」选取；`ResolveDelegationOptions` 按「显式 `--option`（或 MCP `options`）> 节点 `delegation_options` 中适用于最终模型的条目 > 智能体/模型自身 `default_value`」合并。
 
 ### ControlBridge 跨节点转发（`server/node/bridge.go`、`server/hub/orch.go`）
 
