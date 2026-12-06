@@ -11,6 +11,7 @@ import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { fileTarget, holdExternal } from "~/components/panes/files/files";
 import { copyText } from "~/components/session/SessionActions";
+import { isPdf } from "~/lib/fileIcon";
 import { editorOf, openIn } from "~/lib/openIn";
 import { getSetting } from "~/lib/settings";
 import { nodeApi } from "~/rpc/client";
@@ -41,6 +42,10 @@ export async function openSessionFile(at: FileOpener, path: string, line?: numbe
     // The workspace itself is no file: it opens as the tree, without a tab.
     if (target.path === "") panes.open(at.scope, "files");
     else panes.openFile(at.scope, key, target.path, line);
+    return;
+  }
+  if (isPdf(target.path)) {
+    panes.openFile(at.scope, key, target.path, line);
     return;
   }
   try {

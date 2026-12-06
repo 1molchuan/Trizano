@@ -28,12 +28,14 @@ import {
 import { copyText } from "~/components/session/SessionActions";
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
 import { Skeleton } from "~/components/ui/skeleton";
-import { isMarkdown, langOf } from "~/lib/fileIcon";
+import { desktopOpenExternal, isDesktop } from "~/lib/desktop";
+import { isMarkdown, isPdf, langOf } from "~/lib/fileIcon";
 import { useHighlightedLines } from "~/lib/highlight";
 import { useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { isExternalPath } from "~/lib/paths";
 import { nodeApi } from "~/rpc/client";
+import { attempt } from "~/state/toast";
 
 /** Larger texts are shown plain: highlighting them would hold the page up. */
 const HIGHLIGHT_MAX = 200_000;
@@ -66,6 +68,7 @@ export function FilePreview(props: {
 }) {
   const { nodeId, workspace, path, version } = props;
   const external = isExternalPath(path);
+  const pdf = isPdf(path);
   const hasText = props.text !== undefined;
   const [read, setRead] = useState<Read>();
   // What the page shows carries the refresh, so a changed image loads again; a download needs none.
@@ -78,7 +81,7 @@ export function FilePreview(props: {
   };
 
   useEffect(() => {
-    if (hasText) return;
+    if (pdf || hasText) return;
     let live = true;
     readShown(nodeId, workspace.name, path)
       .then(
@@ -88,7 +91,17 @@ export function FilePreview(props: {
     return () => {
       live = false;
     };
-  }, [nodeId, workspace.name, path, version, hasText]);
+  }, [nodeId, workspace.name, path, version, pdf, hasText]);
+
+  if (pdf) {
+    if (navigator.pdfViewerEnabled) {
+      return <iframe src={url()} title={baseName(path)} className="size-full border-0" />;
+    }
+    const action = isDesktop()
+      ? { label: "用系统应用打开", run: () => void attempt("无法打开文件", () => desktopOpenExternal(new URL(url(), location.origin).href)) }
+      : { label: "下载", run: () => download(url({ download: true })) };
+    return <PaneEmpty action={action}>无法预览此文件。</PaneEmpty>;
+  }
 
   const renderText = (text: string, truncated = false) => (
     <div className="flex h-full flex-col">

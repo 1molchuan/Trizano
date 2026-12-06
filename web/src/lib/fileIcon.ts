@@ -145,6 +145,10 @@ export function isMarkdown(path: string): boolean {
   return MARKDOWN.has(extOf(path));
 }
 
+export function isPdf(path: string): boolean {
+  return extOf(path) === "pdf";
+}
+
 export function isImagePath(path: string): boolean {
   const clean = (path.split(/[?#]/, 1)[0] ?? "").replace(/\\/g, "/");
   return IMAGE.has(extOf(clean));
