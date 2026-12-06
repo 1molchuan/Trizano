@@ -89,7 +89,7 @@ Trizano 直接调用各台机器上已经装好、登好账号的命令行工具
 | **OpenCode** | `opencode` | ACP（`opencode acp`） |
 | **GitHub Copilot** | `copilot` | ACP（`copilot --acp`） |
 
-会话可以分叉、回滚；CLI 自己留有历史记录的，还能把它导入进来接着聊。Claude Code 和 Codex 另外能显示账号额度，也能在一轮进行中插话。
+会话可以分叉；发出去的消息可以改了重发或撤回，智能体那边的上下文跟着截断，还可以把那几轮改过的文件一起退回去，只在思考时按停止就直接撤回到输入框。CLI 自己留有历史记录的，还能把它导入进来接着聊。Claude Code 和 Codex 另外能显示账号额度，也能在一轮进行中插话。
 
 ### 客户端
 
@@ -97,7 +97,7 @@ Trizano 直接调用各台机器上已经装好、登好账号的命令行工具
 |---|---|---|---|
 | **Web（浏览器）** | 现代浏览器（Chrome 132+、Safari 18.4+ 等） | WebAuthn passkey（绑定单域名） | 零安装，完整工作台（时间线、tmux 终端、审阅、IDE、最多 4 分屏、机器监控、用量统计），支持远端无头 Chromium 预览 |
 | **桌面端（MyGo）** | macOS Apple Silicon（`trizano-<ver>-arm64.dmg`）<br />Windows x64（`trizano-setup-<ver>-amd64.exe`）<br />Linux x64（`.deb`、`.rpm`、`.tar.gz` + `install.sh`） | 本机 P-256 设备密钥 + 多入口自动切换 | 完整工作台，内置**本机独立端点**（进程内跑 Hub + 本机节点，开箱即用），支持系统托盘、原生通知和本地端口转发预览 |
-| **Android** | Android 12+ / API 31+（`trizano_<ver>_android.apk`，无 GMS） | 指纹硬件密钥 + 多入口自动切换 | 前台服务后台推送、**通知栏直接批准/拒绝**、发消息/排队/插话、讨论室、分叉与导入、只读看文件与 Diff、触控页面批注、机器与用量监控 |
+| **Android** | Android 12+ / API 31+（`trizano_<ver>_android.apk`，无 GMS） | 指纹硬件密钥 + 多入口自动切换 | 前台服务后台推送、**通知栏直接批准/拒绝**、发消息/排队/插话、编辑与撤回消息、讨论室、分叉与导入、只读看文件与 Diff、触控页面批注、机器与用量监控 |
 
 ## 架构一览
 
