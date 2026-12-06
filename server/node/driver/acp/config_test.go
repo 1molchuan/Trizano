@@ -41,10 +41,19 @@ func idsOf[T interface{ GetId() string }](list []T) []string {
 	return out
 }
 
+func agentByID(id string) Agent {
+	for _, a := range Agents {
+		if a.ID == id {
+			return a
+		}
+	}
+	return Agent{ID: id}
+}
+
 func TestLearnConfigOpenCode(t *testing.T) {
 	setup := recordedSetup(t, "opencode_new.json")
 	c := newConn(nil, nil, driver.Spec{})
-	c.agentID = "opencode"
+	c.agent = agentByID("opencode")
 	catalog, sel := c.learnConfig(setup.ConfigOptions, setup.Modes, setup.Models)
 
 	if len(catalog.Models) != 11 || sel.Model != "opencode/seaglass-alpha-free" || c.modelConfig != "model" {
@@ -114,7 +123,7 @@ func TestOptionValues(t *testing.T) {
 		{"id":"compact","name":"Auto compact","type":"boolean","currentValue":true},
 		{"id":"style","name":"Style","category":"_style","type":"select","currentValue":"",
 		 "options":[{"value":"","name":"None"},{"value":"terse","name":"Terse","description":"Few words"}]}]`), &config)
-	o := parseOffer("", config, nil, nil)
+	o := parseOffer(nil, config, nil, nil)
 	if o.catalog.Models != nil || o.catalog.Modes != nil || len(o.catalog.Options) != 2 {
 		t.Fatalf("catalog %+v", o.catalog)
 	}
@@ -131,10 +140,10 @@ func TestOptionValues(t *testing.T) {
 }
 
 func TestModeLevelPlanByAgent(t *testing.T) {
-	if got := modeLevel("opencode", "plan"); got != nodev1.ModeLevel_MODE_LEVEL_READ_ONLY {
+	if got := modeLevel(agentByID("opencode").ModeLevels, "plan"); got != nodev1.ModeLevel_MODE_LEVEL_READ_ONLY {
 		t.Errorf("opencode plan level = %v, want READ_ONLY", got)
 	}
-	if got := modeLevel("antigravity", "plan"); got != nodev1.ModeLevel_MODE_LEVEL_UNSPECIFIED {
+	if got := modeLevel(agentByID("antigravity").ModeLevels, "plan"); got != nodev1.ModeLevel_MODE_LEVEL_UNSPECIFIED {
 		t.Errorf("antigravity plan level = %v, want UNSPECIFIED", got)
 	}
 }

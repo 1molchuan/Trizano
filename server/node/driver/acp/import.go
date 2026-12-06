@@ -89,7 +89,7 @@ func (d *Driver) open(cwd string, replay bool) (*conn, error) {
 		return nil, err
 	}
 	c := newConn(p, p.Exited(), driver.Spec{Cwd: cwd})
-	c.agentID, c.agentTitle, c.p, c.replay = d.agent.ID, d.agent.Title, p, replay
+	c.agent, c.p, c.replay = d.agent, p, replay
 	go c.run()
 	return c, nil
 }
@@ -108,7 +108,7 @@ func (c *conn) load(ctx context.Context, handle string) error {
 		return err
 	}
 	if !init.AgentCapabilities.LoadSession {
-		return fmt.Errorf("%s 不能读回之前的对话", c.agentTitle)
+		return fmt.Errorf("%s 不能读回之前的对话", c.agent.Title)
 	}
 	c.mu.Lock()
 	c.sessionID = handle

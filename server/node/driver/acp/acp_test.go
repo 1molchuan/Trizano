@@ -145,7 +145,7 @@ func (w *captureWriter) WriteJSON(v any) error {
 func TestElicitationAndInteractionQuestions(t *testing.T) {
 	w := &captureWriter{}
 	c := newConn(w, nil, driver.Spec{})
-	c.agentTitle = "Antigravity"
+	c.agent.Title = "Antigravity"
 
 	// 1. Standard ACP elicitation/create (form mode).
 	elicitLine := `{"jsonrpc":"2.0","id":42,"method":"elicitation/create","params":{"sessionId":"s","mode":"form","message":"The agent has a question.","requestedSchema":{"type":"object","properties":{"q_0":{"type":"string","title":"选择方案","oneOf":[{"const":"a","title":"方案 A"},{"const":"b","title":"方案 B"}]},"q_0_other":{"type":"string"}}}}}`
@@ -370,7 +370,7 @@ func TestNormalizeACPUsage(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			in, out, cr, cw := normalizeACPUsage(tc.agentID, &tc.u)
+			in, out, cr, cw := normalizeACPUsage(agentByID(tc.agentID).InputTokensExcludeCache, &tc.u)
 			if in != tc.wantIn || out != tc.wantOut || cr != tc.wantRead || cw != tc.wantWrite {
 				t.Fatalf("got (%d, %d, %d, %d), want (%d, %d, %d, %d)", in, out, cr, cw, tc.wantIn, tc.wantOut, tc.wantRead, tc.wantWrite)
 			}

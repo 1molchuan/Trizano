@@ -37,31 +37,69 @@ import (
 	"github.com/1molchuan/trizano/server/node/driver/rpc"
 )
 
+// LaunchMode is a synthetic mode enabled via CLI launch flags and therefore
+// requires restarting the agent process when toggled.
+type LaunchMode struct {
+	ID          string
+	Title       string
+	Description string
+	Level       nodev1.ModeLevel
+	Args        []string
+}
+
 // Agent is how to launch one ACP agent.
 type Agent struct {
-	ID       string
-	Title    string
-	Command  string
-	Args     []string
-	Env      []string // extra KEY=VALUE or -KEY (scrub) entries for live sessions & probes
-	ProbeEnv []string // extra KEY=VALUE entries used only during background probes
+	ID                      string
+	Title                   string
+	Command                 string
+	Args                    []string
+	Env                     []string // extra KEY=VALUE or -KEY (scrub) entries for live sessions & probes
+	ProbeEnv                []string // extra KEY=VALUE entries used only during background probes
+	AddDirFlag              string
+	LaunchModes             []LaunchMode
+	ModeLevels              map[string]nodev1.ModeLevel
+	AllowedImageTypes       map[string]bool
+	InputTokensExcludeCache bool
+	SessionOpenMeta         func(init initializeResult, cliPath string) map[string]any
+}
+
+func (a Agent) launchMode(id string) *LaunchMode {
+	for i := range a.LaunchModes {
+		if a.LaunchModes[i].ID == id {
+			return &a.LaunchModes[i]
+		}
+	}
+	return nil
 }
 
 // Agents are the ACP agents a node offers when their CLI is installed.
 var Agents = []Agent{
 	{
-		ID:      "antigravity",
-		Title:   "Antigravity",
-		Command: "agy",
-		Args:    []string{"acp"},
-		Env:     []string{"AGY_CLI_DISABLE_AUTO_UPDATE=true"},
+		ID:         "antigravity",
+		Title:      "Antigravity",
+		Command:    "agy",
+		Args:       []string{"acp"},
+		Env:        []string{"AGY_CLI_DISABLE_AUTO_UPDATE=true"},
+		AddDirFlag: "--add-dir",
+		LaunchModes: []LaunchMode{{
+			ID:          "dangerously-skip-permissions",
+			Title:       "完全放行",
+			Description: "跳过权限检查，自动批准所有工具操作（需重启智能体进程生效）",
+			Level:       nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS,
+			Args:        []string{"--dangerously-skip-permissions"},
+		}},
+		AllowedImageTypes:       agyImageTypes,
+		InputTokensExcludeCache: true,
+		SessionOpenMeta:         antigravitySessionOpenMeta,
 	},
 	{
-		ID:      "opencode",
-		Title:   "OpenCode",
-		Command: "opencode",
-		Args:    []string{"acp"},
-		Env:     []string{"OPENCODE_CLIENT=acp", "OPENCODE_ENABLE_QUESTION_TOOL=false"},
+		ID:                      "opencode",
+		Title:                   "OpenCode",
+		Command:                 "opencode",
+		Args:                    []string{"acp"},
+		Env:                     []string{"OPENCODE_CLIENT=acp", "OPENCODE_ENABLE_QUESTION_TOOL=false"},
+		ModeLevels:              map[string]nodev1.ModeLevel{"plan": nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
+		InputTokensExcludeCache: true,
 	},
 	{
 		ID:      "copilot",
@@ -111,17 +149,18 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 	cliPath := envValue(spec.Env, "TRIZANO_CLI")
 	socketPath := envValue(spec.Env, "TRIZANO_SOCKET")
 	extraDirs := orchExtraDirs(cliPath, socketPath, spec.Cwd)
-	skipPermissions := d.agent.ID == "antigravity" && spec.Settings.Mode == antigravitySkipPermissionsMode
-	launchArgs := buildLaunchArgs(d.agent, extraDirs, skipPermissions)
+	lm := d.agent.launchMode(spec.Settings.Mode)
+	launchArgs := buildLaunchArgs(d.agent, extraDirs, lm)
 
 	p, err := proc.StartWithEnv(spec.Cwd, env, d.agent.Command, launchArgs...)
 	if err != nil {
 		return nil, err
 	}
 	c := newConn(p, p.Exited(), spec)
-	c.agentID = d.agent.ID
-	c.agentTitle = d.agent.Title
-	c.skipPermissions = skipPermissions
+	c.agent = d.agent
+	if lm != nil {
+		c.launchMode = lm.ID
+	}
 	c.extraDirs = extraDirs
 	c.p = p
 	go c.run()
@@ -129,14 +168,14 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 	return c, nil
 }
 
-func buildLaunchArgs(a Agent, extraDirs []string, skipPermissions bool) []string {
+func buildLaunchArgs(a Agent, extraDirs []string, lm *LaunchMode) []string {
 	args := append([]string(nil), a.Args...)
-	if a.ID == "antigravity" {
-		if skipPermissions {
-			args = append(args, "--dangerously-skip-permissions")
-		}
+	if lm != nil {
+		args = append(args, lm.Args...)
+	}
+	if a.AddDirFlag != "" {
 		for _, dir := range extraDirs {
-			args = append(args, "--add-dir", dir)
+			args = append(args, a.AddDirFlag, dir)
 		}
 	}
 	return args
@@ -193,6 +232,19 @@ func orchExtraDirs(cliPath, socketPath, cwd string) []string {
 const antigravityDelegationPrompt = `This session runs inside Trizano.
 When delegating or inspecting child sessions, invoke "$TRIZANO_CLI" with the inherited TRIZANO_CLI, TRIZANO_SOCKET, TRIZANO_SESSION, and TRIZANO_SESSION_TOKEN environment variables (the CLI binary and runtime socket directories are mounted into the session sandbox, so run "$TRIZANO_CLI" directly inside the sandbox without BypassSandbox unless it fails). Never print TRIZANO_SESSION_TOKEN.`
 
+func antigravitySessionOpenMeta(init initializeResult, cliPath string) map[string]any {
+	if cliPath == "" || !antigravitySupportsSystemPromptAppend(init.AgentCapabilities.Meta) {
+		return nil
+	}
+	return map[string]any{
+		"antigravity": map[string]any{
+			"systemPrompt": map[string]any{
+				"append": antigravityDelegationPrompt,
+			},
+		},
+	}
+}
+
 func antigravitySupportsSystemPromptAppend(raw json.RawMessage) bool {
 	if len(raw) == 0 {
 		return false
@@ -222,17 +274,16 @@ type pendingRequest struct {
 }
 
 type conn struct {
-	connID          string
-	agentID         string
-	agentTitle      string
-	skipPermissions bool
-	cliPath         string
-	extraDirs       []string
-	p               *proc.Process
-	peer            *rpc.Peer
-	spec            driver.Spec
-	events          chan driver.Event
-	err             error
+	connID     string
+	agent      Agent
+	launchMode string
+	cliPath    string
+	extraDirs  []string
+	p          *proc.Process
+	peer       *rpc.Peer
+	spec       driver.Spec
+	events     chan driver.Event
+	err        error
 
 	// emitters counts the goroutines besides run that may emit; run closes
 	// events only after they are done.
@@ -412,14 +463,8 @@ func (c *conn) openSession(ctx context.Context) error {
 		addDirs = c.extraDirs
 	}
 	var meta map[string]any
-	if c.agentID == "antigravity" && c.cliPath != "" && antigravitySupportsSystemPromptAppend(init.AgentCapabilities.Meta) {
-		meta = map[string]any{
-			"antigravity": map[string]any{
-				"systemPrompt": map[string]any{
-					"append": antigravityDelegationPrompt,
-				},
-			},
-		}
+	if c.agent.SessionOpenMeta != nil {
+		meta = c.agent.SessionOpenMeta(init, c.cliPath)
 	}
 	newParams := newSessionParams{
 		Cwd:                   c.spec.Cwd,
@@ -440,7 +485,7 @@ func (c *conn) openSession(ctx context.Context) error {
 	case c.spec.Resume != "" && init.AgentCapabilities.SessionCapabilities.Resume != nil:
 		raw, err = c.peer.CallContext(ctx, "session/resume", loadParams)
 		if err != nil {
-			slog.Warn("acp session/resume failed, falling back to session/new", "agent", c.agentID, "err", err)
+			slog.Warn("acp session/resume failed, falling back to session/new", "agent", c.agent.ID, "err", err)
 			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "无法恢复之前的对话，已开始新的对话："+err.Error()))
 			raw, err = c.peer.CallContext(ctx, "session/new", newParams)
 		} else {
@@ -452,7 +497,7 @@ func (c *conn) openSession(ctx context.Context) error {
 		raw, err = c.peer.CallContext(ctx, "session/load", loadParams)
 		c.loading.Store(false)
 		if err != nil {
-			slog.Warn("acp session/load failed, falling back to session/new", "agent", c.agentID, "err", err)
+			slog.Warn("acp session/load failed, falling back to session/new", "agent", c.agent.ID, "err", err)
 			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "无法恢复之前的对话，已开始新的对话："+err.Error()))
 			raw, err = c.peer.CallContext(ctx, "session/new", newParams)
 		} else {
@@ -482,16 +527,16 @@ func (c *conn) openSession(ctx context.Context) error {
 	c.mu.Unlock()
 	c.updateConfig(setup.ConfigOptions, setup.Modes, setup.Models)
 	if err := c.apply(ctx, c.spec.Settings); err != nil {
-		slog.Warn("acp initial apply partial failure", "agent", c.agentID, "err", err)
+		slog.Warn("acp initial apply partial failure", "agent", c.agent.ID, "err", err)
 	}
 	return nil
 }
 
 // learnConfig records what the agent offers and runs with; c.mu is held.
 func (c *conn) learnConfig(config []configOption, legacyModes *modeState, legacyModels *modelState) (driver.Catalog, driver.Selection) {
-	o := parseOffer(c.agentID, config, legacyModes, legacyModels)
-	if c.agentID == "antigravity" && len(o.catalog.Modes) > 0 {
-		o.catalog.Modes = appendAntigravitySkipMode(o.catalog.Modes)
+	o := parseOffer(c.agent.ModeLevels, config, legacyModes, legacyModels)
+	if len(o.catalog.Modes) > 0 && len(c.agent.LaunchModes) > 0 {
+		o.catalog.Modes = appendLaunchModes(o.catalog.Modes, c.agent.LaunchModes)
 	}
 	if o.modelConfig != "" || legacyModels != nil {
 		c.modelConfig = o.modelConfig
@@ -508,9 +553,9 @@ func (c *conn) learnConfig(config []configOption, legacyModes *modeState, legacy
 	if o.selection.Model != "" {
 		c.model = o.selection.Model
 	}
-	if c.skipPermissions {
-		c.mode = antigravitySkipPermissionsMode
-		o.selection.Mode = antigravitySkipPermissionsMode
+	if c.launchMode != "" {
+		c.mode = c.launchMode
+		o.selection.Mode = c.launchMode
 	} else if o.selection.Mode != "" {
 		c.mode = o.selection.Mode
 	}
@@ -551,12 +596,16 @@ func (c *conn) apply(ctx context.Context, s driver.Settings) error {
 	mode := c.mode
 	c.mu.Unlock()
 	if s.Mode != "" && s.Mode != mode {
-		if c.agentID == "antigravity" && (s.Mode == antigravitySkipPermissionsMode) != c.skipPermissions {
-			// --dangerously-skip-permissions is a CLI startup flag; restart and
+		wantLaunch := ""
+		if lm := c.agent.launchMode(s.Mode); lm != nil {
+			wantLaunch = lm.ID
+		}
+		if wantLaunch != c.launchMode {
+			// Launch modes take effect via CLI startup flags; restart and
 			// seamlessly resume the session on the next turn.
 			return driver.ErrRestart
 		}
-		if !c.skipPermissions {
+		if c.launchMode == "" {
 			return c.selectMode(ctx, s.Mode)
 		}
 	}
@@ -644,8 +693,8 @@ func (c *conn) buildPrompt(in driver.Input) []any {
 		return []any{textBlock{Type: "text", Text: in.Text}}
 	}
 	allowedImages := acpImageTypes
-	if c.agentID == "antigravity" {
-		allowedImages = agyImageTypes
+	if c.agent.AllowedImageTypes != nil {
+		allowedImages = c.agent.AllowedImageTypes
 	}
 	var media []any
 	var pathOnly []driver.Attachment
@@ -734,7 +783,7 @@ func (c *conn) Send(in driver.Input) error {
 			return
 		}
 		if res.Usage != nil {
-			in, out, cacheRead, cacheWrite := normalizeACPUsage(c.agentID, res.Usage)
+			in, out, cacheRead, cacheWrite := normalizeACPUsage(c.agent.InputTokensExcludeCache, res.Usage)
 			usage.InputTokens = in
 			usage.OutputTokens = out
 			usage.CacheReadTokens = cacheRead
@@ -753,7 +802,7 @@ func (c *conn) Send(in driver.Input) error {
 // promptTokenCount). When totalTokens is provided we disambiguate via the
 // arithmetic identity; otherwise we fall back to known exclusive agents and
 // the invariant that cached tokens cannot exceed total input.
-func normalizeACPUsage(agentID string, u *promptUsage) (in, out, cacheRead, cacheWrite int64) {
+func normalizeACPUsage(excludeCache bool, u *promptUsage) (in, out, cacheRead, cacheWrite int64) {
 	in = max(u.InputTokens, 0)
 	out = max(u.OutputTokens, 0)
 	thought := max(u.ThoughtTokens, 0)
@@ -769,7 +818,7 @@ func normalizeACPUsage(agentID string, u *promptUsage) (in, out, cacheRead, cach
 			if exclDist < inclDist || cached > in {
 				in += cached
 			}
-		} else if agentID == "antigravity" || agentID == "opencode" || cached > in {
+		} else if excludeCache || cached > in {
 			in += cached
 		}
 	}
@@ -1071,7 +1120,7 @@ func (c *conn) handleInteractionQuestion(id json.RawMessage, p *permissionParams
 	prompt := &nodev1.Prompt{
 		Kind:     nodev1.PromptKind_PROMPT_KIND_QUESTION,
 		State:    nodev1.PromptState_PROMPT_STATE_PENDING,
-		Title:    firstNonEmpty(c.agentTitle, "智能体") + " 想问你",
+		Title:    firstNonEmpty(c.agent.Title, "智能体") + " 想问你",
 		ToolItem: p.ToolCall.ToolCallID,
 		Options: []*nodev1.PromptOption{
 			{Id: elicitation.OptionAllow, Label: "提交回答", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
@@ -1111,7 +1160,7 @@ func (c *conn) handleInteractionQuestion(id json.RawMessage, p *permissionParams
 }
 
 func (c *conn) handleElicitation(id json.RawMessage, method string, params json.RawMessage) error {
-	form, err := elicitation.Parse(params, firstNonEmpty(c.agentTitle, "智能体")+" 想问你")
+	form, err := elicitation.Parse(params, firstNonEmpty(c.agent.Title, "智能体")+" 想问你")
 	if err != nil {
 		return c.peer.ReplyError(id, -32602, err.Error())
 	}
@@ -1245,7 +1294,7 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		if err := json.Unmarshal(n.Update, &u); err != nil || u.CurrentModeID == "" {
 			return nil
 		}
-		if c.skipPermissions {
+		if c.launchMode != "" {
 			return nil
 		}
 		c.mu.Lock()
