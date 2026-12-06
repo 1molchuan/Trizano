@@ -87,6 +87,37 @@ var migrations = []string{
 		id      BLOB PRIMARY KEY,
 		expires INTEGER NOT NULL
 	);`,
+	// Notification channels (local to this entry) and message routes for
+	// deduplication, button answers, quoted replies and edits.
+	`CREATE TABLE notify_channels (
+		id            TEXT PRIMARY KEY,
+		title         TEXT NOT NULL,
+		kind          TEXT NOT NULL,
+		enabled       INTEGER NOT NULL,
+		allow_inbound INTEGER NOT NULL,
+		input_delay_s INTEGER NOT NULL,
+		events        TEXT NOT NULL,
+		config        BLOB NOT NULL,
+		secrets       BLOB NOT NULL,
+		binding       BLOB,
+		bot           TEXT NOT NULL,
+		created       INTEGER NOT NULL,
+		updated       INTEGER NOT NULL
+	);
+	CREATE TABLE notify_routes (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		channel_id TEXT NOT NULL REFERENCES notify_channels (id) ON DELETE CASCADE,
+		chat_id    TEXT NOT NULL DEFAULT '',
+		msg_id     TEXT NOT NULL DEFAULT '',
+		node_id    TEXT NOT NULL,
+		session    TEXT NOT NULL,
+		item       TEXT NOT NULL,
+		notice     BLOB NOT NULL,
+		answers    BLOB NOT NULL,
+		created    INTEGER NOT NULL
+	);
+	CREATE UNIQUE INDEX idx_notify_routes_msg ON notify_routes (channel_id, chat_id, msg_id) WHERE msg_id != '';
+	CREATE INDEX idx_notify_routes_prompt ON notify_routes (node_id, session, item);`,
 }
 
 type Store struct {
@@ -453,5 +484,196 @@ func (s *Store) RosterStatements() ([]*rosterv1.Signed, error) {
 // stored there already.
 func (s *Store) AddRosterStatement(id []byte, st *rosterv1.Signed) error {
 	_, err := s.db.Exec(`INSERT OR IGNORE INTO roster_statements (id, body, signer, signature) VALUES (?, ?, ?, ?)`, id, st.Body, st.Signer, st.Signature)
+	return err
+}
+
+// NotifyChannelRow is a configured notification channel stored on this entry.
+type NotifyChannelRow struct {
+	ID           string
+	Title        string
+	Kind         string
+	Enabled      bool
+	AllowInbound bool
+	InputDelayS  int32
+	Events       string
+	Config       []byte
+	Secrets      []byte
+	Binding      []byte
+	Bot          string
+	Created      time.Time
+	Updated      time.Time
+}
+
+const notifyChannelColumns = `id, title, kind, enabled, allow_inbound, input_delay_s, events, config, secrets, binding, bot, created, updated`
+
+func scanNotifyChannel(row interface{ Scan(...any) error }) (NotifyChannelRow, error) {
+	var r NotifyChannelRow
+	var enabled, allowInbound int
+	var created, updated int64
+	err := row.Scan(&r.ID, &r.Title, &r.Kind, &enabled, &allowInbound, &r.InputDelayS, &r.Events, &r.Config, &r.Secrets, &r.Binding, &r.Bot, &created, &updated)
+	r.Enabled = enabled != 0
+	r.AllowInbound = allowInbound != 0
+	r.Created, r.Updated = time.UnixMilli(created), time.UnixMilli(updated)
+	return r, err
+}
+
+// NotifyChannels returns all notification channels in creation order.
+func (s *Store) NotifyChannels() ([]NotifyChannelRow, error) {
+	rows, err := s.db.Query(`SELECT ` + notifyChannelColumns + ` FROM notify_channels ORDER BY created`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []NotifyChannelRow
+	for rows.Next() {
+		r, err := scanNotifyChannel(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// NotifyChannel returns the notification channel with id, or sql.ErrNoRows.
+func (s *Store) NotifyChannel(id string) (NotifyChannelRow, error) {
+	return scanNotifyChannel(s.db.QueryRow(`SELECT `+notifyChannelColumns+` FROM notify_channels WHERE id = ?`, id))
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func (s *Store) CreateNotifyChannel(r NotifyChannelRow) error {
+	now := time.Now().UnixMilli()
+	_, err := s.db.Exec(
+		`INSERT INTO notify_channels (`+notifyChannelColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ID, r.Title, r.Kind, boolInt(r.Enabled), boolInt(r.AllowInbound), r.InputDelayS, r.Events, r.Config, r.Secrets, r.Binding, r.Bot, now, now,
+	)
+	return err
+}
+
+func (s *Store) UpdateNotifyChannel(r NotifyChannelRow) error {
+	now := time.Now().UnixMilli()
+	_, err := s.db.Exec(
+		`UPDATE notify_channels SET title = ?, enabled = ?, allow_inbound = ?, input_delay_s = ?, events = ?, config = ?, secrets = ?, bot = ?, updated = ? WHERE id = ?`,
+		r.Title, boolInt(r.Enabled), boolInt(r.AllowInbound), r.InputDelayS, r.Events, r.Config, r.Secrets, r.Bot, now, r.ID,
+	)
+	return err
+}
+
+func (s *Store) UpdateNotifyChannelBinding(id string, binding []byte) error {
+	_, err := s.db.Exec(`UPDATE notify_channels SET binding = ?, updated = ? WHERE id = ?`, binding, time.Now().UnixMilli(), id)
+	return err
+}
+
+// DeleteNotifyChannel removes the channel and reports whether a row was deleted.
+func (s *Store) DeleteNotifyChannel(id string) (bool, error) {
+	res, err := s.db.Exec(`DELETE FROM notify_channels WHERE id = ?`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// NotifyRouteRow records one delivered notice for deduplication, button
+// answers, quoted replies and edits.
+type NotifyRouteRow struct {
+	ID        int64
+	ChannelID string
+	ChatID    string
+	MsgID     string
+	NodeID    string
+	Session   string
+	Item      string
+	Notice    []byte
+	Answers   []byte
+	Created   time.Time
+}
+
+const notifyRouteColumns = `id, channel_id, chat_id, msg_id, node_id, session, item, notice, answers, created`
+
+func scanNotifyRoute(row interface{ Scan(...any) error }) (NotifyRouteRow, error) {
+	var r NotifyRouteRow
+	var created int64
+	err := row.Scan(&r.ID, &r.ChannelID, &r.ChatID, &r.MsgID, &r.NodeID, &r.Session, &r.Item, &r.Notice, &r.Answers, &created)
+	r.Created = time.UnixMilli(created)
+	return r, err
+}
+
+func (s *Store) AddNotifyRoute(r NotifyRouteRow) (int64, error) {
+	res, err := s.db.Exec(
+		`INSERT INTO notify_routes (channel_id, chat_id, msg_id, node_id, session, item, notice, answers, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ChannelID, r.ChatID, r.MsgID, r.NodeID, r.Session, r.Item, r.Notice, r.Answers, time.Now().UnixMilli(),
+	)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func (s *Store) SetNotifyRouteMessage(id int64, chatID, msgID string) error {
+	_, err := s.db.Exec(`UPDATE notify_routes SET chat_id = ?, msg_id = ? WHERE id = ?`, chatID, msgID, id)
+	return err
+}
+
+func (s *Store) SetNotifyRouteNotice(id int64, notice []byte) error {
+	_, err := s.db.Exec(`UPDATE notify_routes SET notice = ? WHERE id = ?`, notice, id)
+	return err
+}
+
+func (s *Store) DeleteNotifyRoute(id int64) error {
+	_, err := s.db.Exec(`DELETE FROM notify_routes WHERE id = ?`, id)
+	return err
+}
+
+func (s *Store) NotifyRoute(id int64) (NotifyRouteRow, error) {
+	return scanNotifyRoute(s.db.QueryRow(`SELECT `+notifyRouteColumns+` FROM notify_routes WHERE id = ?`, id))
+}
+
+func (s *Store) NotifyRouteByMessage(channelID, chatID, msgID string) (NotifyRouteRow, error) {
+	return scanNotifyRoute(s.db.QueryRow(
+		`SELECT `+notifyRouteColumns+` FROM notify_routes WHERE channel_id = ? AND chat_id = ? AND msg_id = ?`,
+		channelID, chatID, msgID,
+	))
+}
+
+func (s *Store) NotifyRoutesByPrompt(nodeID, session, item string) ([]NotifyRouteRow, error) {
+	return s.queryNotifyRoutes(
+		`SELECT `+notifyRouteColumns+` FROM notify_routes WHERE node_id = ? AND session = ? AND item = ?`,
+		nodeID, session, item,
+	)
+}
+
+func (s *Store) NotifyRoutesForSessionPrompts(nodeID, session string) ([]NotifyRouteRow, error) {
+	return s.queryNotifyRoutes(
+		`SELECT `+notifyRouteColumns+` FROM notify_routes WHERE node_id = ? AND session = ? AND item != ''`,
+		nodeID, session,
+	)
+}
+
+func (s *Store) queryNotifyRoutes(query string, args ...any) ([]NotifyRouteRow, error) {
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []NotifyRouteRow
+	for rows.Next() {
+		r, err := scanNotifyRoute(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) PruneNotifyRoutes(before time.Time) error {
+	_, err := s.db.Exec(`DELETE FROM notify_routes WHERE created < ?`, before.UnixMilli())
 	return err
 }
