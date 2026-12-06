@@ -32,6 +32,10 @@ export const sidebarView = {
   setActivityOnly(activityOnly: boolean) {
     useSidebarView.setState({ activityOnly });
   },
+  /** Folds or opens every listed folder at once. */
+  setAllFolded(keys: string[], folded: boolean) {
+    useSidebarView.setState((s) => ({ folded: { ...s.folded, ...Object.fromEntries(keys.map((k) => [k, folded])) } }));
+  },
   toggleFolded(key: string) {
     useSidebarView.setState((s) => ({ folded: { ...s.folded, [key]: !s.folded[key] } }));
   },

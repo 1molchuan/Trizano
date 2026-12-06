@@ -121,7 +121,7 @@ export function SidebarFooter() {
             aria-label={streamHint}
           >
             <span className={cn("size-1.5 rounded-full", stream.dot)} />
-            <span className="hidden sm:inline">{stream.label}</span>
+            {streamKey !== "live" && <span className="hidden sm:inline">{stream.label}</span>}
           </span>
         </Hint>
       </div>

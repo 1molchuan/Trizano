@@ -51,42 +51,38 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
   if (query && shown.length === 0) return null;
 
   return (
-    <section className="group/node-folder flex flex-col gap-0.5">
-      <div className="relative flex h-7 items-center gap-1.5 rounded-lg px-(--sidebar-row-content-inset) text-sidebar-muted-foreground text-xs transition-colors hover:bg-sidebar-accent/60">
+    <section className="flex flex-col">
+      <div className="group/node-head flex h-7 items-center gap-1 px-(--sidebar-row-content-inset) text-sidebar-muted-foreground text-xs">
         <button
           type="button"
           aria-expanded={open}
           onClick={() => setFolded((f) => !f)}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left outline-none"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
           title={healthTooltip || (online ? data.node.transport : data.node.error || "离线")}
         >
-          {connecting ? (
-            <Spinner className="size-3 shrink-0" />
-          ) : (
-            <span
-              className={cn(
-                "size-1.5 shrink-0 rounded-full",
-                !online ? "bg-muted-foreground/40" : data.node.pendingBuild ? "bg-warning" : "bg-success",
-              )}
-            />
-          )}
-          <span className="min-w-0 truncate font-medium text-[12px] text-sidebar-muted-foreground">{data.node.title}</span>
+          <span className={cn("min-w-0 truncate", !online && "opacity-60")}>{data.node.title}</span>
+          <ChevronDownIcon
+            className={cn(
+              "size-3 shrink-0 transition",
+              open ? "opacity-0 group-has-focus-visible/node-head:opacity-100 group-hover/node-head:opacity-100" : "-rotate-90",
+            )}
+          />
           <PendingUpdateBadge node={data.node} />
           <span className="flex-1" />
+          {connecting && <Spinner className="size-3 shrink-0" />}
+          {data.node.state === NodeState.OFFLINE && <span className="shrink-0 opacity-70">离线</span>}
           {agg && <AggregateDot kind={agg} />}
-          <ChevronDownIcon className={cn("size-3 shrink-0 opacity-50 transition-transform", !open && "-rotate-90")} />
         </button>
-        {online && health && health.memTotalBytes > 0n && (
-          <span
-            title={healthTooltip}
-            className="shrink-0 font-mono text-[10px] text-sidebar-muted-foreground/70 tabular-nums group-focus-within/node-folder:hidden group-hover/node-folder:hidden pointer-coarse:hidden"
-          >
-            {Math.round(health.cpuPercent)}%·{memPct}%
-          </span>
-        )}
-        <span className="flex items-center gap-0.5 opacity-0 focus-within:opacity-100 group-hover/node-folder:opacity-100 pointer-coarse:opacity-100">
+        <span className="flex items-center opacity-0 focus-within:opacity-100 group-hover/node-head:opacity-100 pointer-coarse:opacity-100">
           <Hint label="添加工作区">
-            <Button variant="ghost" size="icon-xs" onClick={() => setAdding(true)} disabled={!online} aria-label="添加工作区">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="text-sidebar-muted-foreground hover:text-sidebar-foreground"
+              onClick={() => setAdding(true)}
+              disabled={!online}
+              aria-label="添加工作区"
+            >
               <FolderPlusIcon />
             </Button>
           </Hint>
@@ -94,7 +90,7 @@ export function NodeFolder({ nodeId, query, delegation }: { nodeId: string; quer
       </div>
       {open && (
         <>
-          <ul className="flex flex-col gap-0.5">
+          <ul className="flex flex-col">
             {shown.map((ws) => (
               <WorkspaceFolder
                 key={ws.name}

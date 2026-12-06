@@ -57,7 +57,7 @@ export function TerminalRow({ nodeId, terminal }: { nodeId: string; terminal: Te
 
   if (renaming) {
     return (
-      <li className="flex h-8 list-none items-center gap-2 rounded-lg ps-9 pe-2">
+      <li className="flex h-8 list-none items-center gap-2 rounded-lg ps-(--sidebar-row-content-inset) pe-2">
         {icon}
         <input
           autoFocus
@@ -87,10 +87,8 @@ export function TerminalRow({ nodeId, terminal }: { nodeId: string; terminal: Te
           to="/t/$node/$terminal"
           params={{ node: nodeId, terminal: id }}
           className={cn(
-            "flex h-8 items-center gap-2 rounded-lg ps-9 pe-2 text-[13px] outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-            active
-              ? "bg-sidebar-selected font-medium text-sidebar-foreground not-dark:ring-1 not-dark:ring-sidebar-border/70 not-dark:ring-inset hover:bg-sidebar-selected"
-              : "text-sidebar-foreground/85",
+            "flex h-8 items-center gap-2 rounded-lg ps-(--sidebar-row-content-inset) pe-2 text-[13px] outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+            active ? "bg-sidebar-selected text-sidebar-foreground hover:bg-sidebar-selected" : "text-sidebar-muted-foreground",
           )}
         >
           {icon}
@@ -101,7 +99,7 @@ export function TerminalRow({ nodeId, terminal }: { nodeId: string; terminal: Te
           >
             {terminal.title}
           </span>
-          <span className="flex shrink-0 items-center gap-1.5 group-focus-within/row:invisible group-hover/row:invisible">
+          <span className="flex shrink-0 items-center gap-1.5 group-has-focus-visible/row:invisible group-hover/row:invisible">
             {exited ? (
               <span className="text-2xs text-sidebar-muted-foreground">已退出</span>
             ) : terminal.attention ? (
@@ -123,7 +121,7 @@ export function TerminalRow({ nodeId, terminal }: { nodeId: string; terminal: Te
             )}
           </span>
         </Link>
-        <span className="pointer-events-none absolute inset-y-0 right-1.5 flex items-center opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 group-hover/row:pointer-events-auto group-hover/row:opacity-100">
+        <span className="pointer-events-none absolute inset-y-0 right-1.5 flex items-center opacity-0 group-hover/row:pointer-events-auto group-has-focus-visible/row:pointer-events-auto group-has-focus-visible/row:opacity-100 group-hover/row:opacity-100">
           <Hint label="关闭终端">
             <Button
               variant="ghost"

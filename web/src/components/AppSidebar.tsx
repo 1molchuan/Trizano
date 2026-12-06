@@ -11,7 +11,7 @@ import { SessionShelves } from "~/components/sidebar/SessionShelves";
 import { SidebarFooter, useArchiveUndoShortcut } from "~/components/sidebar/SidebarFooter";
 import { SidebarHeader } from "~/components/sidebar/SidebarHeader";
 import { SidebarSearch } from "~/components/sidebar/SidebarSearch";
-import { activityGroups, buildDelegationIndex, sessionKey, sidebarOrder, subtreeStats } from "~/components/sidebar/model";
+import { activityGroups, buildDelegationIndex, sessionKey, sidebarOrder } from "~/components/sidebar/model";
 import { sidebarView, useSidebarView } from "~/components/sidebar/view";
 import { Button } from "~/components/ui/button";
 import { SidebarContent, useSidebar } from "~/components/ui/sidebar";
@@ -50,7 +50,7 @@ export function AppSidebar() {
   useAwayOnNavigate();
   const navItemClass = (isActive = false) =>
     cn(
-      "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-lg px-(--sidebar-row-content-inset) text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+      "flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-(--sidebar-row-content-inset) text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
       isActive
         ? "bg-sidebar-selected font-medium text-sidebar-foreground"
         : "text-sidebar-foreground/85 hover:bg-sidebar-accent hover:text-sidebar-foreground",
@@ -72,9 +72,8 @@ export function AppSidebar() {
         <Link to="/machines" className={navItemClass(pathname === "/machines")}>
           <ServerIcon className="size-4 shrink-0 text-sidebar-muted-foreground" />
           <span className="flex-1 truncate">机器节点</span>
-          {nodeOrder.length > 0 && (
-            <span className="inline-flex items-center gap-1 text-[11px] text-sidebar-muted-foreground tabular-nums">
-              <span className={cn("size-1.5 rounded-full", onlineCount > 0 ? "bg-success" : "bg-muted-foreground/40")} />
+          {onlineCount < nodeOrder.length && (
+            <span className="text-[11px] text-sidebar-muted-foreground tabular-nums" title={`${nodeOrder.length - onlineCount} 台离线`}>
               {onlineCount}/{nodeOrder.length}
             </span>
           )}
@@ -99,24 +98,13 @@ export function AppSidebar() {
               {activity.working.length > 0 && (
                 <section className="flex flex-col gap-0.5" aria-label="工作中">
                   <div className="flex h-7 items-center gap-1.5 px-(--sidebar-row-content-inset)">
-                    <span className="size-1.5 shrink-0 rounded-full bg-sky-500 dark:bg-sky-300/80" aria-hidden />
-                    <h2 className="font-medium text-sidebar-muted-foreground text-xs">工作中</h2>
+                    <h2 className="text-sidebar-muted-foreground text-xs">工作中</h2>
                     <span className="text-[11px] text-sidebar-muted-foreground/80 tabular-nums">{activity.working.length}</span>
                   </div>
-                  <ul className="flex flex-col gap-px">
-                    {activity.working.map((p) => {
-                      const key = sessionKey(p.nodeId, p.session.name);
-                      return (
-                        <SessionRow
-                          key={key}
-                          nodeId={p.nodeId}
-                          session={p.session}
-                          place
-                          showRole
-                          roleChildCount={subtreeStats(key, delegation).total}
-                        />
-                      );
-                    })}
+                  <ul className="flex flex-col">
+                    {activity.working.map((p) => (
+                      <SessionRow key={sessionKey(p.nodeId, p.session.name)} nodeId={p.nodeId} session={p.session} place />
+                    ))}
                   </ul>
                 </section>
               )}
@@ -126,8 +114,7 @@ export function AppSidebar() {
               {activity.completed.length > 0 && (
                 <section className="flex flex-col gap-0.5" aria-label="已完成">
                   <div className="flex h-7 items-center gap-1.5 px-(--sidebar-row-content-inset)">
-                    <span className="size-1.5 shrink-0 rounded-full bg-emerald-500 dark:bg-emerald-300/90" aria-hidden />
-                    <h2 className="font-medium text-sidebar-muted-foreground text-xs">已完成</h2>
+                    <h2 className="text-sidebar-muted-foreground text-xs">已完成</h2>
                     <span className="text-[11px] text-sidebar-muted-foreground/80 tabular-nums">{activity.completed.length}</span>
                     <button
                       type="button"
@@ -138,20 +125,10 @@ export function AppSidebar() {
                       <span>一键已读</span>
                     </button>
                   </div>
-                  <ul className="flex flex-col gap-px">
-                    {activity.completed.map((p) => {
-                      const key = sessionKey(p.nodeId, p.session.name);
-                      return (
-                        <SessionRow
-                          key={key}
-                          nodeId={p.nodeId}
-                          session={p.session}
-                          place
-                          showRole
-                          roleChildCount={subtreeStats(key, delegation).total}
-                        />
-                      );
-                    })}
+                  <ul className="flex flex-col">
+                    {activity.completed.map((p) => (
+                      <SessionRow key={sessionKey(p.nodeId, p.session.name)} nodeId={p.nodeId} session={p.session} place />
+                    ))}
                   </ul>
                 </section>
               )}

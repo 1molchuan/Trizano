@@ -1,11 +1,12 @@
-import { CheckCheckIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { SearchIcon, SlidersHorizontalIcon, XIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Hint } from "~/components/ui/hint";
 import {
   Menu,
   MenuGroup,
   MenuGroupLabel,
+  MenuItem,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
@@ -16,12 +17,14 @@ import { useSidebar } from "~/components/ui/sidebar";
 import { modalOpen } from "~/lib/keybindings";
 import { setSetting, useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
+import { useAppStore } from "~/state/store";
 
 import type { SessionSort } from "./model";
-import { sidebarView, useSidebarView } from "./view";
+import { folderKey, sidebarView, useSidebarView } from "./view";
 
 /**
- * Compact "会话" section header with inline Search toggle and View dropdown.
+ * Compact "会话" section header with inline Search toggle and View dropdown;
+ * folding every folder and marking everything read are in the dropdown.
  * Pressing "/" anywhere outside a text field opens and focuses the search bar.
  */
 export function SidebarSearch({
@@ -43,6 +46,14 @@ export function SidebarSearch({
   const activityOnly = useSidebarView((s) => s.activityOnly);
   const sessionSort = useSetting("sessionSort");
   const hideChildSessions = useSetting("hideChildSessions");
+  const folded = useSidebarView((s) => s.folded);
+  const nodes = useAppStore((s) => s.nodes);
+  const nodeOrder = useAppStore((s) => s.nodeOrder);
+  const folders = useMemo(
+    () => nodeOrder.flatMap((id) => Object.keys(nodes[id]!.workspaces).map((ws) => folderKey(id, ws))),
+    [nodes, nodeOrder],
+  );
+  const allFolded = folders.length > 0 && folders.every((k) => folded[k]);
   const { state, isMobile } = useSidebar();
   // Collapsed on a desktop, the sidebar is still mounted, out of view.
   const collapsed = useRef(false);
@@ -73,18 +84,6 @@ export function SidebarSearch({
           {activityOnly ? "活跃与待处理" : "会话"}
         </span>
         <div className="ms-auto flex items-center gap-0.5">
-          {!activityOnly && completedCount > 0 && onMarkAllRead && (
-            <Hint label={`一键已读（${completedCount} 个已完成）`}>
-              <button
-                type="button"
-                aria-label="一键已读"
-                onClick={onMarkAllRead}
-                className="flex size-6.5 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <CheckCheckIcon className="size-3.5" />
-              </button>
-            </Hint>
-          )}
           <Hint label="搜索会话 (/)">
             <button
               type="button"
@@ -116,15 +115,7 @@ export function SidebarSearch({
                 )}
               >
                 <SlidersHorizontalIcon className="size-3.5" />
-                {activityCount > 0 ? (
-                  <span className="absolute -top-0.5 -right-0.5 flex size-3.5 items-center justify-center rounded-full bg-clay font-semibold text-[9px] text-white tabular-nums">
-                    {activityCount > 9 ? "9+" : activityCount}
-                  </span>
-                ) : (
-                  (activityOnly || hideChildSessions) && (
-                    <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-clay" />
-                  )
-                )}
+                {(activityOnly || hideChildSessions) && <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-clay" />}
               </MenuTrigger>
             </Hint>
             <MenuPopup align="end" className="w-48">
@@ -179,6 +170,16 @@ export function SidebarSearch({
                   </MenuRadioItem>
                 </MenuRadioGroup>
               </MenuGroup>
+              <MenuSeparator />
+              <MenuItem onClick={() => sidebarView.setAllFolded(folders, !allFolded)}>{allFolded ? "全部展开" : "全部收起"}</MenuItem>
+              {completedCount > 0 && onMarkAllRead && (
+                <MenuItem onClick={onMarkAllRead}>
+                  <span className="flex w-full items-center justify-between gap-2">
+                    <span>全部标为已读</span>
+                    <span className="text-muted-foreground text-xs tabular-nums">{completedCount}</span>
+                  </span>
+                </MenuItem>
+              )}
             </MenuPopup>
           </Menu>
         </div>

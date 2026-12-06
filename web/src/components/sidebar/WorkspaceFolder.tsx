@@ -2,7 +2,7 @@
 // apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx.
 
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { BookOpenIcon, ChevronDownIcon, CodeXmlIcon, CopyIcon, DownloadIcon, FolderIcon, ListChecksIcon, PlusIcon, SquarePenIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
+import { BookOpenIcon, ChevronRightIcon, CodeXmlIcon, CopyIcon, DownloadIcon, FolderIcon, FolderOpenIcon, ListChecksIcon, PlusIcon, SquarePenIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
 import { useMemo, useState, type ReactElement } from "react";
 
 import { NodeState } from "@trizano/proto/hub/v1/node";
@@ -67,60 +67,60 @@ export function WorkspaceFolder(props: {
   };
 
   return (
-    <li className="group/workspace-folder relative list-none">
-      <WorkspaceMenu nodeId={nodeId} workspace={workspace} sessions={sessions} onOpenTerminal={() => void openTerminal()}>
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => sidebarView.toggleFolded(key)}
-          title={workspace.path}
-          className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-(--sidebar-row-content-inset) text-left outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-        >
-          <FolderIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
-          <span
-            className={cn(
-              "min-w-0 flex-1 truncate font-medium text-[13px]",
-              online ? "text-sidebar-foreground/90" : "text-sidebar-muted-foreground",
+    <li className={cn("list-none", open && "mb-1.5")}>
+      <div className="group/ws-head relative">
+        <WorkspaceMenu nodeId={nodeId} workspace={workspace} sessions={sessions} onOpenTerminal={() => void openTerminal()}>
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => sidebarView.toggleFolded(key)}
+            title={workspace.path}
+            className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-(--sidebar-row-content-inset) text-left outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          >
+            {/* The folder's mark gives way to the chevron while the header is hovered or focused. */}
+            <span className="relative flex size-4 shrink-0 items-center justify-center text-sidebar-muted-foreground">
+              <span className="flex transition-opacity group-has-focus-visible/ws-head:opacity-0 group-hover/ws-head:opacity-0">
+                {open ? <FolderOpenIcon className="size-3.5" /> : <FolderIcon className="size-3.5" />}
+              </span>
+              <ChevronRightIcon
+                className={cn(
+                  "absolute size-3.5 opacity-0 transition group-has-focus-visible/ws-head:opacity-100 group-hover/ws-head:opacity-100",
+                  open && "rotate-90",
+                )}
+              />
+            </span>
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate text-[13px]",
+                online ? "text-sidebar-foreground/80" : "text-sidebar-muted-foreground",
+              )}
+            >
+              {workspace.title}
+            </span>
+            {agg && (
+              <AggregateDot
+                kind={agg}
+                className="me-0.5 group-has-focus-visible/ws-head:invisible group-hover/ws-head:invisible pointer-coarse:invisible"
+              />
             )}
-          >
-            {workspace.title}
-          </span>
-          {agg && (
-            <AggregateDot
-              kind={agg}
-              className="group-focus-within/workspace-folder:invisible group-hover/workspace-folder:invisible pointer-coarse:invisible"
-            />
-          )}
-          <span className="text-sidebar-muted-foreground text-xs tabular-nums group-focus-within/workspace-folder:invisible group-hover/workspace-folder:invisible pointer-coarse:invisible">
-            {sessions.length || ""}
-          </span>
-          <ChevronDownIcon className={cn("size-3 shrink-0 text-sidebar-muted-foreground transition-transform", !open && "-rotate-90")} />
-        </button>
-      </WorkspaceMenu>
-      <span className="absolute top-1 right-6 flex items-center gap-0.5 opacity-0 focus-within:opacity-100 group-hover/workspace-folder:opacity-100 pointer-coarse:opacity-100">
-        <Hint label="打开终端">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`在 ${workspace.title} 打开终端`}
-            onClick={() => void openTerminal()}
-          >
-            <SquareTerminalIcon />
-          </Button>
-        </Hint>
-        <Hint label="新会话">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            render={<Link to="/" search={{ node: nodeId, workspace: workspace.name }} />}
-            aria-label={`在 ${workspace.title} 新建会话`}
-          >
-            <PlusIcon />
-          </Button>
-        </Hint>
-      </span>
+          </button>
+        </WorkspaceMenu>
+        <span className="absolute top-1 right-1.5 flex items-center opacity-0 focus-within:opacity-100 group-hover/ws-head:opacity-100 pointer-coarse:opacity-100">
+          <Hint label="新会话">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="text-sidebar-muted-foreground hover:text-sidebar-foreground"
+              render={<Link to="/" search={{ node: nodeId, workspace: workspace.name }} />}
+              aria-label={`在 ${workspace.title} 新建会话`}
+            >
+              <PlusIcon />
+            </Button>
+          </Hint>
+        </span>
+      </div>
       {open && (
-        <ul className="flex flex-col gap-px">
+        <ul className="flex flex-col">
           {terminals.map((t) => (
             <TerminalRow key={t.name} nodeId={nodeId} terminal={t} />
           ))}
@@ -131,7 +131,6 @@ export function WorkspaceFolder(props: {
               parentNodeId={nodeId}
               delegation={delegation}
               depth={0}
-              isLastChild={false}
               searching={searching}
             />
           ))}
@@ -140,9 +139,10 @@ export function WorkspaceFolder(props: {
               <button
                 type="button"
                 onClick={() => sidebarView.setMore(key, !all)}
-                className="flex h-7 w-full items-center rounded-md ps-9 text-sidebar-muted-foreground text-xs hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                title={all ? undefined : `还有 ${sessions.length - shown.length} 个会话`}
+                className="flex h-8 w-full cursor-pointer items-center rounded-lg ps-[34px] text-[13px] text-sidebar-muted-foreground/80 outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               >
-                {all ? "收起" : `显示更多（${sessions.length - shown.length}）`}
+                {all ? "收起" : "更多"}
               </button>
             </li>
           )}
@@ -158,8 +158,6 @@ export function SessionTreeBranch({
   parentNodeId,
   delegation,
   depth,
-  isLastChild,
-  ancestorsLast = [],
   searching,
   place = false,
 }: {
@@ -167,8 +165,6 @@ export function SessionTreeBranch({
   parentNodeId: string;
   delegation: DelegationIndex;
   depth: number;
-  isLastChild: boolean;
-  ancestorsLast?: boolean[];
   searching: boolean;
   place?: boolean;
 }) {
@@ -180,7 +176,6 @@ export function SessionTreeBranch({
   const stats = kids.length > 0 ? subtreeStats(key, delegation) : undefined;
   const open = expanded ?? (stats !== undefined && (stats.running > 0 || stats.waiting > 0));
   const remoteTitle = depth > 0 && placed.nodeId !== parentNodeId ? (nodes[placed.nodeId]?.node.title ?? placed.nodeId) : undefined;
-  const childAncestorsLast = depth > 0 ? [...ancestorsLast, isLastChild] : ancestorsLast;
 
   return (
     <>
@@ -189,23 +184,19 @@ export function SessionTreeBranch({
         session={placed.session}
         place={place && depth === 0}
         depth={depth}
-        isLastChild={isLastChild}
-        ancestorsLast={ancestorsLast}
         childStats={stats}
         childrenOpen={open}
         onToggleChildren={kids.length > 0 ? () => sidebarView.setParentExpanded(key, !open) : undefined}
         remoteNodeTitle={remoteTitle}
       />
       {open &&
-        kids.map((child, i) => (
+        kids.map((child) => (
           <SessionTreeBranch
             key={sessionKey(child.nodeId, child.session.name)}
             placed={child}
             parentNodeId={placed.nodeId}
             delegation={delegation}
             depth={depth + 1}
-            isLastChild={i === kids.length - 1}
-            ancestorsLast={childAncestorsLast}
             searching={searching}
           />
         ))}
