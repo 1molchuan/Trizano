@@ -1,0 +1,730 @@
+import { clone, create } from "@bufbuild/protobuf";
+import { timestampMs } from "@bufbuild/protobuf/wkt";
+import { CheckIcon, ChevronRightIcon, CopyIcon, InfoIcon, PlusIcon } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+
+import {
+  LarkConfigSchema,
+  NoticeKind,
+  NotifyChannelSchema,
+  NotifyChannelState,
+  TelegramConfigSchema,
+  WebhookConfigSchema,
+  WebhookPreset,
+  type NotifyChannel,
+} from "@trizano/proto/hub/v1/notify";
+
+import { Alert, AlertDescription } from "~/components/ui/alert";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import { Checkbox } from "~/components/ui/checkbox";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
+import { confirm } from "~/components/ui/confirm";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+} from "~/components/ui/dialog";
+import { Input } from "~/components/ui/input";
+import { NumberField } from "~/components/ui/number-field";
+import { Segmented, SegmentedItem } from "~/components/ui/segmented";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
+import { Spinner } from "~/components/ui/spinner";
+import { Switch } from "~/components/ui/switch";
+import { Textarea } from "~/components/ui/textarea";
+import { formatElapsed } from "~/lib/format";
+import { getSetting } from "~/lib/settings";
+import { hub } from "~/rpc/client";
+import { storeEpoch, useAppStore } from "~/state/store";
+import { attempt, toast } from "~/state/toast";
+
+import { SettingsEmpty, SettingsRow, SettingsSection } from "./SettingsSection";
+
+type ChannelKind = "telegram" | "lark" | "webhook";
+
+const NOTICE_KINDS: { value: NoticeKind; label: string; hint: string }[] = [
+  { value: NoticeKind.INPUT, label: "等你确认", hint: "权限审批、提问、计划确认" },
+  { value: NoticeKind.COMPLETED, label: "已完成", hint: "会话正常结束一轮" },
+  { value: NoticeKind.FAILED, label: "失败", hint: "会话运行出错" },
+];
+
+const WEBHOOK_PRESETS: { value: WebhookPreset; label: string; urlPlaceholder: string }[] = [
+  { value: WebhookPreset.SERVERCHAN, label: "Server酱", urlPlaceholder: "https://sctapi.ftqq.com/<SendKey>.send" },
+  { value: WebhookPreset.LARK_BOT, label: "飞书群机器人", urlPlaceholder: "https://open.feishu.cn/open-apis/bot/v2/hook/..." },
+  { value: WebhookPreset.WECOM_BOT, label: "企业微信群机器人", urlPlaceholder: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." },
+  { value: WebhookPreset.DINGTALK, label: "钉钉群机器人", urlPlaceholder: "https://oapi.dingtalk.com/robot/send?access_token=..." },
+  { value: WebhookPreset.NTFY, label: "ntfy", urlPlaceholder: "https://ntfy.sh/<topic>" },
+  { value: WebhookPreset.CUSTOM, label: "自定义", urlPlaceholder: "https://example.com/webhook" },
+];
+
+const DEFAULT_EVENTS: NoticeKind[] = [NoticeKind.INPUT, NoticeKind.COMPLETED, NoticeKind.FAILED];
+const DEFAULT_INPUT_DELAY = 30;
+
+function presetInfo(preset: WebhookPreset) {
+  return WEBHOOK_PRESETS.find((p) => p.value === preset) ?? WEBHOOK_PRESETS[0]!;
+}
+
+function channelKindLabel(channel: NotifyChannel): string {
+  switch (channel.config.case) {
+    case "telegram":
+      return "Telegram";
+    case "lark":
+      return "飞书";
+    case "webhook":
+      return `Webhook · ${presetInfo(channel.config.value.preset).label}`;
+    default:
+      return "未知";
+  }
+}
+
+function noticeKindLabel(kind: NoticeKind): string {
+  return NOTICE_KINDS.find((k) => k.value === kind)?.label ?? "";
+}
+
+function formatHeaders(headers: Record<string, string>): string {
+  return Object.entries(headers)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join("\n");
+}
+
+function parseHeaders(raw: string): Record<string, string> | null {
+  const out: Record<string, string> = {};
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const idx = trimmed.indexOf(":");
+    if (idx <= 0) return null;
+    const key = trimmed.slice(0, idx).trim();
+    if (!key) return null;
+    out[key] = trimmed.slice(idx + 1).trim();
+  }
+  return out;
+}
+
+/** Notification channels configured on the current entry. */
+export function NotifySettings() {
+  const channels = useAppStore((s) => s.notifyChannels);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState<NotifyChannel | null>(null);
+
+  useEffect(() => {
+    const epoch = storeEpoch();
+    void attempt("无法读取通知渠道", async () => {
+      const { channels: list } = await hub.notify.listChannels({});
+      if (epoch === storeEpoch()) useAppStore.setState({ notifyChannels: list });
+    });
+  }, []);
+
+  const openCreate = () => {
+    setEditing(null);
+    setDialogOpen(true);
+  };
+
+  const openEdit = (channel: NotifyChannel) => {
+    setEditing(channel);
+    setDialogOpen(true);
+  };
+
+  return (
+    <div id="notify" className="flex scroll-my-6 flex-col gap-6">
+      <Alert variant="info">
+        <InfoIcon />
+        <AlertDescription>渠道只在当前入口生效；同一个机器人不要在多个入口同时启用。</AlertDescription>
+      </Alert>
+
+      <SettingsSection
+        title="通知渠道"
+        action={
+          <Button size="xs" variant="outline" onClick={openCreate}>
+            <PlusIcon className="size-3.5" />
+            添加渠道
+          </Button>
+        }
+      >
+        {channels.length === 0 ? (
+          <SettingsEmpty>还没有配置通知渠道</SettingsEmpty>
+        ) : (
+          channels.map((channel) => (
+            <ChannelRow key={channel.name} channel={channel} onEdit={() => openEdit(channel)} />
+          ))
+        )}
+      </SettingsSection>
+
+      {dialogOpen && (
+        <ChannelDialog
+          key={editing?.name ?? "__new__"}
+          editing={editing}
+          onClose={() => setDialogOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+function ChannelStatusBadge({ channel }: { channel: NotifyChannel }) {
+  const state = channel.status?.state ?? NotifyChannelState.STOPPED;
+  switch (state) {
+    case NotifyChannelState.READY:
+      return <Badge variant="success">正常</Badge>;
+    case NotifyChannelState.CONNECTING:
+      return (
+        <Badge variant="info">
+          <Spinner className="size-3" />
+          连接中
+        </Badge>
+      );
+    case NotifyChannelState.ERROR:
+      return <Badge variant="error">出错</Badge>;
+    default:
+      return <Badge variant="secondary">未启用</Badge>;
+  }
+}
+
+function ChannelRow({ channel, onEdit }: { channel: NotifyChannel; onEdit: () => void }) {
+  const isBot = channel.config.case === "telegram" || channel.config.case === "lark";
+  const [toggling, setToggling] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [startingBind, setStartingBind] = useState(false);
+  const [localBind, setLocalBind] = useState<{ code: string; expireMs: number } | null>(null);
+
+  useEffect(() => {
+    if (channel.binding) setLocalBind(null);
+  }, [channel.binding]);
+
+  const activeBind =
+    isBot && !channel.binding
+      ? channel.status?.bindCode && channel.status.bindExpireTime
+        ? { code: channel.status.bindCode, expireMs: timestampMs(channel.status.bindExpireTime) }
+        : localBind
+      : null;
+
+  const toggle = async (enabled: boolean) => {
+    const next = clone(NotifyChannelSchema, channel);
+    next.enabled = enabled;
+    next.binding = undefined;
+    next.status = undefined;
+    next.bot = "";
+    setToggling(true);
+    await attempt("无法更新通知渠道", () => hub.notify.updateChannel({ channel: next }));
+    setToggling(false);
+  };
+
+  const test = async () => {
+    setTesting(true);
+    const res = await attempt("测试通知失败", () => hub.notify.testChannel({ name: channel.name }));
+    setTesting(false);
+    if (res) toast("测试通知已发送", channel.title, { tone: "success" });
+  };
+
+  const startBind = async () => {
+    setStartingBind(true);
+    const res = await attempt("无法开始绑定", () => hub.notify.startBinding({ name: channel.name }));
+    setStartingBind(false);
+    if (res) setLocalBind({ code: res.code, expireMs: timestampMs(res.expireTime!) });
+  };
+
+  const remove = async () => {
+    const yes =
+      !getSetting("confirmDelete") ||
+      (await confirm({
+        title: `删除通知渠道「${channel.title}」？`,
+        description: "删除后将停止向该渠道推送通知，且无法恢复。",
+        action: "删除",
+        destructive: true,
+      }));
+    if (yes) await attempt("无法删除通知渠道", () => hub.notify.deleteChannel({ name: channel.name }));
+  };
+
+  const meta: string[] = [];
+  if (channel.bot) meta.push(channel.bot);
+  if (isBot) {
+    meta.push(channel.binding ? `已绑定 ${channel.binding.displayName || channel.binding.userId}` : "未绑定");
+    if (!channel.allowInbound) meta.push("仅通知");
+  }
+  const eventLabels = channel.events.map(noticeKindLabel).filter(Boolean);
+  if (eventLabels.length > 0) meta.push(eventLabels.join("、"));
+
+  return (
+    <SettingsRow
+      id={`notify-${channel.name.replaceAll("/", "-")}`}
+      title={
+        <>
+          <span className="truncate">{channel.title}</span>
+          <Badge variant="outline">{channelKindLabel(channel)}</Badge>
+          <ChannelStatusBadge channel={channel} />
+        </>
+      }
+      description={
+        <div className="flex flex-col gap-0.5">
+          {meta.length > 0 && <span>{meta.join(" · ")}</span>}
+          {channel.status?.error && <span className="text-destructive-foreground">{channel.status.error}</span>}
+        </div>
+      }
+      control={
+        <div className="flex flex-wrap items-center gap-2">
+          {isBot && !channel.binding && (
+            <Button size="xs" variant="outline" disabled={startingBind} onClick={() => void startBind()}>
+              {startingBind ? "生成中…" : "绑定"}
+            </Button>
+          )}
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={testing || (isBot && !channel.binding)}
+            onClick={() => void test()}
+          >
+            {testing ? "测试中…" : "测试"}
+          </Button>
+          <Button size="xs" variant="outline" onClick={onEdit}>
+            编辑
+          </Button>
+          <Button size="xs" variant="ghost" className="text-destructive-foreground" onClick={() => void remove()}>
+            删除
+          </Button>
+          <Switch
+            checked={channel.enabled}
+            disabled={toggling}
+            onCheckedChange={(on) => void toggle(on)}
+            aria-label={`启用 ${channel.title}`}
+          />
+        </div>
+      }
+    >
+      {activeBind && <BindPrompt code={activeBind.code} expireMs={activeBind.expireMs} bot={channel.bot} />}
+    </SettingsRow>
+  );
+}
+
+function BindPrompt({ code, expireMs, bot }: { code: string; expireMs: number; bot: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const start = Date.now();
+    setNow(start);
+    if (start >= expireMs) return;
+    const timer = setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= expireMs) clearInterval(timer);
+    }, 1_000);
+    return () => clearInterval(timer);
+  }, [code, expireMs]);
+
+  const remaining = Math.max(0, Math.ceil((expireMs - now) / 1_000));
+  const command = `/bind ${code}`;
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(command);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1_800);
+    } catch {
+      toast("复制失败", "请手动复制绑定指令", { tone: "error" });
+    }
+  };
+
+  return (
+    <div className="mt-3 flex flex-col gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs">
+      <div className="flex items-center gap-2">
+        <code className="min-w-0 flex-1 font-mono text-foreground text-sm">{command}</code>
+        <Button size="icon-xs" variant="ghost" onClick={() => void copy()} aria-label="复制绑定指令">
+          {copied ? <CheckIcon className="size-3.5 text-success" /> : <CopyIcon className="size-3.5" />}
+        </Button>
+      </div>
+      <span className="text-muted-foreground">
+        {remaining > 0
+          ? `把上面的消息${bot ? `发给 ${bot}` : "发给机器人"}即可完成绑定（剩余 ${formatElapsed(remaining)}）。`
+          : "绑定码已过期，请重新点击「绑定」。"}
+      </span>
+    </div>
+  );
+}
+
+function ChannelDialog({ editing, onClose }: { editing: NotifyChannel | null; onClose: () => void }) {
+  const initialKind: ChannelKind = editing?.config.case ?? "telegram";
+  const initialTg = editing?.config.case === "telegram" ? editing.config.value : undefined;
+  const initialLark = editing?.config.case === "lark" ? editing.config.value : undefined;
+  const initialWebhook = editing?.config.case === "webhook" ? editing.config.value : undefined;
+
+  const [kind, setKind] = useState<ChannelKind>(initialKind);
+  const [title, setTitle] = useState(editing?.title ?? "");
+  const [events, setEvents] = useState<NoticeKind[]>(() => (editing ? [...editing.events] : [...DEFAULT_EVENTS]));
+  const [inputDelaySeconds, setInputDelaySeconds] = useState(editing ? editing.inputDelaySeconds : DEFAULT_INPUT_DELAY);
+  const [allowInbound, setAllowInbound] = useState(editing ? editing.allowInbound : true);
+
+  // Telegram fields
+  const [botToken, setBotToken] = useState("");
+  const [proxyUrl, setProxyUrl] = useState(initialTg?.proxyUrl ?? "");
+  const [tgApiBase, setTgApiBase] = useState(initialTg?.apiBase ?? "");
+
+  // Feishu / Lark fields
+  const [appId, setAppId] = useState(initialLark?.appId ?? "");
+  const [appSecret, setAppSecret] = useState("");
+  const [larkApiBase, setLarkApiBase] = useState(initialLark?.apiBase ?? "");
+
+  // Webhook fields
+  const [preset, setPreset] = useState<WebhookPreset>(
+    initialWebhook && initialWebhook.preset !== WebhookPreset.UNSPECIFIED
+      ? initialWebhook.preset
+      : WebhookPreset.SERVERCHAN,
+  );
+  const [webhookUrl, setWebhookUrl] = useState("");
+  const [signSecret, setSignSecret] = useState("");
+  const [headersText, setHeadersText] = useState(initialWebhook ? formatHeaders(initialWebhook.headers) : "");
+  const [bodyTemplate, setBodyTemplate] = useState(initialWebhook?.bodyTemplate ?? "");
+
+  const [saving, setSaving] = useState(false);
+
+  const toggleEvent = (ev: NoticeKind, checked: boolean) => {
+    setEvents((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(ev);
+      else next.delete(ev);
+      return NOTICE_KINDS.map((k) => k.value).filter((k) => next.has(k));
+    });
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    let config: NotifyChannel["config"];
+    if (kind === "telegram") {
+      config = {
+        case: "telegram",
+        value: create(TelegramConfigSchema, {
+          botToken: botToken.trim(),
+          proxyUrl: proxyUrl.trim(),
+          apiBase: tgApiBase.trim(),
+        }),
+      };
+    } else if (kind === "lark") {
+      config = {
+        case: "lark",
+        value: create(LarkConfigSchema, {
+          appId: appId.trim(),
+          appSecret: appSecret.trim(),
+          apiBase: larkApiBase.trim(),
+        }),
+      };
+    } else {
+      let headers: Record<string, string> = {};
+      if (preset === WebhookPreset.CUSTOM) {
+        const parsed = parseHeaders(headersText);
+        if (!parsed) {
+          toast("请求头格式有误", "每行请按 Name: Value 填写", { tone: "error" });
+          return;
+        }
+        headers = parsed;
+      }
+      const needsSign = preset === WebhookPreset.LARK_BOT || preset === WebhookPreset.DINGTALK;
+      config = {
+        case: "webhook",
+        value: create(WebhookConfigSchema, {
+          preset,
+          url: webhookUrl.trim(),
+          headers,
+          bodyTemplate: preset === WebhookPreset.CUSTOM ? bodyTemplate : "",
+          signSecret: needsSign ? signSecret.trim() : "",
+        }),
+      };
+    }
+
+    const channel = create(NotifyChannelSchema, {
+      name: editing?.name ?? "",
+      title: title.trim(),
+      enabled: editing ? editing.enabled : true,
+      events,
+      inputDelaySeconds,
+      allowInbound: kind === "webhook" ? false : allowInbound,
+      config,
+    });
+
+    setSaving(true);
+    const res = await attempt("无法保存通知渠道", async () =>
+      editing ? (await hub.notify.updateChannel({ channel })).channel : (await hub.notify.createChannel({ channel })).channel,
+    );
+    setSaving(false);
+    if (res) onClose();
+  };
+
+  const selectedPreset = presetInfo(preset);
+  const showSignSecret = preset === WebhookPreset.LARK_BOT || preset === WebhookPreset.DINGTALK;
+  const showCustomWebhook = preset === WebhookPreset.CUSTOM;
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
+      <DialogPopup className="sm:max-w-lg">
+        <form onSubmit={(e) => void submit(e)} className="flex min-h-0 flex-1 flex-col">
+          <DialogHeader>
+            <DialogTitle>{editing ? "编辑通知渠道" : "添加通知渠道"}</DialogTitle>
+            <DialogDescription>保存时会校验机器人凭据；凭据字段留空表示不修改。</DialogDescription>
+          </DialogHeader>
+          <DialogPanel>
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <span className="font-medium text-xs">渠道类型</span>
+                <Segmented<ChannelKind> value={kind} onValueChange={setKind} disabled={editing !== null}>
+                  <SegmentedItem value="telegram">Telegram</SegmentedItem>
+                  <SegmentedItem value="lark">飞书</SegmentedItem>
+                  <SegmentedItem value="webhook">Webhook</SegmentedItem>
+                </Segmented>
+              </div>
+
+              <label className="flex flex-col gap-1.5">
+                <span className="font-medium text-xs">名称</span>
+                <Input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder={kind === "telegram" ? "个人 Telegram" : kind === "lark" ? "飞书机器人" : selectedPreset.label}
+                />
+              </label>
+
+              {kind === "telegram" && (
+                <>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="font-medium text-xs">Bot Token</span>
+                    <Input
+                      type="password"
+                      autoComplete="off"
+                      value={botToken}
+                      onChange={(e) => setBotToken(e.target.value)}
+                      placeholder={initialTg?.hasBotToken ? "已设置，留空不改" : "从 @BotFather 获取的 Token"}
+                      className="font-mono"
+                    />
+                  </label>
+                  <Collapsible defaultOpen={Boolean(initialTg?.proxyUrl || initialTg?.apiBase)}>
+                    <CollapsibleTrigger className="flex items-center gap-1 text-muted-foreground text-xs hover:text-foreground [&[data-panel-open]>svg]:rotate-90">
+                      <ChevronRightIcon className="size-3.5 transition-transform" />
+                      高级
+                    </CollapsibleTrigger>
+                    <CollapsiblePanel>
+                      <div className="flex flex-col gap-3 pt-3">
+                        <label className="flex flex-col gap-1.5">
+                          <span className="font-medium text-xs">代理地址</span>
+                          <Input
+                            value={proxyUrl}
+                            onChange={(e) => setProxyUrl(e.target.value)}
+                            placeholder="http://127.0.0.1:7890 或 socks5://127.0.0.1:1080"
+                            className="font-mono"
+                          />
+                          <span className="text-muted-foreground text-xs">支持 http、https、socks5 代理，留空直连。</span>
+                        </label>
+                        <label className="flex flex-col gap-1.5">
+                          <span className="font-medium text-xs">API 地址</span>
+                          <Input
+                            value={tgApiBase}
+                            onChange={(e) => setTgApiBase(e.target.value)}
+                            placeholder="https://api.telegram.org"
+                            className="font-mono"
+                          />
+                          <span className="text-muted-foreground text-xs">自建反代地址，留空使用官方地址。</span>
+                        </label>
+                      </div>
+                    </CollapsiblePanel>
+                  </Collapsible>
+                </>
+              )}
+
+              {kind === "lark" && (
+                <>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="font-medium text-xs">App ID</span>
+                    <Input
+                      value={appId}
+                      onChange={(e) => setAppId(e.target.value)}
+                      placeholder="cli_xxxxxxxxxxxx"
+                      className="font-mono"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="font-medium text-xs">App Secret</span>
+                    <Input
+                      type="password"
+                      autoComplete="off"
+                      value={appSecret}
+                      onChange={(e) => setAppSecret(e.target.value)}
+                      placeholder={initialLark?.hasAppSecret ? "已设置，留空不改" : "应用凭证 App Secret"}
+                      className="font-mono"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="font-medium text-xs">开放平台地址</span>
+                    <Input
+                      value={larkApiBase}
+                      onChange={(e) => setLarkApiBase(e.target.value)}
+                      placeholder="https://open.feishu.cn"
+                      className="font-mono"
+                    />
+                    <span className="text-muted-foreground text-xs">
+                      国内飞书留空（默认 https://open.feishu.cn），海外 Lark 填 https://open.larksuite.com。
+                    </span>
+                  </label>
+                  <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-muted-foreground text-xs">
+                    <span className="font-medium text-foreground">飞书开放平台配置步骤</span>
+                    <ol className="flex list-decimal flex-col gap-1 ps-4">
+                      <li>创建企业自建应用，开启机器人能力；</li>
+                      <li>
+                        开通权限：<code className="font-mono text-foreground">im:message</code>、
+                        <code className="font-mono text-foreground">im:message:send_as_bot</code>，以及读取单聊消息的权限；
+                      </li>
+                      <li>
+                        事件订阅选“使用长连接接收事件”，添加{" "}
+                        <code className="font-mono text-foreground">im.message.receive_v1</code>；
+                      </li>
+                      <li>回调订阅同样选长连接，添加卡片回传交互；</li>
+                      <li>发布版本。</li>
+                    </ol>
+                  </div>
+                </>
+              )}
+
+              {kind === "webhook" && (
+                <>
+                  <div className="flex flex-col gap-1.5">
+                    <span className="font-medium text-xs">预设</span>
+                    <Select<WebhookPreset>
+                      value={preset}
+                      onValueChange={(v) => setPreset(v as WebhookPreset)}
+                      items={WEBHOOK_PRESETS}
+                    >
+                      <SelectTrigger size="sm" className="w-full" aria-label="Webhook 预设">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectPopup align="start" alignItemWithTrigger={false}>
+                        {WEBHOOK_PRESETS.map((p) => (
+                          <SelectItem key={p.value} value={p.value}>
+                            {p.label}
+                          </SelectItem>
+                        ))}
+                      </SelectPopup>
+                    </Select>
+                  </div>
+
+                  <label className="flex flex-col gap-1.5">
+                    <span className="font-medium text-xs">Webhook 地址</span>
+                    <Input
+                      autoComplete="off"
+                      value={webhookUrl}
+                      onChange={(e) => setWebhookUrl(e.target.value)}
+                      placeholder={initialWebhook?.hasUrl ? "已设置，留空不改" : selectedPreset.urlPlaceholder}
+                      className="font-mono"
+                    />
+                  </label>
+
+                  {showSignSecret && (
+                    <label className="flex flex-col gap-1.5">
+                      <span className="font-medium text-xs">签名密钥（可选）</span>
+                      <Input
+                        type="password"
+                        autoComplete="off"
+                        value={signSecret}
+                        onChange={(e) => setSignSecret(e.target.value)}
+                        placeholder={
+                          initialWebhook?.hasSignSecret ? "已设置，留空不改" : "机器人在安全设置里开启签名校验时填写"
+                        }
+                        className="font-mono"
+                      />
+                    </label>
+                  )}
+
+                  {showCustomWebhook && (
+                    <>
+                      <label className="flex flex-col gap-1.5">
+                        <span className="font-medium text-xs">请求头（可选）</span>
+                        <Textarea
+                          rows={3}
+                          value={headersText}
+                          onChange={(e) => setHeadersText(e.target.value)}
+                          placeholder={"Content-Type: application/json\nAuthorization: Bearer ..."}
+                          className="min-h-20 font-mono text-xs"
+                        />
+                        <span className="text-muted-foreground text-xs">每行一项，格式为 Name: Value。</span>
+                      </label>
+                      <label className="flex flex-col gap-1.5">
+                        <span className="font-medium text-xs">请求体模板</span>
+                        <Textarea
+                          rows={4}
+                          value={bodyTemplate}
+                          onChange={(e) => setBodyTemplate(e.target.value)}
+                          placeholder={'{"title": {{json .Title}}, "body": {{json .Body}}}'}
+                          className="min-h-24 font-mono text-xs"
+                        />
+                        <span className="text-muted-foreground text-xs">
+                          Go text/template，可用字段：<code className="font-mono">.Kind</code>、
+                          <code className="font-mono">.Title</code>、<code className="font-mono">.Body</code>、
+                          <code className="font-mono">.Location</code>、<code className="font-mono">.URL</code>，内置{" "}
+                          <code className="font-mono">json</code> 函数。
+                        </span>
+                      </label>
+                    </>
+                  )}
+                </>
+              )}
+
+              <div className="flex flex-col gap-2 border-border/50 border-t pt-4">
+                <span className="font-medium text-xs">推送事件</span>
+                <div className="flex flex-col gap-2">
+                  {NOTICE_KINDS.map((item) => (
+                    <label key={item.value} className="flex cursor-pointer items-start gap-2.5 text-sm">
+                      <Checkbox
+                        checked={events.includes(item.value)}
+                        onCheckedChange={(checked) => toggleEvent(item.value, checked)}
+                        className="mt-0.5"
+                      />
+                      <span className="flex flex-col">
+                        <span>{item.label}</span>
+                        <span className="text-muted-foreground text-xs">{item.hint}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {events.includes(NoticeKind.INPUT) && (
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex flex-col">
+                    <span className="font-medium text-xs">等你确认延迟（秒）</span>
+                    <span className="text-muted-foreground text-xs">
+                      提示未处理超过此时长才推送，0 表示立即推送。
+                    </span>
+                  </div>
+                  <NumberField
+                    value={inputDelaySeconds}
+                    onValueChange={setInputDelaySeconds}
+                    min={0}
+                    max={3600}
+                    aria-label="等你确认延迟秒数"
+                  />
+                </div>
+              )}
+
+              {kind !== "webhook" && (
+                <div className="flex items-center justify-between gap-4 border-border/50 border-t pt-4">
+                  <div className="flex flex-col">
+                    <span className="font-medium text-xs">接受按钮和回复</span>
+                    <span className="text-muted-foreground text-xs">
+                      关闭后仅发通知，不接收 IM 里的按钮点击和引用回复。
+                    </span>
+                  </div>
+                  <Switch checked={allowInbound} onCheckedChange={setAllowInbound} aria-label="接受按钮和回复" />
+                </div>
+              )}
+            </div>
+          </DialogPanel>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
+              取消
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? "保存中…" : "保存"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogPopup>
+    </Dialog>
+  );
+}
