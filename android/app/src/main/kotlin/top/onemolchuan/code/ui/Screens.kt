@@ -534,7 +534,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
         ) {
             if (discussionMode) {
                 selectedDiscMode?.let { modeObj ->
-                    val writableSuffix = if (discussionModeWritable(modeObj)) " · 可写（独立分支）" else " · 全员只读"
+                    val writableSuffix = if (discussionModeWritable(modeObj)) " · 可写（独立分支）" else " · 只读"
                     PillChip(
                         label = "${modeObj.title} · ${discParticipants.size}人$writableSuffix · 最多 ${discMaxRounds} 轮",
                         onClick = {},

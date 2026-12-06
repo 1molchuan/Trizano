@@ -71,7 +71,6 @@ export function DiscussionSetup({
 }) {
   const navigate = useNavigate();
   const enabledAgents = agents.filter((a) => a.unavailableReason === "");
-  const writable = selectedMode ? modeIsWritable(selectedMode) : false;
   const minParticipants = selectedMode ? minParticipantsForMode(selectedMode) : 2;
   const maxParticipants = selectedMode ? maxParticipantsForMode(selectedMode) : null;
   const maxRoundsCap = selectedMode ? Math.max(16, selectedMode.defaults!.maxRounds) : 16;
@@ -270,24 +269,8 @@ export function DiscussionSetup({
             <UsersIcon className="size-3.5" />
           </span>
           <span className="font-medium text-foreground text-sm">多智能体讨论室</span>
-          {selectedMode && (
-            <span
-              className={cn(
-                "rounded-full px-2 py-0.5 text-[11px]",
-                writable
-                  ? "border border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300"
-                  : "bg-clay/10 text-clay",
-              )}
-            >
-              {writable ? "可写（独立分支）" : "全员只读"}
-            </span>
-          )}
         </div>
       </div>
-
-      {writable && (
-        <p className="mb-2.5 text-[11px] text-amber-700/90 dark:text-amber-300/90">{WRITABLE_MODE_HINT}</p>
-      )}
 
       {loading && modes.length === 0 ? (
         <p className="py-3 text-center text-muted-foreground text-xs">正在加载讨论模式…</p>
@@ -343,12 +326,17 @@ export function DiscussionSetup({
                     >
                       {modeSourceLabel(info.source, info.overridesBuiltin)}
                     </span>
-                    {modeWritable && (
+                    {mode !== undefined && (
                       <span
-                        title={WRITABLE_MODE_HINT}
-                        className="rounded-full border border-amber-500/35 bg-amber-500/12 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300"
+                        title={modeWritable ? WRITABLE_MODE_HINT : "成员只读，不改动工作区文件"}
+                        className={cn(
+                          "rounded-full border px-1.5 py-0.5 text-[10px]",
+                          modeWritable
+                            ? "border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300"
+                            : "border-border/80 bg-background/70 text-muted-foreground",
+                        )}
                       >
-                        可写（独立分支）
+                        {modeWritable ? "可写（独立分支）" : "只读"}
                       </span>
                     )}
                   </div>
