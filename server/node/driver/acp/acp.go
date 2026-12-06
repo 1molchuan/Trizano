@@ -37,14 +37,15 @@ import (
 	"github.com/1molchuan/trizano/server/node/driver/rpc"
 )
 
-// LaunchMode is a synthetic mode enabled via CLI launch flags and therefore
-// requires restarting the agent process when toggled.
+// LaunchMode is a synthetic mode enabled via CLI launch flags or session open
+// _meta and therefore requires restarting the agent process when toggled.
 type LaunchMode struct {
 	ID          string
 	Title       string
 	Description string
 	Level       nodev1.ModeLevel
 	Args        []string
+	SessionMeta map[string]any
 }
 
 // Agent is how to launch one ACP agent.
@@ -53,8 +54,10 @@ type Agent struct {
 	Title                   string
 	Command                 string
 	Args                    []string
+	InteractiveArgs         []string // command + args for Interactive(); empty defaults to [Command]
 	Env                     []string // extra KEY=VALUE or -KEY (scrub) entries for live sessions & probes
 	ProbeEnv                []string // extra KEY=VALUE entries used only during background probes
+	ProbeSessionDirFlag     string   // optional flag pointing Probe at probeDir (e.g. omp "--session-dir")
 	AddDirFlag              string
 	LaunchModes             []LaunchMode
 	ModeLevels              map[string]nodev1.ModeLevel
@@ -66,6 +69,15 @@ type Agent struct {
 func (a Agent) launchMode(id string) *LaunchMode {
 	for i := range a.LaunchModes {
 		if a.LaunchModes[i].ID == id {
+			return &a.LaunchModes[i]
+		}
+	}
+	return nil
+}
+
+func (a Agent) defaultLaunchMode() *LaunchMode {
+	for i := range a.LaunchModes {
+		if len(a.LaunchModes[i].Args) == 0 && len(a.LaunchModes[i].SessionMeta) == 0 {
 			return &a.LaunchModes[i]
 		}
 	}
@@ -108,6 +120,78 @@ var Agents = []Agent{
 		Args:    []string{"--acp"},
 		Env:     []string{"-COPILOT_ALLOW_ALL"},
 	},
+	{
+		ID:      "kimi",
+		Title:   "Kimi Code",
+		Command: "kimi",
+		Args:    []string{"acp"},
+		Env:     []string{"KIMI_CODE_NO_AUTO_UPDATE=1"},
+		ModeLevels: map[string]nodev1.ModeLevel{
+			"plan": nodev1.ModeLevel_MODE_LEVEL_READ_ONLY,
+			"yolo": nodev1.ModeLevel_MODE_LEVEL_AUTO,
+			"auto": nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS,
+		},
+	},
+	{
+		ID:      "grok",
+		Title:   "Grok Build",
+		Command: "grok",
+		Args:    []string{"--no-auto-update", "agent", "stdio"},
+		LaunchModes: []LaunchMode{
+			{
+				ID:          "default",
+				Title:       "默认",
+				Description: "工作区内自动执行，工作区外操作需审批",
+				Level:       nodev1.ModeLevel_MODE_LEVEL_ASK,
+			},
+			{
+				ID:          "yolo",
+				Title:       "完全放行",
+				Description: "跳过权限检查，自动批准所有工具操作（需重启智能体进程生效）",
+				Level:       nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS,
+				// Verified in real/grok/10-meta-yoloMode.jsonl.
+				SessionMeta: map[string]any{"yoloMode": true},
+			},
+		},
+	},
+	{
+		ID:                      "omp",
+		Title:                   "oh-my-pi",
+		Command:                 "omp",
+		Args:                    []string{"acp"},
+		Env:                     []string{"PI_NO_PTY=1"},
+		ProbeSessionDirFlag:     "--session-dir",
+		AddDirFlag:              "--add-dir",
+		ModeLevels:              map[string]nodev1.ModeLevel{"plan": nodev1.ModeLevel_MODE_LEVEL_READ_ONLY},
+		InputTokensExcludeCache: true,
+	},
+	{
+		ID:      "hermes",
+		Title:   "Hermes Agent",
+		Command: "hermes",
+		Args:    []string{"acp"},
+		ModeLevels: map[string]nodev1.ModeLevel{
+			"ask":               nodev1.ModeLevel_MODE_LEVEL_ASK,
+			"workspace_session": nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS,
+			"session":           nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS,
+		},
+		InputTokensExcludeCache: true,
+	},
+	{
+		ID:              "zcode",
+		Title:           "ZCode",
+		Command:         "zcode-acp-server",
+		Args:            []string{"server"},
+		InteractiveArgs: []string{"zcode-acp"},
+		Env:             []string{"ZCODE_ACP_REMOTE=0", "ZCODE_ACP_RUNTIME=node"},
+		ModeLevels: map[string]nodev1.ModeLevel{
+			"plan":    nodev1.ModeLevel_MODE_LEVEL_READ_ONLY,
+			"build":   nodev1.ModeLevel_MODE_LEVEL_ASK,
+			"edit":    nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS,
+			"guarded": nodev1.ModeLevel_MODE_LEVEL_AUTO,
+			"yolo":    nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS,
+		},
+	},
 }
 
 type Driver struct {
@@ -142,7 +226,12 @@ func (d *Driver) Agent(ctx context.Context) *nodev1.Agent {
 	return agent
 }
 
-func (d *Driver) Interactive() []string { return []string{d.agent.Command} }
+func (d *Driver) Interactive() []string {
+	if len(d.agent.InteractiveArgs) > 0 {
+		return append([]string(nil), d.agent.InteractiveArgs...)
+	}
+	return []string{d.agent.Command}
+}
 
 func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, error) {
 	env := append(append([]string(nil), d.agent.Env...), spec.Env...)
@@ -150,6 +239,9 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 	socketPath := envValue(spec.Env, "TRIZANO_SOCKET")
 	extraDirs := orchExtraDirs(cliPath, socketPath, spec.Cwd)
 	lm := d.agent.launchMode(spec.Settings.Mode)
+	if lm == nil {
+		lm = d.agent.defaultLaunchMode()
+	}
 	launchArgs := buildLaunchArgs(d.agent, extraDirs, lm)
 
 	p, err := proc.StartWithEnv(spec.Cwd, env, d.agent.Command, launchArgs...)
@@ -298,6 +390,9 @@ type conn struct {
 	agyHome         string // empty uses ~/.gemini/antigravity-cli; overridable in tests
 	// loading is set while session/load replays history the session already has.
 	loading atomic.Bool
+	// inPrompt is set while a session/prompt RPC is in flight so idle
+	// autonomous-turn notifications know when to close their trailing stream.
+	inPrompt atomic.Bool
 	// replay is set for a conn that reads a conversation back (see Read):
 	// what the user said is part of the replay then, and items the agent
 	// does not name are named by their place in it.
@@ -448,6 +543,7 @@ func (c *conn) openSession(ctx context.Context) error {
 		Elicitation: &elicitationCapabilities{Form: &struct{}{}},
 		Session: &sessionClientCapabilities{
 			ConfigOptions: &configOptionsCapabilities{Boolean: &struct{}{}},
+			Notices:       &struct{}{},
 		},
 	})
 	if err != nil {
@@ -465,6 +561,12 @@ func (c *conn) openSession(ctx context.Context) error {
 	var meta map[string]any
 	if c.agent.SessionOpenMeta != nil {
 		meta = c.agent.SessionOpenMeta(init, c.cliPath)
+	}
+	if lm := c.agent.launchMode(c.launchMode); lm != nil && len(lm.SessionMeta) > 0 {
+		if meta == nil {
+			meta = make(map[string]any, len(lm.SessionMeta))
+		}
+		maps.Copy(meta, lm.SessionMeta)
 	}
 	newParams := newSessionParams{
 		Cwd:                   c.spec.Cwd,
@@ -535,9 +637,7 @@ func (c *conn) openSession(ctx context.Context) error {
 // learnConfig records what the agent offers and runs with; c.mu is held.
 func (c *conn) learnConfig(config []configOption, legacyModes *modeState, legacyModels *modelState) (driver.Catalog, driver.Selection) {
 	o := parseOffer(c.agent.ModeLevels, config, legacyModes, legacyModels)
-	if len(o.catalog.Modes) > 0 && len(c.agent.LaunchModes) > 0 {
-		o.catalog.Modes = appendLaunchModes(o.catalog.Modes, c.agent.LaunchModes)
-	}
+	o.catalog.Modes, o.selection.Mode = applyLaunchModes(o.catalog.Modes, o.selection.Mode, c.agent)
 	if o.modelConfig != "" || legacyModels != nil {
 		c.modelConfig = o.modelConfig
 	}
@@ -599,10 +699,12 @@ func (c *conn) apply(ctx context.Context, s driver.Settings) error {
 		wantLaunch := ""
 		if lm := c.agent.launchMode(s.Mode); lm != nil {
 			wantLaunch = lm.ID
+		} else if def := c.agent.defaultLaunchMode(); def != nil {
+			wantLaunch = def.ID
 		}
 		if wantLaunch != c.launchMode {
-			// Launch modes take effect via CLI startup flags; restart and
-			// seamlessly resume the session on the next turn.
+			// Launch modes take effect via CLI startup flags or session open _meta;
+			// restart and seamlessly resume the session on the next turn.
 			return driver.ErrRestart
 		}
 		if c.launchMode == "" {
@@ -754,7 +856,9 @@ func (c *conn) Send(in driver.Input) error {
 		spent := c.cost
 		hadCost := c.costInitialized
 		c.mu.Unlock()
+		c.inPrompt.Store(true)
 		raw, err := c.peer.Call("session/prompt", promptParams{SessionID: c.sessionID, Prompt: c.buildPrompt(in)})
+		c.inPrompt.Store(false)
 		c.endStream()
 		c.cancelAllPending(false)
 		c.mu.Lock()
@@ -782,8 +886,12 @@ func (c *conn) Send(in driver.Input) error {
 			c.emit(driver.TurnEnded{Err: fmt.Errorf("invalid prompt result: %w", uerr), Usage: usage})
 			return
 		}
-		if res.Usage != nil {
-			in, out, cacheRead, cacheWrite := normalizeACPUsage(c.agent.InputTokensExcludeCache, res.Usage)
+		pu := res.Usage
+		if pu == nil && res.Meta != nil {
+			pu = res.Meta.Usage
+		}
+		if pu != nil {
+			in, out, cacheRead, cacheWrite := normalizeACPUsage(c.agent.InputTokensExcludeCache, pu)
 			usage.InputTokens = in
 			usage.OutputTokens = out
 			usage.CacheReadTokens = cacheRead
@@ -805,9 +913,9 @@ func (c *conn) Send(in driver.Input) error {
 func normalizeACPUsage(excludeCache bool, u *promptUsage) (in, out, cacheRead, cacheWrite int64) {
 	in = max(u.InputTokens, 0)
 	out = max(u.OutputTokens, 0)
-	thought := max(u.ThoughtTokens, 0)
+	thought := max(u.ThoughtTokens, u.ReasoningTokens, 0)
 	cacheRead = max(u.CachedReadTokens, 0)
-	cacheWrite = max(u.CachedWriteTokens, 0)
+	cacheWrite = max(u.CachedWriteTokens, u.CacheCreationTokens, 0)
 	tot := max(u.TotalTokens, 0)
 
 	cached := cacheRead + cacheWrite
@@ -1056,7 +1164,7 @@ func (c *conn) handlePermission(id json.RawMessage, params json.RawMessage) erro
 	prompt := &nodev1.Prompt{
 		Kind:     nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
 		State:    nodev1.PromptState_PROMPT_STATE_PENDING,
-		Title:    "允许" + firstNonEmpty(call.Title, call.Name, "这个操作") + "？",
+		Title:    "允许" + approvalTitle(call, p.ToolCall.Content) + "？",
 		ToolItem: p.ToolCall.ToolCallID,
 		Body:     body,
 	}
@@ -1207,6 +1315,18 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		}
 		return nil
 	}
+	// Grok Build ends autonomous background-task turns via a top-level
+	// _x.ai/session_notification with sessionUpdate == "turn_completed"
+	// (see real/grok/07-autonomous-turn.jsonl L1548).
+	if method == "_x.ai/session_notification" {
+		var n sessionNotification
+		var kind updateKind
+		if json.Unmarshal(params, &n) == nil && json.Unmarshal(n.Update, &kind) == nil &&
+			kind.SessionUpdate == "turn_completed" && !c.inPrompt.Load() {
+			c.endStream()
+		}
+		return nil
+	}
 	if method != "session/update" {
 		return nil
 	}
@@ -1326,6 +1446,28 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		}
 		if u.Size > 0 {
 			c.emit(driver.Context{UsedTokens: u.Used, WindowTokens: u.Size})
+		}
+		// Kimi Code ends autonomous background-task turns with a usage_update
+		// while no session/prompt is in flight (see real/kimi/07-autonomous-turn.jsonl L69).
+		if !c.inPrompt.Load() {
+			c.endStream()
+		}
+	case "notice":
+		var u noticeUpdate
+		if err := json.Unmarshal(n.Update, &u); err != nil {
+			slog.Debug("acp ignoring malformed notice", "err", err)
+			return nil
+		}
+		text := strings.TrimSpace(u.Title)
+		if desc := strings.TrimSpace(u.Description); desc != "" {
+			if text != "" {
+				text += " — " + desc
+			} else {
+				text = desc
+			}
+		}
+		if text != "" {
+			c.emitItem(notice(noticeLevel(u.Severity), text))
 		}
 	}
 	return nil
@@ -1755,6 +1897,34 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func approvalTitle(call *nodev1.ToolCall, content *[]toolContent) string {
+	title := firstNonEmpty(call.Title, call.Name)
+	if content != nil && (title == "" || !strings.ContainsRune(title, ' ')) {
+		// Kimi Code puts only the bare tool name in toolCall.title and the
+		// concrete action in a "Requesting approval to ..." text block
+		// (see real/kimi/02-tools-approval.jsonl L139, L182).
+		for _, tc := range *content {
+			if tc.Type == "content" && tc.Content != nil && tc.Content.Type == "text" {
+				if action, ok := strings.CutPrefix(strings.TrimSpace(tc.Content.Text), "Requesting approval to "); ok && action != "" {
+					return action
+				}
+			}
+		}
+	}
+	return firstNonEmpty(title, "这个操作")
+}
+
+func noticeLevel(severity string) nodev1.NoticeLevel {
+	switch strings.ToLower(strings.TrimSpace(severity)) {
+	case "error":
+		return nodev1.NoticeLevel_NOTICE_LEVEL_ERROR
+	case "warning", "warn":
+		return nodev1.NoticeLevel_NOTICE_LEVEL_WARNING
+	default:
+		return nodev1.NoticeLevel_NOTICE_LEVEL_INFO
+	}
 }
 
 func notice(level nodev1.NoticeLevel, text string) *nodev1.Item {

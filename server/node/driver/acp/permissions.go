@@ -90,7 +90,8 @@ var multiSubcommandCLIs = map[string]bool{
 	"apt": true, "apt-get": true, "systemctl": true, "uv": true, "pip": true, "pip3": true,
 	"poetry": true, "bazel": true, "blaze": true, "adb": true, "fastboot": true,
 	"trizano-carbon": true, "trizano-h3": true, "agy": true, "claude": true, "codex": true,
-	"opencode": true, "cmake": true, "mvn": true, "dotnet": true, "rustup": true,
+	"opencode": true, "kimi": true, "grok": true, "omp": true, "hermes": true, "zcode": true, "zcode-acp": true,
+	"cmake": true, "mvn": true, "dotnet": true, "rustup": true,
 	"gcloud": true, "aws": true, "az": true, "terraform": true, "flyctl": true,
 	"wrangler": true, "tailscale": true,
 }

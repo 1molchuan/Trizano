@@ -37,7 +37,11 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 		return nil, err
 	}
 	env := append(append([]string(nil), d.agent.Env...), d.agent.ProbeEnv...)
-	p, err := proc.StartWithEnv(d.probeDir, env, d.agent.Command, d.agent.Args...)
+	args := append([]string(nil), d.agent.Args...)
+	if d.agent.ProbeSessionDirFlag != "" {
+		args = append(args, d.agent.ProbeSessionDirFlag, d.probeDir)
+	}
+	p, err := proc.StartWithEnv(d.probeDir, env, d.agent.Command, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -59,6 +63,7 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 	init, err := initialize(ctx, pr.peer, clientCapabilities{
 		Session: &sessionClientCapabilities{
 			ConfigOptions: &configOptionsCapabilities{Boolean: &struct{}{}},
+			Notices:       &struct{}{},
 		},
 	})
 	if err != nil {
@@ -98,9 +103,7 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 		}
 	}
 	agent.Models, agent.Modes, agent.Options = o.catalog.Models, o.catalog.Modes, o.catalog.Options
-	if len(agent.Modes) > 0 && len(d.agent.LaunchModes) > 0 {
-		agent.Modes = appendLaunchModes(agent.Modes, d.agent.LaunchModes)
-	}
+	agent.Modes, o.selection.Mode = applyLaunchModes(agent.Modes, o.selection.Mode, d.agent)
 	agent.DefaultModel, agent.DefaultMode = o.selection.Model, o.selection.Mode
 	agent.Commands = pr.commandList()
 	return agent, nil

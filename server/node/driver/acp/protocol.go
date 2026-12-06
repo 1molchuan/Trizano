@@ -28,6 +28,7 @@ type configOptionsCapabilities struct {
 
 type sessionClientCapabilities struct {
 	ConfigOptions *configOptionsCapabilities `json:"configOptions,omitempty"`
+	Notices       *struct{}                  `json:"notices,omitempty"`
 }
 
 // The client offers no file system or terminal of its own: agents use their
@@ -185,17 +186,24 @@ type promptParams struct {
 }
 
 type promptUsage struct {
-	InputTokens       int64 `json:"inputTokens"`
-	OutputTokens      int64 `json:"outputTokens"`
-	ThoughtTokens     int64 `json:"thoughtTokens"`
-	TotalTokens       int64 `json:"totalTokens"`
-	CachedReadTokens  int64 `json:"cachedReadTokens"`
-	CachedWriteTokens int64 `json:"cachedWriteTokens"`
+	InputTokens         int64 `json:"inputTokens"`
+	OutputTokens        int64 `json:"outputTokens"`
+	ThoughtTokens       int64 `json:"thoughtTokens"`
+	ReasoningTokens     int64 `json:"reasoningTokens"`
+	TotalTokens         int64 `json:"totalTokens"`
+	CachedReadTokens    int64 `json:"cachedReadTokens"`
+	CachedWriteTokens   int64 `json:"cachedWriteTokens"`
+	CacheCreationTokens int64 `json:"cacheCreationTokens"`
 }
 
 type promptResult struct {
 	StopReason string       `json:"stopReason"`
 	Usage      *promptUsage `json:"usage"`
+	// Grok Build reports cumulative turn usage under result._meta.usage
+	// (see real/grok/01-text.jsonl L37, 02-tools-approval.jsonl L388).
+	Meta *struct {
+		Usage *promptUsage `json:"usage"`
+	} `json:"_meta"`
 }
 
 type sessionParams struct {
@@ -281,6 +289,14 @@ type usageUpdate struct {
 		Amount   float64 `json:"amount"`
 		Currency string  `json:"currency"`
 	} `json:"cost"`
+}
+
+// noticeUpdate is a session/update notice payload (e.g. Kimi retry banners,
+// see real/kimi/08-notice.jsonl L12).
+type noticeUpdate struct {
+	Severity    string `json:"severity"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
 }
 
 type configOptionUpdate struct {

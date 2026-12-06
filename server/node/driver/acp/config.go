@@ -145,8 +145,18 @@ func wireValue(boolean bool, value string) any {
 	return value
 }
 
-func appendLaunchModes(modes []*nodev1.AgentMode, launchModes []LaunchMode) []*nodev1.AgentMode {
-	for _, lm := range launchModes {
+// applyLaunchModes appends synthetic CLI/session-meta modes to modes. When an
+// agent offers no native modes (e.g. Grok Build), launch modes are emitted only
+// if a default (flagless, metaless) launch mode is declared alongside them.
+func applyLaunchModes(modes []*nodev1.AgentMode, current string, a Agent) ([]*nodev1.AgentMode, string) {
+	if len(a.LaunchModes) == 0 {
+		return modes, current
+	}
+	def := a.defaultLaunchMode()
+	if len(modes) == 0 && def == nil {
+		return modes, current
+	}
+	for _, lm := range a.LaunchModes {
 		if slices.ContainsFunc(modes, func(m *nodev1.AgentMode) bool { return m.Id == lm.ID }) {
 			continue
 		}
@@ -157,7 +167,10 @@ func appendLaunchModes(modes []*nodev1.AgentMode, launchModes []LaunchMode) []*n
 			Level:       lm.Level,
 		})
 	}
-	return modes
+	if current == "" && def != nil {
+		current = def.ID
+	}
+	return modes, current
 }
 
 // modeLevel tells how far a mode lets the agent act unasked, by per-agent
