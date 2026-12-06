@@ -146,6 +146,9 @@ async function applyHubEvent(ev: HubEvent, cursors: Cursors, desktop: { lastOrig
     case "hubUpdate":
       applyHubUpdate(ev.kind.value.update!);
       break;
+    case "notifyChannels":
+      useAppStore.setState({ notifyChannels: ev.kind.value.channels });
+      break;
   }
   cursors.entry!.seq = ev.seq;
 }

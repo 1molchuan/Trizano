@@ -5,6 +5,7 @@ import { createStore, useStore, type StoreApi } from "zustand";
 import type { Entry, Pairing } from "@trizano/proto/hub/v1/auth";
 import type { HubUpdate } from "@trizano/proto/hub/v1/hub";
 import type { Node, NodeEnrollment } from "@trizano/proto/hub/v1/node";
+import type { NotifyChannel } from "@trizano/proto/hub/v1/notify";
 import type { Agent, SlashCommand } from "@trizano/proto/node/v1/agent";
 import type { BrowserTab } from "@trizano/proto/node/v1/browser";
 import type { Item } from "@trizano/proto/node/v1/item";
@@ -59,6 +60,8 @@ export interface AppState {
   pairings: Pairing[];
   /** Reverse nodes waiting for the owner to approve enrollment. */
   nodeEnrollments: NodeEnrollment[];
+  /** Notification channels configured on this entry. */
+  notifyChannels: NotifyChannel[];
   /** Reachable entries of the roster, cached from DeviceService.ListEntries. */
   entries: Entry[];
   /** Incremented on every roster change event so device settings reload. */
@@ -81,6 +84,7 @@ const initialState: AppState = {
   commands: {},
   pairings: [],
   nodeEnrollments: [],
+  notifyChannels: [],
   entries: [],
   rosterRev: 0,
   desktopState: null,

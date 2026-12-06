@@ -4,6 +4,7 @@
 import {
   AppWindowIcon,
   ArchiveIcon,
+  BellIcon,
   BotIcon,
   CodeXmlIcon,
   FileDiffIcon,
@@ -34,6 +35,7 @@ export type SettingsSectionId =
   | "editor"
   | "machines"
   | "devices"
+  | "notify"
   | "archived"
   | "about";
 
@@ -75,6 +77,7 @@ export const SECTION_GROUPS: { title?: string; sections: SettingsSectionInfo[] }
     sections: [
       { id: "machines", title: "机器", icon: ServerIcon },
       { id: "devices", title: "设备与登录", icon: ShieldCheckIcon },
+      { id: "notify", title: "通知渠道", icon: BellIcon },
     ],
   },
   {
@@ -155,6 +158,12 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { id: "machines", title: "机器", section: "machines", keywords: ["机器", "节点", "添加机器", "移除", "ssh"] },
   { id: "entries", title: "入口", section: "devices", keywords: ["入口", "多入口", "容灾", "备用", "entry"] },
   { id: "devices", title: "设备与登录", section: "devices", keywords: ["设备", "登录", "passkey", "配对", "退出登录"] },
+  {
+    id: "notify",
+    title: "通知渠道",
+    section: "notify",
+    keywords: ["通知", "渠道", "Telegram", "飞书", "Webhook", "机器人", "Server酱", "钉钉", "企业微信", "ntfy"],
+  },
   { id: "archived", title: "归档的会话", section: "archived", keywords: ["归档", "取回"] },
   { id: "about", title: "关于", section: "about", keywords: ["版本", "构建", "关于", "t3code", "Hub", "升级", "更新"] },
 ];
