@@ -132,6 +132,40 @@ func TestRollback(t *testing.T) {
 	}
 }
 
+// TestRollbackColdStart starts a fresh process resuming an existing thread and
+// calls Rollback immediately without waiting for handshake events first.
+func TestRollbackColdStart(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	d, log := fakeCodex(t)
+	cwd := t.TempDir()
+	conn, err := d.Start(context.Background(), driver.Spec{Cwd: cwd, Settings: driver.Settings{Model: "gpt-5.5", Mode: "default"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	collect(t, conn, "turn 1")
+	collect(t, conn, "turn 2")
+	conn.Close()
+	for range conn.Events() {
+	}
+
+	resumed, err := d.Start(context.Background(), driver.Spec{Cwd: cwd, Resume: "fake-thread-1", Settings: driver.Settings{Model: "gpt-5.5", Mode: "default"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		resumed.Close()
+		for range resumed.Events() {
+		}
+	}()
+	if err := resumed.(driver.Rollbacker).Rollback(context.Background(), 1); err != nil {
+		t.Fatalf("cold-start Rollback: %v", err)
+	}
+	data, _ := os.ReadFile(log)
+	if !strings.Contains(string(data), `"method":"thread/revert","params":{"threadId":"fake-thread-1","beforeTurnId":"turn_2"}`) {
+		t.Errorf("log missing thread/revert: %s", data)
+	}
+}
+
 // collect runs one turn of text and returns its timeline texts and task
 // updates, by id, as they last were.
 func collect(t *testing.T, conn driver.Conn, text string) (map[string]*nodev1.Item, map[string]*nodev1.Task) {
