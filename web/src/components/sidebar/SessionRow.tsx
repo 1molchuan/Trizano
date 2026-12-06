@@ -3,7 +3,7 @@
 
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { Link, useLocation } from "@tanstack/react-router";
-import { ArchiveIcon, ChevronRightIcon, SparklesIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, ChevronRightIcon, GitBranchIcon, SparklesIcon } from "lucide-react";
 import {
   cloneElement,
   useEffect,
@@ -79,7 +79,13 @@ export function SessionRow({
   const awayNode = useAppStore((s) =>
     depth > 0 && session.parent?.nodeId && session.parent.nodeId !== nodeId ? s.nodes[nodeId]!.node.title : undefined,
   );
-  const status = useSessionStatus(nodeId, session);
+  const showTime = useSetting("sidebarShowTime");
+  const showMachine = useSetting("sidebarShowMachine");
+  const showWorkspace = useSetting("sidebarShowWorkspace");
+  const showBranch = useSetting("sidebarShowBranch");
+  const archived = session.archiveTime !== undefined;
+  const rawStatus = useSessionStatus(nodeId, session);
+  const status = archived ? undefined : rawStatus;
   const elapsed = useTurnElapsed(session.turnStartTime, nodeOnline && status === "working");
   const [renaming, setRenaming] = useState(false);
   const actions = useSessionActions(nodeId, session, { onRename: () => setRenaming(true) });
@@ -119,21 +125,27 @@ export function SessionRow({
   const dot = !nodeOnline || label
     ? undefined
     : (status ?? (collapsedKids ? (collapsedKids.waiting > 0 ? "waiting" : collapsedKids.running > 0 ? "working" : undefined) : undefined));
-  const quiet = nodeOnline && !status && !active;
-  const titleTone = !nodeOnline
+  const quiet = nodeOnline && !archived && !status && !active;
+  const titleTone = !nodeOnline || archived
     ? "text-sidebar-muted-foreground"
     : label || status === "completed"
       ? "font-medium text-sidebar-foreground"
       : quiet
         ? "text-sidebar-muted-foreground"
         : "text-sidebar-foreground";
-  const meta = label ? (
+  const tail = archived ? (
+    <span className="text-sidebar-muted-foreground text-xs">已归档</span>
+  ) : label ? (
     <span className={cn("font-medium text-xs", STATUS[label].text)}>{STATUS[label].label}</span>
   ) : nodeOnline && status === "working" ? (
     <span className="text-sidebar-muted-foreground text-xs tabular-nums">{elapsed}</span>
-  ) : (
+  ) : showTime ? (
     <Ago time={session.updateTime} />
-  );
+  ) : null;
+  const subMachine = place || showMachine;
+  const subWorkspace = place || showWorkspace;
+  const subBranch = showBranch && session.worktreeBranch !== "";
+  const hasMeta = Boolean(awayNode || (toggle && kids) || tail);
 
   return (
     <ContextMenu>
@@ -143,7 +155,7 @@ export function SessionRow({
             link={<Link to="/s/$node/$session" params={{ node: nodeId, session: id }} onClick={noteClick} />}
             hint={<SessionHint nodeId={nodeId} session={session} status={status} elapsed={elapsed} childStats={childStats} />}
             active={active}
-            offline={!nodeOnline}
+            dimmed={!nodeOnline || archived}
             draggable
             onDragStart={(e) => {
               e.dataTransfer.setData(
@@ -173,30 +185,48 @@ export function SessionRow({
             toggle={toggle && <ChildrenToggle open={childrenOpen} onToggle={toggle} />}
             title={session.title}
             titleClass={titleTone}
-            titleGenerating={nodeOnline && session.titleGenerating}
-            subtitle={place ? <Place nodeId={nodeId} session={session} /> : undefined}
+            titleGenerating={nodeOnline && !archived && session.titleGenerating}
+            subtitle={
+              subMachine || subWorkspace || subBranch ? (
+                <Subtitle
+                  nodeId={nodeId}
+                  session={session}
+                  showMachine={subMachine}
+                  showWorkspace={subWorkspace}
+                  showBranch={subBranch}
+                />
+              ) : undefined
+            }
             onTitleDoubleClick={renameShown}
             meta={
-              <>
-                {awayNode && <span className="text-[11px] text-sidebar-muted-foreground/80">@{awayNode}</span>}
-                {toggle && kids && (
-                  <span
-                    className={cn(
-                      "text-[10px] leading-4 tabular-nums",
-                      childrenOpen
-                        ? "px-0.5 text-sidebar-muted-foreground/70"
-                        : kids.waiting > 0
-                          ? cn("rounded bg-amber-500/18 px-1 dark:bg-amber-300/18", STATUS.waiting.text)
-                          : "rounded bg-sidebar-accent/70 px-1 text-sidebar-muted-foreground",
-                    )}
-                  >
-                    {kids.total}
-                  </span>
-                )}
-                {meta}
-              </>
+              hasMeta ? (
+                <>
+                  {awayNode && <span className="text-[11px] text-sidebar-muted-foreground/80">@{awayNode}</span>}
+                  {toggle && kids && (
+                    <span
+                      className={cn(
+                        "text-[10px] leading-4 tabular-nums",
+                        childrenOpen
+                          ? "px-0.5 text-sidebar-muted-foreground/70"
+                          : kids.waiting > 0
+                            ? cn("rounded bg-amber-500/18 px-1 dark:bg-amber-300/18", STATUS.waiting.text)
+                            : "rounded bg-sidebar-accent/70 px-1 text-sidebar-muted-foreground",
+                      )}
+                    >
+                      {kids.total}
+                    </span>
+                  )}
+                  {tail}
+                </>
+              ) : undefined
             }
-            action={<ArchiveButton onArchive={() => void setArchived(nodeId, session, true)} />}
+            action={
+              archived ? (
+                <RestoreButton onRestore={() => void setArchived(nodeId, session, false)} />
+              ) : (
+                <ArchiveButton onArchive={() => void setArchived(nodeId, session, true)} />
+              )
+            }
           />
         }
       />
@@ -274,11 +304,37 @@ function SessionHint({
   );
 }
 
-function Place({ nodeId, session }: { nodeId: string; session: Session }) {
+function Subtitle({
+  nodeId,
+  session,
+  showMachine,
+  showWorkspace,
+  showBranch,
+}: {
+  nodeId: string;
+  session: Session;
+  showMachine: boolean;
+  showWorkspace: boolean;
+  showBranch: boolean;
+}) {
   const node = useNode(nodeId)!;
+  const where = [showMachine && node.node.title, showWorkspace && (node.workspaces[session.workspace]?.title ?? session.workspace)]
+    .filter(Boolean)
+    .join(" / ");
   return (
-    <span className="block truncate text-sidebar-muted-foreground text-xs">
-      {node.node.title} / {node.workspaces[session.workspace]?.title ?? session.workspace}
+    <span className="flex items-center gap-1 overflow-hidden whitespace-nowrap text-sidebar-muted-foreground text-xs">
+      {where && <span className="truncate">{where}</span>}
+      {where && showBranch && (
+        <span aria-hidden className="shrink-0">
+          ·
+        </span>
+      )}
+      {showBranch && (
+        <>
+          <GitBranchIcon className="size-3 shrink-0" aria-hidden />
+          <span className="truncate">{session.worktreeBranch}</span>
+        </>
+      )}
     </span>
   );
 }
@@ -287,7 +343,7 @@ function Row({
   link,
   hint,
   active,
-  offline,
+  dimmed,
   depth = 0,
   railEnds,
   railDown = false,
@@ -306,7 +362,7 @@ function Row({
   link: ReactElement<{ className?: string; style?: React.CSSProperties; children?: ReactNode }>;
   hint: ReactNode;
   active: boolean;
-  offline: boolean;
+  dimmed: boolean;
   depth?: number;
   railEnds?: readonly boolean[];
   /** Open with children: the rail starts under this row's icon. */
@@ -328,7 +384,7 @@ function Row({
     depth > 0 ? "text-[12.5px]" : "text-[13px]",
     subtitle ? "min-h-10 py-1" : "h-8",
     active && "bg-sidebar-selected hover:bg-sidebar-selected",
-    offline && "opacity-60",
+    dimmed && "opacity-55",
   );
   return (
     <li
@@ -393,6 +449,22 @@ function Row({
         </span>
       )}
     </li>
+  );
+}
+
+function RestoreButton({ onRestore }: { onRestore: () => void }) {
+  return (
+    <Hint label="取回">
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        className="text-sidebar-muted-foreground hover:text-sidebar-foreground"
+        aria-label="取回"
+        onClick={onRestore}
+      >
+        <ArchiveRestoreIcon className="size-3.5" />
+      </Button>
+    </Hint>
   );
 }
 
