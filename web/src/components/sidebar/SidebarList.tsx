@@ -15,7 +15,7 @@ import { buildSidebar } from "./model";
 import { NodeFolder } from "./NodeFolder";
 import { SessionGroupSection } from "./SessionGroupSection";
 import { SessionShelves } from "./SessionShelves";
-import { useSidebarView } from "./view";
+import { filtersActive, useSidebarView } from "./view";
 import { WorkspaceFolder } from "./WorkspaceFolder";
 
 /** The sessions under the sidebar's header, as the active grouping and filters list them. */
@@ -67,7 +67,6 @@ export function SidebarList() {
       : model.body.kind === "workspace"
         ? model.body.folders.length === 0
         : model.body.groups.length === 0;
-  const filtered = hiddenStatuses.length > 0 || hiddenAgents.length > 0 || hiddenNodes.length > 0 || showArchived;
 
   return (
     <SidebarContent
@@ -105,7 +104,7 @@ export function SidebarList() {
         model.pinned.length === 0 &&
         bodyEmpty && (
           <p className="px-(--sidebar-row-content-inset) py-4 text-center text-muted-foreground text-xs">
-            {filtered ? "没有符合筛选条件的会话" : "暂无会话"}
+            {filtersActive(view) ? "没有符合筛选条件的会话" : "暂无会话"}
           </p>
         )
       )}

@@ -13,7 +13,6 @@ import { TerminalSchema } from "@trizano/proto/node/v1/terminal";
 import {
   MAX_TREE_DEPTH,
   REMOVED_WORKSPACE,
-  activityGroups,
   aggregateStatus,
   buildDelegationIndex,
   buildSidebar,
@@ -163,16 +162,6 @@ describe("sidebar model", () => {
         view: { expandedParents: { "mac/sessions/parent": true } },
       }),
     ).toEqual(["parent", "child"]);
-  });
-
-  it("splits activity sessions into working and completed groups without overlap", () => {
-    const groups = activityGroups(nodes, order, "", (_n, s) => s.name === "sessions/new" || s.name === "sessions/old" || s.name === "sessions/busy");
-    expect(ids(groups.working)).toEqual(["ask", "wait", "busy"]);
-    expect(ids(groups.completed)).toEqual(["new", "old"]);
-
-    const filtered = activityGroups(nodes, order, "ne", (_n, s) => s.name === "sessions/new" || s.name === "sessions/old");
-    expect(ids(filtered.working)).toEqual([]);
-    expect(ids(filtered.completed)).toEqual(["new"]);
   });
 
   it("keeps delegated descendants deeper than the indent cap, in the walk and in the counts", () => {

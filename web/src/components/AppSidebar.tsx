@@ -12,6 +12,7 @@ import { sidebarOrder } from "~/components/sidebar/model";
 import { useSidebarView } from "~/components/sidebar/view";
 import { useSidebar } from "~/components/ui/sidebar";
 import { BINDINGS, keysLabel, run, useCommand } from "~/lib/keybindings";
+import { isUnseenCompletion } from "~/lib/seen";
 import { getSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { focusedLeaf, useFocusedContent, useSplitSession } from "~/state/split";

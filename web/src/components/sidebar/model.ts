@@ -8,7 +8,6 @@ import { SessionState, type Session } from "@trizano/proto/node/v1/session";
 import type { Terminal } from "@trizano/proto/node/v1/terminal";
 import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
-import { hasActiveParent } from "~/lib/notifications";
 import type { DeviceSettings } from "~/lib/settings";
 import type { NodeData } from "~/state/store";
 
@@ -109,11 +108,6 @@ export const SHOWN = 6;
 export const MAX_TREE_DEPTH = 3;
 
 export const sessionKey = (nodeId: string, sessionName: string) => `${nodeId}/${sessionName}`;
-
-/** Whether a title holds the search, which is trimmed. */
-export function matchesQuery(title: string, query: string): boolean {
-  return title.toLowerCase().includes(query.toLowerCase());
-}
 
 /** A session with the machine it lives on. */
 export interface Placed {
@@ -317,43 +311,6 @@ export function collectSubtreePlaced(roots: readonly Placed[], delegation: Deleg
   };
   for (const r of roots) walk(r);
   return out;
-}
-
-export interface ActivityGroups {
-  /** Waiting for approval/input or currently running. */
-  working: Placed[];
-  /** Finished turns not yet viewed on this device. */
-  completed: Placed[];
-}
-
-/**
- * Splits the activity view into two distinct sections — active work (waiting or
- * running) and unseen completed sessions — each ordered by urgency then recency.
- */
-export function activityGroups(
-  nodes: Record<string, NodeData>,
-  nodeOrder: string[],
-  query: string,
-  isUnread?: (nodeId: string, session: Session) => boolean,
-): ActivityGroups {
-  const q = query.trim();
-  const working: Placed[] = [];
-  const completed: Placed[] = [];
-  const urgency = (p: Placed): number => {
-    if (p.session.attention && !hasActiveParent(p.nodeId, p.session, nodes)) return 0;
-    if (p.session.attention || p.session.state === SessionState.RUNNING) return 1;
-    if (isUnread?.(p.nodeId, p.session)) return 2;
-    return 3;
-  };
-  for (const p of allSessions(nodes, nodeOrder)) {
-    if (q && !matchesQuery(p.session.title, q)) continue;
-    const u = urgency(p);
-    if (u < 2) working.push(p);
-    else if (u === 2) completed.push(p);
-  }
-  working.sort((a, b) => urgency(a) - urgency(b) || timeOf(b.session, "activity") - timeOf(a.session, "activity"));
-  completed.sort((a, b) => timeOf(b.session, "activity") - timeOf(a.session, "activity"));
-  return { working, completed };
 }
 
 function walkTrees(trees: readonly TreeNode[], out: Placed[]) {

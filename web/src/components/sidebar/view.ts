@@ -1,14 +1,11 @@
-// What the sidebar shows of its lists: the search, activity filter, tree
-// expansion, and each workspace folded or opened past its first sessions.
+// What the sidebar shows of its lists: its filters, tree expansion, and each
+// machine, workspace or group folded or opened past its first sessions.
 
 import { create } from "zustand";
 
 import type { StatusCat } from "./model";
 
 export interface SidebarView {
-  query: string;
-  /** When true, lists only running, waiting-for-approval, or unread sessions across machines. */
-  activityOnly: boolean;
   /** By folderKey. */
   folded: Record<string, boolean>;
   /** By folderKey: every session listed, not only the first SHOWN. */
@@ -32,13 +29,11 @@ export interface SidebarView {
 type Hidden = "hiddenStatuses" | "hiddenAgents" | "hiddenNodes";
 
 /** Whether any filter narrows the list: the filter button shows a dot and its menu a reset. */
-export function filtersActive(view: SidebarView): boolean {
+export function filtersActive(view: Pick<SidebarView, Hidden | "showArchived">): boolean {
   return view.hiddenStatuses.length > 0 || view.hiddenAgents.length > 0 || view.hiddenNodes.length > 0 || view.showArchived;
 }
 
 export const useSidebarView = create<SidebarView>(() => ({
-  query: "",
-  activityOnly: false,
   folded: {},
   more: {},
   expandedParents: {},
@@ -53,12 +48,6 @@ export const useSidebarView = create<SidebarView>(() => ({
 export const folderKey = (nodeId: string, workspace: string) => `${nodeId}/${workspace}`;
 
 export const sidebarView = {
-  search(query: string) {
-    useSidebarView.setState({ query });
-  },
-  setActivityOnly(activityOnly: boolean) {
-    useSidebarView.setState({ activityOnly });
-  },
   /** Folds or opens every listed folder at once. */
   setAllFolded(keys: string[], folded: boolean) {
     useSidebarView.setState((s) => ({ folded: { ...s.folded, ...Object.fromEntries(keys.map((k) => [k, folded])) } }));
