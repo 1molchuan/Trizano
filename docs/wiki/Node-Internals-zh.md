@@ -48,13 +48,13 @@ flowchart LR
 | `run/tmux.sock` | 节点专用 tmux 服务器 socket（Unix 且宿主机有 tmux 时使用） |
 | `orch/s.sock` | 智能体编排通道 Unix socket（权限 `0600`） |
 | `orch/trizano-h3` | 启动时原子复制的自身二进制副本（`0700`，Windows 为 `.exe`），供沙箱仅挂载 `orch/` 目录 |
-| `state.db` | SQLite 状态库（工作区、会话、时间线、任务、名册、审阅基线、用量等） |
+| `state.db` | SQLite 状态库（工作区、会话、时间线、任务、名册、审阅基线、轮次检查点、用量等） |
 | `node.log` | `StartDaemon` 拉起后台守护进程时的标准输出与错误日志 |
 | `node_key.pem` | 节点长期 ECDSA P-256 身份私钥（`0600`，所有类型的节点均持有） |
 | `entries.json` | 反向节点记录的名册根公钥与引导入口信息（启动时自动从旧版 `hub.json` 迁移） |
 | `bin/<build>/` | `SystemService.InstallBuild` 落地新构建二进制的不可变目录（SSH 节点位于 `<remote-dir>/bin/<build>/`） |
 | `attachments/` | 消息与浏览器批注上传的附件存储目录 |
-| `review/blobs/` | 审阅基线的内容寻址文件快照目录 |
+| `review/blobs/` | 审阅基线和轮次检查点共用的内容寻址快照，定期回收 |
 | `browser/profile/` | 托管无头 Chromium 的持久化用户配置目录 |
 | `scripts.json` | 节点级共享脚本清单，对本节点所有工作区生效 |
 

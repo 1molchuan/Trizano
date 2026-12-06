@@ -25,7 +25,7 @@ flowchart LR
 
 ## 核心接口与可选扩展
 
-驱动契约定义在 `server/node/driver/driver.go`，由 `Driver`（静态发现与启动）和 `Conn`（单个运行中会话进程）两组必选接口以及七个可选能力接口组成；会话层通过类型断言按需启用原生能力。
+驱动契约定义在 `server/node/driver/driver.go`，由 `Driver`（静态发现与启动）和 `Conn`（单个运行中会话进程）两组必选接口以及八个可选能力接口组成；会话层通过类型断言按需启用原生能力。
 
 ### 必选接口
 
@@ -50,11 +50,12 @@ flowchart LR
 |---|---|---|---|---|
 | `Importer` | `Driver` | `Conversations(ctx, cwd)`、`Read(ctx, cwd, handle)` | 列出并回放智能体自管的历史会话 | `acp` |
 | `RateLimitReader` | `Driver` | `ReadRateLimits(ctx)` | 主动查询当前账号的订阅额度窗口 | `claude`、`codex`、`acp`（仅 Antigravity） |
+| `Truncator` | `Driver` | `ResumePoint(cwd, handle, id)` | 查找被丢弃轮次前的原生续接锚点，供下次启动原地截断续接 | `claude` |
 | `Tasks` | `Conn` | `StopTask(id)`、`TaskOutput(id)` | 停止后台任务并读取尾部输出 | `claude`、`codex` |
 | `Steerer` | `Conn` | `Steer(in Input)` | 轮次进行中直接插话而不中断当前轮次（不可插话时可返回 `ErrSteerQueue` 退回排队） | `claude`、`codex`、讨论室 `Conn` |
 | `WatchReceiver` | `Conn` | `DeliverWatch(callbacks)` | 会话处于 `RUNNING` 时直接消费 watch 回调，不必等轮次空闲 | 讨论室 `Conn` |
 | `Forker` | `Conn` | `Fork(ctx) (string, error)` | 在活跃会话上原地分叉并返回新原生句柄 | `codex` |
-| `Rollbacker` | `Conn` | `Rollback(ctx, numTurns)` | 原生回退最近 `numTurns` 轮 | `codex` |
+| `Rollbacker` | `Conn` | `Rollback(ctx, numTurns)` | 原生回退最近 `numTurns` 轮（用于消息编辑与撤回） | `codex` |
 
 注：Claude 的分叉通过启动参数 `--resume <id> --fork-session` 实现，不走 `Forker` 接口；不支持 `Steerer` 的驱动在插话时由会话层先中断当前轮次再重发。
 
@@ -66,7 +67,7 @@ flowchart LR
 
 Claude 驱动直接启动 `claude` CLI 并通过 stdio 双向通信，复用 Claude Agent SDK 底层的 stream-json 与控制协议：
 
-- **启动参数**：`claude -p --output-format stream-json --verbose --input-format stream-json --permission-prompt-tool=stdio --include-partial-messages --thinking-display summarized`，并按 `Spec` 附加 `--model`、`--effort`、`--settings '{"fastMode":...}'`、`--permission-mode`、`--thinking disabled`、`--session-id` / `--resume` / `--fork-session`；只读会话额外附加 `--disallowedTools Edit,Write,NotebookEdit`。
+- **启动参数**：`claude -p --output-format stream-json --verbose --input-format stream-json --permission-prompt-tool=stdio --include-partial-messages --thinking-display summarized`，并按 `Spec` 附加 `--model`、`--effort`、`--settings '{"fastMode":...}'`、`--permission-mode`、`--thinking disabled`、`--session-id` / `--resume` / `--fork-session` / `--resume-session-at`；只读会话额外附加 `--disallowedTools Edit,Write,NotebookEdit`。发出用户消息时附带由条目 ID 推出的确定性 UUID，截断后经 `Truncator.ResumePoint` 找到锚点并用 `--resume-session-at` 原地续接。
 - **控制协议**：驱动发出的 `control_request` 涵盖 `initialize`、`get_settings`、`set_model`、`set_permission_mode`、`apply_flag_settings`、`interrupt`、`stop_task` 与 `get_usage`；CLI 反向发来的 `control_request` 涵盖工具审批 `can_use_tool` 与表单询问 `elicitation`，均经 `control_response` 回应。轮次中插话使用带 `priority: "now"` 的用户消息帧。
 - **后台子代理续写**：主 `result` 到达时若仍有后台子代理（`TASK_KIND_AGENT` 且 `background=true`）在运行，驱动暂不发 `TurnEnded`；待子代理结束触发 `origin=task-notification` 续写且无存活后台子代理时才结轮并累加用量。后台 shell 任务不阻塞结轮。
 - **root 运行分支**（`server/node/driver/claude/catalog.go`）：Claude Code 在 root 身份下默认拒绝跳过权限检查。驱动通过 `asRoot = os.Geteuid() == 0` 识别 root 环境；此时 `bypassPermissionsAvailable()` 仅在进程或会话环境变量设置 `IS_SANDBOX=1` 或真值 `CLAUDE_CODE_BUBBLEWRAP`（`1`/`true`/`yes`/`on`）时才暴露 `bypassPermissions` 模式并附加 `--allow-dangerously-skip-permissions`，否则自动隐藏该模式。
@@ -75,7 +76,7 @@ Claude 驱动直接启动 `claude` CLI 并通过 stdio 双向通信，复用 Cla
 
 Codex 驱动拉起 `codex app-server`，经共用包 `server/node/driver/rpc` 在 stdio 上收发不带 `"jsonrpc"` 字段的 JSONL JSON-RPC 消息：
 
-- **会话握手与轮次**：依次调用 `initialize`、通知 `initialized`、读取 `config/read`，再执行 `thread/start` 或 `thread/resume`。发消息走 `turn/start`，插话走 `turn/steer`，中断走 `turn/interrupt`，在线修改设置走 `thread/settings/update`，分叉与回退分别走 `thread/fork` 和 `thread/revert`。
+- **会话握手与轮次**：依次调用 `initialize`、通知 `initialized`、读取 `config/read`，再执行 `thread/start` 或 `thread/resume`。发消息走 `turn/start`，插话走 `turn/steer`，中断走 `turn/interrupt`，在线修改设置走 `thread/settings/update`，分叉走 `thread/fork`，消息编辑与撤回走 `thread/revert`。
 - **权限模式映射**（`server/node/driver/codex/settings.go`）：提供四种模式：`read-only`（只读沙箱、`untrusted`）、`default`（`workspace-write`、`on-request`）、`auto`（`workspace-write` + `auto_review` 审核员）、`full-access`（`danger-full-access` + 细粒度放行策略，保留 MCP elicitation 提示）。
 - **后台任务**：仅后台 shell 命令声明 `Task.stoppable = true`，可通过 `Tasks` 接口停止和读输出。
 

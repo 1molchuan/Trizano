@@ -25,7 +25,7 @@ For the Node daemon and Session actor lifecycle, see [Node Internals](Node-Inter
 
 ## Core Interfaces and Optional Extensions
 
-The driver contract lives in `server/node/driver/driver.go`. It consists of two required interfaces—`Driver` (static discovery and process launch) and `Conn` (a single running Session process)—plus seven optional capability interfaces that the Session layer activates via type assertions.
+The driver contract lives in `server/node/driver/driver.go`. It consists of two required interfaces—`Driver` (static discovery and process launch) and `Conn` (a single running Session process)—plus eight optional capability interfaces that the Session layer activates via type assertions.
 
 ### Required Interfaces
 
@@ -50,11 +50,12 @@ All optional interfaces are defined in `server/node/driver/driver.go` and implem
 |---|---|---|---|---|
 | `Importer` | `Driver` | `Conversations(ctx, cwd)`, `Read(ctx, cwd, handle)` | List and replay historical conversations managed by the agent itself | `acp` |
 | `RateLimitReader` | `Driver` | `ReadRateLimits(ctx)` | Actively query subscription rate-limit windows for the current account | `claude`, `codex`, `acp` (Antigravity only) |
+| `Truncator` | `Driver` | `ResumePoint(cwd, handle, id)` | Locate the native resume anchor before a dropped Turn for in-place truncation | `claude` |
 | `Tasks` | `Conn` | `StopTask(id)`, `TaskOutput(id)` | Stop a background task and read its trailing output | `claude`, `codex` |
 | `Steerer` | `Conn` | `Steer(in Input)` | Inject a mid-turn instruction without interrupting the active Turn (may return `ErrSteerQueue` to fall back to queuing) | `claude`, `codex`, Discussion Room `Conn` |
 | `WatchReceiver` | `Conn` | `DeliverWatch(callbacks)` | Consume watch callbacks while the Session is `RUNNING` without waiting for idle | Discussion Room `Conn` |
 | `Forker` | `Conn` | `Fork(ctx) (string, error)` | Fork an active Session in place and return a new native handle | `codex` |
-| `Rollbacker` | `Conn` | `Rollback(ctx, numTurns)` | Natively roll back the latest `numTurns` Turns | `codex` |
+| `Rollbacker` | `Conn` | `Rollback(ctx, numTurns)` | Natively roll back the latest `numTurns` Turns (used for message editing and withdrawal) | `codex` |
 
 Note: Claude forks via launch flags (`--resume <id> --fork-session`) rather than `Forker`. For drivers that do not implement `Steerer`, steering interrupts the active Turn and re-sends immediately at the Session layer.
 
@@ -66,7 +67,7 @@ The Node registers driver factories in `factories()` (`server/node/settings.go`)
 
 The Claude driver launches the `claude` CLI directly and communicates bidirectionally over stdio, using the stream-json and control protocol underlying the Claude Agent SDK:
 
-- **Launch flags**: `claude -p --output-format stream-json --verbose --input-format stream-json --permission-prompt-tool=stdio --include-partial-messages --thinking-display summarized`, appending `--model`, `--effort`, `--settings '{"fastMode":...}'`, `--permission-mode`, `--thinking disabled`, and `--session-id` / `--resume` / `--fork-session` per `Spec`. Read-only Sessions additionally pass `--disallowedTools Edit,Write,NotebookEdit`.
+- **Launch flags**: `claude -p --output-format stream-json --verbose --input-format stream-json --permission-prompt-tool=stdio --include-partial-messages --thinking-display summarized`, appending `--model`, `--effort`, `--settings '{"fastMode":...}'`, `--permission-mode`, `--thinking disabled`, and `--session-id` / `--resume` / `--fork-session` / `--resume-session-at` per `Spec`. Read-only Sessions additionally pass `--disallowedTools Edit,Write,NotebookEdit`. Outgoing user messages carry a deterministic UUID derived from the item ID so that after truncation `Truncator.ResumePoint` can locate the anchor and resume in place via `--resume-session-at`.
 - **Control protocol**: Outgoing `control_request` frames cover `initialize`, `get_settings`, `set_model`, `set_permission_mode`, `apply_flag_settings`, `interrupt`, `stop_task`, and `get_usage`. Incoming `control_request` frames from the CLI cover tool Approvals (`can_use_tool`) and structured forms (`elicitation`), answered via `control_response`. Mid-turn steering sends a user message frame with `priority: "now"`.
 - **Background subagent continuation**: When the primary `result` arrives while background subagents (`TASK_KIND_AGENT` with `background=true`) are still running, the driver holds off emitting `TurnEnded`. It finishes the Turn and accumulates usage only after subagent completions trigger `origin=task-notification` continuations and no background subagents remain active. Background shell tasks do not block Turn completion.
 - **Root-user branch** (`server/node/driver/claude/catalog.go`): Claude Code refuses to skip permission checks when running as root by default. The driver checks `asRoot = os.Geteuid() == 0`; when running as root, `bypassPermissionsAvailable()` exposes `bypassPermissions` and passes `--allow-dangerously-skip-permissions` only if the process or Session environment sets `IS_SANDBOX=1` or a truthy `CLAUDE_CODE_BUBBLEWRAP` (`1`/`true`/`yes`/`on`), hiding the mode otherwise.
@@ -75,7 +76,7 @@ The Claude driver launches the `claude` CLI directly and communicates bidirectio
 
 The Codex driver runs `codex app-server` and exchanges JSONL JSON-RPC messages (omitting the `"jsonrpc"` field) over stdio through the shared `server/node/driver/rpc` package:
 
-- **Handshake and Turns**: Calls `initialize`, sends the `initialized` notification, reads `config/read`, and invokes `thread/start` or `thread/resume`. Messages use `turn/start`, steering uses `turn/steer`, cancellation uses `turn/interrupt`, live setting updates use `thread/settings/update`, and fork/rollback use `thread/fork` and `thread/revert`.
+- **Handshake and Turns**: Calls `initialize`, sends the `initialized` notification, reads `config/read`, and invokes `thread/start` or `thread/resume`. Messages use `turn/start`, steering uses `turn/steer`, cancellation uses `turn/interrupt`, live setting updates use `thread/settings/update`, fork uses `thread/fork`, and message editing/withdrawal uses `thread/revert`.
 - **Permission mode mapping** (`server/node/driver/codex/settings.go`): Exposes four modes: `read-only` (read-only sandbox, `untrusted`), `default` (`workspace-write`, `on-request`), `auto` (`workspace-write` + `auto_review` reviewer), and `full-access` (`danger-full-access` with fine-grained approval policy while preserving MCP elicitation prompts).
 - **Background tasks**: Only background shell commands declare `Task.stoppable = true` and support stopping and reading output through the `Tasks` interface.
 

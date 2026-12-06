@@ -48,13 +48,13 @@ flowchart LR
 | `run/tmux.sock` | Dedicated Node tmux server socket (used on Unix when `tmux` is available) |
 | `orch/s.sock` | Agent orchestration Unix socket (`0600`) |
 | `orch/trizano-h3` | Atomically copied self-binary (`0700`, `.exe` on Windows) so sandboxed agents only need `orch/` mounted |
-| `state.db` | SQLite state database (Workspaces, Sessions, timelines, tasks, Roster, review baselines, usage, etc.) |
+| `state.db` | SQLite state database (Workspaces, Sessions, timelines, tasks, Roster, review baselines, turn checkpoints, usage, etc.) |
 | `node.log` | stdout/stderr log file when `StartDaemon` spawns the daemon in the background |
 | `node_key.pem` | Long-term ECDSA P-256 Node identity private key (`0600`, held by every Node type) |
 | `entries.json` | Roster root public key and bootstrap Entry info for Reverse Nodes (automatically migrated from legacy `hub.json` on startup) |
 | `bin/<build>/` | Immutable directory where `SystemService.InstallBuild` places new builds (on SSH Nodes, `<remote-dir>/bin/<build>/`) |
 | `attachments/` | Uploaded chat and browser-annotation attachments |
-| `review/blobs/` | Content-addressed file snapshots for review baselines |
+| `review/blobs/` | Content-addressed file snapshots shared by review baselines and turn checkpoints, garbage-collected periodically |
 | `browser/profile/` | Persistent profile directory for managed headless Chromium |
 | `scripts.json` | Node-wide shared project scripts manifest applied to every Workspace on this Node |
 

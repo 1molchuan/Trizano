@@ -21,7 +21,7 @@
 | `UsageService` | `usage.proto` | 每轮 token/费用记录查询与智能体订阅额度窗口 | 本页下文 |
 | `WorkspaceService` | `workspace.proto` | 工作区增删改查、目录浏览建目录与三层项目脚本合并 | 本页脚本节 |
 | `TerminalService` | `terminal.proto` | PTY/tmux/ConPTY 终端管理、shell 探测与双向附着 | [节点内部机制](Node-Internals-zh.md) |
-| `SessionService` | `session.proto` | 会话生命周期、排队插话、任务、分叉回退、导入、编排与讨论室 | [节点内部机制](Node-Internals-zh.md) / [多智能体编排](Orchestration-zh.md) / [讨论室](Discussion-Rooms-zh.md) |
+| `SessionService` | `session.proto` | 会话生命周期、排队插话、任务、分叉、编辑与撤回、导入、编排与讨论室 | [节点内部机制](Node-Internals-zh.md) / [多智能体编排](Orchestration-zh.md) / [讨论室](Discussion-Rooms-zh.md) |
 | `AgentService` | `agent.proto` | 列举节点上可用的编码智能体及探测到的模型、模式与选项 | [智能体驱动层](Agent-Drivers-zh.md) |
 | `EventService` | `event.proto` | 节点级 `Watch` 实时事件流（带 `boot` 与 `node_seq` 游标） | [事件与状态同步](Event-Sync-zh.md) |
 
