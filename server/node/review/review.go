@@ -48,9 +48,11 @@ type Manager struct {
 	blobs   *blobStore
 	publish func(*nodev1.Event)
 
-	mu     sync.Mutex
-	dirs   map[string]*dirActor
-	closed bool
+	mu        sync.Mutex
+	dirs      map[string]*dirActor
+	closed    bool
+	sweepStop chan struct{}
+	sweepDone chan struct{}
 }
 
 // NewManager creates a review Manager backed by st and blobsDir.
@@ -63,16 +65,59 @@ func NewManager(st *store.Store, blobsDir string, publish func(*nodev1.Event)) *
 	}
 }
 
-// Close stops the directories' owners, waiting for the requests they serve.
+// Close stops the directories' owners and any background sweeper, waiting for
+// them to finish.
 func (m *Manager) Close() {
 	m.mu.Lock()
 	m.closed = true
 	actors := slices.Collect(maps.Values(m.dirs))
+	sweepStop, sweepDone := m.sweepStop, m.sweepDone
 	m.mu.Unlock()
+	if sweepStop != nil {
+		close(sweepStop)
+		<-sweepDone
+	}
 	for _, a := range actors {
 		close(a.quit)
 		<-a.stopped
 	}
+}
+
+// SweepBlobs removes unreferenced blobs and leftover temp files older than before.
+func (m *Manager) SweepBlobs(before time.Time) error {
+	keep, err := m.store.ReferencedReviewBlobs()
+	if err != nil {
+		return err
+	}
+	return m.blobs.sweep(keep, before)
+}
+
+// StartSweeper runs SweepBlobs every interval with a grace period of grace
+// until Close is called.
+func (m *Manager) StartSweeper(interval, grace time.Duration) {
+	m.mu.Lock()
+	if m.closed || m.sweepStop != nil {
+		m.mu.Unlock()
+		return
+	}
+	stop, done := make(chan struct{}), make(chan struct{})
+	m.sweepStop, m.sweepDone = stop, done
+	m.mu.Unlock()
+	go func() {
+		defer close(done)
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-t.C:
+				if err := m.SweepBlobs(time.Now().Add(-grace)); err != nil {
+					slog.Warn("review blob sweep", "err", err)
+				}
+			case <-stop:
+				return
+			}
+		}
+	}()
 }
 
 func (m *Manager) actor(dir string) (*dirActor, error) {
@@ -398,7 +443,7 @@ func (a *dirActor) buildGitBaseline(ctx context.Context, head string) error {
 }
 
 func (a *dirActor) buildSnapshotBaseline() error {
-	snap, err := walkSnapshot(a.dir)
+	snap, err := walkSnapshot(a.dir, a.mgr.blobs)
 	if errors.Is(err, errTooLarge) {
 		a.setTooLarge()
 		return nil
@@ -406,12 +451,8 @@ func (a *dirActor) buildSnapshotBaseline() error {
 	if err != nil {
 		return err
 	}
-	var ovs []store.ReviewOverride
-	for p, data := range snap {
-		sha, err := a.mgr.blobs.put(data)
-		if err != nil {
-			return err
-		}
+	ovs := make([]store.ReviewOverride, 0, len(snap))
+	for p, sha := range snap {
 		ovs = append(ovs, store.ReviewOverride{Path: p, Present: true, BlobSHA: sha})
 	}
 	return a.setBaseline(modeSnapshot, "", ovs)
@@ -594,7 +635,7 @@ func (a *dirActor) listGit(ctx context.Context, l *listing) error {
 }
 
 func (a *dirActor) listSnapshot(l *listing) error {
-	snap, err := walkSnapshot(a.dir)
+	snap, err := walkSnapshot(a.dir, nil)
 	if errors.Is(err, errTooLarge) {
 		a.setTooLarge()
 		return nil
@@ -602,10 +643,25 @@ func (a *dirActor) listSnapshot(l *listing) error {
 	if err != nil {
 		return err
 	}
+	root, err := os.OpenRoot(a.dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	for _, p := range union(slices.Collect(maps.Keys(snap)), slices.Collect(maps.Keys(a.overrides))) {
-		disk, onDisk := snap[p]
-		sha := a.overrides[p].BlobSHA
-		if err := l.compare(p, sha, a.blob(sha), disk, onDisk); err != nil {
+		diskSHA, onDisk := snap[p]
+		baseSHA := a.overrides[p].BlobSHA
+		if baseSHA == diskSHA {
+			continue
+		}
+		var disk []byte
+		if onDisk {
+			disk, onDisk, _, err = readDisk(root, p, whole)
+			if err != nil {
+				return err
+			}
+		}
+		if err := l.compare(p, baseSHA, a.blob(baseSHA), disk, onDisk); err != nil {
 			return err
 		}
 	}

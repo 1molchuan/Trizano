@@ -6,6 +6,8 @@ import (
 	"os"
 	"path"
 	"strings"
+
+	"github.com/1molchuan/trizano/server/node/files"
 )
 
 // Package-level snapshot limits so tests can override them.
@@ -136,10 +138,11 @@ func isIgnored(rulesByDir map[string][]ignoreRule, rel string, isDir bool) bool 
 	return ignored
 }
 
-// walkSnapshot reads the files of dir that neither builtinIgnored nor a
-// .gitignore leaves out. It fails with errTooLarge past maxSnapshotFiles
-// files or a file past maxSnapshotFileSize.
-func walkSnapshot(dir string) (map[string][]byte, error) {
+// walkSnapshot hashes the files of dir that neither builtinIgnored nor a
+// .gitignore leaves out, storing each file in blobs when non-nil so only one
+// file is held in memory at a time. It fails with errTooLarge past
+// maxSnapshotFiles files or a file past maxSnapshotFileSize.
+func walkSnapshot(dir string, blobs *blobStore) (map[string]string, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
@@ -147,7 +150,7 @@ func walkSnapshot(dir string) (map[string][]byte, error) {
 	defer root.Close()
 
 	rules := make(map[string][]ignoreRule)
-	snap := make(map[string][]byte)
+	snap := make(map[string]string)
 	err = fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
@@ -176,7 +179,15 @@ func walkSnapshot(dir string) (map[string][]byte, error) {
 		if err != nil {
 			return nil
 		}
-		snap[p] = data
+		var sha string
+		if blobs != nil {
+			if sha, err = blobs.put(data); err != nil {
+				return err
+			}
+		} else {
+			sha = files.SHA256(data)
+		}
+		snap[p] = sha
 		return nil
 	})
 	if err != nil {
