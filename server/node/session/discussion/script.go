@@ -57,6 +57,7 @@ type askRequest struct {
 	outputs        []OutputSpec
 	parallel       bool
 	group          string
+	write          *bool
 }
 
 type askUserRequest struct {
@@ -541,6 +542,7 @@ func (r *roomVal) builtinAsk(th *starlark.Thread, _ *starlark.Builtin, args star
 	var outputsVal starlark.Value = starlark.None
 	parallel := true
 	var group string
+	var writeVal starlark.Value = starlark.None
 	if err := starlark.UnpackArgs("room.ask", args, kwargs,
 		"who", &whoVal,
 		"prompt", &prompt,
@@ -548,8 +550,19 @@ func (r *roomVal) builtinAsk(th *starlark.Thread, _ *starlark.Builtin, args star
 		"outputs?", &outputsVal,
 		"parallel?", &parallel,
 		"group?", &group,
+		"write?", &writeVal,
 	); err != nil {
 		return nil, err
+	}
+
+	var writePtr *bool
+	if writeVal != starlark.None {
+		b, ok := writeVal.(starlark.Bool)
+		if !ok {
+			return nil, fmt.Errorf("room.ask: write must be bool, got %s", writeVal.Type())
+		}
+		v := bool(b)
+		writePtr = &v
 	}
 
 	speakers, err := unpackParticipants("room.ask", whoVal)
@@ -571,6 +584,7 @@ func (r *roomVal) builtinAsk(th *starlark.Thread, _ *starlark.Builtin, args star
 		outputs:    outputs,
 		parallel:   parallel,
 		group:      strings.TrimSpace(group),
+		write:      writePtr,
 	}
 	for i, sp := range speakers {
 		req.speakerIDs[i] = sp.p.Id

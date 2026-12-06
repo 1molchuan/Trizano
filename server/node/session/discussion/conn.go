@@ -166,6 +166,7 @@ type activeSpeaker struct {
 	state                    string
 	graphNodeID              string
 	lastVisibleByParticipant map[string]string
+	canWrite                 bool
 	retried                  bool
 }
 
@@ -875,6 +876,10 @@ func (c *Conn) handleScriptReq(req scriptReq) {
 		req.reply <- scriptResp{}
 
 	case reqAsk:
+		if req.ask.write != nil && *req.ask.write && !ModeWritable(c.mode) {
+			req.reply <- scriptResp{err: errors.New("room.ask: 只读讨论模式不支持 write=True，请在模式清单中设置 writable: true")}
+			return
+		}
 		run.pendingReply = req.reply
 		c.dispatchAsk(req.ask)
 
@@ -1196,10 +1201,22 @@ func (c *Conn) dispatchSpeakerBatch(req askRequest, batch []*nodev1.DiscussionPa
 		sendAttachments = run.attachments
 	}
 
+	writableRoom := ModeWritable(c.mode)
 	for _, p := range batch {
 		c.setProgressState(p.Id, "running")
 		roleSpec, _ := ModeRole(c.mode, p.Role)
 		roleLabel := cmp.Or(roleSpec.GetLabel(), p.Role)
+		canWrite := c.speakerCanWrite(req, p)
+		if writableRoom {
+			if err := c.backend.SetWrite(c.ctx, p.NodeId, p.Session, canWrite); err != nil {
+				c.setProgressState(p.Id, "failed")
+				if run.tree != nil {
+					run.tree.addEntry(run.currentGroup, p, roleLabel, "failed")
+				}
+				c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, fmt.Sprintf("切换 %s 读写状态失败：%v", p.Name, err))
+				continue
+			}
+		}
 		base, uerr := c.backend.ReadUsage(c.ctx, p.NodeId, p.Session)
 		if uerr != nil {
 			c.setProgressState(p.Id, "failed")
@@ -1222,7 +1239,7 @@ func (c *Conn) dispatchSpeakerBatch(req askRequest, batch []*nodev1.DiscussionPa
 				outputs:       req.outputs,
 			})
 		}
-		prompt := c.buildPrompt(req, p, visible, steers)
+		prompt := c.buildPrompt(req, p, visible, steers, canWrite)
 		turnSeq, err := c.backend.Send(c.ctx, p.NodeId, p.Session, prompt, sendAttachments)
 		if err != nil {
 			c.setProgressState(p.Id, "failed")
@@ -1272,6 +1289,7 @@ func (c *Conn) dispatchSpeakerBatch(req askRequest, batch []*nodev1.DiscussionPa
 			state:                    "running",
 			graphNodeID:              graphNodeID,
 			lastVisibleByParticipant: lastVisible,
+			canWrite:                 canWrite,
 		}
 		if base != nil {
 			sp.baseInput = base.TotalInputTokens
@@ -1927,7 +1945,7 @@ func (c *Conn) syncPendingPrompts(sp *activeSpeaker, prompts []*nodev1.WatchProm
 		c.emit(driver.Upsert{Item: cp})
 	}
 
-	roleSpec, _ := ModeRole(c.mode, p.Role)
+	writableRoom := ModeWritable(c.mode)
 	for _, pq := range prompts {
 		proxyID := fmt.Sprintf("proxy-%s-%s", p.Id, pq.ItemId)
 		c.proxyMu.Lock()
@@ -1946,7 +1964,7 @@ func (c *Conn) syncPendingPrompts(sp *activeSpeaker, prompts []*nodev1.WatchProm
 			}
 		}
 
-		readOnlyPlan := kind == nodev1.PromptKind_PROMPT_KIND_PLAN && !roleSpec.GetCanEdit()
+		readOnlyPlan := kind == nodev1.PromptKind_PROMPT_KIND_PLAN && !sp.canWrite
 		title := strings.TrimSpace(pq.Title)
 		if title == "" {
 			title = "等待确认"
@@ -1959,6 +1977,9 @@ func (c *Conn) syncPendingPrompts(sp *activeSpeaker, prompts []*nodev1.WatchProm
 		var opts []*nodev1.PromptOption
 		for _, o := range pq.Options {
 			if readOnlyPlan && (o.Kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE || o.Kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS) {
+				continue
+			}
+			if writableRoom && o.Kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS {
 				continue
 			}
 			cp := proto.Clone(o).(*nodev1.PromptOption)
@@ -2154,6 +2175,17 @@ func (c *Conn) emitNotice(level nodev1.NoticeLevel, text string) {
 	}})
 }
 
+func (c *Conn) speakerCanWrite(req askRequest, p *nodev1.DiscussionParticipant) bool {
+	if !ModeWritable(c.mode) {
+		return false
+	}
+	if req.write != nil {
+		return *req.write
+	}
+	roleSpec, _ := ModeRole(c.mode, p.Role)
+	return roleSpec.GetCanEdit()
+}
+
 func (c *Conn) readOnlyRules() string {
 	return "本讨论为只读分析，不要修改、创建或删除工作区文件。可以使用读文件和搜索工具。" + shellro.Summary()
 }
@@ -2161,7 +2193,7 @@ func (c *Conn) readOnlyRules() string {
 // buildPrompt constructs the bounded XML <discussion_context> prompt for one
 // participant in the current ask. Attribute names (preset, round, phase, role,
 // participant) remain stable for compatibility with tests and transcripts.
-func (c *Conn) buildPrompt(req askRequest, p *nodev1.DiscussionParticipant, visible []transcriptRecord, steers []string) string {
+func (c *Conn) buildPrompt(req askRequest, p *nodev1.DiscussionParticipant, visible []transcriptRecord, steers []string, canWrite bool) string {
 	run := c.run
 	roleSpec, _ := ModeRole(c.mode, p.Role)
 	roleLabel := cmp.Or(roleSpec.GetLabel(), p.Role)
@@ -2175,10 +2207,12 @@ func (c *Conn) buildPrompt(req askRequest, p *nodev1.DiscussionParticipant, visi
 		c.mode.Id, fmt.Sprintf("%d", roundNum), run.stageName, roleLabel, p.Name)
 	b.WriteString("规则：\n")
 	ruleIdx := 1
-	if !roleSpec.GetCanEdit() {
+	if canWrite {
+		fmt.Fprintf(&b, "%d. 本步可以修改当前讨论分支（独立 worktree）里的文件并运行命令，其他成员会看到你的改动。\n", ruleIdx)
+	} else {
 		fmt.Fprintf(&b, "%d. %s\n", ruleIdx, c.readOnlyRules())
-		ruleIdx++
 	}
+	ruleIdx++
 	if roleSpec.GetPrompt() != "" {
 		fmt.Fprintf(&b, "%d. 角色定位：%s\n", ruleIdx, roleSpec.GetPrompt())
 		ruleIdx++

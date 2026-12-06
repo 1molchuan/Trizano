@@ -247,6 +247,11 @@ func newTestConn(t *testing.T, opts Options) (*Conn, error) {
 }
 
 // fakeBackend drives discussion.Conn deterministically in unit tests.
+type setWriteCall struct {
+	participantID string
+	write         bool
+}
+
 type fakeBackend struct {
 	mu           sync.Mutex
 	conn         *Conn
@@ -257,6 +262,9 @@ type fakeBackend struct {
 	interrupted  []string
 	answered     []string
 	createErrFor map[string]error
+	setWrites    []setWriteCall
+	diffText     string
+	diffDirs     []string
 }
 
 type fakeParticipant struct {
@@ -413,9 +421,22 @@ func (b *fakeBackend) WaitIdle(_ context.Context, _, session string, _ time.Dura
 	return nil
 }
 
-func (b *fakeBackend) SetWrite(context.Context, string, string, bool) error { return nil }
+func (b *fakeBackend) SetWrite(_ context.Context, _, session string, write bool) error {
+	b.mu.Lock()
+	if p := b.sessions[session]; p != nil {
+		b.setWrites = append(b.setWrites, setWriteCall{participantID: p.spec.ParticipantID, write: write})
+	}
+	b.mu.Unlock()
+	return nil
+}
 
-func (b *fakeBackend) Diff(context.Context, string) (string, error) { return "", nil }
+func (b *fakeBackend) Diff(_ context.Context, dir string) (string, error) {
+	b.mu.Lock()
+	b.diffDirs = append(b.diffDirs, dir)
+	out := b.diffText
+	b.mu.Unlock()
+	return out, nil
+}
 
 func (b *fakeBackend) complete(p *fakeParticipant, reply string, tokens int64, cost float64) {
 	b.completeWithDenied(p, reply, tokens, cost, nil)
@@ -1333,4 +1354,258 @@ func TestDeniedRetry(t *testing.T) {
 			t.Fatalf("warn notices = %v, want %q", warnNotices, wantWarn)
 		}
 	})
+}
+
+// Q2 #1, #2, #3: ask(write=) error in read-only room, SetWrite & legacy canEdit defaults,
+// and write-step vs read-step prompt rules.
+func TestWritableRoomDispatchAndPrompts(t *testing.T) {
+	const writeRule = "本步可以修改当前讨论分支（独立 worktree）里的文件并运行命令，其他成员会看到你的改动。"
+
+	t.Run("read-only room rejects ask(write=True)", func(t *testing.T) {
+		mode := customScriptMode("ro-write-err", `
+def run(room):
+    room.stage("非法写")
+    room.ask(room.chair, "尝试修改", write = True)
+`, []*nodev1.DiscussionRole{{Id: "member", Label: "成员", MinCount: 2}}, 2)
+
+		fb := newFakeBackend()
+		cfg := &nodev1.DiscussionConfig{
+			Preset: "ro-write-err",
+			Participants: []*nodev1.DiscussionParticipant{
+				{Id: "p1", Name: "Alice", Agent: "claude", Role: "member"},
+				{Id: "p2", Name: "Bob", Agent: "codex", Role: "member"},
+			},
+			ChairParticipantId: "p1",
+			MaxRounds:          2,
+			ModeSnapshot:       mode,
+		}
+		conn, err := NewConn(Options{RoomSession: "sessions/ro-w", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		fb.conn = conn
+
+		_ = conn.Send(driver.Input{Text: "测试只读报错"})
+		_, end := collectUntilTurnEnd(t, conn)
+		if end.Err == nil || !strings.Contains(end.Err.Error(), "writable") {
+			t.Fatalf("expected writable error in read-only room, got: %v", end.Err)
+		}
+		fb.mu.Lock()
+		gotSetWrites := slices.Clone(fb.setWrites)
+		fb.mu.Unlock()
+		if len(gotSetWrites) != 0 {
+			t.Fatalf("read-only room must not call SetWrite, got %+v", gotSetWrites)
+		}
+	})
+
+	t.Run("writable room toggles SetWrite and prompt rules across write and read steps", func(t *testing.T) {
+		mode := customScriptMode("impl-review", `
+def run(room):
+    coder = room.by_role("coder")
+    reviewer = room.by_role("reviewer")
+    room.stage("代码实现")
+    room.ask(coder, "实现改动", see = "none", write = True)
+    room.stage("代码评审")
+    room.ask(coder + reviewer, "评审改动", see = "new", parallel = False)
+`, []*nodev1.DiscussionRole{
+			{Id: "coder", Label: "实现者", MinCount: 1, MaxCount: 1, IsChair: true},
+			{Id: "reviewer", Label: "评审者", MinCount: 1, MaxCount: 2},
+		}, 4)
+		mode.Writable = true
+
+		fb := newFakeBackend()
+		fb.onSend = func(p *fakeParticipant, _ string, _ int64) {
+			fb.complete(p, "完成", 20, 0.01)
+		}
+		cfg := &nodev1.DiscussionConfig{
+			Preset: "impl-review",
+			Participants: []*nodev1.DiscussionParticipant{
+				{Id: "p1", Name: "Coder", Agent: "claude", Role: "coder"},
+				{Id: "p2", Name: "Reviewer", Agent: "codex", Role: "reviewer"},
+			},
+			ChairParticipantId: "p1",
+			MaxRounds:          4,
+			ModeSnapshot:       mode,
+		}
+		conn, err := NewConn(Options{RoomSession: "sessions/w-toggle", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		fb.conn = conn
+
+		_ = conn.Send(driver.Input{Text: "实现并评审"})
+		_, end := collectUntilTurnEnd(t, conn)
+		if end.Err != nil {
+			t.Fatalf("unexpected error: %v", end.Err)
+		}
+
+		wantCalls := []setWriteCall{
+			{participantID: "p1", write: true},
+			{participantID: "p1", write: false},
+			{participantID: "p2", write: false},
+		}
+		fb.mu.Lock()
+		gotCalls := slices.Clone(fb.setWrites)
+		var coderPrompts, reviewerPrompts []string
+		for _, p := range fb.sessions {
+			switch p.spec.ParticipantID {
+			case "p1":
+				coderPrompts = slices.Clone(p.promptsSent)
+			case "p2":
+				reviewerPrompts = slices.Clone(p.promptsSent)
+			}
+		}
+		fb.mu.Unlock()
+
+		if !slices.Equal(gotCalls, wantCalls) {
+			t.Fatalf("SetWrite calls = %+v, want %+v", gotCalls, wantCalls)
+		}
+		if len(coderPrompts) != 2 || len(reviewerPrompts) != 1 {
+			t.Fatalf("prompt counts coder=%d reviewer=%d, want 2 and 1", len(coderPrompts), len(reviewerPrompts))
+		}
+		// Write step prompt has write rule and not read-only rule.
+		if !strings.Contains(coderPrompts[0], writeRule) || strings.Contains(coderPrompts[0], shellro.Summary()) {
+			t.Fatalf("write-step prompt mismatch:\n%s", coderPrompts[0])
+		}
+		// Read step prompts have read-only rule and not write rule.
+		for _, pr := range []string{coderPrompts[1], reviewerPrompts[0]} {
+			if !strings.Contains(pr, shellro.Summary()) || strings.Contains(pr, writeRule) {
+				t.Fatalf("read-step prompt mismatch:\n%s", pr)
+			}
+		}
+	})
+
+	t.Run("legacy canEdit role defaults to write=True when write omitted", func(t *testing.T) {
+		mode := customScriptMode("legacy-edit", `
+def run(room):
+    room.stage("默认步")
+    room.ask(room.participants, "默认权限", see = "none", parallel = False)
+    room.stage("显式只读")
+    room.ask(room.by_role("editor"), "只读复核", see = "new", write = False)
+`, []*nodev1.DiscussionRole{
+			{Id: "editor", Label: "编辑者", CanEdit: true, MinCount: 1, MaxCount: 1, IsChair: true},
+			{Id: "reader", Label: "审阅者", CanEdit: false, MinCount: 1, MaxCount: 1},
+		}, 4)
+
+		fb := newFakeBackend()
+		fb.onSend = func(p *fakeParticipant, _ string, _ int64) {
+			fb.complete(p, "完成", 20, 0.01)
+		}
+		cfg := &nodev1.DiscussionConfig{
+			Preset: "legacy-edit",
+			Participants: []*nodev1.DiscussionParticipant{
+				{Id: "p1", Name: "Editor", Agent: "claude", Role: "editor"},
+				{Id: "p2", Name: "Reader", Agent: "codex", Role: "reader"},
+			},
+			ChairParticipantId: "p1",
+			MaxRounds:          4,
+			ModeSnapshot:       mode,
+		}
+		conn, err := NewConn(Options{RoomSession: "sessions/legacy", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		fb.conn = conn
+
+		_ = conn.Send(driver.Input{Text: "旧版 canEdit 默认测试"})
+		_, end := collectUntilTurnEnd(t, conn)
+		if end.Err != nil {
+			t.Fatalf("unexpected error: %v", end.Err)
+		}
+
+		wantCalls := []setWriteCall{
+			{participantID: "p1", write: true},
+			{participantID: "p2", write: false},
+			{participantID: "p1", write: false},
+		}
+		fb.mu.Lock()
+		gotCalls := slices.Clone(fb.setWrites)
+		fb.mu.Unlock()
+		if !slices.Equal(gotCalls, wantCalls) {
+			t.Fatalf("SetWrite calls = %+v, want %+v", gotCalls, wantCalls)
+		}
+	})
+}
+
+// Q2 #6: writable room strips PROMPT_OPTION_KIND_ALLOW_ALWAYS from proxied approvals.
+func TestWritableRoomProxyStripsAllowAlways(t *testing.T) {
+	mode := customScriptMode("w-proxy", `
+def run(room):
+    room.stage("修改")
+    room.ask(room.chair, "运行测试", see = "none", write = True)
+`, []*nodev1.DiscussionRole{{Id: "member", Label: "成员", MinCount: 2}}, 2)
+	mode.Writable = true
+
+	fb := newFakeBackend()
+	pReady := make(chan *fakeParticipant, 1)
+	fb.onSend = func(p *fakeParticipant, _ string, _ int64) {
+		fb.needsInput(p, &nodev1.WatchPrompt{
+			ItemId: "cmd-1",
+			Kind:   nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
+			Title:  "运行命令",
+			Body:   "go test ./...",
+			Options: []*nodev1.PromptOption{
+				{Id: "once", Label: "允许一次", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
+				{Id: "always", Label: "本会话总是允许", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS},
+				{Id: "deny", Label: "拒绝", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY},
+			},
+		})
+		pReady <- p
+	}
+	cfg := &nodev1.DiscussionConfig{
+		Preset: "w-proxy",
+		Participants: []*nodev1.DiscussionParticipant{
+			{Id: "p1", Name: "Alice", Agent: "claude", Role: "member"},
+			{Id: "p2", Name: "Bob", Agent: "codex", Role: "member"},
+		},
+		ChairParticipantId: "p1",
+		MaxRounds:          2,
+		ModeSnapshot:       mode,
+	}
+	conn, err := NewConn(Options{RoomSession: "sessions/w-proxy", Workspace: "workspaces/1", Config: cfg, Backend: fb})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fb.conn = conn
+
+	_ = conn.Send(driver.Input{Text: "测试代理审批过滤"})
+
+	var proxyItem *nodev1.Item
+	deadline := time.After(3 * time.Second)
+	for proxyItem == nil {
+		select {
+		case ev := <-conn.Events():
+			if u, ok := ev.(driver.Upsert); ok && u.Item.Id == "proxy-p1-cmd-1" {
+				proxyItem = u.Item
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for proxy prompt")
+		}
+	}
+
+	opts := proxyItem.GetPrompt().GetOptions()
+	var gotIDs []string
+	for _, o := range opts {
+		if o.Kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS {
+			t.Fatalf("writable room proxy prompt must not include ALLOW_ALWAYS: %+v", opts)
+		}
+		gotIDs = append(gotIDs, o.Id)
+	}
+	if !slices.Equal(gotIDs, []string{"once", "deny"}) {
+		t.Fatalf("proxy options = %v, want [once deny]", gotIDs)
+	}
+
+	if err := conn.Answer(proxyItem, "once", ""); err != nil {
+		t.Fatalf("conn.Answer: %v", err)
+	}
+	p := <-pReady
+	fb.complete(p, "完成", 10, 0.01)
+	_, end := collectUntilTurnEnd(t, conn)
+	if end.Err != nil {
+		t.Fatalf("unexpected error: %v", end.Err)
+	}
 }
