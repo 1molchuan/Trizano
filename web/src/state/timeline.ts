@@ -12,13 +12,15 @@ export type TimelineStep = { timeline: SessionTimeline } | "stale" | "gap";
 /**
  * Applies an event that moves a timeline to ev.rev. Events at or below the
  * timeline's rev are already reflected ("stale"); events beyond rev+1 mean
- * some were missed and the timeline must be reloaded ("gap"). Of a timeline
- * without its earlier turns, an item it lacks that was created before its
- * first item is one of those turns and stays out.
+ * some were missed and the timeline must be reloaded ("gap"). Removals on a
+ * truncated timeline (earlier > 0) also trigger a reload so earlier stays
+ * accurate. Of a timeline without its earlier turns, an item it lacks that was
+ * created before its first item is one of those turns and stays out.
  */
 export function applyItems(timeline: SessionTimeline, ev: ItemsChanged): TimelineStep {
   const order = position(timeline, ev.rev);
   if (order !== "next") return order;
+  if (timeline.earlier > 0 && ev.remove.length > 0) return "gap";
   const removed = new Set(ev.remove);
   const items = timeline.items.filter((it) => !removed.has(it.id));
   for (const it of ev.upsert) {

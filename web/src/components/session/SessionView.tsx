@@ -6,6 +6,8 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
+import type { Item } from "@trizano/proto/node/v1/item";
+
 import { PaneArea } from "~/components/panes/PaneArea";
 import { askInSideChat } from "~/components/panes/sidechat/SideChatPane";
 import { ChatHeader } from "~/components/session/ChatHeader";
@@ -20,7 +22,6 @@ import { Timeline } from "~/components/session/timeline/Timeline";
 import { TimelineSearchBar } from "~/components/session/timeline/TimelineSearchBar";
 import { useSessionHandlers } from "~/components/session/useSessionHandlers";
 import { Button } from "~/components/ui/button";
-import { confirm } from "~/components/ui/confirm";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
 import { Spinner } from "~/components/ui/spinner";
 import { useSwipeDrawers } from "~/hooks/useSwipeDrawers";
@@ -37,6 +38,7 @@ import type { SubagentRef } from "~/lib/subagents";
 import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { annotationsStore, useScopeAnnotations } from "~/state/annotations";
+import { enterEditDraft, useDraft } from "~/state/drafts";
 import { panes, useGitView, useLayout, usePaneViewOf, useTimelineJump, wsKey } from "~/state/panes";
 import { splitSession, usePaneFocused } from "~/state/split";
 import { sessionIdOf, timelineKey, useAppStore, useNode, useSession, useTimeline } from "~/state/store";
@@ -77,6 +79,7 @@ export function SessionView({
   const [swipeEl, setSwipeEl] = useState<HTMLDivElement | null>(null);
   const mainWidth = useWidth(main);
   const scope = timelineKey(nodeId, sessionName);
+  const editingItemId = useDraft(scope).edit?.item;
   const annotations = useScopeAnnotations(scope);
   const layout = useLayout(scope);
   const paneView = usePaneViewOf(scope);
@@ -173,27 +176,11 @@ export function SessionView({
     [nodeId, sessionName, showMade],
   );
 
-  const handleRewind = useCallback(
-    async (toTurn: number) => {
-      const yes = await confirm({
-        title: `回滚到第 ${toTurn} 轮？`,
-        description: `第 ${toTurn} 轮之后的对话记录将被永久截断并重置会话状态（如需保留原记录，请使用「分叉」）。`,
-        action: "回滚",
-        destructive: true,
-      });
-      if (!yes) return;
-      const res = await attempt("回滚会话失败", () =>
-        nodeApi(nodeId).sessions.rewindSession({ session: sessionName, toTurn }),
-      );
-      if (!res?.session) return;
-      putSession(nodeId, res.session);
-      void loadTimeline(nodeId, sessionName);
-      toast("会话已回滚", res.droppedTurns > 0 ? `已移除后续 ${res.droppedTurns} 轮对话` : `已定位到第 ${toTurn} 轮`, {
-        tone: "success",
-        duration: 2500,
-      });
+  const handleEditMessage = useCallback(
+    (item: Item, turnIndex: number) => {
+      if (item.body.case === "user") enterEditDraft(scope, item.id, turnIndex, item.body.value);
     },
-    [nodeId, sessionName],
+    [scope],
   );
 
   const quote = useCallback((itemId: string, text: string) => annotationsStore.add(scope, itemId, text, ""), [scope]);
@@ -312,7 +299,8 @@ export function SessionView({
                 onAnswer={handlers.onAnswer}
                 onHandoff={(cutoffTurn = 0) => openHandoff(cutoffTurn)}
                 onFork={isDiscussion ? undefined : (cutoffTurn) => void handleFork(cutoffTurn)}
-                onRewind={isDiscussion ? undefined : (toTurn) => void handleRewind(toTurn)}
+                onEditMessage={handleEditMessage}
+                editingItemId={editingItemId}
                 onOpenFile={handlers.onOpenFile}
                 onRunCommand={handlers.onRunCommand}
                 resolveMediaUrl={handlers.resolveMediaUrl}

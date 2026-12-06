@@ -1,6 +1,6 @@
 // Adapted from t3code (MIT License, see web/LICENSE-t3code): apps/web/src/components/chat/ComposerSurface.tsx.
 
-import { BookmarkIcon, ClockIcon, MessageSquareIcon, PaperclipIcon, SparklesIcon, Trash2Icon, UsersIcon, XIcon, ZapIcon } from "lucide-react";
+import { BookmarkIcon, ClockIcon, MessageSquareIcon, PaperclipIcon, PencilIcon, SparklesIcon, Trash2Icon, UsersIcon, XIcon, ZapIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useOptimistic, useRef, useState, useTransition, type DragEvent, type ReactNode } from "react";
 
 import type { Agent } from "@trizano/proto/node/v1/agent";
@@ -21,7 +21,6 @@ import { isDiscussionSession } from "~/lib/discussion";
 import { fileIcon } from "~/lib/fileIcon";
 import { formatBytes } from "~/lib/format";
 import { useCommand } from "~/lib/keybindings";
-import { markInterrupted } from "~/lib/notifications";
 import { isMac } from "~/lib/platform";
 import { useSetting, type DeviceSettings } from "~/lib/settings";
 import { mergeSkillCommands, useWorkspaceSkills } from "~/lib/skills";
@@ -32,7 +31,7 @@ import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { panes, wsKey } from "~/state/panes";
 import { focusKnowledge } from "~/state/knowledge";
-import { unsentText, updateDraft, useDraft, type DraftAttachment, type PromptDraft } from "~/state/drafts";
+import { exitEditDraft, unsentText, updateDraft, useDraft, type DraftAttachment, type PromptDraft } from "~/state/drafts";
 import { paneFocused, usePaneFocused } from "~/state/split";
 import { timelineKey, useAppStore, useCommands, useNode } from "~/state/store";
 import { putSession } from "~/state/sync";
@@ -45,6 +44,13 @@ import { WebAnnotationDock } from "./WebAnnotationDock";
 import { ChangesDock } from "./ChangesDock";
 import { useCommandMenu, type MenuSource } from "./CommandMenu";
 import { ContextRing } from "./ContextRing";
+import {
+  EditConfirmDialog,
+  interruptWithWithdraw,
+  submitEditMessage,
+  type EditConfirmChoice,
+  type EditConfirmSpec,
+} from "./EditConfirmDialog";
 import { ModelPicker, type ModelChoice } from "./ModelPicker";
 import { ModeMenu } from "./ModeMenu";
 import { usePendingPrompts, usePromptSlots, type AnswerFn, type MarkdownHandlers } from "./PendingPromptPanel";
@@ -81,10 +87,12 @@ export function isSendKey(e: Pick<KeyboardEvent, "key" | "shiftKey" | "metaKey" 
 export function Composer({
   placeholder,
   running,
+  stopping = false,
   disabled,
   onSend,
   onSteer,
   onStop,
+  edit,
   footer,
   above,
   below,
@@ -104,10 +112,17 @@ export function Composer({
 }: {
   placeholder: string;
   running: boolean;
+  stopping?: boolean;
   disabled?: boolean;
   onSend: (text: string, attachments: UploadedAttachment[]) => Promise<boolean>;
   onSteer?: (text: string, attachments: UploadedAttachment[]) => Promise<boolean>;
   onStop?: () => void;
+  edit?: {
+    item: string;
+    turnIndex: number;
+    onCancel: () => void;
+    onSend: (text: string, attachments: UploadedAttachment[]) => Promise<boolean>;
+  };
   footer: ReactNode;
   above?: ReactNode;
   below?: ReactNode;
@@ -154,9 +169,11 @@ export function Composer({
   const readyAttachments = attachments.flatMap((a) => (a.uploaded ? [a.uploaded] : []));
   const delegationTokens = extractDelegationTokens(text);
   const hasContent = text.trim() !== "" || readyAttachments.length > 0 || hasExtraContent;
+  const isWithdraw = !!edit && text.trim() === "" && attachments.length === 0;
   const canAttach = !!uploadNodeId && !disabled && !onSubmit;
   const canSend = hasContent && !uploading && (!running || queued !== undefined) && !sending && !disabled;
-  const canSteer = running && hasContent && !uploading && !sending && !disabled && !onSubmit && !!onSteer;
+  const canEditSend = !!edit && !uploading && !sending && !disabled;
+  const canSteer = !edit && running && hasContent && !uploading && !sending && !disabled && !onSubmit && !!onSteer;
 
   const stashCurrent = () => {
     const trimmed = text.trim();
@@ -193,32 +210,41 @@ export function Composer({
     return () => observer.disconnect();
   }, [onHeightChange]);
 
+  const editItem = edit?.item;
+  useEffect(() => {
+    if (editItem) inputRef.current?.focus();
+  }, [editItem]);
+
   useLayoutEffect(() => {
     if (onHeightChange) onHeightChange(rootRef.current!.offsetHeight);
-  }, [attached, onHeightChange]);
+  }, [attached, !!edit, onHeightChange]);
 
-  // Esc stops a running turn once nothing over the page takes it: at once from the input, else only
-  // on a second press within ESC_ARM_MS, with a hint between, so an Esc meant for something gone never ends a long turn.
+  // Esc cancels edit mode immediately; otherwise stops a running turn once nothing over the page takes it
+  // (at once from the input, else on a second press within ESC_ARM_MS).
   const [stopArmed, setStopArmed] = useState(false);
   useEffect(() => {
     if (!stopArmed) return;
     const t = setTimeout(() => setStopArmed(false), ESC_ARM_MS);
     return () => clearTimeout(t);
   }, [stopArmed]);
+  useEffect(() => {
+    if (!running || edit) setStopArmed(false);
+  }, [running, edit]);
+  const takesEsc = () => {
+    const focus = document.activeElement;
+    if (rootRef.current!.contains(focus)) return true;
+    return !focus?.closest("input, textarea, select, [contenteditable]") && !rootRef.current!.closest("[data-pane]") && paneFocused(paneId);
+  };
+  useOverlay("composer", !!edit, () => edit!.onCancel(), takesEsc);
   useOverlay(
     "composer",
-    running && !!onStop,
+    running && !!onStop && !edit,
     () => {
-      if (document.activeElement !== inputRef.current && !stopArmed) return setStopArmed(true);
+      if (document.activeElement !== inputRef.current && !stopArmed && !stopping) return setStopArmed(true);
       setStopArmed(false);
       onStop!();
     },
-    // The composer holding focus takes it; with focus in no field, the conversation's own (not a pane's) on the focused side.
-    () => {
-      const focus = document.activeElement;
-      if (rootRef.current!.contains(focus)) return true;
-      return !focus?.closest("input, textarea, select, [contenteditable]") && !rootRef.current!.closest("[data-pane]") && paneFocused(paneId);
-    },
+    takesEsc,
   );
 
   // Revoke local preview URLs when the composer unmounts, unless a draft the caller holds keeps them.
@@ -293,7 +319,17 @@ export function Composer({
     setAttachments((prev) => prev.filter((a) => !keys.has(a.key)));
     inputRef.current?.focus();
   };
-  const submit = () => (onSubmit ? onSubmit() : void send());
+  const sendEdit = async () => {
+    if (!edit || !canEditSend || inFlight.current) return;
+    inFlight.current = true;
+    setSending(true);
+    const ok = await edit.onSend(text.trim(), readyAttachments).finally(() => {
+      inFlight.current = false;
+      setSending(false);
+    });
+    if (ok) inputRef.current?.focus();
+  };
+  const submit = () => (edit ? void sendEdit() : onSubmit ? onSubmit() : void send());
   const send = async () => {
     if (canSend) await deliver(onSend);
   };
@@ -321,14 +357,31 @@ export function Composer({
     inputRef.current?.focus();
   };
 
+  const topCard = edit ? (
+    <div className="flex items-center gap-1.5 px-4 pt-2 text-muted-foreground text-xs">
+      <PencilIcon className="size-3 shrink-0 text-primary" />
+      <span>正在编辑第 {edit.turnIndex} 轮的消息</span>
+      <span aria-hidden>·</span>
+      <button
+        type="button"
+        onClick={edit.onCancel}
+        className="cursor-pointer rounded px-1 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      >
+        取消
+      </button>
+    </div>
+  ) : (
+    attached
+  );
+
   return (
     <div ref={rootRef} data-composer className={cn("relative", disabled && "opacity-60")}>
-      {stopArmed && (
+      {(stopArmed || (running && stopping && !edit)) && (
         <div
           role="status"
           className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-full border border-border bg-popover/95 px-3 py-1 text-popover-foreground text-xs shadow-panel-sm backdrop-blur-md"
         >
-          再按一次 Esc 停止当前回复
+          {running && stopping && !edit ? "正在停止… 再按一次强制结束" : "再按一次 Esc 停止当前回复"}
         </div>
       )}
       {commandMenu.popup}
@@ -336,6 +389,7 @@ export function Composer({
       {queued && queued.items.length > 0 && (
         <QueuedList
           {...queued}
+          editDisabled={!!edit}
           onEdit={async (i) => {
             await queued.onEdit(i);
             inputRef.current?.focus();
@@ -343,7 +397,7 @@ export function Composer({
         />
       )}
       {/* A card over the input continues into it: one surface, the input's top edge the line between. */}
-      {attached && <div className="rounded-t-composer border border-input border-b-0 bg-card pb-2">{attached}</div>}
+      {topCard && <div className="rounded-t-composer border border-input border-b-0 bg-card pb-2">{topCard}</div>}
       <div
         onDragEnter={(e) => {
           const kind = dragKind(e);
@@ -395,7 +449,7 @@ export function Composer({
         }}
         className={cn(
           "relative rounded-composer bg-card shadow-composer transition-shadow focus-within:shadow-composer-focus",
-          attached && "rounded-t-none",
+          topCard && "rounded-t-none",
           dragging && "ring-2 ring-primary/60",
         )}
       >
@@ -596,15 +650,33 @@ export function Composer({
               </Button>
             </Hint>
           )}
-          {primary ?? (
-            <SendButton
-              running={running && !onSubmit}
-              empty={!hasContent}
-              disabled={onSubmit ? !!disabled : !canSend}
-              queues={queued !== undefined}
-              onSend={submit}
-              onStop={onStop}
-            />
+          {edit ? (
+            isWithdraw ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="destructive"
+                disabled={!canEditSend}
+                onClick={() => void sendEdit()}
+                className="h-8 shrink-0 rounded-full px-3"
+              >
+                撤回
+              </Button>
+            ) : (
+              <SendButton running={false} empty={false} disabled={!canEditSend} onSend={() => void sendEdit()} />
+            )
+          ) : (
+            primary ?? (
+              <SendButton
+                running={running && !onSubmit}
+                stopping={stopping}
+                empty={!hasContent}
+                disabled={onSubmit ? !!disabled : !canSend}
+                queues={queued !== undefined}
+                onSend={submit}
+                onStop={onStop}
+              />
+            )
           )}
         </div>
       </div>
@@ -657,11 +729,13 @@ function AttachmentChip({ item, nodeId, onRemove }: { item: DraftAttachment; nod
 /** Messages waiting for the turn to end, oldest first, each to steer immediately, take back into the input, or drop. */
 function QueuedList({
   items,
+  editDisabled = false,
   onEdit,
   onRemove,
   onSteer,
 }: {
   items: QueuedMessage[];
+  editDisabled?: boolean;
   onEdit(i: number): Promise<void>;
   onRemove(i: number): void;
   onSteer?(i: number): void;
@@ -689,7 +763,7 @@ function QueuedList({
           <Button
             variant="ghost"
             size="xs"
-            disabled={editing !== undefined}
+            disabled={editDisabled || editing !== undefined}
             onClick={() => {
               setEditing(i);
               void onEdit(i).finally(() => setEditing(undefined));
@@ -793,7 +867,7 @@ export function SessionComposer({
     [serverQueue],
   );
   // The draft outlives this view: another session opened in its place leaves it for when this one shows again.
-  const { text, attachments, prompt: promptDraft } = useDraft(scope);
+  const { text, attachments, prompt: promptDraft, edit } = useDraft(scope);
   const setText = (next: string | ((prev: string) => string)) =>
     updateDraft(scope, (d) => ({ ...d, text: typeof next === "function" ? next(d.text) : next }));
   const setAttachments = (next: DraftAttachment[] | ((prev: DraftAttachment[]) => DraftAttachment[])) =>
@@ -803,6 +877,23 @@ export function SessionComposer({
   const isDiscussion = isDiscussionSession(session);
   const hasDiscussionEntries = useMemo(() => (items ?? []).some((it) => it.body.case === "discussion"), [items]);
   const [summarizing, setSummarizing] = useState(false);
+  const [editConfirm, setEditConfirm] = useState<{ spec: EditConfirmSpec; resolve: (choice: EditConfirmChoice) => void }>();
+  const [stops, setStops] = useState(0);
+
+  // Leave edit mode and restore the saved draft if the edited message disappears from the timeline.
+  useEffect(() => {
+    if (edit && items !== undefined && !items.some((it) => it.id === edit.item)) {
+      exitEditDraft(scope);
+    }
+  }, [edit, items, scope]);
+
+  const askEditConfirm = (spec: EditConfirmSpec) =>
+    new Promise<EditConfirmChoice>((resolve) => setEditConfirm({ spec, resolve }));
+
+  const handleStop = () => {
+    setStops((n) => n + 1);
+    void interruptWithWithdraw(nodeId, session.name, scope).finally(() => setStops((n) => n - 1));
+  };
 
   const summarizeNow = async () => {
     if (summarizing) return;
@@ -851,7 +942,7 @@ export function SessionComposer({
 
   const pending = usePendingPrompts(items, onBackToBottom);
   const slots = usePromptSlots({
-    item: pending.item,
+    item: edit ? undefined : pending.item,
     nav: pending.nav,
     agentTitle: agent?.title ?? session.agent,
     text,
@@ -865,25 +956,49 @@ export function SessionComposer({
   });
 
   return (
-    <Composer
-      placeholder={
-        slots.placeholder ??
-        placeholder ??
-        (isDiscussion
-          ? running
-            ? "输入插话（Enter 排队，Alt+Enter 注入下一轮 · @ 参与者）"
-            : "向讨论室发言（@ 参与者定向提问 · /summarize 立即总结）"
-          : running
-            ? "继续输入（回车排队，Alt+Enter 立即插话）"
-            : "继续对话")
-      }
-      running={running}
-      text={text}
-      onTextChange={setText}
-      attachments={attachments}
-      onAttachmentsChange={setAttachments}
-      uploadNodeId={nodeId}
-      hasExtraContent={annotations.length > 0 || webAnnotations.length > 0}
+    <>
+      <Composer
+        placeholder={
+          edit
+            ? "修改消息，清空发送即撤回"
+            : slots.placeholder ??
+              placeholder ??
+              (isDiscussion
+                ? running
+                  ? "输入插话（Enter 排队，Alt+Enter 注入下一轮 · @ 参与者）"
+                  : "向讨论室发言（@ 参与者定向提问 · /summarize 立即总结）"
+                : running
+                  ? "继续输入（回车排队，Alt+Enter 立即插话）"
+                  : "继续对话")
+        }
+        running={running}
+        stopping={stops > 0}
+        text={text}
+        onTextChange={setText}
+        attachments={attachments}
+        onAttachmentsChange={setAttachments}
+        uploadNodeId={nodeId}
+        hasExtraContent={annotations.length > 0 || webAnnotations.length > 0}
+        edit={
+          edit
+            ? {
+                item: edit.item,
+                turnIndex: edit.turnIndex,
+                onCancel: () => exitEditDraft(scope),
+                onSend: (t, atts) =>
+                  submitEditMessage({
+                    nodeId,
+                    sessionName: session.name,
+                    scope,
+                    edit,
+                    text: t,
+                    attachments: atts,
+                    agentTitle: agent?.title ?? session.agent,
+                    confirm: askEditConfirm,
+                  }),
+              }
+            : undefined
+        }
       above={
         <>
           <div className="mb-1.5 flex flex-wrap items-center gap-1.5 empty:hidden">
@@ -903,7 +1018,7 @@ export function SessionComposer({
               }}
               onReview={onReview}
             />
-            {onBackToBottom && !pending.item && <BackToBottom attention={session.attention} onClick={onBackToBottom} className="only:mx-auto" />}
+            {onBackToBottom && (!pending.item || edit) && <BackToBottom attention={session.attention} onClick={onBackToBottom} className="only:mx-auto" />}
           </div>
           <WebAnnotationDock
             nodeId={nodeId}
@@ -932,10 +1047,7 @@ export function SessionComposer({
       below={<TelemetryBar context={session.context} />}
       onSend={(t, atts) => sendWithAnnotations(t, atts, running ? SendMode.QUEUE : SendMode.UNSPECIFIED)}
       onSteer={(t, atts) => sendWithAnnotations(t, atts, SendMode.STEER)}
-      onStop={() => {
-        markInterrupted(scope);
-        void attempt("无法中断", () => api.interrupt({ session: session.name }));
-      }}
+      onStop={handleStop}
       attached={slots.attached}
       primary={slots.primary}
       onSubmit={slots.onSubmit}
@@ -1030,7 +1142,15 @@ export function SessionComposer({
           </>
         )
       }
-    />
+      />
+      <EditConfirmDialog
+        spec={editConfirm?.spec}
+        onChoose={(choice) => {
+          editConfirm?.resolve(choice);
+          setEditConfirm(undefined);
+        }}
+      />
+    </>
   );
 }
 

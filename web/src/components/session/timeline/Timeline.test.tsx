@@ -492,12 +492,30 @@ describe("Timeline", () => {
     expect(html).not.toContain("lint ok");
   });
 
-  it("never shows a disabled rewind on a turn at rest while the next turn runs", () => {
+  it("shows edit entry only on each turn's first non-callback user message, hides it in discussions, and dims later rows while editing", () => {
+    const firstTurnUser = item("t1", { case: "user", value: { text: "第一轮首条" } });
+    const steeredSameTurn = item("t1", { case: "user", value: { text: "同轮插话" } });
+    const firstTurnReply = item("t1", { case: "text", value: { text: "第一轮回复" } });
+    const watchTurn = item("t2", {
+      case: "user",
+      value: {
+        text: "",
+        watchCallbacks: [{ nodeId: "n1", session: "sessions/sub", title: "子代理", outcome: WatchOutcome.COMPLETED }],
+      },
+    });
+    const steeredIntoWatch = item("t2", { case: "user", value: { text: "插话进回调轮" } });
+    const thirdTurnUser = item("t3", { case: "user", value: { text: "第三轮首条" } });
     const items = [
-      item("t1", { case: "user", value: { text: "第一轮" } }),
+      firstTurnUser,
+      steeredSameTurn,
+      firstTurnReply,
       item("t1", { case: "turnEnd", value: { outcome: TurnOutcome.COMPLETED, duration: durationFromMs(1_000) } }),
-      item("t2", { case: "user", value: { text: "第二轮" } }),
+      watchTurn,
+      steeredIntoWatch,
+      item("t2", { case: "turnEnd", value: { outcome: TurnOutcome.COMPLETED, duration: durationFromMs(1_000) } }),
+      thirdTurnUser,
     ];
+
     const html = renderToStaticMarkup(
       <Timeline
         nodeId="n1"
@@ -505,15 +523,41 @@ describe("Timeline", () => {
         agent={undefined}
         items={items}
         onAnswer={async () => true}
-        onRewind={() => undefined}
+        onEditMessage={() => undefined}
+        editingItemId={firstTurnUser.id}
         earlier={0}
         onLoadEarlier={async () => undefined}
         bottomInset={120}
       />,
     );
-    expect(html).toContain("回合运行中不可回滚");
-    expect(html).not.toMatch(/(?<![:\w/-])disabled:opacity-40/);
-    expect(html).toContain("group-hover/timeline-row:disabled:opacity-40");
+
+    // Exactly 2 edit buttons: firstTurnUser and thirdTurnUser (not steeredSameTurn, watchTurn, or steeredIntoWatch).
+    expect(html.match(/aria-label="编辑"/g)).toHaveLength(2);
+    expect(html).not.toContain("回滚");
+
+    // Edited message stays full opacity; rows after it dim.
+    const idxFirst = html.indexOf("第一轮首条");
+    const idxSteered = html.indexOf("同轮插话");
+    const idxThird = html.indexOf("第三轮首条");
+    expect(html.slice(0, idxFirst)).not.toContain("opacity-40");
+    expect(html.slice(idxFirst, idxSteered)).toContain("opacity-40");
+    expect(html.slice(idxSteered, idxThird)).toContain("opacity-40");
+
+    // Discussion rooms never show the edit entry.
+    const discussionHtml = renderToStaticMarkup(
+      <Timeline
+        nodeId="n1"
+        session={create(SessionSchema, { name: "sessions/d1", agent: "discussion", state: SessionState.IDLE })}
+        agent={undefined}
+        items={[firstTurnUser]}
+        onAnswer={async () => true}
+        onEditMessage={() => undefined}
+        earlier={0}
+        onLoadEarlier={async () => undefined}
+        bottomInset={120}
+      />,
+    );
+    expect(discussionHtml).not.toContain('aria-label="编辑"');
   });
 
   it("offers to stop a running subagent its driver can stop", () => {

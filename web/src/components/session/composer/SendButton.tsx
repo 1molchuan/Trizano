@@ -13,6 +13,7 @@ const ROUND = "inline-flex size-8 shrink-0 cursor-pointer items-center justify-c
  */
 export function SendButton({
   running,
+  stopping = false,
   empty,
   disabled,
   queues,
@@ -20,6 +21,7 @@ export function SendButton({
   onStop,
 }: {
   running: boolean;
+  stopping?: boolean;
   empty: boolean;
   disabled: boolean;
   queues?: boolean;
@@ -28,8 +30,13 @@ export function SendButton({
 }) {
   if (running && empty && onStop) {
     return (
-      <Hint label="停止 (Esc)">
-        <button type="button" aria-label="停止" onClick={onStop} className={cn(ROUND, "bg-primary text-primary-foreground hover:bg-primary/90")}>
+      <Hint label={stopping ? "正在停止… 再按一次强制结束" : "停止 (Esc)"}>
+        <button
+          type="button"
+          aria-label={stopping ? "正在停止，再按一次强制结束" : "停止"}
+          onClick={onStop}
+          className={cn(ROUND, "bg-primary text-primary-foreground hover:bg-primary/90", stopping && "animate-pulse")}
+        >
           <svg viewBox="0 0 8 8" className="size-2" fill="currentColor" aria-hidden>
             <rect width="8" height="8" rx="1.5" />
           </svg>
