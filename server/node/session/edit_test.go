@@ -75,16 +75,16 @@ func (r *fakeReviewer) DropCheckpoints(_ string, turns []string) error {
 }
 
 type editFakeConn struct {
-	mu             sync.Mutex
-	events         chan driver.Event
-	sent           []driver.Input
-	steered        []driver.Input
-	interrupted    int
-	closed         bool
-	autoEndOnInt   bool
-	rolledBack     []int
-	rollbackErr    error
-	closeOnce      sync.Once
+	mu           sync.Mutex
+	events       chan driver.Event
+	sent         []driver.Input
+	steered      []driver.Input
+	interrupted  int
+	closed       bool
+	autoEndOnInt bool
+	rolledBack   []int
+	rollbackErr  error
+	closeOnce    sync.Once
 }
 
 func newEditFakeConn(autoEndOnInt bool) *editFakeConn {

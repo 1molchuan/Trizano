@@ -72,10 +72,6 @@ type delegationDefault struct {
 	mode  string
 }
 
-type recoveryCheckpoint struct {
-	workspace, dir, sessionID, turn string
-}
-
 type Manager struct {
 	store       *store.Store
 	publish     func(*nodev1.Event)
@@ -125,9 +121,6 @@ type Manager struct {
 
 	// Clock shared by sessions and watchManager; overridable in tests.
 	clock func() time.Time
-
-	// End checkpoints queued by recover() before SetReviewer wires the reviewer.
-	pendingRecovery []recoveryCheckpoint
 }
 
 const catalogMaxAge = time.Hour
@@ -529,36 +522,7 @@ func (m *Manager) SetRemoteWatchDeliverer(fn WatchDeliverer) {
 func (m *Manager) SetReviewer(r Reviewer) {
 	m.mu.Lock()
 	m.reviewer = r
-	var pending []recoveryCheckpoint
-	if r != nil {
-		pending = m.pendingRecovery
-		m.pendingRecovery = nil
-	}
 	m.mu.Unlock()
-	for _, p := range pending {
-		if err := r.Checkpoint(context.Background(), p.workspace, p.dir, p.sessionID, p.turn, true); err != nil {
-			slog.Error("record recovered turn end checkpoint", "session", p.sessionID, "turn", p.turn, "err", err)
-		}
-	}
-}
-
-func (m *Manager) recordRecoveryCheckpoint(workspace, dir, sessionID, turn string) {
-	m.mu.Lock()
-	r := m.reviewer
-	if r == nil {
-		m.pendingRecovery = append(m.pendingRecovery, recoveryCheckpoint{
-			workspace: workspace,
-			dir:       dir,
-			sessionID: sessionID,
-			turn:      turn,
-		})
-	}
-	m.mu.Unlock()
-	if r != nil {
-		if err := r.Checkpoint(context.Background(), workspace, dir, sessionID, turn, true); err != nil {
-			slog.Error("record recovered turn end checkpoint", "session", sessionID, "turn", turn, "err", err)
-		}
-	}
 }
 
 func (m *Manager) getReviewer() Reviewer {

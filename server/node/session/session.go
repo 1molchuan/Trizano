@@ -204,15 +204,6 @@ func (s *Session) recover() error {
 				}},
 			})
 			s.turn = ""
-			if s.data.Agent != DiscussionAgentID {
-				ws, dir := s.data.Workspace, s.sessionCwdLocked()
-				if s.data.WorktreePath != "" {
-					ws = ""
-				}
-				if dir != "" {
-					s.mgr.recordRecoveryCheckpoint(ws, dir, s.id, tid)
-				}
-			}
 		}
 		s.upsert(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "节点重启，上一轮对话已中断"))
 		s.data.LastTurnOutcome = nodev1.TurnOutcome_TURN_OUTCOME_INTERRUPTED
@@ -1061,18 +1052,13 @@ func (s *Session) Interrupt(ctx context.Context, withdrawIfOnlyThinking bool) (*
 			return connect.NewError(connect.CodeFailedPrecondition, "没有正在进行的对话")
 		}
 		if s.interrupting {
-			if s.conn != nil {
-				s.closeConn()
-			}
+			s.closeConn()
 			s.turnEnded(nil, driver.Usage{}, nil)
 			return nil
 		}
 		s.pendingSteer = nil
 		s.interrupting = true
 		if withdrawIfOnlyThinking && s.data.Agent != DiscussionAgentID {
-			if s.pendingEdit != nil {
-				return connect.NewError(connect.CodeFailedPrecondition, "已有正在进行的编辑或撤回操作")
-			}
 			pe = &pendingEdit{withdrawOnlyThinking: true, done: make(chan pendingEditResult, 1)}
 			s.pendingEdit = pe
 		}

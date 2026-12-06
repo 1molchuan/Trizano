@@ -1,7 +1,6 @@
 package session
 
 import (
-	"cmp"
 	"context"
 	"log/slog"
 	"slices"
@@ -45,9 +44,6 @@ type editTarget struct {
 // findEditTarget verifies that itemID is the first non-callback user message of
 // its turn and returns the turns that editing or withdrawing it drops.
 func findEditTarget(items []*nodev1.Item, itemID string) (editTarget, error) {
-	if itemID == "" {
-		return editTarget{}, connect.NewError(connect.CodeInvalidArgument, "消息 ID 不能为空")
-	}
 	var turns []string
 	turnPos := make(map[string]int)
 	firstItemPos := make(map[string]int)
@@ -115,88 +111,47 @@ func partitionItems(items []*nodev1.Item, target editTarget) (kept, removed []*n
 // changing nothing.
 func (s *Session) PreviewEdit(ctx context.Context, item string) (*nodev1.PreviewEditResponse, error) {
 	var (
-		target     editTarget
-		running    bool
-		queued     int32
-		truncation nodev1.ConversationTruncation
-		truncator  driver.Truncator
-		cwd        string
-		handle     string
-		r          Reviewer
-		ws, dir    string
+		resp    *nodev1.PreviewEditResponse
+		turns   []string
+		r       Reviewer
+		ws, dir string
 	)
 	if err := s.do(ctx, func() error {
 		if s.data.Agent == DiscussionAgentID {
 			return connect.NewError(connect.CodeFailedPrecondition, "讨论室不支持编辑或撤回消息")
 		}
-		var err error
-		target, err = findEditTarget(s.items, item)
+		target, err := findEditTarget(s.items, item)
 		if err != nil {
 			return err
 		}
-		running = s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING
-		queued = int32(len(s.data.QueuedMessages))
+		truncation, _, err := s.planTruncationLocked(target)
+		if err != nil {
+			return err
+		}
+		turns = target.droppedTurns
 		r, ws, dir = s.checkpointTarget()
-		if target.targetIdx == 0 {
-			truncation = nodev1.ConversationTruncation_CONVERSATION_TRUNCATION_RESET
-			return nil
-		}
-		if tr, ok := s.mgr.driver(s.data.Agent).(driver.Truncator); ok {
-			truncator = tr
-			cwd = s.sessionCwdLocked()
-			handle = s.handle
-			return nil
-		}
-		if s.conn != nil {
-			if _, ok := s.conn.(driver.Rollbacker); ok {
-				truncation = nodev1.ConversationTruncation_CONVERSATION_TRUNCATION_NATIVE
-			} else {
-				truncation = nodev1.ConversationTruncation_CONVERSATION_TRUNCATION_REBUILD
-			}
-		} else if s.data.Agent == "codex" && s.handle != "" {
-			truncation = nodev1.ConversationTruncation_CONVERSATION_TRUNCATION_NATIVE
-		} else {
-			truncation = nodev1.ConversationTruncation_CONVERSATION_TRUNCATION_REBUILD
+		resp = &nodev1.PreviewEditResponse{
+			DroppedTurns:   int32(len(turns)),
+			QueuedMessages: int32(len(s.data.QueuedMessages)),
+			Running:        s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING,
+			Truncation:     truncation,
 		}
 		return nil
 	}); err != nil {
 		return nil, err
 	}
-
-	if truncator != nil {
-		if handle == "" {
-			truncation = nodev1.ConversationTruncation_CONVERSATION_TRUNCATION_REBUILD
-		} else {
-			_, ok, err := truncator.ResumePoint(cwd, handle, target.item.Id)
-			if err != nil {
-				return nil, err
-			}
-			if ok {
-				truncation = nodev1.ConversationTruncation_CONVERSATION_TRUNCATION_NATIVE
-			} else {
-				truncation = nodev1.ConversationTruncation_CONVERSATION_TRUNCATION_REBUILD
-			}
-		}
-	}
-
-	resp := &nodev1.PreviewEditResponse{
-		DroppedTurns:   int32(len(target.droppedTurns)),
-		QueuedMessages: queued,
-		Running:        running,
-		Truncation:     truncation,
-	}
-	if r != nil {
-		rp, err := r.PreviewRestore(ctx, ws, dir, s.id, target.droppedTurns)
-		if err != nil {
-			return nil, err
-		}
-		resp.FilesAvailability = rp.Availability
-		resp.FilesUnavailableReason = rp.Reason
-		resp.Files = rp.Files
-	} else {
+	if r == nil {
 		resp.FilesAvailability = nodev1.CheckpointAvailability_CHECKPOINT_AVAILABILITY_UNAVAILABLE
 		resp.FilesUnavailableReason = "文件检查点未启用"
+		return resp, nil
 	}
+	rp, err := r.PreviewRestore(ctx, ws, dir, s.id, turns)
+	if err != nil {
+		return nil, err
+	}
+	resp.FilesAvailability = rp.Availability
+	resp.FilesUnavailableReason = rp.Reason
+	resp.Files = rp.Files
 	return resp, nil
 }
 
@@ -318,7 +273,7 @@ func (s *Session) truncateLocked(ctx context.Context, target editTarget, mode no
 			return nil, err
 		}
 		if rp.Availability != nodev1.CheckpointAvailability_CHECKPOINT_AVAILABILITY_AVAILABLE {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, cmp.Or(rp.Reason, "文件检查点不可用"))
+			return nil, connect.NewError(connect.CodeFailedPrecondition, rp.Reason)
 		}
 	}
 
@@ -374,27 +329,16 @@ func (s *Session) truncateLocked(ctx context.Context, target editTarget, mode no
 				return nil, err
 			}
 		} else {
-			started := false
 			if s.conn == nil {
 				if err := s.startConn(ctx); err != nil {
-					return nil, connect.NewError(connect.CodeFailedPrecondition, err.Error())
+					return nil, err
 				}
-				started = true
 			}
-			rb, ok := s.conn.(driver.Rollbacker)
-			if !ok {
-				if started {
-					s.closeConn()
-				}
-				return nil, connect.NewError(connect.CodeFailedPrecondition, "当前智能体不支持原生截断")
-			}
-			if err := rb.Rollback(ctx, len(target.droppedTurns)); err != nil {
-				if started {
-					s.closeConn()
-				}
+			err := s.conn.(driver.Rollbacker).Rollback(ctx, len(target.droppedTurns))
+			s.closeConn()
+			if err != nil {
 				return nil, err
 			}
-			s.closeConn()
 			s.forkFrom, s.resumeAt = "", ""
 			if err := s.mgr.store.PutForkFrom(s.id, ""); err != nil {
 				return nil, err
@@ -514,7 +458,7 @@ func (s *Session) tryWithdrawOnlyThinkingLocked(turnID string) (*nodev1.UserMess
 	}
 	target, err := findEditTarget(s.items, userItem.Id)
 	if err != nil {
-		return nil, nil
+		return nil, err
 	}
 	mode, anchor, err := s.planTruncationLocked(target)
 	if err != nil {
