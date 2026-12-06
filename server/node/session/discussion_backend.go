@@ -426,7 +426,11 @@ func (m *Manager) archiveDiscussionParticipants(ctx context.Context, roomName st
 }
 
 func (b *localDiscussionBackend) SetWrite(ctx context.Context, _, sessionName string, write bool) error {
-	return connect.NewError(connect.CodeUnimplemented, "SetWrite")
+	s, err := b.mgr.Get(sessionName)
+	if err != nil {
+		return err
+	}
+	return s.setTurnWrite(ctx, write)
 }
 
 func (b *localDiscussionBackend) Diff(ctx context.Context, dir string) (string, error) {

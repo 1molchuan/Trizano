@@ -526,3 +526,118 @@ func TestDiscussionReadOnlyNotices(t *testing.T) {
 		t.Errorf("expected info block notice for Claude edit denial, items=%v", view.Items)
 	}
 }
+
+func TestDiscussionSetWriteTogglesTurnReadOnlyAndMode(t *testing.T) {
+	cat := &nodev1.Agent{
+		Models:       []*nodev1.AgentModel{{Id: "m1"}},
+		DefaultModel: "m1",
+		DefaultMode:  "default",
+		Modes: []*nodev1.AgentMode{
+			{Id: "default", Level: nodev1.ModeLevel_MODE_LEVEL_ASK},
+			{Id: "acceptEdits", Level: nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS},
+		},
+	}
+	d := &fakeDriver{catalog: cat}
+	m, _ := startManager(t, openStore(t), d)
+	eventually(t, "probe", func() bool {
+		a, _ := m.agent("fake")
+		return len(a.Models) > 0
+	})
+
+	created, err := m.Create(t.Context(), &nodev1.CreateSessionRequest{
+		Agent:     "fake",
+		Workspace: "workspaces/w",
+		ReadOnly:  false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, _ := m.Get(created.Name)
+	backend := &localDiscussionBackend{mgr: m}
+
+	// Read step: SetWrite(false) keeps default mode without extra Apply and enables turnReadOnly.
+	if err := backend.SetWrite(t.Context(), "local", created.Name, false); err != nil {
+		t.Fatalf("SetWrite(false): %v", err)
+	}
+	if _, err := sess.SendWithMode(t.Context(), "long", nil, nodev1.SendMode_SEND_MODE_UNSPECIFIED); err != nil {
+		t.Fatal(err)
+	}
+	c := d.conn(0)
+	c.emit(
+		driver.Upsert{Item: &nodev1.Item{
+			Id:   "tool-edit-ro",
+			Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{Name: "Edit", Kind: nodev1.ToolKind_TOOL_KIND_EDIT}},
+		}},
+		driver.Upsert{Item: &nodev1.Item{
+			Id: "perm-edit-ro",
+			Body: &nodev1.Item_Prompt{Prompt: &nodev1.Prompt{
+				Kind:     nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
+				State:    nodev1.PromptState_PROMPT_STATE_PENDING,
+				ToolItem: "tool-edit-ro",
+				Options:  stdOptions(),
+			}},
+		}},
+	)
+	eventually(t, "edit auto-denied in read step", func() bool {
+		return len(c.recordedAnswers()) == 1
+	})
+	if ans := c.recordedAnswers()[0]; ans.itemID != "perm-edit-ro" || ans.option != "deny" {
+		t.Fatalf("read step answer = %+v, want perm-edit-ro deny", ans)
+	}
+	c.emit(driver.TurnEnded{})
+	eventually(t, "turn 1 idle", func() bool {
+		return sess.snapshot().State == nodev1.SessionState_SESSION_STATE_IDLE
+	})
+
+	// Write step: SetWrite(true) switches mode via conn.Apply and disables turnReadOnly.
+	if err := backend.SetWrite(t.Context(), "local", created.Name, true); err != nil {
+		t.Fatalf("SetWrite(true): %v", err)
+	}
+	if got := sess.snapshot().Mode; got != "acceptEdits" {
+		t.Fatalf("mode after SetWrite(true) = %q, want acceptEdits", got)
+	}
+	applied, _ := c.state()
+	if len(applied) != 1 || applied[0].Mode != "acceptEdits" {
+		t.Fatalf("applied after SetWrite(true) = %+v, want [acceptEdits]", applied)
+	}
+	if _, err := sess.SendWithMode(t.Context(), "long", nil, nodev1.SendMode_SEND_MODE_UNSPECIFIED); err != nil {
+		t.Fatal(err)
+	}
+	c.emit(
+		driver.Upsert{Item: &nodev1.Item{
+			Id:   "tool-edit-rw",
+			Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{Name: "Edit", Kind: nodev1.ToolKind_TOOL_KIND_EDIT}},
+		}},
+		driver.Upsert{Item: &nodev1.Item{
+			Id: "perm-edit-rw",
+			Body: &nodev1.Item_Prompt{Prompt: &nodev1.Prompt{
+				Kind:     nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL,
+				State:    nodev1.PromptState_PROMPT_STATE_PENDING,
+				ToolItem: "tool-edit-rw",
+				Options:  stdOptions(),
+			}},
+		}},
+	)
+	eventually(t, "edit prompt passes through in write step", func() bool {
+		return sess.snapshot().Attention
+	})
+	if len(c.recordedAnswers()) != 1 {
+		t.Fatalf("write step edit should not be auto-answered, got %+v", c.recordedAnswers())
+	}
+	c.emit(driver.TurnEnded{})
+	eventually(t, "turn 2 idle", func() bool {
+		return sess.snapshot().State == nodev1.SessionState_SESSION_STATE_IDLE
+	})
+
+	// Switching back to read step restores mode via conn.Apply and re-enables auto-deny.
+	if err := backend.SetWrite(t.Context(), "local", created.Name, false); err != nil {
+		t.Fatalf("SetWrite(false) again: %v", err)
+	}
+	if got := sess.snapshot().Mode; got != "default" {
+		t.Fatalf("mode after SetWrite(false) = %q, want default", got)
+	}
+	applied, _ = c.state()
+	if len(applied) != 2 || applied[1].Mode != "default" {
+		t.Fatalf("applied after SetWrite(false) = %+v, want second Apply default", applied)
+	}
+}
