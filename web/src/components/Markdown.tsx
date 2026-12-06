@@ -19,6 +19,7 @@ import remarkMath from "remark-math";
 import { SessionState } from "@trizano/proto/node/v1/session";
 
 import { codeBlockActions, prepareTerminalCommand, type TerminalCommandMode } from "~/components/markdownCode";
+import { isLoopbackUrl } from "~/components/panes/browser/url";
 import { SubagentDoneMark, SubagentSpinner } from "~/components/SubagentMarks";
 import { confirm } from "~/components/ui/confirm";
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
@@ -46,6 +47,8 @@ interface MarkdownActions {
 }
 
 const MarkdownActionsContext = createContext<MarkdownActions>({});
+/** Handler for opening node-local (loopback) http(s) URLs from rendered Markdown. */
+export const MarkdownUrlContext = createContext<((url: string) => void) | undefined>(undefined);
 /** Whether the segment ends in a code fence the stream has not closed yet. */
 const OpenFenceContext = createContext(false);
 
@@ -59,6 +62,9 @@ const FILE_REF_RE =
 // `application/json`, `text/plain`, `image/svg+xml`, `application/vnd.ms-excel` are media types, not paths.
 const MIME_RE = /^(?:application|text|image|audio|video|font|multipart|message|model)\/(?:[\w-]+|(?:vnd|x|prs)[.-][\w.+-]+|[\w.-]+\+[\w.-]+)$/i;
 const FILE_EXT_RE = /\.[a-zA-Z0-9]{1,8}$/;
+const WEB_HOST_PORT_RE = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-fA-F:]+\]):\d{1,5}(?:\/\S*)?$/i;
+const WEB_DOMAIN_RE =
+  /^(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|cn|ai|co|edu|gov|me|xyz|cloud|info|uk|jp|de|hk|tw|sg)(:\d{1,5})?(\/\S*)?$/i;
 const EXTERNAL_PROTO_RE = /^(https?:|mailto:|tel:|javascript:|data:|blob:|#)/i;
 const SESSION_LINK_RE = /^trizano-session:\/\/([^/\s]+)\/(sessions\/[^\s#?]+)$/i;
 
@@ -146,6 +152,35 @@ export function parseLocalLinkHref(href: string | undefined): { path: string; li
   return { path: body, line };
 }
 
+/** The web URL an inline code span names, if it reads as one. */
+export function parseWebRef(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes("...") || trimmed.includes("…")) return null;
+  if (/^https?:\/\//i.test(trimmed)) {
+    if (/[<>{}$*]|[^\x20-\x7e]/.test(trimmed)) return null;
+    try {
+      new URL(trimmed);
+      return trimmed;
+    } catch {
+      return null;
+    }
+  }
+  if (WEB_HOST_PORT_RE.test(trimmed)) return `http://${trimmed}`;
+  const m = WEB_DOMAIN_RE.exec(trimmed);
+  if (m && (m[1] || m[2])) return `https://${trimmed}`;
+  return null;
+}
+
+function openWebUrl(url: string, openLoopback: ((url: string) => void) | undefined) {
+  if (openLoopback && isLoopbackUrl(url)) {
+    openLoopback(url);
+  } else if (isDesktop()) {
+    void desktopOpenExternal(url);
+  } else {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
 /**
  * The file an inline code span names, if it reads as one. An absolute path
  * (`/…`, `~/…`) must end in a file name with an extension or carry a line,
@@ -153,7 +188,16 @@ export function parseLocalLinkHref(href: string | undefined): { path: string; li
  */
 export function parseFileRef(raw: string): { path: string; line?: number } | null {
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 260 || trimmed.includes("://") || MIME_RE.test(trimmed)) return null;
+  if (
+    !trimmed ||
+    trimmed.length > 260 ||
+    trimmed.includes("://") ||
+    trimmed.includes("...") ||
+    trimmed.includes("…") ||
+    MIME_RE.test(trimmed)
+  ) {
+    return null;
+  }
   const m = FILE_REF_RE.exec(trimmed);
   if (!m) return null;
   const path = slashPath(m[1]!);
@@ -397,6 +441,7 @@ function HighlightedCodeBlock({
 
 function InlineCode({ node: _node, className, children, ...props }: ComponentProps<"code"> & { node?: unknown }) {
   const { onOpenFile, resolveMediaUrl, onPreviewImage } = use(MarkdownActionsContext);
+  const openLoopback = use(MarkdownUrlContext);
   if (!className && typeof children === "string") {
     const trimmed = children.trim();
     const isAbsImage =
@@ -443,6 +488,34 @@ function InlineCode({ node: _node, className, children, ...props }: ComponentPro
           </code>
         );
       }
+    }
+
+    const webUrl = parseWebRef(children);
+    if (webUrl) {
+      return (
+        <code
+          {...props}
+          role="button"
+          tabIndex={0}
+          title={`打开 ${webUrl}`}
+          onClick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            openWebUrl(webUrl, openLoopback);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              e.stopPropagation();
+              openWebUrl(webUrl, openLoopback);
+            }
+          }}
+          className="cursor-pointer underline decoration-clay/50 underline-offset-2 transition-colors hover:text-clay hover:decoration-clay"
+        >
+          {children}
+        </code>
+      );
     }
 
     if (onOpenFile) {
@@ -518,6 +591,7 @@ function SubagentSessionLink({
 
 function MarkdownLink({ node: _node, href, children, onClick, ...props }: ComponentProps<"a"> & { node?: unknown }) {
   const { onOpenFile, onOpenSubagent, resolveMediaUrl, onPreviewImage } = use(MarkdownActionsContext);
+  const openLoopback = use(MarkdownUrlContext);
 
   // 0. A delegated child session's link opens it in the subagent overlay, where there is one.
   const subagentLink = onOpenSubagent && parseSubagentLinkHref(href);
@@ -611,7 +685,8 @@ function MarkdownLink({ node: _node, href, children, onClick, ...props }: Compon
     );
   }
 
-  // 4. External http(s) links open in a new tab (or OS default browser on desktop).
+  // 4. External http(s) links open in a new tab (or OS default browser on desktop),
+  //    while loopback URLs route through MarkdownUrlContext when available.
   const isHttp = !!href && /^https?:\/\//i.test(href);
   return (
     <a
@@ -621,7 +696,12 @@ function MarkdownLink({ node: _node, href, children, onClick, ...props }: Compon
       rel={isHttp ? "noopener noreferrer" : props.rel}
       onClick={(e) => {
         onClick?.(e);
-        if (isHttp && href && isDesktop()) {
+        if (!isHttp || !href) return;
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+        if (openLoopback && isLoopbackUrl(href)) {
+          e.preventDefault();
+          openLoopback(href);
+        } else if (isDesktop()) {
           e.preventDefault();
           void desktopOpenExternal(href);
         }

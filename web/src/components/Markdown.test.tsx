@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { Markdown, markdownUrlTransform, parseFileRef, parseLocalLinkHref, RISKY_SHELL, splitSettledBlocks } from "./Markdown";
+import { Markdown, markdownUrlTransform, parseFileRef, parseLocalLinkHref, parseWebRef, RISKY_SHELL, splitSettledBlocks } from "./Markdown";
 import { codeBlockActions, prepareTerminalCommand } from "./markdownCode";
 
 describe("Markdown", () => {
@@ -204,5 +204,33 @@ describe("Markdown", () => {
     const html = renderToStaticMarkup(<Markdown text="Set `application/json` in `/root/p/main.go:7`" onOpenFile={() => undefined} />);
     expect(html).toContain("<code>application/json</code>");
     expect(html).toContain('title="打开 /root/p/main.go 第 7 行"');
+  });
+
+  it("recognizes web URLs in inline code without misclassifying files or placeholders", () => {
+    const cases: [string, string | null][] = [
+      ["127.0.0.1:47994", "http://127.0.0.1:47994"],
+      ["localhost:5733", "http://localhost:5733"],
+      ["0.0.0.0:8080", "http://0.0.0.0:8080"],
+      ["10.0.2.2:8765", "http://10.0.2.2:8765"],
+      ["github.com/1molchuan/trizano", "https://github.com/1molchuan/trizano"],
+      ["golang.org/x/sys/windows", "https://golang.org/x/sys/windows"],
+      ["tail351ef3.ts.net:47900", "https://tail351ef3.ts.net:47900"],
+      ["https://example.com/a", "https://example.com/a"],
+      ["http://localhost:<port>", null],
+      ["https://备机域名", null],
+      ["github.com/...", null],
+      ["main.go:120", null],
+      ["src/app.ts:42", null],
+      ["Trizano.app/Contents/MacOS/trizano", null],
+      ["100.0.0.0/8", null],
+      [":3773", null],
+      ["127.0.0.1", null],
+      ["example.com", null],
+      ["room.spawn/check", null],
+    ];
+    for (const [input, expected] of cases) {
+      expect(parseWebRef(input), input).toBe(expected);
+    }
+    expect(parseFileRef("github.com/...")).toBeNull();
   });
 });

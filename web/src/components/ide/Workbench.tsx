@@ -37,6 +37,8 @@ import { ideLayout, useIdeLayout, type IdeLayout, type IdeView } from "~/compone
 import { ideLink, type IdePlace } from "~/components/ide/route";
 import { ScmView } from "~/components/ide/ScmView";
 import { ExplorerView, ReviewView, SearchView } from "~/components/ide/views";
+import { MarkdownUrlContext } from "~/components/Markdown";
+import { parseLoopbackPort } from "~/components/panes/browser/url";
 import { latestFileChange, useEditingPath, useRefreshes } from "~/components/panes/files/FileEditor";
 import { filesView } from "~/components/panes/files/files";
 import { ResizeHandle } from "~/components/panes/ResizeHandle";
@@ -48,6 +50,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { StatusBarRateLimits } from "~/components/usage/RateLimits";
 import { useWidth } from "~/hooks/useWidth";
 import { useIdeCommands } from "~/lib/commands";
+import { desktopOpenExternal, desktopStartForward, isDesktop } from "~/lib/desktop";
 import { useGitStatus } from "~/lib/git";
 import { keysOf, useCommand, keysLabel } from "~/lib/keybindings";
 import { openIn, useCanOpenIn } from "~/lib/openIn";
@@ -240,9 +243,25 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
     </Hint>
   );
   const [PrimaryIcon, AuxIcon] = swapped ? [PanelRightIcon, PanelLeftIcon] : [PanelLeftIcon, PanelRightIcon];
+  const openLoopback = useMemo(
+    () =>
+      isDesktop()
+        ? (url: string) => {
+            const loopback = parseLoopbackPort(url);
+            if (!loopback) {
+              void desktopOpenExternal(url);
+              return;
+            }
+            void attempt("无法启动端口转发", () => desktopStartForward(nodeId, loopback.port)).then((started) => {
+              if (started) void desktopOpenExternal(loopback.url);
+            });
+          }
+        : undefined,
+    [nodeId],
+  );
 
   return (
-    <>
+    <MarkdownUrlContext value={openLoopback}>
       <TitleBar
         place={place}
         commands={commands}
@@ -424,7 +443,7 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
           <StatusBarRateLimits />
         </StatusBar>
       )}
-    </>
+    </MarkdownUrlContext>
   );
 }
 
