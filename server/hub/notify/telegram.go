@@ -78,9 +78,6 @@ func (t *telegram) Check(ctx context.Context) (string, error) {
 	if err := t.call(ctx, "getMe", nil, &me, tgCallTimeout); err != nil {
 		return "", err
 	}
-	if me.Username == "" {
-		return "", nil
-	}
 	return "@" + me.Username, nil
 }
 
@@ -109,20 +106,16 @@ func (t *telegram) Send(ctx context.Context, n Notice, route int64) (Ref, error)
 }
 
 func (t *telegram) Edit(ctx context.Context, ref Ref, n Notice) error {
-	msgID, err := strconv.ParseInt(ref.Message, 10, 64)
-	if err != nil {
-		return fmt.Errorf("telegram editMessageText: invalid message id %q: %w", ref.Message, err)
-	}
 	req := struct {
 		ChatID             string                `json:"chat_id"`
-		MessageID          int64                 `json:"message_id"`
+		MessageID          json.RawMessage       `json:"message_id"`
 		Text               string                `json:"text"`
 		ParseMode          string                `json:"parse_mode"`
 		LinkPreviewOptions *tgLinkPreviewOptions `json:"link_preview_options,omitempty"`
 		ReplyMarkup        *tgReplyMarkup        `json:"reply_markup"`
 	}{
 		ChatID:             ref.Chat,
-		MessageID:          msgID,
+		MessageID:          json.RawMessage(ref.Message),
 		Text:               formatNotice(n),
 		ParseMode:          "HTML",
 		LinkPreviewOptions: &tgLinkPreviewOptions{IsDisabled: true},
@@ -387,16 +380,11 @@ type tgUpdate struct {
 }
 
 func formatNotice(n Notice) string {
-	var lines []string
-	if n.Title != "" {
-		lines = append(lines, "<b>"+tgHTMLReplacer.Replace(n.Title)+"</b>")
-	}
+	lines := []string{"<b>" + tgHTMLReplacer.Replace(n.Title) + "</b>"}
 	if n.Body != "" {
 		lines = append(lines, "<blockquote expandable>"+tgHTMLReplacer.Replace(n.Body)+"</blockquote>")
 	}
-	if n.Location != "" {
-		lines = append(lines, tgHTMLReplacer.Replace(n.Location))
-	}
+	lines = append(lines, tgHTMLReplacer.Replace(n.Location))
 	if n.URL != "" {
 		lines = append(lines, tgHTMLReplacer.Replace(n.URL))
 	}
@@ -410,39 +398,19 @@ func buildKeyboard(route int64, buttons []string) *tgReplyMarkup {
 	if len(buttons) == 0 {
 		return nil
 	}
-	rows := make([][]tgButton, 0, (len(buttons)+1)/2)
-	for i := 0; i < len(buttons); i += 2 {
-		end := min(i+2, len(buttons))
-		row := make([]tgButton, 0, end-i)
-		for j := i; j < end; j++ {
-			row = append(row, tgButton{
-				Text:         buttons[j],
-				CallbackData: fmt.Sprintf("p:%d:%d", route, j),
-			})
+	var rows [][]tgButton
+	for i, label := range buttons {
+		if i%2 == 0 {
+			rows = append(rows, nil)
 		}
-		rows = append(rows, row)
+		rows[len(rows)-1] = append(rows[len(rows)-1], tgButton{Text: label, CallbackData: fmt.Sprintf("p:%d:%d", route, i)})
 	}
 	return &tgReplyMarkup{InlineKeyboard: rows}
 }
 
-func parseCallbackData(data string) (int64, int, bool) {
-	rest, ok := strings.CutPrefix(data, "p:")
-	if !ok {
-		return 0, 0, false
-	}
-	rStr, iStr, ok := strings.Cut(rest, ":")
-	if !ok {
-		return 0, 0, false
-	}
-	route, err := strconv.ParseInt(rStr, 10, 64)
-	if err != nil {
-		return 0, 0, false
-	}
-	idx, err := strconv.Atoi(iStr)
-	if err != nil {
-		return 0, 0, false
-	}
-	return route, idx, true
+func parseCallbackData(data string) (route int64, idx int, ok bool) {
+	_, err := fmt.Sscanf(data, "p:%d:%d", &route, &idx)
+	return route, idx, err == nil
 }
 
 func tgDisplayName(u *tgUser) string {
