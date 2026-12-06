@@ -9,8 +9,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -99,6 +102,8 @@ func Start(rt desktop.Runtime) (*Server, error) {
 	mux.HandleFunc("GET /_desktop/device-key/public", s.requireSecret(s.apiDeviceKeyPublic))
 	mux.HandleFunc("POST /_desktop/device-key/sign", s.requireSecret(s.apiDeviceKeySign))
 	mux.HandleFunc("POST /_desktop/open-external", s.requireSecret(s.apiOpenExternal))
+	mux.HandleFunc("POST /_desktop/open-path", s.requireSecret(s.apiOpenPath))
+	mux.HandleFunc("POST /_desktop/open-copy", s.requireSecret(s.apiOpenCopy))
 	mux.HandleFunc("POST /_desktop/badge", s.requireSecret(s.apiSetBadge))
 	mux.HandleFunc("POST /_desktop/notify", s.requireSecret(s.apiNotify))
 	mux.HandleFunc("GET /_desktop/notify/permission", s.requireSecret(s.apiNotifyPermission))
@@ -424,6 +429,89 @@ func (s *Server) apiOpenExternal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func validOpenAction(action string) bool {
+	return action == "open" || action == "reveal" || action == "openWith"
+}
+
+func (s *Server) runOpenAction(path, action string) error {
+	switch action {
+	case "open":
+		return s.rt.Native.OpenPath(path)
+	case "reveal":
+		s.rt.Native.ShowItemInFolder(path)
+		return nil
+	default:
+		return s.rt.Native.OpenWith(path)
+	}
+}
+
+func (s *Server) apiOpenPath(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Path   string `json:"path"`
+		Action string `json:"action"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if body.Path == "" {
+		writeJSONError(w, http.StatusBadRequest, "缺少文件路径")
+		return
+	}
+	if !validOpenAction(body.Action) {
+		writeJSONError(w, http.StatusBadRequest, "无效的打开方式")
+		return
+	}
+	if err := s.runOpenAction(body.Path, body.Action); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) apiOpenCopy(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("name")
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") {
+		writeJSONError(w, http.StatusBadRequest, "无效的文件名")
+		return
+	}
+	action := r.URL.Query().Get("action")
+	if !validOpenAction(action) {
+		writeJSONError(w, http.StatusBadRequest, "无效的打开方式")
+		return
+	}
+	base := filepath.Join(os.TempDir(), "trizano-open")
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("无法创建临时目录：%v", err))
+		return
+	}
+	dir, err := os.MkdirTemp(base, "")
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("无法创建临时目录：%v", err))
+		return
+	}
+	dst := filepath.Join(dir, name)
+	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("无法写入临时文件：%v", err))
+		return
+	}
+	_, copyErr := io.Copy(f, r.Body)
+	closeErr := f.Close()
+	if copyErr != nil {
+		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("无法写入临时文件：%v", copyErr))
+		return
+	}
+	if closeErr != nil {
+		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("无法写入临时文件：%v", closeErr))
+		return
+	}
+	if err := s.runOpenAction(dst, action); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"path": dst})
 }
 
 func (s *Server) apiSetBadge(w http.ResponseWriter, r *http.Request) {
