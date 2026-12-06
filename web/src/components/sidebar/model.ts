@@ -38,10 +38,6 @@ export function listed(session: Session): boolean {
   return session.archiveTime === undefined;
 }
 
-export function isRunning(session: Session): boolean {
-  return session.state === SessionState.RUNNING || session.attention;
-}
-
 function timeOf(s: Session, sort: SessionSort): number {
   return timestampMs((sort === "created" ? s.createTime : s.updateTime)!);
 }
@@ -68,19 +64,13 @@ export function allSessions(nodes: Record<string, NodeData>, nodeOrder: string[]
   );
 }
 
-/** The shelves above the machines: pinned sessions, then the running ones not pinned. */
-export function shelves(all: Placed[], sort: SessionSort, runningShelf: boolean): { pinned: Placed[]; running: Placed[] } {
+/** The shelf above the machines: pinned sessions from every machine. */
+export function shelves(all: Placed[], sort: SessionSort): { pinned: Placed[] } {
   return {
     pinned: sortPlaced(
       all.filter((p) => p.session.pinned),
       sort,
     ),
-    running: runningShelf
-      ? sortPlaced(
-          all.filter((p) => !p.session.pinned && isRunning(p.session)),
-          sort,
-        )
-      : [],
   };
 }
 
@@ -327,20 +317,6 @@ export function activityGroups(
 }
 
 /**
- * Activity view list: sessions waiting for approval, currently running, or
- * matching the unread predicate, ordered strictly by urgency then recency.
- */
-export function activitySessions(
-  nodes: Record<string, NodeData>,
-  nodeOrder: string[],
-  query: string,
-  isUnread?: (nodeId: string, session: Session) => boolean,
-): Placed[] {
-  const { working, completed } = activityGroups(nodes, nodeOrder, query, isUnread);
-  return [...working, ...completed];
-}
-
-/**
  * The sessions as the sidebar shows them top to bottom, each once: what the
  * previous and next session commands walk.
  */
@@ -348,26 +324,23 @@ export function sidebarOrder(
   nodes: Record<string, NodeData>,
   nodeOrder: string[],
   sort: SessionSort,
-  runningShelf: boolean,
   view: Pick<SidebarView, "query" | "folded" | "more"> & Partial<Pick<SidebarView, "expandedParents">>,
   hideChildSessions = false,
 ): Placed[] {
   const query = view.query.trim();
   const found = (s: Session) => matchesQuery(s.title, query);
   const index = buildDelegationIndex(nodes, nodeOrder, sort);
-  const { pinned, running } = shelves(
+  const { pinned } = shelves(
     allSessions(nodes, nodeOrder).filter(
       (p) => found(p.session) && (!hideChildSessions || query !== "" || !index.nested.has(sessionKey(p.nodeId, p.session.name))),
     ),
     sort,
-    runningShelf,
   );
-  const shelved = new Set(running.map((p) => sessionKey(p.nodeId, p.session.name)));
   const expanded = view.expandedParents ?? {};
 
   const walkTree = (placed: Placed): Placed[] => {
     const k = sessionKey(placed.nodeId, placed.session.name);
-    const out: Placed[] = shelved.has(k) ? [] : [placed];
+    const out: Placed[] = [placed];
     if (hideChildSessions && !query) return out;
     const kids = index.childrenByParent.get(k) ?? [];
     const stats = subtreeStats(k, index);
@@ -385,9 +358,9 @@ export function sidebarOrder(
       const raw = groups.get(ws.name) ?? [];
       const roots = query ? raw.filter(found) : raw.filter((s) => !index.nested.has(sessionKey(nodeId, s.name)));
       const shown = query ? roots : view.folded[key] ? [] : view.more[key] ? roots : roots.slice(0, SHOWN);
-      return shown.flatMap((session) => (query ? (shelved.has(sessionKey(nodeId, session.name)) ? [] : [{ nodeId, session }]) : walkTree({ nodeId, session })));
+      return shown.flatMap((session) => (query ? [{ nodeId, session }] : walkTree({ nodeId, session })));
     });
   });
   const pinnedWalk = query ? pinned : pinned.flatMap((p) => walkTree(p));
-  return [...pinnedWalk, ...running, ...rest];
+  return [...pinnedWalk, ...rest];
 }

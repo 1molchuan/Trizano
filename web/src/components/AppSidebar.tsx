@@ -127,7 +127,6 @@ export function SidebarCommands() {
       nodes,
       nodeOrder,
       getSetting("sessionSort"),
-      getSetting("runningShelf"),
       useSidebarView.getState(),
       getSetting("hideChildSessions"),
     );

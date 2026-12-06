@@ -57,13 +57,6 @@ export function GeneralSettings() {
           }
         />
         <SettingsRow
-          id="running-shelf"
-          title="进行中分组"
-          description="在侧栏顶部列出所有机器上正在工作或等待确认的会话。"
-          setting="runningShelf"
-          control={<SettingSwitch setting="runningShelf" aria-label="进行中分组" />}
-        />
-        <SettingsRow
           id="hide-child-sessions"
           title="隐藏子会话"
           description="不在侧栏中展开或显示由主会话派生的子会话。"

@@ -14,7 +14,6 @@ import { TerminalSchema } from "@trizano/proto/node/v1/terminal";
 import {
   MAX_TREE_DEPTH,
   activityGroups,
-  activitySessions,
   aggregateStatus,
   allSessions,
   buildDelegationIndex,
@@ -73,11 +72,9 @@ const order = ["a", "b"];
 const ids = (list: { session: Session }[]) => list.map((p) => p.session.name.slice("sessions/".length));
 
 describe("sidebar model", () => {
-  it("shelves pinned sessions, then running ones not pinned", () => {
-    const { pinned, running } = shelves(allSessions(nodes, order), "activity", true);
+  it("shelves pinned sessions", () => {
+    const { pinned } = shelves(allSessions(nodes, order), "activity");
     expect(ids(pinned)).toEqual(["pin", "ask"]);
-    expect(ids(running)).toEqual(["busy", "wait"]);
-    expect(shelves(allSessions(nodes, order), "activity", false).running).toEqual([]);
   });
 
   it("lists each workspace's unpinned, unarchived sessions in the chosen order", () => {
@@ -90,22 +87,21 @@ describe("sidebar model", () => {
   const view = { query: "", folded: {}, more: {} };
 
   it("walks the sidebar top to bottom, each session once", () => {
-    expect(ids(sidebarOrder(nodes, order, "activity", true, view))).toEqual(["pin", "ask", "busy", "wait", "new", "old"]);
-    expect(ids(sidebarOrder(nodes, order, "activity", false, view))).toEqual(["pin", "ask", "new", "old", "busy", "wait"]);
+    expect(ids(sidebarOrder(nodes, order, "activity", view))).toEqual(["pin", "ask", "new", "old", "busy", "wait"]);
   });
 
   it("walks only what the sidebar shows: past folded workspaces, the first six of each, or the matches of a search", () => {
     const many = { c: node("c", ["workspaces/w"], Array.from({ length: 8 }, (_, i) => session(`s${i}`, "workspaces/w", 20 - i))) };
-    expect(ids(sidebarOrder(many, ["c"], "activity", true, view))).toEqual(["s0", "s1", "s2", "s3", "s4", "s5"]);
-    expect(ids(sidebarOrder(many, ["c"], "activity", true, { ...view, more: { "c/workspaces/w": true } }))).toHaveLength(8);
-    expect(ids(sidebarOrder(nodes, order, "activity", false, { ...view, folded: { "a/workspaces/w1": true } }))).toEqual([
+    expect(ids(sidebarOrder(many, ["c"], "activity", view))).toEqual(["s0", "s1", "s2", "s3", "s4", "s5"]);
+    expect(ids(sidebarOrder(many, ["c"], "activity", { ...view, more: { "c/workspaces/w": true } }))).toHaveLength(8);
+    expect(ids(sidebarOrder(nodes, order, "activity", { ...view, folded: { "a/workspaces/w1": true } }))).toEqual([
       "pin",
       "ask",
       "busy",
       "wait",
     ]);
     const folded = { "c/workspaces/w": true };
-    expect(ids(sidebarOrder(many, ["c"], "activity", true, { query: " S7 ", folded, more: {} }))).toEqual(["s7"]);
+    expect(ids(sidebarOrder(many, ["c"], "activity", { query: " S7 ", folded, more: {} }))).toEqual(["s7"]);
   });
 
   it("nests same-node and cross-node delegated children under their parent while lifting pinned children", () => {
@@ -134,29 +130,12 @@ describe("sidebar model", () => {
     };
     expect(
       ids(
-        sidebarOrder(pinnedParentNodes, ["mac"], "activity", false, {
+        sidebarOrder(pinnedParentNodes, ["mac"], "activity", {
           ...view,
           expandedParents: { "mac/sessions/parent": true },
         }),
       ),
     ).toEqual(["parent", "child"]);
-  });
-
-  it("ranks activity sessions by waiting > running > unread, keeping parent-managed waiting below top-level waiting", () => {
-    const act = activitySessions(nodes, order, "", (_n, s) => s.name === "sessions/new");
-    expect(ids(act)).toEqual(["ask", "wait", "busy", "new"]);
-
-    const delegatedNodes = {
-      a: node("a", ["workspaces/w1"], [
-        session("parent", "workspaces/w1", 10, { state: SessionState.RUNNING }),
-        session("childWait", "workspaces/w1", 20, {
-          attention: true,
-          parent: { nodeId: "a", session: "sessions/parent", hopCount: 0 },
-        }),
-        session("topWait", "workspaces/w1", 5, { attention: true }),
-      ]),
-    };
-    expect(ids(activitySessions(delegatedNodes, ["a"], ""))).toEqual(["topWait", "childWait", "parent"]);
   });
 
   it("splits activity sessions into working and completed groups without overlap", () => {
@@ -180,7 +159,7 @@ describe("sidebar model", () => {
     const index = buildDelegationIndex(deep, ["mac"], "activity");
     // The running leaf at depth 5 opens every parent above it and counts towards the root.
     expect(subtreeStats("mac/sessions/d0", index)).toEqual({ total: MAX_TREE_DEPTH + 2, running: 1, waiting: 0 });
-    expect(ids(sidebarOrder(deep, ["mac"], "activity", false, view))).toEqual(chain.map((s) => s.title));
+    expect(ids(sidebarOrder(deep, ["mac"], "activity", view))).toEqual(chain.map((s) => s.title));
   });
 
   it("lists a machine's matches only, and nothing for a machine without any", () => {

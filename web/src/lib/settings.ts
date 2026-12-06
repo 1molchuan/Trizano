@@ -12,7 +12,6 @@ export interface DeviceSettings {
   notifications: "off" | "system" | "sound" | "both";
   inAppNotifications: boolean;
   sessionSort: "activity" | "created";
-  runningShelf: boolean;
   hideChildSessions: boolean;
   /** How the sidebar lists sessions under its header. */
   sidebarGroup: "machine" | "workspace" | "time" | "status";
@@ -62,7 +61,6 @@ export const DEFAULT_SETTINGS: DeviceSettings = {
   notifications: "both",
   inAppNotifications: true,
   sessionSort: "activity",
-  runningShelf: true,
   hideChildSessions: false,
   sidebarGroup: "machine",
   sidebarShowTime: true,

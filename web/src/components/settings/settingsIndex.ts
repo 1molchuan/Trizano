@@ -103,7 +103,6 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { id: "notifications", title: "会话通知", section: "general", keywords: ["通知", "系统通知", "提示音", "声音"] },
   { id: "in-app-notifications", title: "应用内通知", section: "general", keywords: ["通知", "提示", "toast"] },
   { id: "session-sort", title: "会话排序", section: "general", keywords: ["侧栏", "排序", "最近活动", "创建时间"] },
-  { id: "running-shelf", title: "进行中分组", section: "general", keywords: ["侧栏", "进行中", "运行"] },
   { id: "hide-child-sessions", title: "隐藏子会话", section: "general", keywords: ["侧栏", "子会话", "委派"] },
   { id: "confirm-archive", title: "归档前确认", section: "general", keywords: ["确认", "归档"] },
   { id: "confirm-delete", title: "删除前确认", section: "general", keywords: ["确认", "删除", "移除"] },
