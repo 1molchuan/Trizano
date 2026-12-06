@@ -5,12 +5,14 @@
 import { create } from "@bufbuild/protobuf";
 import { durationFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
 import { Maximize2Icon, XIcon } from "lucide-react";
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, type ReactNode } from "react";
 
 import type { Agent } from "@trizano/proto/node/v1/agent";
 import { ItemSchema, TurnOutcome, type Item } from "@trizano/proto/node/v1/item";
 import { SessionState, type Session } from "@trizano/proto/node/v1/session";
 
+import { MarkdownUrlContext } from "~/components/Markdown";
+import { openBrowserUrl } from "~/components/panes/browser/open";
 import { useSessionHandlers } from "~/components/session/useSessionHandlers";
 import { SubagentSpinner } from "~/components/SubagentMarks";
 import { Button } from "~/components/ui/button";
@@ -171,6 +173,8 @@ function DelegatedOverlayContent({
   const agent = node?.agents.find((a) => a.id === session?.agent);
   const childScope = timelineKey(nodeId, sessionName);
   const editingItemId = useDraft(childScope).edit?.item;
+  const workspace = session?.workspace;
+  const openUrl = useCallback((url: string) => void openBrowserUrl(scope, nodeId, workspace!, url), [scope, nodeId, workspace]);
 
   useEffect(() => {
     if (live && node) void attempt("无法打开子代理会话", () => openTimeline(nodeId, sessionName));
@@ -188,26 +192,28 @@ function DelegatedOverlayContent({
           {live ? "找不到这个子代理会话" : <Spinner />}
         </div>
       ) : (
-        <Timeline
-          key={`${nodeId}/${sessionName}`}
-          nodeId={nodeId}
-          session={session}
-          agent={agent}
-          items={timeline?.items}
-          earlier={timeline?.earlier ?? 0}
-          onLoadEarlier={() => attempt("无法加载更早的对话", () => loadTimeline(nodeId, sessionName, true))}
-          onAnswer={handlers.onAnswer}
-          onEditMessage={(item, turnIndex) => {
-            if (item.body.case === "user") enterEditDraft(childScope, item.id, turnIndex, item.body.value);
-          }}
-          editingItemId={editingItemId}
-          onOpenFile={handlers.onOpenFile}
-          onRunCommand={handlers.onRunCommand}
-          resolveMediaUrl={handlers.resolveMediaUrl}
-          onOpenSubagent={onOpenSubagent}
-          stickyUser={false}
-          bottomInset={12}
-        />
+        <MarkdownUrlContext value={openUrl}>
+          <Timeline
+            key={`${nodeId}/${sessionName}`}
+            nodeId={nodeId}
+            session={session}
+            agent={agent}
+            items={timeline?.items}
+            earlier={timeline?.earlier ?? 0}
+            onLoadEarlier={() => attempt("无法加载更早的对话", () => loadTimeline(nodeId, sessionName, true))}
+            onAnswer={handlers.onAnswer}
+            onEditMessage={(item, turnIndex) => {
+              if (item.body.case === "user") enterEditDraft(childScope, item.id, turnIndex, item.body.value);
+            }}
+            editingItemId={editingItemId}
+            onOpenFile={handlers.onOpenFile}
+            onRunCommand={handlers.onRunCommand}
+            resolveMediaUrl={handlers.resolveMediaUrl}
+            onOpenSubagent={onOpenSubagent}
+            stickyUser={false}
+            bottomInset={12}
+          />
+        </MarkdownUrlContext>
       )}
     </OverlayFrame>
   );

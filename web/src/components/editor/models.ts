@@ -165,6 +165,11 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
     return this.entries.get(modelKey(wsKey, path))?.dirty ?? false;
   }
 
+  dirtyText(wsKey: string, path: string): string | undefined {
+    const entry = this.entries.get(modelKey(wsKey, path));
+    return entry?.dirty ? entry.model.getValue() : undefined;
+  }
+
   cursorLine(wsKey: string, path: string): number {
     return this.entries.get(modelKey(wsKey, path))?.cursorLine ?? 0;
   }
@@ -288,6 +293,9 @@ export const editorModels: EditorModels = {
       () => modelPool.isDirty(wsKey, path),
       () => false,
     );
+  },
+  dirtyText(wsKey, path) {
+    return modelPool.dirtyText(wsKey, path);
   },
   dirtyPaths(wsKey) {
     return modelPool.dirtyPaths(wsKey);

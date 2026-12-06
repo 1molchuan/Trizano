@@ -37,9 +37,22 @@ export function parseLauncherUrl(raw: string): string | null {
   return `https://${s}`;
 }
 
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "0.0.0.0", "[::1]"]);
+
+/** Whether raw is an http(s) URL pointing to a loopback or wildcard host. */
+export function isLoopbackUrl(raw: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false;
+  }
+  return (u.protocol === "http:" || u.protocol === "https:") && LOOPBACK_HOSTS.has(u.hostname.toLowerCase());
+}
+
 /**
- * If raw is an http loopback URL with an explicit port (127.0.0.1:<port> or
- * localhost:<port>), returns the port and normalized 127.0.0.1 URL for desktop
+ * If raw is an http loopback URL with an explicit port (127.0.0.1, localhost,
+ * 0.0.0.0, or [::1]), returns the port and normalized 127.0.0.1 URL for desktop
  * port-forwarded rendering; otherwise returns null.
  */
 export function parseLoopbackPort(raw: string): { port: number; url: string } | null {
@@ -50,8 +63,7 @@ export function parseLoopbackPort(raw: string): { port: number; url: string } | 
     return null;
   }
   if (u.protocol !== "http:") return null;
-  const host = u.hostname.toLowerCase();
-  if (host !== "127.0.0.1" && host !== "localhost") return null;
+  if (!LOOPBACK_HOSTS.has(u.hostname.toLowerCase())) return null;
   if (!u.port) return null;
   const port = Number(u.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
