@@ -42,6 +42,23 @@ export function GeneralSettings() {
       </SettingsSection>
       <SettingsSection title="侧栏">
         <SettingsRow
+          id="sidebar-group"
+          title="侧栏分组"
+          description="侧栏列表的分组方式，也可在侧栏筛选菜单中切换。"
+          setting="sidebarGroup"
+          control={
+            <SettingSelect
+              setting="sidebarGroup"
+              options={[
+                { value: "machine", label: "机器" },
+                { value: "workspace", label: "工作区" },
+                { value: "time", label: "时间" },
+                { value: "status", label: "状态" },
+              ]}
+            />
+          }
+        />
+        <SettingsRow
           id="session-sort"
           title="会话排序"
           description="侧栏每个工作区里会话的顺序，命令面板里的会话同序。"
@@ -62,6 +79,34 @@ export function GeneralSettings() {
           description="不在侧栏中展开或显示由主会话派生的子会话。"
           setting="hideChildSessions"
           control={<SettingSwitch setting="hideChildSessions" aria-label="隐藏子会话" />}
+        />
+        <SettingsRow
+          id="sidebar-show-time"
+          title="显示时间"
+          description="在侧栏会话行末尾显示最近活动时间。"
+          setting="sidebarShowTime"
+          control={<SettingSwitch setting="sidebarShowTime" aria-label="显示时间" />}
+        />
+        <SettingsRow
+          id="sidebar-show-workspace"
+          title="显示工作区"
+          description="在侧栏会话行下方显示所属工作区。"
+          setting="sidebarShowWorkspace"
+          control={<SettingSwitch setting="sidebarShowWorkspace" aria-label="显示工作区" />}
+        />
+        <SettingsRow
+          id="sidebar-show-machine"
+          title="显示机器"
+          description="在侧栏会话行下方显示所属机器。"
+          setting="sidebarShowMachine"
+          control={<SettingSwitch setting="sidebarShowMachine" aria-label="显示机器" />}
+        />
+        <SettingsRow
+          id="sidebar-show-branch"
+          title="显示分支"
+          description="在侧栏会话行下方显示 Git 分支。"
+          setting="sidebarShowBranch"
+          control={<SettingSwitch setting="sidebarShowBranch" aria-label="显示分支" />}
         />
       </SettingsSection>
       <SettingsSection title="确认">
