@@ -97,10 +97,6 @@ func (m *Manager) SweepBlobs(before time.Time) error {
 // until Close is called.
 func (m *Manager) StartSweeper(interval, grace time.Duration) {
 	m.mu.Lock()
-	if m.closed || m.sweepStop != nil {
-		m.mu.Unlock()
-		return
-	}
 	stop, done := make(chan struct{}), make(chan struct{})
 	m.sweepStop, m.sweepDone = stop, done
 	m.mu.Unlock()
@@ -160,9 +156,7 @@ func do[T any](ctx context.Context, m *Manager, workspace, dir string, f func(*d
 	}
 	done := make(chan result[T], 1)
 	cmd := func() {
-		if workspace != "" {
-			a.workspace = workspace
-		}
+		a.workspace = workspace
 		v, err := f(a, ctx)
 		done <- result[T]{v: v, err: err}
 	}

@@ -364,10 +364,10 @@ func TestSweepBlobs(t *testing.T) {
 		t.Errorf("stale temp file still exists: err=%v", err)
 	}
 	for name, sha := range map[string]string{
-		"baseline":  baseSHA,
+		"baseline":   baseSHA,
 		"checkpoint": cpSHA,
-		"refreshed": refreshedSHA,
-		"recent":    recentSHA,
+		"refreshed":  refreshedSHA,
+		"recent":     recentSHA,
 	} {
 		if _, err := os.Stat(mgr.blobs.path(sha)); err != nil {
 			t.Errorf("%s blob missing after sweep: %v", name, err)

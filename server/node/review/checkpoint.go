@@ -188,13 +188,10 @@ func (a *dirActor) checkpointOverrides(tracked, untracked []string, blobs *blobS
 			f.Close()
 			continue
 		}
-		data, err := io.ReadAll(io.LimitReader(f, maxCheckpointFileSize+1))
+		data, err := io.ReadAll(f)
 		f.Close()
 		if err != nil {
 			return nil, err
-		}
-		if int64(len(data)) > maxCheckpointFileSize {
-			continue
 		}
 		var sha string
 		if blobs != nil {
@@ -224,9 +221,6 @@ func tooLargePlan() restorePlan {
 }
 
 func (a *dirActor) planRestore(ctx context.Context, sessionID string, turns []string) (restorePlan, error) {
-	if len(turns) == 0 {
-		return restorePlan{preview: RestorePreview{Availability: nodev1.CheckpointAvailability_CHECKPOINT_AVAILABILITY_AVAILABLE}}, nil
-	}
 	rows, err := a.mgr.store.TurnCheckpoints(sessionID, turns)
 	if err != nil {
 		return restorePlan{}, err

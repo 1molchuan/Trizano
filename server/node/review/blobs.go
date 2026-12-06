@@ -74,9 +74,6 @@ func (b *blobStore) sweep(keep map[string]bool, before time.Time) error {
 		}
 		shardDir := filepath.Join(b.dir, s.Name())
 		entries, err := os.ReadDir(shardDir)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
 		if err != nil {
 			return err
 		}
