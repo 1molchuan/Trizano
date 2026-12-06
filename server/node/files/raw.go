@@ -129,7 +129,11 @@ func serveFile(w http.ResponseWriter, r *http.Request, f *os.File, info fs.FileI
 	h.Set("Content-Type", ctype)
 	h.Set("Content-Disposition", disposition+"; filename*=UTF-8''"+strings.ReplaceAll(url.QueryEscape(name), "+", "%20"))
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'")
+	csp := "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'"
+	if ctype == "application/pdf" {
+		csp = "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'"
+	}
+	h.Set("Content-Security-Policy", csp)
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
 	h.Set("Cache-Control", cacheControl)
 	h.Set("ETag", fmt.Sprintf(`W/"%d-%d"`, info.Size(), info.ModTime().UnixNano()))

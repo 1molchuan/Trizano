@@ -71,6 +71,47 @@ func TestProxyStripsAuthAndHardensResponses(t *testing.T) {
 	}
 }
 
+func TestProxyCSPForPDF(t *testing.T) {
+	tests := []struct {
+		contentType string
+		wantSandbox bool
+	}{
+		{contentType: "application/pdf", wantSandbox: false},
+		{contentType: "text/html", wantSandbox: true},
+		{contentType: "image/svg+xml", wantSandbox: true},
+		{contentType: "application/octet-stream", wantSandbox: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.contentType, func(t *testing.T) {
+			proxy := newProxy(&Node{id: "rev", title: "Rev"})
+			proxy.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				h := make(http.Header)
+				h.Set("Content-Type", tc.contentType)
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     h,
+					Body:       io.NopCloser(strings.NewReader("%PDF-1.4")),
+					Request:    req,
+				}, nil
+			})
+			req := httptest.NewRequest(http.MethodGet, "http://hub/nodes/rev/raw?workspace=w&path=doc.pdf", nil)
+			rec := httptest.NewRecorder()
+			proxy.ServeHTTP(rec, req)
+
+			csp := rec.Header().Get("Content-Security-Policy")
+			if got := strings.Contains(csp, "sandbox"); got != tc.wantSandbox {
+				t.Errorf("CSP for %s = %q, contains sandbox = %v, want %v", tc.contentType, csp, got, tc.wantSandbox)
+			}
+			if !tc.wantSandbox && csp != "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'" {
+				t.Errorf("CSP for %s = %q", tc.contentType, csp)
+			}
+			if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+				t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
+			}
+		})
+	}
+}
+
 func TestShouldReplace(t *testing.T) {
 	tests := []struct {
 		name    string
