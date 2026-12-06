@@ -1,6 +1,7 @@
 // Command fakepi imitates `pi --mode rpc` strictly from real Pi recordings
-// (01-text, 02-tools-approval, 04-model-thinking, 05-cancel, 06-resume, and
-// raw/pi-rpc-prompt / raw/pi-rpc-ext-ui) for driver tests.
+// (01-text, 02-tools-approval, 04-model-thinking, 05-cancel, 06-resume,
+// 07-edit-write, 08-readonly-bash, 09-ext-ui-dialogs, and raw/pi-rpc-*)
+// for driver tests.
 //
 // With $FAKEPI_LOG set it appends its argv and every received stdin command to
 // that file, one JSON object per line.
@@ -383,14 +384,18 @@ func runBashWithGuard(callID, uiID, command, output string, inCh <-chan map[stri
 			"type": "tool_execution_end", "toolCallId": callID, "toolName": "bash",
 			"result": map[string]any{
 				"content":           []any{map[string]any{"type": "text", "text": output}},
-				"structuredContent": map[string]any{"output": output, "truncated": false, "exit_code": 0},
+				"structuredContent": map[string]any{"output": output, "truncated": false, "exit_code": 0, "wall_time_seconds": 0},
 			},
 			"isError": false, "durationMs": 20,
 		})
 	} else {
+		reason := "Denied by user"
+		if state.guardMode == "read-only" {
+			reason = "Blocked in read-only mode"
+		}
 		emit(map[string]any{
 			"type": "tool_execution_end", "toolCallId": callID, "toolName": "bash",
-			"result":  map[string]any{"content": []any{map[string]any{"type": "text", "text": "Denied by user"}}, "details": map[string]any{}},
+			"result":  map[string]any{"content": []any{map[string]any{"type": "text", "text": reason}}, "details": map[string]any{}},
 			"isError": true,
 		})
 	}

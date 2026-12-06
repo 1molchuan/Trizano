@@ -75,11 +75,11 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 		}
 	}
 	if spec.Settings.Model != "" {
-		if provider, modelID, ok := splitModel(spec.Settings.Model); ok {
-			args = append(args, "--provider", provider, "--model", modelID)
-		} else {
-			args = append(args, "--model", spec.Settings.Model)
+		provider, modelID, ok := splitModel(spec.Settings.Model)
+		if !ok {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "invalid pi model %q", spec.Settings.Model)
 		}
+		args = append(args, "--provider", provider, "--model", modelID)
 	}
 	if lvl := spec.Settings.Options[optThinking]; lvl != "" {
 		args = append(args, "--thinking", lvl)
@@ -87,9 +87,6 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 
 	env := append([]string(nil), spec.Env...)
 	if mode == modeAsk || mode == modeReadOnly {
-		if d.GuardPath == "" {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, "pi guard extension path is not configured")
-		}
 		args = append(args, "-e", d.GuardPath)
 		env = append(env, "TRIZANO_PI_MODE="+mode)
 	}
@@ -118,9 +115,8 @@ func effectiveMode(mode string, readOnly bool) string {
 }
 
 type pendingUI struct {
-	item       *nodev1.Item
-	method     string
-	toolCallID string
+	item   *nodev1.Item
+	method string
 }
 
 type streamBlock struct {
@@ -139,7 +135,7 @@ type conn struct {
 
 	mu       sync.Mutex
 	settings driver.Settings
-	waiters  map[string]func(*rpcEnvelope)
+	waiters  map[string]func(*rpcEnvelope) error
 	pending  map[string]pendingUI
 
 	// Turn state (guarded by mu).
@@ -148,11 +144,6 @@ type conn struct {
 	lastStopReason string
 	lastErrorMsg   string
 	contextWindow  int64
-
-	// Send holds inputs until startup get_state/get_commands finish.
-	sendMu sync.Mutex
-	ready  bool
-	held   []driver.Input
 
 	// Owned by the run goroutine.
 	msgSeq int
@@ -170,7 +161,7 @@ func newConn(p *proc.Process, spec driver.Spec, mode string) *conn {
 		mode:     mode,
 		readOnly: spec.ReadOnly,
 		settings: s,
-		waiters:  make(map[string]func(*rpcEnvelope)),
+		waiters:  make(map[string]func(*rpcEnvelope) error),
 		pending:  make(map[string]pendingUI),
 		blocks:   make(map[int]streamBlock),
 		tools:    make(map[string]*nodev1.Item),
@@ -189,14 +180,13 @@ func (c *conn) emitItem(it *nodev1.Item) {
 
 func (c *conn) initialize() error {
 	return errors.Join(
-		c.request("get_state", nil, func(resp *rpcEnvelope) {
+		c.request("get_state", nil, func(resp *rpcEnvelope) error {
 			if !resp.Success {
-				c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_ERROR, resp.Error))
-				return
+				return connect.Errorf(connect.CodeUnavailable, "pi get_state: %s", resp.Error)
 			}
 			var st stateData
 			if err := json.Unmarshal(resp.Data, &st); err != nil {
-				return
+				return connect.Errorf(connect.CodeInternal, "pi get_state response: %v", err)
 			}
 			if st.SessionFile != "" {
 				c.emit(driver.Handle{Value: st.SessionFile})
@@ -219,15 +209,18 @@ func (c *conn) initialize() error {
 				c.mu.Unlock()
 			}
 			c.emit(sel)
+			return nil
 		}),
-		c.request("get_commands", nil, func(resp *rpcEnvelope) {
-			if resp.Success {
-				var cmds commandsData
-				if json.Unmarshal(resp.Data, &cmds) == nil {
-					c.emit(driver.Commands{List: slashCommands(cmds.Commands)})
-				}
+		c.request("get_commands", nil, func(resp *rpcEnvelope) error {
+			if !resp.Success {
+				return connect.Errorf(connect.CodeUnavailable, "pi get_commands: %s", resp.Error)
 			}
-			c.release()
+			var cmds commandsData
+			if err := json.Unmarshal(resp.Data, &cmds); err != nil {
+				return connect.Errorf(connect.CodeInternal, "pi get_commands response: %v", err)
+			}
+			c.emit(driver.Commands{List: slashCommands(cmds.Commands)})
+			return nil
 		}),
 	)
 }
@@ -243,13 +236,7 @@ func (c *conn) run() {
 }
 
 func (c *conn) Send(in driver.Input) error {
-	c.sendMu.Lock()
-	defer c.sendMu.Unlock()
 	c.beginTurn()
-	if !c.ready {
-		c.held = append(c.held, in)
-		return nil
-	}
 	if err := c.sendPrompt(in); err != nil {
 		c.mu.Lock()
 		c.turnActive = false
@@ -268,18 +255,6 @@ func (c *conn) beginTurn() {
 	c.mu.Unlock()
 }
 
-func (c *conn) release() {
-	c.sendMu.Lock()
-	defer c.sendMu.Unlock()
-	c.ready = true
-	for _, in := range c.held {
-		if err := c.sendPrompt(in); err != nil {
-			c.finishTurn(err)
-		}
-	}
-	c.held = nil
-}
-
 func (c *conn) sendPrompt(in driver.Input) error {
 	var images []imageContent
 	var pathOnly []driver.Attachment
@@ -296,15 +271,23 @@ func (c *conn) sendPrompt(in driver.Input) error {
 	if len(images) > 0 {
 		fields["images"] = images
 	}
-	return c.request("prompt", fields, func(resp *rpcEnvelope) {
+	return c.request("prompt", fields, func(resp *rpcEnvelope) error {
 		if !resp.Success {
 			c.finishTurn(connect.Errorf(connect.CodeFailedPrecondition, "pi prompt: %s", resp.Error))
-			return
+			return nil
 		}
-		var pd promptData
-		if len(resp.Data) > 0 && json.Unmarshal(resp.Data, &pd) == nil && pd.Disposition == "handled" {
-			c.finishTurn(nil)
+		if len(resp.Data) > 0 {
+			var pd promptData
+			if err := json.Unmarshal(resp.Data, &pd); err != nil {
+				err = connect.Errorf(connect.CodeInternal, "pi prompt response: %v", err)
+				c.finishTurn(err)
+				return err
+			}
+			if pd.Disposition == "handled" {
+				c.finishTurn(nil)
+			}
 		}
+		return nil
 	})
 }
 
@@ -331,7 +314,6 @@ func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 		case optionDeny:
 			resp = map[string]any{"type": "extension_ui_response", "id": reqID, "confirmed": false}
 		default:
-			c.restorePending(reqID, p)
 			return connect.Errorf(connect.CodeInvalidArgument, "unknown option %q", option)
 		}
 	case "select", "input", "editor":
@@ -345,19 +327,10 @@ func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 		case optionDeny:
 			resp = map[string]any{"type": "extension_ui_response", "id": reqID, "cancelled": true}
 		default:
-			c.restorePending(reqID, p)
 			return connect.Errorf(connect.CodeInvalidArgument, "unknown option %q", option)
 		}
-	default:
-		return connect.Errorf(connect.CodeInternal, "unsupported extension_ui_request method %q", p.method)
 	}
 	return c.p.WriteJSON(resp)
-}
-
-func (c *conn) restorePending(reqID string, p pendingUI) {
-	c.mu.Lock()
-	c.pending[reqID] = p
-	c.mu.Unlock()
 }
 
 func (c *conn) Apply(next driver.Settings) <-chan error {
@@ -380,14 +353,16 @@ func (c *conn) apply(next driver.Settings) error {
 		if !ok {
 			return connect.Errorf(connect.CodeInvalidArgument, "invalid pi model %q", next.Model)
 		}
-		err := c.call("set_model", map[string]any{"provider": provider, "modelId": modelID}, func(data json.RawMessage) {
+		err := c.call("set_model", map[string]any{"provider": provider, "modelId": modelID}, func(data json.RawMessage) error {
 			var m modelInfo
-			if json.Unmarshal(data, &m) == nil {
-				c.mu.Lock()
-				c.contextWindow = m.ContextWindow
-				c.mu.Unlock()
+			if err := json.Unmarshal(data, &m); err != nil {
+				return connect.Errorf(connect.CodeInternal, "pi set_model response: %v", err)
 			}
+			c.mu.Lock()
+			c.contextWindow = m.ContextWindow
+			c.mu.Unlock()
 			c.emit(driver.Selection{Model: next.Model})
+			return nil
 		})
 		if err != nil {
 			return err
@@ -395,8 +370,9 @@ func (c *conn) apply(next driver.Settings) error {
 	}
 
 	if nextLvl := next.Options[optThinking]; nextLvl != "" && nextLvl != prev.Options[optThinking] {
-		err := c.call("set_thinking_level", map[string]any{"level": nextLvl}, func(json.RawMessage) {
+		err := c.call("set_thinking_level", map[string]any{"level": nextLvl}, func(json.RawMessage) error {
 			c.emit(driver.Selection{Options: map[string]string{optThinking: nextLvl}})
+			return nil
 		})
 		if err != nil {
 			return err
@@ -410,7 +386,7 @@ func (c *conn) apply(next driver.Settings) error {
 	return nil
 }
 
-func (c *conn) request(typ string, fields map[string]any, then func(*rpcEnvelope)) error {
+func (c *conn) request(typ string, fields map[string]any, then func(*rpcEnvelope) error) error {
 	id := fmt.Sprintf("trizano-%d", c.nextID.Add(1))
 	payload := map[string]any{"id": id, "type": typ}
 	for k, v := range fields {
@@ -432,17 +408,19 @@ func (c *conn) request(typ string, fields map[string]any, then func(*rpcEnvelope
 	return nil
 }
 
-func (c *conn) call(typ string, fields map[string]any, then func(json.RawMessage)) error {
+func (c *conn) call(typ string, fields map[string]any, then func(json.RawMessage) error) error {
 	done := make(chan error, 1)
-	err := c.request(typ, fields, func(resp *rpcEnvelope) {
+	err := c.request(typ, fields, func(resp *rpcEnvelope) error {
 		if !resp.Success {
 			done <- connect.Errorf(connect.CodeFailedPrecondition, "pi %s: %s", resp.Command, resp.Error)
-			return
+			return nil
 		}
 		if then != nil {
-			then(resp.Data)
+			done <- then(resp.Data)
+			return nil
 		}
 		done <- nil
+		return nil
 	})
 	if err != nil {
 		return err
@@ -465,8 +443,7 @@ func (c *conn) handle(line []byte) error {
 		if err := json.Unmarshal(line, &req); err != nil {
 			return connect.Errorf(connect.CodeInternal, "pi wrote invalid extension_ui_request: %v", err)
 		}
-		c.handleUIRequest(&req)
-		return nil
+		return c.handleUIRequest(&req)
 	}
 
 	var env rpcEnvelope
@@ -480,7 +457,7 @@ func (c *conn) handle(line []byte) error {
 		delete(c.waiters, env.ID)
 		c.mu.Unlock()
 		if ok {
-			then(&env)
+			return then(&env)
 		}
 	case "thinking_level_changed":
 		if env.Level != "" {
@@ -506,11 +483,11 @@ func (c *conn) handle(line []byte) error {
 			c.handleAssistantEnd(env.Message)
 		}
 	case "tool_execution_start":
-		c.handleToolStart(&env)
+		return c.handleToolStart(&env)
 	case "tool_execution_update":
 		c.handleToolUpdate(&env)
 	case "tool_execution_end":
-		c.handleToolEnd(&env)
+		return c.handleToolEnd(&env)
 	case "agent_settled":
 		c.handleSettled(env.Aborted)
 	}
@@ -524,18 +501,10 @@ func (c *conn) handleStreamEvent(ev *assistantMessageEvent) {
 		c.blocks[ev.ContentIndex] = streamBlock{id: id, kind: "text"}
 		c.emitItem(textItem(id, "text", "", true))
 	case "text_delta":
-		blk, ok := c.blocks[ev.ContentIndex]
-		if !ok {
-			blk = streamBlock{id: fmt.Sprintf("pi-m%d-%d", c.msgSeq, ev.ContentIndex), kind: "text"}
-			c.blocks[ev.ContentIndex] = blk
-			c.emitItem(textItem(blk.id, "text", "", true))
-		}
+		blk := c.blocks[ev.ContentIndex]
 		c.emit(driver.Delta{Item: blk.id, Text: ev.Delta})
 	case "text_end":
-		blk, ok := c.blocks[ev.ContentIndex]
-		if !ok {
-			blk = streamBlock{id: fmt.Sprintf("pi-m%d-%d", c.msgSeq, ev.ContentIndex), kind: "text"}
-		}
+		blk := c.blocks[ev.ContentIndex]
 		delete(c.blocks, ev.ContentIndex)
 		c.emitItem(textItem(blk.id, "text", ev.Content, false))
 	case "thinking_start":
@@ -543,18 +512,10 @@ func (c *conn) handleStreamEvent(ev *assistantMessageEvent) {
 		c.blocks[ev.ContentIndex] = streamBlock{id: id, kind: "thinking"}
 		c.emitItem(textItem(id, "thinking", "", true))
 	case "thinking_delta":
-		blk, ok := c.blocks[ev.ContentIndex]
-		if !ok {
-			blk = streamBlock{id: fmt.Sprintf("pi-m%d-%d", c.msgSeq, ev.ContentIndex), kind: "thinking"}
-			c.blocks[ev.ContentIndex] = blk
-			c.emitItem(textItem(blk.id, "thinking", "", true))
-		}
+		blk := c.blocks[ev.ContentIndex]
 		c.emit(driver.Delta{Item: blk.id, Text: ev.Delta})
 	case "thinking_end":
-		blk, ok := c.blocks[ev.ContentIndex]
-		if !ok {
-			blk = streamBlock{id: fmt.Sprintf("pi-m%d-%d", c.msgSeq, ev.ContentIndex), kind: "thinking"}
-		}
+		blk := c.blocks[ev.ContentIndex]
 		delete(c.blocks, ev.ContentIndex)
 		c.emitItem(textItem(blk.id, "thinking", ev.Content, false))
 	}
@@ -583,22 +544,22 @@ func (c *conn) handleAssistantEnd(msg *agentMessage) {
 	}
 }
 
-func (c *conn) handleToolStart(env *rpcEnvelope) {
-	it := toolItem(env.ToolCallID, env.ToolName, env.Args)
-	if env.ParentToolCallID != "" {
-		if _, ok := c.tools[env.ParentToolCallID]; ok {
-			it.ParentToolId = env.ParentToolCallID
-		}
+func (c *conn) handleToolStart(env *rpcEnvelope) error {
+	it, err := toolItem(env.ToolCallID, env.ToolName, env.Args)
+	if err != nil {
+		return err
 	}
+	it.ParentToolId = env.ParentToolCallID
 	c.tools[env.ToolCallID] = it
 	c.emitItem(it)
+	return nil
 }
 
 func (c *conn) handleToolUpdate(env *rpcEnvelope) {
-	it, ok := c.tools[env.ToolCallID]
-	if !ok || env.PartialResult == nil {
+	if env.PartialResult == nil {
 		return
 	}
+	it := c.tools[env.ToolCallID]
 	call := it.GetTool()
 	text := resultText(env.PartialResult.Content)
 	if text == "" || text == call.Output {
@@ -608,19 +569,22 @@ func (c *conn) handleToolUpdate(env *rpcEnvelope) {
 	c.emitItem(it)
 }
 
-func (c *conn) handleToolEnd(env *rpcEnvelope) {
-	it, ok := c.tools[env.ToolCallID]
-	if !ok {
-		it = toolItem(env.ToolCallID, env.ToolName, env.Args)
-		c.tools[env.ToolCallID] = it
-	}
+func (c *conn) handleToolEnd(env *rpcEnvelope) error {
+	it := c.tools[env.ToolCallID]
 	call := it.GetTool()
 	if env.Result != nil {
 		if text := resultText(env.Result.Content); text != "" {
 			call.Output = text
 		}
+		if fc := call.GetFileChanges(); fc != nil && len(fc.Changes) > 0 && env.Result.Details != nil && env.Result.Details.Patch != "" {
+			fc.Changes[0].UnifiedDiff = env.Result.Details.Patch
+		}
 		if shell := call.GetShell(); shell != nil {
-			if code := shellExitCode(env.Result.StructuredContent); code != nil {
+			code, err := shellExitCode(env.Result.StructuredContent)
+			if err != nil {
+				return err
+			}
+			if code != nil {
 				shell.ExitCode = code
 			}
 		}
@@ -631,28 +595,33 @@ func (c *conn) handleToolEnd(env *rpcEnvelope) {
 		call.Status = nodev1.ToolStatus_TOOL_STATUS_COMPLETED
 	}
 	c.emitItem(it)
-	c.settlePendingForTool(env.ToolCallID, !env.IsError)
+	return nil
 }
 
-func (c *conn) handleUIRequest(req *extensionUIRequest) {
+func (c *conn) handleUIRequest(req *extensionUIRequest) error {
 	switch req.Method {
 	case "notify":
 		c.emitItem(noticeFromUI(req))
 	case "confirm":
 		var it *nodev1.Item
-		var toolCallID string
 		if req.Title == guardConfirmPrefix {
 			var g guardPayload
-			if err := json.Unmarshal([]byte(req.Message), &g); err == nil && g.ToolName != "" {
-				it = guardPrompt(req.ID, g)
-				toolCallID = g.ToolCallID
+			if err := json.Unmarshal([]byte(req.Message), &g); err != nil {
+				return connect.Errorf(connect.CodeInternal, "pi guard confirm payload: %v", err)
 			}
-		}
-		if it == nil {
+			if g.ToolName == "" {
+				return connect.NewError(connect.CodeInternal, "pi guard confirm payload missing toolName")
+			}
+			var err error
+			it, err = guardPrompt(req.ID, g)
+			if err != nil {
+				return err
+			}
+		} else {
 			it = extensionPrompt(req)
 		}
 		c.mu.Lock()
-		c.pending[req.ID] = pendingUI{item: it, method: req.Method, toolCallID: toolCallID}
+		c.pending[req.ID] = pendingUI{item: it, method: req.Method}
 		c.mu.Unlock()
 		c.emitItem(it)
 	case "select", "input", "editor":
@@ -662,6 +631,7 @@ func (c *conn) handleUIRequest(req *extensionUIRequest) {
 		c.mu.Unlock()
 		c.emitItem(it)
 	}
+	return nil
 }
 
 func (c *conn) handleSettled(aborted bool) {
@@ -690,34 +660,6 @@ func (c *conn) finishTurn(err error) {
 	c.lastErrorMsg = ""
 	c.mu.Unlock()
 	c.emit(driver.TurnEnded{Err: err, Usage: usage})
-}
-
-func (c *conn) settlePendingForTool(toolCallID string, succeeded bool) {
-	if toolCallID == "" {
-		return
-	}
-	var settled []*nodev1.Item
-	c.mu.Lock()
-	for id, p := range c.pending {
-		if p.toolCallID != toolCallID {
-			continue
-		}
-		delete(c.pending, id)
-		cp := proto.Clone(p.item).(*nodev1.Item)
-		if pr := cp.GetPrompt(); pr != nil {
-			if succeeded {
-				pr.State = nodev1.PromptState_PROMPT_STATE_ANSWERED
-				pr.AnswerOption = optionAllow
-			} else {
-				pr.State = nodev1.PromptState_PROMPT_STATE_CANCELED
-			}
-		}
-		settled = append(settled, cp)
-	}
-	c.mu.Unlock()
-	for _, it := range settled {
-		c.emitItem(it)
-	}
 }
 
 func (c *conn) cancelAllPending() {

@@ -62,7 +62,8 @@ func modelKey(provider, id string) string {
 }
 
 func splitModel(key string) (provider, modelID string, ok bool) {
-	return strings.Cut(key, "/")
+	provider, modelID, ok = strings.Cut(key, "/")
+	return provider, modelID, ok && provider != "" && modelID != ""
 }
 
 // catalog builds the probed Agent catalog from get_state, get_available_models,

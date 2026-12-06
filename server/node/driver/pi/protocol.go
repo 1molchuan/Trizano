@@ -135,8 +135,13 @@ type contentBlock struct {
 }
 
 type toolResultBody struct {
-	Content           []contentBlock  `json:"content"`
-	StructuredContent json.RawMessage `json:"structuredContent"`
+	Content           []contentBlock     `json:"content"`
+	Details           *toolResultDetails `json:"details"`
+	StructuredContent json.RawMessage    `json:"structuredContent"`
+}
+
+type toolResultDetails struct {
+	Patch string `json:"patch"`
 }
 
 type imageContent struct {

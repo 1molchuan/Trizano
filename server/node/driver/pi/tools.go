@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -30,15 +31,20 @@ type toolInput struct {
 }
 
 // toolItem normalizes a Pi tool invocation into a Trizano ToolCall item.
-func toolItem(id, name string, raw json.RawMessage) *nodev1.Item {
-	var in toolInput
-	if len(raw) > 0 {
-		_ = json.Unmarshal(raw, &in)
-	}
+func toolItem(id, name string, raw json.RawMessage) (*nodev1.Item, error) {
 	call := &nodev1.ToolCall{
 		Name:   name,
 		Status: nodev1.ToolStatus_TOOL_STATUS_RUNNING,
 		Input:  structInput(raw),
+	}
+	var in toolInput
+	switch name {
+	case "bash", "powershell", "read", "edit", "write", "grep", "find", "ls":
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return nil, connect.Errorf(connect.CodeInternal, "pi %s args: %v", name, err)
+			}
+		}
 	}
 	switch name {
 	case "bash", "powershell":
@@ -59,7 +65,7 @@ func toolItem(id, name string, raw json.RawMessage) *nodev1.Item {
 		call.Kind = nodev1.ToolKind_TOOL_KIND_OTHER
 		call.Title = name
 	}
-	return &nodev1.Item{Id: id, Body: &nodev1.Item_Tool{Tool: call}}
+	return &nodev1.Item{Id: id, Body: &nodev1.Item_Tool{Tool: call}}, nil
 }
 
 func fileChanges(name string, in toolInput) *nodev1.FileChangesDetail {
@@ -103,32 +109,34 @@ func resultText(blocks []contentBlock) string {
 	return strings.Join(parts, "\n")
 }
 
-func shellExitCode(raw json.RawMessage) *int32 {
+func shellExitCode(raw json.RawMessage) (*int32, error) {
 	if len(raw) == 0 {
-		return nil
+		return nil, nil
 	}
 	var sc struct {
 		ExitCode *int32 `json:"exit_code"`
 	}
-	if json.Unmarshal(raw, &sc) != nil {
-		return nil
+	if err := json.Unmarshal(raw, &sc); err != nil {
+		return nil, connect.Errorf(connect.CodeInternal, "pi bash structuredContent: %v", err)
 	}
-	return sc.ExitCode
+	return sc.ExitCode, nil
 }
 
-func guardPrompt(reqID string, g guardPayload) *nodev1.Item {
-	var in toolInput
-	if len(g.Input) > 0 {
-		_ = json.Unmarshal(g.Input, &in)
-	}
+func guardPrompt(reqID string, g guardPayload) (*nodev1.Item, error) {
 	var body string
 	switch g.ToolName {
 	case "bash", "powershell":
+		var in toolInput
+		if len(g.Input) > 0 {
+			if err := json.Unmarshal(g.Input, &in); err != nil {
+				return nil, connect.Errorf(connect.CodeInternal, "pi guard input: %v", err)
+			}
+		}
 		body = fmt.Sprintf("```sh\n%s\n```", in.Command)
 	default:
 		pretty, err := json.MarshalIndent(g.Input, "", "  ")
 		if err != nil {
-			pretty = g.Input
+			return nil, connect.Errorf(connect.CodeInternal, "pi guard input: %v", err)
 		}
 		body = fmt.Sprintf("```json\n%s\n```", pretty)
 	}
@@ -145,7 +153,7 @@ func guardPrompt(reqID string, g guardPayload) *nodev1.Item {
 				{Id: optionDeny, Label: "拒绝", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY},
 			},
 		}},
-	}
+	}, nil
 }
 
 func extensionPrompt(req *extensionUIRequest) *nodev1.Item {

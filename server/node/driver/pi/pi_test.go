@@ -180,8 +180,8 @@ turn1Done:
 
 func TestAskModeToolApproval(t *testing.T) {
 	bin, logPath := fakePi(t)
-	guardPath := filepath.Join(t.TempDir(), "pi", "trizano-guard.js")
-	if err := EnsureGuard(guardPath); err != nil {
+	guardPath := filepath.Join(t.TempDir(), "trizano-guard.js")
+	if err := os.WriteFile(guardPath, GuardScript, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -209,6 +209,10 @@ func TestAskModeToolApproval(t *testing.T) {
 			if p := ev.Item.GetPrompt(); p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING {
 				if p.Kind != nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL {
 					t.Fatalf("prompt kind = %v, want TOOL_APPROVAL", p.Kind)
+				}
+				linked := tools[p.ToolItem]
+				if linked == nil || linked.Kind != nodev1.ToolKind_TOOL_KIND_SHELL || linked.GetShell().GetCommand() == "" {
+					t.Fatalf("prompt %s linked tool %q = %+v, want shell tool with command", ev.Item.Id, p.ToolItem, linked)
 				}
 				approvals++
 				opt := optionAllow

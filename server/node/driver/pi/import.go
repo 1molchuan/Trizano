@@ -44,32 +44,24 @@ func (d *Driver) Conversations(ctx context.Context, cwd string) ([]driver.Conver
 	if err != nil {
 		return nil, err
 	}
+	dir := filepath.Join(sessionsDir, encodeCwdRaw(cwd))
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
 	var out []driver.Conversation
-	seen := make(map[string]bool)
-	for _, dir := range sessionDirsForCwd(sessionsDir, cwd) {
-		entries, err := os.ReadDir(dir)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
+	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		for _, e := range entries {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
-				continue
-			}
-			full := filepath.Join(dir, e.Name())
-			if seen[full] {
-				continue
-			}
-			seen[full] = true
-			conv, ok := peekSession(full, cwd)
-			if ok {
-				out = append(out, conv)
-			}
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
+			continue
+		}
+		if conv, ok := peekSession(filepath.Join(dir, e.Name()), cwd); ok {
+			out = append(out, conv)
 		}
 	}
 	slices.SortFunc(out, func(a, b driver.Conversation) int {
@@ -142,7 +134,10 @@ func (d *Driver) Read(ctx context.Context, cwd, handle string) ([]*nodev1.Item, 
 						})
 					}
 				case "toolCall":
-					it := toolItem(b.ID, b.Name, b.Arguments)
+					it, err := toolItem(b.ID, b.Name, b.Arguments)
+					if err != nil {
+						return nil, err
+					}
 					it.GetTool().Status = nodev1.ToolStatus_TOOL_STATUS_COMPLETED
 					tools[b.ID] = it
 					items = append(items, it)
@@ -164,7 +159,7 @@ func (d *Driver) Read(ctx context.Context, cwd, handle string) ([]*nodev1.Item, 
 }
 
 func piSessionsDir() (string, error) {
-	if env := strings.TrimSpace(os.Getenv("PI_CODING_AGENT_DIR")); env != "" {
+	if env := os.Getenv("PI_CODING_AGENT_DIR"); env != "" {
 		return filepath.Join(env, "sessions"), nil
 	}
 	home, err := os.UserHomeDir()
@@ -180,19 +175,6 @@ func encodeCwdRaw(p string) string {
 	trimmed := strings.TrimLeft(filepath.Clean(p), `/\`)
 	r := strings.NewReplacer("/", "-", `\`, "-", ":", "-")
 	return "--" + r.Replace(trimmed) + "--"
-}
-
-func sessionDirsForCwd(sessionsRoot, cwd string) []string {
-	clean := filepath.Clean(cwd)
-	first := filepath.Join(sessionsRoot, encodeCwdRaw(clean))
-	dirs := []string{first}
-	if resolved, err := filepath.EvalSymlinks(clean); err == nil && resolved != clean {
-		second := filepath.Join(sessionsRoot, encodeCwdRaw(resolved))
-		if second != first {
-			dirs = append(dirs, second)
-		}
-	}
-	return dirs
 }
 
 func peekSession(path, fallbackCwd string) (driver.Conversation, bool) {
