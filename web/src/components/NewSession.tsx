@@ -337,7 +337,7 @@ export function NewSession({
         {!embedded && (ready || (node && workspace)) && (
           <div className="flex shrink-0 items-center gap-1">
             {ready && (
-              <Hint label="只读扫描并导入 ~/.claude 与 ~/.codex 下的原生 CLI 会话" side="bottom">
+              <Hint label="扫描并导入本机已安装的原生 CLI 会话" side="bottom">
                 <Button variant="ghost" size="chip" className="text-muted-foreground hover:text-foreground" onClick={() => setImporting(true)}>
                   <DownloadIcon />
                   <span className="hidden sm:inline">导入本机会话</span>

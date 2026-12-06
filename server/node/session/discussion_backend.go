@@ -53,6 +53,7 @@ func (b *localDiscussionBackend) CreateParticipant(ctx context.Context, spec dis
 	model := ResolveDelegationModel(agent, spec.Model, defModel)
 	var mode string
 	var plan bool
+	var warning string
 	switch {
 	case spec.Writable:
 		mode, plan = ResolveDiscussionMode(agent, "", false)
@@ -60,6 +61,10 @@ func (b *localDiscussionBackend) CreateParticipant(ctx context.Context, spec dis
 		mode = cmp.Or(spec.Mode, agent.DefaultMode)
 	default:
 		mode, plan = ResolveDiscussionMode(agent, spec.Mode, false)
+		level := find(agent.Modes, mode).GetLevel()
+		if level != nodev1.ModeLevel_MODE_LEVEL_READ_ONLY && level != nodev1.ModeLevel_MODE_LEVEL_ASK {
+			warning = fmt.Sprintf("%s 没有只读模式，作为只读参与者时仍可能通过终端等方式修改文件", cmp.Or(agent.Title, agent.Id))
+		}
 	}
 
 	title := spec.ParticipantName
@@ -89,6 +94,7 @@ func (b *localDiscussionBackend) CreateParticipant(ctx context.Context, spec dis
 		Session: created.Name,
 		Model:   created.Model,
 		Mode:    created.Mode,
+		Warning: warning,
 	}, nil
 }
 

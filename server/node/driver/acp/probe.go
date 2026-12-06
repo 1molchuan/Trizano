@@ -37,7 +37,12 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 		return nil, err
 	}
 	env := append(append([]string(nil), d.agent.Env...), d.agent.ProbeEnv...)
-	p, err := proc.StartWithEnv(d.probeDir, env, d.agent.Command, d.agent.Args...)
+	args := append([]string(nil), d.agent.Args...)
+	if d.agent.ProbeSessionDirFlag != "" {
+		args = append(args, d.agent.ProbeSessionDirFlag, d.probeDir)
+	}
+	args = append(args, d.agent.Subcommand...)
+	p, err := proc.StartWithEnv(d.probeDir, env, d.agent.Command, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -59,6 +64,7 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 	init, err := initialize(ctx, pr.peer, clientCapabilities{
 		Session: &sessionClientCapabilities{
 			ConfigOptions: &configOptionsCapabilities{Boolean: &struct{}{}},
+			Notices:       &struct{}{},
 		},
 	})
 	if err != nil {
@@ -80,13 +86,13 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 	defer pr.remove(init, setup.SessionID)
 
 	pr.set(setup.ConfigOptions)
-	o := parseOffer(d.agent.ID, setup.ConfigOptions, setup.Modes, setup.Models)
+	o := parseOffer(d.agent.ModeLevels, setup.ConfigOptions, setup.Modes, setup.Models)
 	if o.catalog.Models == nil {
 		select {
 		case <-pr.updated:
 		case <-time.After(updateGrace):
 		}
-		o = parseOffer(d.agent.ID, pr.latest(), setup.Modes, setup.Models)
+		o = parseOffer(d.agent.ModeLevels, pr.latest(), setup.Modes, setup.Models)
 	}
 	if o.modelConfig != "" {
 		pr.learnModels(ctx, setup.SessionID, o)
@@ -98,9 +104,7 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 		}
 	}
 	agent.Models, agent.Modes, agent.Options = o.catalog.Models, o.catalog.Modes, o.catalog.Options
-	if d.agent.ID == "antigravity" && len(agent.Modes) > 0 {
-		agent.Modes = appendAntigravitySkipMode(agent.Modes)
-	}
+	agent.Modes, o.selection.Mode = applyLaunchModes(agent.Modes, o.selection.Mode, d.agent)
 	agent.DefaultModel, agent.DefaultMode = o.selection.Model, o.selection.Mode
 	agent.Commands = pr.commandList()
 	return agent, nil
@@ -156,7 +160,7 @@ func (pr *probe) learnModels(ctx context.Context, sessionID string, o offer) {
 		if pr.selectModel(budget, sessionID, o.modelConfig, m.Id) != nil {
 			continue
 		}
-		if learned := parseOffer("", pr.latest(), nil, nil); learned.selection.Model == m.Id {
+		if learned := parseOffer(nil, pr.latest(), nil, nil); learned.selection.Model == m.Id {
 			m.Options = learned.model(m.Id).GetOptions()
 		}
 	}

@@ -2,6 +2,7 @@ package acp
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -25,7 +26,7 @@ type offer struct {
 // parseOffer reads config options and the older mode and model states. The
 // thought level and model_config options belong to the current model; the
 // other options belong to the agent. Catalog fields without a source stay nil.
-func parseOffer(agentID string, config []configOption, legacyModes *modeState, legacyModels *modelState) offer {
+func parseOffer(modeLevels map[string]nodev1.ModeLevel, config []configOption, legacyModes *modeState, legacyModels *modelState) offer {
 	o := offer{
 		catalog:   driver.Catalog{Options: []*nodev1.AgentOption{}},
 		selection: driver.Selection{Options: map[string]string{}},
@@ -45,7 +46,7 @@ func parseOffer(agentID string, config []configOption, legacyModes *modeState, l
 			o.modeConfig = opt.ID
 			o.catalog.Modes = []*nodev1.AgentMode{}
 			for _, c := range choices(opt.Options) {
-				o.catalog.Modes = append(o.catalog.Modes, &nodev1.AgentMode{Id: c.Value, Title: c.Name, Description: c.Description, Level: modeLevel(agentID, c.Value)})
+				o.catalog.Modes = append(o.catalog.Modes, &nodev1.AgentMode{Id: c.Value, Title: c.Name, Description: c.Description, Level: modeLevel(modeLevels, c.Value)})
 			}
 			json.Unmarshal(opt.CurrentValue, &o.selection.Mode)
 		case opt.Type != "select" && opt.Type != "boolean":
@@ -60,7 +61,7 @@ func parseOffer(agentID string, config []configOption, legacyModes *modeState, l
 	if o.modeConfig == "" && legacyModes != nil {
 		o.catalog.Modes = []*nodev1.AgentMode{}
 		for _, m := range legacyModes.AvailableModes {
-			o.catalog.Modes = append(o.catalog.Modes, &nodev1.AgentMode{Id: m.ID, Title: m.Name, Description: m.Description, Level: modeLevel(agentID, m.ID)})
+			o.catalog.Modes = append(o.catalog.Modes, &nodev1.AgentMode{Id: m.ID, Title: m.Name, Description: m.Description, Level: modeLevel(modeLevels, m.ID)})
 		}
 		o.selection.Mode = legacyModes.CurrentModeID
 	}
@@ -144,28 +145,39 @@ func wireValue(boolean bool, value string) any {
 	return value
 }
 
-// antigravitySkipPermissionsMode launches `agy acp --dangerously-skip-permissions`.
-const antigravitySkipPermissionsMode = "dangerously-skip-permissions"
-
-func appendAntigravitySkipMode(modes []*nodev1.AgentMode) []*nodev1.AgentMode {
-	for _, m := range modes {
-		if m.Id == antigravitySkipPermissionsMode {
-			return modes
-		}
+// applyLaunchModes appends synthetic CLI/session-meta modes to modes. When an
+// agent offers no native modes (e.g. Grok Build), launch modes are emitted only
+// if a default (flagless, metaless) launch mode is declared alongside them.
+func applyLaunchModes(modes []*nodev1.AgentMode, current string, a Agent) ([]*nodev1.AgentMode, string) {
+	if len(a.LaunchModes) == 0 {
+		return modes, current
 	}
-	return append(modes, &nodev1.AgentMode{
-		Id:          antigravitySkipPermissionsMode,
-		Title:       "完全放行",
-		Description: "跳过权限检查，自动批准所有工具操作（需重启智能体进程生效）",
-		Level:       nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS,
-	})
+	def := a.defaultLaunchMode()
+	if len(modes) == 0 && def == nil {
+		return modes, current
+	}
+	for _, lm := range a.LaunchModes {
+		if slices.ContainsFunc(modes, func(m *nodev1.AgentMode) bool { return m.Id == lm.ID }) {
+			continue
+		}
+		modes = append(modes, &nodev1.AgentMode{
+			Id:          lm.ID,
+			Title:       lm.Title,
+			Description: lm.Description,
+			Level:       lm.Level,
+		})
+	}
+	if current == "" && def != nil {
+		current = def.ID
+	}
+	return modes, current
 }
 
-// modeLevel tells how far a mode lets the agent act unasked, by the ids
-// agents are known to use.
-func modeLevel(agentID, id string) nodev1.ModeLevel {
-	if agentID == "opencode" && id == "plan" {
-		return nodev1.ModeLevel_MODE_LEVEL_READ_ONLY
+// modeLevel tells how far a mode lets the agent act unasked, by per-agent
+// overrides first and then the ids agents are known to use.
+func modeLevel(overrides map[string]nodev1.ModeLevel, id string) nodev1.ModeLevel {
+	if level, ok := overrides[id]; ok {
+		return level
 	}
 	switch id {
 	case "read-only", "read_only":
@@ -177,7 +189,6 @@ func modeLevel(agentID, id string) nodev1.ModeLevel {
 	case "auto":
 		return nodev1.ModeLevel_MODE_LEVEL_AUTO
 	case "yolo", "bypassPermissions", "allow_all", "allow-all",
-		antigravitySkipPermissionsMode,
 		"https://agentclientprotocol.com/protocol/session-modes#autopilot":
 		return nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS
 	}

@@ -2,7 +2,7 @@
 
 > 🌐 [English](Agent-Drivers.md) · **简体中文**
 
-本文介绍 Trizano 节点侧的智能体驱动层设计，涵盖 `driver.Driver` 核心与扩展接口、三种内置驱动实现、能力与额度探测、原生会话导入、空闲回收、事件归一化以及接入新 ACP 智能体的步骤，适合开发者与需要深度定制智能体的用户阅读。
+本文介绍 Trizano 节点侧的智能体驱动层设计，涵盖 `driver.Driver` 核心与扩展接口、四种内置驱动实现、能力与额度探测、原生会话导入、空闲回收、事件归一化、自定义 ACP 智能体以及接入新内置 ACP 智能体的步骤，适合开发者与需要深度定制智能体的用户阅读。
 
 ## 总体架构
 
@@ -15,6 +15,7 @@ flowchart LR
     C -->|"driver.Event (Upsert / Delta / ...)"| S
     D --> CL["claude (stream-json + control_request)"]
     D --> CX["codex (app-server JSON-RPC)"]
+    D --> PI["pi (pi --mode rpc JSONL)"]
     D --> AC["acp (ACP v1 JSON-RPC 2.0)"]
     CX -.共用.-> RPC["driver/rpc"]
     AC -.共用.-> RPC
@@ -48,7 +49,7 @@ flowchart LR
 
 | 接口 | 挂载对象 | 方法 | 作用 | 实现方 |
 |---|---|---|---|---|
-| `Importer` | `Driver` | `Conversations(ctx, cwd)`、`Read(ctx, cwd, handle)` | 列出并回放智能体自管的历史会话 | `acp` |
+| `Importer` | `Driver` | `Conversations(ctx, cwd)`、`Read(ctx, cwd, handle)` | 列出并回放智能体自管的历史会话 | `acp`、`pi` |
 | `RateLimitReader` | `Driver` | `ReadRateLimits(ctx)` | 主动查询当前账号的订阅额度窗口 | `claude`、`codex`、`acp`（仅 Antigravity） |
 | `Truncator` | `Driver` | `ResumePoint(cwd, handle, id)` | 查找被丢弃轮次前的原生续接锚点，供下次启动原地截断续接 | `claude` |
 | `Tasks` | `Conn` | `StopTask(id)`、`TaskOutput(id)` | 停止后台任务并读取尾部输出 | `claude`、`codex` |
@@ -57,11 +58,11 @@ flowchart LR
 | `Forker` | `Conn` | `Fork(ctx) (string, error)` | 在活跃会话上原地分叉并返回新原生句柄 | `codex` |
 | `Rollbacker` | `Conn` | `Rollback(ctx, numTurns)` | 原生回退最近 `numTurns` 轮（用于消息编辑与撤回） | `codex` |
 
-注：Claude 的分叉通过启动参数 `--resume <id> --fork-session` 实现，不走 `Forker` 接口；不支持 `Steerer` 的驱动在插话时由会话层先中断当前轮次再重发。
+注：Claude 的分叉通过启动参数 `--resume <id> --fork-session` 实现，Pi 通过 `--fork <path>` 实现，不走 `Forker` 接口；不支持 `Steerer` 的驱动在插话时由会话层先中断当前轮次再重发。
 
-## 三种内置驱动实现
+## 四种内置驱动实现
 
-节点在 `server/node/settings.go` 的 `factories()` 中注册驱动工厂：`claude`、`codex` 以及 `acp.Agents` 中的全部内置 ACP 智能体；所有驱动的可执行文件路径均可在节点设置中覆盖。
+节点在 `server/node/settings.go` 的 `factories()` 中注册驱动工厂：`claude`、`codex`、`pi`、`acp.Agents` 中的全部内置 ACP 智能体，以及 `NodeSettings.custom_agents` 里的自定义 ACP 智能体；所有驱动的可执行文件路径均可在节点设置中覆盖。
 
 ### `claude`（`server/node/driver/claude/`）
 
@@ -80,23 +81,42 @@ Codex 驱动拉起 `codex app-server`，经共用包 `server/node/driver/rpc` �
 - **权限模式映射**（`server/node/driver/codex/settings.go`）：提供四种模式：`read-only`（只读沙箱、`untrusted`）、`default`（`workspace-write`、`on-request`）、`auto`（`workspace-write` + `auto_review` 审核员）、`full-access`（`danger-full-access` + 细粒度放行策略，保留 MCP elicitation 提示）。
 - **后台任务**：仅后台 shell 命令声明 `Task.stoppable = true`，可通过 `Tasks` 接口停止和读输出。
 
+### `pi`（`server/node/driver/pi/`）
+
+Pi 驱动直接对接 Pi 原生 JSONL RPC（`pi --mode rpc --no-themes`），而不经 ACP 桥接，从而完整保留用户的 `~/.pi/agent/` 配置、扩展、技能与提示词模板，不做侵入式修改：
+
+- **安装与更新**：通过 `npm i -g @earendil-works/pi-coding-agent` 安装。Pi 无强制自更新器；短命能力探测时传入 `--no-session --offline`，避免写出会话文件或在探测时轮换 OAuth token。
+- **三种权限模式**：Pi 本身没有内置权限模式，Trizano 在其上提供三档模式：
+  - `default`（`MODE_LEVEL_FULL_ACCESS`，完全放行）：原样启动 Pi，不注入任何扩展，完全沿用用户原有配置与插件。
+  - `ask`（`MODE_LEVEL_ASK`，逐项询问）：读类工具（`read`、`grep`、`find`、`ls`）直接放行，修改文件和执行命令前弹出审批。
+  - `read-only`（`MODE_LEVEL_READ_ONLY`，只读模式）：直接拦截 `edit`/`write`，其余非只读工具（如 `bash`）走确认流程以便由节点只读策略把关。
+- **守卫扩展**：内置守卫扩展源码位于 `server/node/driver/pi/guard.js`，节点启动时落盘到 `<root>/pi/trizano-guard.js`（`ensurePiGuard`）。该扩展**仅在 `ask` 和 `read-only` 模式下**经 `-e`（配合环境变量 `TRIZANO_PI_MODE`）挂载；`default` 模式下完全不挂载。用户自有 Pi 扩展发出的交互提示照常弹出。
+- **续接、分叉与导入**：续接使用 `--session <path>`，分叉使用 `--fork <path>`；`driver/pi/import.go` 实现 `driver.Importer`，直接只读扫描磁盘上的 Pi JSONL 会话文件，无需启动子进程。
+
 ### `acp`（`server/node/driver/acp/`）
 
 ACP 驱动实现 Agent Client Protocol v1 客户端，与 `codex` 共用 `server/node/driver/rpc`（ACP 发送 `"jsonrpc": "2.0"`），用于接入所有支持 ACP 的编码智能体。
 
-内置注册表定义在 `server/node/driver/acp/acp.go` 的 `Agents` 切片中：
+内置注册表定义在 `server/node/driver/acp/acp.go` 的声明式 `Agents` 切片中：
 
-| 智能体 ID | 显示名称 | 默认命令与参数 | 默认注入/清除环境变量（`Env`） |
-|---|---|---|---|
-| `antigravity` | Antigravity | `agy acp` | `AGY_CLI_DISABLE_AUTO_UPDATE=true` |
-| `opencode` | OpenCode | `opencode acp` | `OPENCODE_CLIENT=acp`、`OPENCODE_ENABLE_QUESTION_TOOL=false` |
-| `copilot` | GitHub Copilot | `copilot --acp` | `-COPILOT_ALLOW_ALL`（启动前清除） |
+| 智能体 ID | 显示名称 | 安装方式 | 启动命令 | 禁用自动更新 / 关键环境与参数 |
+|---|---|---|---|---|
+| `antigravity` | Antigravity | Antigravity CLI（`agy`） | `agy acp` | `AGY_CLI_DISABLE_AUTO_UPDATE=true`；自动用 `--add-dir` 挂载 `<root>/orch/` |
+| `opencode` | OpenCode | OpenCode CLI（`opencode`） | `opencode acp` | `OPENCODE_CLIENT=acp`、`OPENCODE_ENABLE_QUESTION_TOOL=false` |
+| `copilot` | GitHub Copilot | GitHub Copilot CLI（`copilot`） | `copilot --acp` | 启动前清除 `COPILOT_ALLOW_ALL`（`-COPILOT_ALLOW_ALL`） |
+| `kimi` | Kimi Code | `npm i -g @moonshot-ai/kimi-code` | `kimi acp` | `KIMI_CODE_NO_AUTO_UPDATE=1`；映射 `plan`/`yolo`/`auto` 权限级别 |
+| `grok` | Grok Build | `npm i -g @xai-official/grok` | `grok --no-auto-update agent stdio` | `--no-auto-update`；尾部 `Subcommand: ["agent","stdio"]` 使 `--permission-mode plan` 与 `--add-dir` 位于 `agent` 之前；`yolo` 通过 `SessionMeta: {"yoloMode": true}` 启用 |
+| `omp` | oh-my-pi | GitHub Releases 单二进制 `omp` 或 `bun i -g @oh-my-pi/pi-coding-agent` | `omp acp` | 无通用禁更环境变量；注入 `PI_NO_PTY=1`、支持 `--add-dir`，探测时附带 `--session-dir <probeDir>` |
+| `hermes` | Hermes Agent | 官方安装脚本或 `npm i -g hermes-agent` | `hermes acp` | 无通用禁更环境变量（npm 桥支持 `HERMES_NPM_AUTO_SETUP=0`）；`ask` 与 `workspace_session` 标为 `AUTO`，`session` 为 `FULL_ACCESS` |
+| `zcode` | ZCode | 先安装官方 ZCode 桌面版，再执行 `npm i -g zcode-acp-server` | `zcode-acp-server server` | 桥接器无自更新；注入 `ZCODE_ACP_REMOTE=0`、`ZCODE_ACP_RUNTIME=node`；`Interactive()` 启动 `zcode-acp` |
 
 实现要点：
 
+- **声明式 `acp.Agent` 字段**：各智能体的差异收编为 `acp.Agent` 的声明式字段（`Subcommand`、`InteractiveArgs`、`Env`/`ProbeEnv`、`ProbeSessionDirFlag`、`AddDirFlag`、`LaunchModes` 含启动参数与 `SessionMeta`、`ModeLevels`、`AllowedImageTypes`、`InputTokensExcludeCache`、`SessionOpenMeta`），驱动内部不按智能体 ID 分散特判。
 - **会话打开与恢复**：`initialize` 后优先按能力选择 `session/resume`，其次 `session/load`（加载期间忽略历史回放 `session/update`，避免重复写入节点已持久化的条目），均不可用或失败时降级为 `session/new` 并发出警告提示。
-- **权限与表单**：客户端不声明文件系统和终端代理能力，智能体使用自有工具，需要授权时发 `session/request_permission`（及可选 `elicitation` 表单）映射为 `Prompt` 卡片；轮次结束或中断时按协议取消未决请求。
+- **权限、表单与通知**：客户端不声明文件系统和终端代理能力，智能体使用自有工具，需要授权时发 `session/request_permission`（及可选 `elicitation` 表单）映射为 `Prompt` 卡片；轮次结束或中断时按协议取消未决请求。驱动同时声明 `session.notices` 渲染 `notice` 通知，并在空闲自主轮次结束时自动封口流式条目（Kimi 的 `usage_update`、Grok 的顶层 `_x.ai/session_notification` `turn_completed`）。
 - **配置协商**：解析 `configOptions`（`category` 或 `id` 为 `model`/`mode`/`thought_level`/`thinking`/`model_config` 等，兼容旧版 `models`/`modes`），通过 `driver.Catalog` 与 `driver.Selection` 动态更新可用目录。
+- **Grok 只读计划模式**：在 `--permission-mode plan` 下，模型写完计划会反向发起 `_x.ai/exit_plan_mode` 请求；驱动回复 `{"approved": false, "abandoned": false}`，使会话保持在只读计划模式并正常结束本轮而不挂起。
 - **Antigravity 专项适配**：自动将 `<root>/orch/` 目录经 `--add-dir` 传入沙箱以便直接调用 `"$TRIZANO_CLI"`，支持通过 `systemPrompt.append` 注入编排指引，并提供 `dangerously-skip-permissions` 模式（切换时返回 `ErrRestart` 以重启并续接）。
 
 ### 共用 JSON-RPC 层（`server/node/driver/rpc/rpc.go`）
@@ -113,6 +133,7 @@ ACP 驱动实现 Agent Client Protocol v1 客户端，与 `codex` 共用 `server
 
 - **Claude**（`server/node/driver/claude/probe.go`）：在临时目录起短命无持久化进程（`--no-session-persistence --strict-mcp-config --settings '{"disableAllHooks":true}' --permission-mode default`），并发发送 `initialize` 和 `get_settings`，提取模型、思考力度、Fast、Ultracode、扩展思考开关及斜杠命令。
 - **Codex**（`server/node/driver/codex/probe.go`）：起短命 `codex app-server`，依次调用 `model/list`（含分页）、`config/read`、`account/read`、可选 `collaborationMode/list` 与技能列表，映射模型的 `reasoningEffort`、`serviceTier`、是否支持 Plan 模式及未登录提醒。
+- **Pi**（`server/node/driver/pi/probe.go`）：在临时目录起短命离线 RPC 进程（`pi --mode rpc --no-themes --no-session --offline`），依次查询 `get_state`、`get_available_models` 与 `get_commands`，同时保留用户原有扩展、技能与提示词模板。
 - **ACP**（`server/node/driver/acp/probe.go`）：在持久化的探针目录启动进程，调用 `initialize` 与 `session/new`（收到错误码 `-32000` 时报告需登录警告）；若有 `model` 配置项，会在 30 秒 `learnBudget` 内依次切换各模型读取其专属选项，最后恢复默认模型并调用 `session/delete` 或 `session/close` 清理探针会话。
 
 ### 订阅额度查询
@@ -126,14 +147,14 @@ ACP 驱动实现 Agent Client Protocol v1 客户端，与 `codex` 共用 `server
 
 ## 原生 TUI（`Interactive()`）
 
-打开智能体原生终端界面并非独立驱动，而是复用节点终端服务（`TerminalService.CreateTerminal`）实现的「智能体终端」。会话管理器调用 `driver.Interactive()` 获取命令（如 `["claude"]`、`["codex"]`、`["agy"]`、`["opencode"]`、`["copilot"]`），在工作区 PTY 中直接启动原生 TUI，与普通 shell 终端共用最近 256 KiB 输出快照、WebSocket 桥接以及 Unix 下的 tmux 持久化能力。详见 [节点内部机制](Node-Internals-zh.md) 与 [日常使用](Daily-Use-zh.md)。
+打开智能体原生终端界面并非独立驱动，而是复用节点终端服务（`TerminalService.CreateTerminal`）实现的「智能体终端」。会话管理器调用 `driver.Interactive()` 获取命令（如 `["claude"]`、`["codex"]`、`["pi"]`、`["agy"]`、`["opencode"]`、`["copilot"]`、`["kimi"]`、`["grok"]`、`["omp"]`、`["hermes"]` 或 `["zcode-acp"]`），在工作区 PTY 中直接启动原生 TUI，与普通 shell 终端共用最近 256 KiB 输出快照、WebSocket 桥接以及 Unix 下的 tmux 持久化能力。详见 [节点内部机制](Node-Internals-zh.md) 与 [日常使用](Daily-Use-zh.md)。
 
 ## 原生会话发现与导入
 
 Trizano 允许将节点本机在面板外启动过的历史对话导入为普通的、可继续续聊的 Trizano 会话，实现在 `server/node/session/discover.go`：
 
 - **发现（`DiscoverNativeSessions`）**：
-  - **Claude Code 与 Codex**：直接只读扫描磁盘 transcript（`~/.claude/projects/*/*.jsonl` 与 `~/.codex/sessions/**`），匹配规范化后的工作区路径，不启动任何子进程；文件最近 3 秒内有写入时会标记活跃状态。
+  - **Claude Code、Codex 与 Pi**：直接只读扫描磁盘 transcript（`~/.claude/projects/*/*.jsonl`、`~/.codex/sessions/**`，以及经 `driver/pi/import.go` 扫描的 `~/.pi/agent/sessions/**`），匹配规范化后的工作区路径，不启动任何子进程；文件最近 3 秒内有写入时会标记活跃状态。
   - **ACP 智能体**：并行调用已启用且实现 `driver.Importer` 的驱动的 `Conversations(ctx, cwd)`，经 `session/list` 拉取列表并在会话层按工作区路径过滤。未声明 `list` 与 `loadSession` 能力或尚未登录的智能体不返回条目。
 - **导入与增量刷新（`ImportNativeSession`）**：
   - 首次导入时，Claude/Codex 解析本地 transcript、ACP 经 `driver.Importer.Read` 执行 `session/load` 并复用同一套事件归一化逻辑得到历史 `Item` 列表，随后在节点库中创建一条绑定 `native_handle` 的普通 `IDLE` 会话；之后用户发送新消息即可直接通过原生句柄续接对话。
@@ -154,14 +175,29 @@ Trizano 允许将节点本机在面板外启动过的历史对话导入为普通
 2. **统一 `Item` 模型**（`proto/trizano/node/v1/item.proto`）：每个条目带会话内唯一 `id`、所属 `turn`、创建时间及可选 `parent_tool_id`（用于把原生子代理内部步骤归属到父工具调用下）；`body` 为 `UserMessage`、`AssistantText`、`Reasoning`（流式结束时节点自动补算思考耗时 `duration`）、`ToolCall`（含 `ShellDetail`、`FileChangesDetail`、`SubagentDetail`）、`Prompt`（工具批准、提问、计划）、`TodoList`、`Notice`、`TurnEnd` 以及讨论室专用条目。
 3. **50ms 流式攒批**：`Delta` 文本不会逐字广播，而是暂存在内存缓冲中，最多攒 `streamWindow = 50ms` 后按条目合并成一条 `ItemDelta` 事件发送；若期间收到非 `Delta` 事件或外部请求则立即刷出，确保流式增量与 `rev` 顺序严格一致。
 
-## 如何接入一个新的 ACP 智能体
+## 自定义 ACP 智能体（设置页配置）
 
-只要目标 CLI 实现了标准 ACP（stdio JSON-RPC 2.0），接入新智能体通常只需修改少量注册代码：
+任何支持标准 ACP 的 CLI 都可以在 Web 或桌面端的**设置 → 智能体**中直接添加，无需改代码。保存后写入节点的 `NodeSettings.custom_agents`，节点会立即通过 ACP 探测其模型、模式与斜杠命令：
 
-1. **注册 ACP 智能体条目**：在 `server/node/driver/acp/acp.go` 的 `Agents` 切片中新增一项 `Agent{ID, Title, Command, Args, Env, ProbeEnv}`。`server/node/settings.go` 的 `factories()` 会自动遍历 `acp.Agents` 生成驱动工厂并纳入展示顺序，无需改动路由或 proto。
+- **ID**：唯一标识，仅支持小写字母、数字和短横线（`[a-z0-9-]+`），不能与内置智能体 ID 冲突，同时也用作 `#智能体` 委派标识。
+- **名称（Title）**：客户端展示名称。
+- **命令（Command）**：`PATH` 中的可执行文件名或绝对路径。
+- **参数（Args）**：启动参数，每行一个（留空表示无参数）。
+- **环境变量（Env）**：额外环境变量，每行一项，格式为 `KEY=VALUE`。
+
+已知局限：
+
+- **权限级别推断**：自定义智能体没有专属 `ModeLevels` 映射表，权限级别只能按模式 ID 的通用规则推断（`server/node/driver/acp/config.go` 中的 `modeLevel()`）。
+- **讨论室只读保障**：由于无法确知自定义智能体的模式语义或底层是否强制拦截写操作，讨论室的只读不一定能保证。当只读参与者解析出的模式既不是 `READ_ONLY` 也不是 `ASK`（含级别未知）时，讨论室仍会创建会话并在时间线上发出一条 `WARNING` 提示。
+- **安卓端限制**：安卓端可以正常使用已配置的自定义 ACP 智能体，但暂不支持新增或编辑（需在 Web 或桌面端设置页操作）。
+
+## 如何接入一个新的内置 ACP 智能体
+
+只要目标 CLI 实现了标准 ACP（stdio JSON-RPC 2.0）且需要内置支持（如自定义模式级别、启动参数或品牌图标），接入通常只需修改少量注册代码：
+
+1. **注册 ACP 智能体条目**：在 `server/node/driver/acp/acp.go` 的 `Agents` 切片中新增一项 `Agent`（填写 `ID`、`Title`、`Command`、`Args` 以及按需配置 `Subcommand`、`InteractiveArgs`、`Env`、`ProbeEnv`、`ProbeSessionDirFlag`、`AddDirFlag`、`LaunchModes`、`ModeLevels`、`InputTokensExcludeCache` 等声明式字段）。`server/node/settings.go` 的 `factories()` 会自动遍历 `acp.Agents` 生成驱动工厂，跨节点 `#node/agent` 识别也直接从已注册驱动派生，无需改动路由或 proto。
 2. **核对模式级别与用量口径（按需）**：
-   - 若该智能体的模式 ID 不在 `server/node/driver/acp/config.go` 的 `modeLevel()` 已知列表中，补充映射到 `ModeLevel`（`READ_ONLY`/`ASK`/`ACCEPT_EDITS`/`AUTO`/`FULL_ACCESS`），以便委派与只读讨论室正确选模。
-   - 若该智能体在 `session/prompt` 返回的 `usage.inputTokens` 不含缓存 token 且未提供 `totalTokens`，在 `acp.go` 的 `normalizeACPUsage()` 中补充其 `agentID` 处理。
-3. **注册 `#agent` 委派别名（按需）**：在 `server/node/session/policy.go` 的 `builtinAgentIDs`（及可选 `aliases`）中加入该智能体 ID，使跨节点 `#node/agent` 提及改写能够识别。
-4. **补充客户端品牌图标（可选）**：Web 端在 `web/src/components/AgentIcon.tsx`、安卓端在 `android/app/src/main/kotlin/top/onemolchuan/code/ui/AgentBrand.kt` 为该 ID 添加图标；未添加时会回退到通用图标。
-5. **重新构建与测试**：按 [开发指南](Development-zh.md) 重新构建 `trizano-h3`（含 `bin/dist/*`）并验证 `Probe`、对话、审批与导入流程。
+   - 若该智能体的模式实际行为与 `server/node/driver/acp/config.go` 中 `modeLevel()` 的默认规则不一致，在 `Agent.ModeLevels` 中显式映射，以便委派与只读讨论室正确选模。
+   - 若该智能体在 `session/prompt` 返回的 `usage.inputTokens` 不含缓存 token 且未提供 `totalTokens`，设置 `Agent.InputTokensExcludeCache: true`。
+3. **补充客户端品牌图标（可选）**：Web 端在 `web/src/components/AgentIcon.tsx`、安卓端在 `android/app/src/main/kotlin/top/onemolchuan/code/ui/AgentBrand.kt` 为该 ID 添加图标；未添加时会回退到按 ID 哈希配色的首字母徽章。
+4. **重新构建与测试**：按 [开发指南](Development-zh.md) 重新构建 `trizano-h3`（含 `bin/dist/*`）并验证 `Probe`、对话、审批与导入流程。

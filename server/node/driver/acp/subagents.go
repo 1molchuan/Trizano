@@ -62,7 +62,7 @@ func supportsOpenCodeChildSessions(meta json.RawMessage) bool {
 // invoke_subagent, OpenCode task, etc.) as TOOL_KIND_TASK, fills SubagentDetail,
 // registers child-session routing, and starts Antigravity transcript tracking.
 func (c *conn) applySubagentMeta(it *nodev1.Item, call *nodev1.ToolCall, u *toolCallUpdate) {
-	if !isSubagentToolName(c.agentID, call.Name) && call.Kind != nodev1.ToolKind_TOOL_KIND_TASK {
+	if !isSubagentToolName(c.agent.ID, call.Name) && call.Kind != nodev1.ToolKind_TOOL_KIND_TASK {
 		return
 	}
 	call.Kind = nodev1.ToolKind_TOOL_KIND_TASK
@@ -125,7 +125,7 @@ func (c *conn) applySubagentMeta(it *nodev1.Item, call *nodev1.ToolCall, u *tool
 			}
 		}
 	}
-	if sub.SubagentId == "" && c.agentID == "antigravity" && call.Output != "" {
+	if sub.SubagentId == "" && c.agent.ID == "antigravity" && call.Output != "" {
 		if m := uuidRe.FindString(call.Output); m != "" {
 			sub.SubagentId = m
 		}
@@ -143,7 +143,7 @@ func (c *conn) applySubagentMeta(it *nodev1.Item, call *nodev1.ToolCall, u *tool
 		}
 		supportsChild := c.supportsChildSessions
 		var genericTaskID string
-		if c.agentID != "antigravity" && (!supportsChild || sub.SubagentId != "") {
+		if c.agent.ID != "antigravity" && (!supportsChild || sub.SubagentId != "") {
 			genericTaskID = c.taskIDForToolLocked(u.ToolCallID, sub.SubagentId)
 		}
 		c.mu.Unlock()
@@ -173,7 +173,7 @@ func (c *conn) applySubagentMeta(it *nodev1.Item, call *nodev1.ToolCall, u *tool
 			}
 		}
 	}
-	isAgySpawn := c.agentID == "antigravity" && isValidUUID(sub.SubagentId) && compactToolName(call.Name) == "invokesubagent"
+	isAgySpawn := c.agent.ID == "antigravity" && isValidUUID(sub.SubagentId) && compactToolName(call.Name) == "invokesubagent"
 	if isAgySpawn && call.Status == nodev1.ToolStatus_TOOL_STATUS_COMPLETED {
 		// invoke_subagent completes as soon as the background subagent is spawned;
 		// keep the card running unless the watcher already observed completion.
@@ -403,7 +403,7 @@ func (c *conn) finishChildSessionTask(toolCallID, childSessionID string, status 
 	if childSessionID != "" {
 		c.endChildStream(childSessionID, toolCallID)
 	}
-	if c.agentID == "antigravity" {
+	if c.agent.ID == "antigravity" {
 		// Antigravity invoke_subagent completes as soon as it spawns a background subagent;
 		// the transcript/DB watcher owns the task's terminal state.
 		return

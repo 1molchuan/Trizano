@@ -10,7 +10,7 @@
 
 <p align="center">
   <strong>Self-hosted multi-machine workbench for coding agents.</strong><br />
-  Run Claude Code, Codex, Antigravity, OpenCode, and GitHub Copilot across all your machines — synced in real time across Web, Desktop, and Android.
+  Run Claude Code, Codex, Pi, Antigravity, OpenCode, GitHub Copilot, Kimi Code, Grok Build, oh-my-pi, Hermes Agent, ZCode, and custom ACP agents across all your machines — synced in real time across Web, Desktop, and Android.
 </p>
 
 <p align="center">
@@ -53,7 +53,7 @@
     <td width="50%" valign="top">
       <img src="docs/assets/shots/discussion.png" alt="Multi-agent Discussion Room setup" width="100%" />
       <p><strong>Scripted Discussion Rooms</strong><br />
-      <sub>Bring Claude Code, Codex, Antigravity, OpenCode, or Copilot into one room for roundtables, debates, reviews, or tournaments — or author your own Starlark workflows.</sub></p>
+      <sub>Bring any mix of supported agents into one room for roundtables, debates, reviews, or tournaments — or author your own Starlark workflows.</sub></p>
     </td>
   </tr>
   <tr>
@@ -85,11 +85,17 @@ Trizano drives the agent CLIs already installed and signed in on each machine �
 |---|---|---|
 | **Claude Code** | `claude` | `stream-json` with the control protocol |
 | **Codex** | `codex` | `codex app-server` JSON-RPC |
+| **Pi** | `pi` | Native JSONL RPC (`pi --mode rpc`) |
 | **Antigravity** | `agy` | ACP (`agy acp`) |
 | **OpenCode** | `opencode` | ACP (`opencode acp`) |
 | **GitHub Copilot** | `copilot` | ACP (`copilot --acp`) |
+| **Kimi Code** | `kimi` | ACP (`kimi acp`) |
+| **Grok Build** | `grok` | ACP (`grok --no-auto-update agent stdio`) |
+| **oh-my-pi** | `omp` | ACP (`omp acp`) |
+| **Hermes Agent** | `hermes` | ACP (`hermes acp`) |
+| **ZCode** | `zcode-acp-server` | ACP (`zcode-acp-server server`) |
 
-Sessions can be forked; a sent message can be edited and resent or withdrawn, truncating the agent's own context and optionally reverting the files those turns changed, and stopping a turn that has only been thinking puts the message back in the composer. Sessions can also be imported from the agent's own history where the CLI keeps one. Claude Code and Codex additionally report account rate limits and accept messages mid-turn.
+You can also add any ACP-compatible agent in Settings. Sessions can be forked; a sent message can be edited and resent or withdrawn, truncating the agent's own context and optionally reverting the files those turns changed, and stopping a turn that has only been thinking puts the message back in the composer. Sessions can also be imported from the agent's own history where the CLI keeps one. Claude Code and Codex additionally report account rate limits and accept messages mid-turn.
 
 ### Clients
 
@@ -111,7 +117,7 @@ Sessions can be forked; a sent message can be edited and resent or withdrawn, tr
 
 ## Quick Start
 
-Make sure at least one agent CLI (`claude`, `codex`, `agy`, `opencode`, or `copilot`) is installed and logged in on the machine where it will run. Step-by-step walkthrough: [Getting Started](https://github.com/1molchuan/Trizano/wiki/Getting-Started).
+Make sure at least one supported agent CLI (e.g., `claude`, `codex`, `pi`, `agy`, `opencode`, `copilot`, `kimi`, `grok`, `omp`, `hermes`, or `zcode-acp-server`) is installed and logged in on the machine where it will run. Step-by-step walkthrough: [Getting Started](https://github.com/1molchuan/Trizano/wiki/Getting-Started).
 
 | Path | Best For | How to Start |
 |---|---|---|

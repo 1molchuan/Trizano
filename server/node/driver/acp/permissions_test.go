@@ -12,7 +12,7 @@ import (
 func TestAgyTwoTierAllowAndSessionAutoApprove(t *testing.T) {
 	w := &captureWriter{}
 	c := newConn(w, nil, driver.Spec{})
-	c.agentID = "antigravity"
+	c.agent.ID = "antigravity"
 	c.sessionID = "s-agy"
 
 	// 1. Real agy 1.5.x permission payload: only allow_once + reject_once.
@@ -184,7 +184,7 @@ func TestNativeAllowAlwaysAndSecurityWarning(t *testing.T) {
 func TestToolCallUpdateSettlesPendingPrompt(t *testing.T) {
 	w := &captureWriter{}
 	c := newConn(w, nil, driver.Spec{})
-	c.agentID = "antigravity"
+	c.agent.ID = "antigravity"
 	c.sessionID = "s-settle"
 
 	// 1. Tool completes while its permission prompt is still pending -> ANSWERED with allowOnceID.
@@ -242,7 +242,7 @@ func TestToolCallUpdateSettlesPendingPrompt(t *testing.T) {
 func TestSessionAllowSettlesSiblingPendingPrompts(t *testing.T) {
 	w := &captureWriter{}
 	c := newConn(w, nil, driver.Spec{})
-	c.agentID = "antigravity"
+	c.agent.ID = "antigravity"
 	c.sessionID = "s-sib"
 
 	req1 := `{"jsonrpc":"2.0","id":"10","method":"session/request_permission","params":{"sessionId":"s-sib","toolCall":{"toolCallId":"c1","name":"run_command","kind":"execute","title":"git status","rawInput":{"CommandLine":"git status"}},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]}}`
@@ -339,7 +339,7 @@ func TestTrizanoOrchAutoApproveAndInjectionGuards(t *testing.T) {
 		Settings: driver.Settings{Mode: "auto"},
 		Env:      []string{"TRIZANO_CLI=" + cli},
 	})
-	c.agentID = "antigravity"
+	c.agent.ID = "antigravity"
 	c.sessionID = "s-orch"
 	c.mode = "auto"
 
@@ -385,7 +385,7 @@ func TestTrizanoOrchAutoApproveAndInjectionGuards(t *testing.T) {
 		Settings: driver.Settings{Mode: "default"},
 		Env:      []string{"TRIZANO_CLI=" + cli},
 	})
-	cRO.agentID = "antigravity"
+	cRO.agent.ID = "antigravity"
 	cRO.sessionID = "s-ro"
 	cRO.mode = "default"
 	reqRO := `{"jsonrpc":"2.0","id":"o4","method":"session/request_permission","params":{"sessionId":"s-ro","toolCall":{"toolCallId":"tc-o4","name":"run_command","kind":"execute","title":"nodes","rawInput":{"CommandLine":"\"$TRIZANO_CLI\" nodes"}},"options":[{"optionId":"allow","name":"Allow","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]}}`
@@ -415,11 +415,11 @@ func TestAntigravityLaunchArgsExtraDirsAndSkipMode(t *testing.T) {
 		t.Fatalf("expected excluded dirs to be empty, got %v", got)
 	}
 
-	args := buildLaunchArgs(
-		Agent{ID: "antigravity", Args: []string{"acp"}},
-		dirs,
-		true,
-	)
+	const skipMode = "dangerously-skip-permissions"
+	agy := agentByID("antigravity")
+	oc := agentByID("opencode")
+
+	args := buildLaunchArgs(agy, dirs, agy.launchMode(skipMode))
 	joined := strings.Join(args, " ")
 	if !strings.Contains(joined, "--dangerously-skip-permissions") ||
 		!strings.Contains(joined, "--add-dir /root/.trizano/node/orch") ||
@@ -428,21 +428,17 @@ func TestAntigravityLaunchArgsExtraDirsAndSkipMode(t *testing.T) {
 	}
 
 	// Non-antigravity agents do not receive agy-specific flags.
-	otherArgs := buildLaunchArgs(
-		Agent{ID: "opencode", Args: []string{"acp"}},
-		dirs,
-		true,
-	)
+	otherArgs := buildLaunchArgs(oc, dirs, oc.launchMode(skipMode))
 	if strings.Contains(strings.Join(otherArgs, " "), "--dangerously-skip-permissions") || strings.Contains(strings.Join(otherArgs, " "), "--add-dir") {
 		t.Fatalf("opencode should not receive agy flags: %v", otherArgs)
 	}
 
-	// learnConfig appends dangerously-skip-permissions for antigravity, pins c.mode when skipPermissions=true,
+	// learnConfig appends dangerously-skip-permissions for antigravity, pins c.mode when launchMode is active,
 	// ignores current_mode_update while pinned, and apply() requests ErrRestart on toggle.
 	w := &captureWriter{}
-	c := newConn(w, nil, driver.Spec{Settings: driver.Settings{Mode: antigravitySkipPermissionsMode}})
-	c.agentID = "antigravity"
-	c.skipPermissions = true
+	c := newConn(w, nil, driver.Spec{Settings: driver.Settings{Mode: skipMode}})
+	c.agent = agy
+	c.launchMode = skipMode
 	var ms modeState
 	if err := json.Unmarshal([]byte(`{"currentModeId":"default","availableModes":[{"id":"default","name":"Default"},{"id":"auto","name":"Auto"}]}`), &ms); err != nil {
 		t.Fatal(err)
@@ -450,33 +446,33 @@ func TestAntigravityLaunchArgsExtraDirsAndSkipMode(t *testing.T) {
 	cat, sel := c.learnConfig(nil, &ms, nil)
 	hasSkip := false
 	for _, m := range cat.Modes {
-		if m.Id == antigravitySkipPermissionsMode && m.Level == nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS {
+		if m.Id == skipMode && m.Level == nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS {
 			hasSkip = true
 		}
 	}
 	if !hasSkip {
-		t.Fatalf("antigravity catalog missing %s: %v", antigravitySkipPermissionsMode, cat.Modes)
+		t.Fatalf("antigravity catalog missing %s: %v", skipMode, cat.Modes)
 	}
-	if c.mode != antigravitySkipPermissionsMode || sel.Mode != antigravitySkipPermissionsMode {
-		t.Fatalf("c.mode=%q sel.Mode=%q, want %q", c.mode, sel.Mode, antigravitySkipPermissionsMode)
+	if c.mode != skipMode || sel.Mode != skipMode {
+		t.Fatalf("c.mode=%q sel.Mode=%q, want %q", c.mode, sel.Mode, skipMode)
 	}
 
-	// Agent's current_mode_update must not overwrite pinned skipPermissions mode.
+	// Agent's current_mode_update must not overwrite pinned launch mode.
 	upd := `{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"","update":{"sessionUpdate":"current_mode_update","currentModeId":"default"}}}`
 	if err := c.peer.Dispatch([]byte(upd), c); err != nil {
 		t.Fatal(err)
 	}
-	if c.mode != antigravitySkipPermissionsMode {
+	if c.mode != skipMode {
 		t.Fatalf("current_mode_update overwrote pinned mode: %q", c.mode)
 	}
 
 	// Switching away from or into dangerously-skip-permissions requires restart.
 	if err := c.apply(t.Context(), driver.Settings{Mode: "auto"}); err != driver.ErrRestart {
-		t.Fatalf("apply(auto) from skipPermissions = %v, want ErrRestart", err)
+		t.Fatalf("apply(auto) from launchMode = %v, want ErrRestart", err)
 	}
-	c.skipPermissions = false
+	c.launchMode = ""
 	c.mode = "auto"
-	if err := c.apply(t.Context(), driver.Settings{Mode: antigravitySkipPermissionsMode}); err != driver.ErrRestart {
-		t.Fatalf("apply(skipPermissions) from auto = %v, want ErrRestart", err)
+	if err := c.apply(t.Context(), driver.Settings{Mode: skipMode}); err != driver.ErrRestart {
+		t.Fatalf("apply(launchMode) from auto = %v, want ErrRestart", err)
 	}
 }

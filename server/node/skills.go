@@ -6,6 +6,9 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"github.com/1molchuan/trizano/server/node/driver/pi"
 )
 
 const managedDelegationSkill = `---
@@ -109,6 +112,7 @@ func ensureDelegationSkills(homeDir string) {
 		filepath.Join(homeDir, ".agents", "skills"),
 		filepath.Join(homeDir, ".claude", "skills"),
 	}
+	roots = append(roots, hermesSkillRoots(homeDir, os.Getenv("HERMES_HOME"))...)
 	for _, root := range roots {
 		dir := filepath.Join(root, "trizano-delegation")
 		if err := installManagedSkill(dir, managedDelegationSkill); err != nil {
@@ -116,6 +120,27 @@ func ensureDelegationSkills(homeDir string) {
 			continue
 		}
 	}
+}
+
+// hermesSkillRoots returns Hermes Agent's active skills directory when its
+// home directory already exists, respecting HERMES_HOME and active_profile.
+func hermesSkillRoots(homeDir, hermesHomeEnv string) []string {
+	target := strings.TrimSpace(hermesHomeEnv)
+	if target == "" {
+		base := filepath.Join(homeDir, ".hermes")
+		target = base
+		if raw, err := os.ReadFile(filepath.Join(base, "active_profile")); err == nil {
+			profile := strings.TrimSpace(string(raw))
+			if profile != "" && profile != "default" {
+				target = filepath.Join(base, "profiles", profile)
+			}
+		}
+	}
+	info, err := os.Stat(target)
+	if err != nil || !info.IsDir() {
+		return nil
+	}
+	return []string{filepath.Join(target, "skills")}
 }
 
 func installManagedSkill(dir, content string) error {
@@ -144,8 +169,21 @@ func installManagedSkill(dir, content string) error {
 	return writeFileAtomic(markerPath, []byte(wantHash), 0o644)
 }
 
+// ensurePiGuard writes Pi's bundled permission guard extension to path when
+// missing or outdated (matched by content SHA-256).
+func ensurePiGuard(path string) error {
+	want := sha256Hex(pi.GuardScript)
+	if cur, err := os.ReadFile(path); err == nil && sha256Hex(cur) == want {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return writeFileAtomic(path, pi.GuardScript, 0o644)
+}
+
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".trizano-skill-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".trizano-tmp-*")
 	if err != nil {
 		return err
 	}

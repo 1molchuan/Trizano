@@ -973,3 +973,109 @@ func TestDiscussionBackendDiff(t *testing.T) {
 		t.Fatalf("oversized Diff should be valid UTF-8 truncated with notice, len=%d suffix=%q", len(diff), diff[max(0, len(diff)-60):])
 	}
 }
+
+func TestDiscussionReadOnlyRiskNotice(t *testing.T) {
+	dir := t.TempDir()
+	st := openStore(t)
+
+	replyFn := func(c *discMockConn, _ driver.Input) {
+		c.events <- driver.Upsert{Item: &nodev1.Item{
+			Id:   "t1",
+			Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: "分析结论\n<!-- discussion-meta -->\nSTANCE: ok\nSTATUS: PASS"}},
+		}}
+		c.events <- driver.TurnEnded{}
+	}
+	claudeDrv := &discMockDriver{
+		agentInfo: &nodev1.Agent{
+			Id:           "claude",
+			Title:        "Claude",
+			Version:      "1.0",
+			DefaultModel: "m1",
+			DefaultMode:  "default",
+			Modes: []*nodev1.AgentMode{
+				{Id: "default", Level: nodev1.ModeLevel_MODE_LEVEL_ASK},
+			},
+		},
+		onSend: replyFn,
+	}
+	hermesDrv := &discMockDriver{
+		agentInfo: &nodev1.Agent{
+			Id:           "hermes",
+			Title:        "Hermes Agent",
+			Version:      "0.23.6",
+			DefaultModel: "m1",
+			DefaultMode:  "ask",
+			Modes: []*nodev1.AgentMode{
+				{Id: "ask", Level: nodev1.ModeLevel_MODE_LEVEL_AUTO},
+				{Id: "workspace_session", Level: nodev1.ModeLevel_MODE_LEVEL_AUTO},
+				{Id: "session", Level: nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS},
+			},
+		},
+		onSend: replyFn,
+	}
+
+	mgr, err := NewManager(context.Background(), st, func(*nodev1.Event) {}, discTestWS{"workspaces/1": dir}, discTestAtt{},
+		map[string]driver.Driver{"claude": claudeDrv, "hermes": hermesDrv}, []string{"claude", "hermes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mgr.Close()
+	mgr.SetLocalNodeID("local")
+	mgr.SetTitleGenerator(nil)
+
+	room, err := mgr.Create(context.Background(), &nodev1.CreateSessionRequest{
+		Workspace: "workspaces/1",
+		Agent:     DiscussionAgentID,
+		Title:     "只读风险提示测试",
+		Text:      "讨论方案",
+		Discussion: &nodev1.DiscussionConfig{
+			Preset: "committee",
+			Participants: []*nodev1.DiscussionParticipant{
+				{Agent: "claude", Name: "Claude"},
+				{Agent: "hermes", Name: "Hermes"},
+			},
+			MaxRounds: 1,
+		},
+	})
+	if err != nil {
+		t.Fatalf("Create discussion: %v", err)
+	}
+
+	roomSess, _ := mgr.Get(room.Name)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		snap := roomSess.snapshot()
+		if snap.State != nodev1.SessionState_SESSION_STATE_RUNNING {
+			if snap.State == nodev1.SessionState_SESSION_STATE_FAILED {
+				t.Fatalf("discussion failed: %s", snap.Error)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for discussion room to finish")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	items, err := st.Items(roomSess.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantWarning := "Hermes Agent 没有只读模式，作为只读参与者时仍可能通过终端等方式修改文件"
+	var foundHermesWarning bool
+	for _, it := range items {
+		n := it.GetNotice()
+		if n == nil || n.Level != nodev1.NoticeLevel_NOTICE_LEVEL_WARNING {
+			continue
+		}
+		if n.Text == wantWarning {
+			foundHermesWarning = true
+		}
+		if strings.Contains(n.Text, "Claude 没有只读模式") {
+			t.Errorf("unexpected read-only risk warning for ASK-mode participant Claude: %q", n.Text)
+		}
+	}
+	if !foundHermesWarning {
+		t.Fatalf("expected warning notice %q on discussion room timeline, got items=%v", wantWarning, items)
+	}
+}

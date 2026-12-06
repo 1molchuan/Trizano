@@ -36,10 +36,11 @@ When the Node spawns any agent subprocess, it injects the orchestration runtime 
 
 ### Managed Skill (`server/node/skills.go`)
 
-On startup, `ensureDelegationSkills()` atomically writes the embedded `trizano-delegation` `SKILL.md` into two locations:
+On startup, `ensureDelegationSkills()` atomically writes the embedded `trizano-delegation` `SKILL.md` into standard agent skill directories:
 
 - `~/.claude/skills/trizano-delegation/SKILL.md`
 - `~/.agents/skills/trizano-delegation/SKILL.md`
+- Hermes Agent's active `skills/trizano-delegation/SKILL.md` (`$HERMES_HOME/skills`, or `~/.hermes/profiles/<active_profile>/skills` / `~/.hermes/skills`): because Hermes does not read `~/.agents/skills`, the Node writes here whenever that Hermes home directory already exists (never creating a nonexistent Hermes directory).
 
 A sibling `.trizano-sha256` file records the hash of the last written content. After a Node upgrade, the file is updated only if the existing `SKILL.md` still matches `.trizano-sha256`; manual user edits are never overwritten.
 
@@ -198,3 +199,4 @@ Read-only Sessions (`Session.read_only = true`, used by default for Discussion R
   - Lexes quotes and pipeline/logical operators (`|`, `||`, `&&`, `;`), explicitly rejecting newlines, redirections (allowing only standalone `2>/dev/null` and `2>&1`), command substitutions (`$(...)` and backticks), and subshells (`()` / `{}`).
   - Checks every pipeline segment against an allowlist of programs and a denylist of dangerous flags—for instance, `git` allows only read-only subcommands (`status`, `diff`, `log`, `show`, `branch`/`tag`/`remote` queries), and flags enabling in-place writes or command execution in `find`/`sed`/`uniq` are rejected.
 - **Mode and orchestration locks**: A `read_only` Session cannot switch to any edit or auto-approval mode (`isWriteOrAutoMode`). Additionally, `orchHandler.forbidOrchMutation()` (`server/node/orch_http.go`) denies all mutating orchestration methods (`delegate.start`, `discuss.{start,post,stop}`, `thread.{send,answer,cancel,archive,watch}`) from `read_only` Sessions and Discussion Room participants with `PermissionDenied`.
+- **Known read-only limitations**: Node-side write interception relies on the CLI either enforcing a true read-only mode (such as Codex `read-only`, Pi `read-only`, OpenCode/Kimi/oh-my-pi/ZCode `plan`, or Grok Build's `--permission-mode plan`) or emitting approval requests (`MODE_LEVEL_ASK`). Hermes Agent's `edit_approval_policy` only gates file-edit tools while executing terminal commands without approval, and some custom ACP agents have unknown mode levels; when used as read-only Discussion Room participants, the room still launches them and posts a `WARNING` notice on the room timeline (see [Discussion Rooms](Discussion-Rooms.md)).

@@ -54,6 +54,7 @@ type ParticipantSession struct {
 	Session string
 	Model   string
 	Mode    string
+	Warning string
 }
 
 // TurnResult holds the exact output and usage snapshot of a single armed turn.
@@ -1106,6 +1107,9 @@ func (c *Conn) prepareParticipants(list []*nodev1.DiscussionParticipant) bool {
 			c.run.failedInit[p.Id] = true
 			c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, fmt.Sprintf("参与者 %s 初始化失败：%v", p.Name, err))
 			continue
+		}
+		if ps.Warning != "" {
+			c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, ps.Warning)
 		}
 		p.NodeId = ps.NodeID
 		p.Session = ps.Session

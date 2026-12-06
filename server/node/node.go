@@ -74,6 +74,9 @@ type Node struct {
 // Open loads the node's state from the layout. stop ends the daemon; the
 // Shutdown RPC calls it.
 func Open(ctx context.Context, layout Layout, stop func()) (*Node, error) {
+	if err := ensurePiGuard(layout.PiGuard()); err != nil {
+		return nil, fmt.Errorf("写入 Pi 守卫扩展失败: %w", err)
+	}
 	fs, order := factories(layout)
 	return open(ctx, layout, stop, fs, order)
 }
@@ -120,7 +123,8 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		return nil, err
 	}
 	// The manager reads which agents are off from the store itself.
-	if n.sessions, err = session.NewManager(ctx, st, n.publish, n.workspaces, n.attachments, drivers(fs, n.settings.current), order); err != nil {
+	ds, fullOrder := drivers(fs, order, layout, n.settings.current)
+	if n.sessions, err = session.NewManager(ctx, st, n.publish, n.workspaces, n.attachments, ds, fullOrder); err != nil {
 		n.review.Close()
 		st.Close()
 		return nil, err

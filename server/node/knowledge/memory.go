@@ -105,5 +105,39 @@ func listAgentMemory(home, wsDir string, detected map[string]bool) []*nodev1.Age
 		addFile("copilot", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(wsDir, ".github", "copilot-instructions.md"), true)
 		addGlob("copilot", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_RULE, filepath.Join(wsDir, ".github", "instructions"), ".instructions.md")
 	}
+	if detected["kimi"] {
+		addFile("kimi", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(home, ".kimi-code", "AGENTS.md"), true)
+		addFile("kimi", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(wsDir, "AGENTS.md"), true)
+		addFile("kimi", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(wsDir, ".kimi-code", "AGENTS.md"), false)
+	}
+	if detected["grok"] {
+		addFile("grok", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(home, ".grok", "AGENTS.md"), true)
+		addFile("grok", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(wsDir, "AGENTS.md"), true)
+	}
+	if detected["omp"] {
+		addFile("omp", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(home, ".omp", "agent", "AGENTS.md"), true)
+		addFile("omp", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(wsDir, "AGENTS.md"), true)
+	}
+	if detected["hermes"] {
+		addFile("hermes", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(home, ".hermes", "SOUL.md"), true)
+		addFile("hermes", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_MEMORY, filepath.Join(home, ".hermes", "memories", "MEMORY.md"), false)
+		addFile("hermes", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_MEMORY, filepath.Join(home, ".hermes", "memories", "USER.md"), false)
+		addFile("hermes", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(wsDir, "AGENTS.md"), true)
+	}
+	if detected["zcode"] {
+		addFile("zcode", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(wsDir, "AGENTS.md"), true)
+	}
+	if detected["pi"] {
+		piDir := os.Getenv("PI_CODING_AGENT_DIR")
+		if piDir == "" {
+			piDir = filepath.Join(home, ".pi", "agent")
+		}
+		addFile("pi", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(piDir, "AGENTS.md"), true)
+		addFile("pi", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(piDir, "AGENTS.override.md"), false)
+		addFile("pi", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(piDir, "CLAUDE.md"), false)
+		addFile("pi", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(wsDir, "AGENTS.md"), true)
+		addFile("pi", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(wsDir, "AGENTS.override.md"), false)
+		addFile("pi", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(wsDir, "CLAUDE.md"), false)
+	}
 	return out
 }

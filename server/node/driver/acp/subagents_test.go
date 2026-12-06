@@ -61,7 +61,7 @@ func TestAntigravitySubagentTranscriptAndStatus(t *testing.T) {
 	db := createAgySummaryDB(t, homeDir, childUUID, parentUUID, "CASCADE_RUN_STATUS_RUNNING")
 
 	c := newConn(&captureWriter{}, nil, driver.Spec{})
-	c.agentID = "antigravity"
+	c.agent.ID = "antigravity"
 	c.sessionID = parentUUID
 	c.agyHome = homeDir
 	t.Cleanup(func() {
@@ -182,7 +182,7 @@ func TestAntigravitySubagentRejectsForeignParent(t *testing.T) {
 	}
 
 	c := newConn(&captureWriter{}, nil, driver.Spec{})
-	c.agentID = "antigravity"
+	c.agent.ID = "antigravity"
 	c.sessionID = parentUUID
 	c.agyHome = homeDir
 	c.startAntigravitySubagentWatcher("tc-foreign", childUUID, "Foreign", "")
@@ -202,7 +202,7 @@ func TestAntigravitySubagentRejectsForeignParent(t *testing.T) {
 
 func TestOpenCodeChildSessionStreaming(t *testing.T) {
 	c := newConn(&captureWriter{}, nil, driver.Spec{})
-	c.agentID = "opencode"
+	c.agent.ID = "opencode"
 	c.sessionID = "s-main"
 	c.supportsChildSessions = true
 
@@ -297,7 +297,7 @@ verify:
 
 func TestGenericACPSubagentEmitsAgentTask(t *testing.T) {
 	c := newConn(&captureWriter{}, nil, driver.Spec{})
-	c.agentID = "copilot"
+	c.agent.ID = "copilot"
 	c.sessionID = "s-copilot"
 
 	lines := []string{
