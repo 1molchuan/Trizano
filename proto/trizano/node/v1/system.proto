@@ -179,6 +179,9 @@ message AgentSettings {
   string delegation_model = 3;
   // Default permission mode when delegated. Empty maps from the parent session's posture.
   string delegation_mode = 4;
+  // Default option values when delegated a child session (AgentOption.id -> value).
+  // Omitted keys follow the agent/model's own default_value.
+  map<string, string> delegation_options = 5;
 }
 
 message GetSettingsRequest {}
