@@ -11,6 +11,7 @@ import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { fileTarget, holdExternal } from "~/components/panes/files/files";
 import { copyText } from "~/components/session/SessionActions";
+import { isPdf } from "~/lib/fileIcon";
 import { editorOf, openIn } from "~/lib/openIn";
 import { getSetting } from "~/lib/settings";
 import { nodeApi } from "~/rpc/client";
@@ -44,7 +45,8 @@ export async function openSessionFile(at: FileOpener, path: string, line?: numbe
     return;
   }
   try {
-    holdExternal(at.nodeId, target.path, await nodeApi(at.nodeId).files.readExternalFile({ path: target.path }));
+    // A PDF shows through /media, which has no size limit; ReadExternalFile stops at 1 MiB.
+    if (!isPdf(target.path)) holdExternal(at.nodeId, target.path, await nodeApi(at.nodeId).files.readExternalFile({ path: target.path }));
     panes.openFile(at.scope, key, target.path, line);
   } catch (err) {
     const full = absolute(at.node, target.path);

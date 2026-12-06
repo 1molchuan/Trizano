@@ -28,12 +28,14 @@ import {
 import { copyText } from "~/components/session/SessionActions";
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
 import { Skeleton } from "~/components/ui/skeleton";
-import { isMarkdown, langOf } from "~/lib/fileIcon";
+import { desktopOpenExternal, isDesktop } from "~/lib/desktop";
+import { isMarkdown, isPdf, langOf } from "~/lib/fileIcon";
 import { useHighlightedLines } from "~/lib/highlight";
 import { useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { isExternalPath } from "~/lib/paths";
 import { nodeApi } from "~/rpc/client";
+import { attempt } from "~/state/toast";
 
 /** Larger texts are shown plain: highlighting them would hold the page up. */
 const HIGHLIGHT_MAX = 200_000;
@@ -59,11 +61,15 @@ export function FilePreview(props: {
   version: number;
   /** Markdown as source rather than rendered. */
   source: boolean;
+  /** Unsaved buffer text to render directly without reading from the node. */
+  text?: string;
   /** Opens a file a Markdown link names, as the link gives it. */
   onOpenLink: (from: string, ref: string, line?: number) => void;
 }) {
   const { nodeId, workspace, path, version } = props;
   const external = isExternalPath(path);
+  const pdf = isPdf(path);
+  const hasText = props.text !== undefined;
   const [read, setRead] = useState<Read>();
   // What the page shows carries the refresh, so a changed image loads again; a download needs none.
   const url = (opts?: { download?: boolean }) =>
@@ -75,6 +81,7 @@ export function FilePreview(props: {
   };
 
   useEffect(() => {
+    if (pdf || hasText) return;
     let live = true;
     readShown(nodeId, workspace.name, path)
       .then(
@@ -84,7 +91,46 @@ export function FilePreview(props: {
     return () => {
       live = false;
     };
-  }, [nodeId, workspace.name, path, version]);
+  }, [nodeId, workspace.name, path, version, pdf, hasText]);
+
+  if (pdf) {
+    if (navigator.pdfViewerEnabled) {
+      return <iframe src={url()} title={baseName(path)} className="size-full border-0" />;
+    }
+    const action = isDesktop()
+      ? { label: "用系统应用打开", run: () => void attempt("无法打开文件", () => desktopOpenExternal(new URL(url(), location.origin).href)) }
+      : { label: "下载", run: () => download(url({ download: true })) };
+    return <PaneEmpty action={action}>无法预览此文件。</PaneEmpty>;
+  }
+
+  const renderText = (text: string, truncated = false) => (
+    <div className="flex h-full flex-col">
+      <div className="relative min-h-0 flex-1">
+        {isMarkdown(path) && !props.source ? (
+          <div className="pane-scroll h-full overflow-auto">
+            <Markdown
+              text={text}
+              resolveMediaUrl={resolveMediaUrl}
+              onOpenFile={(ref, line) => props.onOpenLink(path, ref, line)}
+              className="mx-auto max-w-[720px] px-4 py-4"
+            />
+          </div>
+        ) : (
+          <CodePreview key={path} path={path} text={text} line={props.line} lineNonce={props.lineNonce} />
+        )}
+      </div>
+      {truncated && (
+        <div className="shrink-0 border-divider border-t px-3 py-2 text-muted-foreground text-xs">
+          文件超过 1 MiB，只显示了开头。
+          <a href={url({ download: true })} download className="ms-1 text-foreground underline underline-offset-4">
+            下载
+          </a>
+        </div>
+      )}
+    </div>
+  );
+
+  if (props.text !== undefined) return renderText(props.text);
 
   // The previous file stays up while a refresh reads this one again; another file starts from the skeleton.
   if (read?.path !== path) {
@@ -122,32 +168,7 @@ export function FilePreview(props: {
     return <PaneEmpty action={{ label: "下载", run: () => download(url({ download: true })) }}>无法预览此文件。</PaneEmpty>;
   }
 
-  return (
-    <div className="flex h-full flex-col">
-      <div className="relative min-h-0 flex-1">
-        {isMarkdown(path) && !props.source ? (
-          <div className="pane-scroll h-full overflow-auto">
-            <Markdown
-              text={file.text}
-              resolveMediaUrl={resolveMediaUrl}
-              onOpenFile={(ref, line) => props.onOpenLink(path, ref, line)}
-              className="mx-auto max-w-[720px] px-4 py-4"
-            />
-          </div>
-        ) : (
-          <CodePreview key={path} path={path} text={file.text} line={props.line} lineNonce={props.lineNonce} />
-        )}
-      </div>
-      {file.truncated && (
-        <div className="shrink-0 border-divider border-t px-3 py-2 text-muted-foreground text-xs">
-          文件超过 1 MiB，只显示了开头。
-          <a href={url({ download: true })} download className="ms-1 text-foreground underline underline-offset-4">
-            下载
-          </a>
-        </div>
-      )}
-    </div>
-  );
+  return renderText(file.text, file.truncated);
 }
 
 /** Fitted into the pane; a click shows it at full size. */

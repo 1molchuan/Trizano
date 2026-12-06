@@ -60,6 +60,8 @@ export interface EditorTabProps {
 export interface EditorModels {
   /** Whether the file has edits that were not saved. */
   useDirty(wsKey: string, path: string): boolean;
+  /** Unsaved buffer text when dirty, or undefined when clean or not open. */
+  dirtyText(wsKey: string, path: string): string | undefined;
   dirtyPaths(wsKey: string): string[];
   /** Writes the file to the node; rejects as WriteFile does. */
   save(wsKey: string, path: string): Promise<void>;

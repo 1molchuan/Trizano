@@ -7,6 +7,7 @@
 
 import { create } from "zustand";
 
+import { isMarkdown } from "~/lib/fileIcon";
 import { isRecord, readJSON, writeJSON } from "~/lib/safeStorage";
 
 export type PaneKind = "tasks" | "terminal" | "diff" | "files" | "knowledge" | "sidechat" | "services" | "browser";
@@ -237,6 +238,19 @@ const DEFAULT_GIT_VIEW: GitView = { tab: "changes" };
 
 export function useGitView(scope: string): GitView {
   return useGitViews((s) => s[scope] ?? DEFAULT_GIT_VIEW);
+}
+
+export type MarkdownMode = "render" | "source";
+
+/** By wsKey -> path, for this page only: undefined means default rendered preview. */
+const useMarkdownModes = create<Record<string, Record<string, MarkdownMode>>>(() => ({}));
+
+export function useMarkdownMode(wsKey: string, path: string): MarkdownMode | undefined {
+  return useMarkdownModes((s) => s[wsKey]?.[path]);
+}
+
+function dropMarkdownModes(wsKey: string, paths: readonly string[]) {
+  useMarkdownModes.setState((s) => ({ [wsKey]: Object.fromEntries(Object.entries(s[wsKey] ?? {}).filter(([p]) => !paths.includes(p))) }));
 }
 
 export function useTasksClearedAt(scope: string): number {
@@ -470,6 +484,7 @@ export const panes = {
   /** Shows a file the agent of scope changed in the IDE window's editor, unless following it is paused. */
   followFile(scope: string, wsKey: string, path: string) {
     if (!followAgentOf(usePanes.getState(), scope)) return;
+    if (isMarkdown(path)) panes.setMarkdownMode(wsKey, path, "source");
     setFilesOf(wsKey, (f) => ({
       tabs: f.tabs.includes(path) ? f.tabs : [...f.tabs, path],
       active: path,
@@ -480,6 +495,8 @@ export const panes = {
   },
   /** Opens path in the workspace's single preview tab (italic), replacing any previous unpinned preview tab. */
   previewFile(wsKey: string, path: string) {
+    const prev = usePanes.getState().files[wsKey];
+    if (prev?.preview !== undefined && !prev.tabs.includes(path)) dropMarkdownModes(wsKey, [prev.preview]);
     usePanes.setState((s) => {
       const f = s.files[wsKey] ?? DEFAULT_FILES;
       const switched = f.active !== null && f.active !== path;
@@ -531,6 +548,7 @@ export const panes = {
   },
   /** Makes path the workspace's file shown, at line; in the IDE window, showing another than the one shown pauses following the agent. */
   showFile(wsKey: string, path: string, line?: number) {
+    if (line !== undefined && isMarkdown(path)) panes.setMarkdownMode(wsKey, path, "source");
     usePanes.setState((s) => {
       const f = s.files[wsKey] ?? DEFAULT_FILES;
       const switched = f.active !== null && f.active !== path;
@@ -563,6 +581,7 @@ export const panes = {
     return ideWindow?.wsKey === wsKey;
   },
   closeFiles(wsKey: string, paths: readonly string[]) {
+    dropMarkdownModes(wsKey, paths);
     const drop = new Set(paths);
     setFilesOf(wsKey, (f) => {
       const tabs = f.tabs.filter((t) => !drop.has(t));
@@ -580,6 +599,13 @@ export const panes = {
   },
   setFiles(wsKey: string, patch: Partial<FilesState>) {
     setFilesOf(wsKey, () => patch);
+  },
+  setMarkdownMode(wsKey: string, path: string, mode: MarkdownMode) {
+    useMarkdownModes.setState((s) => ({ [wsKey]: { ...s[wsKey], [path]: mode } }));
+    const f = usePanes.getState().files[wsKey];
+    if (mode === "render" && f?.active === path && f.line !== undefined) {
+      setFilesOf(wsKey, () => ({ line: undefined }));
+    }
   },
   openTerminal(scope: string, wsKey: string, name: string) {
     panes.open(scope, "terminal");
