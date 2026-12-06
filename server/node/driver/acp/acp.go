@@ -187,9 +187,12 @@ var Agents = []Agent{
 		Title:   "Hermes Agent",
 		Command: "hermes",
 		Args:    []string{"acp"},
+		// Hermes edit_approval_policy only gates file-edit tools; terminal
+		// commands run without approval even in "ask" mode
+		// (see real/hermes/07-ask-terminal-touch.jsonl L43-L44).
 		ModeLevels: map[string]nodev1.ModeLevel{
-			"ask":               nodev1.ModeLevel_MODE_LEVEL_ASK,
-			"workspace_session": nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS,
+			"ask":               nodev1.ModeLevel_MODE_LEVEL_AUTO,
+			"workspace_session": nodev1.ModeLevel_MODE_LEVEL_AUTO,
 			"session":           nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS,
 		},
 		InputTokensExcludeCache: true,
