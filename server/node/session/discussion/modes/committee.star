@@ -1,4 +1,4 @@
-load("@trizano//discussion.star", "all_pass", "converged", "can_stop")
+load("@trizano//discussion.star", "all_pass", "converged", "can_stop", "checkpoint")
 
 META = {
     "STANCE": "text",
@@ -14,6 +14,8 @@ def run(room):
         see = "none",
         outputs = META,
     )
+    if not checkpoint(room):
+        return
     room.stage("交叉质询")
     while True:
         res = room.ask(
@@ -22,6 +24,8 @@ def run(room):
             outputs = META,
         )
         if can_stop(room) and (all_pass(res) or converged(res, "STANCE")):
+            return
+        if not checkpoint(room):
             return
 
 def finale(room):

@@ -12,7 +12,14 @@ import {
 import { DiscussionModeSchema, SessionSchema, SessionState } from "@trizano/proto/node/v1/session";
 
 import { searchMatches } from "~/components/session/timeline/TimelineSearchBar";
-import { defaultDiscussionForMode, entryKindLabel, isDiscussionSession, roleLabel } from "~/lib/discussion";
+import {
+  defaultDiscussionForMode,
+  entryKindLabel,
+  isDiscussionSession,
+  modeIsWritable,
+  roleLabel,
+  uniqueParticipantName,
+} from "~/lib/discussion";
 import { deriveRows } from "~/lib/workLog";
 
 describe("discussion helpers", () => {
@@ -102,6 +109,28 @@ describe("discussion helpers", () => {
     expect(roleLabel(oxfordMode, "judge")).toBe("裁判");
     expect(roleLabel(reviewMode, "reviewer")).toBe("评审者");
     expect(entryKindLabel(DiscussionEntryKind.SYNTHESIS)).toBe("主席总结");
+  });
+
+  it("detects writable modes from mode.writable or legacy role.canEdit", () => {
+    expect(modeIsWritable(committeeMode)).toBe(false);
+    expect(modeIsWritable(create(DiscussionModeSchema, { id: "impl", writable: true }))).toBe(true);
+    expect(
+      modeIsWritable(
+        create(DiscussionModeSchema, {
+          id: "legacy",
+          roles: [{ id: "coder", canEdit: true }],
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it("deduplicates participant names skipping occupied suffixes", () => {
+    expect(uniqueParticipantName("Antigravity", [])).toBe("Antigravity");
+    expect(uniqueParticipantName("Antigravity", ["Antigravity"])).toBe("Antigravity #2");
+    expect(uniqueParticipantName("X", ["X", "X #2"])).toBe("X #3");
+    const first = uniqueParticipantName("X", ["X #2"]);
+    expect(first).toBe("X");
+    expect(uniqueParticipantName("X", ["X #2", first])).toBe("X #3");
   });
 
   it("keeps discussion progress and entry rows unfolded in deriveRows and searchable", () => {

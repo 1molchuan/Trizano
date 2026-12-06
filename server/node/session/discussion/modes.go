@@ -54,7 +54,7 @@ func mustParseHelperExports() map[string]bool {
 	if err != nil {
 		panic(fmt.Sprintf("parse embedded discussion.star: %v", err))
 	}
-	predeclared := func(name string) bool { return name == "normalize_stance" }
+	predeclared := func(name string) bool { return name == "normalize_stance" || name == "parse_mentions" }
 	if err := resolve.File(file, predeclared, starlark.Universe.Has); err != nil {
 		panic(fmt.Sprintf("resolve embedded discussion.star: %v", err))
 	}
@@ -364,7 +364,7 @@ func validateScript(filename string, src []byte) error {
 		}
 		return fmt.Errorf("脚本语法错误：%v", err)
 	}
-	if err := resolve.File(file, func(string) bool { return false }, starlark.Universe.Has); err != nil {
+	if err := resolve.File(file, isScriptPredeclared, starlark.Universe.Has); err != nil {
 		return fmt.Errorf("脚本静态检查失败：%v", err)
 	}
 

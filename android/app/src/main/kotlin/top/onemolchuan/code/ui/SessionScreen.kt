@@ -89,6 +89,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
@@ -144,6 +146,7 @@ import trizano.node.v1.Agent
 import trizano.node.v1.AgentMode
 import trizano.node.v1.AgentOption
 import trizano.node.v1.ContextUsage
+import trizano.node.v1.DiscussionEntry
 import trizano.node.v1.DiscussionMode
 import trizano.node.v1.DiscussionParticipant
 import trizano.node.v1.Item
@@ -160,6 +163,7 @@ import trizano.node.v1.ToolCall
 import trizano.node.v1.ToolStatus
 import trizano.node.v1.Workspace
 import trizano.node.v1.answerPromptRequest
+import trizano.node.v1.createPlanRequest
 import trizano.node.v1.deleteQueuedMessageRequest
 import trizano.node.v1.deleteSessionRequest
 import trizano.node.v1.forkSessionRequest
@@ -428,6 +432,35 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
         )
     }
 
+    val saveSynthesisAsPlan: suspend (DiscussionEntry) -> Unit = { entry ->
+        val created = try {
+            hub.node(nodeId).knowledge.createPlan(
+                createPlanRequest {
+                    this.workspace = session.workspace
+                    this.title = session.title
+                    this.body = entry.text
+                },
+            ).getOrThrow().plan
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            scope.launch { snackbar.showSnackbar("存为计划失败：${reason(e)}") }
+            null
+        }
+        if (created != null) {
+            scope.launch {
+                val res = snackbar.showSnackbar(
+                    message = "已存为计划",
+                    actionLabel = "查看计划",
+                    duration = SnackbarDuration.Short,
+                )
+                if (res == SnackbarResult.ActionPerformed) {
+                    openKnowledge(KnowledgeTab.PLANS, created.name)
+                }
+            }
+        }
+    }
+
     val headerSub = buildList {
         if (isDiscussion && session.hasDiscussion()) {
             add("${session.discussion.modeSnapshot.title} · ${session.discussion.participantsCount}人")
@@ -610,6 +643,8 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                                         childrenByParent = childrenByParent,
                                         discussionMode = if (isDiscussion && session.hasDiscussion()) session.discussion.modeSnapshot else null,
                                         onOpenSession = pushSession,
+                                        onOpenFile = { path -> openWorkspaceTools(WorkspaceToolTab.FILES, path) },
+                                        onSaveSynthesisAsPlan = saveSynthesisAsPlan,
                                         onJumpToItem = locateInTimeline,
                                         onInspectTool = { inspectingTool = it },
                                         onOpenSubagent = openSubagentDetail,

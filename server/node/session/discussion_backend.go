@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
@@ -16,6 +18,7 @@ import (
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/internal/ids"
 	"github.com/1molchuan/trizano/server/node/driver"
+	"github.com/1molchuan/trizano/server/node/git"
 	"github.com/1molchuan/trizano/server/node/session/discussion"
 )
 
@@ -50,9 +53,12 @@ func (b *localDiscussionBackend) CreateParticipant(ctx context.Context, spec dis
 	model := ResolveDelegationModel(agent, spec.Model, defModel)
 	var mode string
 	var plan bool
-	if spec.CanEdit {
+	switch {
+	case spec.Writable:
+		mode, plan = ResolveDiscussionMode(agent, "", false)
+	case spec.CanEdit:
 		mode = cmp.Or(spec.Mode, agent.DefaultMode)
-	} else {
+	default:
 		mode, plan = ResolveDiscussionMode(agent, spec.Mode, false)
 	}
 
@@ -61,13 +67,14 @@ func (b *localDiscussionBackend) CreateParticipant(ctx context.Context, spec dis
 		title = fmt.Sprintf("%s · %s", spec.ParticipantName, spec.RoleLabel)
 	}
 	created, err := b.mgr.createSession(ctx, &nodev1.CreateSessionRequest{
-		Workspace: spec.Workspace,
-		Agent:     spec.Agent,
-		Model:     model,
-		Mode:      mode,
-		Plan:      plan,
-		Title:     title,
-		ReadOnly:  !spec.CanEdit,
+		Workspace:    spec.Workspace,
+		WorktreePath: spec.WorktreePath,
+		Agent:        spec.Agent,
+		Model:        model,
+		Mode:         mode,
+		Plan:         plan,
+		Title:        title,
+		ReadOnly:     !spec.CanEdit && !spec.Writable,
 		Parent: &nodev1.SessionParent{
 			NodeId:   b.mgr.LocalNodeID(),
 			Session:  spec.RoomSession,
@@ -190,13 +197,13 @@ func (b *localDiscussionBackend) WaitIdle(ctx context.Context, _, sessionName st
 	}
 }
 
-func (m *Manager) normalizeDiscussionConfig(workspace string, raw *nodev1.DiscussionConfig) (*nodev1.DiscussionConfig, *nodev1.DiscussionMode, error) {
+func (m *Manager) normalizeDiscussionConfig(workspace string, raw *nodev1.DiscussionConfig) (string, *nodev1.DiscussionConfig, *nodev1.DiscussionMode, error) {
 	wsDir, err := m.workspaces.Path(workspace)
 	if err != nil {
-		return nil, nil, err
+		return "", nil, nil, err
 	}
 	if raw == nil {
-		return nil, nil, connect.NewError(connect.CodeInvalidArgument, "创建讨论室必须提供 discussion 配置")
+		return "", nil, nil, connect.NewError(connect.CodeInvalidArgument, "创建讨论室必须提供 discussion 配置")
 	}
 	modeID := strings.TrimSpace(raw.Preset)
 	if modeID == "" {
@@ -204,7 +211,7 @@ func (m *Manager) normalizeDiscussionConfig(workspace string, raw *nodev1.Discus
 	}
 	mode, err := discussion.ResolveMode(discussion.LoadModes(m.NodeRoot(), wsDir), modeID)
 	if err != nil {
-		return nil, nil, err
+		return "", nil, nil, err
 	}
 	cfg, err := discussion.NormalizeAndValidateConfig(raw, mode, m.LocalNodeID(), func(agentID string) (string, error) {
 		a, err := m.agent(agentID)
@@ -217,15 +224,15 @@ func (m *Manager) normalizeDiscussionConfig(workspace string, raw *nodev1.Discus
 		return a.Title, nil
 	})
 	if err != nil {
-		return nil, nil, err
+		return "", nil, nil, err
 	}
-	return cfg, mode, nil
+	return wsDir, cfg, mode, nil
 }
 
 // PreviewDiscussion dry-runs a discussion configuration with fake participants
 // and returns the resulting discussion tree as a setup-page illustration.
 func (m *Manager) PreviewDiscussion(req *nodev1.PreviewDiscussionRequest) (*nodev1.DiscussionGraph, error) {
-	cfg, _, err := m.normalizeDiscussionConfig(req.Workspace, req.Discussion)
+	_, cfg, _, err := m.normalizeDiscussionConfig(req.Workspace, req.Discussion)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +272,7 @@ func (m *Manager) createDiscussion(ctx context.Context, req *nodev1.CreateSessio
 	if req.Model != "" || req.Mode != "" || req.Plan || len(req.Options) > 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "讨论室不支持设置单个模型或模式")
 	}
-	cfg, mode, err := m.normalizeDiscussionConfig(req.Workspace, req.Discussion)
+	wsDir, cfg, mode, err := m.normalizeDiscussionConfig(req.Workspace, req.Discussion)
 	if err != nil {
 		return nil, err
 	}
@@ -307,25 +314,51 @@ func (m *Manager) createDiscussion(ctx context.Context, req *nodev1.CreateSessio
 	}
 
 	now := timestamppb.Now()
+	id := ids.New()
+	var wtPath, wtBranch string
+	var createdWT bool
+	if req.WorktreePath != "" {
+		wt, err := git.ResolveWorktree(ctx, wsDir, req.WorktreePath)
+		if err != nil {
+			return nil, err
+		}
+		wtPath, wtBranch = wt.Path, wt.Branch
+	} else if discussion.ModeWritable(mode) {
+		wt, err := git.CreateWorktree(ctx, wsDir, "discussion/"+id, "")
+		if err != nil {
+			return nil, err
+		}
+		wtPath, wtBranch, createdWT = wt.Path, wt.Branch, true
+	}
+
+	cfg.RoomDir = discussion.RoomDir(m.NodeRoot(), id, now.AsTime().Local())
 	data := &nodev1.Session{
-		Name:       ids.Name("sessions", ids.New()),
-		Workspace:  req.Workspace,
-		Agent:      DiscussionAgentID,
-		Title:      title,
-		State:      nodev1.SessionState_SESSION_STATE_IDLE,
-		CreateTime: now,
-		UpdateTime: now,
-		Parent:     proto.Clone(req.Parent).(*nodev1.SessionParent),
-		Handoff:    proto.Clone(req.Handoff).(*nodev1.SessionHandoff),
-		Discussion: cfg,
+		Name:           ids.Name("sessions", id),
+		Workspace:      req.Workspace,
+		Agent:          DiscussionAgentID,
+		Title:          title,
+		State:          nodev1.SessionState_SESSION_STATE_IDLE,
+		CreateTime:     now,
+		UpdateTime:     now,
+		Parent:         proto.Clone(req.Parent).(*nodev1.SessionParent),
+		WorktreePath:   filepath.ToSlash(wtPath),
+		WorktreeBranch: wtBranch,
+		Handoff:        proto.Clone(req.Handoff).(*nodev1.SessionHandoff),
+		Discussion:     cfg,
 	}
 	s := newSession(m, data, "", req.PendingContext, nil)
 	s.titleLocked = strings.TrimSpace(req.Title) != ""
 	if err := m.store.PutSession(s.id, data, ""); err != nil {
+		if createdWT {
+			_ = git.RemoveWorktree(ctx, wsDir, wtPath, false, false)
+		}
 		return nil, err
 	}
 	if err := cmp.Or(m.store.PutPendingContext(s.id, req.PendingContext), m.store.PutAttachments(s.id, req.Attachments)); err != nil {
 		_ = m.store.DeleteSession(s.id)
+		if createdWT {
+			_ = git.RemoveWorktree(ctx, wsDir, wtPath, false, false)
+		}
 		return nil, err
 	}
 	m.mu.Lock()
@@ -391,4 +424,41 @@ func (m *Manager) archiveDiscussionParticipants(ctx context.Context, roomName st
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (b *localDiscussionBackend) SetWrite(ctx context.Context, _, sessionName string, write bool) error {
+	s, err := b.mgr.Get(sessionName)
+	if err != nil {
+		return err
+	}
+	return s.setTurnWrite(ctx, write)
+}
+
+const (
+	maxDiscussionDiffBytes = 256 * 1024
+	diffTruncatedSuffix    = "\n（diff 过长，已截断）"
+)
+
+func (b *localDiscussionBackend) Diff(ctx context.Context, dir string) (string, error) {
+	req := &nodev1.GetGitDiffRequest{}
+	if base := git.DefaultBaseRef(ctx, dir); base != "" {
+		req.Scope = nodev1.GitDiffScope_GIT_DIFF_SCOPE_BRANCH
+		req.BaseRef = base
+	}
+	res, err := git.Diff(ctx, dir, req)
+	if err != nil {
+		return "", err
+	}
+	diff := res.UnifiedDiff
+	if len(diff) > maxDiscussionDiffBytes {
+		cut := maxDiscussionDiffBytes
+		for cut > 0 && !utf8.RuneStart(diff[cut]) {
+			cut--
+		}
+		return diff[:cut] + diffTruncatedSuffix, nil
+	}
+	if res.Truncated {
+		return diff + diffTruncatedSuffix, nil
+	}
+	return diff, nil
 }

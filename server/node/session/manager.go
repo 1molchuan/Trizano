@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -1176,6 +1177,11 @@ func (m *Manager) Delete(ctx context.Context, name string, removeWorktree bool) 
 	for _, id := range own {
 		if err := m.attachments.Remove(id); err != nil {
 			slog.Error("remove attachment", "session", s.id, "attachment", id, "err", err)
+		}
+	}
+	if roomDir := snap.GetDiscussion().GetRoomDir(); roomDir != "" {
+		if err := os.RemoveAll(roomDir); err != nil {
+			slog.Error("remove discussion room dir", "session", s.id, "dir", roomDir, "err", err)
 		}
 	}
 	// The worktree goes last: one that cannot be removed leaves its directory

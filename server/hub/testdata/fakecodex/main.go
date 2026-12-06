@@ -416,11 +416,17 @@ func (t turn) run(text string) {
 	}
 	item := t.id + "-msg"
 	t.item("item/started", map[string]any{"type": "agentMessage", "id": item, "text": ""})
-	for _, r := range reply {
+	runes := []rune(reply)
+	step := 1
+	if len(runes) > 120 {
+		step = 32
+	}
+	for i := 0; i < len(runes); i += step {
 		if t.stopped() {
 			return
 		}
-		t.notify("item/agentMessage/delta", map[string]any{"turnId": t.id, "itemId": item, "delta": string(r)})
+		chunk := string(runes[i:min(i+step, len(runes))])
+		t.notify("item/agentMessage/delta", map[string]any{"turnId": t.id, "itemId": item, "delta": chunk})
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.item("item/completed", map[string]any{"type": "agentMessage", "id": item, "text": reply})

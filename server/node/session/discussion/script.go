@@ -34,6 +34,9 @@ const (
 	reqAskUser
 	reqLink
 	reqMark
+	reqReadFile
+	reqWriteFile
+	reqDiff
 )
 
 type seeKind int
@@ -55,11 +58,13 @@ type askRequest struct {
 	outputs        []OutputSpec
 	parallel       bool
 	group          string
+	write          *bool
 }
 
 type askUserRequest struct {
-	question string
-	options  []string
+	question    string
+	options     []string
+	multiSelect bool
 }
 
 type linkRequest struct {
@@ -86,6 +91,8 @@ type scriptStateSnap struct {
 	maxWallSec   int
 	maxCostUSD   float64
 	steers       []string
+	roomDir      string
+	human        bool
 }
 
 type entrySnap struct {
@@ -98,19 +105,23 @@ type entrySnap struct {
 }
 
 type askUserAnswer struct {
-	choice string
-	text   string
+	choice  string
+	choices []string
+	text    string
 }
 
 type scriptResp struct {
 	state   scriptStateSnap
 	entries []entrySnap
 	answer  askUserAnswer
+	text    string
+	found   bool
 	err     error
 }
 
 type scriptReq struct {
 	kind    scriptReqKind
+	path    string
 	text    string
 	ask     askRequest
 	askUser askUserRequest
@@ -124,10 +135,14 @@ type scriptDone struct {
 	err   error
 }
 
+func isScriptPredeclared(name string) bool {
+	return name == "parse_mentions"
+}
+
 // compileModeScript parses and compiles src once, reporting whether it defines
 // a top-level `def finale`.
 func compileModeScript(filename, src string) (*starlark.Program, bool, error) {
-	file, prog, err := starlark.SourceProgramOptions(&StarlarkOptions, filename, src, func(string) bool { return false })
+	file, prog, err := starlark.SourceProgramOptions(&StarlarkOptions, filename, src, isScriptPredeclared)
 	if err != nil {
 		return nil, false, err
 	}
@@ -162,6 +177,7 @@ func runScriptPhase(
 		}
 		pre := starlark.StringDict{
 			"normalize_stance": starlark.NewBuiltin("normalize_stance", builtinNormalizeStance),
+			"parse_mentions":   starlark.NewBuiltin("parse_mentions", builtinParseMentions),
 		}
 		g, err := starlark.ExecFileOptions(&StarlarkOptions, th, "discussion.star", HelperScript(), pre)
 		if err != nil {
@@ -171,7 +187,9 @@ func runScriptPhase(
 		return loadedHelper, nil
 	}
 
-	globals, err := prog.Init(thread, nil)
+	globals, err := prog.Init(thread, starlark.StringDict{
+		"parse_mentions": starlark.NewBuiltin("parse_mentions", builtinParseMentions),
+	})
 	if err != nil {
 		doneCh <- scriptDone{phase: phase, err: formatStarlarkError(err)}
 		return
@@ -217,6 +235,35 @@ func builtinNormalizeStance(_ *starlark.Thread, _ *starlark.Builtin, args starla
 	return starlark.String(NormalizeStance(s)), nil
 }
 
+func builtinParseMentions(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var text string
+	var partsVal starlark.Value
+	if err := starlark.UnpackArgs("parse_mentions", args, kwargs,
+		"text", &text,
+		"participants", &partsVal,
+	); err != nil {
+		return nil, err
+	}
+	pvs, err := unpackParticipants("parse_mentions", partsVal)
+	if err != nil {
+		return nil, err
+	}
+	raw := make([]*nodev1.DiscussionParticipant, len(pvs))
+	byID := make(map[string]*nodev1.DiscussionParticipant, len(pvs))
+	for i, pv := range pvs {
+		raw[i] = pv.p
+		byID[pv.p.Id] = pv.p
+	}
+	ids := ParseMentions(text, raw)
+	matched := make([]*nodev1.DiscussionParticipant, 0, len(ids))
+	for _, id := range ids {
+		if p, ok := byID[id]; ok {
+			matched = append(matched, p)
+		}
+	}
+	return participantList(matched), nil
+}
+
 // roomVal is the Starlark `room` object passed to `run(room)` and `finale(room)`.
 type roomVal struct {
 	ctx   context.Context
@@ -234,8 +281,8 @@ func (r *roomVal) Hash() (uint32, error) { return 0, errors.New("unhashable type
 func (r *roomVal) AttrNames() []string {
 	return []string{
 		"ask", "ask_user", "budget", "by_role", "chair",
-		"cost", "elapsed", "entries", "link", "mark",
-		"participants", "rounds", "say", "stage", "steers", "topic",
+		"cost", "diff", "dir", "elapsed", "entries", "human", "link", "mark",
+		"participants", "read", "rounds", "say", "stage", "steers", "topic", "write",
 	}
 }
 
@@ -275,6 +322,12 @@ func (r *roomVal) Attr(name string) (starlark.Value, error) {
 		return starlark.NewBuiltin("room.link", r.builtinLink), nil
 	case "mark":
 		return starlark.NewBuiltin("room.mark", r.builtinMark), nil
+	case "read":
+		return starlark.NewBuiltin("room.read", r.builtinRead), nil
+	case "write":
+		return starlark.NewBuiltin("room.write", r.builtinWrite), nil
+	case "diff":
+		return starlark.NewBuiltin("room.diff", r.builtinDiff), nil
 	}
 
 	st, err := r.readState()
@@ -308,6 +361,10 @@ func (r *roomVal) Attr(name string) (starlark.Value, error) {
 			elems[i] = starlark.String(s)
 		}
 		return starlark.NewList(elems), nil
+	case "dir":
+		return starlark.String(st.roomDir), nil
+	case "human":
+		return starlark.Bool(st.human), nil
 	default:
 		return nil, nil
 	}
@@ -347,6 +404,44 @@ func (r *roomVal) builtinSay(_ *starlark.Thread, _ *starlark.Builtin, args starl
 	}
 	_, err := r.send(scriptReq{kind: reqSay, text: text})
 	return starlark.None, err
+}
+
+func (r *roomVal) builtinRead(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var p string
+	if err := starlark.UnpackArgs("room.read", args, kwargs, "path", &p); err != nil {
+		return nil, err
+	}
+	resp, err := r.send(scriptReq{kind: reqReadFile, path: p})
+	if err != nil {
+		return nil, err
+	}
+	if !resp.found {
+		return starlark.None, nil
+	}
+	return starlark.String(resp.text), nil
+}
+
+func (r *roomVal) builtinWrite(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var p, text string
+	if err := starlark.UnpackArgs("room.write", args, kwargs, "path", &p, "text", &text); err != nil {
+		return nil, err
+	}
+	resp, err := r.send(scriptReq{kind: reqWriteFile, path: p, text: text})
+	if err != nil {
+		return nil, err
+	}
+	return starlark.String(resp.text), nil
+}
+
+func (r *roomVal) builtinDiff(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	if err := starlark.UnpackPositionalArgs("room.diff", args, kwargs, 0); err != nil {
+		return nil, err
+	}
+	resp, err := r.send(scriptReq{kind: reqDiff})
+	if err != nil {
+		return nil, err
+	}
+	return starlark.String(resp.text), nil
 }
 
 func (r *roomVal) builtinLink(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
@@ -415,9 +510,11 @@ func (r *roomVal) builtinMark(_ *starlark.Thread, _ *starlark.Builtin, args star
 func (r *roomVal) builtinAskUser(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var question string
 	var optsVal starlark.Value = starlark.None
+	var multiSelect bool
 	if err := starlark.UnpackArgs("room.ask_user", args, kwargs,
 		"question", &question,
 		"options?", &optsVal,
+		"multi_select?", &multiSelect,
 	); err != nil {
 		return nil, err
 	}
@@ -440,12 +537,16 @@ func (r *roomVal) builtinAskUser(_ *starlark.Thread, _ *starlark.Builtin, args s
 	}
 	resp, err := r.send(scriptReq{
 		kind:    reqAskUser,
-		askUser: askUserRequest{question: question, options: options},
+		askUser: askUserRequest{question: question, options: options, multiSelect: multiSelect},
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &askUserResultVal{choice: resp.answer.choice, text: resp.answer.text}, nil
+	return &askUserResultVal{
+		choice:  resp.answer.choice,
+		choices: resp.answer.choices,
+		text:    resp.answer.text,
+	}, nil
 }
 
 func (r *roomVal) builtinAsk(th *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
@@ -455,6 +556,7 @@ func (r *roomVal) builtinAsk(th *starlark.Thread, _ *starlark.Builtin, args star
 	var outputsVal starlark.Value = starlark.None
 	parallel := true
 	var group string
+	var writeVal starlark.Value = starlark.None
 	if err := starlark.UnpackArgs("room.ask", args, kwargs,
 		"who", &whoVal,
 		"prompt", &prompt,
@@ -462,11 +564,22 @@ func (r *roomVal) builtinAsk(th *starlark.Thread, _ *starlark.Builtin, args star
 		"outputs?", &outputsVal,
 		"parallel?", &parallel,
 		"group?", &group,
+		"write?", &writeVal,
 	); err != nil {
 		return nil, err
 	}
 
-	speakers, err := unpackParticipants(whoVal)
+	var writePtr *bool
+	if writeVal != starlark.None {
+		b, ok := writeVal.(starlark.Bool)
+		if !ok {
+			return nil, fmt.Errorf("room.ask: write must be bool, got %s", writeVal.Type())
+		}
+		v := bool(b)
+		writePtr = &v
+	}
+
+	speakers, err := unpackParticipants("room.ask", whoVal)
 	if err != nil {
 		return nil, err
 	}
@@ -485,6 +598,7 @@ func (r *roomVal) builtinAsk(th *starlark.Thread, _ *starlark.Builtin, args star
 		outputs:    outputs,
 		parallel:   parallel,
 		group:      strings.TrimSpace(group),
+		write:      writePtr,
 	}
 	for i, sp := range speakers {
 		req.speakerIDs[i] = sp.p.Id
@@ -545,13 +659,13 @@ func asListOrTuple(v starlark.Value) (starlark.Sequence, bool) {
 	}
 }
 
-func unpackParticipants(v starlark.Value) ([]*participantVal, error) {
+func unpackParticipants(fnName string, v starlark.Value) ([]*participantVal, error) {
 	if pv, ok := v.(*participantVal); ok {
 		return []*participantVal{pv}, nil
 	}
 	seq, ok := asListOrTuple(v)
 	if !ok {
-		return nil, fmt.Errorf("room.ask: who must be Participant or list[Participant], got %s", v.Type())
+		return nil, fmt.Errorf("%s: participants must be Participant or list[Participant], got %s", fnName, v.Type())
 	}
 	seen := make(map[string]bool)
 	var out []*participantVal
@@ -561,7 +675,7 @@ func unpackParticipants(v starlark.Value) ([]*participantVal, error) {
 	for iter.Next(&item) {
 		pv, ok := item.(*participantVal)
 		if !ok {
-			return nil, fmt.Errorf("room.ask: who element must be Participant, got %s", item.Type())
+			return nil, fmt.Errorf("%s: participant element must be Participant, got %s", fnName, item.Type())
 		}
 		if !seen[pv.p.Id] {
 			seen[pv.p.Id] = true
@@ -784,8 +898,9 @@ func (b *budgetVal) Attr(name string) (starlark.Value, error) {
 }
 
 type askUserResultVal struct {
-	choice string
-	text   string
+	choice  string
+	choices []string
+	text    string
 }
 
 var _ starlark.HasAttrs = (*askUserResultVal)(nil)
@@ -797,12 +912,18 @@ func (a *askUserResultVal) Truth() starlark.Bool { return starlark.True }
 func (a *askUserResultVal) Hash() (uint32, error) {
 	return 0, errors.New("unhashable type: ask_user_result")
 }
-func (a *askUserResultVal) AttrNames() []string { return []string{"choice", "text"} }
+func (a *askUserResultVal) AttrNames() []string { return []string{"choice", "choices", "text"} }
 
 func (a *askUserResultVal) Attr(name string) (starlark.Value, error) {
 	switch name {
 	case "choice":
 		return starlark.String(a.choice), nil
+	case "choices":
+		elems := make([]starlark.Value, len(a.choices))
+		for i, c := range a.choices {
+			elems[i] = starlark.String(c)
+		}
+		return starlark.NewList(elems), nil
 	case "text":
 		return starlark.String(a.text), nil
 	default:

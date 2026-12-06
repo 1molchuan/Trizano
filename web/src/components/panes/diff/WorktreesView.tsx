@@ -12,6 +12,7 @@ import {
   MessageSquarePlusIcon,
   RefreshCwIcon,
   Trash2Icon,
+  UsersIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
@@ -136,6 +137,17 @@ export function WorktreesView({ scope, nodeId, session, workspace, worktree }: P
                       },
                     })
                   }
+                  onNewDiscussion={() =>
+                    void navigate({
+                      to: "/",
+                      search: {
+                        node: nodeId,
+                        workspace: workspace.name,
+                        kind: "discussion",
+                        ...(arg ? { worktree: arg } : {}),
+                      },
+                    })
+                  }
                   onRemove={() => setRemovingPath(wt.path)}
                 />
               );
@@ -169,6 +181,7 @@ function WorktreeCard({
   removeDisabledReason,
   onViewChanges,
   onNewSession,
+  onNewDiscussion,
   onRemove,
 }: {
   nodeId: string;
@@ -180,6 +193,7 @@ function WorktreeCard({
   removeDisabledReason: string | undefined;
   onViewChanges: () => void;
   onNewSession: () => void;
+  onNewDiscussion: () => void;
   onRemove: () => void;
 }) {
   const shortSha = wt.head ? wt.head.slice(0, 7) : "";
@@ -298,6 +312,16 @@ function WorktreeCard({
         >
           <MessageSquarePlusIcon className="size-3" />
           在此新建会话
+        </Button>
+        <Button
+          variant="ghost"
+          size="xs"
+          disabled={wt.prunable}
+          title={wt.prunable ? "目录缺失，无法发起讨论" : undefined}
+          onClick={onNewDiscussion}
+        >
+          <UsersIcon className="size-3" />
+          发起讨论
         </Button>
         {removeDisabledReason ? (
           <Hint label={removeDisabledReason}>

@@ -11,6 +11,8 @@ func TestIsReadOnly_Allowed(t *testing.T) {
 		{"find with not-path", `find . -maxdepth 3 -not -path '*/.*'`},
 		{"find piped to sort", `find server -name '*.go' | sort`},
 		{"ls and find", `ls -la && find . -maxdepth 2 -type f`},
+		{"ls with brace expansion", `ls -la a/{b,c} d/{e,f}`},
+		{"echo with braced variable", `echo ${HOME}`},
 		{"grep with escaped pipe and stderr null", `grep -n "version\|Version\|Build" server/internal/version/version.go 2>/dev/null`},
 		{"grep piped to head", `grep -n '^#' docs/tech-route.md | head -80`},
 		{"cd and grep", `cd /root/trizano/server && grep -rn foo .`},

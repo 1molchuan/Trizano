@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -17,10 +20,14 @@ import (
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/internal/ids"
+	"github.com/1molchuan/trizano/server/internal/shellro"
 	"github.com/1molchuan/trizano/server/node/driver"
 )
 
-const defaultSynthesisGrace = 5 * time.Minute
+const (
+	defaultSynthesisGrace = 5 * time.Minute
+	maxRoomReadBytes      = 256 * 1024
+)
 
 // CreateParticipantSpec describes how the host node should create a bound
 // participant child session.
@@ -34,6 +41,8 @@ type CreateParticipantSpec struct {
 	Model             string
 	Mode              string
 	CanEdit           bool
+	Writable          bool   // room is writable: create a switchable (not read_only) session
+	WorktreePath      string // the room's worktree; empty runs in the workspace checkout
 	PresetTitle       string
 	RoleLabel         string
 	CustomInstruction string
@@ -53,6 +62,15 @@ type TurnResult struct {
 	SessionError string
 	Context      *nodev1.ContextUsage
 	AutoDenied   int
+	// Denied lists what the read-only policy refused during the turn, in order.
+	Denied []DeniedOp
+}
+
+// DeniedOp is one tool call the read-only policy auto-denied.
+type DeniedOp struct {
+	Tool   string // tool kind or name, e.g. "shell", "edit"
+	Target string // the command line or file path(s)
+	Reason string // the policy's reason text
 }
 
 // Backend abstracts participant session operations so the discussion engine
@@ -70,6 +88,12 @@ type Backend interface {
 	AnswerPrompt(ctx context.Context, nodeID, session, itemID, option, text string, answers []*nodev1.QuestionAnswer) error
 	Interrupt(ctx context.Context, nodeID, session string) error
 	WaitIdle(ctx context.Context, nodeID, session string, timeout time.Duration) error
+	// SetWrite switches a writable room's participant between its write
+	// posture (write=True steps) and its read-only posture before a turn.
+	SetWrite(ctx context.Context, nodeID, session string, write bool) error
+	// Diff returns the uncommitted and branch changes of the room worktree dir
+	// against its base, capped like room.read.
+	Diff(ctx context.Context, dir string) (string, error)
 }
 
 type dispatchTrace struct {
@@ -84,6 +108,9 @@ type Options struct {
 	RoomSession     string
 	RoomTitle       string
 	Workspace       string
+	WorkspaceDir    string // absolute; the room worktree when it has one, else the workspace
+	WorktreePath    string // the room's worktree; empty when the room runs in the workspace checkout
+	RoomDir         string // node-private room.write directory; fills Config.RoomDir for older rooms
 	ParentHopCount  int32
 	Config          *nodev1.DiscussionConfig
 	ExistingEntries []*nodev1.DiscussionEntry
@@ -115,9 +142,10 @@ type proxyPromptRef struct {
 }
 
 type userPromptRef struct {
-	itemID  string
-	options []string
-	item    *nodev1.Item
+	itemID      string
+	options     []string
+	multiSelect bool
+	item        *nodev1.Item
 }
 
 type userAnswerEvent struct {
@@ -138,6 +166,19 @@ type activeSpeaker struct {
 	state                    string
 	graphNodeID              string
 	lastVisibleByParticipant map[string]string
+	canWrite                 bool
+	retried                  bool
+}
+
+func (sp *activeSpeaker) setUsageBase(u *nodev1.ContextUsage) {
+	if u == nil {
+		return
+	}
+	sp.baseInput = u.TotalInputTokens
+	sp.baseOutput = u.TotalOutputTokens
+	sp.baseCacheR = u.CacheReadTokens
+	sp.baseCacheW = u.CacheWriteTokens
+	sp.baseCost = u.CostUsd
 }
 
 type connCmdKind int
@@ -214,6 +255,8 @@ type Conn struct {
 	roomSession    string
 	roomTitle      string
 	workspace      string
+	workspaceDir   string
+	worktreePath   string
 	parentHopCount int32
 	backend        Backend
 	mode           *nodev1.DiscussionMode
@@ -269,6 +312,7 @@ var (
 func NewConn(opts Options) (*Conn, error) {
 	cfg := proto.Clone(opts.Config).(*nodev1.DiscussionConfig)
 	mode := cfg.ModeSnapshot
+	cfg.RoomDir = cmp.Or(cfg.RoomDir, opts.RoomDir)
 	clk := opts.Clock
 	if clk == nil {
 		clk = time.Now
@@ -288,6 +332,8 @@ func NewConn(opts Options) (*Conn, error) {
 		roomSession:    opts.RoomSession,
 		roomTitle:      opts.RoomTitle,
 		workspace:      opts.Workspace,
+		workspaceDir:   opts.WorkspaceDir,
+		worktreePath:   opts.WorktreePath,
 		parentHopCount: opts.ParentHopCount,
 		backend:        opts.Backend,
 		mode:           mode,
@@ -428,7 +474,7 @@ func (c *Conn) Answer(prompt *nodev1.Item, option string, text string) error {
 		up := c.userPrompt
 		c.userPrompt = nil
 		c.proxyMu.Unlock()
-		ans := extractUserPromptAnswer(up.options, prompt.GetPrompt(), option, text)
+		ans := extractUserPromptAnswer(up.options, up.multiSelect, prompt.GetPrompt(), option, text)
 		select {
 		case c.userAnswerCh <- userAnswerEvent{itemID: prompt.Id, answer: ans}:
 		case <-c.ctx.Done():
@@ -472,11 +518,27 @@ func (c *Conn) Answer(prompt *nodev1.Item, option string, text string) error {
 	return nil
 }
 
-func extractUserPromptAnswer(options []string, p *nodev1.Prompt, option, text string) askUserAnswer {
+func extractUserPromptAnswer(options []string, multiSelect bool, p *nodev1.Prompt, option, text string) askUserAnswer {
 	for _, o := range p.GetOptions() {
 		if o.Id == option && o.Kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY {
 			return askUserAnswer{text: strings.TrimSpace(text)}
 		}
+	}
+	if multiSelect {
+		var ans askUserAnswer
+		var free []string
+		for _, a := range p.Questions[0].Answer {
+			if slices.Contains(options, a) {
+				ans.choices = append(ans.choices, a)
+			} else {
+				free = append(free, a)
+			}
+		}
+		if len(ans.choices) > 0 {
+			ans.choice = ans.choices[0]
+		}
+		ans.text = strings.TrimSpace(strings.Join(free, "\n"))
+		return ans
 	}
 	var raw string
 	if len(p.GetQuestions()) > 0 && len(p.Questions[0].Answer) > 0 {
@@ -487,7 +549,7 @@ func extractUserPromptAnswer(options []string, p *nodev1.Prompt, option, text st
 	}
 	for _, opt := range options {
 		if raw == opt {
-			return askUserAnswer{choice: opt, text: opt}
+			return askUserAnswer{choice: opt, choices: []string{opt}, text: opt}
 		}
 	}
 	return askUserAnswer{text: raw}
@@ -672,7 +734,7 @@ func (c *Conn) startRun(in driver.Input) {
 			c.finishRun(errors.New("主席参与者初始化失败"))
 			return
 		}
-		run.tree = newRunTree(run.id, "立即总结")
+		run.tree = newRunTree(run.id, "立即总结", nil)
 		c.emitGraph()
 		c.startScriptPhase(phaseFinale)
 		return
@@ -706,9 +768,32 @@ func (c *Conn) startRun(in driver.Input) {
 		c.finishRun(errors.New("所有参与者子会话均初始化失败"))
 		return
 	}
-	run.tree = newRunTree(run.id, run.userText)
+	run.tree = newRunTree(run.id, run.userText, c.planRunStages(run.userText))
 	c.emitGraph()
 	c.startScriptPhase(phaseRun)
+}
+
+func (c *Conn) planRunStages(topic string) []string {
+	if _, isDryRun := c.backend.(*dryRunBackend); isDryRun {
+		return nil
+	}
+	res, err := DryRunConfig(c.cfg, 1, topic)
+	if err != nil || res.Err != nil {
+		return nil
+	}
+	seen := make(map[string]bool)
+	var stages []string
+	for _, step := range res.Steps {
+		if step.Batch == nil {
+			continue
+		}
+		name := strings.TrimSpace(step.Batch.Stage)
+		if name != "" && !seen[name] {
+			seen[name] = true
+			stages = append(stages, name)
+		}
+	}
+	return stages
 }
 
 func (c *Conn) startScriptPhase(phase scriptPhase) {
@@ -791,13 +876,85 @@ func (c *Conn) handleScriptReq(req scriptReq) {
 		req.reply <- scriptResp{}
 
 	case reqAsk:
+		if req.ask.write != nil && *req.ask.write && !ModeWritable(c.mode) {
+			req.reply <- scriptResp{err: errors.New("room.ask: 只读讨论模式不支持 write=True，请在模式清单中设置 writable: true")}
+			return
+		}
 		run.pendingReply = req.reply
 		c.dispatchAsk(req.ask)
 
 	case reqAskUser:
 		run.pendingReply = req.reply
 		c.dispatchAskUser(req.askUser)
+
+	case reqReadFile:
+		content, found, err := c.readRoomFile(req.path)
+		req.reply <- scriptResp{text: content, found: found, err: err}
+
+	case reqWriteFile:
+		written, err := c.writeRoomFile(req.path, req.text)
+		if err == nil {
+			run.tree.addArtifact(written)
+			c.emitGraph()
+		}
+		req.reply <- scriptResp{text: written, err: err}
+
+	case reqDiff:
+		if c.worktreePath == "" {
+			req.reply <- scriptResp{}
+			return
+		}
+		diff, err := c.backend.Diff(c.ctx, c.worktreePath)
+		req.reply <- scriptResp{text: diff, err: err}
 	}
+}
+
+func (c *Conn) readRoomFile(raw string) (string, bool, error) {
+	rel := filepath.FromSlash(path.Clean(raw))
+	if !filepath.IsLocal(rel) {
+		return "", false, fmt.Errorf("room.read: 路径 %q 越出工作区", raw)
+	}
+	if c.workspaceDir == "" {
+		return "", false, nil
+	}
+	root, err := os.OpenRoot(c.workspaceDir)
+	if err != nil {
+		return "", false, err
+	}
+	defer root.Close()
+	fi, err := root.Stat(rel)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if fi.Size() > maxRoomReadBytes {
+		return "", false, fmt.Errorf("room.read: %s 超过 256KB 上限", raw)
+	}
+	data, err := root.ReadFile(rel)
+	return string(data), err == nil, err
+}
+
+// writeRoomFile writes raw (relative to room_dir, or an absolute path inside
+// it) into the node-private room directory and returns the absolute path. Dry
+// runs only record the path.
+func (c *Conn) writeRoomFile(raw, text string) (string, error) {
+	sub := filepath.FromSlash(raw)
+	if filepath.IsAbs(sub) {
+		sub, _ = filepath.Rel(c.cfg.RoomDir, sub)
+	}
+	if !filepath.IsLocal(sub) {
+		return "", fmt.Errorf("room.write: 路径 %q 越出讨论室目录 %s", raw, c.cfg.RoomDir)
+	}
+	full := filepath.Join(c.cfg.RoomDir, sub)
+	if c.workspaceDir == "" {
+		return full, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		return "", err
+	}
+	return full, os.WriteFile(full, []byte(text), 0o644)
 }
 
 func (c *Conn) handleScriptDone(done scriptDone) {
@@ -872,6 +1029,8 @@ func (c *Conn) snapshotScriptState() scriptStateSnap {
 		maxWallSec:   int(run.maxWall.Seconds()),
 		maxCostUSD:   run.maxCostUSD,
 		steers:       slices.Clone(run.pendingSteers),
+		roomDir:      c.cfg.RoomDir,
+		human:        c.cfg.HumanCheckpoints,
 	}
 }
 
@@ -937,6 +1096,8 @@ func (c *Conn) prepareParticipants(list []*nodev1.DiscussionParticipant) bool {
 			Model:             p.Model,
 			Mode:              p.Mode,
 			CanEdit:           roleSpec.GetCanEdit(),
+			Writable:          ModeWritable(c.mode),
+			WorktreePath:      c.worktreePath,
 			PresetTitle:       c.mode.Title,
 			RoleLabel:         roleSpec.GetLabel(),
 			CustomInstruction: p.CustomInstruction,
@@ -1047,10 +1208,22 @@ func (c *Conn) dispatchSpeakerBatch(req askRequest, batch []*nodev1.DiscussionPa
 		sendAttachments = run.attachments
 	}
 
+	writableRoom := ModeWritable(c.mode)
 	for _, p := range batch {
 		c.setProgressState(p.Id, "running")
 		roleSpec, _ := ModeRole(c.mode, p.Role)
 		roleLabel := cmp.Or(roleSpec.GetLabel(), p.Role)
+		canWrite := c.speakerCanWrite(req, p)
+		if writableRoom {
+			if err := c.backend.SetWrite(c.ctx, p.NodeId, p.Session, canWrite); err != nil {
+				c.setProgressState(p.Id, "failed")
+				if run.tree != nil {
+					run.tree.addEntry(run.currentGroup, p, roleLabel, "failed")
+				}
+				c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, fmt.Sprintf("切换 %s 读写状态失败：%v", p.Name, err))
+				continue
+			}
+		}
 		base, uerr := c.backend.ReadUsage(c.ctx, p.NodeId, p.Session)
 		if uerr != nil {
 			c.setProgressState(p.Id, "failed")
@@ -1073,7 +1246,7 @@ func (c *Conn) dispatchSpeakerBatch(req askRequest, batch []*nodev1.DiscussionPa
 				outputs:       req.outputs,
 			})
 		}
-		prompt := c.buildPrompt(req, p, visible, steers)
+		prompt := c.buildPrompt(req, p, visible, steers, canWrite)
 		turnSeq, err := c.backend.Send(c.ctx, p.NodeId, p.Session, prompt, sendAttachments)
 		if err != nil {
 			c.setProgressState(p.Id, "failed")
@@ -1123,6 +1296,7 @@ func (c *Conn) dispatchSpeakerBatch(req askRequest, batch []*nodev1.DiscussionPa
 			state:                    "running",
 			graphNodeID:              graphNodeID,
 			lastVisibleByParticipant: lastVisible,
+			canWrite:                 canWrite,
 		}
 		if base != nil {
 			sp.baseInput = base.TotalInputTokens
@@ -1299,8 +1473,9 @@ func (c *Conn) dispatchAskUser(req askUserRequest) {
 			Title: "主持人提问",
 			Body:  req.question,
 			Questions: []*nodev1.PromptQuestion{{
-				Question: req.question,
-				Choices:  choices,
+				Question:    req.question,
+				Choices:     choices,
+				MultiSelect: req.multiSelect,
 			}},
 			Options: []*nodev1.PromptOption{
 				{Id: "allow", Label: "提交回答", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
@@ -1311,9 +1486,10 @@ func (c *Conn) dispatchAskUser(req askUserRequest) {
 
 	c.proxyMu.Lock()
 	c.userPrompt = &userPromptRef{
-		itemID:  itemID,
-		options: slices.Clone(req.options),
-		item:    proto.Clone(it).(*nodev1.Item),
+		itemID:      itemID,
+		options:     slices.Clone(req.options),
+		multiSelect: req.multiSelect,
+		item:        proto.Clone(it).(*nodev1.Item),
 	}
 	c.proxyMu.Unlock()
 
@@ -1334,7 +1510,7 @@ func (c *Conn) handleUserAnswer(ev userAnswerEvent) {
 	if c.run.inFinale {
 		c.run.synthStartedAt = c.run.synthStartedAt.Add(d)
 	}
-	c.run.tree.settleAskUser(c.run.waitUserGraphNodeID, cmp.Or(ev.answer.choice, ev.answer.text))
+	c.run.tree.settleAskUser(c.run.waitUserGraphNodeID, cmp.Or(strings.Join(ev.answer.choices, ", "), ev.answer.text))
 	c.run.waitUserGraphNodeID = ""
 	c.emitGraph()
 	reply := c.run.pendingReply
@@ -1403,18 +1579,31 @@ func (c *Conn) handleWatchCallback(cb *nodev1.WatchCallback) {
 		nodev1.WatchOutcome_WATCH_OUTCOME_FAILED,
 		nodev1.WatchOutcome_WATCH_OUTCOME_INTERRUPTED:
 		c.cancelProxiesForSession(p.Session)
-		delete(c.run.active, cb.Session)
 
 		res, err := c.backend.ReadTurnResult(c.ctx, p.NodeId, p.Session, sp.armedTurn)
 		if err == nil {
 			c.accumulateUsage(sp, res.Context)
-			if res.AutoDenied > 0 {
-				c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_INFO, fmt.Sprintf("已拦截 %s 的 %d 项写/受限操作，详情见子会话", p.Name, res.AutoDenied))
+		}
+
+		completed := cb.Outcome == nodev1.WatchOutcome_WATCH_OUTCOME_COMPLETED && err == nil && strings.TrimSpace(res.Text) != ""
+		if err == nil && len(res.Denied) > 0 && !completed && !sp.retried {
+			sp.setUsageBase(res.Context)
+			if rerr := c.retryAfterDenied(sp, res.Denied); rerr == nil {
+				c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_INFO, formatDeniedNotice(p.Name, res.Denied, true))
+				c.emitProgress()
+				return
+			} else {
+				err = rerr
 			}
 		}
 
+		delete(c.run.active, cb.Session)
+		if len(res.Denied) > 0 {
+			c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_INFO, formatDeniedNotice(p.Name, res.Denied, false))
+		}
+
 		durMs := max(0, c.clock().Sub(sp.startedAt).Milliseconds())
-		if cb.Outcome == nodev1.WatchOutcome_WATCH_OUTCOME_COMPLETED && err == nil && strings.TrimSpace(res.Text) != "" {
+		if completed {
 			snap := c.recordEntry(sp, res.Text, durMs)
 			c.setProgressState(p.Id, "done")
 			c.run.roundEntries = append(c.run.roundEntries, snap)
@@ -1440,6 +1629,67 @@ func (c *Conn) handleWatchCallback(cb *nodev1.WatchCallback) {
 			c.advanceAfterBatch()
 		}
 	}
+}
+
+func (c *Conn) retryAfterDenied(sp *activeSpeaker, denied []DeniedOp) error {
+	p := sp.participant
+	turnSeq, err := c.backend.Send(c.ctx, p.NodeId, p.Session, c.buildDeniedRetryPrompt(denied), nil)
+	if err != nil {
+		return fmt.Errorf("补发失败：%w", err)
+	}
+	watchID, err := c.backend.Watch(c.ctx, p.NodeId, p.Session, c.roomSession, turnSeq, fmt.Sprintf("discussion:%s:%s", p.Id, c.run.stageName))
+	if err != nil {
+		if ierr := c.backend.Interrupt(c.ctx, p.NodeId, p.Session); ierr != nil {
+			slog.Warn("interrupt after retry watch failure", "session", p.Session, "err", ierr)
+		}
+		return fmt.Errorf("补发订阅失败：%w", err)
+	}
+	sp.retried = true
+	sp.armedTurn = turnSeq
+	sp.watchID = watchID
+	sp.state = "running"
+	c.setProgressState(p.Id, "running")
+	return nil
+}
+
+func (c *Conn) buildDeniedRetryPrompt(denied []DeniedOp) string {
+	var b strings.Builder
+	b.WriteString("你刚才的操作被讨论室的只读策略拦截了，这不是用户手动拒绝，可以换一种允许的方式继续：\n")
+	for _, op := range denied {
+		if op.Target != "" {
+			fmt.Fprintf(&b, "- `%s`：`%s`（%s）\n", op.Tool, op.Target, op.Reason)
+		} else {
+			fmt.Fprintf(&b, "- `%s`（%s）\n", op.Tool, op.Reason)
+		}
+	}
+	b.WriteString(c.readOnlyRules())
+	b.WriteString("\n请改用允许的方式继续分析，或直接基于已掌握的信息完成本轮发言，并按要求附上元信息。")
+	return b.String()
+}
+
+func formatDeniedNotice(name string, denied []DeniedOp, retried bool) string {
+	first := denied[0]
+	target := first.Target
+	if target == "" {
+		target = first.Tool
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "已拦截 %s 的操作：`%s`（%s）", name, truncateRunes(target, 80), first.Reason)
+	if len(denied) > 1 {
+		fmt.Fprintf(&b, "等 %d 项", len(denied))
+	}
+	if retried {
+		b.WriteString("，已提示它换用允许的方式继续")
+	}
+	return b.String()
+}
+
+func truncateRunes(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max]) + "…"
 }
 
 func (c *Conn) recordEntry(sp *activeSpeaker, rawText string, durMs int64) entrySnap {
@@ -1702,7 +1952,7 @@ func (c *Conn) syncPendingPrompts(sp *activeSpeaker, prompts []*nodev1.WatchProm
 		c.emit(driver.Upsert{Item: cp})
 	}
 
-	roleSpec, _ := ModeRole(c.mode, p.Role)
+	writableRoom := ModeWritable(c.mode)
 	for _, pq := range prompts {
 		proxyID := fmt.Sprintf("proxy-%s-%s", p.Id, pq.ItemId)
 		c.proxyMu.Lock()
@@ -1721,7 +1971,7 @@ func (c *Conn) syncPendingPrompts(sp *activeSpeaker, prompts []*nodev1.WatchProm
 			}
 		}
 
-		readOnlyPlan := kind == nodev1.PromptKind_PROMPT_KIND_PLAN && !roleSpec.GetCanEdit()
+		readOnlyPlan := kind == nodev1.PromptKind_PROMPT_KIND_PLAN && !sp.canWrite
 		title := strings.TrimSpace(pq.Title)
 		if title == "" {
 			title = "等待确认"
@@ -1734,6 +1984,9 @@ func (c *Conn) syncPendingPrompts(sp *activeSpeaker, prompts []*nodev1.WatchProm
 		var opts []*nodev1.PromptOption
 		for _, o := range pq.Options {
 			if readOnlyPlan && (o.Kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE || o.Kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS) {
+				continue
+			}
+			if writableRoom && o.Kind == nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ALWAYS {
 				continue
 			}
 			cp := proto.Clone(o).(*nodev1.PromptOption)
@@ -1929,10 +2182,25 @@ func (c *Conn) emitNotice(level nodev1.NoticeLevel, text string) {
 	}})
 }
 
+func (c *Conn) speakerCanWrite(req askRequest, p *nodev1.DiscussionParticipant) bool {
+	if !ModeWritable(c.mode) {
+		return false
+	}
+	if req.write != nil {
+		return *req.write
+	}
+	roleSpec, _ := ModeRole(c.mode, p.Role)
+	return roleSpec.GetCanEdit()
+}
+
+func (c *Conn) readOnlyRules() string {
+	return "本讨论为只读分析，不要修改、创建或删除工作区文件。可以使用读文件和搜索工具。" + shellro.Summary()
+}
+
 // buildPrompt constructs the bounded XML <discussion_context> prompt for one
 // participant in the current ask. Attribute names (preset, round, phase, role,
 // participant) remain stable for compatibility with tests and transcripts.
-func (c *Conn) buildPrompt(req askRequest, p *nodev1.DiscussionParticipant, visible []transcriptRecord, steers []string) string {
+func (c *Conn) buildPrompt(req askRequest, p *nodev1.DiscussionParticipant, visible []transcriptRecord, steers []string, canWrite bool) string {
 	run := c.run
 	roleSpec, _ := ModeRole(c.mode, p.Role)
 	roleLabel := cmp.Or(roleSpec.GetLabel(), p.Role)
@@ -1946,10 +2214,12 @@ func (c *Conn) buildPrompt(req askRequest, p *nodev1.DiscussionParticipant, visi
 		c.mode.Id, fmt.Sprintf("%d", roundNum), run.stageName, roleLabel, p.Name)
 	b.WriteString("规则：\n")
 	ruleIdx := 1
-	if !roleSpec.GetCanEdit() {
-		fmt.Fprintf(&b, "%d. 本讨论为只读分析，请勿修改、创建或删除工作区文件。\n", ruleIdx)
-		ruleIdx++
+	if canWrite {
+		fmt.Fprintf(&b, "%d. 本步可以修改当前讨论分支（独立 worktree）里的文件并运行命令，其他成员会看到你的改动。\n", ruleIdx)
+	} else {
+		fmt.Fprintf(&b, "%d. %s\n", ruleIdx, c.readOnlyRules())
 	}
+	ruleIdx++
 	if roleSpec.GetPrompt() != "" {
 		fmt.Fprintf(&b, "%d. 角色定位：%s\n", ruleIdx, roleSpec.GetPrompt())
 		ruleIdx++

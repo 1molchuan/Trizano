@@ -23,13 +23,14 @@
       "id": "my-mode",                  // 必填：^[a-z0-9][a-z0-9_-]{0,63}$
       "title": "我的模式",              // 必填：显示名称
       "description": "简要说明玩法。",
+      "writable": false,                // 可选：true 时建房开独立 worktree 分支 discussion/<id>，允许 ask(..., write=True) 写文件
       "script": "modes/my_mode.star",   // 必填：相对当前清单目录的 .star 路径
       "roles": [
         {
           "id": "member",               // 必填：同模式内唯一
           "label": "成员",
           "prompt": "你的角色定位和行为准则。",
-          "canEdit": false,             // 可选：true 时参与者子会话非只读，走正常审批冒泡
+          "canEdit": false,             // 旧兼容字段：等同 writable 且未传 write 时默认 True；新模式请用 writable + ask(write=True)
           "isChair": false,             // 可选：默认主席角色
           "minCount": 2,
           "maxCount": 6                 // 0 表示不限
@@ -46,6 +47,7 @@
 ```
 
 - 顶层允许 `"$schema"`，不允许其他未知字段；模式条目中不能填写 `"scriptSource"`。
+- `"writable": true` 的模式建房时会自动创建独立 git worktree（分支 `discussion/<id>`，若建房指定了 `worktree_path` 则直接复用），成员改动留在该分支且不自动提交；非 git 工作区建可写房间会直接报错。可写房间会按每步 `write` 自动切换成员姿态，**忽略建房页给成员单独选的模式**，且代理批准会去掉「总是允许」类选项以防权限跨步泄漏。
 - 坏掉的模式不会影响同文件的其他模式，会在模式列表中附带错误原文。
 
 ## 3. Starlark 原语参考
@@ -69,13 +71,15 @@
 | `room.cost` / `room.elapsed` | `float` / `int` | 本次 run 的费用（USD）和耗时（秒） |
 | `room.budget` | `struct` | `max_rounds`、`max_wall_seconds`、`max_cost_usd` |
 | `room.steers` | `list[str]` | 尚未送达的用户插话 |
+| `room.dir` | `str` | 讨论室私有目录（节点数据目录 `<node-root>/discussions/<日期>-<会话 id>/`，绝对路径，不在 git 仓库内，首次写入时惰性创建） |
+| `room.human` | `bool` | 是否开启人工关口（对应建房页「每轮结束后由我决定」） |
 
 - `Participant` 字段：`id`、`name`、`role`、`agent`、`model`
 - `Entry` 字段：`id`、`participant`、`stage`、`text`、`fields`（`dict`，包含 `outputs` 声明的每个键，解析缺失时值为 `None`）
 
 ### 3.2 阻塞动作
 
-- **`room.ask(who, prompt, see="new", outputs={}, parallel=True, group="") -> list[Entry]`**
+- **`room.ask(who, prompt, see="new", outputs={}, parallel=True, group="", write=False) -> list[Entry]`**
   - `who`：单个 `Participant` 或 `list[Participant]`。
   - `prompt`：本步指令（上下文头、角色 prompt、议题、可见发言、插话和输出字段要求由引擎自动拼接）。
   - `see`：每个参与者看到的他人发言（不含自己）：
@@ -87,8 +91,12 @@
   - `outputs`：声明末尾 `<!-- discussion-meta -->` 结构化字段，例如 `{"SCORE": "number", "VOTE": ["A", "B"], "STANCE": "text", "OK": "bool"}`。
   - `parallel=False`：按顺序逐个发言，后一位可见前一位（受 `see` 约束）。
   - `group`：讨论树分组名（如一场对决）；同一次阶段访问内同名的分组会自动合并到一个分组节点下；不填且该阶段只有一次 `ask` 时直接挂在阶段下。
+  - `write=True`：仅本步允许被问成员在讨论室的独立 worktree 分支里修改文件并运行命令，其余步骤自动切回只读；只能在 `"writable": true`（或含旧 `canEdit` 角色）的模式中使用，只读模式传 `write=True` 会报错。旧 `canEdit` 角色未显式传 `write` 时默认 `True`。多人并发写共享同一 worktree，通常建议 `parallel=False`。
   - 返回本批成功发言的 `Entry` 列表；整批全部失败时中止本次 run。
-- **`room.ask_user(question, options=[]) -> struct(choice, text)`**：在时间线发提问卡片等待用户回答（支持点选或自由输入），等待期间暂停墙钟预算。
+- **`room.ask_user(question, options=[], multi_select=False) -> struct(choice, choices, text)`**：在时间线发提问卡片等待用户回答（支持点选或自由输入），等待期间暂停墙钟预算。`multi_select=True` 时支持勾选多项并同时输入自由文本：命中 `options` 的项放进 `choices`（`choice` 取第一项），其余自由文本拼进 `text`。dry-run 时单选取第一项，多选取 `[第一项]` 且 `text` 为「（试跑追问）」。
+- **`room.read(path) -> str | None`**：读取房间工作区内的文件（可写模式或指定 worktree 时即该 worktree；`path` 为工作区相对路径）；不存在返回 `None`，超过 256KB 或越出工作区报错。dry-run 时一律返回 `None`。
+- **`room.write(path, text) -> str`**：写入节点私有目录 `room.dir` 内的文件（不在 git 仓库内；`path` 相对 `room.dir`，也接受以 `room.dir` 开头的绝对路径），越出 `room.dir` 报错；按需创建目录并覆盖写，返回绝对路径并去重登记到讨论树 `artifacts`（客户端只读预览，删讨论室时一并清理）。dry-run 时只登记不落盘。
+- **`room.diff() -> str`**：返回讨论室 worktree 相对分支基线的 unified diff（含未提交改动与未跟踪文件，超过 256KB 截断并注明）；没有 worktree 的房间和 dry-run 返回 `""`。
 - **`room.say(text)`**：主持人在时间线发一条提示消息。
 
 ### 3.3 显示原语
@@ -98,12 +106,16 @@
 - `room.mark(entry, state)`：标记节点状态，取 `"winner"`、`"eliminated"` 或 `"highlight"`。
 - 发言中 `@参与者` 会自动推断 `reply` 边。
 
-### 3.4 辅助库
+### 3.4 内置函数与辅助库
+
+全局内置函数（无需 `load`）：
+
+- `parse_mentions(text, participants) -> list[Participant]`：按 `@名称` / `@id` 从 `text` 解析被提及的参与者列表。
 
 `load` 仅允许加载内置辅助库 `@trizano//discussion.star`：
 
 ```python
-load("@trizano//discussion.star", "all_pass", "converged", "majority", "count", "can_stop")
+load("@trizano//discussion.star", "all_pass", "converged", "majority", "count", "can_stop", "checkpoint")
 ```
 
 - `all_pass(entries)`：非空且全员 `STATUS == "PASS"`
@@ -111,11 +123,12 @@ load("@trizano//discussion.star", "all_pass", "converged", "majority", "count", 
 - `majority(entries, key)`：严格过半的取值，否则 `None`
 - `count(entries, key, value)`：统计 `fields[key] == value` 的条数
 - `can_stop(room)`：等价于 `len(room.steers) == 0`
+- `checkpoint(room, question="本轮结束，接下来？") -> bool`：`room.human` 为假时直接返回 `True`；为真时暂停询问用户，支持继续下一轮（返回 `True`）、现在总结（返回 `False`）、直接输入问题或 `@成员` 追问，以及多选指定成员追问（追问完成后回到关口）
 
 ## 4. 完整示例（内置 `committee`）
 
 ```python
-load("@trizano//discussion.star", "all_pass", "converged", "can_stop")
+load("@trizano//discussion.star", "all_pass", "converged", "can_stop", "checkpoint")
 
 META = {
     "STANCE": "text",
@@ -131,6 +144,8 @@ def run(room):
         see = "none",
         outputs = META,
     )
+    if not checkpoint(room):
+        return
     room.stage("交叉质询")
     while True:
         res = room.ask(
@@ -140,6 +155,8 @@ def run(room):
         )
         if can_stop(room) and (all_pass(res) or converged(res, "STANCE")):
             return
+        if not checkpoint(room):
+            return
 
 def finale(room):
     room.stage("主席总结")
@@ -148,6 +165,40 @@ def finale(room):
         "作为主席，请综合全过程分三节输出定稿：1) 已达成共识；2) 仍有分歧的点与各方最强证据；3) 综合建议与下一步。",
         see = "all",
     )
+```
+
+### 进阶示例：可写模式（实现与评审）
+
+清单中设置 `"writable": true`，定义 `coder`（实现者）和 `reviewer`（评审者），只有「代码实现」步骤传 `write = True`，其余步骤自动只读：
+
+```python
+load("@trizano//discussion.star", "all_pass", "can_stop", "checkpoint")
+
+REVIEW_META = {"STATUS": ["CONTINUE", "PASS", "BLOCKED"]}
+
+def run(room):
+    coder = room.by_role("coder")
+    reviewers = room.by_role("reviewer")
+    room.stage("方案共识")
+    room.ask(coder + reviewers, "先独立分析需求与改动范围，不要改文件。", see = "none")
+    while True:
+        room.stage("代码实现")
+        room.ask(coder, "在当前讨论分支实现或按评审意见修改代码，并运行测试验证。", write = True, parallel = False)
+        diff = room.diff()
+        if not diff:
+            return
+        room.stage("代码评审")
+        res = room.ask(reviewers, "审查以下分支改动，无阻塞项请将 STATUS 设为 PASS：\n\n" + diff, outputs = REVIEW_META)
+        if can_stop(room) and all_pass(res):
+            return
+        if not checkpoint(room):
+            return
+
+def finale(room):
+    room.stage("改动摘要")
+    res = room.ask(room.chair, "汇总本次分支的主要改动、测试结果与合并注意事项。", see = "all")
+    if res:
+        room.write("summary.md", res[0].text)
 ```
 
 ### 进阶示例：红蓝审计（暗信息与人工介入）

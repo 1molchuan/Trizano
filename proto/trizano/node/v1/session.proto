@@ -143,6 +143,13 @@ message DiscussionConfig {
   string chair_participant_id = 6;
   // Resolved mode frozen at creation (including script_source).
   DiscussionMode mode_snapshot = 7;
+  // Pause after every round and let the user continue, ask participants or
+  // stop; scripts read it as room.human.
+  bool human_checkpoints = 8;
+  // Absolute directory on the node for room.write output, outside any
+  // repository: <node-root>/discussions/<date>-<id>. Set by the node at
+  // creation, created lazily on the first write, removed with the room.
+  string room_dir = 9;
 }
 
 message DiscussionMode {
@@ -155,12 +162,16 @@ message DiscussionMode {
   string script = 6;
   // Starlark source code; set in snapshots only.
   string script_source = 7;
+  // Rooms of this mode get their own git worktree (branch discussion/<id>)
+  // where room.ask(..., write=True) steps may edit; other steps stay read-only.
+  bool writable = 8;
 }
 
 message DiscussionRole {
   string id = 1;
   string label = 2;
   string prompt = 3;
+  // Legacy: makes the mode writable and defaults this role's asks to write=True.
   bool can_edit = 4;
   bool is_chair = 5;
   int32 min_count = 6;

@@ -83,8 +83,9 @@ type Session struct {
 	sessionToDriver  map[string]string
 	conn             driver.Conn
 	turn             string
+	turnReadOnly     bool
 	turnIDBySeq      map[int64]string
-	autoDeniedByTurn map[string]int
+	autoDeniedByTurn map[string][]discussion.DeniedOp
 	turnStart        time.Time
 	lastProgress     time.Time
 	genStart         time.Time
@@ -922,7 +923,8 @@ func (s *Session) readTurnResult(ctx context.Context, turnSeq int64) (discussion
 		}
 		turns := ExtractTurns(s.items)
 		if turnID := s.turnIDBySeq[turnSeq]; turnID != "" {
-			out.AutoDenied = s.autoDeniedByTurn[turnID]
+			out.Denied = slices.Clone(s.autoDeniedByTurn[turnID])
+			out.AutoDenied = len(out.Denied)
 			for i := len(turns) - 1; i >= 0; i-- {
 				if turns[i].TurnID == turnID {
 					out.Text = turns[i].AssistantText
@@ -936,7 +938,8 @@ func (s *Session) readTurnResult(ctx context.Context, turnSeq int64) (discussion
 		if turnSeq > 0 && turnSeq == s.data.TurnSeq && len(turns) > 0 {
 			last := turns[len(turns)-1]
 			out.Text = last.AssistantText
-			out.AutoDenied = s.autoDeniedByTurn[last.TurnID]
+			out.Denied = slices.Clone(s.autoDeniedByTurn[last.TurnID])
+			out.AutoDenied = len(out.Denied)
 		}
 		return nil
 	})
@@ -954,10 +957,17 @@ func (s *Session) startConn(ctx context.Context) error {
 				existing = append(existing, e)
 			}
 		}
+		wsDir, err := s.mgr.workspaces.Path(s.data.Workspace)
+		if err != nil {
+			return err
+		}
 		conn, err := discussion.NewConn(discussion.Options{
 			RoomSession:     s.data.Name,
 			RoomTitle:       s.data.Title,
 			Workspace:       s.data.Workspace,
+			WorkspaceDir:    cmp.Or(s.data.WorktreePath, wsDir),
+			WorktreePath:    s.data.WorktreePath,
+			RoomDir:         discussion.RoomDir(s.mgr.NodeRoot(), s.id, s.data.CreateTime.AsTime().Local()),
 			ParentHopCount:  s.data.GetParent().GetHopCount(),
 			Config:          s.data.Discussion,
 			ExistingEntries: existing,
@@ -1244,6 +1254,35 @@ func (s *Session) Update(ctx context.Context, req *nodev1.UpdateSessionRequest) 
 		return nil
 	})
 	return out, err
+}
+
+// setTurnWrite switches a writable discussion participant between its write
+// posture and read-only posture before a turn.
+func (s *Session) setTurnWrite(ctx context.Context, write bool) error {
+	agent, err := s.mgr.agent(s.data.Agent)
+	if err != nil {
+		return err
+	}
+	mode, _ := ResolveDiscussionMode(agent, "", write)
+	var needMode bool
+	err = s.look(ctx, func() error {
+		if s.data.Mode == mode {
+			s.turnReadOnly = !write
+			return nil
+		}
+		needMode = true
+		return nil
+	})
+	if err != nil || !needMode {
+		return err
+	}
+	if _, err := s.Update(ctx, &nodev1.UpdateSessionRequest{Mode: &mode}); err != nil {
+		return err
+	}
+	return s.look(ctx, func() error {
+		s.turnReadOnly = !write
+		return nil
+	})
 }
 
 // talks tells whether the request changes the conversation, not only where
@@ -1657,7 +1696,7 @@ func (s *Session) upsertFromDriver(it *nodev1.Item) {
 			it = cp
 		}
 	}
-	if s.data.ReadOnly && s.conn != nil {
+	if (s.data.ReadOnly || s.turnReadOnly) && s.conn != nil {
 		if p := it.GetPrompt(); p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING {
 			it = s.handleReadOnlyPromptLocked(it, origID)
 		}
@@ -1722,9 +1761,9 @@ func (s *Session) handleReadOnlyPromptLocked(it *nodev1.Item, driverID string) *
 	ap.AnswerText = decision.reason
 	if decision.action == readOnlyDeny && s.turn != "" {
 		if s.autoDeniedByTurn == nil {
-			s.autoDeniedByTurn = make(map[string]int)
+			s.autoDeniedByTurn = make(map[string][]discussion.DeniedOp)
 		}
-		s.autoDeniedByTurn[s.turn]++
+		s.autoDeniedByTurn[s.turn] = append(s.autoDeniedByTurn[s.turn], deniedOp(p, linkedTool, decision.reason))
 	}
 	return answered
 }

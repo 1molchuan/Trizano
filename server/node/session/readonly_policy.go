@@ -5,6 +5,7 @@ import (
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/internal/shellro"
+	"github.com/1molchuan/trizano/server/node/session/discussion"
 )
 
 const (
@@ -53,11 +54,7 @@ func evaluateReadOnlyToolPrompt(options []*nodev1.PromptOption, tool *nodev1.Too
 		nodev1.ToolKind_TOOL_KIND_TASK:
 		return allowDecision(options)
 	case nodev1.ToolKind_TOOL_KIND_SHELL:
-		if isBypassSandboxTool(tool) {
-			return denyDecision(options, denyReasonShell)
-		}
-		cmd := extractShellCommand(tool)
-		if shellro.IsReadOnly(cmd) {
+		if shellro.IsReadOnly(extractShellCommand(tool)) {
 			return allowDecision(options)
 		}
 		return denyDecision(options, denyReasonShell)
@@ -123,17 +120,21 @@ func selectDenyOption(options []*nodev1.PromptOption) string {
 	return firstDeny
 }
 
-func isBypassSandboxTool(tool *nodev1.ToolCall) bool {
-	if tool == nil || tool.Input == nil {
-		return false
-	}
-	m := tool.Input.AsMap()
-	for _, key := range []string{"BypassSandbox", "bypassSandbox", "bypass_sandbox", "dangerouslyDisableSandbox"} {
-		if v, ok := m[key].(bool); ok && v {
-			return true
+func deniedOp(p *nodev1.Prompt, tool *nodev1.ToolCall, reason string) discussion.DeniedOp {
+	switch {
+	case tool.GetKind() == nodev1.ToolKind_TOOL_KIND_SHELL:
+		return discussion.DeniedOp{Tool: "shell", Target: extractShellCommand(tool), Reason: reason}
+	case tool.GetKind() == nodev1.ToolKind_TOOL_KIND_EDIT && len(tool.GetFileChanges().GetChanges()) > 0:
+		var paths []string
+		for _, ch := range tool.GetFileChanges().GetChanges() {
+			paths = append(paths, ch.Path)
 		}
+		return discussion.DeniedOp{Tool: "edit", Target: strings.Join(paths, " "), Reason: reason}
+	case tool != nil:
+		return discussion.DeniedOp{Tool: tool.Name, Target: tool.Title, Reason: reason}
+	default:
+		return discussion.DeniedOp{Tool: "prompt", Target: p.Title, Reason: reason}
 	}
-	return false
 }
 
 func extractShellCommand(tool *nodev1.ToolCall) string {

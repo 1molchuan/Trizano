@@ -24,9 +24,10 @@ var dryRunTextValues = []string{"观点A", "观点B", "观点C"}
 
 // DryRunOptions configures an offline scripted mode dry-run.
 type DryRunOptions struct {
-	Participants []string // agent ids; auto-populated from role minCount when empty
-	Seed         int64
-	Topic        string
+	Participants     []string // agent ids; auto-populated from role minCount when empty
+	Seed             int64
+	Topic            string
+	HumanCheckpoints bool
 }
 
 // DryRunSpeaker records one participant turn during a dry-run batch.
@@ -132,6 +133,9 @@ func (r *DryRunResult) Format() string {
 	}
 
 	fmt.Fprintf(&b, "\n结束原因：%s\n", r.EndReason)
+	if arts := r.Graph.GetArtifacts(); len(arts) > 0 {
+		fmt.Fprintf(&b, "产出：%s\n", strings.Join(arts, ", "))
+	}
 	if r.Err != nil {
 		fmt.Fprintf(&b, "%s\n", r.Err.Error())
 	}
@@ -148,8 +152,9 @@ func DryRun(mode *nodev1.DiscussionMode, opts DryRunOptions) (*DryRunResult, err
 	rawParticipants := buildDryRunParticipants(mode, opts.Participants)
 	cfg, err := NormalizeAndValidateConfig(
 		&nodev1.DiscussionConfig{
-			Preset:       mode.Id,
-			Participants: rawParticipants,
+			Preset:           mode.Id,
+			Participants:     rawParticipants,
+			HumanCheckpoints: opts.HumanCheckpoints,
 		},
 		mode,
 		"dryrun",
@@ -178,6 +183,7 @@ func DryRunConfig(cfg *nodev1.DiscussionConfig, seed int64, topic string) (*DryR
 		RoomSession: "sessions/dryrun",
 		RoomTitle:   mode.Title,
 		Workspace:   "workspaces/dryrun",
+		RoomDir:     "dryrun",
 		Config:      cfg,
 		Backend:     backend,
 		onDispatch: func(dt dispatchTrace) {
@@ -248,27 +254,43 @@ func DryRunConfig(cfg *nodev1.DiscussionConfig, seed int64, topic string) (*DryR
 			} else if p := e.Item.GetPrompt(); p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING {
 				var question string
 				var options []string
+				var multiSelect bool
 				if len(p.Questions) > 0 {
 					question = p.Questions[0].Question
+					multiSelect = p.Questions[0].MultiSelect
 					for _, ch := range p.Questions[0].Choices {
 						options = append(options, ch.Label)
 					}
 				}
-				ans := "占位回答"
-				if len(options) > 0 {
-					ans = options[0]
+				var ansList []string
+				var ansDisplay string
+				if multiSelect {
+					if len(options) > 0 {
+						ansList = []string{options[0], "（试跑追问）"}
+						ansDisplay = options[0] + " / （试跑追问）"
+					} else {
+						ansList = []string{"（试跑追问）"}
+						ansDisplay = "（试跑追问）"
+					}
+				} else {
+					ans := "占位回答"
+					if len(options) > 0 {
+						ans = options[0]
+					}
+					ansList = []string{ans}
+					ansDisplay = ans
 				}
 				cp := proto.Clone(e.Item).(*nodev1.Item)
 				if len(cp.GetPrompt().GetQuestions()) > 0 {
-					cp.GetPrompt().Questions[0].Answer = []string{ans}
+					cp.GetPrompt().Questions[0].Answer = ansList
 				}
-				if err := conn.Answer(cp, "allow", ans); err != nil {
+				if err := conn.Answer(cp, "allow", ""); err != nil {
 					return nil, err
 				}
 				steps = append(steps, DryRunStep{
 					Question: question,
 					Options:  options,
-					Answer:   ans,
+					Answer:   ansDisplay,
 				})
 			} else if n := e.Item.GetNotice(); n != nil {
 				steps = append(steps, DryRunStep{Notice: n.Text})
@@ -470,3 +492,5 @@ func (b *dryRunBackend) AnswerPrompt(_ context.Context, _, _, _, _, _ string, _ 
 func (b *dryRunBackend) Interrupt(_ context.Context, _, _ string) error { return nil }
 
 func (b *dryRunBackend) WaitIdle(_ context.Context, _, _ string, _ time.Duration) error { return nil }
+func (b *dryRunBackend) SetWrite(context.Context, string, string, bool) error           { return nil }
+func (b *dryRunBackend) Diff(context.Context, string) (string, error)                   { return "", nil }

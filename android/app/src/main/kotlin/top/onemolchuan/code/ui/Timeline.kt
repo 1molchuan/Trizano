@@ -81,6 +81,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import trizano.node.v1.Attachment
+import trizano.node.v1.DiscussionEntry
 import trizano.node.v1.DiscussionMode
 import trizano.node.v1.FileChangeKind
 import trizano.node.v1.Item
@@ -164,6 +165,8 @@ fun TimelineItem(
     tasksByToolItem: Map<String, Task> = emptyMap(),
     childrenByParent: Map<String, List<Item>> = emptyMap(),
     onOpenSession: ((targetNodeId: String, targetSession: String) -> Unit)? = null,
+    onOpenFile: ((String) -> Unit)? = null,
+    onSaveSynthesisAsPlan: (suspend (DiscussionEntry) -> Unit)? = null,
     onJumpToItem: ((String) -> Unit)? = null,
     onInspectTool: ((ToolCall) -> Unit)? = null,
     onOpenSubagent: ((Item) -> Unit)? = null,
@@ -242,6 +245,7 @@ fun TimelineItem(
             entry = item.discussion,
             mode = discussionMode!!,
             onOpenSession = onOpenSession,
+            onSaveAsPlan = onSaveSynthesisAsPlan,
         )
         Item.BodyCase.DISCUSSION_PROGRESS -> DiscussionProgressCard(
             nodeId = nodeId,
@@ -253,6 +257,7 @@ fun TimelineItem(
             graph = item.discussionGraph,
             onJumpToItem = onJumpToItem ?: {},
             onOpenSession = onOpenSession,
+            onOpenFile = onOpenFile,
         )
         else -> {}
     }

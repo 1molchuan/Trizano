@@ -1,3 +1,5 @@
+load("@trizano//discussion.star", "checkpoint")
+
 def _find_entry(entries, pid):
     for e in entries:
         if e.participant.id == pid:
@@ -74,6 +76,8 @@ def run(room):
 
             winners.append(a if a.id == win else b)
         alive = byes + winners
+        if len(alive) > 1 and not checkpoint(room):
+            return
 
 def finale(room):
     room.stage("冠军点评")

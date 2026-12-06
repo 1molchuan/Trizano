@@ -1,6 +1,8 @@
 package discussion
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -181,6 +183,78 @@ func TestDryRunModeratedAlternatesHostAndMember(t *testing.T) {
 	for i := 1; i < len(roles); i++ {
 		if roles[i] == roles[i-1] {
 			t.Fatalf("roles did not alternate at index %d: %v\n%s", i, roles, res.Format())
+		}
+	}
+}
+
+// P3 #2: dry-run room.write does not touch disk but still records artifacts.
+func TestDryRunRoomWriteInMemoryNoDisk(t *testing.T) {
+	mode := customScriptMode("dry-write", `
+def run(room):
+    if room.read("report.md") != None:
+        fail("dry-run room.read must return None")
+    room.write("report.md", "hello dry-run")
+    room.stage("完成")
+    room.ask(room.chair, "ok", see = "none")
+`, []*nodev1.DiscussionRole{{Id: "member", Label: "成员", MinCount: 2}}, 2)
+
+	res, err := DryRun(mode, DryRunOptions{Seed: 1})
+	if err != nil {
+		t.Fatalf("DryRun: %v", err)
+	}
+	if res.Err != nil {
+		t.Fatalf("DryRun run error: %v\n%s", res.Err, res.Format())
+	}
+	want := "dryrun/report.md"
+	if !slices.Contains(res.Graph.GetArtifacts(), want) {
+		t.Fatalf("artifacts = %v, want %q", res.Graph.GetArtifacts(), want)
+	}
+	if _, statErr := os.Stat(filepath.FromSlash(want)); !os.IsNotExist(statErr) {
+		t.Fatalf("dry-run room.write must not create file on disk, stat err = %v", statErr)
+	}
+}
+
+// P3 #5 & Q2 #7: all 5 built-in modes complete dry-run with human_checkpoints off and on, and produce no artifacts.
+func TestDryRunAllBuiltinModesCheckpoints(t *testing.T) {
+	modeIDs := []string{"committee", "oxford", "review", "moderated", "knockout"}
+	for _, id := range modeIDs {
+		mode, ok := BuiltinMode(id)
+		if !ok {
+			t.Fatalf("builtin mode %q missing", id)
+		}
+		for _, human := range []bool{false, true} {
+			name := id + "/human=false"
+			if human {
+				name = id + "/human=true"
+			}
+			t.Run(name, func(t *testing.T) {
+				opts := DryRunOptions{Seed: 1, HumanCheckpoints: human}
+				if id == "knockout" { // two contenders finish in one round, which has no checkpoint
+					opts.Participants = []string{"claude", "codex", "opencode", "claude", "codex"}
+				}
+				res, err := DryRun(mode, opts)
+				if err != nil {
+					t.Fatalf("DryRun: %v", err)
+				}
+				if res.Err != nil {
+					t.Fatalf("DryRun run error: %v\n%s", res.Err, res.Format())
+				}
+				var sawCheckpoint bool
+				for _, st := range res.Steps {
+					if st.Question != "" && slices.Contains(st.Options, "继续下一轮") {
+						sawCheckpoint = true
+					}
+				}
+				if human && !sawCheckpoint {
+					t.Fatalf("expected checkpoint prompt when human=true\n%s", res.Format())
+				}
+				if !human && sawCheckpoint {
+					t.Fatalf("unexpected checkpoint prompt when human=false\n%s", res.Format())
+				}
+				if arts := res.Graph.GetArtifacts(); len(arts) != 0 {
+					t.Fatalf("%s artifacts = %v, want none", id, arts)
+				}
+			})
 		}
 	}
 }

@@ -6,7 +6,9 @@
 package shellro
 
 import (
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -39,11 +41,14 @@ func lexSegments(s string) ([][]token, bool) {
 	eqIdx := -1
 	quoteBeforeEq := false
 
-	flushTok := func() {
+	flushTok := func() bool {
 		if !inTok {
-			return
+			return true
 		}
 		text := cur.String()
+		if !hasQuoteOrEscape && (text == "{" || text == "}") {
+			return false
+		}
 		tok := token{text: text}
 		if eqIdx > 0 && !quoteBeforeEq && isValidEnvName(text[:eqIdx]) {
 			tok.envAssign = true
@@ -55,11 +60,11 @@ func lexSegments(s string) ([][]token, bool) {
 		hasQuoteOrEscape = false
 		eqIdx = -1
 		quoteBeforeEq = false
+		return true
 	}
 
 	flushSeg := func() bool {
-		flushTok()
-		if len(seg) == 0 {
+		if !flushTok() || len(seg) == 0 {
 			return false
 		}
 		segments = append(segments, seg)
@@ -85,7 +90,9 @@ func lexSegments(s string) ([][]token, bool) {
 
 		switch c {
 		case ' ', '\t':
-			flushTok()
+			if !flushTok() {
+				return nil, false
+			}
 			i++
 		case '\n', '\r':
 			return nil, false
@@ -112,7 +119,7 @@ func lexSegments(s string) ([][]token, bool) {
 			} else {
 				return nil, false
 			}
-		case '<', '>', '`', '(', ')', '{', '}':
+		case '<', '>', '`', '(', ')':
 			return nil, false
 		case '$':
 			if i+1 < n && s[i+1] == '(' {
@@ -729,4 +736,13 @@ func checkGitRemote(args []string) bool {
 		return true
 	}
 	return args[0] == "show" || args[0] == "get-url"
+}
+
+// Summary describes, for an agent's prompt, which commands IsReadOnly accepts.
+func Summary() string {
+	cmds := slices.Sorted(maps.Keys(pureReadOnly))
+	cmds = append(cmds, "cd", "tail", "tree", "bat", "file", "rg", "ag", "find", "fd", "sort", "uniq", "sed -n")
+	git := append(slices.Sorted(maps.Keys(gitReadOnlySubcommands)), "log", "show", "diff", "branch", "tag", "remote", "stash list|show")
+	return "可用的 shell 命令：" + strings.Join(cmds, " ") + "；git " + strings.Join(git, "/") +
+		"。可以用 | && || ; 串联，可以用 2>/dev/null；不能用重定向 >、命令替换 $( ) 或反引号、子 shell ( )、写文件或改变状态的参数（如 sed -i、find -delete、sort -o）。"
 }

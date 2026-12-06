@@ -61,7 +61,8 @@ JSONC（允许注释和尾逗号），用 [`tailscale/hujson`](https://github.co
 }
 ```
 
-- `canEdit: true` 的角色，参与者子会话不设 `read_only`，模式取参与者指定的或智能体的默认模式，批准照常冒泡到讨论室。具体要改 `session/policy.go` 里 `ResolveDelegationMode` 的分支。
+- 模式级 `"writable": true`：建房时自动创建独立 git worktree（分支 `discussion/<id>`，若建房请求带 `worktree_path` 则直接复用），全员在同一 worktree 中运行；成员仅在脚本调用 `room.ask(..., write=True)` 的步骤可写，其余步骤切回只读并启用会话层只读策略。非 git 工作区建可写房间直接报错；可写房间忽略建房页给成员单独选的模式，代理给用户的批准会去掉「总是允许」类选项。
+- `canEdit: true`（旧兼容字段）：设了该字段的模式也视为可写，且该角色在 `room.ask` 未显式传 `write` 时默认 `write=True`；新模式推荐统一用模式级 `"writable": true` + 步级 `ask(write=True)`。
 - 参与者没指定角色时，按角色声明顺序先填满各自的 `minCount`，剩下的人分给第一个还没到 `maxCount` 的角色。这替代 `defaultRoleForIndex` 里写死的 oxford、review 分支。
 - 内置模式放在 `server/node/session/discussion/modes/`（一份清单加若干 `.star`），用 `go:embed` 打包。
 
@@ -82,15 +83,17 @@ JSONC（允许注释和尾逗号），用 [`tailscale/hujson`](https://github.co
 | `room.cost` / `room.elapsed` | float / int | 本次 run 的费用（美元）和耗时（秒） |
 | `room.budget` | struct | `max_rounds`、`max_wall_seconds`、`max_cost_usd` |
 | `room.steers` | list[str] | 还没送达的用户插话 |
+| `room.dir` | str | 讨论室私有目录（节点数据目录 `<node-root>/discussions/<日期>-<会话 id>/`，绝对路径，不在 git 仓库内，首次写入时惰性创建） |
+| `room.human` | bool | 是否开启人工关口（等于 `DiscussionConfig.human_checkpoints`） |
 
 `Participant` 有 `id`、`name`、`role`、`agent`、`model`。`Entry` 有 `id`、`participant`、`stage`、`text`、`fields`（dict，包含 `outputs` 声明的每个键，缺失为 `None`）。
 
 ### 5.2 动作（阻塞）
 
-**`room.ask(who, prompt, see="new", outputs={}, parallel=True, group="")` → list[Entry]**
+**`room.ask(who, prompt, see="new", outputs={}, parallel=True, group="", write=False)` → list[Entry]**
 
 - `who`：一个参与者或一个列表。
-- `prompt`：本次要求。讨论上下文头、角色 prompt、参与者补充指示、只读规则、议题、可见发言、待送达的插话和输出字段要求都由引擎拼上，脚本只写指令本身。
+- `prompt`：本次要求。讨论上下文头、角色 prompt、参与者补充指示、只读/可写规则、议题、可见发言、待送达的插话和输出字段要求都由引擎拼上，脚本只写指令本身。
 - `see`：给每个参与者看哪些发言，不含他自己的。可选值：
   - `"none"`：什么都不给
   - `"new"`：他还没看过的
@@ -102,9 +105,16 @@ JSONC（允许注释和尾逗号），用 [`tailscale/hujson`](https://github.co
 - `outputs`：`{"SCORE": "number", "VOTE": ["A", "B"], "STANCE": "text", "OK": "bool"}`。引擎在 prompt 里要求发言末尾附 `<!-- discussion-meta -->` 块，再用现在 `ParseMeta` 的容错解析。
 - `parallel=False`：按顺序逐个发言，后一位能看到前一位（受 `see` 约束）。
 - `group`：讨论树里的分组名，比如一场对决。不填时每次 `ask` 自成一组。
+- `write`：默认 `False`（只读）。设为 `True` 时仅本步允许被问成员在讨论室的独立 worktree 分支中修改文件和运行命令（只能用于 `"writable": true` 或含旧 `canEdit` 角色的模式，否则报错）；旧 `canEdit` 角色未显式传 `write` 时默认 `True`。引擎在可写房间每次派发前都会调用 `Backend.SetWrite` 切换读写姿态。
 - 返回成功发言者的 Entry，按参与者顺序排列。整批都失败时中止脚本，run 以错误结束（与现在一致）。
 
-**`room.ask_user(question, options=[])` → struct(choice, text)**：在讨论室时间线发一条提问，等用户回答。等待期间暂停墙钟预算。
+**`room.ask_user(question, options=[], multi_select=False)` → struct(choice, choices, text)**：在讨论室时间线发一条提问，等用户回答。等待期间暂停墙钟预算。`multi_select=True` 时 Prompt 的该题开启多选，回答里命中 `options` 的项放入 `choices`（`choice` 取第一项），其余自由文本拼入 `text`。dry-run 时单选取第一项，多选取 `[第一项]` 且 `text` 为「（试跑追问）」。
+
+**`room.read(path)` → str | None**：由宿主 `loop()` 读取房间工作区内的文件（有 worktree 时为该 worktree；`path` 为工作区相对路径）；不存在返回 `None`，超过 256KB 或越出工作区报错。dry-run 时一律返回 `None`。
+
+**`room.write(path, text)` → str**：由宿主 `loop()` 写入节点私有目录 `room.dir` 内的文件（不在 git 仓库内；`path` 相对 `room.dir`，也接受以 `room.dir` 开头的绝对路径），越出 `room.dir` 报错；按需创建目录并覆盖写，返回绝对路径并去重追加到本次 run 的 `DiscussionGraph.artifacts`（客户端经 `ReadExternalFile` 只读预览，删讨论室时一并清理）。dry-run 时只登记不落盘。内置只读模式不自动写 `summary.md`，总结留在时间线并可点「存为计划」。
+
+**`room.diff()` → str**：返回讨论室 worktree 相对分支基线的 unified diff（含未提交改动与未跟踪文件，超过 256KB 截断并注明）；没有 worktree 的房间和 dry-run 返回 `""`。
 
 **`room.say(text)`**：主持人在时间线里发一条提示。
 
@@ -115,9 +125,11 @@ JSONC（允许注释和尾逗号），用 [`tailscale/hujson`](https://github.co
 - `room.mark(entry, state)`：标记节点状态，取 `"winner"`、`"eliminated"`、`"highlight"` 之一。
 - 被 `@` 的参与者会自动连 `reply` 边：连到被提及者在本条发言可见范围内最近的一条。
 
-### 5.4 辅助库
+### 5.4 内置函数与辅助库
 
-`load("@molchuan//discussion.star", "all_pass", "converged", "majority", "count", "can_stop")`。库本身用 Starlark 写，也是示例。`converged` 复用 `NormalizeStance` 的规范化逻辑（以内置函数的形式暴露）。`can_stop(room)` 等价于 `not room.steers`。`load` 在 P1 只允许这个内置库。
+全局内置函数：`parse_mentions(text, participants)` → `list[Participant]`，复用 `mention.go` 的 `ParseMentions`，返回文本中按 `@名称` / `@id` 命中的参与者列表。
+
+`load("@trizano//discussion.star", "all_pass", "converged", "majority", "count", "can_stop", "checkpoint")`。库本身用 Starlark 写，也是示例。`converged` 复用 `NormalizeStance` 的规范化逻辑（以内置函数的形式暴露）。`can_stop(room)` 等价于 `not room.steers`。`checkpoint(room, question="本轮结束，接下来？")` 在 `not room.human` 时直接返回 `True`，否则在关口询问用户继续下一轮、追问指定或 `@` 成员、还是立即总结（返回 `False`）。`load` 只允许这个内置库。
 
 ### 5.5 示例
 
@@ -248,13 +260,14 @@ message DiscussionMode {
   DiscussionBudget defaults = 5;
   string script = 6;                  // script path as written in the manifest
   string script_source = 7;           // Starlark source; set in snapshots only, rejected in manifests
+  bool writable = 8;                  // mode runs in a dedicated discussion/<id> worktree
 }
 
 message DiscussionRole {
   string id = 1;
   string label = 2;
   string prompt = 3;
-  bool can_edit = 4;
+  bool can_edit = 4;                  // legacy; implies writable and defaults ask(write=True)
   bool is_chair = 5;
   int32 min_count = 6;
   int32 max_count = 7;                // 0 = unlimited

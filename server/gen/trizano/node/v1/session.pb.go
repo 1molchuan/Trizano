@@ -673,7 +673,14 @@ type DiscussionConfig struct {
 	// Participant id of the chair; empty picks the first is_chair role or first participant.
 	ChairParticipantId string `protobuf:"bytes,6,opt,name=chair_participant_id,json=chairParticipantId,proto3" json:"chair_participant_id,omitempty"`
 	// Resolved mode frozen at creation (including script_source).
-	ModeSnapshot  *DiscussionMode `protobuf:"bytes,7,opt,name=mode_snapshot,json=modeSnapshot,proto3" json:"mode_snapshot,omitempty"`
+	ModeSnapshot *DiscussionMode `protobuf:"bytes,7,opt,name=mode_snapshot,json=modeSnapshot,proto3" json:"mode_snapshot,omitempty"`
+	// Pause after every round and let the user continue, ask participants or
+	// stop; scripts read it as room.human.
+	HumanCheckpoints bool `protobuf:"varint,8,opt,name=human_checkpoints,json=humanCheckpoints,proto3" json:"human_checkpoints,omitempty"`
+	// Absolute directory on the node for room.write output, outside any
+	// repository: <node-root>/discussions/<date>-<id>. Set by the node at
+	// creation, created lazily on the first write, removed with the room.
+	RoomDir       string `protobuf:"bytes,9,opt,name=room_dir,json=roomDir,proto3" json:"room_dir,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -757,6 +764,20 @@ func (x *DiscussionConfig) GetModeSnapshot() *DiscussionMode {
 	return nil
 }
 
+func (x *DiscussionConfig) GetHumanCheckpoints() bool {
+	if x != nil {
+		return x.HumanCheckpoints
+	}
+	return false
+}
+
+func (x *DiscussionConfig) GetRoomDir() string {
+	if x != nil {
+		return x.RoomDir
+	}
+	return ""
+}
+
 type DiscussionMode struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -767,7 +788,10 @@ type DiscussionMode struct {
 	// Script path as written in the manifest, relative to the manifest directory.
 	Script string `protobuf:"bytes,6,opt,name=script,proto3" json:"script,omitempty"`
 	// Starlark source code; set in snapshots only.
-	ScriptSource  string `protobuf:"bytes,7,opt,name=script_source,json=scriptSource,proto3" json:"script_source,omitempty"`
+	ScriptSource string `protobuf:"bytes,7,opt,name=script_source,json=scriptSource,proto3" json:"script_source,omitempty"`
+	// Rooms of this mode get their own git worktree (branch discussion/<id>)
+	// where room.ask(..., write=True) steps may edit; other steps stay read-only.
+	Writable      bool `protobuf:"varint,8,opt,name=writable,proto3" json:"writable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -851,14 +875,22 @@ func (x *DiscussionMode) GetScriptSource() string {
 	return ""
 }
 
+func (x *DiscussionMode) GetWritable() bool {
+	if x != nil {
+		return x.Writable
+	}
+	return false
+}
+
 type DiscussionRole struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Id       string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Label    string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
-	Prompt   string                 `protobuf:"bytes,3,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	CanEdit  bool                   `protobuf:"varint,4,opt,name=can_edit,json=canEdit,proto3" json:"can_edit,omitempty"`
-	IsChair  bool                   `protobuf:"varint,5,opt,name=is_chair,json=isChair,proto3" json:"is_chair,omitempty"`
-	MinCount int32                  `protobuf:"varint,6,opt,name=min_count,json=minCount,proto3" json:"min_count,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Id     string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Label  string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	Prompt string                 `protobuf:"bytes,3,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	// Legacy: makes the mode writable and defaults this role's asks to write=True.
+	CanEdit  bool  `protobuf:"varint,4,opt,name=can_edit,json=canEdit,proto3" json:"can_edit,omitempty"`
+	IsChair  bool  `protobuf:"varint,5,opt,name=is_chair,json=isChair,proto3" json:"is_chair,omitempty"`
+	MinCount int32 `protobuf:"varint,6,opt,name=min_count,json=minCount,proto3" json:"min_count,omitempty"`
 	// 0 means unlimited.
 	MaxCount      int32 `protobuf:"varint,7,opt,name=max_count,json=maxCount,proto3" json:"max_count,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -5975,7 +6007,7 @@ const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"\x0eknowledge_pins\x18! \x03(\tR\rknowledgePins\x1a:\n" +
 	"\fOptionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd9\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa1\x03\n" +
 	"\x10DiscussionConfig\x12\x16\n" +
 	"\x06preset\x18\x01 \x01(\tR\x06preset\x12J\n" +
 	"\fparticipants\x18\x02 \x03(\v2&.trizano.node.v1.DiscussionParticipantR\fparticipants\x12\x1d\n" +
@@ -5985,7 +6017,9 @@ const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"\fmax_cost_usd\x18\x05 \x01(\x01R\n" +
 	"maxCostUsd\x120\n" +
 	"\x14chair_participant_id\x18\x06 \x01(\tR\x12chairParticipantId\x12D\n" +
-	"\rmode_snapshot\x18\a \x01(\v2\x1f.trizano.node.v1.DiscussionModeR\fmodeSnapshot\"\x8b\x02\n" +
+	"\rmode_snapshot\x18\a \x01(\v2\x1f.trizano.node.v1.DiscussionModeR\fmodeSnapshot\x12+\n" +
+	"\x11human_checkpoints\x18\b \x01(\bR\x10humanCheckpoints\x12\x19\n" +
+	"\broom_dir\x18\t \x01(\tR\aroomDir\"\xa7\x02\n" +
 	"\x0eDiscussionMode\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
@@ -5993,7 +6027,8 @@ const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"\x05roles\x18\x04 \x03(\v2\x1f.trizano.node.v1.DiscussionRoleR\x05roles\x12=\n" +
 	"\bdefaults\x18\x05 \x01(\v2!.trizano.node.v1.DiscussionBudgetR\bdefaults\x12\x16\n" +
 	"\x06script\x18\x06 \x01(\tR\x06script\x12#\n" +
-	"\rscript_source\x18\a \x01(\tR\fscriptSource\"\xbe\x01\n" +
+	"\rscript_source\x18\a \x01(\tR\fscriptSource\x12\x1a\n" +
+	"\bwritable\x18\b \x01(\bR\bwritable\"\xbe\x01\n" +
 	"\x0eDiscussionRole\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x16\n" +

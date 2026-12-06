@@ -272,7 +272,7 @@ func ListWorktrees(ctx context.Context, repoDir string) ([]*nodev1.Worktree, str
 		return nil, "", firstErr
 	}
 	slices.SortFunc(wts[1:], func(a, b *nodev1.Worktree) int { return cmp.Compare(a.Path, b.Path) })
-	return wts, defaultBaseRef(ctx, repoDir), nil
+	return wts, DefaultBaseRef(ctx, repoDir), nil
 }
 
 type headMeta struct {
@@ -299,7 +299,8 @@ func headCommitInfo(ctx context.Context, dir string, shas []string) (map[string]
 	return res, nil
 }
 
-func defaultBaseRef(ctx context.Context, dir string) string {
+// DefaultBaseRef returns the repository's default base ref for branch diffs.
+func DefaultBaseRef(ctx context.Context, dir string) string {
 	if out, err := run(ctx, dir, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"); err == nil {
 		if ref := strings.TrimSpace(string(out)); ref != "" {
 			return ref

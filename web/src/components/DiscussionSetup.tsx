@@ -15,17 +15,20 @@ import { DiscussionGraphCard } from "~/components/session/timeline/DiscussionGra
 import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
+import { Switch } from "~/components/ui/switch";
 import {
   brokenModeEditTarget,
   defaultDiscussionForMode,
   maxParticipantsForMode,
   minParticipantsForMode,
-  modeHasEditableRole,
+  modeIsWritable,
   modeSourceLabel,
   pickDefaultRole,
   toDiscussionConfig,
+  uniqueParticipantName,
   validateDiscussionParticipants,
   workspaceModeScriptPath,
+  WRITABLE_MODE_HINT,
   type DraftDiscussion,
   type DraftParticipant,
 } from "~/lib/discussion";
@@ -68,9 +71,10 @@ export function DiscussionSetup({
 }) {
   const navigate = useNavigate();
   const enabledAgents = agents.filter((a) => a.unavailableReason === "");
-  const editable = selectedMode ? modeHasEditableRole(selectedMode) : false;
+  const writable = selectedMode ? modeIsWritable(selectedMode) : false;
   const minParticipants = selectedMode ? minParticipantsForMode(selectedMode) : 2;
   const maxParticipants = selectedMode ? maxParticipantsForMode(selectedMode) : null;
+  const maxRoundsCap = selectedMode ? Math.max(16, selectedMode.defaults!.maxRounds) : 16;
   const validationError =
     selectedMode && value ? validateDiscussionParticipants(selectedMode, value.participants) : null;
 
@@ -97,7 +101,7 @@ export function DiscussionSetup({
 
   const previewPayload = useMemo(
     () => (nodeId && workspace && value ? toDiscussionConfig(value) : null),
-    [nodeId, workspace, value?.preset, value?.maxRounds, value?.chairId, value?.participants],
+    [nodeId, workspace, value?.preset, value?.maxRounds, value?.chairId, value?.humanCheckpoints, value?.participants],
   );
   const previewKey = useMemo(
     () => (previewPayload ? JSON.stringify({ nodeId, workspace, modesVersion, discussion: previewPayload }) : ""),
@@ -159,14 +163,13 @@ export function DiscussionSetup({
     const defaultRole = pickDefaultRole(selectedMode.roles, roleCounts);
     const id = `p${nextIdx + 1}`;
     const baseName = picked?.title ?? picked?.id ?? `参与者 ${nextIdx + 1}`;
-    const existingCount = value.participants.filter((p) => p.agent === picked?.id).length;
     onChange({
       ...value,
       participants: [
         ...value.participants,
         {
           id,
-          name: existingCount > 0 ? `${baseName} #${existingCount + 1}` : baseName,
+          name: uniqueParticipantName(baseName, value.participants.map((p) => p.name)),
           agent: picked?.id ?? "",
           model: picked?.defaultModel ?? "",
           role: defaultRole,
@@ -271,16 +274,20 @@ export function DiscussionSetup({
             <span
               className={cn(
                 "rounded-full px-2 py-0.5 text-[11px]",
-                editable
+                writable
                   ? "border border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300"
                   : "bg-clay/10 text-clay",
               )}
             >
-              {editable ? "可写" : "全员只读"}
+              {writable ? "可写（独立分支）" : "全员只读"}
             </span>
           )}
         </div>
       </div>
+
+      {writable && (
+        <p className="mb-2.5 text-[11px] text-amber-700/90 dark:text-amber-300/90">{WRITABLE_MODE_HINT}</p>
+      )}
 
       {loading && modes.length === 0 ? (
         <p className="py-3 text-center text-muted-foreground text-xs">正在加载讨论模式…</p>
@@ -290,7 +297,7 @@ export function DiscussionSetup({
             const broken = info.error !== "";
             const mode = info.mode;
             const active = !broken && mode !== undefined && mode.id === selectedMode?.id;
-            const canEdit = !broken && mode !== undefined && modeHasEditableRole(mode);
+            const modeWritable = !broken && mode !== undefined && modeIsWritable(mode);
             const title = mode?.title || mode?.id || info.path || "清单解析失败";
             const customized = info.source === "workspace" && info.overridesBuiltin;
             return (
@@ -336,9 +343,12 @@ export function DiscussionSetup({
                     >
                       {modeSourceLabel(info.source, info.overridesBuiltin)}
                     </span>
-                    {canEdit && (
-                      <span className="rounded-full border border-amber-500/35 bg-amber-500/12 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300">
-                        可写
+                    {modeWritable && (
+                      <span
+                        title={WRITABLE_MODE_HINT}
+                        className="rounded-full border border-amber-500/35 bg-amber-500/12 px-1.5 py-0.5 text-[10px] text-amber-700 dark:text-amber-300"
+                      >
+                        可写（独立分支）
                       </span>
                     )}
                   </div>
@@ -490,17 +500,36 @@ export function DiscussionSetup({
               <input
                 type="number"
                 min={1}
-                max={Math.max(16, selectedMode.defaults!.maxRounds)}
+                max={maxRoundsCap}
                 value={value.maxRounds}
                 onChange={(e) => {
-                  const cap = Math.max(16, selectedMode.defaults!.maxRounds);
-                  const n = Math.max(1, Math.min(cap, Number(e.target.value) || 1));
+                  const n = Math.max(1, Math.min(maxRoundsCap, Number(e.target.value) || 1));
                   onChange({ ...value, maxRounds: n });
                 }}
                 className="w-10 bg-transparent text-center font-mono text-foreground outline-none"
               />
             </label>
           </div>
+
+          <label className="mb-3 flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/70 bg-background/60 px-2.5 py-2">
+            <span className="min-w-0">
+              <span className="block font-medium text-foreground text-xs">每轮结束后由我决定</span>
+              <span className="block text-[11px] text-muted-foreground">
+                每轮结束后暂停，可以继续、追问指定成员或直接总结
+              </span>
+            </span>
+            <Switch
+              checked={value.humanCheckpoints}
+              onCheckedChange={(checked) =>
+                onChange({
+                  ...value,
+                  humanCheckpoints: checked,
+                  maxRounds: checked ? maxRoundsCap : selectedMode.defaults!.maxRounds,
+                })
+              }
+              aria-label="每轮结束后由我决定"
+            />
+          </label>
 
           <div className="space-y-1.5">
             {value.participants.map((p, idx) => {
@@ -532,10 +561,12 @@ export function DiscussionSetup({
                     value={p.agent}
                     onChange={(e) => {
                       const nextAgent = enabledAgents.find((a) => a.id === e.target.value);
+                      const base = nextAgent?.title || e.target.value;
+                      const otherNames = value.participants.filter((_, i) => i !== idx).map((x) => x.name);
                       updateParticipant(idx, {
                         agent: e.target.value,
                         model: nextAgent?.defaultModel ?? "",
-                        name: nextAgent?.title ?? e.target.value,
+                        name: uniqueParticipantName(base, otherNames),
                       });
                     }}
                     className="rounded-md border border-border/70 bg-card px-2 py-1 text-foreground text-xs outline-none focus:border-clay/50"
@@ -567,11 +598,14 @@ export function DiscussionSetup({
                     onChange={(e) => updateParticipant(idx, { role: e.target.value })}
                     className="rounded-md border border-border/70 bg-card px-2 py-1 text-foreground text-xs outline-none focus:border-clay/50"
                   >
-                    {selectedMode.roles.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.canEdit ? `${r.label || r.id}（可写）` : r.label || r.id}
-                      </option>
-                    ))}
+                    {selectedMode.roles.map((r) => {
+                      const label = r.label || r.id;
+                      return (
+                        <option key={r.id} value={r.id}>
+                          {r.canEdit ? `${label}（可写）` : label}
+                        </option>
+                      );
+                    })}
                   </select>
 
                   <input

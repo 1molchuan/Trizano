@@ -1,4 +1,4 @@
-load("@trizano//discussion.star", "can_stop")
+load("@trizano//discussion.star", "can_stop", "checkpoint")
 
 def _pick_least_spoken(members, counts):
     best = members[0]
@@ -56,6 +56,8 @@ def run(room):
             see = "new",
         )
         counts[target.id] = counts[target.id] + 1
+        if not checkpoint(room):
+            return
 
 def finale(room):
     room.stage("主持总结")

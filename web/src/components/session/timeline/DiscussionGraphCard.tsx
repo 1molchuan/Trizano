@@ -1,4 +1,4 @@
-import { ArrowRightIcon, GitForkIcon } from "lucide-react";
+import { ArrowRightIcon, FileTextIcon, GitForkIcon } from "lucide-react";
 import { Fragment, useState } from "react";
 
 import type { DiscussionGraph } from "@trizano/proto/node/v1/item";
@@ -16,6 +16,7 @@ export function DiscussionGraphCard({
   graph,
   nodeId,
   onJumpToItem,
+  onOpenFile,
   title = "讨论树",
   note,
   buttonLabel = "查看讨论树",
@@ -27,6 +28,7 @@ export function DiscussionGraphCard({
   graph: DiscussionGraph | undefined;
   nodeId?: string;
   onJumpToItem?: (itemId: string) => void;
+  onOpenFile?: (path: string, line?: number) => void;
   title?: string;
   note?: string;
   buttonLabel?: string;
@@ -83,7 +85,7 @@ export function DiscussionGraphCard({
                         ? "border-clay/50 bg-clay/12 font-medium text-clay"
                         : completed
                           ? "border-border/80 bg-background/70 text-foreground"
-                          : "border-border/60 bg-background/40 text-muted-foreground",
+                          : "border-dashed border-border/60 bg-background/30 text-muted-foreground/80",
                     )}
                   >
                     {active && <span className="size-1.5 shrink-0 rounded-full bg-clay status-pulse" />}
@@ -96,6 +98,37 @@ export function DiscussionGraphCard({
         ) : loading ? (
           <p className="mt-2 text-[11px] text-muted-foreground">正在生成流程预览…</p>
         ) : null}
+
+        {hasGraph && graph.artifacts.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <span className="shrink-0 text-[11px] text-muted-foreground">产出：</span>
+            {graph.artifacts.map((path) => {
+              const label = path.split(/[\\/]/).pop() || path;
+              const pillCls =
+                "inline-flex max-w-full items-center gap-1 rounded-full border border-border/80 bg-background/70 px-2 py-0.5 font-mono text-[11px] text-foreground";
+              return onOpenFile ? (
+                <button
+                  key={path}
+                  type="button"
+                  title={path}
+                  onClick={() => onOpenFile(path)}
+                  className={cn(
+                    pillCls,
+                    "cursor-pointer transition-colors hover:border-clay/45 hover:bg-clay/10 hover:text-clay",
+                  )}
+                >
+                  <FileTextIcon className="size-3 shrink-0 text-clay" />
+                  <span className="truncate">{label}</span>
+                </button>
+              ) : (
+                <span key={path} title={path} className={pillCls}>
+                  <FileTextIcon className="size-3 shrink-0 text-muted-foreground" />
+                  <span className="truncate">{label}</span>
+                </span>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {graph && (
