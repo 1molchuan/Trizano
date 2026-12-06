@@ -9,8 +9,8 @@
 ## 1. 结论摘要
 
 1. **协议分层**：Kimi Code（`kimi acp`）、Grok Build（`grok --no-auto-update agent stdio`）、omp（`omp acp`）、Hermes Agent（`hermes acp`）、ZCode（`zcode-acp-server server`）走通用 `driver/acp`；**Pi 走原生 `pi --mode rpc` 独立驱动（`driver/pi`）**，100% 尊重用户扩展与配置。
-2. **极简声明式 ACP**：不抽 `Dialect` 接口，把现有按 ID 特判收进精简后的 `acp.Agent` 字段（每个字段均对应 9 家里的明确需求）；仅留两处函数字段（Grok 的 `ParseInitOffer` 与 Antigravity 的 `SessionOpenMeta`），其余如 `session.notices`、`__other` 表单、未知通知忽略、审批标题兜底全部通用处理。
-3. **自主 turn 最小改动**：在 `acp.conn` 增加 `inPrompt` 状态，空闲时收到 `usage_update`（Kimi）或 `turn_completed`（Grok）自动 `endStream()` 封口，并对 `turn.agent_busy` 给出明确中文错误，不做业务层隐式重试。
+2. **极简声明式 ACP**：不抽 `Dialect` 接口，把现有按 ID 特判收进精简后的 `acp.Agent` 字段（每个字段均对应 9 家里的明确需求）；仅留一处函数字段（Antigravity 的 `SessionOpenMeta`），Grok 登录后已走标准 `configOptions` 不再需要 `ParseInitOffer`，其余如 `session.notices`、`__other` 表单、审批标题兜底、`LaunchMode.SessionMeta` 全部通用处理。
+3. **自主 turn 最小改动**：在 `acp.conn` 增加 `inPrompt` 状态，空闲时收到 Kimi 的 `session/update(usage_update)` 或 Grok 的顶层 `_x.ai/session_notification(turn_completed)` 自动 `endStream()` 封口；`turn.agent_busy` 原文已足够清晰（`Invalid request: another turn is already in progress`），原样冒泡不翻译。
 4. **不改品牌 proto**：Web / Android 各自维护内置 `id -> 图标/颜色/短名` 表，未知 ID 用 `Agent.title` 首字母 + `hash(id)` 配色兜底；`hub/usage.go` 优先取节点上报 title、缺失时回退静态表。
 5. **技能与配置边界**：Hermes 托管技能尊重 `HERMES_HOME` 与 `~/.hermes/active_profile`，仅在对应目录已存在时写入；Pi 权限守卫 JS 用 `go:embed` 写到 `<root>/pi/`，仅在 `ask`/`read-only` 模式追加 `-e` 挂载；omp 探测直接 `--session-dir <probeDir>` 不做清理。
 6. **轻底座拆包**：P0 仅做纯重构（收编现有 `driver/acp` 特判、`policy.go` 派生内置 ID，行为零变化；`memory.go`/`external.go` 保持现有直接写法，P1/P2 按需追加）；通用协议增强与各智能体接入（Kimi、omp、Hermes、Grok、ZCode、Pi）在 P1/P2 基于外部工作目录 `real/` 的真实录制落地；自定义 ACP（P4）同批交付。
@@ -28,11 +28,11 @@
 | **2. 安装、探测与版本命令** | `npm i -g @moonshot-ai/kimi-code`（Node ≥ 22.19）或官方脚本装到 `~/.kimi-code/bin`。版本：`kimi --version` → `2.9.0`【实测】 | `npm i -g @xai-official/grok`（解压到 `$GROK_HOME/bin`）。版本：`grok --version` → `grok 1.0.104 (c886b8920efa)`【实测】 | `npm i -g @earendil-works/pi-coding-agent`（v1.8.0）。版本：`pi --version` → `1.8.0`（备注：社区 `pi-acp --version` 会阻塞读 stdin）【实测】 | GitHub Releases 单二进制 `omp-<os>-<arch>`（v19.4.5），或 `bun i -g @oh-my-pi/pi-coding-agent`（要求 `bun >= 1.4.4`）。版本：`omp --version` → `omp/19.4.5`【实测】 | 官方脚本（Python + `uv`）或社区 npm 桥 `hermes-agent@0.23.6`。版本：`hermes --version` → `Hermes Agent v0.23.6 ...`（实测耗时 1.23–1.26s；源码 `_startup_fast.py:230-236` 的被动更新检查有 6 小时缓存与有界超时，不阻塞 `proc.Version`；ACP `agentInfo.version` 固定返回 `"0.0.0"`）【实测】 | 官方 v4.0.0 Release 提供 macOS/Windows 桌面包（Linux 需源码构建），依赖 Node ≥ 22（`node:sqlite`）。桥：`npm i -g zcode-acp-server`（v0.106.0）。版本：`zcode-acp-server --version` → `0.106.0`；macOS 装官方桌面版后桥自动发现 `/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs` 无需设 `ZCODE_BIN`【实测源码 `zcode-acp-server/dist/backend/resolve.js:222-286`】 |
 | **3. 禁用自动更新** | `KIMI_CODE_NO_AUTO_UPDATE=1`【实测源码 `kimi-code/dist/main.mjs`；参考实现：`orca: kimi-acp-launch-spec.ts:29`】 | 参数 `--no-auto-update`【实测 `strings grok`；参考实现：`codeg: registry.rs:288`】 | 无强制自更新器；短命探测传 `--offline` 避免启动轮换 OAuth token【参考实现：`t3code: provider-pi/src/server/mcpInjection.ts:258`】 | 无通用禁更环境变量（二进制旁 `manager.json` 仅适用托管安装）【实测 `strings omp`；参考实现：`orca: omp-managed-runtime.ts:62`】 | 无通用禁更环境变量（npm 桥支持 `HERMES_NPM_AUTO_SETUP=0`）【参考实现：`codeg: registry.rs:6556`】 | 桥无自更新；启动注入 `ZCODE_ACP_REMOTE=0`、`ZCODE_ACP_RUNTIME=node`【参考实现：`codeg: zcode.rs:42-53`】 |
 | **4. 认证与未登录握手** | `kimi login` 或 `config.toml`。**未登录实测**：`initialize` 成功，`session/new` 返回 `-32000 Authentication required`（无模型/模式列表）【实测 `raw/kimi/`】 | `grok.com` 登录或 `XAI_API_KEY`。**未登录实测**：`initialize` 已在 `_meta.modelState` 返回模型与推理力度；`session/new` 返回 `-32000`【实测 `raw/grok/`】 | OAuth（`/login`）或 API Key 环境变量。**未登录实测**：`pi --mode rpc --no-session --offline` 的 `get_state` / `get_commands` 均成功，`get_available_models` 返回 `[]`【实测 `raw/pi-rpc/`】 | `~/.omp` 凭证或 API Key 环境变量。**未登录实测**：`initialize` 与 `session/new` 均成功，返回 `mode`、`thinking` 和 56 个斜杠命令，仅缺 `model`【实测 `raw/omp/`】 | `hermes setup` / `~/.hermes/.env` 或 API Key 环境变量。**未登录实测**：`initialize` 与 `session/new` 均成功，返回 `edit_approval_policy`、`reasoning_effort`、legacy `modes` 和命令，仅缺 `model`【实测 `raw/hermes/`】 | 复用 `~/.zcode/v2/config.json` 或 `zcode-acp setup` 写入的 `acp-accounts.json`。**未装官方 ZCode 且未登录实测**：`initialize` 与 `session/new` 仍成功（延迟拉起后端），返回模型/模式/思考力度【实测 `raw/zcode/`】 |
-| **5. 模型/模式/思考力度探测** | 登录后 `session/new` 返回标准 `configOptions`（`model`、`thought_level`、`mode`）+ legacy `modes`（`default`/`plan`/`auto`/`yolo`）【官方文档或源码 `kimi-code/dist/main.mjs`】 | 实测 `initialize._meta.modelState` 含模型与每模型 `reasoningEfforts`；登录后 `session/new` 返回 legacy `models` + `_meta["x.ai/sessionConfig"]`【实测 `raw/grok/initialize.json`；参考实现：`orca: grok-model-catalog.ts`】 | `get_available_models` 返回完整模型清单（含 `provider`、`id`、`reasoning`、`contextWindow`），`get_state` 返回当前模型与 `thinkingLevel`【实测 `raw/pi-rpc-auth/`】 | 占位 key 实测 `session/new` 返回标准 `configOptions`：`mode`（`default`/`plan`）、`model`（67 项）、`thinking`（`thought_level`，6 档）【实测 `raw/omp-auth/`】 | 占位 key 实测 `session/new` 返回标准 `configOptions`：`edit_approval_policy`（`category:"mode"`：`ask`/`workspace_session`/`session`）、`model`（24 项）、`reasoning_effort`（`thought_level`，9 档）+ legacy `modes`/`models`【实测 `raw/hermes-auth/`】 | 实测 `session/new` 返回标准 `configOptions`：`model`、`mode`（`plan`/`build`/`edit`/`guarded`/`yolo`，默认 `yolo`）、`thought`（`thought_level`：`low`/`high`/`max`）【实测 `raw/zcode/`】 |
+| **5. 模型/模式/思考力度探测** | 登录后 `session/new` 返回标准 `configOptions`（`model`、`thinking`[`category:"thought_level"`]、`mode`）+ legacy `modes`（`default`/`plan`/`auto`/`yolo`）【实测 `real/kimi/01-text.jsonl`】 | 登录后（含 BYOK）`session/new` 返回标准 `configOptions`（`model`）与 legacy `models`，切到支持推理的模型时动态推送 `reasoning_effort`（`category:"thought_level"`）；**无 ACP `modes`**【实测 `real/grok/01-text.jsonl`、`04-model-thinking.jsonl`】 | `get_available_models` 返回完整模型清单（含 `provider`、`id`、`reasoning`、`contextWindow`），`get_state` 返回当前模型与 `thinkingLevel`【实测 `raw/pi-rpc-auth/`】 | 实测 `session/new` 返回标准 `configOptions`：`mode`（`default`/`plan`）、`model`、`thinking`（`thought_level`）【实测 `real/omp/01-text.jsonl`】 | 实测 `session/new` 返回标准 `configOptions`：`edit_approval_policy`（`category:"mode"`：`ask`/`workspace_session`/`session`）、`model`、`reasoning_effort`（`thought_level`）+ legacy `modes`/`models`【实测 `real/hermes/01-text.jsonl`】 | 实测 `session/new` 返回标准 `configOptions`：`model`、`mode`（`plan`/`build`/`edit`/`guarded`/`yolo`，默认 `yolo`）、`thought`（`thought_level`：`low`/`high`/`max`）【实测 `real/zcode/01-text.jsonl`】 |
 | **6. 技能目录（`trizano-delegation`）** | **读 `~/.agents/skills` 与 `~/.claude/skills`** 及 `~/.kimi-code/skills`【实测源码 `kimi-code/dist/main.mjs:27957`】 | **读 `~/.claude/skills`** 及 `~/.grok/skills`（不默认读 `~/.agents/skills`，因 Trizano 已写 `~/.claude/skills` 故天然可用）【实测 `strings grok`】 | **读 `~/.agents/skills`** 及 `~/.pi/agent/skills`。实测 `get_commands` 直接发现 `skill:trizano-delegation`【实测 `raw/pi-rpc/`】 | **读 `~/.agents/skills`** 及 `~/.omp/agent/skills`。实测 `available_commands_update` 直接列出 `skill:trizano-delegation`【实测 `raw/omp/`】 | **不读 `~/.agents/skills` / `~/.claude/skills`**。默认只读当前 profile 的 `<hermes_home>/skills/`（尊重 `HERMES_HOME` 与 `~/.hermes/active_profile`，见 §4/§10 第 11 条）【实测源码 `tools/skills_tool.py:88`、`hermes_constants.py:175`】 | **读 `~/.agents/skills`** 与 `~/.zcode/skills`。实测 `available_commands_update` 直接列出 `$trizano-delegation`【实测 `raw/zcode/`】 |
 | **7. MCP / 恢复 / 导入** | `mcpCapabilities: {http, sse}`；`loadSession: true` + `{list, resume, close, delete, fork, additionalDirectories}` → 全支持【实测 `raw/kimi/`】 | `mcpCapabilities: {http, sse}`；`loadSession: true` + `{list, resume, close}` → 支持恢复与 ACP 导入【实测 `raw/grok/`】 | 内置 `builtin:mcp` 读用户配置；`--session <path>` 恢复；只读扫描 `~/.pi/agent/sessions/` 实现 `Importer`【实测 `raw/pi-rpc-session-*`】 | `mcpCapabilities: {http, sse}`；`loadSession: true` + `{list, fork, resume, close}`（无 `delete`，Probe 用 `--session-dir <probeDir>`）【实测 `raw/omp/`】 | `loadSession: true` + `{fork, list, resume}`（无 `close`/`delete`）。备注：未来若 Trizano 经 ACP 传非空 `mcpServers`，Hermes 0.23.6 会屏蔽用户 `config.yaml` 里的 MCP（当前 Trizano 一律发 `[]`，不会触发）【实测 `raw/hermes/`；参考实现：`codeg: registry.rs:6603`】 | `mcpCapabilities: {http:true, sse:false}`；`loadSession: true` + `{list, resume, fork}`【实测 `raw/zcode/`】 |
 | **8. 原生交互 TUI（`Interactive()`）** | `["kimi"]`【实测 `kimi --help`】 | `["grok"]`【实测 `grok --help`】 | `["pi"]`【实测】 | `["omp"]`【实测 `omp --help`】 | `["hermes"]`【实测 `hermes --help`】 | `["zcode-acp"]`（桥自带交互 TUI；若本机另有独立 `zcode` 也可由用户切）【官方文档或源码】 |
-| **9. 协议非标准扩展与主要坑** | ① **模式语义倒置**：`auto` = 完全放行、`yolo` = 常规自动/危险仍问、`plan` = 只读（与默认 `modeLevel` 相反）；② **自主 turn**（后台任务唤醒时无 `session/prompt` 却推 `session/update`，结束发 `usage_update`，期间新 prompt 被 `turn.agent_busy` 拒绝）；③ 需声明 `session.notices` 否则重试提示混入正文；④ 审批标题在 `toolCall.content` 的 `Requesting approval to ...` 行内【实测源码 `kimi-code/dist/main.mjs`；参考实现：`codeg: 45ba3ebd6`、`orca: kimi-dialect.ts`】 | ① 首次启动较慢（9–14s）；② 模型与推理力度在 `initialize._meta.modelState`（非标准 `configOptions`）；③ 含 `_x.ai/*` 与 `x.ai/*` 非标准通知（`turn_completed`、`response_completed` 用量、`task-completed-*` 自主 turn）；④ 完全放行通过 `--always-approve` 启动参数生效【实测 `raw/grok/`；参考实现：`orca: grok-dialect.ts`、`t3code: provider-grok`】 | 原生 RPC 下协议清晰；核心注意：① 真正结束信号是 **`agent_settled`** 而非 `agent_end`；② 默认无工具审批拦截，需靠按需 `-e` 守卫扩展支持 `read-only`/`ask` 模式【实测 `raw/pi-rpc-*`；官方文档 `docs/json.md`】 | ① 必须注入 `PI_NO_PTY=1`（因 Trizano 声明了 `elicitation.form`，omp 的 `hasUI && PI_NO_PTY !== "1"` 会误以为有 TUI 而让 `pty: true` bash 失败）；② 无 `session/delete`，Probe 需 `--session-dir <probeDir>`；③ 表单 `qN`/`qN__other` 经核对已由 Trizano `elicitation/form.go:31` 原生兼容【实测 `raw/omp/`；源码 `elicitation/form.go:31,148`】 | ① `configOptions[edit_approval_policy]` 的值（`ask`/`workspace_session`/`session`）需显式映射到 `ModeLevel`；② `agentInfo.version` 固定 `"0.0.0"`（`proc.Version` 走 `hermes --version` 不受影响）；③ 默认不读 `~/.agents/skills`；④ Unix 上 `spawn_unmanaged_gateway` 用 `start_new_session`（`pgid=sid=pid`），Trizano `sysproc_unix.go` 杀 `-pgid` 不会误伤；**待查项**：Windows 作业对象是否会连带关闭 gateway（本轮不做设计）【实测 `raw/hermes-auth/`、`ps`、`sysproc_unix.go`】 | ① 需同时装官方 ZCode 与 `zcode-acp-server` + Node ≥ 22；② Start Plan 需桌面验证码无法经桥运行（仅 GLM Coding Plan 可用）；③ 默认模式为 `yolo`；④ 用量通过 `$/zcode/turnState` / `_zcode/turnState` 上报【实测 `raw/zcode/`；参考实现：`codeg: docs/agents/zcode.md`、`zcode_turn.rs`】 |
+| **9. 协议非标准扩展与主要坑** | ① **模式语义倒置**：`auto` = 完全放行、`yolo` = 常规自动/危险仍问、`plan` = 只读；② **`kimi acp` 不支持 `--add-dir`**（exit 1），改走 ACP `additionalDirectories`；③ **自主 turn** 结束发 `session/update(usage_update)`，并发 prompt 报 `-32600`（`Invalid request: another turn is already in progress`）；④ `session/prompt` 无 `usage`，仅随后发 `usage_update {used,size}`；⑤ 需声明 `session.notices`；⑥ 审批标题仅 `"Bash"`，实际操作在 `content` 的 `Requesting approval to ...`【实测 `real/kimi/`】 | ① 首次启动较慢（9–14s）；② 参数不能写在 `stdio` 之后（exit 2），`--always-approve` 写在 `agent` 前无效，完全放行改走 `session/new`/`session/load` 的 `_meta: {"yoloMode": true}`；③ `response_completed`/`turn_completed` 走顶层 **`_x.ai/session_notification`**（非 `session/update`），用量从 `session/prompt` 的 `result._meta.usage` 取（整轮累计、`inputTokens` 含缓存）；④ 拒批直接以 `cancelled` 终止整轮；自主 turn 并发 prompt 自动入队不报错【实测 `real/grok/`】 | 原生 RPC 下协议清晰；核心注意：① 真正结束信号是 **`agent_settled`** 而非 `agent_end`；② `set_model` 在思考能力不变时不推 `thinking_level_changed`；③ 默认无工具审批拦截，靠按需 `-e` 守卫扩展支持 `read-only`/`ask` 模式【实测 `real/pi/`、`raw/pi-rpc-*`】 | ① 必须注入 `PI_NO_PTY=1`；② 支持 `omp acp --add-dir <dir>` 与 `--session-dir <probeDir>`；③ `result.usage` 中 `inputTokens` 不含 `cachedReadTokens`（同时给 `totalTokens`）；④ 表单 `qN`/`qN__other` 已由 `elicitation/form.go:31` 原生兼容【实测 `real/omp/`】 | ① `edit_approval_policy` 仅 3 档（`ask`/`workspace_session`/`session`），**无只读/`plan` 模式**；② `result.usage` 中 `inputTokens` 不含 `cachedReadTokens`、`thoughtTokens` 已含在 `outputTokens` 内；③ `agentInfo.version` 固定 `"0.0.0"`；④ 默认不读 `~/.agents/skills`；⑤ Unix 上共享 gateway 用 `start_new_session` 不会被误伤，Windows 作业对象列待查【实测 `real/hermes/`】 | ① 需同时装官方 ZCode 与 `zcode-acp-server` + Node ≥ 22；② Start Plan 无法经桥运行；③ 默认模式 `yolo`，5 档语义为 `plan=READ_ONLY`、`build=ASK`、`edit=ACCEPT_EDITS`、`guarded=AUTO`、`yolo=FULL_ACCESS`；④ `session/prompt` 已返标准 `result.usage`，且 `$/zcode/turnState` 与 `_zcode/turnState` 每次双发，**不处理 turnState**【实测 `real/zcode/` 与源码】 |
 
 ### 关键实测原始输出摘录（已脱敏）
 
@@ -127,7 +127,8 @@ type LaunchMode struct {
     Title       string
     Description string
     Level       nodev1.ModeLevel
-    Args        []string // 启用该模式时追加的 CLI 启动参数
+    Args        []string       // 用方：agy（--dangerously-skip-permissions）
+    SessionMeta map[string]any // 用方：grok（{"yoloMode": true}，注入 session/new 与 session/load _meta）
 }
 
 type Agent struct {
@@ -139,16 +140,14 @@ type Agent struct {
     Env                     []string                      // 用方：agy/opencode/copilot/kimi(禁更)/omp(PI_NO_PTY=1)/zcode(ZCODE_ACP_REMOTE=0,ZCODE_ACP_RUNTIME=node)
     ProbeEnv                []string                      // 用方：现有字段保留（后台探测专用环境）
     ProbeSessionDirFlag     string                        // 用方：omp（"--session-dir"，直接指到 d.probeDir，不清理）
-    AddDirFlag              string                        // 用方：agy/kimi/grok/omp（"--add-dir"，挂载 orch/ 目录）
-    LaunchModes             []LaunchMode                  // 用方：agy（--dangerously-skip-permissions）、grok（--always-approve）
+    AddDirFlag              string                        // 用方：agy/omp（"--add-dir"）；kimi 走 ACP additionalDirectories，grok 参数不可跟在 stdio 后
+    LaunchModes             []LaunchMode                  // 用方：agy（--dangerously-skip-permissions）、grok（default + yolo/_meta.yoloMode）
     ModeLevels              map[string]nodev1.ModeLevel   // 用方：opencode(plan)、kimi(plan/yolo/auto)、omp(plan)、hermes(ask/workspace_session/session)、zcode(plan/build/edit/guarded/yolo)
     AllowedImageTypes       map[string]bool               // 用方：agy（排除 gif）；nil 用默认表
-    InputTokensExcludeCache bool                          // 用方：agy、opencode（无 totalTokens 时排他缓存归算）
+    InputTokensExcludeCache bool                          // 用方：agy/opencode/omp/hermes（无 totalTokens 时排他缓存归算）
 
-    // 仅两处确实无法通用的钩子，直接放函数字段，不抽 Dialect 接口：
-    // 1) Grok：从 initialize._meta.modelState 解析模型与每模型 reasoningEfforts
-    ParseInitOffer  func(init initializeResult) *offer
-    // 2) Antigravity：在 session/new 与 session/load 注入 _meta.antigravity.systemPrompt.append
+    // 仅一处无法通用的钩子，直接放函数字段，不抽 Dialect 接口：
+    // Antigravity：在 session/new 与 session/load 注入 _meta.antigravity.systemPrompt.append
     SessionOpenMeta func(init initializeResult, cliPath string) map[string]any
 }
 ```
@@ -156,27 +155,22 @@ type Agent struct {
 ### 5.3 通用处理取代 Dialect（零按 ID 特判）
 
 以下行为均在 `acp.go` / `config.go` 做成通用机制，不写 per-agent Dialect：
-1. **`session.notices` 通用支持**：`initialize` 对所有 ACP 智能体统一声明 `clientCapabilities.session.notices: {}`（已实测对 5 家新代理均无害）；`Notification` 新增 `case "notice":`，按 `severity`（`warning`/`error`/`info`）与 `title`/`description` 渲染为 `nodev1.Notice`（覆盖 Kimi 重试横幅及未来任何实现 ACP Notices RFD 的代理）。
+1. **`session.notices` 通用支持**：`initialize` 对所有 ACP 智能体统一声明 `clientCapabilities.session.notices: {}`；`Notification` 新增 `case "notice":`，按 `severity`（`warning`/`error`/`info`）与 `title`/`description` 渲染为 `nodev1.Notice`（实测 `real/kimi/08-notice.jsonl`）。
 2. **表单提问 `qN` / `qN__other`**：`server/node/driver/elicitation/form.go:31,148-154` 已原生识别 `__other` / `_custom` / `_other` 伴生字段，omp 零额外代码。
-3. **未知通知忽略**：`acp.go:1161` 已自动忽略 `_x.ai/*` 等非 `session/update` 通知；不认识的 `sessionUpdate` 类型亦直接忽略。
-4. **通用审批标题兜底**：`handlePermission` 在 `call.Title == "" || call.Title == call.Name` 时，检查 `toolCall.content` 文本是否匹配 `Requesting approval to <action>`，提取 `<action>` 作为标题（覆盖 Kimi，且对其他代理无害）。
-5. **非标准用量通知归并**：在 `Notification` 中，对 `session/update` 的 `response_completed`（Grok `usage`）及顶层 `$/zcode/turnState` / `_zcode/turnState`（ZCode `usage`，`running: false` 时累加），按载荷结构直接累加到 `conn` 当前轮次的 token 计数中（若 `session/prompt` 返回值自带标准 `res.Usage` 则以标准字段为准，避免重复统计）。
+3. **未知通知忽略与最小 `_x.ai/session_notification` 处理**：非 `session/update` 通知默认忽略；仅针对真实录制证实的 Grok 顶层 `_x.ai/session_notification`（`sessionUpdate == "turn_completed"`）在空闲时调 `endStream()`（见 §5.4）。
+4. **通用审批标题兜底**：`handlePermission` 在 `toolCall.content` 含 `Requesting approval to <action>` 且 `call.Title` 为空或单词工具名（如 `"Bash"`）时，提取 `<action>` 作为提示标题（实测 `real/kimi/02-tools-approval.jsonl` L139/L182）。
+5. **标准用量与 `result._meta.usage` 兼容**：优先读取标准 `session/prompt` `result.usage`（覆盖 omp/hermes/zcode/opencode/agy），缺失时回退读取 `result._meta.usage`（Grok 整轮累计用量，`inputTokens` 已含缓存，兼容 `cacheCreationTokens`/`reasoningTokens`，实测 `real/grok/01-text.jsonl` L37、`02-tools-approval.jsonl` L388）。不监听 ZCode `turnState`（双发且 `result.usage` 已足够）；Kimi 仅经既有 `usage_update {used, size}` 上报上下文占用。
 
 ### 5.4 Kimi / Grok 自主 turn（后台任务唤醒）分析与最小改动
 
-**现状排查（读 `acp.go:1153-1283` 与 `session.go:1318-1371,1627-1665`）**：
-- `acp.go` 的 `Notification` **不检查**当前是否有进行中的 `session/prompt`；空闲时收到 `session/update`（`agent_message_chunk`、`agent_thought_chunk`、`tool_call`）会照常调用 `c.appendStream()` / `c.emitItem()` 发给 session。
-- `session.go` 的 `s.apply(ev)` 对 `driver.Upsert` 和 `driver.Delta` **也不拒绝空闲态**：它们会经 `s.upsertFromDriver` 写入时间线（附在上一轮 `s.turn` 编号上，排在上一轮 `TurnEnd` 之后），`Session.State` 保持 `IDLE`，**不会丢消息、也不会报错**。
-- **真正会出问题的两个点**：
-  1. **流式气泡永不封口**：`acp.go` 只在 `Send()` 返回、`tool_call`、`plan`、`handlePermission` 时调 `c.endStream()`。实测核对 Kimi 源码（`kimi-code/dist/main.mjs` `onTurnEnded`）：Kimi 自主 turn 结束时清除 `agentStartedTurnId` 后只发一条 `usage_update`（没有 `session/prompt` 返回），导致最后一段文本/思考会一直停留在 `Streaming: true` 直到用户发下一条消息。Grok 自主 turn（`_meta.promptId = "task-completed-..."`）结束时发 `turn_completed`。
-  2. **并发发送冲突报错生硬**：Kimi 自主 turn 进行中，用户若发新消息，Kimi 以 JSON-RPC `-32600`（`data: {"code": "turn.agent_busy"}`）拒绝 `session/prompt`，当前直接把原始 JSON-RPC 报错冒泡给 UI。
+**现状排查（读 `acp.go:1202-1332` 与 `session.go:1318-1371,1627-1665`）**：
+- 空闲时 `acp.go` 照常处理 `session/update` 流块并写入时间线，不会丢消息、也不会报错；真正需要收尾的是**最后一段流块封口**（`Streaming: false`）：
+  - **Kimi**（实测 `real/kimi/07-autonomous-turn.jsonl` L69）：自主 turn 最后一条消息为 `session/update` `usage_update`。并发发新 prompt 时 Kimi 返回 `-32600`（`Invalid request: another turn is already in progress`，`data.code: "turn.agent_busy"`），原文清晰直接冒泡不翻译。
+  - **Grok**（实测 `real/grok/07-autonomous-turn.jsonl` L1548）：自主 turn 结束发顶层 **`_x.ai/session_notification`**（`update.sessionUpdate == "turn_completed"`）；并发发新 prompt 时 Grok 自动入队顺序执行不报错。
 
-**最小改动（不改 `session.go` 状态机、不加 Dialect、不违反 §11 业务层不隐式重试原则）**：
-1. 在 `acp.conn` 增加 `inPrompt atomic.Bool`（`Send` 调 `session/prompt` 期间置 `true`，返回时置 `false`）。
-2. 当 `!c.inPrompt.Load()` 时：
-   - 收到 `usage_update` 或 `turn_completed` 时调用 `c.endStream()`，确保自主 turn 产出的文本/思考正常封口（`Streaming: false`）。
-   - 自主 turn 期间若收到 `session/request_permission` / `elicitation/create`，现有逻辑已能正常发出提示卡并应答（无需额外改动）。
-3. `Send` 收到 `rpc.Error` 且 `data.code == "turn.agent_busy"` 时，翻译成清晰中文错误 `"智能体正在处理后台任务，请稍后再发送"` 冒泡给 UI（后续若需要把自主 turn 展示为独立 `RUNNING` 轮次，可在 `driver` 层加可选 `TurnStarted` 事件，当前不提前抽象）。
+**最小改动**：
+1. 在 `acp.conn` 增加 `inPrompt atomic.Bool`（`Send` 调 `session/prompt` 期间置 `true`，返回后置 `false`）。
+2. 当 `!c.inPrompt.Load()` 时：收到 `session/update` 的 `usage_update` 或顶层 `_x.ai/session_notification` 的 `turn_completed`，调用 `c.endStream()` 封口。
 
 ### 5.5 ZCode 内置 vs 自定义 ACP 代码量估算
 
@@ -278,35 +272,29 @@ type Agent struct {
 - **必要测试清单**：现有测试原样全过，不新增冗余测试。
 
 ### P1a：Kimi Code（依赖 P0，含 `session.notices` 与自主 turn 通用增强）
-- **内容**：补齐通用 `session.notices`、`inPrompt` 空闲流封口、`turn.agent_busy` 中文错误与通用审批标题兜底；在 `acp.Agents` 注册 `kimi`（`kimi acp`、`KIMI_CODE_NO_AUTO_UPDATE=1`、`AddDirFlag: "--add-dir"`、`ModeLevels: {plan: READ_ONLY, yolo: AUTO, auto: FULL_ACCESS}`）；补 `permissions.go`、`knowledge/memory.go`、`files/external.go`、`policy.go` 别名 `kimi-code`、`hub/usage.go` 名称回退。
-- **文件清单**：`server/node/driver/acp/{acp,config,permissions}.go`、`server/node/knowledge/memory.go`、`server/node/files/external.go`、`server/node/session/policy.go`、`server/hub/usage.go`
-- **必要测试清单**：
-  - `server/node/driver/acp/kimi_test.go`：假 CLI **严格按外部工作目录 `real/kimi/` 的真实录制编写**（覆盖登录后 `configOptions`、流式对话、`notice`、`turn.agent_busy`、模式等级映射 `plan=READ_ONLY`/`yolo=AUTO`/`auto=FULL_ACCESS`），不按握手阶段推测编造。
+- **内容**：补齐通用 `session.notices`、`inPrompt` 空闲流封口与通用审批标题兜底（`turn.agent_busy` 原文清晰直接冒泡不翻译）；在 `acp.Agents` 注册 `kimi`（`kimi acp`、`KIMI_CODE_NO_AUTO_UPDATE=1`、**不设 `AddDirFlag`** 改走 ACP `additionalDirectories`、`ModeLevels: {plan: READ_ONLY, yolo: AUTO, auto: FULL_ACCESS}`）；补 `permissions.go`、`knowledge/memory.go`、`files/external.go`、`policy.go` 别名 `kimi-code`、`hub/usage.go` 名称回退。
+- **文件清单**：`server/node/driver/acp/{acp,config,protocol,probe,permissions}.go`、`server/node/knowledge/memory.go`、`server/node/files/external.go`、`server/node/session/policy.go`、`server/hub/usage.go`
+- **必要测试清单**：基于 `real/kimi/` 的真实录制回放测试 + notice 渲染 + 空闲流封口 + 模式等级映射测试。
 
 ### P1b：omp（依赖 P0，可并行）
-- **内容**：在 `acp.Agent` 新增 `ProbeSessionDirFlag`；注册 `omp`（`omp acp`、`Env: ["PI_NO_PTY=1"]`、`AddDirFlag: "--add-dir"`、`ProbeSessionDirFlag: "--session-dir"`、`ModeLevels: {plan: READ_ONLY}`）；补 `permissions.go`、`memory.go`、`external.go`、`usage.go`。
+- **内容**：在 `acp.Agent` 新增 `ProbeSessionDirFlag`；注册 `omp`（`omp acp`、`Env: ["PI_NO_PTY=1"]`、`AddDirFlag: "--add-dir"`、`ProbeSessionDirFlag: "--session-dir"`、`ModeLevels: {plan: READ_ONLY}`、`InputTokensExcludeCache: true`）；补 `permissions.go`、`memory.go`、`external.go`、`usage.go`。
 - **文件清单**：`server/node/driver/acp/{acp,probe,permissions}.go`、`server/node/knowledge/memory.go`、`server/node/files/external.go`、`server/hub/usage.go`
-- **必要测试清单**：
-  - `server/node/driver/acp/omp_test.go`：假 CLI **按外部工作目录 `real/omp/` 真实录制编写**（验证 `--session-dir <probeDir>`、模型/思考/模式探测、对话与 `qN`/`qN__other` 表单、模式等级映射）。
+- **必要测试清单**：基于 `real/omp/` 的真实录制回放测试 + `--session-dir` 探测 + 模式等级映射测试。
 
 ### P1c：Hermes Agent（依赖 P0，可并行）
-- **内容**：在 `acp.Agents` 注册 `hermes`（`hermes acp`、`ModeLevels: {ask: ASK, workspace_session: ACCEPT_EDITS, session: FULL_ACCESS, accept_edits: ACCEPT_EDITS, dont_ask: FULL_ACCESS}`）；在 `server/node/skills.go` 增加 Hermes 托管技能写入（尊重 `HERMES_HOME` 与 `~/.hermes/active_profile`，仅目标目录存在时写）；补 `permissions.go`、`memory.go`、`external.go`、`usage.go`。
+- **内容**：在 `acp.Agents` 注册 `hermes`（`hermes acp`、`ModeLevels: {ask: ASK, workspace_session: ACCEPT_EDITS, session: FULL_ACCESS}`、`InputTokensExcludeCache: true`）；在 `server/node/skills.go` 增加 Hermes 托管技能写入（尊重 `HERMES_HOME` 与 `~/.hermes/active_profile`，仅目标目录存在时写）；补 `permissions.go`、`memory.go`、`external.go`、`usage.go`。
 - **文件清单**：`server/node/driver/acp/{acp,permissions}.go`、`server/node/skills.go`、`server/node/knowledge/memory.go`、`server/node/files/external.go`、`server/hub/usage.go`
-- **必要测试清单**：
-  - `server/node/driver/acp/hermes_test.go`：假 CLI **按外部工作目录 `real/hermes/` 真实录制编写** + `edit_approval_policy` 模式等级映射测试；
-  - `server/node/skills_test.go`：验证 `HERMES_HOME`、`active_profile`、目录不存在不创建三种场景。
+- **必要测试清单**：基于 `real/hermes/` 的真实录制回放测试 + 模式等级映射测试 + `skills_test.go`（`HERMES_HOME`、`active_profile`、目录不存在不创建三种场景）。
 
 ### P1d：Grok Build（依赖 P0，可并行）
-- **内容**：在 `acp.Agent` 新增 `ParseInitOffer` 与通用 `response_completed` 用量累计；注册 `grok`（`grok --no-auto-update agent stdio`、`AddDirFlag: "--add-dir"`、`LaunchModes: [{ID: "always-approve", Args: ["--always-approve"]}]`、`ParseInitOffer: parseGrokInitOffer`）；补 `permissions.go`、`memory.go`、`external.go`、`usage.go`。
-- **文件清单**：`server/node/driver/acp/{acp,grok,permissions}.go`、`server/node/knowledge/memory.go`、`server/node/files/external.go`、`server/hub/usage.go`
-- **必要测试清单**：
-  - `server/node/driver/acp/grok_test.go`：假 CLI **按外部工作目录 `real/grok/` 真实录制编写**（验证 `initialize._meta.modelState` 模型与 `reasoningEfforts`、`_x.ai/*` 忽略、`response_completed` 用量、`--always-approve` 模式等级映射）。
+- **内容**：`LaunchMode` 新增 `SessionMeta` 并支持无原生 `modes` 时的合成默认模式；`Send` 支持回退读 `result._meta.usage`；`Notification` 支持顶层 `_x.ai/session_notification(turn_completed)` 空闲封口；注册 `grok`（`grok --no-auto-update agent stdio`、不设 `AddDirFlag`、不设 `ParseInitOffer`、`LaunchModes: [{ID: "default", ...}, {ID: "yolo", SessionMeta: {"yoloMode": true}}]`）；补 `permissions.go`、`memory.go`、`external.go`、`usage.go`。
+- **文件清单**：`server/node/driver/acp/{acp,config,protocol,probe,permissions}.go`、`server/node/knowledge/memory.go`、`server/node/files/external.go`、`server/hub/usage.go`
+- **必要测试清单**：基于 `real/grok/` 的真实录制回放测试（含 `result._meta.usage`、`_meta.yoloMode` 与 `_x.ai/session_notification` 空闲封口）。
 
 ### P1e：ZCode（依赖 P0，已拍板内置，可并行）
-- **内容**：在 `acp.Agent` 新增 `InteractiveArgs` 与通用 `$/zcode/turnState`/`_zcode/turnState` 用量累计；注册 `zcode`（`zcode-acp-server server`、`InteractiveArgs: ["zcode-acp"]`、`Env: ["ZCODE_ACP_REMOTE=0", "ZCODE_ACP_RUNTIME=node"]`、`ModeLevels: {plan: READ_ONLY, build: ACCEPT_EDITS, edit: ACCEPT_EDITS, guarded: ASK, yolo: FULL_ACCESS}`，装了才显示）；补 `permissions.go`、`memory.go`、`external.go`（含 `acp-accounts.json` 进 `secretNames`）、`usage.go`。
+- **内容**：在 `acp.Agent` 新增 `InteractiveArgs`；注册 `zcode`（`zcode-acp-server server`、`InteractiveArgs: ["zcode-acp"]`、`Env: ["ZCODE_ACP_REMOTE=0", "ZCODE_ACP_RUNTIME=node"]`、`ModeLevels: {plan: READ_ONLY, build: ASK, edit: ACCEPT_EDITS, guarded: AUTO, yolo: FULL_ACCESS}`，装了才显示）；用量走标准 `result.usage`，**不处理 `turnState`**；补 `permissions.go`、`memory.go`、`external.go`（含 `acp-accounts.json`、`provider_config.json` 进 `secretNames`）、`usage.go`。
 - **文件清单**：`server/node/driver/acp/{acp,permissions}.go`、`server/node/knowledge/memory.go`、`server/node/files/external.go`、`server/hub/usage.go`
-- **必要测试清单**：
-  - `server/node/driver/acp/zcode_test.go`：假 CLI **按外部工作目录 `real/zcode/` 真实录制编写**（覆盖握手、流式对话、`_zcode/turnState` 用量、模式等级映射）。
+- **必要测试清单**：基于 `real/zcode/` 的真实录制握手测试 + 5 档模式等级映射测试。
 
 ### P2：Pi 原生 RPC 驱动（独立，可与 P0/P1 并行）
 - **内容**：新增 `server/node/driver/pi`（`pi --mode rpc --no-themes`、Probe `--no-session --offline`、流式与 `agent_settled` 结束、模型与思考力度切换、`extension_ui_request` 映射、`go:embed` 守卫扩展写 `<root>/pi/trizano-guard.js` 实现已拍板的 `default`（零注入）+ `read-only` + `ask` 三档、`--session` 恢复、只读 `Importer`）；在 `settings.go` 注册。
@@ -352,3 +340,22 @@ type Agent struct {
 | 12 | omp 探测直接 `--session-dir <probeDir>`，不写清理逻辑 | **同意**。已实测 `omp acp --session-dir <dir>` 正常落盘，移除清理逻辑。 |
 | 13 | ZCode 倾向内置，查 macOS 桌面版自动发现并估算两种方案代码量 | **已核实源码并给出估算**。`zcode-acp-server/dist/backend/resolve.js:222-286` 确证 macOS 自动发现 `/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs` 并注入内置 provider 配置；代码量估算：内置 ~90–120 行 vs 自定义 ACP 基建 ~450–650 行，已写入 §5.5 与 §9。 |
 | 14 | P0 瘦身仅做 `driver/acp`，其余分包并附文件与必要测试清单 | **同意**。已按 P0 + P1a–P1e + P2 + P3 + P4(可选) 重写 §8，每包列出精确文件清单与必要单测清单。 |
+
+---
+
+## 11. 真实录制修正
+
+完成真实 key 录制（外部工作目录 `real/<agent>/*.jsonl`）后，以下结论推翻了前两轮基于未登录握手/参考实现的假设，已同步修正正文：
+
+| 编号 | 涉及智能体 / 模块 | 原方案写法 | 真实录制结果与修正 |
+|---|---|---|---|
+| 1 | Kimi `--add-dir` | 给 `kimi` 配 `AddDirFlag: "--add-dir"` | `kimi acp --add-dir` 直接退出（exit 1：`unknown option`）；Kimi 已声明 `sessionCapabilities.additionalDirectories`，删除 `AddDirFlag`，走现有 ACP `additionalDirectories`。 |
+| 2 | Kimi 用量与 `thinking` id | 未区分 Kimi 无 `result.usage`；`turn.agent_busy` 翻译中文 | 思考力度 config id 为 `thinking`（`category:"thought_level"`，通用解析直接识别）；`session/prompt` 无 `usage`，仅随后发 `usage_update {used, size}` 接入既有 `driver.Context`；`turn.agent_busy` 原文 `"Invalid request: another turn is already in progress"` 已够清晰，原样冒泡不翻译。 |
+| 3 | Grok 通知与用量路径 | 在 `session/update` 中处理 `response_completed` 用量和 `turn_completed` 封口 | `response_completed` 与 `turn_completed` 均走顶层 **`_x.ai/session_notification`**（重放态走 `_x.ai/session/update`）；用量改读 `session/prompt` 的 `result._meta.usage`（整轮累计、`inputTokens` 已含缓存）；仅对顶层 `_x.ai/session_notification(turn_completed)` 做空闲 `endStream()` 封口。 |
+| 4 | Grok 启动参数与完全放行 | `Args: ["--no-auto-update","agent","stdio"]` 后追加 `--always-approve` 与 `--add-dir` | 任何参数跟在 `stdio` 后直接 exit 2，`--always-approve` 放 `agent` 前则无效；改用 `LaunchMode.SessionMeta: {"yoloMode": true}` 注入 `session/new`/`session/load` `_meta`（并合成默认模式），且不设 `AddDirFlag`。 |
+| 5 | Grok 登录后 `configOptions` | 需 `ParseInitOffer` 从 `initialize._meta.modelState` 解析模型 | 登录后 `session/new` 已返标准 `configOptions`（`model` 与动态 `reasoning_effort`）；未登录时 `Probe` 本应提示需要登录，故**取消 `ParseInitOffer`**。 |
+| 6 | Grok 拒批与并发自主 turn | 归类为与 Kimi 相同的 `turn.agent_busy`；未提拒批中止 | Grok 自主 turn 期间并发 prompt 会自动入队不报错；但 `session/request_permission` 选 `reject-once` 会直接以 `stopReason: "cancelled"` 终止整轮（`real/grok/02-tools-approval.jsonl` L388）。 |
+| 7 | ZCode `turnState` 与 `ModeLevels` | 监听 `$/zcode/turnState` 与 `_zcode/turnState`；`build=ACCEPT_EDITS`、`guarded=ASK` | 源码确证两通知每次同时双发且 `session/prompt` 已返标准 `result.usage`，**取消 `turnState` 处理**；`ModeLevels` 修正为 `plan=READ_ONLY`、`build=ASK`、`edit=ACCEPT_EDITS`、`guarded=AUTO`、`yolo=FULL_ACCESS`。 |
+| 8 | Hermes `ModeLevels` 与用量 | 同时映射 legacy `accept_edits`/`dont_ask` | 仅映射 `configOptions` 实际使用的 `ask=ASK`、`workspace_session=ACCEPT_EDITS`、`session=FULL_ACCESS`（无只读/`plan` 模式）；`result.usage` 中 `thoughtTokens` 已含在 `outputTokens` 内，`inputTokens` 不含缓存。 |
+| 9 | omp `--add-dir` 与用量 | 未实测 `omp acp --add-dir` | 实测 `omp acp --add-dir <dir>` 正常响应 `initialize`；`result.usage` 中 `inputTokens` 不含缓存（带 `totalTokens`），标 `InputTokensExcludeCache: true`。 |
+| 10 | Pi `set_model` 通知 | 称每次先推 `thinking_level_changed` | 实测新旧模型思考能力相同时不推送，驱动不可阻塞等待该事件。 |
