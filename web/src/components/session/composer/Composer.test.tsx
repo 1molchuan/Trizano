@@ -271,7 +271,7 @@ describe("Composer", () => {
     expect(html).toMatch(/aria-label="发送" aria-disabled="true"/);
   });
 
-  it("shows parsed delegation chips above the textarea", () => {
+  it("shows delegation links in the text as badges", () => {
     const html = renderToStaticMarkup(
       <Composer
         placeholder=""
@@ -282,8 +282,8 @@ describe("Composer", () => {
         onTextChange={() => undefined}
       />,
     );
-    expect(html).toContain("#Codex · Mac");
-    expect(html).toContain('aria-label="移除 Codex · Mac"');
+    expect(html).toContain("Codex · Mac</span></span> 跑一下测试");
+    expect(html).not.toContain("trizano-delegate://");
   });
 
   it("shows the edit banner, keeps attachments enabled, disables queued edit, hides steer, and turns empty input into an enabled withdraw button even while running with extra content", () => {

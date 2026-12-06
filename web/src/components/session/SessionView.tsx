@@ -185,7 +185,10 @@ export function SessionView({
     [scope],
   );
 
-  const quote = useCallback((itemId: string, text: string) => annotationsStore.add(scope, itemId, text, ""), [scope]);
+  const quote = useCallback(
+    (itemId: string, text: string, note: string) => annotationsStore.add(scope, itemId, text, note),
+    [scope],
+  );
 
   // A note on a file quote or diff line leads there; any other to its message.
   const sessionWorkspace = session?.workspace;

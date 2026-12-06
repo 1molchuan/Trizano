@@ -95,7 +95,7 @@ export function Timeline(props: {
   onOpenSubagent?: TimelineCtx["onOpenSubagent"];
   highlightedItemId?: string;
   scrollTarget?: { itemId: string; nonce: number };
-  onQuote?: (itemId: string, quote: string) => void;
+  onQuote?: (itemId: string, quote: string, note: string) => void;
   onAskSide?: (itemId: string, quote: string) => void;
   /** Takes over the "back to bottom" pill: told how to go back while the view is far from the end. */
   onBackToBottom?: (back: (() => void) | undefined) => void;

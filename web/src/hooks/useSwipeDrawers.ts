@@ -31,7 +31,7 @@ export function ignoresTouch(target: EventTarget | null): boolean {
   // A touch lands on text and on SVG shapes too; their element decides.
   const node = target as Node | null;
   for (let el = node?.nodeType === 1 ? (node as Element) : (node?.parentElement ?? null); el; el = el.parentElement) {
-    if (OWN_TAGS.has(el.tagName) || el.hasAttribute("data-terminal") || el.hasAttribute("data-no-swipe")) return true;
+    if (OWN_TAGS.has(el.tagName) || (el as HTMLElement).isContentEditable || el.hasAttribute("data-terminal") || el.hasAttribute("data-no-swipe")) return true;
     if (el.scrollWidth > el.clientWidth + 4) {
       const { overflowX } = getComputedStyle(el);
       if (overflowX === "auto" || overflowX === "scroll") return true;

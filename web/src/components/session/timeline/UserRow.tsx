@@ -2,12 +2,12 @@
 
 import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { Link } from "@tanstack/react-router";
-import { ChevronDownIcon, DownloadIcon, MessageSquareIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
+import { ChevronDownIcon, DownloadIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { Fragment, useState } from "react";
 
 import type { Attachment, PinnedKnowledge } from "@trizano/proto/node/v1/item";
 
-import { AgentIcon } from "~/components/AgentIcon";
+import { DelegationBadge } from "~/components/session/DelegationBadge";
 import { Button } from "~/components/ui/button";
 import { ImageLightbox, type ImageLightboxTarget } from "~/components/ui/ImageLightbox";
 import { parseDelegationSegments } from "~/lib/delegationTokens";
@@ -194,27 +194,14 @@ export function UserRow({
           <div className={cn("whitespace-pre-wrap break-words", collapsed && "line-clamp-4")}>
             {segments.map((seg, i) => {
               if (seg.kind === "text") return <Fragment key={i}>{seg.text}</Fragment>;
-              if (seg.kind === "delegate") {
-                return (
-                  <span
-                    key={i}
-                    className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-border/70 bg-background/70 px-1.5 py-0.5 align-baseline font-medium text-foreground text-xs"
-                  >
-                    <AgentIcon agent={seg.agentId} className="size-3.5 shrink-0" />
-                    <span>#{seg.label}</span>
-                  </span>
-                );
-              }
-              const targetId = sessionIdOf(seg.sessionName);
+              if (seg.kind === "delegate") return <DelegationBadge key={i} token={seg} />;
               return (
                 <Link
                   key={i}
                   to="/s/$node/$session"
-                  params={{ node: seg.nodeId || nodeId, session: targetId }}
-                  className="mx-0.5 inline-flex items-center gap-1 rounded-md border border-border/70 bg-background/70 px-1.5 py-0.5 align-baseline font-medium text-primary text-xs hover:bg-accent"
+                  params={{ node: seg.nodeId || nodeId, session: sessionIdOf(seg.sessionName) }}
                 >
-                  <MessageSquareIcon className="size-3 shrink-0" />
-                  <span>@{seg.label}</span>
+                  <DelegationBadge token={seg} className="hover:underline" />
                 </Link>
               );
             })}
