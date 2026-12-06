@@ -12,6 +12,7 @@ import (
 	"github.com/1molchuan/trizano/server/node/driver/acp"
 	"github.com/1molchuan/trizano/server/node/driver/claude"
 	"github.com/1molchuan/trizano/server/node/driver/codex"
+	"github.com/1molchuan/trizano/server/node/driver/pi"
 )
 
 // factory makes an agent's driver that runs command, or the agent's usual
@@ -24,8 +25,9 @@ func factories(layout Layout) (map[string]factory, []string) {
 	fs := map[string]factory{
 		"claude": func(c string) driver.Driver { return claude.New(c) },
 		"codex":  func(c string) driver.Driver { return codex.New(c) },
+		"pi":     func(c string) driver.Driver { return pi.New(layout.PiGuard(), c) },
 	}
-	order := []string{"claude", "codex"}
+	order := []string{"claude", "codex", "pi"}
 	for _, a := range acp.Agents {
 		fs[a.ID] = func(c string) driver.Driver { return acp.New(a, layout.Probe(), c) }
 		order = append(order, a.ID)

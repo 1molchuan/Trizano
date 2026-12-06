@@ -92,6 +92,10 @@ func (l Layout) ReviewBlobs() string { return filepath.Join(l.Root, "review", "b
 // Scripts is the node-wide scripts manifest shared by every workspace.
 func (l Layout) Scripts() string { return filepath.Join(l.Root, "scripts.json") }
 
+// PiGuard is the materialized Pi permission guard extension attached in ask
+// and read-only modes.
+func (l Layout) PiGuard() string { return filepath.Join(l.Root, "pi", "trizano-guard.js") }
+
 // ErrRunning is returned by Serve when another node daemon holds the layout.
 var ErrRunning = errors.New("a node daemon is already running")
 

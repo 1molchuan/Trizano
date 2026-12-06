@@ -24,6 +24,7 @@ func WritableAgentDirs(home string) []string {
 		filepath.Join(home, ".gemini"),
 		filepath.Join(home, ".agents"),
 		filepath.Join(home, ".config", "opencode"),
+		filepath.Join(home, ".pi"),
 	}
 }
 

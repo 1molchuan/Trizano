@@ -105,5 +105,17 @@ func listAgentMemory(home, wsDir string, detected map[string]bool) []*nodev1.Age
 		addFile("copilot", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(wsDir, ".github", "copilot-instructions.md"), true)
 		addGlob("copilot", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_RULE, filepath.Join(wsDir, ".github", "instructions"), ".instructions.md")
 	}
+	if detected["pi"] {
+		piDir := os.Getenv("PI_CODING_AGENT_DIR")
+		if piDir == "" {
+			piDir = filepath.Join(home, ".pi", "agent")
+		}
+		addFile("pi", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(piDir, "AGENTS.md"), true)
+		addFile("pi", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(piDir, "AGENTS.override.md"), false)
+		addFile("pi", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_GLOBAL, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(piDir, "CLAUDE.md"), false)
+		addFile("pi", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(wsDir, "AGENTS.md"), true)
+		addFile("pi", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(wsDir, "AGENTS.override.md"), false)
+		addFile("pi", nodev1.AgentMemoryScope_AGENT_MEMORY_SCOPE_PROJECT, nodev1.AgentMemoryKind_AGENT_MEMORY_KIND_INSTRUCTIONS, filepath.Join(wsDir, "CLAUDE.md"), false)
+	}
 	return out
 }
