@@ -2,12 +2,24 @@
 // apps/web/src/components/sidebar/SidebarProjectFolderHeader.tsx.
 
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { BookOpenIcon, ChevronRightIcon, CodeXmlIcon, CopyIcon, DownloadIcon, FolderIcon, FolderOpenIcon, ListChecksIcon, PlusIcon, SquarePenIcon, SquareTerminalIcon, Trash2Icon } from "lucide-react";
-import { useMemo, useState, type ReactElement } from "react";
+import {
+  BookOpenIcon,
+  ChevronRightIcon,
+  CodeXmlIcon,
+  CopyIcon,
+  DownloadIcon,
+  FolderIcon,
+  FolderOpenIcon,
+  ListChecksIcon,
+  PlusIcon,
+  SquarePenIcon,
+  SquareTerminalIcon,
+  Trash2Icon,
+} from "lucide-react";
+import { useState, type ReactElement } from "react";
 
 import { NodeState } from "@trizano/proto/hub/v1/node";
 import type { Session } from "@trizano/proto/node/v1/session";
-import type { Terminal } from "@trizano/proto/node/v1/terminal";
 import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { AggregateDot } from "~/components/SessionBits";
@@ -20,7 +32,6 @@ import { confirm } from "~/components/ui/confirm";
 import { ContextMenu, ContextMenuItem, ContextMenuPopup, ContextMenuSeparator, ContextMenuTrigger } from "~/components/ui/context-menu";
 import { Hint } from "~/components/ui/hint";
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
-import { isUnseenCompletion, useSeenRevision } from "~/lib/seen";
 import { getSetting, useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
@@ -28,120 +39,119 @@ import { panes } from "~/state/panes";
 import { sessionIdOf, timelineKey, useNode } from "~/state/store";
 import { attempt } from "~/state/toast";
 
-import { SHOWN, aggregateStatus, collectSubtreePlaced, treeOf, type DelegationIndex } from "./model";
+import { SHOWN, sessionKey, type FolderSection } from "./model";
 import { SessionTree } from "./SessionTree";
 import { TerminalRow } from "./TerminalRow";
-import { folderKey, sidebarView, useSidebarView } from "./view";
+import { sidebarView } from "./view";
 
-/** A workspace with its sessions (nested delegation trees) and agent terminals. */
-export function WorkspaceFolder(props: {
-  nodeId: string;
-  workspace: Workspace;
-  sessions: Session[];
-  terminals: Terminal[];
-  delegation: DelegationIndex;
-  /** Sessions are filtered by a search: show every one. */
-  searching: boolean;
-}) {
-  const { nodeId, workspace, sessions, terminals, delegation, searching } = props;
+/** A workspace folder (or synthetic "已移除的工作区" folder) with its terminals and session trees. */
+export function WorkspaceFolder({ folder }: { folder: FolderSection }) {
+  const { key, nodeId, workspace, title, nodeSuffix, folded, more, terminals, roots, hiddenCount, totalCount, focusedRow, aggregate } = folder;
   const navigate = useNavigate();
   const online = useNode(nodeId)!.node.state === NodeState.ONLINE;
-  const seenRev = useSeenRevision();
-  const key = folderKey(nodeId, workspace.name);
-  const collapsed = useSidebarView((s) => s.folded[key] ?? false);
-  const all = useSidebarView((s) => s.more[key] ?? false);
-  const expanded = useSidebarView((s) => s.expandedParents);
-  const hideChildSessions = useSetting("hideChildSessions");
-  const shown = searching || all ? sessions : sessions.slice(0, SHOWN);
-  const open = searching || !collapsed;
-  const agg = useMemo(() => {
-    void seenRev;
-    if (open || !online) return undefined;
-    return aggregateStatus(
-      collectSubtreePlaced(sessions.map((session) => ({ nodeId, session })), delegation),
-      isUnseenCompletion,
-    );
-  }, [open, online, nodeId, sessions, delegation, seenRev]);
+  const open = !folded;
 
   const openTerminal = async () => {
-    const res = await attempt("无法打开终端", () => nodeApi(nodeId).terminals.createTerminal({ workspace: workspace.name }));
+    const res = await attempt("无法打开终端", () => nodeApi(nodeId).terminals.createTerminal({ workspace: workspace!.name }));
     if (res) void navigate({ to: "/t/$node/$terminal", params: { node: nodeId, terminal: res.terminal!.name.slice("terminals/".length) } });
   };
+
+  const headerButton = (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={() => sidebarView.toggleFolded(key)}
+      title={workspace ? (nodeSuffix ? `${workspace.path} · ${nodeSuffix}` : workspace.path) : undefined}
+      className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-(--sidebar-row-content-inset) text-left outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+    >
+      {/* The folder's mark gives way to the chevron while the header is hovered or focused. */}
+      <span className="relative flex size-4 shrink-0 items-center justify-center text-sidebar-muted-foreground">
+        <span className="flex transition-opacity group-has-focus-visible/ws-head:opacity-0 group-hover/ws-head:opacity-0">
+          {open ? <FolderOpenIcon className="size-3.5" /> : <FolderIcon className="size-3.5" />}
+        </span>
+        <ChevronRightIcon
+          className={cn(
+            "absolute size-3.5 opacity-0 transition group-has-focus-visible/ws-head:opacity-100 group-hover/ws-head:opacity-100",
+            open && "rotate-90",
+          )}
+        />
+      </span>
+      <span
+        className={cn(
+          "min-w-0 flex-1 truncate text-[13px]",
+          online && workspace ? "text-sidebar-foreground/80" : "text-sidebar-muted-foreground",
+        )}
+      >
+        {title}
+        {nodeSuffix && <span className="text-sidebar-muted-foreground text-xs"> · {nodeSuffix}</span>}
+      </span>
+      {aggregate && (
+        <AggregateDot
+          kind={aggregate}
+          className="me-0.5 group-has-focus-visible/ws-head:invisible group-hover/ws-head:invisible pointer-coarse:invisible"
+        />
+      )}
+    </button>
+  );
 
   return (
     <li className={cn("list-none", open && "mb-1.5")}>
       <div className="group/ws-head relative">
-        <WorkspaceMenu nodeId={nodeId} workspace={workspace} sessions={sessions} onOpenTerminal={() => void openTerminal()}>
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={() => sidebarView.toggleFolded(key)}
-            title={workspace.path}
-            className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-(--sidebar-row-content-inset) text-left outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        {workspace ? (
+          <WorkspaceMenu
+            nodeId={nodeId}
+            workspace={workspace}
+            sessions={roots.map((r) => r.placed.session)}
+            onOpenTerminal={() => void openTerminal()}
           >
-            {/* The folder's mark gives way to the chevron while the header is hovered or focused. */}
-            <span className="relative flex size-4 shrink-0 items-center justify-center text-sidebar-muted-foreground">
-              <span className="flex transition-opacity group-has-focus-visible/ws-head:opacity-0 group-hover/ws-head:opacity-0">
-                {open ? <FolderOpenIcon className="size-3.5" /> : <FolderIcon className="size-3.5" />}
-              </span>
-              <ChevronRightIcon
-                className={cn(
-                  "absolute size-3.5 opacity-0 transition group-has-focus-visible/ws-head:opacity-100 group-hover/ws-head:opacity-100",
-                  open && "rotate-90",
-                )}
-              />
-            </span>
-            <span
-              className={cn(
-                "min-w-0 flex-1 truncate text-[13px]",
-                online ? "text-sidebar-foreground/80" : "text-sidebar-muted-foreground",
-              )}
-            >
-              {workspace.title}
-            </span>
-            {agg && (
-              <AggregateDot
-                kind={agg}
-                className="me-0.5 group-has-focus-visible/ws-head:invisible group-hover/ws-head:invisible pointer-coarse:invisible"
-              />
-            )}
-          </button>
-        </WorkspaceMenu>
-        <span className="absolute top-1 right-1.5 flex items-center opacity-0 focus-within:opacity-100 group-hover/ws-head:opacity-100 pointer-coarse:opacity-100">
-          <Hint label="新会话">
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              className="text-sidebar-muted-foreground hover:text-sidebar-foreground"
-              render={<Link to="/" search={{ node: nodeId, workspace: workspace.name }} />}
-              aria-label={`在 ${workspace.title} 新建会话`}
-            >
-              <PlusIcon />
-            </Button>
-          </Hint>
-        </span>
+            {headerButton}
+          </WorkspaceMenu>
+        ) : (
+          headerButton
+        )}
+        {workspace && (
+          <span className="absolute top-1 right-1.5 flex items-center opacity-0 focus-within:opacity-100 group-hover/ws-head:opacity-100 pointer-coarse:opacity-100">
+            <Hint label="新会话">
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="text-sidebar-muted-foreground hover:text-sidebar-foreground"
+                render={<Link to="/" search={{ node: nodeId, workspace: workspace.name }} />}
+                aria-label={`在 ${workspace.title} 新建会话`}
+              >
+                <PlusIcon />
+              </Button>
+            </Hint>
+          </span>
+        )}
       </div>
-      {open && (
+      {open ? (
         <ul className="flex flex-col">
           {terminals.map((t) => (
             <TerminalRow key={t.name} nodeId={nodeId} terminal={t} />
           ))}
-          {shown.map((s) => (
-            <SessionTree key={s.name} node={treeOf({ nodeId, session: s }, delegation, expanded, searching || hideChildSessions)} />
+          {roots.map((node) => (
+            <SessionTree key={sessionKey(node.placed.nodeId, node.placed.session.name)} node={node} />
           ))}
-          {!searching && sessions.length > SHOWN && (
+          {totalCount > SHOWN && (
             <li className="list-none">
               <button
                 type="button"
-                onClick={() => sidebarView.setMore(key, !all)}
-                title={all ? undefined : `还有 ${sessions.length - shown.length} 个会话`}
+                onClick={() => sidebarView.setMore(key, !more)}
+                title={more ? undefined : `还有 ${hiddenCount} 个会话`}
                 className="flex h-8 w-full cursor-pointer items-center rounded-lg ps-[34px] text-[13px] text-sidebar-muted-foreground/80 outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               >
-                {all ? "收起" : "更多"}
+                {more ? "收起" : "更多"}
               </button>
             </li>
           )}
         </ul>
+      ) : (
+        focusedRow && (
+          <ul className="flex flex-col">
+            <SessionTree node={focusedRow} />
+          </ul>
+        )
       )}
     </li>
   );

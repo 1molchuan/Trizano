@@ -8,7 +8,6 @@ import { WorkspaceSchema } from "@trizano/proto/node/v1/workspace";
 
 import type { NodeData } from "~/state/store";
 
-import { NodeState } from "@trizano/proto/hub/v1/node";
 import { TerminalSchema } from "@trizano/proto/node/v1/terminal";
 
 import {
@@ -16,12 +15,8 @@ import {
   REMOVED_WORKSPACE,
   activityGroups,
   aggregateStatus,
-  allSessions,
   buildDelegationIndex,
   buildSidebar,
-  byWorkspace,
-  nodeFolderLists,
-  shelves,
   sidebarOrder,
   splitCandidates,
   subtreeStats,
@@ -111,37 +106,30 @@ const nodes = {
 const order = ["a", "b"];
 const ids = (list: { session: Session }[]) => list.map((p) => p.session.name.slice("sessions/".length));
 
+function orderOf(
+  input: Partial<Omit<SidebarInput, "settings" | "view">> & {
+    nodes: Record<string, NodeData>;
+    nodeOrder: string[];
+    settings?: Partial<SidebarSettings>;
+    view?: Partial<SidebarViewState>;
+  },
+) {
+  return ids(
+    sidebarOrder({
+      nodes: input.nodes,
+      nodeOrder: input.nodeOrder,
+      settings: { ...defaultSettings, ...input.settings },
+      view: { ...emptyView, ...input.view },
+      focused: input.focused,
+      isUnread: input.isUnread ?? neverUnread,
+      now: input.now ?? 0,
+    }),
+  );
+}
+
 describe("sidebar model", () => {
-  it("shelves pinned sessions", () => {
-    const { pinned } = shelves(allSessions(nodes, order), "activity");
-    expect(ids(pinned)).toEqual(["pin", "ask"]);
-  });
-
-  it("lists each workspace's unpinned, unarchived sessions in the chosen order", () => {
-    const groups = byWorkspace(nodes.a, "activity");
-    expect(groups.get("workspaces/w1")!.map((s) => s.name)).toEqual(["sessions/new", "sessions/old"]);
-    expect(groups.get("workspaces/w2")!.map((s) => s.name)).toEqual(["sessions/busy"]);
-    expect(byWorkspace(nodes.a, "created").get("workspaces/w1")!.map((s) => s.name)).toEqual(["sessions/old", "sessions/new"]);
-  });
-
-  const view = { query: "", folded: {}, more: {} };
-
   it("walks the sidebar top to bottom, each session once", () => {
-    expect(ids(sidebarOrder(nodes, order, "activity", view))).toEqual(["pin", "ask", "new", "old", "busy", "wait"]);
-  });
-
-  it("walks only what the sidebar shows: past folded workspaces, the first six of each, or the matches of a search", () => {
-    const many = { c: node("c", ["workspaces/w"], Array.from({ length: 8 }, (_, i) => session(`s${i}`, "workspaces/w", 20 - i))) };
-    expect(ids(sidebarOrder(many, ["c"], "activity", view))).toEqual(["s0", "s1", "s2", "s3", "s4", "s5"]);
-    expect(ids(sidebarOrder(many, ["c"], "activity", { ...view, more: { "c/workspaces/w": true } }))).toHaveLength(8);
-    expect(ids(sidebarOrder(nodes, order, "activity", { ...view, folded: { "a/workspaces/w1": true } }))).toEqual([
-      "pin",
-      "ask",
-      "busy",
-      "wait",
-    ]);
-    const folded = { "c/workspaces/w": true };
-    expect(ids(sidebarOrder(many, ["c"], "activity", { query: " S7 ", folded, more: {} }))).toEqual(["s7"]);
+    expect(orderOf({ nodes, nodeOrder: order })).toEqual(["pin", "ask", "new", "old", "busy", "wait"]);
   });
 
   it("nests same-node and cross-node delegated children under their parent while lifting pinned children", () => {
@@ -169,12 +157,11 @@ describe("sidebar model", () => {
       ]),
     };
     expect(
-      ids(
-        sidebarOrder(pinnedParentNodes, ["mac"], "activity", {
-          ...view,
-          expandedParents: { "mac/sessions/parent": true },
-        }),
-      ),
+      orderOf({
+        nodes: pinnedParentNodes,
+        nodeOrder: ["mac"],
+        view: { expandedParents: { "mac/sessions/parent": true } },
+      }),
     ).toEqual(["parent", "child"]);
   });
 
@@ -199,30 +186,7 @@ describe("sidebar model", () => {
     const index = buildDelegationIndex(deep, ["mac"], "activity");
     // The running leaf at depth 5 opens every parent above it and counts towards the root.
     expect(subtreeStats("mac/sessions/d0", index)).toEqual({ total: MAX_TREE_DEPTH + 2, running: 1, waiting: 0 });
-    expect(ids(sidebarOrder(deep, ["mac"], "activity", view))).toEqual(chain.map((s) => s.title));
-  });
-
-  it("lists a machine's matches only, and nothing for a machine without any", () => {
-    const withTerminal: NodeData = {
-      ...nodes.a,
-      terminals: {
-        "terminals/t": create(TerminalSchema, { name: "terminals/t", title: "claude shell", agent: "claude", workspace: "workspaces/w2" }),
-        "terminals/s": create(TerminalSchema, { name: "terminals/s", title: "zsh", agent: "", workspace: "workspaces/w1" }),
-      },
-    };
-    const none = new Set<string>();
-    const all = nodeFolderLists("a", withTerminal, "activity", "", none);
-    expect(all.shown.map((w) => w.name)).toEqual(["workspaces/w1", "workspaces/w2"]);
-    expect(all.terminals.get("workspaces/w1")!.map((t) => t.name)).toEqual(["terminals/s"]);
-    expect(all.terminals.get("workspaces/w2")!.map((t) => t.name)).toEqual(["terminals/t"]);
-    const found = nodeFolderLists("a", withTerminal, "activity", "shell", none);
-    expect(found.shown.map((w) => w.name)).toEqual(["workspaces/w2"]);
-    expect(found.sessions.size).toBe(0);
-    expect(nodeFolderLists("a", withTerminal, "activity", "zsh", none).shown.map((w) => w.name)).toEqual(["workspaces/w1"]);
-    expect(nodeFolderLists("a", withTerminal, "activity", "OLD", none).sessions.get("workspaces/w1")!.map((s) => s.name)).toEqual(["sessions/old"]);
-    expect(nodeFolderLists("b", nodes.b, "activity", "shell", none).shown).toEqual([]);
-    const offline = { ...nodes.b, node: create(NodeSchema, { name: "nodes/off", state: NodeState.OFFLINE }), workspaces: {}, sessions: {} };
-    expect(nodeFolderLists("off", offline, "activity", "wait", none).shown).toEqual([]);
+    expect(orderOf({ nodes: deep, nodeOrder: ["mac"] })).toEqual(chain.map((s) => s.title));
   });
 
   it("excludes docked terminals from sidebar folder lists", () => {
@@ -233,11 +197,10 @@ describe("sidebar model", () => {
         "terminals/docked": create(TerminalSchema, { name: "terminals/docked", title: "pane-zsh", workspace: "workspaces/w2", docked: true }),
       },
     };
-    const none = new Set<string>();
-    const all = nodeFolderLists("a", withTerminals, "activity", "", none);
-    expect(all.terminals.get("workspaces/w1")?.map((t) => t.name)).toEqual(["terminals/standalone"]);
-    expect(all.terminals.get("workspaces/w2")).toBeUndefined();
-    expect(nodeFolderLists("a", withTerminals, "activity", "pane-zsh", none).shown).toEqual([]);
+    const res = sidebar({ nodes: { a: withTerminals }, nodeOrder: ["a"] });
+    if (res.body.kind !== "machine") return;
+    expect(res.body.nodes[0]!.folders[0]!.terminals.map((t) => t.name)).toEqual(["terminals/standalone"]);
+    expect(res.body.nodes[0]!.folders[1]!.terminals).toEqual([]);
   });
 
   it("offers every listed session not already open in the split tree, most recently active first", () => {
@@ -408,5 +371,46 @@ describe("sidebar model", () => {
       ["a/workspaces/w1", "w1", ["idleParent", "keptArchived"]],
       [`a/${REMOVED_WORKSPACE}`, "已移除的工作区", ["orphanArchived"]],
     ]);
+  });
+
+  it("sidebarOrder: matches screen order across parent collapse, folded workspace focused row, and listShut", () => {
+    const orderNodes = {
+      a: node("a", ["workspaces/w1", "workspaces/w2"], [
+        session("parent", "workspaces/w1", 20),
+        session("child", "workspaces/w1", 19, { parent: { nodeId: "a", session: "sessions/parent", hopCount: 0 } }),
+        session("other", "workspaces/w1", 18),
+        session("w2s", "workspaces/w2", 10),
+      ]),
+    };
+
+    // Collapsed parent skips child; expanded parent includes child right after parent.
+    expect(orderOf({ nodes: orderNodes, nodeOrder: ["a"] })).toEqual(["parent", "other", "w2s"]);
+    expect(
+      orderOf({
+        nodes: orderNodes,
+        nodeOrder: ["a"],
+        view: { expandedParents: { "a/sessions/parent": true } },
+      }),
+    ).toEqual(["parent", "child", "other", "w2s"]);
+
+    // Folded workspace contributes nothing when unfocused, and only the focused session (even nested) when focused.
+    expect(
+      orderOf({
+        nodes: orderNodes,
+        nodeOrder: ["a"],
+        view: { folded: { "a/workspaces/w1": true } },
+      }),
+    ).toEqual(["w2s"]);
+    expect(
+      orderOf({
+        nodes: orderNodes,
+        nodeOrder: ["a"],
+        view: { folded: { "a/workspaces/w1": true } },
+        focused: { nodeId: "a", sessionName: "sessions/child" },
+      }),
+    ).toEqual(["child", "w2s"]);
+
+    // Shut list contributes nothing.
+    expect(orderOf({ nodes: orderNodes, nodeOrder: ["a"], view: { listShut: true } })).toEqual([]);
   });
 });

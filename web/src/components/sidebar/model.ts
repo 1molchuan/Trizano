@@ -1,6 +1,5 @@
-// Which sessions the sidebar lists, where and in what order: the pinned and
-// running shelves across machines, delegation parent-child trees, activity
-// triage list, and each workspace's own sessions.
+// Which sessions the sidebar lists, where and in what order: the pinned shelf,
+// delegation parent-child trees, groupings, filters, and flat screen-order walk.
 
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 
@@ -153,59 +152,11 @@ export function allSessions(nodes: Record<string, NodeData>, nodeOrder: string[]
   );
 }
 
-/** The shelf above the machines: pinned sessions from every machine. */
-export function shelves(all: Placed[], sort: SessionSort): { pinned: Placed[] } {
-  return {
-    pinned: sortPlaced(
-      all.filter((p) => p.session.pinned),
-      sort,
-    ),
-  };
-}
-
 /** Sessions or terminals by workspace, keeping their order. */
 export function groupByWorkspace<T extends { workspace: string }>(list: T[]): Map<string, T[]> {
   const groups = new Map<string, T[]>();
   for (const x of list) groups.set(x.workspace, [...(groups.get(x.workspace) ?? []), x]);
   return groups;
-}
-
-/** A machine's listed, unpinned sessions by workspace, each list sorted. */
-export function byWorkspace(data: NodeData, sort: SessionSort): Map<string, Session[]> {
-  return groupByWorkspace(sortSessions(Object.values(data.sessions).filter((s) => listed(s) && !s.pinned), sort));
-}
-
-/** The lists whose items' titles hold query, which is trimmed; the others go. */
-export function matching<T extends { title: string }>(groups: Map<string, T[]>, query: string): Map<string, T[]> {
-  if (!query) return groups;
-  return new Map(
-    [...groups]
-      .map(([ws, list]) => [ws, list.filter((x) => matchesQuery(x.title, query))] as const)
-      .filter(([, list]) => list.length > 0),
-  );
-}
-
-/**
- * What a machine's folder lists: its top-level sessions and live terminals by
- * workspace, and the workspaces it shows. A search keeps only the matches and
- * the workspaces holding them, so a machine with none shows nothing.
- */
-export function nodeFolderLists(nodeId: string, data: NodeData, sort: SessionSort, query: string, nested: Set<string>) {
-  const workspaces = sortedWorkspaces(data);
-  const grouped = byWorkspace(data, sort);
-  const sessions = query
-    ? matching(grouped, query)
-    : new Map([...grouped].map(([ws, list]) => [ws, list.filter((s) => !nested.has(sessionKey(nodeId, s.name)))] as const));
-  const terminals = matching(
-    groupByWorkspace(
-      Object.values(data.terminals)
-        .filter((t) => !t.docked)
-        .sort((a, b) => (a.createTime ? timestampMs(a.createTime) : 0) - (b.createTime ? timestampMs(b.createTime) : 0)),
-    ),
-    query,
-  );
-  const shown = query ? workspaces.filter((ws) => sessions.has(ws.name) || terminals.has(ws.name)) : workspaces;
-  return { workspaces, sessions, terminals, shown };
 }
 
 /** Every listed session not already open in the split tree, most recently active first. */
@@ -405,53 +356,49 @@ export function activityGroups(
   return { working, completed };
 }
 
+function walkTrees(trees: readonly TreeNode[], out: Placed[]) {
+  for (const t of trees) {
+    out.push(t.placed);
+    if (t.open) walkTrees(t.children, out);
+  }
+}
+
+function walkFolders(folders: readonly FolderSection[], out: Placed[]) {
+  for (const f of folders) {
+    if (f.folded) {
+      if (f.focusedRow) out.push(f.focusedRow.placed);
+    } else {
+      walkTrees(f.roots, out);
+    }
+  }
+}
+
 /**
- * The sessions as the sidebar shows them top to bottom, each once: what the
- * previous and next session commands walk.
+ * The sessions as the sidebar shows them top to bottom, each once: pre-order
+ * flattening of buildSidebar, used by the previous and next session commands.
  */
-export function sidebarOrder(
-  nodes: Record<string, NodeData>,
-  nodeOrder: string[],
-  sort: SessionSort,
-  view: Pick<SidebarView, "query" | "folded" | "more"> & Partial<Pick<SidebarView, "expandedParents">>,
-  hideChildSessions = false,
-): Placed[] {
-  const query = view.query.trim();
-  const found = (s: Session) => matchesQuery(s.title, query);
-  const index = buildDelegationIndex(nodes, nodeOrder, sort);
-  const { pinned } = shelves(
-    allSessions(nodes, nodeOrder).filter(
-      (p) => found(p.session) && (!hideChildSessions || query !== "" || !index.nested.has(sessionKey(p.nodeId, p.session.name))),
-    ),
-    sort,
-  );
-  const expanded = view.expandedParents ?? {};
-
-  const walkTree = (placed: Placed): Placed[] => {
-    const k = sessionKey(placed.nodeId, placed.session.name);
-    const out: Placed[] = [placed];
-    if (hideChildSessions && !query) return out;
-    const kids = index.childrenByParent.get(k) ?? [];
-    const stats = subtreeStats(k, index);
-    const open = expanded[k] ?? (stats.running > 0 || stats.waiting > 0);
-    if (!open && !query) return out;
-    for (const child of kids) out.push(...walkTree(child));
-    return out;
-  };
-
-  const rest = nodeOrder.flatMap((nodeId) => {
-    const data = nodes[nodeId]!;
-    const groups = byWorkspace(data, sort);
-    return sortedWorkspaces(data).flatMap((ws) => {
-      const key = folderKey(nodeId, ws.name);
-      const raw = groups.get(ws.name) ?? [];
-      const roots = query ? raw.filter(found) : raw.filter((s) => !index.nested.has(sessionKey(nodeId, s.name)));
-      const shown = query ? roots : view.folded[key] ? [] : view.more[key] ? roots : roots.slice(0, SHOWN);
-      return shown.flatMap((session) => (query ? [{ nodeId, session }] : walkTree({ nodeId, session })));
-    });
-  });
-  const pinnedWalk = query ? pinned : pinned.flatMap((p) => walkTree(p));
-  return [...pinnedWalk, ...rest];
+export function sidebarOrder(input: SidebarInput): Placed[] {
+  const model = buildSidebar(input);
+  if (model.shut) return [];
+  const out: Placed[] = [];
+  walkTrees(model.pinned, out);
+  switch (model.body.kind) {
+    case "machine":
+      for (const m of model.body.nodes) {
+        if (!m.folded) walkFolders(m.folders, out);
+      }
+      break;
+    case "workspace":
+      walkFolders(model.body.folders, out);
+      break;
+    case "time":
+    case "status":
+      for (const g of model.body.groups) {
+        if (!g.folded) walkTrees(g.roots, out);
+      }
+      break;
+  }
+  return out;
 }
 
 /** Builds the complete sidebar render structure: pinned trees plus the active grouping's sections. */
