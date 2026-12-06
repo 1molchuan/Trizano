@@ -16,6 +16,7 @@ import {
   defaultDiscussionForMode,
   entryKindLabel,
   isDiscussionSession,
+  modeIsWritable,
   roleLabel,
   uniqueParticipantName,
 } from "~/lib/discussion";
@@ -108,6 +109,19 @@ describe("discussion helpers", () => {
     expect(roleLabel(oxfordMode, "judge")).toBe("裁判");
     expect(roleLabel(reviewMode, "reviewer")).toBe("评审者");
     expect(entryKindLabel(DiscussionEntryKind.SYNTHESIS)).toBe("主席总结");
+  });
+
+  it("detects writable modes from mode.writable or legacy role.canEdit", () => {
+    expect(modeIsWritable(committeeMode)).toBe(false);
+    expect(modeIsWritable(create(DiscussionModeSchema, { id: "impl", writable: true }))).toBe(true);
+    expect(
+      modeIsWritable(
+        create(DiscussionModeSchema, {
+          id: "legacy",
+          roles: [{ id: "coder", canEdit: true }],
+        }),
+      ),
+    ).toBe(true);
   });
 
   it("deduplicates participant names skipping occupied suffixes", () => {

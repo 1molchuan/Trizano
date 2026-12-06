@@ -65,8 +65,10 @@ export function modeSourceLabel(source: string, overridesBuiltin = false): strin
   }
 }
 
-export function modeHasEditableRole(mode: DiscussionMode): boolean {
-  return mode.roles.some((r) => r.canEdit);
+export const WRITABLE_MODE_HINT = "讨论室会在独立分支 discussion/… 里改动，不影响当前分支";
+
+export function modeIsWritable(mode: DiscussionMode): boolean {
+  return mode.writable || mode.roles.some((r) => r.canEdit);
 }
 
 /** Picks `base` or `base #2`, `base #3`, ... skipping any name already in `existing`. */

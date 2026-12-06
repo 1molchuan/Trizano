@@ -103,7 +103,7 @@ export function DiscussionGraphCard({
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <span className="shrink-0 text-[11px] text-muted-foreground">产出：</span>
             {graph.artifacts.map((path) => {
-              const label = path.split("/").pop() || path;
+              const label = path.split(/[\\/]/).pop() || path;
               const pillCls =
                 "inline-flex max-w-full items-center gap-1 rounded-full border border-border/80 bg-background/70 px-2 py-0.5 font-mono text-[11px] text-foreground";
               return onOpenFile ? (
