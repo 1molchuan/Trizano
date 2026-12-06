@@ -394,9 +394,6 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     var editConfirm by remember(nodeId, sessionName) { mutableStateOf<PendingEditConfirm?>(null) }
     var editSubmitting by remember(nodeId, sessionName) { mutableStateOf(false) }
 
-    LaunchedEffect(running) {
-        if (!running) stoppingCount = 0
-    }
     val loadedItems = timeline?.items
     LaunchedEffect(edit?.item, loadedItems) {
         if (edit != null && loadedItems != null && loadedItems.none { it.id == edit.item }) {
@@ -451,7 +448,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                 this.attachments += attachments
                 this.restoreFiles = restoreFiles
             }).getOrThrow()
-            if (res.hasSession()) store.putSession(nodeId, res.session)
+            store.putSession(nodeId, res.session)
             store.updateDraft(nodeId, sessionName) { it.exitEdit() }
             lastTouchedMs = System.currentTimeMillis()
             snackbar.showSnackbar(
@@ -1047,7 +1044,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                         } catch (e: Exception) {
                             snackbar.showSnackbar("无法中断：${reason(e)}")
                         } finally {
-                            stoppingCount = (stoppingCount - 1).coerceAtLeast(0)
+                            stoppingCount--
                         }
                     }
                 },
@@ -2275,8 +2272,8 @@ private fun EditConfirmDialog(
         preview.filesCount > 0
     val filesUnavailable = preview.filesAvailability == CheckpointAvailability.CHECKPOINT_AVAILABILITY_TOO_LARGE ||
         preview.filesAvailability == CheckpointAvailability.CHECKPOINT_AVAILABILITY_UNAVAILABLE
-    val laterTurns = (preview.droppedTurns - 1).coerceAtLeast(0)
-    val keptTurns = (pending.edit.turnIndex - 1).coerceAtLeast(0)
+    val laterTurns = preview.droppedTurns - 1
+    val keptTurns = pending.edit.turnIndex - 1
     val extra = LocalExtra.current
 
     val notices = buildList {
@@ -2286,17 +2283,7 @@ private fun EditConfirmDialog(
         if (preview.truncation == ConversationTruncation.CONVERSATION_TRUNCATION_REBUILD) {
             add("$agentName 不支持原生截断，会开新会话并用前 $keptTurns 轮记录重建上下文")
         }
-        if (filesUnavailable) {
-            add(
-                preview.filesUnavailableReason.ifBlank {
-                    if (preview.filesAvailability == CheckpointAvailability.CHECKPOINT_AVAILABILITY_TOO_LARGE) {
-                        "当前非 Git 目录体积过大，无法回退文件"
-                    } else {
-                        "缺少可用的文件快照，无法回退文件"
-                    }
-                },
-            )
-        }
+        if (filesUnavailable) add(preview.filesUnavailableReason)
     }
 
     AlertDialog(
