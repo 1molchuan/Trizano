@@ -14,7 +14,6 @@ import { closeFileTab } from "~/components/panes/files/FileEditor";
 import { DiscussionGraphCard } from "~/components/session/timeline/DiscussionGraphCard";
 import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
-import { Hint } from "~/components/ui/hint";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Switch } from "~/components/ui/switch";
 import {
@@ -272,18 +271,16 @@ export function DiscussionSetup({
           </span>
           <span className="font-medium text-foreground text-sm">多智能体讨论室</span>
           {selectedMode && (
-            <Hint label={writable ? WRITABLE_MODE_HINT : undefined} side="bottom">
-              <span
-                className={cn(
-                  "rounded-full px-2 py-0.5 text-[11px]",
-                  writable
-                    ? "border border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300"
-                    : "bg-clay/10 text-clay",
-                )}
-              >
-                {writable ? "可写（独立分支）" : "全员只读"}
-              </span>
-            </Hint>
+            <span
+              className={cn(
+                "rounded-full px-2 py-0.5 text-[11px]",
+                writable
+                  ? "border border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300"
+                  : "bg-clay/10 text-clay",
+              )}
+            >
+              {writable ? "可写（独立分支）" : "全员只读"}
+            </span>
           )}
         </div>
       </div>

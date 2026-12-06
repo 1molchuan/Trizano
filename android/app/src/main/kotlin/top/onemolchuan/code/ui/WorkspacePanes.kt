@@ -1089,18 +1089,7 @@ private fun FilePreviewPane(
                 CircularProgressIndicator(Modifier.size(24.dp))
             }
             error != null -> Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("无法读取文件：$error", color = cs.error)
-                    Muted(path)
-                    PillChip(
-                        label = if (pathCopied) "已复制路径" else "复制路径",
-                        onClick = {
-                            clipboard.setText(AnnotatedString(path))
-                            pathCopied = true
-                        },
-                        textColor = if (pathCopied) extra.success else cs.onSurface,
-                    )
-                }
+                Text("无法读取文件：$error", color = cs.error)
             }
             bitmap != null -> {
                 Column(
