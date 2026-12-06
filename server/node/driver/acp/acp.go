@@ -1635,11 +1635,12 @@ func stepsItem(id string, in *structpb.Struct) *nodev1.Item {
 	return &nodev1.Item{Id: id, Body: &nodev1.Item_Todos{Todos: list}}
 }
 
+// todoState reads ACP's plan statuses and agy's update_steps ones, which end in "done".
 func todoState(status string) nodev1.TodoState {
 	switch status {
 	case "in_progress":
 		return nodev1.TodoState_TODO_STATE_IN_PROGRESS
-	case "completed":
+	case "completed", "done":
 		return nodev1.TodoState_TODO_STATE_COMPLETED
 	}
 	return nodev1.TodoState_TODO_STATE_PENDING
