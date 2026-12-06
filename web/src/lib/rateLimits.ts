@@ -59,9 +59,11 @@ export function sortRateLimitAccounts(accounts: readonly RateLimitAccount[]): Ra
 }
 
 /**
- * Merges agent rate limits across nodes: drops snapshots older than 72 hours,
- * deduplicates by (agent, account_key) keeping the latest update_time (or keeps
- * per-node when account_key is empty), and sorts into a stable display order.
+ * Merges agent rate limits across nodes: drops usage-billed entries, windowless
+ * snapshots, and snapshots older than 72 hours; retains ERROR entries that still
+ * carry historical windows; deduplicates by (agent, account_key) keeping the
+ * latest update_time (or keeps per-node when account_key is empty); and sorts
+ * into a stable display order.
  */
 export function mergeRateLimits(
   nodes: Record<string, Pick<NodeData, "node" | "rateLimits">>,
@@ -73,6 +75,7 @@ export function mergeRateLimits(
     const data = nodes[id];
     if (!data) continue;
     for (const limits of Object.values(data.rateLimits)) {
+      if (limits.status === RateLimitStatus.USAGE_BILLED || limits.windows.length === 0) continue;
       const updatedAtMs = limits.updateTime ? timestampMs(limits.updateTime) : 0;
       if (updatedAtMs > 0 && nowMs - updatedAtMs > STALE_AFTER_MS) continue;
       const key = limits.accountKey ? `${limits.agent}\0${limits.accountKey}` : `${limits.agent}\0node:${id}`;
@@ -98,13 +101,12 @@ export function tightestWindow(windows: readonly RateLimitWindow[]): RateLimitWi
 }
 
 /**
- * Picks up to `limit` accounts for compact bars: ignores USAGE_BILLED and
- * windowless entries, selects the tightest accounts first, then re-sorts them
- * into fixed display order so slots do not jump around.
+ * Picks up to `limit` accounts for the concentric quota ring: selects the
+ * tightest accounts first, then re-sorts them into fixed display order so
+ * rings do not jump around.
  */
-export function selectBarAccounts(accounts: readonly RateLimitAccount[], limit = 2): RateLimitAccount[] {
-  const eligible = accounts.filter((a) => a.limits.status !== RateLimitStatus.USAGE_BILLED && a.limits.windows.length > 0);
-  const byTightness = [...eligible].sort((a, b) => {
+export function selectRingAccounts(accounts: readonly RateLimitAccount[], limit = 3): RateLimitAccount[] {
+  const byTightness = [...accounts].sort((a, b) => {
     const diff = tightestWindow(b.limits.windows)!.usedPercent - tightestWindow(a.limits.windows)!.usedPercent;
     if (diff !== 0) return diff;
     return agentRank(a.limits.agent) - agentRank(b.limits.agent);

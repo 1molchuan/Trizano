@@ -405,12 +405,19 @@ private fun formatUsageUsd(v: Double): String = when {
 
 private const val RATE_LIMIT_STALE_MS = 72L * 3600_000L
 
-private data class RateLimitAccount(
+internal data class RateLimitAccount(
     val key: String,
     val nodeId: String,
     val nodeTitle: String,
     val limits: AgentRateLimits,
     val updatedAtMs: Long,
+)
+
+private val RateLimitAccountOrder = compareBy<RateLimitAccount>(
+    { rateLimitAgentRank(it.limits.agent) },
+    { it.limits.agent },
+    { it.limits.accountLabel.ifEmpty { it.limits.plan } },
+    { it.key },
 )
 
 private fun rateLimitAgentRank(agent: String): Int = when (agent) {
@@ -422,11 +429,12 @@ private fun rateLimitAgentRank(agent: String): Int = when (agent) {
 
 private fun timestampToMs(ts: Timestamp): Long = ts.seconds * 1000L + ts.nanos / 1_000_000L
 
-private fun mergeRateLimits(nodes: Map<String, NodeData>, nowMs: Long): List<RateLimitAccount> {
+internal fun mergeRateLimits(nodes: Map<String, NodeData>, nowMs: Long): List<RateLimitAccount> {
     val merged = LinkedHashMap<String, RateLimitAccount>()
     for ((nodeId, data) in nodes) {
         val nodeTitle = data.node.title.ifEmpty { nodeId }
         for (limits in data.rateLimits.values) {
+            if (limits.status == RateLimitStatus.RATE_LIMIT_STATUS_USAGE_BILLED || limits.windowsList.isEmpty()) continue
             val updatedAtMs = if (limits.hasUpdateTime()) timestampToMs(limits.updateTime) else 0L
             if (updatedAtMs > 0L && nowMs - updatedAtMs > RATE_LIMIT_STALE_MS) continue
             val key = if (limits.accountKey.isNotEmpty()) "${limits.agent}\u0000${limits.accountKey}" else "${limits.agent}\u0000node:$nodeId"
@@ -436,15 +444,23 @@ private fun mergeRateLimits(nodes: Map<String, NodeData>, nowMs: Long): List<Rat
             }
         }
     }
-    return merged.values.sortedWith(
-        compareBy<RateLimitAccount>(
-            { rateLimitAgentRank(it.limits.agent) },
-            { it.limits.agent },
-            { it.limits.accountLabel.ifEmpty { it.limits.plan } },
-            { it.key },
-        ),
-    )
+    return merged.values.sortedWith(RateLimitAccountOrder)
 }
+
+internal fun tightestWindow(windows: List<RateLimitWindow>): RateLimitWindow {
+    val main = windows.filter { it.name.isEmpty() }
+    val pool = main.ifEmpty { windows }
+    return pool.maxBy { it.usedPercent }
+}
+
+internal fun selectRingAccounts(accounts: List<RateLimitAccount>, limit: Int = 3): List<RateLimitAccount> =
+    accounts
+        .sortedWith(
+            compareByDescending<RateLimitAccount> { tightestWindow(it.limits.windowsList).usedPercent }
+                .thenBy { rateLimitAgentRank(it.limits.agent) },
+        )
+        .take(limit)
+        .sortedWith(RateLimitAccountOrder)
 
 @Composable
 private fun RateLimitsSection(
@@ -522,10 +538,6 @@ private fun RateLimitAccountCard(account: RateLimitAccount, nowMs: Long) {
                         color = extra.warning,
                     )
                 }
-            }
-
-            if (limits.status == RateLimitStatus.RATE_LIMIT_STATUS_USAGE_BILLED) {
-                Muted("按量计费")
             }
 
             if (limits.windowsList.isNotEmpty()) {
