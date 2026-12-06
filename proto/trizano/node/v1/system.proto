@@ -151,6 +151,22 @@ message NodeSettings {
   bool disable_auto_title = 2;
   // Optional extra instructions appended to the session title generation prompt.
   string title_instructions = 3;
+  // User-defined ACP agents offered by this node alongside built-in agents.
+  repeated CustomAgent custom_agents = 4;
+}
+
+// CustomAgent configures a user-defined ACP agent launched over stdio.
+message CustomAgent {
+  // Unique agent identifier; lowercase ASCII letters, digits, and hyphens only.
+  string id = 1;
+  // Display name shown in clients.
+  string title = 2;
+  // Executable name on PATH or absolute path to launch the ACP agent.
+  string command = 3;
+  // Command-line arguments passed to command when probing and starting sessions.
+  repeated string args = 4;
+  // Extra environment variables passed to the process, each in "KEY=VALUE" form.
+  repeated string env = 5;
 }
 
 message AgentSettings {

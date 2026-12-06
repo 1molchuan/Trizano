@@ -3,6 +3,10 @@ package node
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -203,6 +207,70 @@ func TestSettingsChanged(t *testing.T) {
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatal("no SettingsChanged")
+		}
+	}
+}
+
+func buildFakeACP(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "fakeacp")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	cmd := exec.Command("go", "build", "-o", bin, "../hub/testdata/fakeacp")
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("build fakeacp: %v", err)
+	}
+	return bin
+}
+
+func TestCustomAgentAddAndRemove(t *testing.T) {
+	bin := buildFakeACP(t)
+	n := openNode(t, t.TempDir(), newAgentLog())
+	defer n.Close()
+
+	_, err := n.UpdateSettings(t.Context(), &nodev1.NodeSettings{
+		CustomAgents: []*nodev1.CustomAgent{{
+			Id:      "my-acp",
+			Title:   "My ACP",
+			Command: bin,
+			Args:    []string{"acp"},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	waitProbed(t, n, "my-acp")
+	got := agentOf(t, n, "my-acp")
+	if got.Title != "My ACP" || got.UnavailableReason != "" || len(got.Models) == 0 || len(got.Modes) == 0 {
+		t.Fatalf("probed custom agent = %v", got)
+	}
+
+	if _, err := n.UpdateSettings(t.Context(), &nodev1.NodeSettings{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range n.sessions.RefreshAgents(t.Context(), false) {
+		if a.Id == "my-acp" {
+			t.Fatalf("deleted custom agent still listed: %v", a)
+		}
+	}
+}
+
+func TestCustomAgentValidation(t *testing.T) {
+	n := openNode(t, t.TempDir(), newAgentLog())
+	defer n.Close()
+
+	cases := map[string]*nodev1.CustomAgent{
+		"duplicate builtin id": {Id: "one", Title: "One", Command: "/bin/sh"},
+		"invalid id format":    {Id: "My_Agent", Title: "Bad", Command: "/bin/sh"},
+		"missing command":      {Id: "my-acp", Title: "Missing", Command: "/nonexistent/custom-acp"},
+	}
+	for name, ca := range cases {
+		_, err := n.UpdateSettings(t.Context(), &nodev1.NodeSettings{CustomAgents: []*nodev1.CustomAgent{ca}})
+		if connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("%s: got %v, want InvalidArgument", name, err)
 		}
 	}
 }
