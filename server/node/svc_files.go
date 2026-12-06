@@ -60,10 +60,7 @@ func (s fileService) ReadExternalFile(ctx context.Context, req *nodev1.ReadExter
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
 	}
-	roots := files.AgentDirs(home)
-	if s.n.layout.Root != "" {
-		roots = append(roots, filepath.Join(s.n.layout.Root, "discussions"))
-	}
+	roots := append(files.AgentDirs(home), filepath.Join(s.n.layout.Root, "discussions"))
 	wss := s.n.workspaces.list()
 	for _, ws := range wss {
 		roots = append(roots, ws.Path)
