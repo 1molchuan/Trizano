@@ -1018,8 +1018,15 @@ func sameSettings(a, b *nodev1.Session) bool {
 	return a.Model == b.Model && a.Mode == b.Mode && a.Plan == b.Plan && maps.Equal(a.Options, b.Options)
 }
 
-func (s *Session) Interrupt(ctx context.Context) error {
-	return s.do(ctx, func() error {
+// Interrupt stops the running turn. With withdrawIfOnlyThinking it returns
+// once the turn has ended, and gives the turn's user message when the turn
+// held nothing but it and the agent's thinking and was withdrawn (see
+// InterruptRequest.withdraw_if_only_thinking).
+func (s *Session) Interrupt(ctx context.Context, withdrawIfOnlyThinking bool) (*nodev1.UserMessage, error) {
+	if withdrawIfOnlyThinking {
+		return nil, errEditPending
+	}
+	return nil, s.do(ctx, func() error {
 		if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {
 			return connect.NewError(connect.CodeFailedPrecondition, "没有正在进行的对话")
 		}

@@ -5,6 +5,7 @@ package trizano.node.v1;
 import "google/protobuf/timestamp.proto";
 import "trizano/node/v1/agent.proto";
 import "trizano/node/v1/item.proto";
+import "trizano/node/v1/review.proto";
 
 option java_multiple_files = true;
 
@@ -51,7 +52,17 @@ service SessionService {
   // Forks a session from a specific completed turn (or latest when cutoff_turn == 0).
   rpc ForkSession(ForkSessionRequest) returns (ForkSessionResponse);
   // Rewinds an idle session back to a specific completed turn.
-  rpc RewindSession(RewindSessionRequest) returns (RewindSessionResponse);
+  // Deprecated: use EditMessage.
+  rpc RewindSession(RewindSessionRequest) returns (RewindSessionResponse) {
+    option deprecated = true;
+  }
+  // Tells what EditMessage would do for a user message, changing nothing.
+  rpc PreviewEdit(PreviewEditRequest) returns (PreviewEditResponse);
+  // Drops the turn the user message `item` starts and every later turn,
+  // restores the files those turns changed when asked, then sends text and
+  // attachments as a new turn. With neither, the message is withdrawn. A
+  // running turn is interrupted first.
+  rpc EditMessage(EditMessageRequest) returns (EditMessageResponse);
   // Lists discovered cross-agent SKILL.md skills (global and workspace-scoped).
   rpc ListSkills(ListSkillsRequest) returns (ListSkillsResponse);
   // Lists built-in, user, and workspace discussion modes, including broken ones with their error.
@@ -454,9 +465,18 @@ message SendMessageResponse {
 
 message InterruptRequest {
   string session = 1;
+  // Withdraw the running turn when, by the time it ends, it holds nothing but
+  // its user message and the agent's thinking and the agent's conversation can
+  // drop it losslessly (CONVERSATION_TRUNCATION_RESET or _NATIVE). The call
+  // then returns once the turn has ended.
+  bool withdraw_if_only_thinking = 2;
 }
 
-message InterruptResponse {}
+message InterruptResponse {
+  // The withdrawn turn's user message, for the client to put back into its
+  // composer; unset when the turn was stopped and kept.
+  UserMessage withdrawn_message = 1;
+}
 
 message AnswerPromptRequest {
   string session = 1;
@@ -787,6 +807,74 @@ message RewindSessionRequest {
 message RewindSessionResponse {
   Session session = 1;
   int32 dropped_turns = 2;
+}
+
+message PreviewEditRequest {
+  string session = 1;
+  // Id of the user message that starts the turn to edit: the turn's first user
+  // message, not a watch callback.
+  string item = 2;
+}
+
+message PreviewEditResponse {
+  // Turns EditMessage would drop: the item's turn and every later one.
+  int32 dropped_turns = 1;
+  // Queued messages EditMessage would clear.
+  int32 queued_messages = 2;
+  // A turn is running and would be interrupted first.
+  bool running = 3;
+  ConversationTruncation truncation = 4;
+  CheckpointAvailability files_availability = 5;
+  // Why files cannot be restored, when files_availability is not AVAILABLE.
+  string files_unavailable_reason = 6;
+  // Files restore_files would write, each differing on disk from its state
+  // before the item's turn; paths are relative to the session's directory.
+  repeated ReviewFile files = 7;
+}
+
+// How the agent's own conversation loses the dropped turns.
+enum ConversationTruncation {
+  CONVERSATION_TRUNCATION_UNSPECIFIED = 0;
+  // Every turn goes: a new native conversation starts, nothing is lost.
+  CONVERSATION_TRUNCATION_RESET = 1;
+  // The agent drops the turns itself (Codex thread/revert, Claude
+  // --resume-session-at).
+  CONVERSATION_TRUNCATION_NATIVE = 2;
+  // The agent cannot drop turns: a new native conversation starts with the
+  // kept turns' transcript as context.
+  CONVERSATION_TRUNCATION_REBUILD = 3;
+}
+
+enum CheckpointAvailability {
+  CHECKPOINT_AVAILABILITY_UNSPECIFIED = 0;
+  CHECKPOINT_AVAILABILITY_AVAILABLE = 1;
+  // The directory is no git work tree and holds too much to snapshot.
+  CHECKPOINT_AVAILABILITY_TOO_LARGE = 2;
+  // The dropped turns have no usable checkpoint: they ran before checkpoints
+  // were taken, or the commit a checkpoint refers to is gone.
+  CHECKPOINT_AVAILABILITY_UNAVAILABLE = 3;
+}
+
+message EditMessageRequest {
+  string session = 1;
+  // As in PreviewEditRequest.
+  string item = 2;
+  // The new message. With no text and no attachments the message is withdrawn
+  // and no turn starts.
+  string text = 3;
+  // Attachment ids uploaded through POST /attachments, or the edited message's
+  // own.
+  repeated string attachments = 4;
+  // Write back the files the dropped turns changed, as they were before the
+  // item's turn. FAILED_PRECONDITION when no checkpoint allows it.
+  bool restore_files = 5;
+}
+
+message EditMessageResponse {
+  Session session = 1;
+  int32 dropped_turns = 2;
+  // Turn sequence of the new turn; 0 when the message was withdrawn.
+  int64 turn_seq = 3;
 }
 
 message Skill {

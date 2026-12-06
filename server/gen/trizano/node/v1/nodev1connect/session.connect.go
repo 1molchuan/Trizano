@@ -90,6 +90,10 @@ const (
 	// SessionServiceRewindSessionProcedure is the procedure name of the SessionService's RewindSession
 	// RPC.
 	SessionServiceRewindSessionProcedure = "/trizano.node.v1.SessionService/RewindSession"
+	// SessionServicePreviewEditProcedure is the procedure name of the SessionService's PreviewEdit RPC.
+	SessionServicePreviewEditProcedure = "/trizano.node.v1.SessionService/PreviewEdit"
+	// SessionServiceEditMessageProcedure is the procedure name of the SessionService's EditMessage RPC.
+	SessionServiceEditMessageProcedure = "/trizano.node.v1.SessionService/EditMessage"
 	// SessionServiceListSkillsProcedure is the procedure name of the SessionService's ListSkills RPC.
 	SessionServiceListSkillsProcedure = "/trizano.node.v1.SessionService/ListSkills"
 	// SessionServiceListDiscussionModesProcedure is the procedure name of the SessionService's
@@ -278,6 +282,20 @@ var (
 			Procedure:  SessionServiceRewindSessionProcedure,
 		}
 	})
+	sessionServicePreviewEditSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("PreviewEdit"),
+			Procedure:  SessionServicePreviewEditProcedure,
+		}
+	})
+	sessionServiceEditMessageSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("EditMessage"),
+			Procedure:  SessionServiceEditMessageProcedure,
+		}
+	})
 	sessionServiceListSkillsSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -364,7 +382,17 @@ type SessionServiceClient interface {
 	// Forks a session from a specific completed turn (or latest when cutoff_turn == 0).
 	ForkSession(context.Context, *v1.ForkSessionRequest) (*v1.ForkSessionResponse, error)
 	// Rewinds an idle session back to a specific completed turn.
+	// Deprecated: use EditMessage.
+	//
+	// Deprecated: do not use.
 	RewindSession(context.Context, *v1.RewindSessionRequest) (*v1.RewindSessionResponse, error)
+	// Tells what EditMessage would do for a user message, changing nothing.
+	PreviewEdit(context.Context, *v1.PreviewEditRequest) (*v1.PreviewEditResponse, error)
+	// Drops the turn the user message `item` starts and every later turn,
+	// restores the files those turns changed when asked, then sends text and
+	// attachments as a new turn. With neither, the message is withdrawn. A
+	// running turn is interrupted first.
+	EditMessage(context.Context, *v1.EditMessageRequest) (*v1.EditMessageResponse, error)
 	// Lists discovered cross-agent SKILL.md skills (global and workspace-scoped).
 	ListSkills(context.Context, *v1.ListSkillsRequest) (*v1.ListSkillsResponse, error)
 	// Lists built-in, user, and workspace discussion modes, including broken ones with their error.
@@ -427,7 +455,17 @@ type SessionServiceHandler interface {
 	// Forks a session from a specific completed turn (or latest when cutoff_turn == 0).
 	ForkSession(context.Context, *v1.ForkSessionRequest) (*v1.ForkSessionResponse, error)
 	// Rewinds an idle session back to a specific completed turn.
+	// Deprecated: use EditMessage.
+	//
+	// Deprecated: do not use.
 	RewindSession(context.Context, *v1.RewindSessionRequest) (*v1.RewindSessionResponse, error)
+	// Tells what EditMessage would do for a user message, changing nothing.
+	PreviewEdit(context.Context, *v1.PreviewEditRequest) (*v1.PreviewEditResponse, error)
+	// Drops the turn the user message `item` starts and every later turn,
+	// restores the files those turns changed when asked, then sends text and
+	// attachments as a new turn. With neither, the message is withdrawn. A
+	// running turn is interrupted first.
+	EditMessage(context.Context, *v1.EditMessageRequest) (*v1.EditMessageResponse, error)
 	// Lists discovered cross-agent SKILL.md skills (global and workspace-scoped).
 	ListSkills(context.Context, *v1.ListSkillsRequest) (*v1.ListSkillsResponse, error)
 	// Lists built-in, user, and workspace discussion modes, including broken ones with their error.
@@ -471,6 +509,8 @@ func RegisterSessionServiceHandler(server *connect.Server, svc SessionServiceHan
 		connect.Method{Spec: sessionServiceImportNativeSessionSpec(), Handler: adapter.importNativeSession},
 		connect.Method{Spec: sessionServiceForkSessionSpec(), Handler: adapter.forkSession},
 		connect.Method{Spec: sessionServiceRewindSessionSpec(), Handler: adapter.rewindSession},
+		connect.Method{Spec: sessionServicePreviewEditSpec(), Handler: adapter.previewEdit},
+		connect.Method{Spec: sessionServiceEditMessageSpec(), Handler: adapter.editMessage},
 		connect.Method{Spec: sessionServiceListSkillsSpec(), Handler: adapter.listSkills},
 		connect.Method{Spec: sessionServiceListDiscussionModesSpec(), Handler: adapter.listDiscussionModes},
 		connect.Method{Spec: sessionServicePreviewDiscussionSpec(), Handler: adapter.previewDiscussion},
@@ -577,6 +617,14 @@ func (UnimplementedSessionServiceHandler) ForkSession(context.Context, *v1.ForkS
 
 func (UnimplementedSessionServiceHandler) RewindSession(context.Context, *v1.RewindSessionRequest) (*v1.RewindSessionResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.SessionService.RewindSession is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) PreviewEdit(context.Context, *v1.PreviewEditRequest) (*v1.PreviewEditResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.SessionService.PreviewEdit is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) EditMessage(context.Context, *v1.EditMessageRequest) (*v1.EditMessageResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.SessionService.EditMessage is not implemented")
 }
 
 func (UnimplementedSessionServiceHandler) ListSkills(context.Context, *v1.ListSkillsRequest) (*v1.ListSkillsResponse, error) {
@@ -794,6 +842,22 @@ func (c *sessionServiceClient) ForkSession(ctx context.Context, req *v1.ForkSess
 func (c *sessionServiceClient) RewindSession(ctx context.Context, req *v1.RewindSessionRequest) (*v1.RewindSessionResponse, error) {
 	var res v1.RewindSessionResponse
 	if err := c.client.CallUnary(ctx, sessionServiceRewindSessionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) PreviewEdit(ctx context.Context, req *v1.PreviewEditRequest) (*v1.PreviewEditResponse, error) {
+	var res v1.PreviewEditResponse
+	if err := c.client.CallUnary(ctx, sessionServicePreviewEditSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) EditMessage(ctx context.Context, req *v1.EditMessageRequest) (*v1.EditMessageResponse, error) {
+	var res v1.EditMessageResponse
+	if err := c.client.CallUnary(ctx, sessionServiceEditMessageSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -1131,6 +1195,30 @@ func (h sessionServiceHandler) rewindSession(ctx context.Context, _ connect.Spec
 		return err
 	}
 	res, err := h.svc.RewindSession(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) previewEdit(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.PreviewEditRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.PreviewEdit(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) editMessage(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.EditMessageRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.EditMessage(ctx, &req)
 	if err != nil {
 		return err
 	}

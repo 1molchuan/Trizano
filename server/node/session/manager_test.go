@@ -490,7 +490,7 @@ func TestTurnEnd(t *testing.T) {
 	if err := s.Send(t.Context(), "long", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Interrupt(t.Context()); err != nil {
+	if _, err := s.Interrupt(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
