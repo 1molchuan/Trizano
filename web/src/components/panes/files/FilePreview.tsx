@@ -29,7 +29,7 @@ import { copyText } from "~/components/session/SessionActions";
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
 import { Skeleton } from "~/components/ui/skeleton";
 import { isDesktop } from "~/lib/desktop";
-import { isMarkdown, isPdf, langOf } from "~/lib/fileIcon";
+import { isDocx, isMarkdown, isPdf, langOf } from "~/lib/fileIcon";
 import { useHighlightedLines } from "~/lib/highlight";
 import { openLocally } from "~/lib/openLocal";
 import { useSetting } from "~/lib/settings";
@@ -71,6 +71,7 @@ export function FilePreview(props: {
   const node = useNode(nodeId)!.node;
   const external = isExternalPath(path);
   const pdf = isPdf(path);
+  const docx = !external && isDocx(path);
   const hasText = props.text !== undefined;
   const [read, setRead] = useState<Read>();
   // What the page shows carries the refresh, so a changed image loads again; a download needs none.
@@ -83,7 +84,7 @@ export function FilePreview(props: {
   };
 
   useEffect(() => {
-    if (pdf || hasText) return;
+    if (pdf || docx || hasText) return;
     let live = true;
     readShown(nodeId, workspace.name, path)
       .then(
@@ -93,7 +94,7 @@ export function FilePreview(props: {
     return () => {
       live = false;
     };
-  }, [nodeId, workspace.name, path, version, pdf, hasText]);
+  }, [nodeId, workspace.name, path, version, pdf, docx, hasText]);
 
   if (pdf) {
     if (navigator.pdfViewerEnabled) {
@@ -105,6 +106,13 @@ export function FilePreview(props: {
         ? { label: "用本机默认程序打开", run: () => openLocally(node, workspace, path, "open") }
         : { label: "下载", run: () => download(url({ download: true })) };
     return <PaneEmpty action={action}>无法预览此文件。</PaneEmpty>;
+  }
+
+  if (docx) {
+    const action = isDesktop()
+      ? { label: "用本机默认程序打开", run: () => openLocally(node, workspace, path, "open") }
+      : { label: "下载", run: () => download(url({ download: true })) };
+    return <DocxPreview src={url()} fallbackAction={action} />;
   }
 
   const renderText = (text: string, truncated = false) => (
@@ -137,15 +145,7 @@ export function FilePreview(props: {
   if (props.text !== undefined) return renderText(props.text);
 
   // The previous file stays up while a refresh reads this one again; another file starts from the skeleton.
-  if (read?.path !== path) {
-    return (
-      <div className="flex flex-col gap-2.5 p-4">
-        <Skeleton className="h-4 w-3/5" />
-        <Skeleton className="h-4 w-4/5" />
-        <Skeleton className="h-4 w-2/5" />
-      </div>
-    );
-  }
+  if (read?.path !== path) return <FileSkeleton />;
   if ("error" in read) {
     return (
       <PaneEmpty icon={FileQuestionIcon} action={external ? { label: "复制路径", run: () => void copyText(path, "已复制路径") } : undefined}>
@@ -173,6 +173,61 @@ export function FilePreview(props: {
   }
 
   return renderText(file.text, file.truncated);
+}
+
+function FileSkeleton() {
+  return (
+    <div className="flex flex-col gap-2.5 p-4">
+      <Skeleton className="h-4 w-3/5" />
+      <Skeleton className="h-4 w-4/5" />
+      <Skeleton className="h-4 w-2/5" />
+    </div>
+  );
+}
+
+/** Renders a workspace .docx file with docx-preview into white pages on a neutral gray background. */
+function DocxPreview({ src, fallbackAction }: { src: string; fallbackAction: { label: string; run: () => void } }) {
+  const container = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState<{ src: string; error?: string }>();
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const res = await fetch(src);
+      if (!res.ok) throw new Error((await res.text()).trim() || `读取文件失败（${res.status}）`);
+      const [buf, { renderAsync }] = await Promise.all([res.arrayBuffer(), import("docx-preview")]);
+      if (!live || !container.current) return;
+      await renderAsync(buf, container.current);
+      if (live) setState({ src });
+    })().catch((err) => {
+      if (live) setState({ src, error: err instanceof Error ? err.message : String(err) });
+    });
+    return () => {
+      live = false;
+    };
+  }, [src]);
+
+  if (state?.src === src && state.error !== undefined) {
+    return <PaneEmpty action={fallbackAction}>{state.error}</PaneEmpty>;
+  }
+
+  const loading = state?.src !== src;
+  return (
+    <div className="relative size-full">
+      {loading && (
+        <div className="absolute inset-0">
+          <FileSkeleton />
+        </div>
+      )}
+      <div
+        ref={container}
+        className={cn(
+          "pane-scroll size-full overflow-auto bg-[#e5e5e5] dark:bg-[#2a2a2a] [&_.docx-wrapper]:w-max! [&_.docx-wrapper]:min-w-full! [&_.docx-wrapper]:min-h-full! [&_.docx-wrapper]:bg-transparent!",
+          loading && "invisible",
+        )}
+      />
+    </div>
+  );
 }
 
 /** Fitted into the pane; a click shows it at full size. */
