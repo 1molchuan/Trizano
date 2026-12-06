@@ -96,7 +96,7 @@ export function ImportNativeDialog({
             发现并导入本机 CLI 会话
           </DialogTitle>
           <DialogDescription>
-            扫描工作区「{workspaceTitle}」的原生会话：Claude Code 与 Codex 只读本地记录，OpenCode、Antigravity 等 ACP 智能体由它们自己列出。导入后可直接续聊。
+            扫描工作区「{workspaceTitle}」的本机原生会话，导入后可直接续聊。
           </DialogDescription>
         </DialogHeader>
         <DialogPanel className="flex flex-col gap-3">
