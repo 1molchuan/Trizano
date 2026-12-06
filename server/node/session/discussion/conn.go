@@ -892,12 +892,20 @@ func (c *Conn) handleScriptReq(req scriptReq) {
 		req.reply <- scriptResp{text: content, found: found, err: err}
 
 	case reqWriteFile:
-		wsRel, err := c.writeRoomFile(req.path, req.text)
+		written, err := c.writeRoomFile(req.path, req.text)
 		if err == nil {
-			run.tree.addArtifact(wsRel)
+			run.tree.addArtifact(written)
 			c.emitGraph()
 		}
-		req.reply <- scriptResp{text: wsRel, err: err}
+		req.reply <- scriptResp{text: written, err: err}
+
+	case reqDiff:
+		if c.worktreePath == "" {
+			req.reply <- scriptResp{}
+			return
+		}
+		diff, err := c.backend.Diff(c.ctx, c.worktreePath)
+		req.reply <- scriptResp{text: diff, err: err}
 	}
 }
 
@@ -928,26 +936,37 @@ func (c *Conn) readRoomFile(raw string) (string, bool, error) {
 	return string(data), err == nil, err
 }
 
-// writeRoomFile writes raw (relative to the room dir, or prefixed with it)
-// and returns the workspace-relative path. Dry runs only record the path.
+// writeRoomFile writes raw (relative to room_dir, or prefixed with it) into
+// the node-private room directory and returns the written path. Dry runs only
+// record the path without touching disk.
 func (c *Conn) writeRoomFile(raw, text string) (string, error) {
-	sub := strings.TrimPrefix(path.Clean(raw), c.cfg.RoomDir+"/")
-	if !filepath.IsLocal(filepath.FromSlash(sub)) {
+	dir := filepath.Clean(c.cfg.RoomDir)
+	cleaned := filepath.Clean(filepath.FromSlash(raw))
+	sub := cleaned
+	if rel, err := filepath.Rel(dir, cleaned); err == nil && filepath.IsLocal(rel) && rel != "." {
+		sub = rel
+	}
+	if !filepath.IsLocal(sub) || sub == "." {
 		return "", fmt.Errorf("room.write: 路径 %q 越出讨论室目录 %s", raw, c.cfg.RoomDir)
 	}
-	wsRel := path.Join(c.cfg.RoomDir, sub)
+	full := filepath.Join(dir, sub)
 	if c.workspaceDir == "" {
-		return wsRel, nil
+		return full, nil
 	}
-	root, err := os.OpenRoot(c.workspaceDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return "", err
 	}
 	defer root.Close()
-	if err := root.MkdirAll(filepath.FromSlash(path.Dir(wsRel)), 0o755); err != nil {
-		return "", err
+	if subDir := filepath.Dir(sub); subDir != "." {
+		if err := root.MkdirAll(subDir, 0o755); err != nil {
+			return "", err
+		}
 	}
-	return wsRel, root.WriteFile(filepath.FromSlash(wsRel), []byte(text), 0o644)
+	return full, root.WriteFile(sub, []byte(text), 0o644)
 }
 
 func (c *Conn) handleScriptDone(done scriptDone) {

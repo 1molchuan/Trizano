@@ -214,7 +214,7 @@ def run(room):
 	}
 }
 
-// P3 #5: all 5 built-in modes complete dry-run with human_checkpoints off and on; committee writes summary.md.
+// P3 #5 & Q2 #7: all 5 built-in modes complete dry-run with human_checkpoints off and on, and produce no artifacts.
 func TestDryRunAllBuiltinModesCheckpoints(t *testing.T) {
 	modeIDs := []string{"committee", "oxford", "review", "moderated", "knockout"}
 	for _, id := range modeIDs {
@@ -251,16 +251,8 @@ func TestDryRunAllBuiltinModesCheckpoints(t *testing.T) {
 				if !human && sawCheckpoint {
 					t.Fatalf("unexpected checkpoint prompt when human=false\n%s", res.Format())
 				}
-				if id == "committee" {
-					hasSummary := false
-					for _, a := range res.Graph.GetArtifacts() {
-						if strings.HasSuffix(a, "/summary.md") {
-							hasSummary = true
-						}
-					}
-					if !hasSummary {
-						t.Fatalf("committee artifacts = %v, want summary.md", res.Graph.GetArtifacts())
-					}
+				if arts := res.Graph.GetArtifacts(); len(arts) != 0 {
+					t.Fatalf("%s artifacts = %v, want none", id, arts)
 				}
 			})
 		}

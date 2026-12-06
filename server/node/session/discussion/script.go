@@ -36,6 +36,7 @@ const (
 	reqMark
 	reqReadFile
 	reqWriteFile
+	reqDiff
 )
 
 type seeKind int
@@ -280,7 +281,7 @@ func (r *roomVal) Hash() (uint32, error) { return 0, errors.New("unhashable type
 func (r *roomVal) AttrNames() []string {
 	return []string{
 		"ask", "ask_user", "budget", "by_role", "chair",
-		"cost", "dir", "elapsed", "entries", "human", "link", "mark",
+		"cost", "diff", "dir", "elapsed", "entries", "human", "link", "mark",
 		"participants", "read", "rounds", "say", "stage", "steers", "topic", "write",
 	}
 }
@@ -325,6 +326,8 @@ func (r *roomVal) Attr(name string) (starlark.Value, error) {
 		return starlark.NewBuiltin("room.read", r.builtinRead), nil
 	case "write":
 		return starlark.NewBuiltin("room.write", r.builtinWrite), nil
+	case "diff":
+		return starlark.NewBuiltin("room.diff", r.builtinDiff), nil
 	}
 
 	st, err := r.readState()
@@ -424,6 +427,17 @@ func (r *roomVal) builtinWrite(_ *starlark.Thread, _ *starlark.Builtin, args sta
 		return nil, err
 	}
 	resp, err := r.send(scriptReq{kind: reqWriteFile, path: p, text: text})
+	if err != nil {
+		return nil, err
+	}
+	return starlark.String(resp.text), nil
+}
+
+func (r *roomVal) builtinDiff(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	if err := starlark.UnpackPositionalArgs("room.diff", args, kwargs, 0); err != nil {
+		return nil, err
+	}
+	resp, err := r.send(scriptReq{kind: reqDiff})
 	if err != nil {
 		return nil, err
 	}
