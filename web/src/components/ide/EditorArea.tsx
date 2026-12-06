@@ -13,7 +13,7 @@ import { FileBreadcrumb } from "~/components/panes/files/FileBreadcrumb";
 import { FileMenuItems } from "~/components/panes/files/FileMenuItems";
 import { FileTabs } from "~/components/panes/files/FileTabs";
 import { RunButton } from "~/components/panes/files/RunButton";
-import { closeFileTab, ExternalPath, OpenFile, saveFile, useEditsFile } from "~/components/panes/files/FileEditor";
+import { closeFileTab, ExternalPath, MarkdownModeButton, OpenFile, saveFile, useEditsFile } from "~/components/panes/files/FileEditor";
 import { filesView } from "~/components/panes/files/files";
 import { Hint } from "~/components/ui/hint";
 import { Kbd } from "~/components/ui/kbd";
@@ -72,6 +72,7 @@ export function EditorArea(props: {
             onSelect={(path) => panes.selectFile(key, path)}
             onClose={(path) => void closeFileTab(key, path)}
           />
+          {files.active && <MarkdownModeButton wsKey={key} path={files.active} reviewing={reviewFiles.has(files.active)} />}
           {files.active && !isExternalPath(files.active) && !isIdeSettingsPath(files.active) && (
             <RunButton nodeId={nodeId} scope={props.scope ?? `ide:${key}`} workspace={workspace} path={files.active} active />
           )}
@@ -109,7 +110,6 @@ export function EditorArea(props: {
               files={{ ...files, active: files.active }}
               scope={props.scope}
               review={review}
-              source={files.line !== undefined}
               onOpen={(path, line) => panes.showFile(key, path, line)}
               onUserEdit={() => props.scope !== undefined && panes.setFollowAgent(props.scope, false)}
               onCursor={(line, column) => props.onCursor({ path: files.active!, line, column })}

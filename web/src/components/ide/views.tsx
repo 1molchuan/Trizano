@@ -28,7 +28,7 @@ import { acceptAllReview, rejectAllReview, ReviewFileList } from "~/components/s
 import { Hint } from "~/components/ui/hint";
 import { Spinner } from "~/components/ui/spinner";
 import { consumeNewFileSignal, useNewFileSignal } from "~/lib/commands";
-import { fileIcon } from "~/lib/fileIcon";
+import { fileIcon, isMarkdown } from "~/lib/fileIcon";
 import { cn, isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { panes, wsKey } from "~/state/panes";
@@ -91,6 +91,7 @@ export function ExplorerView({ nodeId, workspace, active }: { nodeId: string; wo
     const made = await attempt("无法新建文件", () => nodeApi(nodeId).files.writeFile({ workspace: workspace.name, path, text: "", expectedSha256: "" }));
     if (!made) return;
     filesView.refresh(key);
+    if (isMarkdown(path)) panes.setMarkdownMode(key, path, "source");
     panes.showFile(key, path);
   };
 

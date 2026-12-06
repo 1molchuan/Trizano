@@ -3,6 +3,7 @@
 // what goes with it (closing and saving tabs, the agent's latest change).
 
 import { Code, ConnectError } from "@connectrpc/connect";
+import { CodeIcon, EyeIcon } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
 
 import type { Item } from "@trizano/proto/node/v1/item";
@@ -24,12 +25,14 @@ import {
   useVersion,
 } from "~/components/panes/files/files";
 import { confirm } from "~/components/ui/confirm";
+import { Hint } from "~/components/ui/hint";
 import { useIsMobile } from "~/hooks/useMediaQuery";
+import { isMarkdown } from "~/lib/fileIcon";
 import { isIdeSettingsPath } from "~/lib/ideSettings";
 import { isExternalPath } from "~/lib/paths";
 import { changesOf } from "~/lib/workLog";
 import { annotationsStore } from "~/state/annotations";
-import { panes, wsKey, type FilesState } from "~/state/panes";
+import { panes, useMarkdownMode, wsKey, type FilesState } from "~/state/panes";
 import type { ReviewEntry } from "~/state/review";
 import { useAppStore } from "~/state/store";
 import { toast } from "~/state/toast";
@@ -152,8 +155,6 @@ export function OpenFile(props: {
   files: FilesState & { active: string };
   scope: string | undefined;
   review: ReviewEntry | undefined;
-  /** Markdown as source rather than rendered. */
-  source: boolean;
   onOpen: (path: string, line?: number) => void;
   onUserEdit?: () => void;
   onCursor?: (line: number, column: number) => void;
@@ -166,7 +167,16 @@ export function OpenFile(props: {
   const reviewList = review?.review?.files ?? [];
   const external = isExternalPath(path);
   const virtualSettings = isIdeSettingsPath(path);
+  const reviewing = !virtualSettings && reviewList.some((f) => f.path === path);
   const nextReview = external || virtualSettings ? undefined : nextReviewFile(reviewList.map((f) => f.path), path);
+  const md = isMarkdown(path);
+  const mode = useMarkdownMode(key, path);
+  const showSource = mode === "source" || (mode === undefined && reviewing);
+  const dirty = editorModels.useDirty(key, path);
+
+  useEffect(() => {
+    if (md && reviewing && mode === undefined) panes.setMarkdownMode(key, path, "source");
+  }, [key, path, md, reviewing, mode]);
 
   /** A link of the Markdown file from leads from where that file is: a workspace path opens in the tree, any other read-only. */
   const openLink = (from: string, ref: string, line?: number) => {
@@ -185,12 +195,13 @@ export function OpenFile(props: {
       line={files.line}
       lineNonce={files.lineNonce}
       version={version}
-      source={props.source}
+      source={showSource}
+      text={dirty ? editorModels.dirtyText(key, path) : undefined}
       onOpenLink={openLink}
     />
   );
   const edits = useEditsFile(path);
-  if (!edits) return preview;
+  if (!edits || (md && !showSource)) return preview;
   return (
     <div ref={box} className="contents">
       <EditorTab
@@ -201,7 +212,7 @@ export function OpenFile(props: {
         line={files.line}
         lineNonce={files.lineNonce}
         revealHunkNonce={files.hunkNonce}
-        reviewing={!virtualSettings && reviewList.some((f) => f.path === path)}
+        reviewing={reviewing}
         reviewRev={Number(review?.rev ?? 0n)}
         fallback={virtualSettings ? null : preview}
         onQuote={(q) =>
@@ -230,6 +241,25 @@ export function OpenFile(props: {
         onCursor={props.onCursor}
       />
     </div>
+  );
+}
+
+/** Toggles a Markdown tab between rendered preview and source. */
+export function MarkdownModeButton({ wsKey, path, reviewing = false }: { wsKey: string; path: string; reviewing?: boolean }) {
+  const mode = useMarkdownMode(wsKey, path);
+  if (!isMarkdown(path)) return null;
+  const source = mode === "source" || (mode === undefined && reviewing);
+  return (
+    <Hint label={source ? "切换到渲染预览" : "切换到源码"} side="bottom">
+      <button
+        type="button"
+        onClick={() => panes.setMarkdownMode(wsKey, path, source ? "render" : "source")}
+        className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-muted-foreground text-xs outline-none transition-colors hover:bg-accent/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {source ? <EyeIcon className="size-3.5" /> : <CodeIcon className="size-3.5" />}
+        <span>{source ? "预览" : "源码"}</span>
+      </button>
+    </Hint>
   );
 }
 

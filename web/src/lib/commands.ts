@@ -11,13 +11,14 @@ import { useNavHistory } from "~/components/ide/history";
 import { ideLayout, useIdeLayout, type IdeView } from "~/components/ide/layout";
 import { closeFileTab, saveFile } from "~/components/panes/files/FileEditor";
 import { confirm } from "~/components/ui/confirm";
+import { isMarkdown } from "~/lib/fileIcon";
 import { IDE_SETTINGS_URI } from "~/lib/ideSettings";
 import { keysOf, run as runCommand } from "~/lib/keybindings";
 import { isExternalPath } from "~/lib/paths";
 import { isMac } from "~/lib/platform";
 import { runScript, SCRIPT_SOURCE_LABELS, scriptsForFile, useScripts, workspaceScripts as filterWorkspaceScripts } from "~/lib/scripts";
 import { setSetting, useSetting } from "~/lib/settings";
-import { DEFAULT_FILES, panes, useFiles, usePanes, wsKey } from "~/state/panes";
+import { DEFAULT_FILES, panes, useFiles, useMarkdownMode, usePanes, wsKey } from "~/state/panes";
 
 export type IdeMenuId = "file" | "edit" | "selection" | "view" | "go" | "run" | "terminal" | "help";
 
@@ -53,6 +54,7 @@ export interface IdeCommandContext {
   hasWorkspace: boolean;
   hasActiveTab: boolean;
   hasEditor: boolean;
+  isMarkdown: boolean;
   tabCount: number;
   canBack: boolean;
   canForward: boolean;
@@ -78,6 +80,7 @@ export interface IdeCommandContext {
     toggleAux(): void;
     toggleCodeWrap(): void;
     toggleMinimap(): void;
+    toggleMarkdownPreview(): void;
     navBack(): void;
     navForward(): void;
     openFilePicker(): void;
@@ -152,6 +155,15 @@ export function buildIdeCommands(ctx: IdeCommandContext): IdeCommand[] {
     { id: "view.aux", menu: "view", group: 3, title: "对话面板", keys: keysOf("pane.toggleArea"), checked: ctx.aux, disabled: !ctx.hasWorkspace, run: a.toggleAux },
     { id: "view.wordWrap", menu: "view", group: 4, title: "自动换行", keywords: ["wrap"], checked: ctx.codeWrap, run: a.toggleCodeWrap },
     { id: "view.minimap", menu: "view", group: 4, title: "小地图", keywords: ["minimap"], checked: ctx.minimap, run: a.toggleMinimap },
+    {
+      id: "view.markdownPreview",
+      menu: "view",
+      group: 4,
+      title: "切换 Markdown 预览",
+      keywords: ["markdown", "preview", "渲染", "源码"],
+      disabled: !ctx.isMarkdown,
+      run: a.toggleMarkdownPreview,
+    },
 
     // Go
     { id: "go.back", menu: "go", group: 1, title: "返回", keys: keysOf("nav.back"), keywords: ["后退", "back"], disabled: !ctx.hasWorkspace || !ctx.canBack, run: a.navBack },
@@ -300,6 +312,8 @@ export function useIdeCommands(target: IdeTarget | undefined): IdeCommand[] {
   const { scripts } = useScripts(target?.nodeId ?? "", target?.workspace.name);
 
   const active = target ? files.active : null;
+  const activeMarkdown = active !== null && isMarkdown(active);
+  const mdMode = useMarkdownMode(key, active ?? "");
   const hasEditor = target !== undefined && editorStatus !== null && editorStatus.wsKey === key && editorStatus.path === active;
   const fileScripts = useMemo(() => (target && active && !isExternalPath(active) ? scriptsForFile(scripts, active) : []), [target, scripts, active]);
   const wsScripts = useMemo(() => (target ? filterWorkspaceScripts(scripts) : []), [target, scripts]);
@@ -310,6 +324,7 @@ export function useIdeCommands(target: IdeTarget | undefined): IdeCommand[] {
         hasWorkspace: target !== undefined,
         hasActiveTab: active !== null,
         hasEditor,
+        isMarkdown: activeMarkdown,
         tabCount: target ? files.tabs.length : 0,
         canBack: nav.canBack,
         canForward: nav.canForward,
@@ -335,6 +350,7 @@ export function useIdeCommands(target: IdeTarget | undefined): IdeCommand[] {
           toggleAux: () => ideLayout.toggle("aux"),
           toggleCodeWrap: () => setSetting("codeWrap", !codeWrap),
           toggleMinimap: () => setSetting("editorMinimap", !minimap),
+          toggleMarkdownPreview: () => target && active && panes.setMarkdownMode(key, active, mdMode === "source" ? "render" : "source"),
           navBack: () => runCommand("nav.back"),
           navForward: () => runCommand("nav.forward"),
           openFilePicker: () => runCommand("file.picker"),
@@ -357,6 +373,6 @@ export function useIdeCommands(target: IdeTarget | undefined): IdeCommand[] {
           openSettingsJson: () => target && panes.showFile(key, IDE_SETTINGS_URI),
         },
       }),
-    [target, key, active, hasEditor, files.tabs.length, nav.canBack, nav.canForward, layout.sidebar, layout.panel, layout.aux, codeWrap, minimap, fileScripts, wsScripts],
+    [target, key, active, activeMarkdown, mdMode, hasEditor, files.tabs.length, nav.canBack, nav.canForward, layout.sidebar, layout.panel, layout.aux, codeWrap, minimap, fileScripts, wsScripts],
   );
 }

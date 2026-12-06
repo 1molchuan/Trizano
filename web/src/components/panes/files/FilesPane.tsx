@@ -4,11 +4,9 @@
 
 import {
   ChevronsDownUpIcon,
-  CodeIcon,
   CopyIcon,
   DownloadIcon,
   EllipsisIcon,
-  EyeIcon,
   FolderTreeIcon,
   ListTreeIcon,
   PanelsLeftRightIcon,
@@ -32,7 +30,7 @@ import { FileMenuItems } from "~/components/panes/files/FileMenuItems";
 import { FileTabs } from "~/components/panes/files/FileTabs";
 import { FileTree } from "~/components/panes/files/FileTree";
 import { RunButton } from "~/components/panes/files/RunButton";
-import { closeFileTab, ExternalPath, OpenFile, saveFile, useEditingPath, useEditsFile, useRefreshes } from "~/components/panes/files/FileEditor";
+import { closeFileTab, ExternalPath, MarkdownModeButton, OpenFile, saveFile, useEditingPath, useEditsFile, useRefreshes } from "~/components/panes/files/FileEditor";
 import { dirName, filesView, rawUrl, useFilesView } from "~/components/panes/files/files";
 import { copyText } from "~/components/session/SessionActions";
 import {
@@ -48,7 +46,6 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "~/components/ui/menu";
-import { isMarkdown } from "~/lib/fileIcon";
 import { useCommand } from "~/lib/keybindings";
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
 import { setSetting, useSetting } from "~/lib/settings";
@@ -75,13 +72,6 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
   const editingPath = useEditingPath(items, workspace, session.worktreePath, session.state === SessionState.RUNNING);
   // A file outside the workspace shows read-only, apart from the tree.
   const external = files.active !== null && isExternalPath(files.active);
-  const [sourceAsked, setSourceAsked] = useState(false);
-  // A file opened at a line shows its source, a Markdown file too, until its rendering is asked for.
-  const source = sourceAsked || files.line !== undefined;
-  const setSource = (on: boolean) => {
-    setSourceAsked(on);
-    if (!on) set({ line: undefined });
-  };
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const uploadInput = useRef<HTMLInputElement>(null);
@@ -157,6 +147,7 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
           onSelect={(path) => panes.selectFile(key, path)}
           onClose={(path) => void closeFileTab(key, path)}
         />
+        {files.active && <MarkdownModeButton wsKey={key} path={files.active} reviewing={reviewFiles.has(files.active)} />}
         {files.active && !external && <RunButton nodeId={nodeId} scope={scope} workspace={workspace} path={files.active} active={paneActive} />}
       </div>
     ) : undefined;
@@ -197,7 +188,7 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
           className="aria-pressed:bg-accent aria-pressed:text-foreground"
           onClick={() => showTree(!treeShown)}
         />
-        <FilesMenu nodeId={nodeId} workspace={workspace} files={files} source={source} onSource={setSource} onRefresh={() => filesView.refresh(key)} />
+        <FilesMenu nodeId={nodeId} workspace={workspace} files={files} onRefresh={() => filesView.refresh(key)} />
       </div>
     </div>
   );
@@ -241,7 +232,7 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
         {(files.active || !narrow) && (
           <div className="relative min-w-0 flex-1" onPointerDown={() => setFloating(false)}>
             {files.active ? (
-              <OpenFile nodeId={nodeId} workspace={workspace} files={{ ...files, active: files.active }} scope={scope} review={review} source={source} onOpen={open} />
+              <OpenFile nodeId={nodeId} workspace={workspace} files={{ ...files, active: files.active }} scope={scope} review={review} onOpen={open} />
             ) : (
               <PaneEmpty icon={FolderTreeIcon} action={files.tree ? undefined : { label: "显示文件树", run: () => showTree(true) }}>
                 {files.tree ? "在文件树里选择一个文件。" : "没有打开的文件。"}
@@ -299,8 +290,6 @@ function FilesMenu(props: {
   nodeId: string;
   workspace: Workspace;
   files: FilesState;
-  source: boolean;
-  onSource: (source: boolean) => void;
   onRefresh: () => void;
 }) {
   const { files } = props;
@@ -328,12 +317,6 @@ function FilesMenu(props: {
             自动换行
           </span>
         </MenuCheckboxItem>
-        {files.active && isMarkdown(files.active) && (
-          <MenuItem onClick={() => props.onSource(!props.source)}>
-            {props.source ? <EyeIcon /> : <CodeIcon />}
-            {props.source ? "显示渲染" : "显示源码"}
-          </MenuItem>
-        )}
         <MenuSub>
           <MenuSubTrigger>
             <PanelsLeftRightIcon className="-mx-0.5" />
