@@ -22,6 +22,7 @@ Every Session renders its history Turn by Turn:
 - **Sticky user prompts**: While scrolling through a long reply, the prompt for the current Turn pins to the top of the viewport for context.
 - **On-demand loading and search**: Opening a Session loads the latest 2 Turns; scroll to the top to load older Turns. Click the Session title or press `⌘/Ctrl+F` for **in-session search** (earlier Turns load automatically if needed).
 - **Subagent overlay**: When an agent delegates work to a Subagent session, a status card appears inline showing its progress. Click it to inspect the full Subagent stream or continue chatting in an overlay; the sidebar also displays parent/child Sessions as a tree alongside each Session's Git Worktree branch.
+- **Annotate a selection**: Select text in an agent reply and click **「批注并加入对话」** on the floating bar. Write a note (optional), then press `⌘/Ctrl+Enter` or click **「加入对话」**: the quote and note wait above the composer and go out with your next message. To ask about the passage on its own, click **「在侧栏对话中提问」**.
 
 ![Subagent session tree and isolated Worktree branches](../assets/shots/subagents.png)
 
@@ -29,7 +30,7 @@ Every Session renders its history Turn by Turn:
 
 The composer at the bottom supports:
 
-- **Quick inputs**: Type `/` to list agent slash commands and skills, or `@` to reference workspace files, Sessions, or Discussion Room participants. Paste or upload images and file attachments directly. Use the bottom-left controls to switch models (`⌘/Ctrl+Shift+M`), cycle permission modes (`⌘/Ctrl+Shift+A`), or toggle plan mode.
+- **Quick inputs**: Type `/` to list agent slash commands and skills, `@` to reference workspace files or Discussion Room participants, or `#` to delegate to an agent or reference a Session (it shows in the composer as the agent's icon and a colored name). Paste or upload images and file attachments directly. Use the bottom-left controls to switch models (`⌘/Ctrl+Shift+M`), cycle permission modes (`⌘/Ctrl+Shift+A`), or toggle plan mode.
 - **Queuing**: While a Turn is running, the composer prompts **Continue typing (Enter to queue, Alt+Enter to steer immediately)** (「继续输入（回车排队，Alt+Enter 立即插话）」). Press `Enter` to add your message to the **Queued** (「排队中」) list above the composer; queued items send sequentially once the current Turn finishes. You can edit, remove, or click **Steer now** (「立即插话」) on any queued item.
 - **Mid-turn steering**: If an agent starts drifting or needs extra constraints, press `Alt+Enter` or click **Steer** (「插话」). Drivers with native steering (Claude Code, Codex, and Discussion Rooms) inject your instruction directly into the running Turn without aborting it; other drivers automatically cancel the current Turn and re-send immediately.
 - **Stopping a Turn**: Press `Esc` while focused in the composer to stop immediately; when focus is elsewhere, press `Esc` twice within 1.5 seconds.
