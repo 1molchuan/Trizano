@@ -600,8 +600,10 @@ def run(room):
 		if cs.ReadOnly {
 			t.Fatalf("writable room participant %s has ReadOnly=true, want false", p.Id)
 		}
-		if cs.Mode != "read-only" {
-			t.Fatalf("writable room participant %s initial mode = %q, want read-only", p.Id, cs.Mode)
+		// The legacy can_edit role defaults to write=True, so its last turn ran in the write posture.
+		wantMode := map[string]string{"editor": "default", "reviewer": "read-only"}[p.Role]
+		if cs.Mode != wantMode {
+			t.Fatalf("writable room participant %s (%s) mode = %q, want %q", p.Id, p.Role, cs.Mode, wantMode)
 		}
 		if cs.WorktreePath != snap.WorktreePath {
 			t.Fatalf("participant %s WorktreePath = %q, want %q", p.Id, cs.WorktreePath, snap.WorktreePath)
