@@ -140,7 +140,7 @@ message InterruptResponse { UserMessage withdrawn_message = 1; }   // 非空 = �
 - **什么时候拍**：每轮开始（现在 `OnTurnStart` 的位置）和结束各拍一次，按会话的实际工作目录拍。**包括 worktree 会话**（现在的 `reviewTarget()` 会跳过 worktree，检查点不能跳过）。
 - **接口**（P0 定）：`Checkpoint(ctx, workspace, dir, sessionID, turn, end)`、`PreviewRestore(ctx, dir, sessionID, turns)`、`RestoreTurns(ctx, workspace, dir, sessionID, turns)`、`DropCheckpoints(sessionID, turns)`。`turns` 按时间升序，`turns[0]` 是第一条被丢的轮，恢复目标是它的开始快照。普通工作区传 `s.data.Workspace`；worktree 传空串，目录 actor 见空串就不发 `ReviewChanged`，天然不影响主工作区的审阅（节点重启后第一次碰这个目录就是回退时，也能正确发事件）。
 - **回退哪些文件**：被丢的每一轮「开始快照 vs 结束快照」的差异路径取并集，恢复成第一条被丢轮开始时的内容，当时不存在的删掉。
-  - 某轮没有结束快照（正在运行、节点重启时被中断）→ 用当前磁盘代替；节点启动恢复时给没收尾的轮补拍一次。
+  - 某轮没有结束快照（正在运行、节点重启时被中断）→ 用当前磁盘代替（节点重启不补拍：被重启打断的轮次很少，代价是从重启到回退之间你改过的文件也会算进这一轮的改动，出现在回退清单里）。
   - 轮内 commit 变了（智能体自己 commit、切了分支）→ 用 `git diff --name-only` 补上两个 commit 之间的路径。只改工作树里的文件，不动 HEAD 和 index（和 `RejectFiles` 一致）。
   - 磁盘已经等于目标内容的路径过滤掉；剩下的连同行数放进预览，你后来自己也改过的文件，在弹窗里看得到会被改掉多少。
   - 快照里的 commit 已被 gc 清掉 → `UNAVAILABLE`，不吞错误。
