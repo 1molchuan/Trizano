@@ -10,7 +10,7 @@
 
 <p align="center">
   <strong>自托管的多机编码智能体工作台。</strong><br />
-  一台常开机器做总控，把各台电脑、服务器上的 Claude Code、Codex、Antigravity、OpenCode 和 GitHub Copilot 统一管起来，Web、桌面端和安卓手机随时同步指挥。
+  一台常开机器做总控，把各台电脑、服务器上的 Claude Code、Codex、Pi、Antigravity、OpenCode、GitHub Copilot、Kimi Code、Grok Build、oh-my-pi、Hermes Agent、ZCode 以及自定义 ACP 智能体统一管起来，Web、桌面端和安卓手机随时同步指挥。
 </p>
 
 <p align="center">
@@ -53,7 +53,7 @@
     <td width="50%" valign="top">
       <img src="docs/assets/shots/discussion.png" alt="多智能体讨论室配置界面" width="100%" />
       <p><strong>可编排的多智能体讨论室</strong><br />
-      <sub>把 Claude Code、Codex、Antigravity、OpenCode 或 Copilot 拉进同一个房间开会——支持委员会、正反方辩论、评审、淘汰赛，流程也能用 Starlark 脚本自己写。</sub></p>
+      <sub>把任意受支持的智能体拉进同一个房间开会——支持委员会、正反方辩论、评审、淘汰赛，流程也能用 Starlark 脚本自己写。</sub></p>
     </td>
   </tr>
   <tr>
@@ -85,11 +85,17 @@ Trizano 直接调用各台机器上已经装好、登好账号的命令行工具
 |---|---|---|
 | **Claude Code** | `claude` | `stream-json` 加控制协议 |
 | **Codex** | `codex` | `codex app-server` JSON-RPC |
+| **Pi** | `pi` | 原生 JSONL RPC（`pi --mode rpc`） |
 | **Antigravity** | `agy` | ACP（`agy acp`） |
 | **OpenCode** | `opencode` | ACP（`opencode acp`） |
 | **GitHub Copilot** | `copilot` | ACP（`copilot --acp`） |
+| **Kimi Code** | `kimi` | ACP（`kimi acp`） |
+| **Grok Build** | `grok` | ACP（`grok --no-auto-update agent stdio`） |
+| **oh-my-pi** | `omp` | ACP（`omp acp`） |
+| **Hermes Agent** | `hermes` | ACP（`hermes acp`） |
+| **ZCode** | `zcode-acp-server` | ACP（`zcode-acp-server server`） |
 
-会话可以分叉、回滚；CLI 自己留有历史记录的，还能把它导入进来接着聊。Claude Code 和 Codex 另外能显示账号额度，也能在一轮进行中插话。
+也可以在设置里添加任意 ACP 智能体。会话可以分叉、回滚；CLI 自己留有历史记录的，还能把它导入进来接着聊。Claude Code 和 Codex 另外能显示账号额度，也能在一轮进行中插话。
 
 ### 客户端
 
@@ -111,7 +117,7 @@ Trizano 直接调用各台机器上已经装好、登好账号的命令行工具
 
 ## 快速开始
 
-先确认干活的机器上至少装好并登录了一个智能体 CLI（`claude`、`codex`、`agy`、`opencode` 或 `copilot`）。三条上手路径按需选一条，完整图文步骤见 [快速开始](https://github.com/1molchuan/Trizano/wiki/Getting-Started-zh)：
+先确认干活的机器上至少装好并登录了一个受支持的智能体 CLI（如 `claude`、`codex`、`pi`、`agy`、`opencode`、`copilot`、`kimi`、`grok`、`omp`、`hermes` 或 `zcode-acp-server`）。三条上手路径按需选一条，完整图文步骤见 [快速开始](https://github.com/1molchuan/Trizano/wiki/Getting-Started-zh)：
 
 | 路径 | 适合谁 | 怎么开始 |
 |---|---|---|

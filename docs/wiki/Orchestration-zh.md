@@ -36,10 +36,11 @@ flowchart LR
 
 ### 托管技能（`server/node/skills.go`）
 
-节点启动时调用 `ensureDelegationSkills()`，把内置的 `trizano-delegation`（`SKILL.md`）原子写入以下两个目录：
+节点启动时调用 `ensureDelegationSkills()`，把内置的 `trizano-delegation`（`SKILL.md`）原子写入以下目录：
 
 - `~/.claude/skills/trizano-delegation/SKILL.md`
 - `~/.agents/skills/trizano-delegation/SKILL.md`
+- Hermes Agent 当前生效的 `skills/trizano-delegation/SKILL.md`（`$HERMES_HOME/skills`，或 `~/.hermes/profiles/<active_profile>/skills` / `~/.hermes/skills`）：由于 Hermes 不读 `~/.agents/skills`，只要对应的 Hermes 主目录已存在，节点也会一并写入（目录不存在时不自动创建）。
 
 同时在同目录写入 `.trizano-sha256` 记录上次写入内容的哈希。节点升级后只有当现有 `SKILL.md` 哈希与 `.trizano-sha256` 一致时才会覆盖更新；只要用户手动修改过该文件，节点永不覆盖。
 
@@ -198,3 +199,4 @@ sequenceDiagram
   - 词法切分支持引号与管道/逻辑连接符（`|`、`||`、`&&`、`;`），明确拒绝换行、重定向（仅放行独立 token `2>/dev/null` 与 `2>&1`）、命令替换（`$(...)` 与反引号）及子 shell `()` / `{}`。
   - 逐段校验白名单程序与危险参数黑名单，例如对 `git` 仅放行只读子命令（如 `status`/`diff`/`log`/`show`/`branch` 查询、`tag` 查询、`remote` 查询），对 `find`/`sed`/`uniq` 拒绝就地写文件或执行外部命令的开关。
 - **模式与编排锁定**：`read_only` 会话禁止切换到任何编辑或自动放行模式（`isWriteOrAutoMode`）；同时，`orchHandler.forbidOrchMutation()`（`server/node/orch_http.go`）会拒绝所有 `read_only` 会话和讨论室参与者调用任何变更型编排方法（`delegate.start`、`discuss.{start,post,stop}`、`thread.{send,answer,cancel,archive,watch}`），统一返回 `PermissionDenied`。
+- **已知只读限制**：节点侧写操作拦截依赖底层 CLI 要么提供真只读模式（如 Codex `read-only`、Pi `read-only`、OpenCode/Kimi/oh-my-pi/ZCode `plan`，以及 Grok Build 的 `--permission-mode plan`），要么在执行工具前发起审批（`MODE_LEVEL_ASK`）。Hermes Agent 的 `edit_approval_policy` 仅拦截文件编辑工具、终端命令不经审批直接执行，部分自定义 ACP 智能体的模式级别亦无法确知；它们作为讨论室只读参与者时仍允许创建，但讨论室会在时间线上显示一条 `WARNING` 风险提示（见 [讨论室](Discussion-Rooms-zh.md)）。

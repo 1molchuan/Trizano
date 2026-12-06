@@ -359,3 +359,26 @@ type Agent struct {
 | 8 | Hermes `ModeLevels` 与用量 | 同时映射 legacy `accept_edits`/`dont_ask` | 仅映射 `configOptions` 实际使用的 `ask=ASK`、`workspace_session=ACCEPT_EDITS`、`session=FULL_ACCESS`（无只读/`plan` 模式）；`result.usage` 中 `thoughtTokens` 已含在 `outputTokens` 内，`inputTokens` 不含缓存。 |
 | 9 | omp `--add-dir` 与用量 | 未实测 `omp acp --add-dir` | 实测 `omp acp --add-dir <dir>` 正常响应 `initialize`；`result.usage` 中 `inputTokens` 不含缓存（带 `totalTokens`），标 `InputTokensExcludeCache: true`。 |
 | 10 | Pi `set_model` 通知 | 称每次先推 `thinking_level_changed` | 实测新旧模型思考能力相同时不推送，驱动不可阻塞等待该事件。 |
+
+---
+
+## 12. 实现结果与已知问题
+
+### 实现结果
+
+P0–P4 全部合入 `feat/issue10-agents` 并完成真实智能体走查：
+
+- **P0**：收编 `driver/acp` 内按智能体 ID 分散的特判为 `acp.Agent` 声明式字段，并在 `session/policy.go` 从已注册驱动派生内置智能体 ID。
+- **P1**：接入 Kimi Code、Grok Build、oh-my-pi、Hermes Agent、ZCode 五家 ACP 智能体及通用协议增强（`session.notices`、空闲自主轮次封口、`Subcommand` 尾部参数、Grok `--permission-mode plan` + `_x.ai/exit_plan_mode` 拒退、Hermes 托管技能写入、讨论室非只读/非逐项询问模式的 `WARNING` 风险提示）。
+- **P2**：新增原生 `driver/pi`（`pi --mode rpc --no-themes` JSONL），提供 `default` / `ask` / `read-only` 三档模式，内置守卫扩展 `driver/pi/guard.js` 落盘到 `<root>/pi/trizano-guard.js` 且仅在 `ask`/`read-only` 模式下经 `-e` 挂载；保留用户原有配置与扩展，支持本地会话导入与分叉。
+- **P3**：Web 与安卓端补齐新智能体品牌图标及未知 ID 的首字母哈希色徽章。
+- **P4**：支持在节点设置（`NodeSettings.custom_agents`）中增删改任意自定义 ACP 智能体并即时探测。
+- **真实智能体走查**：Kimi Code、Grok Build、Pi、oh-my-pi、Hermes Agent 五家均可正常对话；Pi、Kimi、oh-my-pi 审批批准与拒绝正常；Grok 只读计划模式未向工作区写出文件；自定义 ACP 智能体增改与探测正常。
+
+### 已知问题
+
+1. **Grok 计划模式 `_x.ai/ask_user_question`**：Grok 在计划模式下发出的 `_x.ai/ask_user_question` 反向请求尚未接入，节点当前直接返回 `MethodNotFound`。
+2. **ZCode 真实对话未验证**：开发机未安装官方 ZCode 后端，尚未在真实后端上跑过完整对话，需在 macOS 实机上验证。
+3. **Windows 上 Hermes 共享 gateway 生命周期**：Unix 下已确认不受进程组终止误伤，Windows 作业对象下的行为尚未在 Windows 实机验证。
+4. **Kimi 审批标题前缀**：Kimi 的审批卡片标题会带上 `Running:` 前缀。
+5. **安卓端自定义智能体编辑**：安卓客户端可以正常使用节点已配置的自定义 ACP 智能体，但暂不支持新增或编辑（需在 Web 或桌面端设置页操作）。

@@ -42,7 +42,8 @@ flowchart TB
 
 ### 参与者子会话与批准代理
 
-- **默认只读与可写角色**：每个参与者对应一条同节点的真实子会话。未声明 `canEdit: true` 的角色会创建 `read_only = true` 子会话，`ResolveDiscussionMode()`（`server/node/session/policy.go`）优先选取真只读模式（Codex `read-only`、OpenCode `plan`），否则选逐项询问模式（Claude `default` 并附加 `--disallowedTools Edit,Write,NotebookEdit`），只读审批由节点按 `readonly_policy.go` 自动代答（见 [多智能体编排](Orchestration-zh.md)）。声明 `canEdit: true` 的角色不设只读，走正常审批。
+- **默认只读与可写角色**：每个参与者对应一条同节点的真实子会话。未声明 `canEdit: true` 的角色会创建 `read_only = true` 子会话，`ResolveDiscussionMode()`（`server/node/session/policy.go`）优先选取真只读模式（Codex `read-only`、Pi `read-only`、OpenCode/Kimi/oh-my-pi/ZCode `plan`，以及 Grok Build 的 `plan`——底层走 `--permission-mode plan`，并由 ACP 驱动拒绝 `_x.ai/exit_plan_mode` 保持在计划模式内），否则选逐项询问模式（Claude `default` 并附加 `--disallowedTools Edit,Write,NotebookEdit`、Antigravity `default`），只读审批由节点按 `readonly_policy.go` 自动代答（见 [多智能体编排](Orchestration-zh.md)）。声明 `canEdit: true` 的角色不设只读，走正常审批。
+- **已知只读限制**：若只读参与者解析出的模式级别既不是 `READ_ONLY` 也不是 `ASK`（例如 Hermes Agent 在 `ask` 模式下终端命令仍不经询问直接执行，或部分自定义 ACP 智能体的模式级别未知），讨论室仍会照常创建子会话，同时在讨论室时间线上发出一条 `WARNING` 提示，提醒该智能体仍可能通过终端等方式修改文件。
 - **批准冒泡与同步作废**：当参与者子会话触发需要人工介入的提问或（可写角色的）工具批准时，`watchManager` 推送带 `pending_prompts` 的 `needs_input` 回调；讨论室在自身时间线生成一条代理 `Prompt`（ID 为 `proxy-<pid>-<itemId>`）。用户在讨论室直接作答时，引擎通过 `Conn.Answer()` 转发回对应子会话；若用户在子会话里直接作答，讨论室收到清理回调后自动作废该代理卡片。
 - **边界约束**：讨论室自身不写入 `usage_records`（避免与参与者子会话重复计费，仅实时聚合费用与 token 用于展示和预算）；支持通过 `ExtractTurns` 向普通编码会话做 handoff；明确拒绝 `ForkSession`、`RewindSession`、原生终端以及经 `UpdateSession` 修改 `model`/`mode`/`plan`/`options`；删除讨论室时默认归档而非硬删参与者子会话。
 

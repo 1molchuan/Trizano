@@ -57,17 +57,18 @@ cd android && ./gradlew :app:testDebugUnitTest --tests '*AgentBrandTest'
 
 ### 智能体驱动（`server/node/driver`）
 
-`driver.Driver` 接口（`Agent`、`Probe`、`Start`）有三种实现：
+`driver.Driver` 接口（`Agent`、`Probe`、`Start`）有四种实现：
 
 - `claude`：stream-json，加上 `control_request`/`control_response` 控制协议。
 - `codex`：`codex app-server` 的 JSON-RPC。
-- `acp`：Agent Client Protocol，内置的智能体注册在 `acp/acp.go`。
+- `pi`：`pi --mode rpc` 的 JSONL，守卫扩展在 `driver/pi/guard.js`，落盘到 `<root>/pi/`。
+- `acp`：Agent Client Protocol，内置的智能体注册在 `acp/acp.go`，并支持通过节点设置接入自定义 ACP 智能体。
 
 `codex` 和 `acp` 共用 `driver/rpc`。每个驱动还用 `Interactive()` 声明自己的交互式命令，用来在终端里打开智能体的原生 TUI。模型、思考力度、Fast 和模式一律通过 CLI 探测（各驱动的 `probe.go`），不要写死。
 
 ### 跨节点委派
 
-节点给会话里的智能体进程注入 `TRIZANO_CLI`（指向 `<root>/orch/trizano-h3` 副本）、`TRIZANO_SOCKET`（指向 `<root>/orch/s.sock`）、`TRIZANO_SESSION`、`TRIZANO_SESSION_TOKEN`（绑定该会话和跳数的 HMAC token），接入 hub 后还有 `TRIZANO_NODE`；同时把托管的 `trizano-delegation` 技能写进 `~/.claude/skills` 和 `~/.agents/skills`（`node/skills.go`）。智能体用 `trizano-h3 nodes|delegate|thread ...`，或通过 `trizano-h3 mcp`（内置的 MCP server）派生子会话。这些请求只发到智能体通道 `<root>/orch/s.sock` 上的 `/internal/orch/{method}`（`node/orch_http.go`），主通道与反向连接均不再挂载该路由；hub 的反向代理对外拒绝 `/nodes/{node}/internal/*`、`SystemService/Shutdown`、`SystemService/OpenControlBridge`、`SystemService/SyncRoster` 和 `SystemService/InstallBuild`（403）。跨节点调用经 hub 打开的 `SystemService.OpenControlBridge` 双向流交给 hub 转发（`node/bridge.go`、`hub/orch.go`），目标节点暂时不在注册表时返回可重试的 `Unavailable`。请求和响应的 JSON 结构定义在 `internal/orch`，跨节点跳数的上限是 `MaxCrossNodeHops`。细节见 `docs/tech-route.md` §5.5。
+节点给会话里的智能体进程注入 `TRIZANO_CLI`（指向 `<root>/orch/trizano-h3` 副本）、`TRIZANO_SOCKET`（指向 `<root>/orch/s.sock`）、`TRIZANO_SESSION`、`TRIZANO_SESSION_TOKEN`（绑定该会话和跳数的 HMAC token），接入 hub 后还有 `TRIZANO_NODE`；同时把托管的 `trizano-delegation` 技能写进 `~/.claude/skills`、`~/.agents/skills`，并在 Hermes 目录已存在时写进 Hermes 的 `skills` 目录（`node/skills.go`）。智能体用 `trizano-h3 nodes|delegate|thread ...`，或通过 `trizano-h3 mcp`（内置的 MCP server）派生子会话。这些请求只发到智能体通道 `<root>/orch/s.sock` 上的 `/internal/orch/{method}`（`node/orch_http.go`），主通道与反向连接均不再挂载该路由；hub 的反向代理对外拒绝 `/nodes/{node}/internal/*`、`SystemService/Shutdown`、`SystemService/OpenControlBridge`、`SystemService/SyncRoster` 和 `SystemService/InstallBuild`（403）。跨节点调用经 hub 打开的 `SystemService.OpenControlBridge` 双向流交给 hub 转发（`node/bridge.go`、`hub/orch.go`），目标节点暂时不在注册表时返回可重试的 `Unavailable`。请求和响应的 JSON 结构定义在 `internal/orch`，跨节点跳数的上限是 `MaxCrossNodeHops`。细节见 `docs/tech-route.md` §5.5。
 
 ### 授权（`server/hub/auth`）
 

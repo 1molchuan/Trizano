@@ -350,31 +350,35 @@ type RateLimitReader interface {
 |---|---|---|
 | `claude` | 直接启动 `claude` CLI，走 stream-json 输入输出，加 `control_request`/`control_response` 控制协议（`initialize`、`can_use_tool`、`set_permission_mode`、`set_model`、`interrupt`…）。这正是 Claude Agent SDK 在底层做的事 | orca `src/main/claude/claude-stream-json-connection.ts`、paseo `providers/claude/agent.ts`、t3code `ClaudeAdapter` |
 | `codex` | 启动 `codex app-server`，走 stdio 上的 JSONL JSON-RPC。类型照 `codex app-server generate-json-schema` 打印的 JSON schema 手写，只声明用到的字段 | paseo `codex-app-server-agent.ts`、t3code `CodexAdapter`、orca `src/main/codex/app-server/` |
-| `acp` | 通用 ACP 客户端（协议版本 1），类型照 ACP schema 手写，只含用到的部分。预置的智能体在 `acp.go` 的 `Agents` 里注册：`{ID, Title, Command, Args, Env, ProbeEnv}`，可执行文件可在节点设置里换 | orca `src/main/acp/`（含 `acp-dialects/*`）、paseo HEAD `acp-agent.ts`（Apache-2.0） |
-| 原生界面 | 不是单独的驱动，而是"智能体终端"：每个驱动用 `Interactive()` 声明自己的交互式 CLI（`claude`、`codex`、`agy`、`opencode`、`copilot`），`CreateTerminal{agent}` 在工作区的 PTY 里启动它，多个客户端可同时接入，和 shell 终端共用快照、WS 桥和 tmux 持久化。尚未做：启动时注入提示词 | orca `src/shared/agent-launch/catalog/tui-agent-config.ts` |
+| `pi` | 直接启动 `pi --mode rpc --no-themes` 走原生 JSONL RPC，不经 ACP 桥接，完整保留用户的 `~/.pi/agent/` 配置与扩展。提供 `default`（零注入完全放行）、`ask`、`read-only` 三档模式；内置守卫扩展 `driver/pi/guard.js` 在节点启动时落盘到 `<root>/pi/trizano-guard.js`，仅在 `ask`/`read-only` 模式下经 `-e` 挂载；支持 `--session`/`--fork` 与本地 JSONL 会话导入（`Importer`） | Pi 官方 RPC 文档与 `pi-coding-agent` 源码 |
+| `acp` | 通用 ACP 客户端（协议版本 1），类型照 ACP schema 手写，只含用到的部分。预置的智能体在 `acp.go` 的 `Agents` 里声明式注册，并支持在节点设置（`NodeSettings.custom_agents`）动态添加自定义 ACP 智能体，可执行文件可在节点设置里换 | orca `src/main/acp/`（含 `acp-dialects/*`）、paseo HEAD `acp-agent.ts`（Apache-2.0） |
+| 原生界面 | 不是单独的驱动，而是"智能体终端"：每个驱动用 `Interactive()` 声明自己的交互式 CLI（`claude`、`codex`、`pi`、`agy`、`opencode`、`copilot`、`kimi`、`grok`、`omp`、`hermes`、`zcode-acp`），`CreateTerminal{agent}` 在工作区的 PTY 里启动它，多个客户端可同时接入，和 shell 终端共用快照、WS 桥和 tmux 持久化。尚未做：启动时注入提示词 | orca `src/shared/agent-launch/catalog/tui-agent-config.ts` |
 
 `acp` 驱动的实现要点：
 
-- Codex 和 ACP 共用 `node/driver/rpc`：JSON-RPC 请求与应答配对、通知分发，Codex 不带 `"jsonrpc"` 字段，ACP 带 `"2.0"`。
-- 客户端不声明文件系统和终端能力，智能体用自己的工具，需要授权时走 `session/request_permission`，映射成提示卡片；中断时按协议把未决的授权回复为 cancelled。
-- 恢复会话用 `session/load`；它会重放历史，这期间的 `session/update` 全部忽略，因为节点已经存着这些 item。
-- 模型和模式按会话协商（`configOptions` 里 category 为 model 的选项，或旧的 `models`），驱动发出 `driver.Catalog`（可用目录）和 `driver.Selection`（当前选中值）事件；节点记住每个智能体最近一次的目录，用 `AgentsChanged` 推给客户端，之后新建会话就能直接选模型。
+- **声明式 `acp.Agent` 字段**：各 ACP 智能体的差异收编在 `acp.Agent` 结构体字段中，而不是在驱动逻辑里按 ID 分散特判：`Args` 与 `Subcommand` 控制前后段启动参数（让启动模式参数与 `--add-dir` 可插在子命令之前，如 Grok 的 `agent stdio`），`InteractiveArgs` 声明原生 TUI 命令，`Env`/`ProbeEnv` 负责注入或清除环境变量（`-KEY`），`ProbeSessionDirFlag` 与 `AddDirFlag` 分别指向探测会话目录与额外挂载目录；`LaunchModes` 声明需重启进程生效的模式（支持 CLI `Args` 或会话打开 `SessionMeta`），`ModeLevels` 覆盖默认模式权限分级，`AllowedImageTypes` 限制图片 MIME，`InputTokensExcludeCache` 标明用量是否不含缓存，`SessionOpenMeta` 仅留作 Antigravity 注入系统提示词扩展点。
+- **协议与通用增强**：Codex 和 ACP 共用 `node/driver/rpc`（Codex 不带 `"jsonrpc"` 字段，ACP 带 `"2.0"`）。客户端不声明文件系统和终端能力，授权经 `session/request_permission` 映射为提示卡片，中断时回复 `cancelled`；恢复会话优先 `session/resume`，其次 `session/load`（忽略重放期 `session/update`）；模型和模式经 `configOptions`（兼容旧 `models`/`modes`）协商。此外支持 `session.notices` 通知渲染、空闲自主轮次自动封口（Kimi `usage_update`、Grok `_x.ai/session_notification` `turn_completed`），以及在 Grok `plan` 模式下拒绝 `_x.ai/exit_plan_mode` 以保持只读并正常结轮。
 
 `acp` 预置的注册项：
 
-| 智能体 | 命令 |
+| 智能体 | 启动命令 |
 |---|---|
 | Antigravity | `agy acp`（agy ≥ 1.5 原生支持） |
 | OpenCode | `opencode acp` |
 | GitHub Copilot | `copilot --acp` |
+| Kimi Code | `kimi acp` |
+| Grok Build | `grok --no-auto-update agent stdio` |
+| oh-my-pi | `omp acp` |
+| Hermes Agent | `hermes acp` |
+| ZCode | `zcode-acp-server server`（需先装官方 ZCode 桌面版） |
 
-Qwen Code（`qwen --acp`）、Grok（`grok agent stdio`）等也说 ACP，但还没预置。Claude 和 Codex 也能经 ACP 适配器（`@agentclientprotocol/claude-agent-acp`、`codex-acp`）接入，作为原生驱动出问题时的备选。
+其余任意支持标准 ACP 的 CLI（如 Qwen Code `qwen --acp`，或 Claude/Codex 的 ACP 适配器）均可直接在节点设置中作为自定义 ACP 智能体添加，无需改代码。
 
 ### 5.3 原生会话发现与导入
 
 当前没有实时旁观面板外会话的 `observe` 模式，实现的是发现与导入（`DiscoverNativeSessions` / `ImportNativeSession`），把在面板外启动的原生会话导入成面板里可续聊的会话：
 
-- **Claude Code 与 Codex**：借鉴 Moshi 读取本地 transcript 的思路，`DiscoverNativeSessions` 只读扫描 `~/.claude/projects/**/*.jsonl` 与 `~/.codex/sessions/**` 中属于该工作区的记录，不起子进程；`ImportNativeSession` 把选中的会话按各自 reducer 归一化成 items 导入（或刷新），之后用原生句柄 resume。
+- **Claude Code、Codex 与 Pi**：借鉴 Moshi 读取本地 transcript 的思路，`DiscoverNativeSessions` 只读扫描 `~/.claude/projects/**/*.jsonl`、`~/.codex/sessions/**` 与 `~/.pi/agent/sessions/**`（`driver/pi/import.go`）中属于该工作区的记录，不起子进程；`ImportNativeSession` 把选中的会话按各自 reducer 归一化成 items 导入（或刷新），之后用原生句柄 resume。
 
 ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenCode 的 SQLite 表结构随版本变），而是走协议：驱动实现 `driver.Importer`，起一个智能体进程，用 `session/list` 列出该目录的会话（有的智能体连父目录的也列，会话层按工作区过滤），用 `session/load` 让它回放历史，回放经过和实时会话同一套转换成 items，用户消息开启一轮。智能体没声明 `list` 和 `loadSession` 就没有可导入的；要先登录的也不列（登录提示由探测给出）。回放里智能体没命名的 item 按位置命名，所以“同步最新”再读一遍时旧的 item 编号不变。导入后续聊走 `session/resume`。
 
@@ -394,7 +398,7 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 
 会话里的智能体可以把子任务委派给本机或其他机器上的智能体：
 
-- **注入**：节点给每个智能体进程注入 `TRIZANO_CLI`（`<root>/orch/trizano-h3` 副本）、`TRIZANO_SOCKET`（`<root>/orch/s.sock`）、`TRIZANO_SESSION`、`TRIZANO_SESSION_TOKEN`，接入 hub 后还有 `TRIZANO_NODE`。token 是绑定会话和跳数的 HMAC。节点还会把托管的 `trizano-delegation` 技能写进 `~/.claude/skills` 和 `~/.agents/skills`，用户改过的不覆盖。
+- **注入**：节点给每个智能体进程注入 `TRIZANO_CLI`（`<root>/orch/trizano-h3` 副本）、`TRIZANO_SOCKET`（`<root>/orch/s.sock`）、`TRIZANO_SESSION`、`TRIZANO_SESSION_TOKEN`，接入 hub 后还有 `TRIZANO_NODE`。token 是绑定会话和跳数的 HMAC。节点还会把托管的 `trizano-delegation` 技能写进 `~/.claude/skills`、`~/.agents/skills`，并在 Hermes 目录已存在时写进 Hermes 的 `skills` 目录（`$HERMES_HOME/skills` 或 `~/.hermes` 对应 profile），用户改过的不覆盖。
 - **入口**：智能体调用 `trizano-h3 nodes|delegate|thread ...`，或经 `trizano-h3 mcp`（stdio 上的 MCP server）调用同样的命令，可以查看机器与智能体、派生子会话、读取子会话的轮次和结果、跟进消息、回答子会话的批准和提问、等待、取消、归档（`thread archive` / `trizano_thread_archive`：只能归档自己派生且不在运行的子会话，跨节点由 hub 凭桥接来源节点核对 `parent`；`thread list` 默认不列已归档）。这些请求只发到智能体通道 `<root>/orch/s.sock` 上的 `POST /internal/orch/{method}`（`node/orch_http.go`，主通道和反向连接均不再挂载该路由），方法和消息定义在 `internal/orch`。ACP 沙箱仅挂载 `<root>/orch/`，`unsafeSubcommands` 把 `trizano-h3` 的 `serve|attach|stop|join|admin` 排除在会话级自动泛化之外。hub 的反向代理对外拒绝 `/nodes/{node}/internal/*`、`SystemService/Shutdown`、`SystemService/OpenControlBridge`、`SystemService/SyncRoster` 和 `SystemService/InstallBuild`（403）。
 - **跨节点**：节点连上 hub 后，hub 打开一条 `SystemService.OpenControlBridge` 双向流。目标是其他节点的调用经这条流交给 hub，再由 hub 调用目标节点；目标节点暂时不在注册表时返回可重试的 `Unavailable`（不误判为永久消失）。节点按入口各保留一条控制桥（以 hello 的 `entry_id` 区分，同一入口重开只替换自己那条），出站调用按 hello 从新到旧依次尝试，某个入口返回 `Unavailable` 就换下一个。跨节点最多一跳（`MaxCrossNodeHops`），防止委派成环。
 - **权限与隔离**：子会话的权限模式由 `ResolveDelegationMode`（`node/session/policy.go`）按优先级决定：显式 `--mode` > 节点设置里该智能体的委派默认模式 > 目标智能体的 `PostureAuto` / `PostureAutoEdit`（不会静默升级到 `PostureFullAuto`）> 目标默认模式，不再按父会话模式映射；节点设置里也可以指定委派时的默认模型。多个子会话并行改同一仓库时，可以各开一个 git worktree（`<repo>.worktrees/<branch>`）。
@@ -412,7 +416,7 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 - **执行**：`Conn.loop()` 仍是全部状态的唯一 owner。每个 run 起一个脚本 goroutine，原语经 channel 投递给 loop 并阻塞等回复；`ask` 统一走 `Send → Watch(armed_turn)`，派发前冻结可见范围，同批并行发言互不可见（P1 仅支持同节点，经 `discussion.Backend` 抽象隔离，留给以后接跨节点 `controlBridge`）。每批结束后检查轮数、费用、墙钟预算，超限、`run` 返回或收到 `/summarize` 时，先取消 run 的 context 并 `thread.Cancel`，等脚本退出后在新线程里跑 `finale`（5 分钟宽限）；进入「停止中」状态后迟到的回答、回调和计时器都按状态丢弃。`ask_user` 在讨论室发一道提问，等待期间暂停墙钟。脚本报错带 Starlark 回溯冒泡到时间线；节点重启时进行中的 run 标为中断。插话随下一次 `ask` 送达，run 结束时没送出去的插话随 `TurnEnded.UnconsumedSteers` 交回会话排队。发言的旧字段照旧回填（`STANCE`/`CONFIDENCE`/`STATUS`），kind 自动推导：`finale` 里的为 SYNTHESIS，`see="none"` 的为 BLIND，其余为 CROSS_EXAMINE。
 - **讨论树**：每个 run 在时间线开头有一条原地 upsert 的 `DiscussionGraph` item（`dgraph-<run id>`，`@` 单人定向不发）。节点端按执行轨迹建树：议题 → 阶段访问 → 分组（显式 `group` 或同阶段多次 `ask` 时才有，同名合并，默认名为「第 N 轮」）→ 发言和 `ask_user`；正在发言的人先占 `active` 节点，中断或失败当场标 `failed`。交叉边有 `reply`（按 `@` 推断，连到被提及者在本条可见范围内最近的一条）、`link`、`advance`。`layout.go` 算从左往右的整齐树（固定 200×56 方框、所有叶子对齐到同一列，右侧给外凸弧线留边距），每次变化整体重算；客户端只负责画：时间线里是阶段胶囊加「查看讨论树」的收起卡片，弹窗里 Web 用 SVG、安卓用 Compose Canvas 画全图，支持平移缩放，点发言节点跳回时间线条目，点「子会话」打开参与者会话。`--dry-run` 末尾用同一棵树打出 ASCII 版；建房页通过 `PreviewDiscussion` RPC 复用 `DryRunConfig`（固定种子、清空 `item_id`/`session`）返回流程示意树。
 - **编辑入口**：建房页负责发现和启动，IDE 负责编辑和验证（设计见 [discussion-modes-editing.md](discussion-modes-editing.md)）。模式网格末尾有「新建自定义模式」卡片（「让智能体帮我写」或「手动从模板创建」），每张卡片的「⋯」菜单提供「自定义此模式」（`CreateDiscussionMode` 的 `override`：在仓库 `.trizano/` 写同 id 覆盖版，`overrides_builtin` 时角标显示「已自定义」）、「基于此新建模式」、「在 IDE 中编辑」、「恢复默认」/「删除模式」（`DeleteDiscussionMode`）。节点用 hujson Patch 追加或删除清单条目，保留注释和格式，脚本写到 `.trizano/modes/<id>.star`，空白骨架是内置的 `modes/skeleton.star`。IDE 路由支持 `?file=&mode=&line=`；编辑器打开仓库清单或其引用的 `.star` 时，面包屑下方的模式预览条在打开和每次保存后重跑 `ListDiscussionModes` 与 `PreviewDiscussion`，显示阶段链或错误原文（可点击跳行），并提供「查看流程图」和「去建房试用 ↗」（新建会话页 `?kind=discussion&mode=`）。第一期只编辑仓库级模式；安卓只提供「让智能体修改此模式」。
-- **只读与可写角色**：默认只读，只读参与者建成 `Session.read_only` 的子会话，`ResolveDiscussionMode` 优先选真只读模式（Codex `read-only` 沙箱、OpenCode `plan`），没有就选逐项询问模式（Claude `default`、Antigravity `default`），不开计划模式；Claude 另加 `--disallowedTools Edit,Write,NotebookEdit`。`canEdit` 角色的子会话不设只读，模式取参与者指定的或智能体默认的，批准照常冒泡。
+- **只读与可写角色**：默认只读，只读参与者建成 `Session.read_only` 的子会话，`ResolveDiscussionMode` 优先选真只读模式（Codex `read-only` 沙箱、Pi `read-only`、OpenCode/Kimi/omp/ZCode `plan`、Grok `--permission-mode plan`），没有就选逐项询问模式（Claude `default`、Antigravity `default`），不开计划模式；Claude 另加 `--disallowedTools Edit,Write,NotebookEdit`。若解析出的模式级别既不是 `READ_ONLY` 也不是 `ASK`（如 Hermes Agent 或级别未知的自定义 ACP 智能体），照常创建子会话并在讨论室时间线发出一条 `WARNING` 风险提示。`canEdit` 角色的子会话不设只读，模式取参与者指定的或智能体默认的，批准照常冒泡。
 - **只读会话的审批由节点代答**：`read_only` 会话的待批准项在 session 层同步处理，不翻 `Attention`、不打扰用户：读、搜索、抓取类工具和 `internal/shellro` 判定为只读的 shell 命令（引号感知切段，白名单程序加危险参数黑名单，拒绝重定向、命令替换、越沙箱）选「允许一次」；编辑、写类命令、未知工具和计划确认自动拒绝并附说明；只有提问透传给用户。自动拒绝按轮次计数，讨论室在该参与者交卷时发一条轻提示。`read_only` 会话不能切到可写或自动放行模式；讨论室参与者和 `read_only` 会话不能经编排接口委派、监听或控制其他会话（`delegate`、`discuss start|post|stop`、`thread send|answer|cancel|archive|watch` 返回 PermissionDenied）。
 - **批准冒泡与插话**：参与者触发批准或提问时，讨论室收到 `needs_input` 回调并在自身时间线发出一条代理 `Prompt`；用户在讨论室回答会转发回子会话，若用户直接在子会话回答，代理 `Prompt` 自动作废。讨论进行中支持随时插话（`SendMessage` + `SEND_MODE_STEER`，支持 `@参与者` 仅唤醒被提及成员）或发送 `/summarize` 立即跳转主席总结。
 - **边界约束**：讨论室跳过 `RewriteDelegationMentions`（包含投喂给参与者的 `<discussion_context>` 提示）；讨论室自身轮次不写 `usage_records`（避免与参与者子会话重复计费，仅实时聚合费用与 token 用于展示与预算上限）；`ExtractTurns` 识别 `DiscussionEntry` 以支持向编码智能体 handoff；明确拒绝 `ForkSession`、`RewindSession`、原生终端以及 `UpdateSession` 修改 `model`/`mode`/`plan`/`options`；删除讨论室时默认归档参与者子会话而不硬删。
