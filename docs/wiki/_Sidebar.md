@@ -28,6 +28,7 @@
 - [Agent Drivers](Agent-Drivers.md)
 - [Multi-Agent Orchestration](Orchestration.md)
 - [Discussion Rooms](Discussion-Rooms.md)
+- [Writing Discussion Modes](Discussion-Modes-Guide.md)
 
 **Clients & Development**
 
@@ -71,6 +72,7 @@
 - [智能体驱动](Agent-Drivers-zh.md)
 - [多智能体编排](Orchestration-zh.md)
 - [讨论室](Discussion-Rooms-zh.md)
+- [讨论模式编写教程](Discussion-Modes-Guide-zh.md)
 
 **客户端与开发**
 

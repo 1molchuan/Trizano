@@ -30,7 +30,7 @@ The name comes from the tetrahedral `CT₄` molecule: a carbon atom at the cente
 
 - **System Overview**: [Architecture](Architecture.md), [Event Sync](Event-Sync.md)
 - **Node Daemon**: [Node Internals](Node-Internals.md), [Node Services](Node-Services.md)
-- **Agents**: [Agent Drivers](Agent-Drivers.md), [Multi-Agent Orchestration](Orchestration.md), [Discussion Rooms](Discussion-Rooms.md)
+- **Agents**: [Agent Drivers](Agent-Drivers.md), [Multi-Agent Orchestration](Orchestration.md), [Discussion Rooms](Discussion-Rooms.md), [Writing Discussion Modes](Discussion-Modes-Guide.md)
 - **Clients & Development**: [Client Internals](Client-Internals.md), [Development Guide](Development.md)
 - **Project & Community**: [Contributing](Contributing.md), [Project Status & Roadmap](Roadmap.md)
 
