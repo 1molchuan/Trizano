@@ -2,8 +2,13 @@ package hub_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +19,29 @@ import (
 	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
 	"github.com/1molchuan/trizano/server/hub"
 )
+
+var notifyPluginDir string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "trizano-notify-plugins-*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "mkdir notify plugins: %v\n", err)
+		os.Exit(1)
+	}
+	for _, name := range []string{"webhook", "telegram"} {
+		out := filepath.Join(dir, "trizano-notify-"+name+exe)
+		cmd := exec.Command("go", "build", "-o", out, "../cmd/trizano-notify-"+name)
+		if b, err := cmd.CombinedOutput(); err != nil {
+			os.RemoveAll(dir)
+			fmt.Fprintf(os.Stderr, "build notify plugin %s: %v\n%s\n", name, err, b)
+			os.Exit(1)
+		}
+	}
+	notifyPluginDir = dir
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
 
 func TestNotifyWebhookE2E(t *testing.T) {
 	type payload struct {
@@ -37,7 +65,7 @@ func TestNotifyWebhookE2E(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	th := startHub(t, tools(t), hub.Config{})
+	th := startHub(t, tools(t), hub.Config{NotifyPluginDir: notifyPluginDir})
 	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 	waitFor(t, th.events, "local node hello", nodeHello("nodes/"+th.local))
 
@@ -45,24 +73,23 @@ func TestNotifyWebhookE2E(t *testing.T) {
 	created, err := notifyClient.CreateChannel(th.ctx, &hubv1.CreateChannelRequest{
 		Channel: &hubv1.NotifyChannel{
 			Title:             "e2e-webhook",
+			Plugin:            "webhook",
 			Enabled:           true,
 			Events:            []hubv1.NoticeKind{hubv1.NoticeKind_NOTICE_KIND_INPUT, hubv1.NoticeKind_NOTICE_KIND_COMPLETED},
 			InputDelaySeconds: 0,
-			Config: &hubv1.NotifyChannel_Webhook{
-				Webhook: &hubv1.WebhookConfig{
-					Preset:       hubv1.WebhookPreset_WEBHOOK_PRESET_CUSTOM,
-					Url:          srv.URL,
-					Headers:      map[string]string{"Content-Type": "application/json", "X-Test-Token": "secret-hdr"},
-					BodyTemplate: `{"kind":{{json .Kind}},"title":{{json .Title}},"body":{{json .Body}},"location":{{json .Location}},"url":{{json .URL}}}`,
-				},
+			Values: map[string]string{
+				"preset":        "custom",
+				"url":           srv.URL,
+				"headers":       "Content-Type: application/json\nX-Test-Token: secret-hdr",
+				"body_template": `{"kind":"{{kind}}","title":"{{title}}","body":"{{body}}","location":"{{location}}","url":"{{url}}"}`,
 			},
 		},
 	})
 	if err != nil {
 		t.Fatalf("CreateChannel: %v", err)
 	}
-	if created.Channel.GetWebhook().GetUrl() != "" || !created.Channel.GetWebhook().GetHasUrl() {
-		t.Fatalf("write-only url leaked or has_url unset: %+v", created.Channel.GetWebhook())
+	if created.Channel.Values["url"] != "" || !slices.Contains(created.Channel.SecretsSet, "url") {
+		t.Fatalf("write-only url leaked or secrets_set missing url: values=%v secrets_set=%v", created.Channel.Values, created.Channel.SecretsSet)
 	}
 
 	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))

@@ -55,12 +55,6 @@ message NotifyChannel {
   // Bots only: whether button presses and quoted replies from the bound chat
   // reach the sessions. Off makes the bot notify only.
   bool allow_inbound = 6;
-  oneof config {
-    TelegramConfig telegram = 10;
-    LarkConfig lark = 11;
-    WebhookConfig webhook = 12;
-    WeixinConfig weixin = 13;
-  }
   // Bots only: the chat the bot talks to and the one person it takes
   // messages from; unset until bound. Output only.
   NotifyBinding binding = 20;
@@ -157,73 +151,6 @@ enum NoticeKind {
   NOTICE_KIND_INPUT = 1;
   NOTICE_KIND_COMPLETED = 2;
   NOTICE_KIND_FAILED = 3;
-}
-
-// Fields marked write-only are taken on create and update and never
-// returned; their has_ field tells whether one is set.
-message TelegramConfig {
-  // Write-only.
-  string bot_token = 1;
-  bool has_bot_token = 2;
-  // "http://host:port", "https://…" or "socks5://host:port"; empty connects
-  // directly. The hub often runs as a service without proxy variables.
-  string proxy_url = 3;
-  // Bot API base of a relay; empty for https://api.telegram.org.
-  string api_base = 4;
-}
-
-// A Feishu self-built app talking over the long connection.
-message LarkConfig {
-  string app_id = 1;
-  // Write-only.
-  string app_secret = 2;
-  bool has_app_secret = 3;
-  // Open platform base; empty for https://open.feishu.cn, and
-  // https://open.larksuite.com for Lark.
-  string api_base = 4;
-}
-
-// Personal WeChat through ClawBot (iLink), bound by scanning a QR code with
-// WeChat. The bot may only write within 24 hours of the owner's last
-// message, and a limited number of times in that window; notices it cannot
-// send go to fallback_channel, and the owner gets a summary of them with
-// the next message.
-message WeixinConfig {
-  // Whether a scan logged the bot in. Output only.
-  bool has_bot_token = 1;
-  // Name of the channel that takes notices while the window is closed;
-  // empty to only count them. Neither this channel nor another WeChat one.
-  string fallback_channel = 2;
-  // iLink base for the QR login; empty for https://ilinkai.weixin.qq.com.
-  string api_base = 3;
-}
-
-message WebhookConfig {
-  WebhookPreset preset = 1;
-  // Write-only: such URLs often carry the key (a Server酱 SendKey, a group
-  // bot's token).
-  string url = 2;
-  bool has_url = 3;
-  // WEBHOOK_PRESET_CUSTOM only: request headers, and a Go text/template for
-  // the body (see docs/plans/notify-channels.md for its fields).
-  map<string, string> headers = 4;
-  string body_template = 5;
-  // DINGTALK and LARK_BOT only: the bot's signing secret; empty when the
-  // bot does not sign. Write-only.
-  string sign_secret = 6;
-  bool has_sign_secret = 7;
-}
-
-enum WebhookPreset {
-  WEBHOOK_PRESET_UNSPECIFIED = 0;
-  WEBHOOK_PRESET_CUSTOM = 1;
-  WEBHOOK_PRESET_SERVERCHAN = 2;
-  // A Feishu group's custom bot.
-  WEBHOOK_PRESET_LARK_BOT = 3;
-  // A WeCom group bot.
-  WEBHOOK_PRESET_WECOM_BOT = 4;
-  WEBHOOK_PRESET_DINGTALK = 5;
-  WEBHOOK_PRESET_NTFY = 6;
 }
 
 message NotifyBinding {

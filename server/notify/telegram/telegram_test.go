@@ -1,4 +1,4 @@
-package notify
+package telegram
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	"github.com/1molchuan/trizano/server/notify/plugin"
 )
 
 type tgSentMsg struct {
@@ -187,27 +187,27 @@ func (f *fakeTelegramAPI) answeredCallbacks() []string {
 }
 
 type textCall struct {
-	from   From
+	from   plugin.From
 	quoted string
 	text   string
 }
 
 type pressCall struct {
-	from               From
+	from               plugin.From
 	route              int64
 	idx                int
 	answeredBeforeCall []string
 }
 
-type fakeInbox struct {
+type fakeHost struct {
 	api     *fakeTelegramAPI
 	readyCh chan struct{}
 	textCh  chan textCall
 	pressCh chan pressCall
 }
 
-func newFakeInbox(api *fakeTelegramAPI) *fakeInbox {
-	return &fakeInbox{
+func newFakeHost(api *fakeTelegramAPI) *fakeHost {
+	return &fakeHost{
 		api:     api,
 		readyCh: make(chan struct{}, 1),
 		textCh:  make(chan textCall, 4),
@@ -215,8 +215,8 @@ func newFakeInbox(api *fakeTelegramAPI) *fakeInbox {
 	}
 }
 
-func (i *fakeInbox) State(state hubv1.NotifyChannelState, _ error) {
-	if state == hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_READY {
+func (i *fakeHost) State(state plugin.State, _ error) {
+	if state == plugin.Ready {
 		select {
 		case i.readyCh <- struct{}{}:
 		default:
@@ -224,12 +224,12 @@ func (i *fakeInbox) State(state hubv1.NotifyChannelState, _ error) {
 	}
 }
 
-func (i *fakeInbox) Text(_ context.Context, from From, quoted, text string) string {
+func (i *fakeHost) Text(_ context.Context, from plugin.From, quoted, text string) string {
 	i.textCh <- textCall{from: from, quoted: quoted, text: text}
 	return "已绑定"
 }
 
-func (i *fakeInbox) Press(_ context.Context, from From, route int64, idx int) string {
+func (i *fakeHost) Press(_ context.Context, from plugin.From, route int64, idx int) string {
 	i.pressCh <- pressCall{
 		from:               from,
 		route:              route,
@@ -239,37 +239,26 @@ func (i *fakeInbox) Press(_ context.Context, from From, route int64, idx int) st
 	return "已提交"
 }
 
+func (i *fakeHost) SaveState(context.Context, json.RawMessage) error         { return nil }
+func (i *fakeHost) Window(plugin.Window)                                     {}
+func (i *fakeHost) BindProgress(plugin.BindProgress)                         {}
+func (i *fakeHost) Bound(context.Context, map[string]string, plugin.Binding) error { return nil }
+
 func TestTelegram(t *testing.T) {
 	const token = "123456:TEST-TOKEN"
 	api := newFakeTelegramAPI(t, token)
 
-	unboundCh := &hubv1.NotifyChannel{
-		Config: &hubv1.NotifyChannel_Telegram{
-			Telegram: &hubv1.TelegramConfig{
-				BotToken: token,
-				ApiBase:  api.srv.URL,
-			},
-		},
-	}
-	boundCh := &hubv1.NotifyChannel{
-		Config: &hubv1.NotifyChannel_Telegram{
-			Telegram: &hubv1.TelegramConfig{
-				BotToken: token,
-				ApiBase:  api.srv.URL,
-			},
-		},
-		Binding: &hubv1.NotifyBinding{
-			ChatId: "1001",
-			UserId: "2002",
-		},
+	values := map[string]string{
+		"bot_token": token,
+		"api_base":  api.srv.URL,
 	}
 
 	t.Run("getMe", func(t *testing.T) {
-		tg, err := newTelegram(unboundCh)
+		ch, err := Open(values, nil)
 		if err != nil {
-			t.Fatalf("newTelegram: %v", err)
+			t.Fatalf("Open: %v", err)
 		}
-		bot, err := tg.Check(t.Context())
+		bot, err := ch.Check(t.Context())
 		if err != nil {
 			t.Fatalf("Check: %v", err)
 		}
@@ -278,22 +267,23 @@ func TestTelegram(t *testing.T) {
 		}
 	})
 
-	tg, err := newTelegram(boundCh)
+	ch, err := Open(values, nil)
 	if err != nil {
-		t.Fatalf("newTelegram: %v", err)
+		t.Fatalf("Open: %v", err)
 	}
+	tg := ch.(*telegram)
 
-	var sentRef Ref
+	var sentRef plugin.Ref
 	t.Run("send_with_buttons", func(t *testing.T) {
-		n := Notice{
-			Kind:     hubv1.NoticeKind_NOTICE_KIND_INPUT,
+		n := plugin.Notice{
+			Kind:     plugin.KindInput,
 			Title:    "修复 <登录> & 鉴权 需要权限确认",
 			Body:     "run cmd && echo <ok>",
 			Location: "mac-mini · trizano",
 			URL:      "https://hub.example.com/s/mac-mini/s1",
 			Buttons:  []string{"允许一次", "拒绝", "其他"},
 		}
-		ref, err := tg.Send(t.Context(), n, 7)
+		ref, err := tg.Send(t.Context(), "1001", n, 7)
 		if err != nil {
 			t.Fatalf("Send: %v", err)
 		}
@@ -334,8 +324,8 @@ func TestTelegram(t *testing.T) {
 	})
 
 	t.Run("edit", func(t *testing.T) {
-		n := Notice{
-			Kind:     hubv1.NoticeKind_NOTICE_KIND_INPUT,
+		n := plugin.Notice{
+			Kind:     plugin.KindInput,
 			Title:    "修复 <登录> & 鉴权 需要权限确认",
 			Body:     "run cmd && echo <ok>",
 			Location: "mac-mini · trizano",
@@ -364,22 +354,23 @@ func TestTelegram(t *testing.T) {
 	})
 
 	t.Run("receive_bind_and_callback", func(t *testing.T) {
-		inbox := newFakeInbox(api)
-		recvTG, err := newTelegram(unboundCh)
+		host := newFakeHost(api)
+		recvCh, err := Open(values, nil)
 		if err != nil {
-			t.Fatalf("newTelegram: %v", err)
+			t.Fatalf("Open: %v", err)
 		}
+		recvTG := recvCh.(*telegram)
 		ctx, cancel := context.WithCancel(t.Context())
 		errCh := make(chan error, 1)
-		go func() { errCh <- recvTG.Receive(ctx, inbox) }()
+		go func() { errCh <- recvTG.Receive(ctx, host) }()
 
 		select {
-		case <-inbox.readyCh:
+		case <-host.readyCh:
 		case <-time.After(3 * time.Second):
 			t.Fatal("timed out waiting for READY")
 		}
 
-		// 1. /bind text reaches Inbox.Text and non-empty reply quotes the original message.
+		// 1. /bind text reaches Host.Text and non-empty reply quotes the original message.
 		bindUpdate := tgUpdate{
 			UpdateID: 100,
 			Message: &tgInMessage{
@@ -391,8 +382,8 @@ func TestTelegram(t *testing.T) {
 		bindUpdate.Message.Chat.ID = 1001
 		api.updatesCh <- []tgUpdate{bindUpdate}
 
-		tc := <-inbox.textCh
-		if tc.from != (From{Chat: "1001", User: "2002", Name: "Alice"}) || tc.quoted != "" || tc.text != "/bind 654321" {
+		tc := <-host.textCh
+		if tc.from != (plugin.From{Chat: "1001", User: "2002", Name: "Alice"}) || tc.quoted != "" || tc.text != "/bind 654321" {
 			t.Fatalf("unexpected Text call: %+v", tc)
 		}
 		reply := <-api.sentCh
@@ -400,7 +391,7 @@ func TestTelegram(t *testing.T) {
 			t.Fatalf("unexpected bind reply: %+v", reply)
 		}
 
-		// 2. Callback query calls answerCallbackQuery first, then Inbox.Press, and quotes the message with reply.
+		// 2. Callback query calls answerCallbackQuery first, then Host.Press, and quotes the message with reply.
 		cbMsg := &tgInMessage{MessageID: 55}
 		cbMsg.Chat.ID = 1001
 		cbUpdate := tgUpdate{
@@ -414,8 +405,8 @@ func TestTelegram(t *testing.T) {
 		}
 		api.updatesCh <- []tgUpdate{cbUpdate}
 
-		pc := <-inbox.pressCh
-		if pc.from != (From{Chat: "1001", User: "2002", Name: "Alice"}) || pc.route != 7 || pc.idx != 1 {
+		pc := <-host.pressCh
+		if pc.from != (plugin.From{Chat: "1001", User: "2002", Name: "Alice"}) || pc.route != 7 || pc.idx != 1 {
 			t.Fatalf("unexpected Press call: %+v", pc)
 		}
 		if len(pc.answeredBeforeCall) != 1 || pc.answeredBeforeCall[0] != "cb-42" {
@@ -452,7 +443,7 @@ func TestTelegram(t *testing.T) {
 		api.mu.Unlock()
 
 		start := time.Now()
-		ref, err := tg.Send(t.Context(), Notice{Title: "Trizano 测试通知"}, 0)
+		ref, err := tg.Send(t.Context(), "1001", plugin.Notice{Title: "Trizano 测试通知"}, 0)
 		elapsed := time.Since(start)
 		if err != nil {
 			t.Fatalf("Send after 429: %v", err)

@@ -6,6 +6,7 @@ import (
 
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/notify/plugin"
 )
 
 // PromptAnswer is the AnswerPrompt payload corresponding to one button on an
@@ -88,9 +89,9 @@ func AllowOptionID(p *nodev1.Prompt) string {
 	return ""
 }
 
-// BuildNotice constructs a Notice and (for INPUT notices) the prompt item id
-// and button answers from a session and its recent timeline items.
-func BuildNotice(kind hubv1.NoticeKind, sess *nodev1.Session, items []*nodev1.Item, nodeID, nodeTitle, wsTitle, origin string) (Notice, string, []PromptAnswer) {
+// BuildNotice constructs a plugin.Notice and (for INPUT notices) the prompt
+// item id and button answers from a session and its recent timeline items.
+func BuildNotice(kind hubv1.NoticeKind, sess *nodev1.Session, items []*nodev1.Item, nodeID, nodeTitle, wsTitle, origin string) (plugin.Notice, string, []PromptAnswer) {
 	loc := cmp.Or(nodeTitle, nodeID)
 	if wsTitle != "" {
 		loc += " · " + wsTitle
@@ -99,8 +100,8 @@ func BuildNotice(kind hubv1.NoticeKind, sess *nodev1.Session, items []*nodev1.It
 	if origin != "" {
 		link = strings.TrimRight(origin, "/") + "/s/" + nodeID + "/" + strings.TrimPrefix(sess.Name, "sessions/")
 	}
-	n := Notice{
-		Kind:     kind,
+	n := plugin.Notice{
+		Kind:     pluginKind(kind),
 		Location: loc,
 		URL:      link,
 	}
