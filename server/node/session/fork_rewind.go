@@ -32,6 +32,7 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 		srcData       *nodev1.Session
 		srcHandle     string
 		clonedItems   []*nodev1.Item
+		copyIDs       []string
 		actualCutoff  int
 		totalTurns    int
 		nativeForked  string
@@ -62,6 +63,12 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 		for _, it := range src.items {
 			if cutoff == totalTurns || it.Turn == "" || allowedTurns[it.Turn] {
 				clonedItems = append(clonedItems, proto.Clone(it).(*nodev1.Item))
+			}
+		}
+		if cutoff < totalTurns {
+			copyIDs = make([]string, len(clonedItems))
+			for i, it := range clonedItems {
+				copyIDs[i] = it.Id
 			}
 		}
 
@@ -168,7 +175,7 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 		_ = m.store.DeleteSession(newID)
 		return nil, err
 	}
-	if err := m.store.PutItems(newID, clonedItems); err != nil {
+	if err := m.store.CopyItems(src.id, newID, copyIDs); err != nil {
 		_ = m.store.DeleteSession(newID)
 		return nil, err
 	}

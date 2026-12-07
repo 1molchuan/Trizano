@@ -25,6 +25,7 @@ import (
 	"github.com/1molchuan/trizano/server/internal/pricing"
 	"github.com/1molchuan/trizano/server/node/driver"
 	"github.com/1molchuan/trizano/server/node/session/discussion"
+	"github.com/1molchuan/trizano/server/node/store"
 )
 
 var errStopped = connect.NewError(connect.CodeNotFound, "session was deleted")
@@ -161,12 +162,26 @@ func newSession(m *Manager, data *nodev1.Session, handle, pendingContext string,
 }
 
 // wake reads the timeline from the store unless the session holds it, and
-// puts off forgetting it.
+// puts off forgetting it. Legacy full tool items are split into items +
+// item_details in one transaction so awake memory holds only brief items.
 func (s *Session) wake() error {
 	if s.index == nil {
 		items, err := s.mgr.store.Items(s.id)
 		if err != nil {
 			return err
+		}
+		var splits []store.ItemDetail
+		for i, it := range items {
+			fillDiffStats(it)
+			if brief, ok := abbreviateItem(it); ok {
+				splits = append(splits, store.ItemDetail{Brief: brief, Full: it})
+				items[i] = brief
+			}
+		}
+		if len(splits) > 0 {
+			if err := s.mgr.store.SplitItems(s.id, splits); err != nil {
+				return err
+			}
 		}
 		s.items, s.index = items, make(map[string]int, len(items))
 		for i, it := range items {
@@ -460,11 +475,16 @@ func (s *Session) pendingQuestionSummariesLocked() []*nodev1.PendingQuestionSumm
 	return out
 }
 
-// View returns the session and its whole timeline at one revision.
-// View is the session's timeline: all of it, or with lastTurns > 0 the last
-// that many turns, from the first item of the earliest on, without the
-// items of earlier turns that came later (their subagents' steps).
+// View returns the session's timeline with full (unabbreviated) tool items.
 func (s *Session) View(ctx context.Context, lastTurns int) (*nodev1.GetSessionViewResponse, error) {
+	return s.GetView(ctx, lastTurns, false)
+}
+
+// GetView is the session's timeline: all of it, or with lastTurns > 0 the last
+// that many turns, from the first item of the earliest on, without the items of
+// earlier turns that came later (their subagents' steps). When briefTools is
+// false, abbreviated tool items are hydrated from item_details.
+func (s *Session) GetView(ctx context.Context, lastTurns int, briefTools bool) (*nodev1.GetSessionViewResponse, error) {
 	var view *nodev1.GetSessionViewResponse
 	err := s.look(ctx, func() error {
 		view = &nodev1.GetSessionViewResponse{
@@ -472,7 +492,7 @@ func (s *Session) View(ctx context.Context, lastTurns int) (*nodev1.GetSessionVi
 			Commands: cloneCommands(s.commands),
 		}
 		if lastTurns > 0 && s.index == nil && s.conn == nil {
-			return s.viewTailFromStore(lastTurns, view)
+			return s.viewTailFromStore(lastTurns, briefTools, view)
 		}
 		if err := s.wake(); err != nil {
 			return err
@@ -510,6 +530,9 @@ func (s *Session) View(ctx context.Context, lastTurns int) (*nodev1.GetSessionVi
 		if view.EarlierTurns > 0 {
 			view.EarlierChanges = changeTotals(left)
 		}
+		if !briefTools {
+			return s.hydrateItems(view.Items)
+		}
 		return nil
 	})
 	return view, err
@@ -517,7 +540,7 @@ func (s *Session) View(ctx context.Context, lastTurns int) (*nodev1.GetSessionVi
 
 // viewTailFromStore fills view with the last lastTurns turns by streaming
 // stored items through a bounded window so sleeping sessions stay asleep.
-func (s *Session) viewTailFromStore(lastTurns int, view *nodev1.GetSessionViewResponse) error {
+func (s *Session) viewTailFromStore(lastTurns int, briefTools bool, view *nodev1.GetSessionViewResponse) error {
 	type turnStart struct {
 		id    string
 		start int
@@ -530,6 +553,10 @@ func (s *Session) viewTailFromStore(lastTurns int, view *nodev1.GetSessionViewRe
 		totals  = &nodev1.FileChangeTotals{}
 	)
 	err := s.mgr.store.ScanItems(s.id, func(it *nodev1.Item) error {
+		fillDiffStats(it)
+		if briefTools {
+			it, _ = abbreviateItem(it)
+		}
 		if t, ok := turnOf(it); ok && !seen[t] {
 			seen[t] = true
 			active = append(active, turnStart{id: t, start: len(window)})
@@ -569,7 +596,100 @@ func (s *Session) viewTailFromStore(lastTurns int, view *nodev1.GetSessionViewRe
 	} else {
 		view.Items = window
 	}
+	if !briefTools {
+		return s.hydrateItems(view.Items)
+	}
 	return nil
+}
+
+// hydrateItems replaces abbreviated items in slice with their full rows from
+// item_details.
+func (s *Session) hydrateItems(items []*nodev1.Item) error {
+	var briefIDs []string
+	for _, it := range items {
+		if IsBriefItem(it) {
+			briefIDs = append(briefIDs, it.Id)
+		}
+	}
+	if len(briefIDs) == 0 {
+		return nil
+	}
+	details, err := s.mgr.store.ItemDetails(s.id, briefIDs)
+	if err != nil {
+		return err
+	}
+	for i, it := range items {
+		if full, ok := details[it.Id]; ok {
+			fillDiffStats(full)
+			items[i] = full
+		}
+	}
+	return nil
+}
+
+// ItemDetails returns the full (unabbreviated) items for itemIDs without
+// waking a sleeping session.
+func (s *Session) ItemDetails(ctx context.Context, itemIDs []string) ([]*nodev1.Item, error) {
+	if len(itemIDs) == 0 {
+		return nil, nil
+	}
+	var out []*nodev1.Item
+	err := s.look(ctx, func() error {
+		if s.index != nil {
+			details, err := s.mgr.store.ItemDetails(s.id, itemIDs)
+			if err != nil {
+				return err
+			}
+			for _, id := range itemIDs {
+				if full, ok := details[id]; ok {
+					fillDiffStats(full)
+					out = append(out, full)
+				} else if i, ok := s.index[id]; ok {
+					out = append(out, proto.Clone(s.items[i]).(*nodev1.Item))
+				}
+			}
+			return nil
+		}
+		fulls, err := s.mgr.store.FullItems(s.id, itemIDs)
+		if err != nil {
+			return err
+		}
+		for _, id := range itemIDs {
+			if full, ok := fulls[id]; ok {
+				fillDiffStats(full)
+				out = append(out, full)
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// SearchItems searches the entire session timeline (including full tool outputs
+// and earlier turns) in timeline order without waking a sleeping session.
+func (s *Session) SearchItems(ctx context.Context, query string, reasoning bool) ([]string, error) {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return nil, nil
+	}
+	var ids []string
+	err := s.look(ctx, func() error {
+		return s.mgr.store.ScanFullItems(s.id, func(it *nodev1.Item) error {
+			if s.unsaved[it.Id] {
+				if i, ok := s.index[it.Id]; ok {
+					it = s.items[i]
+				}
+			}
+			if !reasoning && it.ParentToolId == "" && it.GetReasoning() != nil {
+				return nil
+			}
+			if itemMatchesQuery(it, q) {
+				ids = append(ids, it.Id)
+			}
+			return nil
+		})
+	})
+	return ids, err
 }
 
 // changeTotals sums the file changes of the items' tool calls.
@@ -584,14 +704,8 @@ func changeTotals(items []*nodev1.Item) *nodev1.FileChangeTotals {
 func addChangeTotals(t *nodev1.FileChangeTotals, it *nodev1.Item) {
 	for _, c := range it.GetTool().GetFileChanges().GetChanges() {
 		t.Paths = append(slices.DeleteFunc(t.Paths, func(p string) bool { return p == c.Path }), c.Path)
-		for line := range strings.SplitSeq(c.UnifiedDiff, "\n") {
-			switch {
-			case strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++"):
-				t.Additions++
-			case strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---"):
-				t.Deletions++
-			}
-		}
+		t.Additions += c.Additions
+		t.Deletions += c.Deletions
 	}
 }
 
@@ -2089,7 +2203,9 @@ func (s *Session) RecordDelegation(ctx context.Context, childNodeID, childSessio
 }
 
 // upsert puts the item into the timeline, keeping its place and creation
-// time when it replaces one, and publishes the change.
+// time when it replaces one, and publishes the change. Terminal tool items
+// past the brief thresholds are stored full in item_details while items,
+// memory, and events hold their brief form.
 func (s *Session) upsert(it *nodev1.Item) {
 	i, exists := s.index[it.Id]
 	if exists {
@@ -2097,7 +2213,6 @@ func (s *Session) upsert(it *nodev1.Item) {
 			cur.Duration = durationpb.New(s.mgr.now().Sub(s.items[i].CreateTime.AsTime()))
 		}
 		it.Turn, it.CreateTime = s.items[i].Turn, s.items[i].CreateTime
-		s.items[i] = it
 	} else {
 		turn := s.turn
 		if it.ParentToolId != "" {
@@ -2106,23 +2221,31 @@ func (s *Session) upsert(it *nodev1.Item) {
 			}
 		}
 		it.Turn, it.CreateTime = turn, timestamppb.New(s.mgr.now())
-		i = len(s.items)
-		s.index[it.Id] = i
-		s.items = append(s.items, it)
 	}
-	s.mgr.persistItem(s.id, it)
-	delete(s.unsaved, it.Id)
+	brief, abbreviated := abbreviateItem(it)
+	if exists {
+		s.items[i] = brief
+	} else {
+		s.index[brief.Id] = len(s.items)
+		s.items = append(s.items, brief)
+	}
+	if abbreviated {
+		s.mgr.persistItemWithDetail(s.id, brief, it)
+	} else {
+		s.mgr.persistItem(s.id, brief)
+	}
+	delete(s.unsaved, brief.Id)
 	s.data.Rev++
 	s.mgr.publish(&nodev1.Event{Kind: &nodev1.Event_Items{Items: &nodev1.ItemsChanged{
 		Session: s.data.Name,
 		Rev:     s.data.Rev,
-		Upsert:  []*nodev1.Item{proto.Clone(it).(*nodev1.Item)},
+		Upsert:  []*nodev1.Item{proto.Clone(brief).(*nodev1.Item)},
 	}}})
 	if attention := s.pendingPrompt(); attention != s.data.Attention {
 		s.data.Attention = attention
 		s.changed()
 	}
-	if p := it.GetPrompt(); p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING && s.mgr.watches != nil {
+	if p := brief.GetPrompt(); p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING && s.mgr.watches != nil {
 		s.mgr.watches.OnQuestionPending()
 	}
 }
