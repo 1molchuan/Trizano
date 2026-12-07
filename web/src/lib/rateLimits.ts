@@ -6,6 +6,7 @@ import type { NodeData } from "~/state/store";
 
 const STALE_AFTER_MS = 72 * 3600_000;
 const WARN_PERCENT = 80;
+const EXHAUSTED_PERCENT = 95;
 const PACE_TOLERANCE = 5;
 const EARLY_WINDOW_PERCENT = 5;
 
@@ -88,6 +89,59 @@ export function mergeRateLimits(
   return sortRateLimitAccounts([...merged.values()]);
 }
 
+export interface QuotaGroup {
+  /** Group name, or empty string for the shared (unnamed) group. */
+  name: string;
+  /** Deciding rolling window (highest usedPercent among shared + group windows). */
+  window: RateLimitWindow;
+}
+
+export interface RingQuota {
+  groups: QuotaGroup[];
+  /** Minimum usedPercent across groups (the most available group). */
+  usedPercent: number;
+  /** True when every group is >= 95%. */
+  allExhausted: boolean;
+  /** True when some groups are >= 95% and others are < 95%. */
+  partialExhausted: boolean;
+}
+
+/**
+ * Groups an account's rolling windows (`windowMinutes > 0`) for the concentric
+ * quota ring. Unnamed windows apply to every group and also form a shared group;
+ * named windows group by name. Each group's usage is the max of its own windows
+ * and the shared windows; the ring value is the min across groups.
+ */
+export function ringQuota(windows: readonly RateLimitWindow[]): RingQuota | undefined {
+  const byGroup = new Map<string, RateLimitWindow>();
+  for (const w of windows) {
+    if (w.windowMinutes <= 0) continue;
+    const prev = byGroup.get(w.name);
+    if (!prev || w.usedPercent > prev.usedPercent) {
+      byGroup.set(w.name, w);
+    }
+  }
+  if (byGroup.size === 0) return undefined;
+
+  const shared = byGroup.get("");
+  const groups: QuotaGroup[] = [];
+  let minUsed = Infinity;
+  let maxUsed = -Infinity;
+  for (const [name, win] of byGroup) {
+    const deciding = name && shared && shared.usedPercent > win.usedPercent ? shared : win;
+    groups.push({ name, window: deciding });
+    if (deciding.usedPercent < minUsed) minUsed = deciding.usedPercent;
+    if (deciding.usedPercent > maxUsed) maxUsed = deciding.usedPercent;
+  }
+
+  return {
+    groups,
+    usedPercent: minUsed,
+    allExhausted: minUsed >= EXHAUSTED_PERCENT,
+    partialExhausted: minUsed < EXHAUSTED_PERCENT && maxUsed >= EXHAUSTED_PERCENT,
+  };
+}
+
 /** Picks the tightest main window (falling back to all windows if only named ones exist). */
 export function tightestWindow(windows: readonly RateLimitWindow[]): RateLimitWindow | undefined {
   if (windows.length === 0) return undefined;
@@ -101,17 +155,22 @@ export function tightestWindow(windows: readonly RateLimitWindow[]): RateLimitWi
 }
 
 /**
- * Picks up to `limit` accounts for the concentric quota ring: selects the
- * tightest accounts first, then re-sorts them into fixed display order so
- * rings do not jump around.
+ * Picks up to `limit` accounts for the concentric quota ring: drops accounts
+ * without rolling windows, selects the highest ring usage first, then re-sorts
+ * them into fixed display order so rings do not jump around.
  */
 export function selectRingAccounts(accounts: readonly RateLimitAccount[], limit = 3): RateLimitAccount[] {
-  const byTightness = [...accounts].sort((a, b) => {
-    const diff = tightestWindow(b.limits.windows)!.usedPercent - tightestWindow(a.limits.windows)!.usedPercent;
+  const scored: { account: RateLimitAccount; usedPercent: number }[] = [];
+  for (const account of accounts) {
+    const quota = ringQuota(account.limits.windows);
+    if (quota) scored.push({ account, usedPercent: quota.usedPercent });
+  }
+  scored.sort((a, b) => {
+    const diff = b.usedPercent - a.usedPercent;
     if (diff !== 0) return diff;
-    return agentRank(a.limits.agent) - agentRank(b.limits.agent);
+    return agentRank(a.account.limits.agent) - agentRank(b.account.limits.agent);
   });
-  return sortRateLimitAccounts(byTightness.slice(0, limit));
+  return sortRateLimitAccounts(scored.slice(0, limit).map((s) => s.account));
 }
 
 /** Computes elapsed pace and warning state for one rolling rate-limit window. */

@@ -6,7 +6,14 @@ import { agentBrandColor } from "~/components/AgentIcon";
 import { PopoverTrigger } from "~/components/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { RateLimitsPopover, useRateLimitsState } from "~/components/usage/RateLimits";
-import { agentLabel, formatResetsIn, selectRingAccounts, tightestWindow } from "~/lib/rateLimits";
+import {
+  agentLabel,
+  formatResetsIn,
+  ringQuota,
+  selectRingAccounts,
+  type RateLimitAccount,
+  type RingQuota,
+} from "~/lib/rateLimits";
 import { cn } from "~/lib/utils";
 
 const RING_BG = "#1c1c1e";
@@ -36,15 +43,30 @@ export function QuotaRing({
 }) {
   const { accounts, nowMs, tickNow, refreshing, refresh } = useRateLimitsState();
   const [open, setOpen] = useState(false);
+  const ringEntries = useMemo(() => {
+    const out: { account: RateLimitAccount; quota: RingQuota }[] = [];
+    for (const account of accounts) {
+      const quota = ringQuota(account.limits.windows);
+      if (quota) out.push({ account, quota });
+    }
+    return out;
+  }, [accounts]);
   const rings = useMemo(() => selectRingAccounts(accounts, 3), [accounts]);
 
-  if (accounts.length === 0) return null;
+  if (ringEntries.length === 0) return null;
 
+  const quotaByKey = new Map(ringEntries.map((e) => [e.account.key, e.quota]));
   const layout = RING_LAYOUTS[rings.length]!;
-  const extraCount = accounts.length - rings.length;
-  const hasAlert = accounts.some(
-    (acc) => acc.limits.status === RateLimitStatus.ERROR || tightestWindow(acc.limits.windows)!.usedPercent >= 95,
-  );
+  const extraCount = ringEntries.length - rings.length;
+  // Red takes precedence (rate-limit error or all groups >=95%); amber for partial group exhaustion (>=95%).
+  let alertTone: "error" | "warn" | null = null;
+  for (const { account: acc, quota } of ringEntries) {
+    if (acc.limits.status === RateLimitStatus.ERROR || quota.allExhausted) {
+      alertTone = "error";
+      break;
+    }
+    if (quota.partialExhausted) alertTone = "warn";
+  }
   const compact = size <= 18;
 
   return (
@@ -81,7 +103,7 @@ export function QuotaRing({
                   {rings.map((acc, i) => {
                     const r = layout.radii[i]!;
                     const color = ringColor(acc.limits.agent);
-                    const pct = Math.max(0, Math.min(100, tightestWindow(acc.limits.windows)!.usedPercent));
+                    const pct = Math.max(0, Math.min(100, quotaByKey.get(acc.key)!.usedPercent));
                     const circumference = 2 * Math.PI * r;
                     return (
                       <g key={acc.key}>
@@ -112,10 +134,12 @@ export function QuotaRing({
                   })}
                 </g>
               </svg>
-              {hasAlert && (
+              {alertTone && (
                 <span
+                  aria-label={alertTone === "error" ? "额度告警" : "部分模型额度用尽"}
                   className={cn(
-                    "pointer-events-none absolute rounded-full bg-destructive ring-1 ring-background",
+                    "pointer-events-none absolute rounded-full ring-1 ring-background",
+                    alertTone === "error" ? "bg-destructive" : "bg-amber-500 dark:bg-amber-300",
                     compact ? "-top-0.5 -right-0.5 size-1.5" : "-top-0.5 -right-0.5 size-2",
                   )}
                 />
@@ -134,26 +158,29 @@ export function QuotaRing({
           </TooltipTrigger>
           <TooltipPopup side={side} className="max-w-80">
             <div className="flex flex-col gap-1 py-0.5">
-              {accounts.map((acc) => {
-                const win = tightestWindow(acc.limits.windows)!;
+              {ringEntries.flatMap(({ account: acc, quota }) => {
                 const name = acc.limits.accountLabel || agentLabel(acc.limits.agent);
-                const pct = Math.round(win.usedPercent);
-                const reset = formatResetsIn(win.resetTime, nowMs);
-                return (
-                  <div key={acc.key} className="flex items-center gap-1.5 whitespace-nowrap tabular-nums">
-                    <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: ringColor(acc.limits.agent) }} />
-                    <span className="max-w-36 truncate text-popover-foreground">{name}</span>
-                    <span
-                      className={cn(
-                        "ms-auto font-medium",
-                        win.usedPercent >= 95 ? "text-destructive" : win.usedPercent >= 80 && "text-warning-foreground",
-                      )}
-                    >
-                      {pct}%
-                    </span>
-                    {reset && <span className="text-muted-foreground">{reset}</span>}
-                  </div>
-                );
+                return quota.groups.map((group) => {
+                  const groupLabel = quota.groups.length > 1 ? group.name || "总额度" : "";
+                  const label = groupLabel ? `${name} · ${groupLabel}` : name;
+                  const pct = Math.round(group.window.usedPercent);
+                  const reset = formatResetsIn(group.window.resetTime, nowMs);
+                  return (
+                    <div key={`${acc.key}\0${group.name}`} className="flex items-center gap-1.5 whitespace-nowrap tabular-nums">
+                      <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: ringColor(acc.limits.agent) }} />
+                      <span className="min-w-0 truncate text-popover-foreground">{label}</span>
+                      <span
+                        className={cn(
+                          "ms-auto shrink-0 font-medium",
+                          group.window.usedPercent >= 95 ? "text-destructive" : group.window.usedPercent >= 80 && "text-warning-foreground",
+                        )}
+                      >
+                        {pct}%
+                      </span>
+                      {reset && <span className="shrink-0 text-muted-foreground">{reset}</span>}
+                    </div>
+                  );
+                });
               })}
             </div>
           </TooltipPopup>

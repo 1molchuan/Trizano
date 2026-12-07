@@ -331,7 +331,9 @@ private fun HomeScreen(
                     }
                 }
                 val openAppearance = LocalOpenAppearance.current
-                val rateLimitAccounts = remember(state.nodes) { mergeRateLimits(state.nodes, System.currentTimeMillis()) }
+                val rateLimitAccounts = remember(state.nodes) {
+                    mergeRateLimits(state.nodes, System.currentTimeMillis()).filter { ringQuota(it.limits.windowsList) != null }
+                }
                 PillChip(
                     label = "外观",
                     onClick = openAppearance,

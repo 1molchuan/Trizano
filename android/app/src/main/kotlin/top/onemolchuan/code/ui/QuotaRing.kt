@@ -59,13 +59,17 @@ internal fun QuotaRingButton(
     ringSize: Dp = 32.dp,
     touchSize: Dp = 38.dp,
 ) {
+    val quotas = remember(accounts) { accounts.associate { it.key to ringQuota(it.limits.windowsList)!! } }
     val rings = remember(accounts) { selectRingAccounts(accounts, 3) }
     val extraCount = accounts.size - rings.size
-    val hasAlert = remember(accounts) {
+    val hasAlert = remember(accounts, quotas) {
         accounts.any { acc ->
             acc.limits.status == RateLimitStatus.RATE_LIMIT_STATUS_ERROR ||
-                tightestWindow(acc.limits.windowsList).usedPercent >= 95.0
+                quotas.getValue(acc.key).allExhausted
         }
+    }
+    val hasWarning = remember(accounts, quotas) {
+        accounts.any { acc -> quotas.getValue(acc.key).partialExhausted }
     }
     val extra = LocalExtra.current
     val src = remember { MutableInteractionSource() }
@@ -92,7 +96,7 @@ internal fun QuotaRingButton(
                 rings.forEachIndexed { i, acc ->
                     val r = layout.radii[i] * u
                     val color = ringColor(acc.limits.agent)
-                    val pct = tightestWindow(acc.limits.windowsList).usedPercent.coerceIn(0.0, 100.0).toFloat()
+                    val pct = quotas.getValue(acc.key).usedPercent.coerceIn(0.0, 100.0).toFloat()
 
                     drawCircle(
                         color = color.copy(alpha = 0.24f),
@@ -115,14 +119,17 @@ internal fun QuotaRingButton(
                     }
                 }
             }
-            if (hasAlert) {
+            if (hasAlert || hasWarning) {
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.error)
-                        .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape),
+                        .background(if (hasAlert) MaterialTheme.colorScheme.error else extra.warning)
+                        .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
+                        .semantics {
+                            contentDescription = if (hasAlert) "额度告警" else "部分模型额度用尽"
+                        },
                 )
             }
             if (extraCount > 0) {

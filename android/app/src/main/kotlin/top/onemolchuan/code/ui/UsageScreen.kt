@@ -447,19 +447,58 @@ internal fun mergeRateLimits(nodes: Map<String, NodeData>, nowMs: Long): List<Ra
     return merged.values.sortedWith(RateLimitAccountOrder)
 }
 
-internal fun tightestWindow(windows: List<RateLimitWindow>): RateLimitWindow {
-    val main = windows.filter { it.name.isEmpty() }
-    val pool = main.ifEmpty { windows }
-    return pool.maxBy { it.usedPercent }
+private const val EXHAUSTED_PERCENT = 95.0
+
+internal data class QuotaGroup(
+    val name: String,
+    val window: RateLimitWindow,
+)
+
+internal data class RingQuota(
+    val groups: List<QuotaGroup>,
+    val usedPercent: Double,
+    val allExhausted: Boolean,
+    val partialExhausted: Boolean,
+)
+
+internal fun ringQuota(windows: List<RateLimitWindow>): RingQuota? {
+    val byGroup = LinkedHashMap<String, RateLimitWindow>()
+    for (w in windows) {
+        if (w.windowMinutes <= 0) continue
+        val prev = byGroup[w.name]
+        if (prev == null || w.usedPercent > prev.usedPercent) {
+            byGroup[w.name] = w
+        }
+    }
+    if (byGroup.isEmpty()) return null
+
+    val shared = byGroup[""]
+    val groups = ArrayList<QuotaGroup>(byGroup.size)
+    var minUsed = Double.POSITIVE_INFINITY
+    var maxUsed = Double.NEGATIVE_INFINITY
+    for ((name, win) in byGroup) {
+        val deciding = if (name.isNotEmpty() && shared != null && shared.usedPercent > win.usedPercent) shared else win
+        groups.add(QuotaGroup(name, deciding))
+        if (deciding.usedPercent < minUsed) minUsed = deciding.usedPercent
+        if (deciding.usedPercent > maxUsed) maxUsed = deciding.usedPercent
+    }
+    return RingQuota(
+        groups = groups,
+        usedPercent = minUsed,
+        allExhausted = minUsed >= EXHAUSTED_PERCENT,
+        partialExhausted = minUsed < EXHAUSTED_PERCENT && maxUsed >= EXHAUSTED_PERCENT,
+    )
 }
 
 internal fun selectRingAccounts(accounts: List<RateLimitAccount>, limit: Int = 3): List<RateLimitAccount> =
     accounts
+        .mapNotNull { acc -> ringQuota(acc.limits.windowsList)?.let { acc to it.usedPercent } }
         .sortedWith(
-            compareByDescending<RateLimitAccount> { tightestWindow(it.limits.windowsList).usedPercent }
-                .thenBy { rateLimitAgentRank(it.limits.agent) },
+            compareByDescending<Pair<RateLimitAccount, Double>> { it.second }
+                .thenBy { rateLimitAgentRank(it.first.limits.agent) },
         )
         .take(limit)
+        .map { it.first }
         .sortedWith(RateLimitAccountOrder)
 
 @Composable

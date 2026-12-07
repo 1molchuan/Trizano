@@ -11,7 +11,15 @@ import {
   type RateLimitWindow,
 } from "@trizano/proto/node/v1/usage";
 
-import { agentLabel, computePace, formatResetsIn, formatWindowLabel, mergeRateLimits, selectRingAccounts } from "./rateLimits";
+import {
+  agentLabel,
+  computePace,
+  formatResetsIn,
+  formatWindowLabel,
+  mergeRateLimits,
+  ringQuota,
+  selectRingAccounts,
+} from "./rateLimits";
 
 const NOW = Date.UTC(2026, 11, 4, 12, 0, 0);
 const MIN = 60_000;
@@ -107,6 +115,64 @@ describe("mergeRateLimits", () => {
   });
 });
 
+describe("ringQuota", () => {
+  it("groups antigravity named models independently and flags partial exhaustion", () => {
+    const q = ringQuota([
+      win(40.7, { id: "gemini-weekly", name: "Gemini Models", windowMinutes: 10080 }),
+      win(2.8, { id: "gemini-5h", name: "Gemini Models", windowMinutes: 300 }),
+      win(100, { id: "claude-weekly", name: "Claude and GPT models", windowMinutes: 10080 }),
+    ])!;
+    expect(q.groups.map((g) => [g.name, g.window.id, g.window.usedPercent])).toEqual([
+      ["Gemini Models", "gemini-weekly", 40.7],
+      ["Claude and GPT models", "claude-weekly", 100],
+    ]);
+    expect(q.usedPercent).toBe(40.7);
+    expect(q.allExhausted).toBe(false);
+    expect(q.partialExhausted).toBe(true);
+  });
+
+  it("keeps Claude shared and model groups while ignoring zero-minute monthly spend", () => {
+    const q = ringQuota([
+      win(30, { id: "five_hour", windowMinutes: 300 }),
+      win(20, { id: "seven_day", windowMinutes: 10080 }),
+      win(100, { id: "seven_day_fable", name: "Fable", windowMinutes: 10080 }),
+      win(100, { id: "monthly_spend", name: "每月额外用量", windowMinutes: 0 }),
+    ])!;
+    expect(q.groups.map((g) => [g.name, g.window.id, g.window.usedPercent])).toEqual([
+      ["", "five_hour", 30],
+      ["Fable", "seven_day_fable", 100],
+    ]);
+    expect(q.usedPercent).toBe(30);
+    expect(q.allExhausted).toBe(false);
+    expect(q.partialExhausted).toBe(true);
+  });
+
+  it("propagates shared Claude exhaustion to named groups and marks all exhausted", () => {
+    const q = ringQuota([
+      win(96, { id: "five_hour", windowMinutes: 300 }),
+      win(50, { id: "seven_day_fable", name: "Fable", windowMinutes: 10080 }),
+    ])!;
+    expect(q.groups.map((g) => [g.name, g.window.id, g.window.usedPercent])).toEqual([
+      ["", "five_hour", 96],
+      ["Fable", "five_hour", 96],
+    ]);
+    expect(q.usedPercent).toBe(96);
+    expect(q.allExhausted).toBe(true);
+    expect(q.partialExhausted).toBe(false);
+  });
+
+  it("reduces Codex primary and secondary windows into one shared group", () => {
+    const q = ringQuota([
+      win(10, { id: "primary", windowMinutes: 300 }),
+      win(60, { id: "secondary", windowMinutes: 10080 }),
+    ])!;
+    expect(q.groups.map((g) => [g.name, g.window.id, g.window.usedPercent])).toEqual([["", "secondary", 60]]);
+    expect(q.usedPercent).toBe(60);
+    expect(q.allExhausted).toBe(false);
+    expect(q.partialExhausted).toBe(false);
+  });
+});
+
 describe("selectRingAccounts", () => {
   it("picks at most 3 tightest accounts and restores fixed display order", () => {
     const nodes = {
@@ -124,7 +190,7 @@ describe("selectRingAccounts", () => {
     const merged = mergeRateLimits(nodes, ["n1", "n2"], NOW);
     const picked = selectRingAccounts(merged);
     // Tightest three are antigravity d@x (85%), codex b@x (75%), and claude c@x (60%);
-    // claude a@x is 40% (named sub-limit 95% ignored) and codex e@x is 20%.
+    // claude a@x is 40% (min across shared 40% and Sonnet 95%) and codex e@x is 20%.
     // Fixed order places Claude, then Codex, then Antigravity regardless of usage percent.
     expect(picked.map((a) => [a.limits.agent, a.limits.accountKey])).toEqual([
       ["claude", "c@x"],
