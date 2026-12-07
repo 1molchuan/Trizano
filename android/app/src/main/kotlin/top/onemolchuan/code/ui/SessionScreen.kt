@@ -165,7 +165,6 @@ import trizano.node.v1.SessionState
 import trizano.node.v1.Skill
 import trizano.node.v1.SlashCommand
 import trizano.node.v1.TaskState
-import trizano.node.v1.ToolCall
 import trizano.node.v1.ToolStatus
 import trizano.node.v1.Workspace
 import trizano.node.v1.answerPromptRequest
@@ -340,7 +339,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     var confirmDelete by remember { mutableStateOf(false) }
     var showHandoff by remember { mutableStateOf(false) }
     var showPreviewPicker by remember { mutableStateOf(false) }
-    var inspectingTool by remember { mutableStateOf<ToolCall?>(null) }
+    var inspectingToolId by remember(nodeId, sessionName) { mutableStateOf<String?>(null) }
     var skills by remember(nodeId, session.workspace) { mutableStateOf<List<Skill>>(emptyList()) }
 
     // Clawd animation state: tracks composer focus/typing warm-up, idle nap time & active turn elapsed time
@@ -724,8 +723,8 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                                 Box(if (dimmed) Modifier.fillMaxWidth().alpha(0.4f) else Modifier.fillMaxWidth()) {
                                     when (entry) {
                                         is TimelineEntry.Tools -> ToolGroupCard(
-                                            tools = entry.items.map { it.tool },
-                                            onInspect = { inspectingTool = it },
+                                            items = entry.items,
+                                            onInspect = { inspectingToolId = it.id },
                                         )
                                         is TimelineEntry.Single -> {
                                             val turnIdx = editableTurns[entry.item.id]
@@ -742,7 +741,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                                                 onOpenFile = { path -> openWorkspaceTools(WorkspaceToolTab.FILES, path) },
                                                 onSaveSynthesisAsPlan = saveSynthesisAsPlan,
                                                 onJumpToItem = locateInTimeline,
-                                                onInspectTool = { inspectingTool = it },
+                                                onInspectTool = { inspectingToolId = it.id },
                                                 onOpenSubagent = openSubagentDetail,
                                                 onEditUser = turnIdx?.let { ti ->
                                                     { target ->
@@ -1156,7 +1155,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                                 sendWithMode("/compact", emptyList(), if (running) SendMode.SEND_MODE_QUEUE else SendMode.SEND_MODE_UNSPECIFIED)
                             }
                         },
-                        onInspectTool = { inspectingTool = it },
+                        onInspectTool = { inspectingToolId = it.id },
                         onOpenSession = pushSession,
                         onAnswerPrompt = answerPromptAction,
                         onLocateInTimeline = locateInTimeline,
@@ -1203,7 +1202,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                         sendWithMode("/compact", emptyList(), if (running) SendMode.SEND_MODE_QUEUE else SendMode.SEND_MODE_UNSPECIFIED)
                     }
                 },
-                onInspectTool = { inspectingTool = it },
+                onInspectTool = { inspectingToolId = it.id },
                 onOpenSession = pushSession,
                 onAnswerPrompt = answerPromptAction,
                 onLocateInTimeline = locateInTimeline,
@@ -1343,14 +1342,21 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
         )
     }
 
-    inspectingTool?.let { tool ->
+    val inspectingItem = inspectingToolId?.let { id ->
+        timeline?.items?.firstOrNull { it.id == id && it.bodyCase == Item.BodyCase.TOOL }
+    }
+    inspectingItem?.let { item ->
         ToolDetailSheet(
-            tool = tool,
+            hub = hub,
+            nodeId = nodeId,
+            node = node.node,
+            sessionName = session.name,
+            item = item,
             onPreviewFile = { relPath ->
-                inspectingTool = null
+                inspectingToolId = null
                 openWorkspaceTools(WorkspaceToolTab.FILES, relPath)
             },
-            onDismiss = { inspectingTool = null },
+            onDismiss = { inspectingToolId = null },
         )
     }
 

@@ -104,7 +104,10 @@ class ConnectionService : Service() {
     private suspend fun notifyPrompt(store: Store, nodeId: String, session: Session) {
         val hub = (app.account.standing.value as? Standing.SignedIn)?.hub ?: return
         val view = try {
-            hub.node(nodeId).sessions.getSessionView(getSessionViewRequest { name = session.name }).getOrThrow()
+            hub.node(nodeId).sessions.getSessionView(getSessionViewRequest {
+                name = session.name
+                briefTools = true
+            }).getOrThrow()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
