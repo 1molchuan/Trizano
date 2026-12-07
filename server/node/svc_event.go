@@ -29,6 +29,7 @@ func (s eventService) Watch(ctx context.Context, req *nodev1.WatchRequest, strea
 			return err
 		}
 	}
+	sub.Backlog = nil
 	for {
 		select {
 		case ev := <-sub.C():

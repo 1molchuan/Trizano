@@ -6,6 +6,9 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
+
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/node/driver"
 )
@@ -150,5 +153,87 @@ func TestToolOutputCap(t *testing.T) {
 	const wantSmall = "short output 正常输出\n"
 	if viewedOut["small"] != wantSmall || storedOut["small"] != wantSmall {
 		t.Errorf("small output view=%q store=%q, want %q", viewedOut["small"], storedOut["small"], wantSmall)
+	}
+}
+
+func TestToolInputStrip(t *testing.T) {
+	st := openStore(t)
+	d := &fakeDriver{catalog: testCatalog()}
+	m, p := startManager(t, st, d)
+	s, _ := create(t, m, &nodev1.CreateSessionRequest{Text: "long"})
+	c := d.conn(0)
+
+	makeInput := func(kv map[string]any) *structpb.Struct {
+		st, err := structpb.NewStruct(kv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	keptInput := makeInput(map[string]any{"file_path": "missing.go", "old_string": "a", "new_string": "b"})
+
+	c.emit(
+		driver.Upsert{Item: &nodev1.Item{Id: "edit-changes", Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+			Name:   "Edit",
+			Kind:   nodev1.ToolKind_TOOL_KIND_EDIT,
+			Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED,
+			Input:  makeInput(map[string]any{"file_path": "a.go", "content": "big payload"}),
+			Detail: &nodev1.ToolCall_FileChanges{FileChanges: &nodev1.FileChangesDetail{
+				Changes: []*nodev1.FileChange{{Path: "a.go", UnifiedDiff: "+x\n"}},
+			}},
+		}}}},
+		driver.Upsert{Item: &nodev1.Item{Id: "shell-cmd", Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+			Name:   "Bash",
+			Kind:   nodev1.ToolKind_TOOL_KIND_SHELL,
+			Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED,
+			Input:  makeInput(map[string]any{"command": "go test ./..."}),
+			Detail: &nodev1.ToolCall_Shell{Shell: &nodev1.ShellDetail{Command: "go test ./..."}},
+		}}}},
+		driver.Upsert{Item: &nodev1.Item{Id: "input-only", Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+			Name:   "Edit",
+			Kind:   nodev1.ToolKind_TOOL_KIND_EDIT,
+			Status: nodev1.ToolStatus_TOOL_STATUS_FAILED,
+			Input:  proto.Clone(keptInput).(*structpb.Struct),
+		}}}},
+		driver.TurnEnded{},
+	)
+	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
+
+	published := map[string]*nodev1.ToolCall{}
+	for _, ev := range p.matching(func(ev *nodev1.Event) bool { return ev.GetItems() != nil }) {
+		for _, it := range ev.GetItems().Upsert {
+			if tool := it.GetTool(); tool != nil {
+				published[it.Id] = tool
+			}
+		}
+	}
+	storedItems, err := st.Items(s.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := map[string]*nodev1.ToolCall{}
+	for _, it := range storedItems {
+		if tool := it.GetTool(); tool != nil {
+			stored[it.Id] = tool
+		}
+	}
+
+	for source, byID := range map[string]map[string]*nodev1.ToolCall{"published": published, "store": stored} {
+		for _, id := range []string{"edit-changes", "shell-cmd"} {
+			tool := byID[id]
+			if tool == nil {
+				t.Fatalf("%s[%s] missing", source, id)
+			}
+			if tool.Input != nil {
+				t.Errorf("%s[%s].Input = %v, want nil", source, id, tool.Input)
+			}
+		}
+		kept := byID["input-only"]
+		if kept == nil {
+			t.Fatalf("%s[input-only] missing", source)
+		}
+		if !proto.Equal(kept.Input, keptInput) {
+			t.Errorf("%s[input-only].Input = %v, want %v", source, kept.Input, keptInput)
+		}
 	}
 }
