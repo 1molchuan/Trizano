@@ -9,6 +9,7 @@ import { SendMode, SessionState, type Session, type UpdateSessionRequest } from 
 
 import { Button } from "~/components/ui/button";
 import { Hint } from "~/components/ui/hint";
+import { ImageLightbox, type ImageLightboxTarget } from "~/components/ui/ImageLightbox";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { optionChanges } from "~/lib/agentOptions";
@@ -154,6 +155,7 @@ export function Composer({
   const latestAttachments = useRef(attachments);
   latestAttachments.current = attachments;
   const focusedPane = usePaneFocused(paneId);
+  const [preview, setPreview] = useState<ImageLightboxTarget | null>(null);
   const [stashOpen, setStashOpen] = useState(false);
   const stashes = usePromptStash();
   const sendShortcut = useSetting("sendShortcut");
@@ -450,7 +452,7 @@ export function Composer({
         {attachments.length > 0 && (
           <div className="flex max-h-36 flex-wrap gap-2 overflow-y-auto px-4 pt-3">
             {attachments.map((a) => (
-              <AttachmentChip key={a.key} item={a} nodeId={uploadNodeId} onRemove={() => removeAttachment(a.key)} />
+              <AttachmentChip key={a.key} item={a} nodeId={uploadNodeId} onPreview={setPreview} onRemove={() => removeAttachment(a.key)} />
             ))}
           </div>
         )}
@@ -635,23 +637,49 @@ export function Composer({
         </div>
       </div>
       {below}
+      <ImageLightbox target={preview} onClose={() => setPreview(null)} />
     </div>
   );
 }
 
-function AttachmentChip({ item, nodeId, onRemove }: { item: DraftAttachment; nodeId: string | undefined; onRemove: () => void }) {
+function AttachmentChip({
+  item,
+  nodeId,
+  onPreview,
+  onRemove,
+}: {
+  item: DraftAttachment;
+  nodeId: string | undefined;
+  onPreview: (target: ImageLightboxTarget) => void;
+  onRemove: () => void;
+}) {
   const image = isImageMime(item.mimeType);
   const src = item.previewUrl ?? (item.uploaded && nodeId ? attachmentUrl(nodeId, item.uploaded.id) : undefined);
   const Icon = fileIcon(item.name);
   if (image && src) {
+    const downloadUrl = item.uploaded && nodeId ? attachmentUrl(nodeId, item.uploaded.id, { download: true }) : undefined;
     return (
       <div className="group relative size-14 shrink-0 overflow-hidden rounded-lg border border-border bg-accent/40" title={item.name}>
-        <img src={src} alt={item.name} className={cn("size-full object-cover", !item.uploaded && "opacity-50")} />
-        {!item.uploaded && (
-          <span className="absolute inset-0 flex items-center justify-center bg-background/40">
-            <Spinner className="size-4" />
-          </span>
-        )}
+        <button
+          type="button"
+          aria-label={`预览 ${item.name}`}
+          onClick={() =>
+            onPreview({
+              src,
+              title: item.name,
+              subtitle: formatBytes(item.size),
+              downloadUrl,
+            })
+          }
+          className="block size-full cursor-zoom-in transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <img src={src} alt={item.name} className={cn("size-full object-cover", !item.uploaded && "opacity-50")} />
+          {!item.uploaded && (
+            <span className="absolute inset-0 flex items-center justify-center bg-background/40">
+              <Spinner className="size-4" />
+            </span>
+          )}
+        </button>
         <button
           type="button"
           aria-label={`移除 ${item.name}`}

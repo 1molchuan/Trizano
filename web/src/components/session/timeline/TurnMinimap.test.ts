@@ -41,6 +41,21 @@ describe("extractMinimapTurns", () => {
       { index: 3, turnId: "t1", anchorItemId: "u1", userSnippet: "看看 a.ts", assistantSnippet: "结论", failed: false },
     ]);
   });
+
+  it("anchors a userless turn on its last non-plan assistant reply, or its first item when none exists", () => {
+    const turns = extractMinimapTurns([
+      item("r1", "t1", { case: "reasoning", value: { text: "思考中" } }),
+      item("a1", "t1", { case: "text", value: { text: "中间回复" } }),
+      item("a2", "t1", { case: "text", value: { text: "最终回复" } }),
+      item("p1", "t1", { case: "text", value: { text: "计划内容", plan: true } }),
+      item("r2", "t2", { case: "reasoning", value: { text: "仅思考" } }),
+      item("p2", "t2", { case: "text", value: { text: "仅计划", plan: true } }),
+    ]);
+    expect(turns.map((t) => ({ turnId: t.turnId, anchorItemId: t.anchorItemId }))).toEqual([
+      { turnId: "t1", anchorItemId: "a2" },
+      { turnId: "t2", anchorItemId: "r2" },
+    ]);
+  });
 });
 
 describe("tickAt", () => {

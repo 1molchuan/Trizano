@@ -48,6 +48,7 @@ import { mergeSkillCommands, useWorkspaceSkills } from "~/lib/skills";
 import type { UploadedAttachment } from "~/lib/uploads";
 import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
+import { updateDraft, useDraft, type DraftAttachment } from "~/state/drafts";
 import { sessionIdOf, useAppStore } from "~/state/store";
 import { putSession } from "~/state/sync";
 import { attempt } from "~/state/toast";
@@ -117,8 +118,17 @@ export function NewSession({
   const agent = agents.find((a) => a.id === choice?.agent);
   const choose = (next: Partial<NewSessionPrefs>) => writePrefs(nodeId!, { ...choice!, ...next });
 
-  // The text outlives a change of machine; attachments were uploaded to the old one and go with the composer.
-  const [text, setText] = useState("");
+  // Text is shared across machines; attachments are uploaded to a node, so they live in a per-node draft.
+  // Both setters write straight to the draft store so Composer.deliver can clear them after start() unmounts this view.
+  const { text } = useDraft("new");
+  const setText = (next: string | ((prev: string) => string)) =>
+    updateDraft("new", (d) => ({ ...d, text: typeof next === "function" ? next(d.text) : next }));
+  const attScope = nodeId ? `new:att:${nodeId}` : undefined;
+  const attDraft = useDraft(attScope ?? "new");
+  const setAttachments = attScope
+    ? (next: DraftAttachment[] | ((prev: DraftAttachment[]) => DraftAttachment[])) =>
+        updateDraft(attScope, (d) => ({ ...d, attachments: typeof next === "function" ? next(d.attachments) : next }))
+    : undefined;
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [sessionKind, setSessionKind] = useState<"single" | "discussion">(
@@ -481,6 +491,8 @@ export function NewSession({
             key={`${nodeId ?? "none"}:${sessionKind}`}
             text={text}
             onTextChange={setText}
+            attachments={attScope ? attDraft.attachments : undefined}
+            onAttachmentsChange={setAttachments}
             placeholder={hint}
             running={false}
             disabled={!ready}
