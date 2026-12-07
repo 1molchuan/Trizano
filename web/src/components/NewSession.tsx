@@ -118,17 +118,15 @@ export function NewSession({
   const agent = agents.find((a) => a.id === choice?.agent);
   const choose = (next: Partial<NewSessionPrefs>) => writePrefs(nodeId!, { ...choice!, ...next });
 
-  // Text is shared across machines; attachments are uploaded to a node, so they live in a per-node draft.
-  // Both setters write straight to the draft store so Composer.deliver can clear them after start() unmounts this view.
+  // The draft outlives this view. Its text stays across a change of machine; attachments were uploaded to one
+  // machine, so each keeps its own. The setters write to the store: what went is cleared after start() has left.
   const { text } = useDraft("new");
   const setText = (next: string | ((prev: string) => string)) =>
     updateDraft("new", (d) => ({ ...d, text: typeof next === "function" ? next(d.text) : next }));
-  const attScope = nodeId ? `new:att:${nodeId}` : undefined;
-  const attDraft = useDraft(attScope ?? "new");
-  const setAttachments = attScope
-    ? (next: DraftAttachment[] | ((prev: DraftAttachment[]) => DraftAttachment[])) =>
-        updateDraft(attScope, (d) => ({ ...d, attachments: typeof next === "function" ? next(d.attachments) : next }))
-    : undefined;
+  const attachmentScope = `new:${nodeId ?? ""}`;
+  const { attachments } = useDraft(attachmentScope);
+  const setAttachments = (next: DraftAttachment[] | ((prev: DraftAttachment[]) => DraftAttachment[])) =>
+    updateDraft(attachmentScope, (d) => ({ ...d, attachments: typeof next === "function" ? next(d.attachments) : next }));
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [sessionKind, setSessionKind] = useState<"single" | "discussion">(
@@ -247,7 +245,7 @@ export function NewSession({
     return all.slice(0, 3);
   }, [nodes, nodeOrder]);
 
-  const start = async (text: string, attachments: UploadedAttachment[]) => {
+  const start = async (text: string, uploaded: UploadedAttachment[]) => {
     if (!nodeId || !workspace) return false;
     if (sessionKind === "discussion") {
       if (!discussionDraft) return false;
@@ -257,7 +255,7 @@ export function NewSession({
           agent: DISCUSSION_AGENT_ID,
           title: discussionDraft.title.trim(),
           text,
-          attachments: attachments.map((a) => a.id),
+          attachments: uploaded.map((a) => a.id),
           worktreePath,
           discussion: toDiscussionConfig(discussionDraft),
         }),
@@ -274,7 +272,7 @@ export function NewSession({
         workspace: workspace.name,
         ...choice,
         text,
-        attachments: attachments.map((a) => a.id),
+        attachments: uploaded.map((a) => a.id),
         worktreePath,
       }),
     );
@@ -491,7 +489,7 @@ export function NewSession({
             key={`${nodeId ?? "none"}:${sessionKind}`}
             text={text}
             onTextChange={setText}
-            attachments={attScope ? attDraft.attachments : undefined}
+            attachments={attachments}
             onAttachmentsChange={setAttachments}
             placeholder={hint}
             running={false}
