@@ -208,17 +208,21 @@ func (m *Manager) ensureAndPrunePlugins() {
 }
 
 func (m *Manager) startWaitingChannels(pluginName string) {
+	type target struct {
+		id  string
+		gen uint64
+	}
 	m.mu.Lock()
-	var ids []string
+	var targets []target
 	for _, id := range m.order {
 		mc := m.channels[id]
 		if mc.row.Plugin == pluginName && mc.row.Enabled && mc.run == nil {
-			ids = append(ids, id)
+			targets = append(targets, target{id: id, gen: mc.gen})
 		}
 	}
 	m.mu.Unlock()
-	for _, id := range ids {
-		m.startChannelAsync(id)
+	for _, t := range targets {
+		_, _ = m.startChannel(m.ctx, t.id, t.gen, startBackground)
 	}
 }
 

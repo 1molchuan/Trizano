@@ -172,7 +172,7 @@ func NewManager(ctx context.Context, cfg Config, st *store.Store, reg *nodes.Reg
 			mc.state = hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_STOPPED
 			continue
 		}
-		m.startChannelSync(mc)
+		_, _ = m.startChannel(m.ctx, id, 0, startStartup)
 	}
 	m.ensureAndPrunePlugins()
 	m.wg.Go(func() {
@@ -424,34 +424,24 @@ func (m *Manager) PromptHandled(nodeID, session string) {
 }
 
 func (m *Manager) recordSendError(id string, run *channelRun, err error) {
-	m.mu.Lock()
-	mc := m.channels[id]
-	if mc == nil || mc.run != run {
-		m.mu.Unlock()
-		return
-	}
 	msg := err.Error()
-	if mc.lastErr == msg {
-		m.mu.Unlock()
-		return
-	}
-	mc.lastErr = msg
-	snap := m.listLocked()
-	m.mu.Unlock()
-	m.emitChannels(snap)
+	m.updateRun(id, run, func(mc *managedChannel) bool {
+		if mc.lastErr == msg {
+			return false
+		}
+		mc.lastErr = msg
+		return true
+	})
 }
 
 func (m *Manager) clearSendError(id string, run *channelRun) {
-	m.mu.Lock()
-	mc := m.channels[id]
-	if mc == nil || mc.run != run || mc.lastErr == "" || mc.state != hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_READY {
-		m.mu.Unlock()
-		return
-	}
-	mc.lastErr = ""
-	snap := m.listLocked()
-	m.mu.Unlock()
-	m.emitChannels(snap)
+	m.updateRun(id, run, func(mc *managedChannel) bool {
+		if mc.lastErr == "" || mc.state != hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_READY {
+			return false
+		}
+		mc.lastErr = ""
+		return true
+	})
 }
 
 // --- Channel RPCs ---
@@ -586,17 +576,15 @@ func (m *Manager) CreateChannel(ctx context.Context, req *hubv1.CreateChannelReq
 	snap := m.listLocked()
 	m.mu.Unlock()
 
-	if unused != nil {
-		m.closeProcAsync(unused)
-	}
+	m.closeProcAsync(unused)
 	m.emitChannels(snap)
 	return &hubv1.CreateChannelResponse{Channel: out}, nil
 }
 
 func (m *Manager) UpdateChannel(ctx context.Context, req *hubv1.UpdateChannelRequest) (*hubv1.UpdateChannelResponse, error) {
-	id, ok := ids.ID(channelCollection, req.Channel.GetName())
-	if !ok {
-		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q 不是有效的渠道名", req.Channel.GetName())
+	id, err := parseChannelID(req.Channel.GetName())
+	if err != nil {
+		return nil, err
 	}
 	m.mu.Lock()
 	existing := m.channels[id]
@@ -653,20 +641,16 @@ func (m *Manager) UpdateChannel(ctx context.Context, req *hubv1.UpdateChannelReq
 	snap := m.listLocked()
 	m.mu.Unlock()
 
-	if oldRun != nil {
-		m.closeProcAsync(oldRun.proc)
-	}
-	if unused != nil {
-		m.closeProcAsync(unused)
-	}
+	m.closeRunAsync(oldRun)
+	m.closeProcAsync(unused)
 	m.emitChannels(snap)
 	return &hubv1.UpdateChannelResponse{Channel: out}, nil
 }
 
 func (m *Manager) DeleteChannel(_ context.Context, req *hubv1.DeleteChannelRequest) (*hubv1.DeleteChannelResponse, error) {
-	id, ok := ids.ID(channelCollection, req.Name)
-	if !ok {
-		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q 不是有效的渠道名", req.Name)
+	id, err := parseChannelID(req.Name)
+	if err != nil {
+		return nil, err
 	}
 	m.mu.Lock()
 	mc := m.channels[id]
@@ -697,17 +681,15 @@ func (m *Manager) DeleteChannel(_ context.Context, req *hubv1.DeleteChannelReque
 	snap := m.listLocked()
 	m.mu.Unlock()
 
-	if oldRun != nil {
-		m.closeProcAsync(oldRun.proc)
-	}
+	m.closeRunAsync(oldRun)
 	m.emitChannels(snap)
 	return &hubv1.DeleteChannelResponse{}, nil
 }
 
 func (m *Manager) TestChannel(ctx context.Context, req *hubv1.TestChannelRequest) (*hubv1.TestChannelResponse, error) {
-	id, ok := ids.ID(channelCollection, req.Name)
-	if !ok {
-		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q 不是有效的渠道名", req.Name)
+	id, err := parseChannelID(req.Name)
+	if err != nil {
+		return nil, err
 	}
 	m.mu.Lock()
 	mc := m.channels[id]
@@ -731,7 +713,7 @@ func (m *Manager) TestChannel(ctx context.Context, req *hubv1.TestChannelRequest
 	to := mc.binding.GetChatId()
 	m.mu.Unlock()
 
-	_, err := proc.Send(ctx, to, plugin.Notice{
+	_, err = proc.Send(ctx, to, plugin.Notice{
 		Kind:  plugin.KindCompleted,
 		Title: "Trizano 测试通知",
 		Body:  "如果你看到这条消息，说明通知渠道配置正常。",
@@ -743,9 +725,9 @@ func (m *Manager) TestChannel(ctx context.Context, req *hubv1.TestChannelRequest
 }
 
 func (m *Manager) StartBinding(ctx context.Context, req *hubv1.StartBindingRequest) (*hubv1.StartBindingResponse, error) {
-	id, ok := ids.ID(channelCollection, req.Name)
-	if !ok {
-		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q 不是有效的渠道名", req.Name)
+	id, err := parseChannelID(req.Name)
+	if err != nil {
+		return nil, err
 	}
 	m.mu.Lock()
 	mc := m.channels[id]
@@ -756,7 +738,7 @@ func (m *Manager) StartBinding(ctx context.Context, req *hubv1.StartBindingReque
 	pluginName := mc.row.Plugin
 	m.mu.Unlock()
 
-	path, info, err := m.resolvePlugin(ctx, pluginName)
+	_, info, err := m.resolvePlugin(ctx, pluginName)
 	if err != nil {
 		return nil, err
 	}
@@ -764,7 +746,7 @@ func (m *Manager) StartBinding(ctx context.Context, req *hubv1.StartBindingReque
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "这个渠道不需要绑定")
 	}
 
-	run, err := m.ensureProcessForBinding(ctx, id, pluginName, path)
+	run, err := m.startChannel(ctx, id, 0, startForBinding)
 	if err != nil {
 		return nil, err
 	}
@@ -777,29 +759,23 @@ func (m *Manager) StartBinding(ctx context.Context, req *hubv1.StartBindingReque
 			m.mu.Unlock()
 			return nil, connect.Errorf(connect.CodeNotFound, "找不到渠道 %q", req.Name)
 		}
-		var prevDone chan struct{}
 		if run.bindCancel != nil {
 			run.bindCancel()
-			prevDone = run.bindDone
-		}
-		m.mu.Unlock()
-		if prevDone != nil {
+			prevDone := run.bindDone
+			m.mu.Unlock()
 			select {
 			case <-prevDone:
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
+			m.mu.Lock()
+			mc = m.channels[id]
+			if mc == nil || mc.run != run {
+				m.mu.Unlock()
+				return nil, connect.Errorf(connect.CodeNotFound, "找不到渠道 %q", req.Name)
+			}
 		}
-
-		m.mu.Lock()
-		mc = m.channels[id]
-		if mc == nil || mc.run != run {
-			m.mu.Unlock()
-			return nil, connect.Errorf(connect.CodeNotFound, "找不到渠道 %q", req.Name)
-		}
-		mc.bindQR = nil
-		mc.bindQRURL = ""
-		mc.bindNeedsCode = false
+		mc.clearBindQRLocked()
 		mc.bindExpire = expire
 		mc.bindQRGen++
 		bgen := mc.bindQRGen
@@ -856,9 +832,9 @@ func (m *Manager) StartBinding(ctx context.Context, req *hubv1.StartBindingReque
 }
 
 func (m *Manager) SubmitBindingCode(ctx context.Context, req *hubv1.SubmitBindingCodeRequest) (*hubv1.SubmitBindingCodeResponse, error) {
-	id, ok := ids.ID(channelCollection, req.Name)
-	if !ok {
-		return nil, connect.Errorf(connect.CodeInvalidArgument, "%q 不是有效的渠道名", req.Name)
+	id, err := parseChannelID(req.Name)
+	if err != nil {
+		return nil, err
 	}
 	m.mu.Lock()
 	mc := m.channels[id]
@@ -886,10 +862,7 @@ func (m *Manager) finishBindQR(id string, run *channelRun, bgen uint64, err, ctx
 		m.mu.Unlock()
 		return
 	}
-	mc.bindQR = nil
-	mc.bindQRURL = ""
-	mc.bindNeedsCode = false
-	mc.bindExpire = time.Time{}
+	mc.clearBindQRLocked()
 	if mc.run == run {
 		run.bindCancel = nil
 	}
@@ -907,9 +880,7 @@ func (m *Manager) finishBindQR(id string, run *channelRun, bgen uint64, err, ctx
 	snap := m.listLocked()
 	m.mu.Unlock()
 
-	if toClose != nil {
-		m.closeProcAsync(toClose.proc)
-	}
+	m.closeRunAsync(toClose)
 	m.emitChannels(snap)
 }
 
@@ -942,13 +913,18 @@ func (m *Manager) expireBindCode(id, code string) {
 	snap := m.listLocked()
 	m.mu.Unlock()
 
-	if toClose != nil {
-		m.closeProcAsync(toClose.proc)
-	}
+	m.closeRunAsync(toClose)
 	m.emitChannels(snap)
 }
 
 // --- Process lifecycle ---
+
+func (mc *managedChannel) clearBindQRLocked() {
+	mc.bindQR = nil
+	mc.bindQRURL = ""
+	mc.bindNeedsCode = false
+	mc.bindExpire = time.Time{}
+}
 
 func (mc *managedChannel) hasActiveBindCodeLocked() bool {
 	return mc.bindCode != "" && time.Now().Before(mc.bindExpire)
@@ -996,104 +972,87 @@ func (m *Manager) startProcess(ctx context.Context, channelID, pluginName, path 
 	return proc, host, nil
 }
 
-func (m *Manager) startChannelSync(mc *managedChannel) {
-	m.mu.Lock()
-	path, ok := m.pluginPathLocked(mc.row.Plugin)
-	merged := mergeValues(mc.values, mc.secrets)
-	state := bytes.Clone(mc.row.State)
-	m.mu.Unlock()
-	if !ok {
-		mc.state = hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_ERROR
-		mc.lastErr = fmt.Sprintf("插件 %q 未安装", mc.row.Plugin)
-		return
-	}
-	proc, host, err := m.startProcess(m.ctx, mc.row.ID, mc.row.Plugin, path, merged, state)
-	if err != nil {
-		mc.state = hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_ERROR
-		mc.lastErr = err.Error()
-		return
-	}
-	m.mu.Lock()
-	m.attachRunLocked(mc, proc, host)
-	m.mu.Unlock()
-}
+type startMode uint8
 
-func (m *Manager) startChannelAsync(id string) {
+const (
+	startStartup    startMode = iota // NewManager: record ERROR, no emit
+	startBackground                  // async start, watchExit, restartAfterBound: check gen, record ERROR, emit
+	startForBinding                  // StartBinding: return error to caller, no ERROR state, no emit
+)
+
+// startChannel starts a plugin process for channel id and attaches it if no
+// run is active and (for startBackground) mc.gen still equals wantGen.
+func (m *Manager) startChannel(ctx context.Context, id string, wantGen uint64, mode startMode) (*channelRun, error) {
 	m.mu.Lock()
 	mc := m.channels[id]
-	if mc == nil || !mc.row.Enabled || mc.run != nil {
+	if mc == nil {
 		m.mu.Unlock()
-		return
+		return nil, connect.Errorf(connect.CodeNotFound, "找不到渠道")
 	}
-	path, ok := m.pluginPathLocked(mc.row.Plugin)
-	if !ok {
+	if mode == startBackground && mc.gen != wantGen {
 		m.mu.Unlock()
-		return
+		return nil, nil
+	}
+	if mc.run != nil {
+		run := mc.run
+		m.mu.Unlock()
+		return run, nil
 	}
 	gen := mc.gen
 	pluginName := mc.row.Plugin
+	path, ok := m.pluginPathLocked(pluginName)
 	merged := mergeValues(mc.values, mc.secrets)
 	state := bytes.Clone(mc.row.State)
 	m.mu.Unlock()
 
-	proc, host, err := m.startProcess(m.ctx, id, pluginName, path, merged, state)
+	var proc *plugin.Process
+	var host *channelHost
+	var err error
+	if !ok {
+		err = fmt.Errorf("插件 %q 未安装", pluginName)
+	} else {
+		proc, host, err = m.startProcess(ctx, id, pluginName, path, merged, state)
+	}
+	if err != nil && mode == startForBinding {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error())
+	}
+
+	var snap []*hubv1.NotifyChannel
 	m.mu.Lock()
 	mc = m.channels[id]
-	if mc == nil || mc.gen != gen || !mc.row.Enabled || mc.run != nil {
-		m.mu.Unlock()
-		if proc != nil {
-			m.closeProcAsync(proc)
+	if mc == nil || mc.gen != gen || mc.run != nil {
+		var existing *channelRun
+		if mc != nil {
+			existing = mc.run
 		}
-		return
+		m.mu.Unlock()
+		m.closeProcAsync(proc)
+		if mode != startForBinding || existing != nil {
+			return existing, nil
+		}
+		if mc == nil {
+			return nil, connect.Errorf(connect.CodeNotFound, "找不到渠道")
+		}
+		return nil, connect.NewError(connect.CodeAborted, "渠道配置已变更")
 	}
+	mc.restartCancel = nil
 	if err != nil {
+		// Start, initialize or Open failed: stay in ERROR until config changes.
 		mc.state = hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_ERROR
 		mc.lastErr = err.Error()
 	} else {
 		m.attachRunLocked(mc, proc, host)
 	}
-	snap := m.listLocked()
-	m.mu.Unlock()
-	m.emitChannels(snap)
-}
-
-func (m *Manager) ensureProcessForBinding(ctx context.Context, id, pluginName, path string) (*channelRun, error) {
-	m.mu.Lock()
-	mc := m.channels[id]
-	if mc == nil {
-		m.mu.Unlock()
-		return nil, connect.Errorf(connect.CodeNotFound, "找不到渠道")
-	}
-	if mc.run != nil {
-		run := mc.run
-		m.mu.Unlock()
-		return run, nil
-	}
-	merged := mergeValues(mc.values, mc.secrets)
-	state := bytes.Clone(mc.row.State)
-	m.mu.Unlock()
-
-	proc, host, err := m.startProcess(ctx, id, pluginName, path, merged, state)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error())
-	}
-	m.mu.Lock()
-	mc = m.channels[id]
-	if mc == nil {
-		m.mu.Unlock()
-		m.closeProcAsync(proc)
-		return nil, connect.Errorf(connect.CodeNotFound, "找不到渠道")
-	}
-	if mc.run != nil {
-		run := mc.run
-		m.mu.Unlock()
-		m.closeProcAsync(proc)
-		return run, nil
-	}
-	m.attachRunLocked(mc, proc, host)
 	run := mc.run
+	if mode == startBackground {
+		snap = m.listLocked()
+	}
 	m.mu.Unlock()
-	return run, nil
+
+	if snap != nil {
+		m.emitChannels(snap)
+	}
+	return run, err
 }
 
 func (m *Manager) detachRunLocked(mc *managedChannel) *channelRun {
@@ -1121,7 +1080,15 @@ func (m *Manager) detachRunLocked(mc *managedChannel) *channelRun {
 }
 
 func (m *Manager) closeProcAsync(proc *plugin.Process) {
-	m.wg.Go(func() { proc.Close() })
+	if proc != nil {
+		m.wg.Go(func() { proc.Close() })
+	}
+}
+
+func (m *Manager) closeRunAsync(run *channelRun) {
+	if run != nil {
+		m.closeProcAsync(run.proc)
+	}
 }
 
 func (m *Manager) attachRunLocked(mc *managedChannel, proc *plugin.Process, host *channelHost) {
@@ -1179,20 +1146,14 @@ func (m *Manager) startReceiveLocked(mc *managedChannel, run *channelRun) {
 			return
 		default:
 		}
-		m.mu.Lock()
-		cur := m.channels[id]
-		if cur == nil || cur.run != run {
-			m.mu.Unlock()
-			return
-		}
-		run.recvCancel = nil
-		cur.state = hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_ERROR
-		if err != nil {
-			cur.lastErr = err.Error()
-		}
-		snap := m.listLocked()
-		m.mu.Unlock()
-		m.emitChannels(snap)
+		m.updateRun(id, run, func(cur *managedChannel) bool {
+			run.recvCancel = nil
+			cur.state = hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_ERROR
+			if err != nil {
+				cur.lastErr = err.Error()
+			}
+			return true
+		})
 	})
 }
 
@@ -1208,40 +1169,39 @@ func (m *Manager) watchExit(id string, run *channelRun) {
 	exitErr := run.proc.Err()
 	run.cancel()
 
-	m.mu.Lock()
-	mc := m.channels[id]
-	if mc == nil || mc.run != run {
-		m.mu.Unlock()
+	var (
+		delay time.Duration
+		gen   uint64
+		rCtx  context.Context
+	)
+	m.updateRun(id, run, func(mc *managedChannel) bool {
+		mc.run = nil
+		if !mc.row.Enabled && !mc.hasActiveBindLocked() {
+			mc.state = hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_STOPPED
+			mc.lastErr = ""
+			return true
+		}
+		if time.Since(run.startedAt) >= restartResetAfter {
+			mc.restartBackoff = 0
+		}
+		if mc.restartBackoff == 0 {
+			mc.restartBackoff = restartMinBackoff
+		} else {
+			mc.restartBackoff = min(mc.restartBackoff*2, restartMaxBackoff)
+		}
+		delay, gen = mc.restartBackoff, mc.gen
+		mc.state = hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_CONNECTING
+		if exitErr != nil {
+			mc.lastErr = exitErr.Error()
+		}
+		var rCancel context.CancelFunc
+		rCtx, rCancel = context.WithCancel(m.ctx)
+		mc.restartCancel = rCancel
+		return true
+	})
+	if rCtx == nil {
 		return
 	}
-	mc.run = nil
-	if !mc.row.Enabled && !mc.hasActiveBindLocked() {
-		mc.state = hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_STOPPED
-		mc.lastErr = ""
-		snap := m.listLocked()
-		m.mu.Unlock()
-		m.emitChannels(snap)
-		return
-	}
-	if time.Since(run.startedAt) >= restartResetAfter {
-		mc.restartBackoff = 0
-	}
-	if mc.restartBackoff == 0 {
-		mc.restartBackoff = restartMinBackoff
-	} else {
-		mc.restartBackoff = min(mc.restartBackoff*2, restartMaxBackoff)
-	}
-	delay := mc.restartBackoff
-	gen := mc.gen
-	mc.state = hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_CONNECTING
-	if exitErr != nil {
-		mc.lastErr = exitErr.Error()
-	}
-	rCtx, rCancel := context.WithCancel(m.ctx)
-	mc.restartCancel = rCancel
-	snap := m.listLocked()
-	m.mu.Unlock()
-	m.emitChannels(snap)
 
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
@@ -1250,50 +1210,7 @@ func (m *Manager) watchExit(id string, run *channelRun) {
 	case <-rCtx.Done():
 		return
 	}
-
-	m.mu.Lock()
-	mc = m.channels[id]
-	if mc == nil || mc.gen != gen {
-		m.mu.Unlock()
-		return
-	}
-	pluginName := mc.row.Plugin
-	path, ok := m.pluginPathLocked(pluginName)
-	merged := mergeValues(mc.values, mc.secrets)
-	state := bytes.Clone(mc.row.State)
-	m.mu.Unlock()
-
-	var (
-		proc *plugin.Process
-		host *channelHost
-		err  error
-	)
-	if !ok {
-		err = fmt.Errorf("插件 %q 未安装", pluginName)
-	} else {
-		proc, host, err = m.startProcess(rCtx, id, pluginName, path, merged, state)
-	}
-
-	m.mu.Lock()
-	mc = m.channels[id]
-	if mc == nil || mc.gen != gen {
-		m.mu.Unlock()
-		if proc != nil {
-			m.closeProcAsync(proc)
-		}
-		return
-	}
-	mc.restartCancel = nil
-	if err != nil {
-		// Start, initialize or Open failed: stay in ERROR until config changes.
-		mc.state = hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_ERROR
-		mc.lastErr = err.Error()
-	} else {
-		m.attachRunLocked(mc, proc, host)
-	}
-	snap = m.listLocked()
-	m.mu.Unlock()
-	m.emitChannels(snap)
+	_, _ = m.startChannel(rCtx, id, gen, startBackground)
 }
 
 func (m *Manager) restartAfterBound(id string, gen uint64) {
@@ -1306,56 +1223,22 @@ func (m *Manager) restartAfterBound(id string, gen uint64) {
 	oldRun := m.detachRunLocked(mc)
 	gen = mc.gen
 	enabled := mc.row.Enabled
-	pluginName := mc.row.Plugin
-	path, ok := m.pluginPathLocked(pluginName)
-	merged := mergeValues(mc.values, mc.secrets)
-	state := bytes.Clone(mc.row.State)
+	var snap []*hubv1.NotifyChannel
 	if !enabled {
 		mc.state = hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_STOPPED
 		mc.lastErr = ""
-		snap := m.listLocked()
-		m.mu.Unlock()
-		if oldRun != nil {
-			oldRun.proc.Close()
-		}
-		m.emitChannels(snap)
-		return
+		snap = m.listLocked()
 	}
 	m.mu.Unlock()
 
 	if oldRun != nil {
 		oldRun.proc.Close()
 	}
-
-	var (
-		proc *plugin.Process
-		host *channelHost
-		err  error
-	)
-	if !ok {
-		err = fmt.Errorf("插件 %q 未安装", pluginName)
-	} else {
-		proc, host, err = m.startProcess(m.ctx, id, pluginName, path, merged, state)
-	}
-
-	m.mu.Lock()
-	mc = m.channels[id]
-	if mc == nil || mc.gen != gen {
-		m.mu.Unlock()
-		if proc != nil {
-			m.closeProcAsync(proc)
-		}
+	if !enabled {
+		m.emitChannels(snap)
 		return
 	}
-	if err != nil {
-		mc.state = hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_ERROR
-		mc.lastErr = err.Error()
-	} else {
-		m.attachRunLocked(mc, proc, host)
-	}
-	snap := m.listLocked()
-	m.mu.Unlock()
-	m.emitChannels(snap)
+	_, _ = m.startChannel(m.ctx, id, gen, startBackground)
 }
 
 // --- plugin.Host implementation ---
@@ -1373,25 +1256,17 @@ func (h *channelHost) State(st plugin.State, err error) {
 	if st == plugin.Ready {
 		state = hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_READY
 	}
-	h.m.mu.Lock()
-	mc := h.m.channels[h.id]
-	if mc == nil || mc.run != h.run {
-		h.m.mu.Unlock()
-		return
-	}
-	errMsg := ""
+	var errMsg string
 	if err != nil {
 		errMsg = err.Error()
 	}
-	if mc.state == state && mc.lastErr == errMsg {
-		h.m.mu.Unlock()
-		return
-	}
-	mc.state = state
-	mc.lastErr = errMsg
-	snap := h.m.listLocked()
-	h.m.mu.Unlock()
-	h.m.emitChannels(snap)
+	h.m.updateRun(h.id, h.run, func(mc *managedChannel) bool {
+		if mc.state == state && mc.lastErr == errMsg {
+			return false
+		}
+		mc.state, mc.lastErr = state, errMsg
+		return true
+	})
 }
 
 func (h *channelHost) Text(ctx context.Context, from plugin.From, quoted, text string) string {
@@ -1524,35 +1399,23 @@ func (h *channelHost) Window(w plugin.Window) {
 	if !w.Expire.IsZero() {
 		nw.ExpireTime = timestamppb.New(w.Expire)
 	}
-	h.m.mu.Lock()
-	mc := h.m.channels[h.id]
-	if mc == nil || mc.run != h.run {
-		h.m.mu.Unlock()
-		return
-	}
-	mc.window = nw
-	snap := h.m.listLocked()
-	h.m.mu.Unlock()
-	h.m.emitChannels(snap)
+	h.m.updateRun(h.id, h.run, func(mc *managedChannel) bool {
+		mc.window = nw
+		return true
+	})
 }
 
 func (h *channelHost) BindProgress(p plugin.BindProgress) {
-	h.m.mu.Lock()
-	mc := h.m.channels[h.id]
-	if mc == nil || mc.run != h.run {
-		h.m.mu.Unlock()
-		return
-	}
-	if len(p.QR) > 0 {
-		mc.bindQR = bytes.Clone(p.QR)
-	}
-	if p.URL != "" {
-		mc.bindQRURL = p.URL
-	}
-	mc.bindNeedsCode = p.NeedsCode
-	snap := h.m.listLocked()
-	h.m.mu.Unlock()
-	h.m.emitChannels(snap)
+	h.m.updateRun(h.id, h.run, func(mc *managedChannel) bool {
+		if len(p.QR) > 0 {
+			mc.bindQR = bytes.Clone(p.QR)
+		}
+		if p.URL != "" {
+			mc.bindQRURL = p.URL
+		}
+		mc.bindNeedsCode = p.NeedsCode
+		return true
+	})
 }
 
 func (h *channelHost) Bound(_ context.Context, secrets map[string]string, b plugin.Binding) error {
@@ -1591,10 +1454,7 @@ func (h *channelHost) Bound(_ context.Context, secrets map[string]string, b plug
 	mc.row.Secrets = secretsJSON
 	mc.binding = binding
 	mc.row.Binding = bindingRaw
-	mc.bindQR = nil
-	mc.bindQRURL = ""
-	mc.bindNeedsCode = false
-	mc.bindExpire = time.Time{}
+	mc.clearBindQRLocked()
 	mc.bindQRGen++
 	mc.gen++
 	gen := mc.gen
@@ -1679,9 +1539,7 @@ func (h *channelHost) handleBind(from plugin.From, fields []string) string {
 				toClose = h.m.detachRunLocked(cur)
 			}
 			h.m.mu.Unlock()
-			if toClose != nil {
-				h.m.closeProcAsync(toClose.proc)
-			}
+			h.m.closeRunAsync(toClose)
 		})
 	}
 	snap := h.m.listLocked()
@@ -1692,6 +1550,29 @@ func (h *channelHost) handleBind(from plugin.From, fields []string) string {
 }
 
 // --- Helpers ---
+
+func parseChannelID(name string) (string, error) {
+	id, ok := ids.ID(channelCollection, name)
+	if !ok {
+		return "", connect.Errorf(connect.CodeInvalidArgument, "%q 不是有效的渠道名", name)
+	}
+	return id, nil
+}
+
+// updateRun locks m, calls fn(mc) if channel id is still owned by run, and
+// emits NotifyChannelsChanged when fn returns true.
+func (m *Manager) updateRun(id string, run *channelRun, fn func(*managedChannel) bool) {
+	m.mu.Lock()
+	mc := m.channels[id]
+	var snap []*hubv1.NotifyChannel
+	if mc != nil && mc.run == run && fn(mc) {
+		snap = m.listLocked()
+	}
+	m.mu.Unlock()
+	if snap != nil {
+		m.emitChannels(snap)
+	}
+}
 
 func (m *Manager) listLocked() []*hubv1.NotifyChannel {
 	out := make([]*hubv1.NotifyChannel, 0, len(m.order))
