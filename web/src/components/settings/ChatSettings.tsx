@@ -11,7 +11,7 @@ import { useAppStore } from "~/state/store";
 import { attempt, toast } from "~/state/toast";
 
 import { SettingSelect, SettingSwitch } from "./controls";
-import { useOnlineNodes } from "./nodes";
+import { patchNodeSettings, useOnlineNodes } from "./nodes";
 import { SettingsEmpty, SettingsRow, SettingsSection } from "./SettingsSection";
 
 export function ChatSettings() {
@@ -62,16 +62,20 @@ export function ChatSettings() {
   );
 }
 
+/** Builds the replacement NodeSettings with auto-title fields updated. */
+export function buildTitleSettings(
+  settings: NodeSettings,
+  patch: Partial<Pick<NodeSettings, "disableAutoTitle" | "titleInstructions">>,
+): NodeSettings {
+  return patchNodeSettings(settings, {
+    disableAutoTitle: patch.disableAutoTitle ?? settings.disableAutoTitle,
+    titleInstructions: patch.titleInstructions ?? settings.titleInstructions,
+  });
+}
+
 function saveTitleSettings(nodeId: string, settings: NodeSettings, patch: Partial<Pick<NodeSettings, "disableAutoTitle" | "titleInstructions">>) {
   return attempt("无法保存标题设置", () =>
-    nodeApi(nodeId).system.updateSettings({
-      settings: {
-        agents: settings.agents,
-        customAgents: settings.customAgents,
-        disableAutoTitle: patch.disableAutoTitle ?? settings.disableAutoTitle,
-        titleInstructions: patch.titleInstructions ?? settings.titleInstructions,
-      },
-    }),
+    nodeApi(nodeId).system.updateSettings({ settings: buildTitleSettings(settings, patch) }),
   );
 }
 
