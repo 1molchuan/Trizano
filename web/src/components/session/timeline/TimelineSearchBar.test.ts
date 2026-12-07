@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ItemSchema, ToolKind, ToolStatus } from "@trizano/proto/node/v1/item";
 
-import { matchIndex, mergeSearchMatches, searchMatches, TimelineSearchBar } from "./TimelineSearchBar";
+import { matchIndex, mergeSearchMatches, searchMatches, stepSearch, TimelineSearchBar } from "./TimelineSearchBar";
 
 vi.mock("~/rpc/client", () => ({
   nodeApi: () => ({ sessions: { searchItems: vi.fn(async () => ({ itemIds: [] })) } }),
@@ -45,8 +45,12 @@ describe("searchMatches", () => {
   });
 });
 
-describe("mergeSearchMatches", () => {
-  const items = [
+describe("mergeSearchMatches and stepSearch", () => {
+  const earlierItems = [
+    item("old-1", { case: "text", value: { text: "first needle" } }),
+    item("old-2", { case: "text", value: { text: "second needle" } }),
+  ];
+  const loadedItems = [
     item("i1", { case: "user", value: { text: "hello" } }),
     item("i2", {
       case: "tool",
@@ -55,29 +59,58 @@ describe("mergeSearchMatches", () => {
     item("i3", { case: "text", value: { text: "needle here" } }),
   ];
 
-  it("merges remote hits into local hits in timeline order and counts unloaded earlier turns without triggering load", () => {
-    const localIds = searchMatches(items, "needle", true);
+  it("includes earlier hits in total count without loading on initial selection, and loads on stepping prev from first loaded hit", async () => {
+    const localIds = searchMatches(loadedItems, "needle", true);
     expect(localIds).toEqual(["i3"]);
 
-    // Node found two hits in earlier unloaded turns ("old-1", "old-2"), the omitted middle of "i2", and "i3".
-    const merged = mergeSearchMatches(items, localIds, ["old-1", "old-2", "i2", "i3"]);
+    // Node returned two earlier hits ("old-1", "old-2"), the omitted middle of "i2", and "i3".
+    const merged = mergeSearchMatches(loadedItems, localIds, ["old-1", "old-2", "i2", "i3"], 2);
     expect(merged.matches).toEqual(["i2", "i3"]);
     expect(merged.earlierIds).toEqual(["old-1", "old-2"]);
+    expect(merged.all).toEqual(["old-1", "old-2", "i2", "i3"]);
 
+    // Initial selection is the first loaded hit ("i2" -> 3/4), without triggering load.
     const loadEarlier = vi.fn(async () => undefined);
     renderToStaticMarkup(
       createElement(TimelineSearchBar, {
         open: true,
         nodeId: "n1",
         sessionName: "sessions/s1",
-        items,
-        earlier: 3,
+        items: loadedItems,
+        earlier: 2,
         onLoadEarlier: loadEarlier,
         onClose: () => undefined,
         onSelectMatch: () => undefined,
       }),
     );
     expect(loadEarlier).not.toHaveBeenCalled();
+
+    const initial = { id: merged.matches[0]!, at: merged.all.indexOf(merged.matches[0]!) };
+    expect(matchIndex(merged.all, initial)).toBe(2);
+
+    // Stepping prev from the first loaded hit targets the last earlier hit ("old-2") and triggers loading.
+    const prevStep = stepSearch(merged, matchIndex(merged.all, initial), -1);
+    expect(prevStep).toEqual({ id: "old-2", index: 1, needsLoad: true });
+    if (prevStep?.needsLoad) await loadEarlier();
+    expect(loadEarlier).toHaveBeenCalledTimes(1);
+
+    // Once earlier turns load, the pending target ("old-2") is selected at 2/4.
+    const allItems = [...earlierItems, ...loadedItems];
+    const afterLoad = mergeSearchMatches(allItems, searchMatches(allItems, "needle", true), ["old-1", "old-2", "i2", "i3"], 0);
+    expect(afterLoad.earlierIds).toEqual([]);
+    expect(afterLoad.all).toEqual(["old-1", "old-2", "i2", "i3"]);
+    expect(matchIndex(afterLoad.all, { id: prevStep!.id, at: afterLoad.all.indexOf(prevStep!.id) })).toBe(1);
+
+    // Wrapping forward from the last loaded hit ("i3") targets the first earlier hit ("old-1").
+    expect(stepSearch(merged, 3, 1)).toEqual({ id: "old-1", index: 0, needsLoad: true });
+
+    // When only earlier turns match, nothing is selected (0/2) until the user steps.
+    const earlierOnly = mergeSearchMatches(loadedItems, [], ["old-1", "old-2"], 2);
+    expect(earlierOnly.matches).toEqual([]);
+    expect(earlierOnly.all).toEqual(["old-1", "old-2"]);
+    expect(matchIndex(earlierOnly.all, undefined)).toBe(-1);
+    expect(stepSearch(earlierOnly, -1, -1)).toEqual({ id: "old-2", index: 1, needsLoad: true });
+    expect(stepSearch(earlierOnly, -1, 1)).toEqual({ id: "old-1", index: 0, needsLoad: true });
   });
 });
 

@@ -298,7 +298,7 @@ export function SessionView({
                   sessionName={sessionName}
                   items={timeline?.items}
                   earlier={earlier}
-                  onLoadEarlier={() => attempt("无法加载更早的对话", () => loadTimeline(nodeId, sessionName, true))}
+                  onLoadEarlier={() => loadTimeline(nodeId, sessionName, true)}
                   paneId={paneId}
                   onClose={() => setSearchOpen(false)}
                   onSelectMatch={(itemId) => setScrollTarget({ itemId, nonce: Date.now() })}
