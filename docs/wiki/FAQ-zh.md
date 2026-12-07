@@ -25,12 +25,16 @@
 
 ### 为什么新会话里找不到我已安装的 Claude / Codex 等智能体？
 
-节点默认按命令名在 `PATH` 里查找 `claude`、`codex`、`agy`、`opencode`、`copilot`。启动时节点会自动读取一次你的交互式登录 shell 的 `PATH`（Windows 上读取系统与用户注册表 `Path`；WSL 里优先使用 Linux 侧路径而非 `/mnt/c/...`）。如果依然找不到，按下面四步逐一排查：
+节点默认按命令名在 `PATH` 里查找 `claude`、`codex`、`agy`、`opencode`、`copilot`。启动时节点会自动读取一次你的交互式登录 shell 的整个登录环境（Windows 上读取系统与用户注册表 `Environment`；WSL 里优先使用 Linux 侧路径而非 `/mnt/c/...`）。如果依然找不到，按下面四步逐一排查：
 
-1. **装完 CLI 才打开节点**：打开 **设置 → 智能体**，选中对应机器后点 **「重新探测」**。这一步会重新读取登录 shell / 注册表里的 `PATH` 并重新扫描，不用重启节点。
-2. **`PATH` 写在非标准配置里或 shell 启动太慢**：在 macOS / Linux 上，节点启动登录 shell 读取 `PATH` 有 5 秒超时限制。如果 `nvm`、`fnm`、`~/.local/bin` 或 Homebrew 的路径不在 `$SHELL` 的常规启动脚本里，或者 shell 启动耗时超过 5 秒，节点就扫不到。
+1. **装完 CLI 才打开节点**：打开 **设置 → 智能体**，选中对应机器后点 **「重新探测」**。这一步会重新读取整个登录环境（Unix 读取交互式登录 shell，Windows 读取注册表）并重新扫描，不用重启节点。
+2. **`PATH` 写在非标准配置里或 shell 启动太慢**：在 macOS / Linux 上，节点启动登录 shell 读取登录环境有 5 秒超时限制。如果 `nvm`、`fnm`、`~/.local/bin` 或 Homebrew 的路径不在 `$SHELL` 的常规启动脚本里，或者 shell 启动耗时超过 5 秒，节点就扫不到。
 3. **手动指定绝对路径（最稳妥）**：在终端执行 `which claude`（Windows 用 `where.exe claude`）查出完整路径，打开 **设置 → 智能体**，填到对应智能体的 **「可执行文件」** 输入框里并保存，节点会立即校验并重新探测。
 4. **检查是否被停用**：确认该智能体在 **设置 → 智能体** 中没有被手动关闭开关。
+
+### 为什么智能体在终端里能用，在 Trizano 里却提示需要登录（如用 API Key 的 Grok Build）？
+
+如果智能体通过环境变量鉴权（例如 Grok Build 使用 `GROK_CODE_XAI_API_KEY` / `XAI_API_KEY`），把 key 写进登录 shell 的配置文件（如 `~/.bashrc`、`~/.bash_profile` 或 `~/.zshrc`；Windows 用 `setx`），然后打开 **设置 → 智能体** 点 **「重新探测」**。节点会重新读取整个登录环境，不用重启节点，也不会打断正在运行的会话。
 
 ---
 

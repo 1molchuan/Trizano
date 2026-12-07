@@ -73,7 +73,7 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 	raw, err := pr.peer.CallContext(ctx, "session/new", newSessionParams{Cwd: d.probeDir, McpServers: []any{}})
 	var rpcErr *rpc.Error
 	if errors.As(err, &rpcErr) && rpcErr.Code == authRequired {
-		agent.Warning = fmt.Sprintf("%s 需要登录：在终端运行 %s", d.agent.Title, d.agent.Command)
+		agent.Warning = fmt.Sprintf("%s 需要登录：在终端运行 %s 登录；用 API key 的话，把它写进登录 shell 的配置后点「重新探测」", d.agent.Title, d.agent.Command)
 		return agent, nil
 	}
 	if err != nil {

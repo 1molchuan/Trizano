@@ -163,7 +163,7 @@ func Serve(ctx context.Context, layout Layout) error {
 		ln.Close()
 		return err
 	}
-	adoptLoginPath()
+	adoptLoginEnv()
 	if home, err := os.UserHomeDir(); err == nil {
 		ensureDelegationSkills(home)
 	}

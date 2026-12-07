@@ -25,12 +25,16 @@ Common questions and fixes grouped by scenario.
 
 ### Why don't my installed agents (Claude, Codex, etc.) appear in New Session?
 
-Each Node searches `PATH` for `claude`, `codex`, `agy`, `opencode`, and `copilot`. At startup, the Node reads `PATH` once from your interactive login shell (on Windows, it reads system and user `Path` from the registry; on WSL, it prefers Linux paths over `/mnt/c/...`). If an agent is still missing, check these four steps:
+Each Node searches `PATH` for `claude`, `codex`, `agy`, `opencode`, and `copilot`. At startup, the Node reads the full login environment once from your interactive login shell (on Windows, it reads system and user `Environment` values from the registry; on WSL, it prefers Linux paths over `/mnt/c/...`). If an agent is still missing, check these four steps:
 
-1. **CLI installed after the Node started**: Open **Settings → Agents** (「设置 → 智能体」), pick the machine, and click **Re-probe** (「重新探测」). This re-reads your login shell / registry `PATH` and rescans without restarting the Node.
-2. **Non-standard `PATH` location or slow shell startup**: On macOS and Linux, reading `PATH` from your login shell has a 5-second timeout. If `nvm`, `fnm`, `~/.local/bin`, or Homebrew is initialized outside `$SHELL`'s login scripts—or if shell startup exceeds 5 seconds—discovery misses those binaries.
+1. **CLI installed after the Node started**: Open **Settings → Agents** (「设置 → 智能体」), pick the machine, and click **Re-probe** (「重新探测」). This re-reads your full login environment (interactive login shell on Unix, system and user registry on Windows) and rescans without restarting the Node.
+2. **Non-standard `PATH` location or slow shell startup**: On macOS and Linux, reading the login environment from your login shell has a 5-second timeout. If `nvm`, `fnm`, `~/.local/bin`, or Homebrew is initialized outside `$SHELL`'s login scripts—or if shell startup exceeds 5 seconds—discovery misses those binaries.
 3. **Set the absolute path explicitly (most reliable)**: Run `which claude` (or `where.exe claude` on Windows), open **Settings → Agents** (「设置 → 智能体」), paste the full path into the agent's **Executable** (「可执行文件」) field, and save. The Node validates and re-probes immediately.
 4. **Disabled toggle**: Verify the agent was not manually toggled off in **Settings → Agents** (「设置 → 智能体」).
+
+### Why does an agent work in my terminal, but Trizano says it needs login (e.g. Grok Build with an API key)?
+
+If the agent authenticates via environment variables (such as `GROK_CODE_XAI_API_KEY` or `XAI_API_KEY` for Grok Build), add the key to your login shell configuration (e.g. `~/.bashrc`, `~/.bash_profile`, or `~/.zshrc`; on Windows, set it with `setx`), then open **Settings → Agents** (「设置 → 智能体」) and click **Re-probe** (「重新探测」). The Node reloads the full login environment without restarting or interrupting running sessions.
 
 ---
 
