@@ -55,10 +55,6 @@ async function fetchRange(url: string, start: number, end: number, signal: Abort
       total: Number(match[3]),
     };
   }
-  if (res.status === 200) {
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    return { offset: 0, bytes, total: bytes.byteLength };
-  }
   if (res.status === 416) {
     const cr = res.headers.get("content-range") ?? "";
     const match = /^bytes \*\/(\d+)$/.exec(cr);
@@ -67,13 +63,10 @@ async function fetchRange(url: string, start: number, end: number, signal: Abort
   throw new Error(`加载失败（HTTP ${res.status}）`);
 }
 
-async function fetchTotalSize(url: string, signal: AbortSignal): Promise<number | null> {
+async function fetchTotalSize(url: string, signal: AbortSignal): Promise<number> {
   const res = await fetch(url, { method: "HEAD", signal, cache: "no-store" });
-  if (!res.ok) return null;
-  const raw = res.headers.get("content-length");
-  if (raw === null) return null;
-  const size = Number(raw);
-  return Number.isFinite(size) && size >= 0 ? size : null;
+  if (!res.ok) throw new Error(`加载失败（HTTP ${res.status}）`);
+  return Number(res.headers.get("content-length"));
 }
 
 export function LargeTextView(props: {
@@ -115,6 +108,8 @@ export function LargeTextView(props: {
   sliceRef.current = slice;
 
   const totalLines = slice?.lines.length ?? 0;
+  // Width from the widest loaded line, so the sideways extent holds still while rows virtualize.
+  const widestChars = useMemo(() => slice?.lines.reduce((w, l) => Math.max(w, l.length), 0) ?? 0, [slice]);
   const totalHeight = totalLines * lineHeight + VERTICAL_PAD * 2;
   const maxScroll = Math.max(0, totalHeight - viewportHeight);
 
@@ -153,9 +148,8 @@ export function LargeTextView(props: {
     const { gen, signal } = startJump();
     setError(null);
     try {
-      const headSize = await fetchTotalSize(url, signal);
+      const knownSize = await fetchTotalSize(url, signal);
       if (gen !== genRef.current) return;
-      const knownSize = headSize ?? winRef.current?.totalSize ?? 0;
       if (knownSize === 0) {
         pendingScrollRef.current = { kind: "to", top: 0 };
         setWin({ chunks: [], totalSize: 0, firstLine: 1 });
@@ -163,13 +157,8 @@ export function LargeTextView(props: {
         return;
       }
       const start = Math.max(0, knownSize - CHUNK_BYTES);
-      let res = await fetchRange(url, start, knownSize - 1, signal);
+      const res = await fetchRange(url, start, knownSize - 1, signal);
       if (gen !== genRef.current) return;
-      if (res.outOfRange && res.total > 0) {
-        const clampedStart = Math.max(0, res.total - CHUNK_BYTES);
-        res = await fetchRange(url, clampedStart, res.total - 1, signal);
-        if (gen !== genRef.current) return;
-      }
       const chunks: ByteChunk[] = res.bytes.byteLength > 0 ? [{ offset: res.offset, bytes: res.bytes }] : [];
       pendingScrollRef.current = { kind: "bottom" };
       setWin({ chunks, totalSize: res.total, firstLine: res.offset === 0 ? 1 : null });
@@ -356,7 +345,7 @@ export function LargeTextView(props: {
       fetchingRef.current = true;
       try {
         const nextSize = await fetchTotalSize(url, signal);
-        if (gen !== genRef.current || nextSize === null || nextSize === cur.totalSize) return;
+        if (gen !== genRef.current || nextSize === cur.totalSize) return;
         if (nextSize < cur.totalSize) {
           // File was truncated/rotated on disk: reload from the new tail.
           const start = Math.max(0, nextSize - CHUNK_BYTES);
@@ -399,8 +388,8 @@ export function LargeTextView(props: {
         }
         pendingScrollRef.current = { kind: "bottom" };
         setWin({ chunks: nextChunks, totalSize: res.total, firstLine: nextFirstLine });
-      } catch {
-        // Ignore transient poll errors; next tick retries while visible.
+      } catch (err) {
+        if (!signal.aborted && gen === genRef.current) setError(err instanceof Error ? err.message : String(err));
       } finally {
         if (gen === genRef.current) fetchingRef.current = false;
       }
@@ -550,6 +539,7 @@ export function LargeTextView(props: {
         <div
           className="w-max min-w-full"
           style={{
+            minWidth: `calc(${widestChars}ch + ${showLineNumbers ? gutterWidth : "0px"} + 2rem)`,
             fontFamily: "var(--font-mono)",
             fontSize: codeFontSize,
             whiteSpace: "pre",

@@ -6,7 +6,7 @@
 
 import { Code, ConnectError } from "@connectrpc/connect";
 import { FileQuestionIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { ReadFileResponse } from "@trizano/proto/node/v1/file";
 import type { Workspace } from "@trizano/proto/node/v1/workspace";
@@ -208,6 +208,8 @@ function CodePreview({ path, text, line, lineNonce }: { path: string; text: stri
   const codeFontSize = useSetting("codeFontSize");
   const lineHeight = Math.round(codeFontSize * 1.5);
   const gutterWidth = `calc(${String(lines.length).length}ch + 1.75rem)`;
+  // Width from the widest line, so the sideways extent holds still while rows virtualize.
+  const widestChars = useMemo(() => text.split("\n").reduce((w, l) => Math.max(w, l.length), 0), [text]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const target = useRef<HTMLDivElement>(null);
@@ -283,6 +285,7 @@ function CodePreview({ path, text, line, lineNonce }: { path: string; text: stri
       <div
         className="code-surface w-max min-w-full"
         style={{
+          minWidth: `calc(${widestChars}ch + ${gutterWidth} + 1rem)`,
           paddingTop: CODE_VERTICAL_PAD + startIdx * lineHeight,
           paddingBottom: CODE_VERTICAL_PAD + (lines.length - endIdx) * lineHeight,
         }}
