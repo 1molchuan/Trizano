@@ -11,7 +11,7 @@
 | 层级 | 唯一所有者 | 序列号 / 游标 | 回放窗口 | 包含事件 |
 |---|---|---|---|---|
 | 会话时间线 | 会话 actor goroutine（`server/node/session/session.go`） | 会话内单调递增 `rev`（持久化在 `Session.rev`） | 无内存窗口；断档时按 `GetSessionView` 重拉 | `ItemsChanged`、`ItemDelta` |
-| 节点事件流 | 节点 `eventlog.Log`（`server/node/node.go`） | `{boot, seq}`（进程内 `node_seq`） | 16 MiB 或 1 小时 | 工作区、会话、时间线、任务、终端、浏览器标签、审阅、额度、设置、智能体目录、名册变更 |
+| 节点事件流 | 节点 `eventlog.Log`（`server/node/node.go`） | `{boot, seq}`（进程内 `node_seq`） | 4 MiB 或 1 小时 | 工作区、会话、时间线、任务、终端、浏览器标签、审阅、额度、设置、智能体目录、名册变更 |
 | 入口事件流 | hub `eventlog.Log`（`server/hub/hub.go`） | `{boot, seq}` | 4 MiB 或 1 小时 | `NodeChanged`、`NodeRemoved`、`PairingsChanged`、`NodeEnrollmentsChanged`、`RosterChanged` |
 
 - **会话 actor 与 `rev`**：节点上每个会话由一个 `Session.run()` goroutine 独占状态，外部代码只能通过 `do`（需加载时间线）或 `look`（轻量读取元数据）投递命令。每次 `upsert` 或刷出流式文本时，`s.data.Rev` 严格加 1，并发出带该 `rev` 的 `ItemsChanged` 或 `ItemDelta`（定义见 `proto/trizano/node/v1/event.proto`）。
@@ -25,7 +25,7 @@
 `server/hub/events.go` 中 `eventService.Watch` 的处理流程如下：
 
 1. 用 `req.Entry` 订阅 hub 自己的 `eventlog.Log`，立即发送入口的 `Hello{resumed, boot}`（`seq` 为续传起点或当前 `Head`），再按序发出入口积压事件。
-2. 创建本条 `Watch` 独占的 `followers` 管理器，把 `req.Nodes` 拷入各节点的游标表。对当前在线的每个节点，以及后续从入口事件看到 `NODE_STATE_ONLINE` 的节点，各起一个 `follower` goroutine 调用 `trizano.node.v1.EventService/Watch{since, boot}`。
+2. 创建本条 `Watch` 独占的 `followers` 管理器，把 `req.Nodes` 拷入各节点的游标表。对当前在线的每个节点，以及后续从入口事件看到 `NODE_STATE_ONLINE` 的节点，各起一个 `follower` goroutine 调用 `trizano.node.v1.EventService/Watch{since, boot, brief_tools}`（透传 `req.BriefTools`）。
 3. 节点流发回的每条事件（含节点自己的首条 `Hello`）都被包进 `NodeEvent{node, event}` 经外层流发给客户端。`follower` 只更新自己追踪的游标；各节点内部严格保序，节点之间不做全局定序。
 4. 节点流若在节点仍在线时意外结束，`follower` 自动重连：如果上一条流已经收到节点 `Hello` 就立即重连，否则按 1 秒到 30 秒指数退避；节点离线则退出 `follower` 并把最后游标交回 `followers.cursors`，等节点重新上线时从该游标续传；收到 `NodeRemoved` 时取消 `follower` 并删除该节点游标。
 5. 空闲时 hub 每 10 秒发送一条 `Heartbeat`（`seq = 0`，不进回放、不推进游标）。客户端（Web 的 `STALL_TIMEOUT_MS = 25_000` 与安卓 OkHttp streaming 的 25 秒读超时）超过 25 秒未收到任何事件即判定死流并重连。
@@ -85,8 +85,12 @@ sequenceDiagram
 
 ### 时间线懒加载
 
-- **节点内存懒加载与回收（`server/node/session/session.go`）**：节点启动时只加载会话元数据行，时间线留在 SQLite 里（`items` 和 `index` 为 `nil`）。列表、置顶、归档、改名等走 `look` 不触发读库；真正需要时间线的操作走 `do` 调用 `wake()` 载入。没有运行中的智能体进程时，会话闲置 `timelineIdle = 5` 分钟触发 `sleep()`，把 `unsaved` 项落盘后释放时间线内存；有智能体进程但在非运行态且无后台任务时，闲置 `agentIdle = 30` 分钟关闭进程并释放时间线。
-- **客户端尾部懒加载**：Web（`web/src/state/sync.ts`）与安卓（`android/app/src/main/kotlin/top/onemolchuan/code/state/Store.kt`）首次打开会话都传 `lastTurns = 2`（`TAIL_TURNS = 2`），只拉取最后 2 轮。节点在 `Session.View()` 中截断更早的轮次，同时返回 `earlier_turns`（省略的轮数）和 `earlier_changes`（省略轮次的文件改动汇总，供 Web 输入框上方直接展示改动统计而无需拉全量）。
+- **节点内存懒加载与回收（`server/node/session/session.go`）**：节点启动时只加载会话元数据行，时间线留在 SQLite 里（`items` 和 `index` 为 `nil`）。列表、置顶、归档、改名、`GetItemDetails`、`SearchItems` 以及休眠会话的尾部视图都走 `look` 不唤醒内存；真正需要完整内存时间线的操作走 `do` 调用 `wake()`（遇到旧版完整工具行时在单事务中懒拆成 `items` + `item_details`）。没有运行中的智能体进程时，会话闲置 `timelineIdle = 2` 分钟触发 `sleep()`，把 `unsaved` 项落盘后释放时间线内存；有智能体连接且处于空闲态时，可续接连接闲置 `agentIdle = 10` 分钟关闭、不可续接保持 `nonResumableAgentIdle = 30` 分钟、委派子会话在 watch 回调送达父会话后宽限 `childAgentIdle = 30` 秒关闭，并同步让时间线休眠。
+- **工具摘要形态与兼容性（`brief_tools`）**：醒着的会话内存和 4 MiB 节点事件窗口中只保留工具摘要形态——终态输出超过 2 KiB（`TOOL_KIND_TASK` 不截）只留头尾各 1 KiB（`output`、`output_tail`）并记 `output_total_bytes`；单个改动 diff 超过 16 KiB 拿掉 `unified_diff` 并记 `diff_bytes`（`additions`/`deletions` 保留）；运行中的工具不做摘要。完整条目存在 SQLite `item_details` 表中。
+  - 在 `Watch` 与 `GetSessionView` 上带 `brief_tools = true` 的客户端直接收摘要形态，展开工具时通过 `SessionService.GetItemDetails` 按需取全文，全文搜索可走 `SessionService.SearchItems`（流式扫描 `item_details` 与早期轮次，不唤醒休眠会话）。
+  - 不带 `brief_tools` 的客户端保持完全兼容：节点在 `GetSessionView` 返回前以及 `EventService.Watch` 发送 `ItemsChanged` 前（`server/node/svc_event.go` 的 `wholeItems`）自动从 `item_details` 补全完整条目。
+  - 目前安卓端已在 `Watch`（`Store.kt`、`ConnectionService.kt`）与 `GetSessionView`（`Store.kt`）启用 `brief_tools = true`，增删行数直接读 `FileChange.additions`/`deletions`，打开工具详情时按需调 `GetItemDetails`；Web 端尚未开启 `brief_tools`，仍由节点补全完整条目。
+- **客户端尾部懒加载**：Web（`web/src/state/sync.ts`）与安卓（`android/app/src/main/kotlin/top/onemolchuan/code/state/Store.kt`）首次打开会话都传 `lastTurns = 2`（`TAIL_TURNS = 2`），只拉取最后 2 轮。节点在 `Session.GetView()` 中截断更早的轮次，同时返回 `earlier_turns`（省略的轮数）和 `earlier_changes`（直接用 `FileChange.additions`/`deletions` 汇总省略轮次的文件改动，供 Web 输入框上方展示改动统计而无需拉全量）。
 - **按需展开全量**：用户点击时间线顶部的“显示更早的 N 轮”按钮，或在 Web 端打开时间线搜索（`SessionView.tsx`）、打开上下文明细（`ContextPopover.tsx`）时，以 `lastTurns = 0` 重新拉取全部轮次。Web 端如果尾部拉取还在进行中就收到全量请求，不会并行发两条请求，而是置 `flight.upgrade = true` 在尾部拉取结束后紧接着拉全量。
 - **未加载早期轮次的事件过滤**：`applyItems`（Web `web/src/state/timeline.ts` 与安卓 `Timeline.kt`）在 `earlier > 0` 时，若收到一条本地不存在且 `create_time` 早于当前首条 item 的插入项（通常是早期轮次子代理的迟到更新），会直接忽略，防止它被错插到时间线末尾。
 
@@ -104,7 +108,7 @@ Web 与安卓各自实现了一套同构的状态同步器，核心状态机和 
 
 两份实现按端侧形态存在少量合理差异：
 
-- **Web 端**：有 `oncePerTask` 渲染合并、`fetching.missed` 拉取期间事件暂存、`showTimeline` 引用计数清理隐藏时间线，并消费终端、串流浏览器标签和审阅（`ReviewChanged`）事件。
-- **安卓端**：直接忽略 `BROWSER_TAB`、`BROWSER_TAB_REMOVED`、`REVIEW` 事件（安卓用本地转发预览，无串流浏览器与 IDE 审阅）；事件流由应用级前台服务 `ConnectionService` 持续驱动（见 [客户端实现](Client-Internals-zh.md)），断连时结合 `Failover` 和 `raceEntries` 在多个入口间自动切换且保留全部游标（见 [多入口与容灾](Multi-Entry-zh.md)）。
+- **Web 端**：有 `oncePerTask` 渲染合并、`fetching.missed` 拉取期间事件暂存、`showTimeline` 引用计数清理隐藏时间线，并消费终端、串流浏览器标签和审阅（`ReviewChanged`）事件；目前尚未传 `brief_tools`，由节点补全完整工具条目。
+- **安卓端**：在 `Watch` 和 `GetSessionView` 上均传 `brief_tools = true`，展开工具详情时经 `SessionService.GetItemDetails` 按需拉取全文与大 diff；直接忽略 `BROWSER_TAB`、`BROWSER_TAB_REMOVED`、`REVIEW` 事件（安卓用本地转发预览，无串流浏览器与 IDE 审阅）；事件流由应用级前台服务 `ConnectionService` 持续驱动（见 [客户端实现](Client-Internals-zh.md)），断连时结合 `Failover` 和 `raceEntries` 在多个入口间自动切换且保留全部游标（见 [多入口与容灾](Multi-Entry-zh.md)）。
 
 改动 `proto/trizano/hub/v1/event.proto`、`proto/trizano/node/v1/event.proto`、`GetSessionView` 语义或任一端的重拉规则时，务必同时检查上述两套文件并补齐双端测试。

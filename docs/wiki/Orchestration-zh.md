@@ -24,15 +24,20 @@ flowchart LR
 
 节点在启动每个智能体子进程时自动注入编排所需的运行上下文，并向常用智能体技能目录写入托管的 `trizano-delegation` 技能，使智能体开箱即可发现和使用委派命令。
 
-### 注入的环境变量（`server/node/session/manager.go`）
+### 注入的环境变量与合用进程会话身份（`server/node/session/manager.go`、`session.go`）
 
 | 环境变量 | 内容与来源 | 说明 |
 |---|---|---|
 | `TRIZANO_CLI` | `<node-root>/orch/trizano-h3`（Windows 为 `.exe`） | 守护进程启动时复制的独立 CLI 副本，沙箱只需挂载 `orch/` 目录即可执行 |
 | `TRIZANO_SOCKET` | `<node-root>/orch/s.sock` | 权限 0600 的编排专用 unix socket，仅开放 `/internal/orch/*` |
-| `TRIZANO_SESSION` | `sessions/<id>` | 当前会话的资源名 |
-| `TRIZANO_SESSION_TOKEN` | `mc_<payload>.<mac>` | 绑定当前会话与跨节点跳数的 HMAC-SHA256 令牌（切勿打印泄露） |
+| `TRIZANO_SESSION` | `sessions/<id>` | 当前会话的资源名（独占进程时进进程环境；合用进程时按会话投递） |
+| `TRIZANO_SESSION_TOKEN` | `mc_<payload>.<mac>` | 绑定当前会话与跨节点跳数的 HMAC-SHA256 令牌（切勿打印泄露；独占进程时进进程环境，合用进程时按会话投递） |
 | `TRIZANO_NODE` | 当前节点在 hub 上的 ID | 仅在节点已接入 hub 并获知自身节点 ID 后注入 |
+
+当会话合用智能体进程（在 `NodeSettings.agent_pool_scope` 下运行 Antigravity 或 Codex）时，共享进程启动时会显式剥离 `TRIZANO_SESSION` 与 `TRIZANO_SESSION_TOKEN`：
+
+- **Codex**：在 `thread/start` 和 `thread/resume` 时通过 `config.shell_environment_policy.set` 按对话注入 `TRIZANO_SESSION`、`TRIZANO_SESSION_TOKEN`、`TRIZANO_CLI`、`TRIZANO_SOCKET` 与 `TRIZANO_NODE`，无需落盘文件即可在各对话中直接使用 `"$TRIZANO_CLI"`。
+- **每会话包装脚本（`<node-root>/orch/s/<会话 id>/`）**：会话层会为合用会话写入权限 `0700` 的包装脚本（Unix 为 `trizano-h3` shell 脚本，Windows 为 `trizano-h3.cmd`），导出该会话环境变量后转发执行 `"$TRIZANO_CLI" "$@"`。节点生成的 watch 通知（`FormatWatchNotice`）、`#agent` 委派改写（`RewriteDelegationMentions`）与交接 `read_more`（`rewriteHandoffCLI`）都会自动把 `"$TRIZANO_CLI"` 替换为该包装路径。Antigravity 还会把脚本目录通过 `additionalDirectories` 挂入沙箱，并在开会话时追加系统提示要求改跑该路径、禁止读取或打印脚本与令牌（若合用进程里误直接跑共享 `$TRIZANO_CLI` 且缺少 `TRIZANO_SESSION_TOKEN`，CLI 也会明确提示改跑专属包装路径）。连接关闭或退出时删除对应 `<会话 id>` 目录，节点启动时清空整个 `<node-root>/orch/s/`。
 
 ### 托管技能（`server/node/skills.go`）
 
@@ -44,7 +49,7 @@ flowchart LR
 
 同时在同目录写入 `.trizano-sha256` 记录上次写入内容的哈希。节点升级后只有当现有 `SKILL.md` 哈希与 `.trizano-sha256` 一致时才会覆盖更新；只要用户手动修改过该文件，节点永不覆盖。
 
-此外，在输入框中键入 `#claude`、`#vps-1/codex` 或插入会话芯片时，节点会在发送前通过 `RewriteDelegationMentions()`（`server/node/session/policy.go`）改写为明确的 `$TRIZANO_CLI` 委派指引。
+此外，在输入框中键入 `#claude`、`#vps-1/codex` 或插入会话芯片时，节点会在发送前通过 `RewriteDelegationMentions()`（`server/node/session/policy.go`）改写为明确的委派指引（独占进程用 `"$TRIZANO_CLI"`，合用进程自动替换为该会话的包装脚本路径）。
 
 ## 编排 CLI：`trizano-h3 nodes|delegate|thread`
 
@@ -184,7 +189,7 @@ sequenceDiagram
 跨节点交接用于把一个已有会话的上下文完整迁移到同节点或另一节点上的另一个智能体继续工作，由 `OrchestrationService.HandoffSession`（`server/hub/orch.go`）编排、`server/node/session/handoff.go` 打包：
 
 1. **零 LLM 确定性打包**：源节点调用 `BuildHandoffContext`（`BuildHandoff`），把截止到 `cutoff_turn`（为 0 时取最新已完成轮次）的历史轮次提取为 `<handoff_context>`，严格限制在 `16,000` UTF-8 字节以内（含目录 TOC、Plan 摘要、近期轮次问答与编辑/命令活动记录，并能识别讨论室的 `DiscussionEntry`）。
-2. **附带回查指令**：打包头自动写入 `read_more: "$TRIZANO_CLI" thread read <ref> --messages --from <n> --to <m>`，目标智能体需要更早细节时可直接按轮次反查源会话。
+2. **附带回查指令**：打包头自动写入 `read_more: "$TRIZANO_CLI" thread read <ref> --messages --from <n> --to <m>`（目标会话处于合用进程时自动改写为该会话的包装脚本路径），目标智能体需要更早细节时可直接按轮次反查源会话。
 3. **目标节点建会话**：hub 在目标节点（未指定 `target_workspace` 且目标节点仅有一个工作区时自动选中，否则要求显式指定）调用 `CreateSession`，将 `<handoff_context>` 写入 `PendingContext` 并记录 `SessionHandoff` 元数据；新会话首次发消息时自动带上该上下文。
 
 ## 只读会话的写操作拦截策略

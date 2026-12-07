@@ -21,7 +21,7 @@ flowchart LR
         OwnerSock["属主通道 run/node.sock (0600, owner 上下文)"]
         OrchSock["智能体通道 orch/s.sock (0600)"]
         RevConn["反向连接器 connectors (出站 WS + 内层 mTLS)"]
-        MainH["n.Handler()：13 个节点 RPC + /raw /media /attachments"]
+        MainH["n.Handler()：14 个节点 RPC + /raw /media /attachments"]
         OrchH["n.OrchHandler()：仅 POST /internal/orch/{method}"]
         Subsys["会话 actors · 终端 · 文件/审阅/Git · 端口/浏览器 · 遥测/额度"]
         DB["SQLite state.db (WAL)"]
@@ -48,7 +48,8 @@ flowchart LR
 | `run/tmux.sock` | 节点专用 tmux 服务器 socket（Unix 且宿主机有 tmux 时使用） |
 | `orch/s.sock` | 智能体编排通道 Unix socket（权限 `0600`） |
 | `orch/trizano-h3` | 启动时原子复制的自身二进制副本（`0700`，Windows 为 `.exe`），供沙箱仅挂载 `orch/` 目录 |
-| `state.db` | SQLite 状态库（工作区、会话、时间线、任务、名册、审阅基线、轮次检查点、用量等） |
+| `orch/s/<会话 id>/` | 合用智能体进程会话的临时包装脚本目录（Unix 为 `trizano-h3`，Windows 为 `trizano-h3.cmd`，权限 `0700`）；连接关闭时删除、守护进程启动时清空整个 `orch/s/` |
+| `state.db` | SQLite 状态库（工作区、会话、时间线与 `item_details`、任务、名册、审阅基线、轮次检查点、用量等） |
 | `node.log` | `StartDaemon` 拉起后台守护进程时的标准输出与错误日志 |
 | `node_key.pem` | 节点长期 ECDSA P-256 身份私钥（`0600`，所有类型的节点均持有） |
 | `entries.json` | 反向节点记录的名册根公钥与引导入口信息（启动时自动从旧版 `hub.json` 迁移） |
@@ -65,12 +66,12 @@ flowchart LR
 节点严格隔离“节点属主/入口管理面”与“智能体子进程编排面”，两者监听不同的 Unix socket 且挂载完全不同的 HTTP Handler（`server/node/daemon.go`、`server/node/node.go`）：
 
 - **属主通道 `run/node.sock`（0600）**：
-  - 挂载 `n.Handler()`，开放全部 13 个 `trizano.node.v1` Connect 服务以及 `/raw`、`/media`、`/attachments` 非 RPC 端点。
+  - 挂载 `n.Handler()`，开放全部 14 个 `trizano.node.v1` Connect 服务以及 `/raw`、`/media`、`/attachments` 非 RPC 端点。
   - 经该通道进入的请求上下文会打上 `ownerKey` 标记（`withOwner`）。`SystemService.Shutdown` **只认属主通道**，反向连接或编排通道调用会直接返回 `PermissionDenied`。
   - `OpenControlBridge` 在属主通道收到某入口的 `BridgeHello` 时，会自动暂停对该入口的反向连接器，避免同一入口建立双连接。
 - **智能体通道 `orch/s.sock`（0600）**：
   - 挂载 `n.OrchHandler()`，**仅开放** `POST /internal/orch/{method}`，不暴露任何 `trizano.node.v1` 管理或文件接口。
-  - 节点向智能体子进程注入 `TRIZANO_CLI`（指向 `orch/trizano-h3`）与 `TRIZANO_SOCKET`（指向 `orch/s.sock`）。沙箱化的智能体只需挂载 `orch/` 目录即可完成委派与讨论室编排，无法触及 `run/node.sock` 强关守护进程或篡改节点配置。
+  - 节点向智能体子进程注入 `TRIZANO_CLI`（指向 `orch/trizano-h3`）与 `TRIZANO_SOCKET`（指向 `orch/s.sock`）。独占进程直接注入 `TRIZANO_SESSION` 与 `TRIZANO_SESSION_TOKEN`；合用进程从进程环境中剥离这两项，改为由 Codex `config.shell_environment_policy.set` 和/或 `orch/s/<会话 id>/` 下的每会话包装脚本提供身份（见 [多智能体编排](Orchestration-zh.md)）。沙箱化的智能体只需挂载 `orch/` 目录即可完成委派与讨论室编排，无法触及 `run/node.sock` 强关守护进程或篡改节点配置。
 
 ## 子命令一览
 
@@ -92,11 +93,12 @@ flowchart LR
 
 - **命令投递（`do` 与 `look`）**：
   - 外部调用通过 `cmds` channel 向 actor 投递闭包。
-  - `do(ctx, fn)` 用于读写时间线的操作：执行前先冲刷未发出的流式 delta，并调用 `wake()` 从 SQLite 载入时间线（若处于休眠态），同时重置两个空闲计时器。
-  - `look(ctx, fn)`（`light: true`）用于仅读会话元数据或轻量状态的操作（如列出会话、置顶、归档、改名、watch 对账），**不会唤醒休眠中的时间线**，避免后台扫描把大量历史对话读入内存。
+  - `do(ctx, fn)` 用于读写时间线的操作：执行前先冲刷未发出的流式 delta，并调用 `wake()` 从 SQLite 载入时间线（若处于休眠态；遇到旧版完整工具行时在单个事务中懒拆成 `items` + `item_details`，保证醒着的内存里只有摘要形态），同时重置两个空闲计时器。
+  - `look(ctx, fn)`（`light: true`）用于仅读会话元数据或直接查库的操作（列出会话、置顶、归档、改名、watch 对账、`GetItemDetails`、`SearchItems` 以及休眠会话的尾部视图读取），**不会唤醒休眠中的时间线**，避免后台扫描把大量历史对话读入内存。
 - **双级空闲回收**：
-  - **时间线休眠（5 分钟，`timelineIdle`）**：当会话没有活跃的智能体进程时，闲置 5 分钟触发 `sleep()`，先落盘未保存的流式条目，再释放内存中的 `items` 和 `index`；节点启动时所有非运行会话默认处于休眠态。
-  - **智能体进程回收（30 分钟，`agentIdle`）**：当智能体进程存活，但会话不在轮次中（`State != RUNNING`）且没有运行中的后台任务时，若连续 30 分钟既无智能体事件也无外部请求，actor 自动 `closeConn()` 关闭子进程并令时间线休眠。下次用户发消息时，按持久化的 `native_handle` 自动重新拉起并续接上下文，防止子会话长期占用内存与文件监视句柄。
+  - **时间线休眠（2 分钟，`timelineIdle`）**：当会话没有活跃的智能体进程时，闲置 2 分钟触发 `sleep()`，先落盘未保存的流式条目，再释放内存中的 `items` 和 `index`；节点启动时所有非运行会话默认处于休眠态。
+  - **智能体进程回收（10 分钟 / 30 分钟 / 30 秒）**：当智能体连接存活，但会话空闲（非 `RUNNING`、无运行中后台任务、无待回答批准或提问、无排队消息或待处理插话/编辑、未在 watch 其他会话、且非进行中讨论室参与者）时，可续接连接（有 `native_handle` 且 `Conn.Resumable()` 为真）闲置 `agentIdle = 10 分钟` 关闭，不可续接连接保持 `nonResumableAgentIdle = 30 分钟`，委派子会话在轮次结束且 watch 回调投递给父会话后宽限 `childAgentIdle = 30 秒` 关闭。`closeConn()` 会关闭连接、删除 `orch/s/<会话 id>/` 包装目录并令时间线休眠；下次用户发消息时按 `native_handle` 自动重新拉起并续接。
+- **内存中的工具摘要形态**：醒着的会话内存与事件中只保存工具摘要形态（终态输出 > 2 KiB 只留头尾各 1 KiB 并记 `output_total_bytes`，`TOOL_KIND_TASK` 除外；单文件 diff > 16 KiB 拿掉并记 `diff_bytes`；运行中工具不做摘要；`capToolItem` 在编辑类带 `file_changes` 或命令类带 `shell.command` 时不再存 `input`）。用真实 313 会话节点库同时唤醒 40 个会话实测：节点 Go 堆内存由约 107 MB 降至 **51.5 MB**，40 个会话最近 2 轮 `GetSessionView` 响应总大小由 **55.3 MiB** 降至 **14.8 MiB**。
 - **异常重启恢复（`recover`）**：守护进程启动加载已有会话时，在启动 `run()` 之前对上次进程意外退出时仍处于 `RUNNING` 或 `Attention` 的会话执行结算：取消残留待回答 `Prompt`、把未收口工具项标为 `CANCELED`、补写 `INTERRUPTED` 轮次结束项与提示通知，并将状态复位为空闲。
 
 ## 终端：PTY、tmux 与 Windows ConPTY
@@ -116,7 +118,7 @@ flowchart LR
 节点状态持久化在 `<root>/state.db`（`server/node/store/store.go`），采用纯 Go 实现的 `modernc.org/sqlite`（零 CGO 依赖），单连接池（`SetMaxOpenConns(1)`）配合 `WAL` 日志模式、`synchronous=NORMAL`、`busy_timeout=5000` 与 `foreign_keys=on`。
 
 - **Protobuf 行存储与迁移**：大部分表的主体列 `data` 直接存储序列化后的 Protobuf 字节，字段演进不牵动表结构；表结构变更通过 `migrations` 切片与 `PRAGMA user_version` 在启动时事务化递增迁移（若磁盘版本高于当前程序版本则拒绝启动）。
-- **核心表清单**：`workspaces`、`sessions`（含 `handle`、`pending_context`、`fork_from`）、`items`（按 `session_id, ord` 建索引）、`agent_catalogs`（按 CLI 版本缓存探测结果）、`tasks`、`settings`、`watches`、`usage_records`、`terminals`、`attachments`（附件与会话归属，fork 共享）、`meta`、`roster_statements`（节点持有的签名名册条）、`review_baselines` 与 `review_overrides`。
+- **核心表清单**：`workspaces`、`sessions`（含 `handle`、`pending_context`、`fork_from`、`pinned_state`）、`items`（时间线主表，存工具摘要形态，按 `session_id, ord` 建索引）、`item_details`（被摘要外置的完整工具条目，按 `(session_id, id)` 建主键；`Fork` 通过 `CopyItems` 在 SQLite 内直接复制两张表，`DeleteItems`/`DeleteSession` 两表同删）、`agent_catalogs`（按 CLI 版本缓存探测结果）、`tasks`、`settings`、`watches`、`usage_records`、`terminals`、`attachments`（附件与会话归属，fork 共享）、`meta`、`roster_statements`（节点持有的签名名册条）、`review_baselines`、`review_overrides`、`turn_checkpoints` 与 `knowledge_*` 表。
 - **落盘语义**：时间线每条 item 独立提交，因此采用 `WAL + synchronous=NORMAL`；节点进程崩溃不会丢已提交数据或损坏数据库，仅在宿主机突然断电时会丢失最后几条尚未 checkpoint 的提交。
 
 ## 构建标识与无感替换

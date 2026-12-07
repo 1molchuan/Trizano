@@ -33,7 +33,7 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 | `web/src/components/panes/` | 右侧标签化工作台（终端、文件、Diff、后台任务、服务列表、托管浏览器与批注、侧栏对话） |
 | `web/src/components/ide/` | 独立全窗口 IDE 界面（`IdeWindow.tsx`、`Workbench.tsx`、`EditorArea.tsx`、`ScmView.tsx`、`IdeAgentPanel.tsx`） |
 | `web/src/components/editor/` | 懒加载 Monaco 封装（`index.tsx`、`monaco-core.ts`、`monaco.ts`、`EditorView.tsx`、审阅 hunk 视图） |
-| `web/src/components/machines/`、`usage/`、`settings/`、`terminal/`、`sidebar/` | 机器拓扑与实时探针页、用量统计页、设置弹窗、全屏终端页、主侧栏 |
+| `web/src/components/machines/`、`usage/`、`settings/`、`terminal/`、`sidebar/` | 机器拓扑与实时探针页、用量统计页、设置弹窗（含 `AgentSettings.tsx` 中按机器配置的 `AgentPoolScope`，经 `settings/nodes.ts` 的 `patchNodeSettings` 在保存其他设置时保留）、全屏终端页、主侧栏 |
 
 ### Monaco IDE 与分屏实现
 
@@ -41,6 +41,7 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 
 - **独立 IDE 窗口与懒加载 Monaco**：路由 `/ide` 与 `/ide/$node/$workspace` 渲染全窗口的 `IdeWindow`（隐藏应用左侧栏，手机端直接提示在电脑使用，不加载编辑器）。`Workbench.tsx` 采用类 VS Code 布局：活动栏 + 主侧栏（资源管理器、搜索、源码管理、审阅、扩展）、中央编辑器区 + 底部终端面板、另一侧的智能体对话栏和底部状态栏。编辑器入口 `web/src/components/editor/index.tsx` 用 `React.lazy` 延迟加载 `EditorView.tsx`，`vite.config.ts` 通过 `rolldownOptions.output.codeSplitting` 将 Monaco 单独拆进 `monaco` chunk；`monaco-core.ts` 按需导入编辑功能并跳过内置 Monarch 语法，改由 `monaco.ts` 接入共享 Shiki 实例（`@shikijs/monaco`）完成语法着色，同时仅按需加载 JSON worker 与各语言的 `LanguageConfiguration`。
 - **二叉分屏树（`web/src/state/split.ts`）**：Agents 窗口由 `SplitStage` 渲染，路由 `/` 与 `/s/$node/$session` 挂在同一个无路径布局路由 `_stage` 下（`web/src/main.tsx`），切换聚焦分屏时不会卸载整棵树，地址栏只镜像当前聚焦叶子。分屏树最多 `MAX_PANES = 4` 个叶子（会话或内嵌新建页），分支比例限制在 `[0.15, 0.85]` 且保证每个叶子不小于 `320×260` px，布局持久化到 `localStorage`（键 `trizano:split:v1`）。支持从侧栏拖入会话按落点分屏或替换，快捷键为 `mod+alt+d`（向右分屏）、`mod+alt+shift+d`（向下分屏）、`mod+alt+x`（关闭当前面板）；同一会话在树里不重复打开，窗口宽度小于 `SPLIT_MIN_STAGE_WIDTH = 900` px 或手机端自动退化为仅展示聚焦块。
+- **时间线工具条目与搜索**：Web 端目前尚未在 `Watch` 和 `GetSessionView` 上开启 `brief_tools = true`，节点按兼容路径从 `item_details` 补全完整工具条目；`TimelineSearchBar.tsx` 在本地已加载条目中搜索（打开搜索时自动拉取 `lastTurns = 0` 全量轮次）。节点侧已就绪 `SessionService.GetItemDetails` 与 `SessionService.SearchItems` 供启用摘要形态的客户端使用。
 
 ## 安卓客户端（`android/`）
 
@@ -64,6 +65,7 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 - **应用级 Store 与无 GMS 前台服务**：由于很多安卓手机（例如不带 Google 服务的机型）没有 GMS，应用不依赖 FCM 或 passkey（登录改用 Android Keystore P-256 设备密钥 + `BiometricPrompt`）。`TrizanoApp.kt` 持有与当前登录绑定的全局 `Store`，登录后 `MainActivity.kt` 启动 `ConnectionService` 前台服务（`notify/ConnectionService.kt`，类型 `FOREGROUND_SERVICE_TYPE_DATA_SYNC`，常驻低优先级通知频道 `connection`），由它持续运行 `store.sync()` 并监听状态变化。App 切到后台（`!app.foreground.value`）时：
   - 非委派子会话的 `session.attention` 变为 `true` 时，拉取待决 `Prompt` 并发高优先级通知（`waiting` 频道）；工具批准和计划卡片直接在通知栏提供「允许 / 拒绝」按钮（由 `PromptActionReceiver` 调 `AnswerPrompt`，其中允许选项设置 `setAuthenticationRequired(true)` 要求手机已解锁），提问类则点通知进入会话作答。
   - 会话从运行态结束或失败时发 `done` 频道通知；任意一端处理完待批准项后，原提醒通知自动撤销。
+- **工具摘要形态与按需拉取（`state/Store.kt`、`notify/ConnectionService.kt`、`ui/Timeline.kt`）**：安卓端在 `EventService.Watch` 和 `SessionService.GetSessionView` 上均传 `brief_tools = true`，增删行数直接读取 `FileChange.additions` 与 `deletions`（`sumToolDiffStats`）。打开 `ToolDetailSheet` 时，短输出和行内 diff 直接展示；摘要输出（`output_total_bytes > 0`）先显示头尾与省略字节数并自动调 `SessionService.GetItemDetails` 拉全文（失败可重试；渲染仍保留末尾 `DETAIL_OUTPUT_MAX_CHARS = 12_000` 字符上限以保证 Compose 排版流畅），被外置的大 diff（`diff_bytes > 0`）同样自动拉取；若工具运行中已打开详情弹层且完整收到 ≤ 256 KiB 的流式输出、结束时总字节数与 `output_total_bytes` 一致，`canKeepStreamedOutput` 会直接保留已有文本不重复请求。安卓端暂无 `NodeSettings.agent_pool_scope` 的设置界面。
 
 ### 预览端口转发（`net/PreviewForwarder.kt`）
 

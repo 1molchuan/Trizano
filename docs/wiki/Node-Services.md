@@ -17,13 +17,13 @@ This page lists all Node RPC services defined under `proto/trizano/node/v1/*.pro
 | `PortService` | `port.proto` | On-demand discovery of local dev-server listening ports and process termination | Below |
 | `PreviewService` | `preview.proto` | WebSocket-bridged TCP tunnel to Node loopback ports with optional annotation injection | Below |
 | `BrowserService` | `browser.proto` | Node-managed headless Chromium tabs, CDP screencast streaming, and DOM annotation capture | Below |
-| `SystemService` | `system.proto` | Node info, settings, host health telemetry, control bridge, Roster sync, shutdown, and build upgrades | Telemetry section below / [Node Internals](Node-Internals.md) |
+| `SystemService` | `system.proto` | Node info, settings (including `agent_pool_scope`), host health telemetry, control bridge, Roster sync, shutdown, and build upgrades | Telemetry section below / [Node Internals](Node-Internals.md) |
 | `UsageService` | `usage.proto` | Per-Turn token/cost records and agent subscription rate-limit windows | Below |
 | `WorkspaceService` | `workspace.proto` | Workspace CRUD, directory browsing/creation, and three-layer project script merging | Project Scripts section below |
 | `TerminalService` | `terminal.proto` | PTY/tmux/ConPTY terminal management, shell probing, and bidirectional attach | [Node Internals](Node-Internals.md) |
-| `SessionService` | `session.proto` | Session lifecycle, queued steering, tasks, fork, message edit/withdraw, import, orchestration, and Discussion Rooms | [Node Internals](Node-Internals.md) / [Multi-Agent Orchestration](Orchestration.md) / [Discussion Rooms](Discussion-Rooms.md) |
+| `SessionService` | `session.proto` | Session lifecycle, brief tool views (`brief_tools`), `GetItemDetails`, `SearchItems`, queued steering, tasks, fork, message edit/withdraw, import, orchestration, and Discussion Rooms | [Node Internals](Node-Internals.md) / [Event Synchronization](Event-Sync.md) / [Multi-Agent Orchestration](Orchestration.md) / [Discussion Rooms](Discussion-Rooms.md) |
 | `AgentService` | `agent.proto` | Available coding agents on the Node plus probed models, modes, and options | [Agent Drivers](Agent-Drivers.md) |
-| `EventService` | `event.proto` | Node-level `Watch` real-time event stream with `boot` and `node_seq` cursors | [Event Synchronization](Event-Sync.md) |
+| `EventService` | `event.proto` | Node-level `Watch` real-time event stream with `boot`, `node_seq` cursors, and `brief_tools` negotiation | [Event Synchronization](Event-Sync.md) |
 
 > **Path convention**: All absolute and relative paths returned by a Node use forward slashes (for example `C:/Users/...` on Windows). Incoming parameters accept both forward and backward slashes.
 
@@ -165,6 +165,7 @@ Host telemetry is driven by the single-owner `healthSampler` actor (`server/node
 - **Tiered metrics**: Base snapshots include total CPU, per-core CPU, memory and swap breakdown, root/home disk usage, aggregate non-loopback network RX/TX rates, process count, uptime, and load average (always 0 on Windows). Per-interface network rates, per-mount disk usage, and Top 5 CPU / memory aggregated processes are collected only while at least one subscriber requests `detail=true`.
 - **RPCs**:
   - `SystemService.GetInfo`: Static Node metadata (version, hostname, OS/arch, kernel, distro, CPU model/cores, Node public key) plus the latest health snapshot.
+  - `SystemService.GetSettings` / `UpdateSettings`: Reads and updates `NodeSettings` (per-agent enable/executable/delegation defaults, auto-title toggles, `custom_agents`, and `agent_pool_scope`: `NONE` / `REPO` default / `ALL` for drivers supporting process pooling).
   - `SystemService.GetHealth`: On-demand single health snapshot (samples once if idle).
   - `SystemService.WatchHealth` (server-stream): First message carries the full `history` ring buffer so clients can plot charts immediately, followed by a new sample every 2 seconds; slow consumers drop older frames and keep only the latest reading.
 
