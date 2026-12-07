@@ -8,6 +8,7 @@ import { createContext, use, useEffect, useState, type ReactNode } from "react";
 import { formatClock, formatRelativeTime } from "~/lib/format";
 import { useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
+import { visibleInterval } from "~/lib/visibility";
 
 export interface LineProps {
   icon?: ReactNode;
@@ -163,10 +164,7 @@ export function RowTime({ time, className }: { time: Timestamp | undefined; clas
 /** Relative time ("刚刚", "3 分钟前") with full timestamp on hover; refreshes every minute. */
 export function RelativeTime({ time, className }: { time: Timestamp | undefined; className?: string }) {
   const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(id);
-  }, []);
+  useEffect(() => visibleInterval(() => setNow(new Date()), 60_000), []);
   if (!time) return null;
   const date = timestampDate(time);
   return (

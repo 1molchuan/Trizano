@@ -5,6 +5,7 @@ import { create } from "zustand";
 import type { Node } from "@trizano/proto/hub/v1/node";
 import type { NodeHealth, NodeHealthDetail } from "@trizano/proto/node/v1/system";
 
+import { visibleInterval } from "~/lib/visibility";
 import { nodeApi } from "~/rpc/client";
 
 const POLL_MS = 30_000;
@@ -25,7 +26,7 @@ const useHealthStore = create<Record<string, HealthEntry>>(() => ({}));
 
 // --- 30s unary polling (used only by always-mounted sidebar NodeFolder) ---
 
-const pollers = new Map<string, { count: number; timer?: ReturnType<typeof setInterval>; loading: boolean }>();
+const pollers = new Map<string, { count: number; stop?: () => void; loading: boolean }>();
 
 async function pollNode(nodeId: string) {
   const entry = pollers.get(nodeId);
@@ -66,15 +67,14 @@ export function useNodeHealth(nodeId: string, online: boolean, fallback?: NodeHe
     }
     w.count++;
     if (w.count === 1) {
-      void pollNode(nodeId);
-      w.timer = setInterval(() => void pollNode(nodeId), POLL_MS);
+      w.stop = visibleInterval(() => void pollNode(nodeId), POLL_MS, { immediate: true });
     }
     return () => {
       const cur = pollers.get(nodeId);
       if (!cur) return;
       cur.count--;
       if (cur.count <= 0) {
-        if (cur.timer) clearInterval(cur.timer);
+        cur.stop?.();
         pollers.delete(nodeId);
       }
     };

@@ -20,6 +20,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/
 import { Spinner } from "~/components/ui/spinner";
 import { formatElapsed, formatTokens } from "~/lib/format";
 import { cn } from "~/lib/utils";
+import { visibleInterval } from "~/lib/visibility";
 import { liveSubagentActivity } from "~/lib/workLog";
 import { nodeApi } from "~/rpc/client";
 import { panes } from "~/state/panes";
@@ -123,8 +124,7 @@ function useSeconds(task: Task, running: boolean): number {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!running) return;
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
+    return visibleInterval(() => setNow(Date.now()), 1000);
   }, [running]);
   const end = running ? now : timestampMs(task.endTime!);
   return Math.max(0, (end - timestampMs(task.createTime!)) / 1000);
@@ -141,22 +141,43 @@ function TaskOutput({ nodeId, name, running }: { nodeId: string; name: string; r
   const [tries, setTries] = useState(0);
   useEffect(() => {
     let live = true;
-    let timer: ReturnType<typeof setTimeout>;
+    let active = true;
+    let loading = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
+      timer = undefined;
+      loading = true;
       try {
         const res = await nodeApi(nodeId).sessions.getTaskOutput({ name });
         if (!live) return;
         setText(stripAnsi(res.text));
         setError(undefined);
-        if (running) timer = setTimeout(poll, OUTPUT_POLL_MS);
+        if (!running) {
+          active = false;
+        } else if (document.visibilityState === "visible") {
+          timer = setTimeout(poll, OUTPUT_POLL_MS);
+        }
       } catch (err) {
+        active = false;
         if (live) setError(ConnectError.from(err).rawMessage);
+      } finally {
+        loading = false;
       }
     };
-    void poll();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        if (active && !loading && timer === undefined) void poll();
+      } else {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+    if (document.visibilityState === "visible") void poll();
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       live = false;
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [nodeId, name, running, tries]);
 

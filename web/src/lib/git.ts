@@ -13,6 +13,7 @@ import { create } from "zustand";
 import { GitStatusSchema, type GitStatus, type ListWorktreesResponse, type Worktree } from "@trizano/proto/node/v1/git";
 import { SessionState, type Session } from "@trizano/proto/node/v1/session";
 
+import { visibleInterval } from "~/lib/visibility";
 import { nodeApi } from "~/rpc/client";
 import { wsKey } from "~/state/panes";
 import { useAppStore, type AppState } from "~/state/store";
@@ -165,10 +166,7 @@ export function useGitStatus(
 
   useEffect(() => {
     if (!poll) return;
-    const id = setInterval(() => {
-      if (document.visibilityState === "visible") refresh();
-    }, POLL_MS);
-    return () => clearInterval(id);
+    return visibleInterval(refresh, POLL_MS, { onVisible: false });
   }, [poll, refresh]);
 
   return { status, error, refresh };

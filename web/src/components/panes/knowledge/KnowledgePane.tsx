@@ -19,6 +19,7 @@ import { Dialog, DialogPopup, DialogTitle } from "~/components/ui/dialog";
 import { Spinner } from "~/components/ui/spinner";
 import { useWidth } from "~/hooks/useWidth";
 import { cn, isComposing } from "~/lib/utils";
+import { visibleInterval } from "~/lib/visibility";
 import {
   refreshKnowledge,
   useAgentMemory,
@@ -218,13 +219,10 @@ function KnowledgeShell({
   // Poll plans every 10s while the "计划" sub-tab is visible (agents edit plan files without events).
   useEffect(() => {
     if (!visible || tab !== "plans" || offline) return;
-    const poll = () => {
-      if (document.visibilityState !== "visible") return;
+    return visibleInterval(() => {
       void refreshKnowledge(nodeId, workspace.name);
       setPollTick((n) => n + 1);
-    };
-    const timer = setInterval(poll, PLAN_POLL_MS);
-    return () => clearInterval(timer);
+    }, PLAN_POLL_MS);
   }, [visible, tab, offline, nodeId, workspace.name]);
 
   const wsPendingDeletes = useMemo(() => pendingDeletes.filter((d) => d.key === key), [pendingDeletes, key]);
