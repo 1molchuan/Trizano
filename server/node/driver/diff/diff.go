@@ -23,8 +23,10 @@ const (
 	opAdd editOp = '+'
 )
 
-// Unified returns a standard unified diff turning before into after with
-// 3 lines of context around changes, or "" when before == after.
+// Unified returns the unified diff turning before into after, three lines of
+// context around each change, or "" when they hold the same lines. Line
+// numbers are those of the texts given: of the file when an agent gives whole
+// files, of the fragment when it gives one.
 func Unified(path, before, after string) string {
 	if before == after {
 		return ""
