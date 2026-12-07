@@ -226,3 +226,147 @@ func TestReasoningDuration(t *testing.T) {
 		t.Fatalf("r-replay reasoning = %v, want nil duration", rReplay)
 	}
 }
+
+func TestDriverTurnStarted(t *testing.T) {
+	d := &fakeDriver{catalog: testCatalog()}
+	m := newManager(t, d)
+	s, _ := create(t, m, &nodev1.CreateSessionRequest{Text: "first"})
+	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
+
+	c := d.conn(0)
+	c.emit(driver.TurnStarted{})
+	waitState(t, s, nodev1.SessionState_SESSION_STATE_RUNNING)
+
+	c.emit(
+		driver.Upsert{Item: &nodev1.Item{Id: "bg-reply", Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: "DONE"}}}},
+		driver.TurnEnded{Usage: driver.Usage{InputTokens: 10, OutputTokens: 5}},
+	)
+	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
+
+	v, err := s.View(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turns := ExtractTurns(v.Items)
+	if len(turns) != 2 {
+		t.Fatalf("turns = %d, want 2 (%+v)", len(turns), turns)
+	}
+	if turns[1].UserText != "" || turns[1].AssistantText != "DONE" {
+		t.Fatalf("second turn = %+v, want userless turn with DONE", turns[1])
+	}
+	idx := slices.IndexFunc(v.Items, func(it *nodev1.Item) bool { return it.Id == "bg-reply" })
+	if idx < 0 || v.Items[idx].Turn != turns[1].TurnID || v.Items[idx].Turn == turns[0].TurnID {
+		t.Fatalf("bg-reply item = %v, want turn %q", v.Items[idx], turns[1].TurnID)
+	}
+}
+
+func TestTurnEndedSettlesStreaming(t *testing.T) {
+	d := &fakeDriver{catalog: testCatalog()}
+	m := newManager(t, d)
+	var mu sync.Mutex
+	now := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	m.setClock(func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	})
+
+	s, _ := create(t, m, &nodev1.CreateSessionRequest{Text: "long"})
+	c := d.conn(0)
+	c.emit(driver.Upsert{Item: &nodev1.Item{
+		Id:   "r-aborted",
+		Body: &nodev1.Item_Reasoning{Reasoning: &nodev1.Reasoning{Text: "thinking...", Streaming: true}},
+	}})
+	eventually(t, "streaming reasoning stored", func() bool {
+		v, _ := s.View(t.Context(), 0)
+		return slices.ContainsFunc(v.Items, func(it *nodev1.Item) bool { return it.Id == "r-aborted" })
+	})
+
+	mu.Lock()
+	now = now.Add(2 * time.Second)
+	mu.Unlock()
+
+	c.emit(driver.Upsert{Item: &nodev1.Item{
+		Id:   "t-aborted",
+		Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: "partial", Streaming: true}},
+	}})
+	eventually(t, "streaming text stored", func() bool {
+		v, _ := s.View(t.Context(), 0)
+		return slices.ContainsFunc(v.Items, func(it *nodev1.Item) bool { return it.Id == "t-aborted" })
+	})
+
+	mu.Lock()
+	now = now.Add(8 * time.Second)
+	mu.Unlock()
+
+	c.emit(driver.TurnEnded{})
+	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
+
+	v, err := s.View(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r *nodev1.Reasoning
+	var txt *nodev1.AssistantText
+	for _, it := range v.Items {
+		switch it.Id {
+		case "r-aborted":
+			r = it.GetReasoning()
+		case "t-aborted":
+			txt = it.GetText()
+		}
+	}
+	if r == nil || r.Streaming || r.Duration == nil || r.Duration.AsDuration() != 2*time.Second {
+		t.Fatalf("r-aborted = %v, want streaming=false duration=2s", r)
+	}
+	if txt == nil || txt.Streaming {
+		t.Fatalf("t-aborted = %v, want streaming=false", txt)
+	}
+}
+
+func TestRewindBeforeAutoTurn(t *testing.T) {
+	d := &fakeDriver{catalog: testCatalog()}
+	m := newManager(t, d)
+	s, _ := create(t, m, &nodev1.CreateSessionRequest{Text: "first"})
+	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
+
+	c := d.conn(0)
+	c.emit(
+		driver.TurnStarted{},
+		driver.Upsert{Item: &nodev1.Item{Id: "bg-out", Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: "auto reply"}}}},
+		driver.TurnEnded{},
+	)
+	eventually(t, "auto turn completed", func() bool {
+		v, _ := s.View(t.Context(), 0)
+		return v.Session.State == nodev1.SessionState_SESSION_STATE_IDLE && len(ExtractTurns(v.Items)) == 2
+	})
+
+	out, dropped, err := s.Rewind(t.Context(), 1)
+	if err != nil {
+		t.Fatalf("Rewind(1) failed: %v", err)
+	}
+	if dropped != 1 || out.State != nodev1.SessionState_SESSION_STATE_IDLE {
+		t.Fatalf("Rewind(1) = (state=%v, dropped=%d), want IDLE and 1", out.State, dropped)
+	}
+
+	v, err := s.View(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turns := ExtractTurns(v.Items)
+	if len(turns) != 1 || turns[0].UserText != "first" {
+		t.Fatalf("rewound turns = %+v, want only first turn", turns)
+	}
+
+	var handle, pendingCtx string
+	if err := s.do(t.Context(), func() error {
+		handle = s.handle
+		pendingCtx = s.pendingContext
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if handle != "" || pendingCtx == "" {
+		t.Fatalf("after REBUILD rewind: handle=%q pendingContext=%q, want empty handle and non-empty pendingContext", handle, pendingCtx)
+	}
+}

@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -287,8 +288,11 @@ type conn struct {
 	// Turn and background subagent state (guarded by mu).
 	turnActive      bool
 	turnGen         uint64
+	inRun           bool
 	waitingBg       bool
 	interrupting    bool
+	tracksMsgs      bool
+	pendingMsgs     map[string]struct{}
 	pendingUsage    driver.Usage
 	pendingErr      error
 	runningBgAgents map[string]bool
@@ -321,6 +325,7 @@ func newConn(p process, s driver.Settings) *conn {
 		pending:         make(map[string]pendingPermission),
 		waiters:         make(map[string]func(*controlResponse)),
 		settings:        s,
+		pendingMsgs:     make(map[string]struct{}),
 		runningBgAgents: make(map[string]bool),
 		stoppingTasks:   make(map[string]bool),
 		streams:         make(map[string]*streamState),
@@ -365,9 +370,7 @@ var claudeImageTypes = map[string]bool{
 	"image/webp": true,
 }
 
-func (c *conn) beginTurn() uint64 {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+func (c *conn) beginTurnLocked() uint64 {
 	c.turnActive = true
 	c.turnGen++
 	c.waitingBg = false
@@ -375,6 +378,12 @@ func (c *conn) beginTurn() uint64 {
 	c.pendingUsage = driver.Usage{}
 	c.pendingErr = nil
 	return c.turnGen
+}
+
+func (c *conn) beginTurn() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.beginTurnLocked()
 }
 
 func (c *conn) clearWaitingBg() {
@@ -396,6 +405,19 @@ func (c *conn) stopRunningBgAgents() {
 	}
 }
 
+func (c *conn) takeTurnEndLocked() (driver.Usage, error) {
+	usage := c.pendingUsage
+	err := c.pendingErr
+	c.turnActive = false
+	c.inRun = false
+	c.waitingBg = false
+	c.interrupting = false
+	c.pendingUsage = driver.Usage{}
+	c.pendingErr = nil
+	clear(c.pendingMsgs)
+	return usage, err
+}
+
 // finishTurn emits TurnEnded at most once for gen; must run on c.run().
 func (c *conn) finishTurn(gen uint64) {
 	c.mu.Lock()
@@ -403,15 +425,10 @@ func (c *conn) finishTurn(gen uint64) {
 		c.mu.Unlock()
 		return
 	}
-	usage := c.pendingUsage
-	err := c.pendingErr
-	c.turnActive = false
-	c.waitingBg = false
-	c.interrupting = false
-	c.pendingUsage = driver.Usage{}
-	c.pendingErr = nil
+	usage, err := c.takeTurnEndLocked()
 	c.mu.Unlock()
 
+	c.todoItem = ""
 	c.emit(driver.TurnEnded{Err: err, Usage: usage})
 	c.askContext()
 }
@@ -419,7 +436,17 @@ func (c *conn) finishTurn(gen uint64) {
 func (c *conn) Send(in driver.Input) error {
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
-	gen := c.beginTurn()
+	uuid := messageUUID(in.ID)
+	c.mu.Lock()
+	opened := !c.turnActive
+	if opened {
+		c.beginTurnLocked()
+	}
+	gen := c.turnGen
+	if uuid != "" {
+		c.pendingMsgs[uuid] = struct{}{}
+	}
+	c.mu.Unlock()
 	if !c.ready {
 		c.held = append(c.held, in)
 		return nil
@@ -427,7 +454,12 @@ func (c *conn) Send(in driver.Input) error {
 	if err := c.sendWithPriority(in, ""); err != nil {
 		c.mu.Lock()
 		if c.turnGen == gen {
-			c.turnActive = false
+			if uuid != "" {
+				delete(c.pendingMsgs, uuid)
+			}
+			if opened && !c.inRun && len(c.pendingMsgs) == 0 {
+				c.turnActive = false
+			}
 		}
 		c.mu.Unlock()
 		return err
@@ -443,8 +475,27 @@ func (c *conn) Steer(in driver.Input) error {
 	if !c.ready {
 		return errors.New("claude is still initializing")
 	}
-	c.clearWaitingBg()
-	return c.sendWithPriority(in, "now")
+	uuid := messageUUID(in.ID)
+	c.mu.Lock()
+	if !c.turnActive {
+		c.mu.Unlock()
+		return driver.ErrSteerQueue
+	}
+	gen := c.turnGen
+	c.waitingBg = false
+	if uuid != "" {
+		c.pendingMsgs[uuid] = struct{}{}
+	}
+	c.mu.Unlock()
+	if err := c.sendWithPriority(in, "now"); err != nil {
+		c.mu.Lock()
+		if c.turnGen == gen && uuid != "" {
+			delete(c.pendingMsgs, uuid)
+		}
+		c.mu.Unlock()
+		return err
+	}
+	return nil
 }
 
 func (c *conn) send(in driver.Input) error { return c.sendWithPriority(in, "") }
@@ -484,7 +535,13 @@ func (c *conn) release() {
 	defer c.sendMu.Unlock()
 	c.ready = true
 	for _, in := range c.held {
-		c.send(in)
+		if err := c.send(in); err != nil {
+			if uuid := messageUUID(in.ID); uuid != "" {
+				c.mu.Lock()
+				delete(c.pendingMsgs, uuid)
+				c.mu.Unlock()
+			}
+		}
 	}
 	c.held = nil
 }
@@ -506,7 +563,7 @@ func (c *conn) Interrupt() error {
 	return c.control(map[string]any{"subtype": "interrupt"}, func(r *controlResponse) {
 		c.report(r)
 		c.mu.Lock()
-		shouldFinish := c.turnActive && c.waitingBg && c.turnGen == gen
+		shouldFinish := c.turnActive && !c.inRun && c.turnGen == gen
 		c.mu.Unlock()
 		if shouldFinish {
 			c.finishTurn(gen)
@@ -710,6 +767,21 @@ func (c *conn) system(m *message, line []byte) {
 	switch m.Subtype {
 	case "init":
 		c.sessionID = m.SessionID
+		var emitStarted bool
+		c.mu.Lock()
+		if slices.Contains(m.Capabilities, "msg_lifecycle_v1") {
+			c.tracksMsgs = true
+		}
+		c.inRun = true
+		c.waitingBg = false
+		if !c.turnActive {
+			c.beginTurnLocked()
+			emitStarted = true
+		}
+		c.mu.Unlock()
+		if emitStarted {
+			c.emit(driver.TurnStarted{})
+		}
 		c.emit(driver.Handle{Value: m.SessionID})
 		if m.PermissionMode != "" {
 			c.permissionModeIs(m.PermissionMode, m.Model)
@@ -798,25 +870,22 @@ func (c *conn) checkFast(state, reason string) {
 }
 
 func (c *conn) result(m *message) {
-	c.mu.Lock()
-	active := c.turnActive
-	gen := c.turnGen
-	c.mu.Unlock()
+	var err error
+	if m.IsError {
+		err = errors.New(firstNonEmpty(strings.Join(m.Errors, "\n"), m.Result, m.Subtype))
+	}
 
-	if !active {
+	c.mu.Lock()
+	c.inRun = false
+	if !c.turnActive {
+		c.mu.Unlock()
 		if c.costInitialized && m.TotalCostUSD > c.cost {
 			c.cost = m.TotalCostUSD
 		}
 		return
 	}
-
 	if root, ok := c.streams[""]; ok {
 		clear(root.queued)
-	}
-	c.todoItem = ""
-	var err error
-	if m.IsError {
-		err = errors.New(firstNonEmpty(strings.Join(m.Errors, "\n"), m.Result, m.Subtype))
 	}
 	// total_cost_usd is the conversation's so far, the turn's is the growth.
 	// On a resumed conversation, the first result carries the historical total,
@@ -845,7 +914,6 @@ func (c *conn) result(m *message) {
 		}
 	}
 
-	c.mu.Lock()
 	c.pendingUsage.InputTokens += inTok
 	c.pendingUsage.OutputTokens += outTok
 	c.pendingUsage.CacheReadTokens += cacheRead
@@ -856,6 +924,21 @@ func (c *conn) result(m *message) {
 		c.pendingErr = err
 	}
 	forceEnd := m.IsError || c.interrupting
+	switch {
+	case forceEnd:
+		clear(c.pendingMsgs)
+	case c.tracksMsgs:
+		for _, id := range m.UserMessageUUIDs {
+			delete(c.pendingMsgs, id)
+		}
+	default:
+		clear(c.pendingMsgs)
+	}
+	if !forceEnd && len(c.pendingMsgs) > 0 {
+		c.waitingBg = false
+		c.mu.Unlock()
+		return
+	}
 	hasBg := len(c.runningBgAgents) > 0
 	if !forceEnd && hasBg {
 		c.waitingBg = true
@@ -863,12 +946,15 @@ func (c *conn) result(m *message) {
 		c.askContext()
 		return
 	}
+	usage, turnErr := c.takeTurnEndLocked()
 	c.mu.Unlock()
 
 	if forceEnd && hasBg {
 		c.stopRunningBgAgents()
 	}
-	c.finishTurn(gen)
+	c.todoItem = ""
+	c.emit(driver.TurnEnded{Err: turnErr, Usage: usage})
+	c.askContext()
 }
 
 func (c *conn) streamParent(parent *string) (string, bool) {
