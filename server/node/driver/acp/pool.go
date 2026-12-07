@@ -12,13 +12,15 @@ import (
 	"github.com/1molchuan/trizano/server/node/driver/rpc"
 )
 
-// defaultPooledIdleGrace keeps an idle shared ACP process warm across brief
-// gaps between turns or subtasks (agy cold start is ~1-2s, while closed
-// sessions do not release ~300 MB RSS so idle hosts must still exit promptly).
-const defaultPooledIdleGrace = 30 * time.Second
+// pooledIdleGrace keeps an idle shared ACP process warm across brief gaps
+// between turns or subtasks (agy cold start is ~1-2s, while closed sessions
+// do not release ~300 MB RSS so idle hosts must still exit promptly).
+var pooledIdleGrace = 30 * time.Second
 
-// pooledIdleGrace is overridden in tests to avoid waiting for the full grace period.
-var pooledIdleGrace = defaultPooledIdleGrace
+// maxPooledSessions caps the cumulative sessions a pooled host serves before
+// retiring (closed agy sessions retain ~10-20 MB each, so 16 bounds retained
+// memory to ~300 MB).
+var maxPooledSessions = 16
 
 type poolKey struct {
 	agentID    string
@@ -60,6 +62,8 @@ type host struct {
 	reqOwner  map[string]*conn // rpc.Key(id) -> owning session
 	opening   *conn
 	idleTimer *time.Timer
+	served    int
+	retired   bool
 	dead      bool
 }
 
@@ -77,6 +81,11 @@ func (d *Driver) acquireHost(key poolKey, pooled bool, cwd string, env, args []s
 				c.host = h
 				c.peer = h.peer
 				h.conns[c] = struct{}{}
+				h.served++
+				if h.served >= maxPooledSessions {
+					h.retired = true
+					delete(d.hosts, key)
+				}
 				h.mu.Unlock()
 				return h, nil
 			}
@@ -100,11 +109,16 @@ func (d *Driver) acquireHost(key poolKey, pooled bool, cwd string, env, args []s
 		conns:     map[*conn]struct{}{c: {}},
 		bySession: make(map[string]*conn),
 		reqOwner:  make(map[string]*conn),
+		served:    1,
 	}
 	c.host = h
 	c.peer = h.peer
 	if pooled {
-		d.hosts[key] = h
+		if h.served >= maxPooledSessions {
+			h.retired = true
+		} else {
+			d.hosts[key] = h
+		}
 	}
 	go h.run()
 	go h.init()
@@ -203,7 +217,7 @@ func (h *host) detach(c *conn) {
 	}
 	var closeProc bool
 	if len(h.conns) == 0 && !h.dead {
-		if !h.pooled {
+		if !h.pooled || h.retired {
 			h.dead = true
 			closeProc = true
 		} else if h.idleTimer == nil {

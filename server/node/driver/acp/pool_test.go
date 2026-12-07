@@ -1,7 +1,9 @@
 package acp
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -315,4 +317,140 @@ func TestPoolFullBufferDoesNotBlockSibling(t *testing.T) {
 	if !strings.Contains(reply, "sibling-ok") {
 		t.Fatalf("c2 reply = %q", reply)
 	}
+}
+
+func TestPoolCloseMidTurnCancels(t *testing.T) {
+	prev := pooledIdleGrace
+	pooledIdleGrace = 50 * time.Millisecond
+	t.Cleanup(func() { pooledIdleGrace = prev })
+
+	d, logPath := fakeSharingDriver(t)
+	c1, err := d.Start(context.Background(), driver.Spec{Cwd: t.TempDir(), Pool: "cancel-pool"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c1.Close()
+	c2, err := d.Start(context.Background(), driver.Spec{Cwd: t.TempDir(), Pool: "cancel-pool"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c2.Close()
+
+	h1 := waitHandle(t, c1)
+	waitHandle(t, c2)
+
+	// Start a turn on c1 that blocks on a permission request so it is guaranteed
+	// to be mid-turn (inPrompt=true) when Close is called.
+	if err := c1.Send(driver.Input{Text: "shell-ro mid-turn"}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(15 * time.Second)
+	for {
+		select {
+		case ev, ok := <-c1.Events():
+			if !ok {
+				t.Fatalf("c1 closed before permission prompt (err=%v)", c1.Err())
+			}
+			if up, ok := ev.(driver.Upsert); ok && up.Item.GetPrompt().GetState() == nodev1.PromptState_PROMPT_STATE_PENDING {
+				goto closeC1
+			}
+		case <-deadline:
+			t.Fatal("timeout waiting for c1 permission prompt")
+		}
+	}
+
+closeC1:
+	if err := c1.Close(); err != nil {
+		t.Fatal(err)
+	}
+	drainClosed(t, c1)
+
+	// c2 on the same host must still finish a turn normally.
+	reply, _ := runTurnWithApproval(t, c2, "report-pid survived", "allow_once")
+	if !strings.Contains(reply, "survived") {
+		t.Fatalf("c2 reply = %q", reply)
+	}
+
+	// Verify fakeacp received session/cancel for c1's sessionId.
+	f, err := os.Open(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var sawCancel bool
+	for sc := bufio.NewScanner(f); sc.Scan(); {
+		var m struct {
+			Method string `json:"method"`
+			Params struct {
+				SessionID string `json:"sessionId"`
+			} `json:"params"`
+		}
+		if json.Unmarshal(sc.Bytes(), &m) == nil && m.Method == "session/cancel" && m.Params.SessionID == h1 {
+			sawCancel = true
+			break
+		}
+	}
+	if !sawCancel {
+		t.Fatalf("fakeacp did not receive session/cancel for %q", h1)
+	}
+}
+
+func TestPoolMaxSessionsRetiresHost(t *testing.T) {
+	prevMax := maxPooledSessions
+	maxPooledSessions = 2
+	t.Cleanup(func() { maxPooledSessions = prevMax })
+
+	// Keep idle grace long so the test proves the retired host exits immediately
+	// rather than waiting for pooledIdleGrace.
+	d, _ := fakeSharingDriver(t)
+	c1, err := d.Start(context.Background(), driver.Spec{Cwd: t.TempDir(), Pool: "cap-pool"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c1.Close()
+	c2, err := d.Start(context.Background(), driver.Spec{Cwd: t.TempDir(), Pool: "cap-pool"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c2.Close()
+	c3, err := d.Start(context.Background(), driver.Spec{Cwd: t.TempDir(), Pool: "cap-pool"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c3.Close()
+
+	exited1 := c1.(*conn).host.p.Exited()
+
+	r1, _ := runTurnWithApproval(t, c1, "report-pid one", "allow_once")
+	r2, _ := runTurnWithApproval(t, c2, "report-pid two", "allow_once")
+	r3, _ := runTurnWithApproval(t, c3, "report-pid three", "allow_once")
+	pid1, pid2, pid3 := extractPID(t, r1), extractPID(t, r2), extractPID(t, r3)
+	if pid1 != pid2 {
+		t.Fatalf("first two sessions did not share host: %d vs %d", pid1, pid2)
+	}
+	if pid3 == pid1 {
+		t.Fatalf("third session reused retired host pid %d", pid1)
+	}
+
+	if err := c1.Close(); err != nil {
+		t.Fatal(err)
+	}
+	drainClosed(t, c1)
+	if err := c2.Close(); err != nil {
+		t.Fatal(err)
+	}
+	drainClosed(t, c2)
+
+	select {
+	case <-exited1:
+	case <-time.After(5 * time.Second):
+		t.Fatal("retired host did not exit immediately after its last session closed")
+	}
+
+	// Clean up c3's host after closing c3.
+	prevIdle := pooledIdleGrace
+	pooledIdleGrace = 50 * time.Millisecond
+	t.Cleanup(func() { pooledIdleGrace = prevIdle })
+	_ = c3.Close()
+	drainClosed(t, c3)
 }

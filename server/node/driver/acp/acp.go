@@ -286,11 +286,7 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 		}
 		launchExtraDirs = orchExtraDirs(envCLI, socketPath, "")
 	} else {
-		if spec.SessionCLI != "" {
-			procEnv = slices.Concat(d.agent.Env, spec.Env)
-		} else {
-			procEnv = slices.Concat(d.agent.Env, spec.Env, spec.SessionEnv)
-		}
+		procEnv = slices.Concat(d.agent.Env, spec.Env, spec.SessionEnv)
 		hostCwd = spec.Cwd
 		launchExtraDirs = orchExtraDirs(envCLI, socketPath, spec.Cwd)
 	}
@@ -1225,10 +1221,14 @@ func (c *conn) Apply(s driver.Settings) <-chan error {
 
 func (c *conn) Close() error {
 	c.closeOnce.Do(func() {
+		running := c.inPrompt.Load()
 		close(c.closing)
 		c.cancel()
 		if c.opened() {
 			_ = c.cancelAllPending(false)
+			if running && c.sessionID != "" {
+				_ = c.peer.Notify("session/cancel", sessionParams{SessionID: c.sessionID})
+			}
 			if c.hasSessionClose && c.sessionID != "" {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 				_, _ = c.peer.CallContext(ctx, "session/close", sessionParams{SessionID: c.sessionID})
