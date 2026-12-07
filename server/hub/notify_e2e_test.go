@@ -28,7 +28,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "mkdir notify plugins: %v\n", err)
 		os.Exit(1)
 	}
-	for _, name := range []string{"webhook", "telegram"} {
+	for _, name := range []string{"webhook", "telegram", "weixin"} {
 		out := filepath.Join(dir, "trizano-notify-"+name+exe)
 		cmd := exec.Command("go", "build", "-o", out, "../cmd/trizano-notify-"+name)
 		if b, err := cmd.CombinedOutput(); err != nil {
