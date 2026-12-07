@@ -254,7 +254,7 @@ func (d *Driver) Interactive() []string {
 }
 
 func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, error) {
-	env := append(append([]string(nil), d.agent.Env...), spec.Env...)
+	env := slices.Concat(d.agent.Env, spec.Env, spec.SessionEnv)
 	cliPath := envValue(spec.Env, "TRIZANO_CLI")
 	socketPath := envValue(spec.Env, "TRIZANO_SOCKET")
 	extraDirs := orchExtraDirs(cliPath, socketPath, spec.Cwd)

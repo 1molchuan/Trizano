@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -74,7 +75,7 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 	if err != nil {
 		return nil, err
 	}
-	p, err := proc.StartWithEnv(spec.Cwd, spec.Env, d.Bin, args(spec, session)...)
+	p, err := proc.StartWithEnv(spec.Cwd, slices.Concat(spec.Env, spec.SessionEnv), d.Bin, args(spec, session)...)
 	if err != nil {
 		return nil, err
 	}

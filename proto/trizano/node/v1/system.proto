@@ -143,6 +143,20 @@ message ShutdownRequest {}
 
 message ShutdownResponse {}
 
+// AgentPoolScope controls which sessions may share one agent process for
+// drivers that support process sharing.
+enum AgentPoolScope {
+  // Defaults to AGENT_POOL_SCOPE_REPO.
+  AGENT_POOL_SCOPE_UNSPECIFIED = 0;
+  // Every session runs in its own agent process.
+  AGENT_POOL_SCOPE_NONE = 1;
+  // Sessions in the same git repository (main checkout and its worktrees), or
+  // the same working directory outside git, share one agent process.
+  AGENT_POOL_SCOPE_REPO = 2;
+  // Sessions share one agent process regardless of working directory.
+  AGENT_POOL_SCOPE_ALL = 3;
+}
+
 // NodeSettings is what the node does on its own, whichever client is open.
 message NodeSettings {
   // By Agent.id.
@@ -153,6 +167,9 @@ message NodeSettings {
   string title_instructions = 3;
   // User-defined ACP agents offered by this node alongside built-in agents.
   repeated CustomAgent custom_agents = 4;
+  // Controls which sessions may share one agent process for drivers that
+  // support it; UNSPECIFIED behaves as REPO.
+  AgentPoolScope agent_pool_scope = 5;
 }
 
 // CustomAgent configures a user-defined ACP agent launched over stdio.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -102,6 +103,7 @@ type Session struct {
 	driverToSession  map[string]string
 	sessionToDriver  map[string]string
 	conn             driver.Conn
+	sessionCLI       string
 	turn             string
 	turnReadOnly     bool
 	turnIDBySeq      map[int64]string
@@ -649,7 +651,7 @@ func (s *Session) SendWatchNotice(ctx context.Context, callbacks []*nodev1.Watch
 			busy = true
 			return nil
 		}
-		return s.beginTurnLocked(ctx, FormatWatchNotice(filtered), nil, filtered, false)
+		return s.beginTurnLocked(ctx, "", nil, filtered, false)
 	})
 	return busy, err
 }
@@ -803,7 +805,7 @@ func (s *Session) steerLocked(text string, resolved []driver.Attachment) error {
 	}
 	promptText := text
 	if s.data.Agent != DiscussionAgentID {
-		promptText = RewriteDelegationMentions(text, s.mgr.KnownAgents(), s.mgr.RegisteredAgents())
+		promptText = RewriteDelegationMentions(text, s.mgr.KnownAgents(), s.mgr.RegisteredAgents(), s.sessionCLI)
 	}
 	if pinBlock != "" {
 		if promptText != "" {
@@ -887,6 +889,9 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 	} else {
 		s.agentIdle.Reset(s.agentIdleDuration())
 	}
+	if len(callbacks) > 0 && text == "" {
+		text = FormatWatchNotice(callbacks, s.sessionCLI)
+	}
 	s.data.TurnSeq++
 	s.turn, s.turnStart, s.lastProgress, s.genStart, s.genElapsed = ids.New(), time.Now(), s.mgr.now(), time.Time{}, 0
 	if s.turnIDBySeq == nil {
@@ -915,17 +920,18 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 
 	promptText := text
 	if len(callbacks) == 0 && s.data.Agent != DiscussionAgentID && !skipMentionRewrite {
-		promptText = RewriteDelegationMentions(promptText, s.mgr.KnownAgents(), s.mgr.RegisteredAgents())
+		promptText = RewriteDelegationMentions(promptText, s.mgr.KnownAgents(), s.mgr.RegisteredAgents(), s.sessionCLI)
 	}
 	// Lazily prepend handoff context on the first non-slash user message;
 	// UserMessage above keeps only the clean user text for UI replay.
 	// Only clear pendingContext after Send succeeds so a failed turn never loses it.
 	consumePending := s.pendingContext != "" && !strings.HasPrefix(strings.TrimSpace(text), "/")
 	if consumePending {
+		ctxBlock := rewriteHandoffCLI(s.pendingContext, s.sessionCLI)
 		if promptText != "" {
-			promptText = s.pendingContext + "\n\n" + promptText
+			promptText = ctxBlock + "\n\n" + promptText
 		} else {
-			promptText = s.pendingContext
+			promptText = ctxBlock
 		}
 	}
 	if pinBlock != "" {
@@ -1117,22 +1123,40 @@ func (s *Session) startConn(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	conn, err := s.mgr.driver(s.data.Agent).Start(ctx, driver.Spec{
+	d := s.mgr.driver(s.data.Agent)
+	env, sessionEnv := s.mgr.sessionEnv(s.data.Name, int(s.data.GetParent().GetHopCount()))
+	pool := s.mgr.poolKey(ctx, d, cwd)
+	var sessionCLI string
+	if pool != "" && len(env) > 0 && s.mgr.NodeRoot() != "" {
+		var err error
+		sessionCLI, err = writeSessionCLI(filepath.Join(s.mgr.NodeRoot(), "orch", "s", s.id), slices.Concat(env, sessionEnv))
+		if err != nil {
+			return err
+		}
+	}
+	conn, err := d.Start(ctx, driver.Spec{
 		Cwd:           cwd,
 		Resume:        cmp.Or(s.handle, s.forkFrom),
 		Fork:          s.handle == "" && s.forkFrom != "",
 		ResumeAt:      s.resumeAt,
 		ReadOnly:      s.data.ReadOnly,
 		Settings:      effective(agent, settings(s.data)),
-		Env:           s.mgr.sessionEnv(s.data.Name, int(s.data.GetParent().GetHopCount())),
+		Env:           env,
+		SessionEnv:    sessionEnv,
+		Pool:          pool,
+		SessionCLI:    sessionCLI,
 		SessionAllows: s.sessionAllows,
 	})
 	if err != nil {
+		if sessionCLI != "" {
+			_ = os.RemoveAll(filepath.Dir(sessionCLI))
+		}
 		return err
 	}
 	s.driverToSession = nil
 	s.sessionToDriver = nil
 	s.childGrace = false
+	s.sessionCLI = sessionCLI
 	s.conn = conn
 	s.agentIdle.Reset(s.agentIdleDuration())
 	return nil
@@ -1144,8 +1168,17 @@ func (s *Session) closeConn() {
 	for range s.conn.Events() {
 	}
 	s.conn = nil
+	s.clearSessionCLI()
 	s.childGrace = false
 	s.endTasks()
+}
+
+func (s *Session) clearSessionCLI() {
+	if s.sessionCLI == "" {
+		return
+	}
+	_ = os.RemoveAll(filepath.Dir(s.sessionCLI))
+	s.sessionCLI = ""
 }
 
 func (s *Session) resumable() bool {
@@ -1843,6 +1876,7 @@ func (s *Session) taskRunning() bool {
 func (s *Session) connExited() {
 	err := s.conn.Err()
 	s.conn = nil
+	s.clearSessionCLI()
 	s.childGrace = false
 	s.endTasks()
 	if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {

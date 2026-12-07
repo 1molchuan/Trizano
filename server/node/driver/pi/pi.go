@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -85,7 +86,7 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 		args = append(args, "--thinking", lvl)
 	}
 
-	env := append([]string(nil), spec.Env...)
+	env := slices.Concat(spec.Env, spec.SessionEnv)
 	if mode == modeAsk || mode == modeReadOnly {
 		args = append(args, "-e", d.GuardPath)
 		env = append(env, "TRIZANO_PI_MODE="+mode)
