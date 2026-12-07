@@ -15,6 +15,7 @@ import { NewTabLauncher } from "~/components/panes/NewTabLauncher";
 import { PaneButton, PanePlacementContext } from "~/components/panes/PaneFrame";
 import { PaneAreaToggle } from "~/components/panes/PaneToggle";
 import { PANES } from "~/components/panes/registry";
+import { useRetainedPool } from "~/components/panes/retain";
 import { StatusPill, type SessionStatus } from "~/components/SessionBits";
 import { Button } from "~/components/ui/button";
 import { ContextMenu, ContextMenuItem, ContextMenuPopup, ContextMenuSeparator, ContextMenuTrigger } from "~/components/ui/context-menu";
@@ -60,10 +61,13 @@ export function WorkbenchColumn(p: ColumnProps) {
   const { maximized } = p.layout;
   const lifted = maximized !== null && column.panes.includes(maximized);
   const [actions, setActions] = useState<HTMLElement | null>(null);
-  // The panes shown since the column came: a pane that retains mounts when first shown, not before.
-  const [seen, setSeen] = useState<PaneKind[]>([column.active]);
-  if (!seen.includes(column.active)) setSeen([...seen, column.active]);
   const launcherActive = Boolean(p.showLauncher);
+  const activeKind = launcherActive ? null : column.active;
+  // Retained panes mount on first view and unmount after RETAIN_UNMOUNT_MS while hidden.
+  const retained = useRetainedPool(
+    activeKind,
+    column.panes.filter((kind) => PANES[kind].retain),
+  );
 
   return (
     <div
@@ -74,8 +78,8 @@ export function WorkbenchColumn(p: ColumnProps) {
       <ColumnHeader {...p} lifted={lifted} launcherActive={launcherActive} onActions={setActions} />
       <div className="relative flex min-h-0 flex-1 flex-col">
         {column.panes.map((kind) => {
-          const active = !launcherActive && kind === column.active;
-          if (!active && !(PANES[kind].retain && seen.includes(kind))) return null;
+          const active = kind === activeKind;
+          if (!retained.isMounted(kind, activeKind)) return null;
           return (
             <div key={kind} inert={!active} className={cn("min-h-0 flex-1 flex-col", active ? "flex" : "hidden")}>
               <PanePlacementContext value={{ mode: p.mode, active, actions }}>{p.pane(kind)}</PanePlacementContext>
