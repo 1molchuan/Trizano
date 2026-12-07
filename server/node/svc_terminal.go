@@ -98,9 +98,6 @@ func (s terminalService) AttachTerminal(ctx context.Context, stream nodev1connec
 	flowControl := start.FlowControl
 	snapshot, out, dropped, detach := t.Attach()
 	defer func() { detach() }()
-	if !flowControl {
-		dropped = nil
-	}
 	if err := stream.Send(&nodev1.AttachTerminalResponse{Kind: &nodev1.AttachTerminalResponse_Snapshot{Snapshot: snapshot}}); err != nil {
 		return err
 	}
@@ -141,17 +138,14 @@ func (s terminalService) AttachTerminal(ctx context.Context, stream nodev1connec
 	}
 	for {
 		if flowControl {
-			for {
-				a := acked.Load()
-				if sent <= a || sent-a < terminalFlowWindow {
-					break
-				}
+			for sent >= acked.Load()+terminalFlowWindow {
 				select {
 				case <-ackWake:
 				case <-ctx.Done():
 					return ctx.Err()
 				}
 			}
+			// Evicted while paused: skip the stale backlog for the screen as it is now.
 			select {
 			case <-dropped:
 				if err := resync(); err != nil {
@@ -162,27 +156,19 @@ func (s terminalService) AttachTerminal(ctx context.Context, stream nodev1connec
 			}
 		}
 		select {
-		case <-dropped:
-			if err := resync(); err != nil {
-				return err
-			}
 		case chunk, ok := <-out:
 			if !ok {
-				if flowControl {
-					select {
-					case <-dropped:
-						if err := resync(); err != nil {
-							return err
-						}
-						continue
-					default:
-					}
-				}
 				exited, code := t.Exited()
-				if !exited {
-					return connect.NewError(connect.CodeResourceExhausted, "the client fell behind the terminal's output")
+				switch {
+				case exited:
+					return stream.Send(&nodev1.AttachTerminalResponse{Kind: &nodev1.AttachTerminalResponse_Exited{Exited: &nodev1.TerminalExited{ExitCode: code}}})
+				case flowControl:
+					if err := resync(); err != nil {
+						return err
+					}
+					continue
 				}
-				return stream.Send(&nodev1.AttachTerminalResponse{Kind: &nodev1.AttachTerminalResponse_Exited{Exited: &nodev1.TerminalExited{ExitCode: code}}})
+				return connect.NewError(connect.CodeResourceExhausted, "the client fell behind the terminal's output")
 			}
 			if err := stream.Send(&nodev1.AttachTerminalResponse{Kind: &nodev1.AttachTerminalResponse_Output{Output: chunk}}); err != nil {
 				return err
