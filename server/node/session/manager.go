@@ -1101,7 +1101,7 @@ func (m *Manager) BuildHandoffContext(ctx context.Context, req *nodev1.BuildHand
 	if err != nil {
 		return nil, err
 	}
-	view, err := s.View(ctx, 0)
+	view, err := s.GetView(ctx, 0, true)
 	if err != nil {
 		return nil, err
 	}
@@ -1313,6 +1313,12 @@ func (m *Manager) Close() {
 func (m *Manager) persistItem(sessionID string, it *nodev1.Item) {
 	if err := m.store.PutItem(sessionID, it); err != nil {
 		slog.Error("persist item", "session", sessionID, "item", it.Id, "err", err)
+	}
+}
+
+func (m *Manager) persistItemWithDetail(sessionID string, brief, full *nodev1.Item) {
+	if err := m.store.PutItemWithDetail(sessionID, brief, full); err != nil {
+		slog.Error("persist item with detail", "session", sessionID, "item", brief.Id, "err", err)
 	}
 }
 

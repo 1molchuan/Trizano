@@ -30,7 +30,31 @@ func (s sessionService) GetSessionView(ctx context.Context, req *nodev1.GetSessi
 	if err != nil {
 		return nil, err
 	}
-	return sess.View(ctx, int(req.LastTurns))
+	return sess.GetView(ctx, int(req.LastTurns), req.BriefTools)
+}
+
+func (s sessionService) GetItemDetails(ctx context.Context, req *nodev1.GetItemDetailsRequest) (*nodev1.GetItemDetailsResponse, error) {
+	sess, err := s.n.sessions.Get(req.Session)
+	if err != nil {
+		return nil, err
+	}
+	items, err := sess.ItemDetails(ctx, req.ItemIds)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.GetItemDetailsResponse{Items: items}, nil
+}
+
+func (s sessionService) SearchItems(ctx context.Context, req *nodev1.SearchItemsRequest) (*nodev1.SearchItemsResponse, error) {
+	sess, err := s.n.sessions.Get(req.Session)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := sess.SearchItems(ctx, req.Query, req.Reasoning)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.SearchItemsResponse{ItemIds: ids}, nil
 }
 
 func (s sessionService) SendMessage(ctx context.Context, req *nodev1.SendMessageRequest) (*nodev1.SendMessageResponse, error) {

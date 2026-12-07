@@ -30,7 +30,9 @@ type WatchRequest struct {
 	Entry *Cursor `protobuf:"bytes,2,opt,name=entry,proto3" json:"entry,omitempty"`
 	// Cursor into each node's events, keyed by node resource name ("nodes/x").
 	// Unknown names are ignored.
-	Nodes         map[string]*Cursor `protobuf:"bytes,3,rep,name=nodes,proto3" json:"nodes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Nodes map[string]*Cursor `protobuf:"bytes,3,rep,name=nodes,proto3" json:"nodes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Forwarded to each node's WatchRequest.brief_tools.
+	BriefTools    bool `protobuf:"varint,4,opt,name=brief_tools,json=briefTools,proto3" json:"brief_tools,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -84,6 +86,13 @@ func (x *WatchRequest) GetNodes() map[string]*Cursor {
 		return x.Nodes
 	}
 	return nil
+}
+
+func (x *WatchRequest) GetBriefTools() bool {
+	if x != nil {
+		return x.BriefTools
+	}
+	return false
 }
 
 // Cursor is where the caller stands in an event log: the log's boot and the
@@ -759,11 +768,13 @@ var File_trizano_hub_v1_event_proto protoreflect.FileDescriptor
 
 const file_trizano_hub_v1_event_proto_rawDesc = "" +
 	"\n" +
-	"\x1atrizano/hub/v1/event.proto\x12\x0etrizano.hub.v1\x1a\x19trizano/hub/v1/auth.proto\x1a\x18trizano/hub/v1/hub.proto\x1a\x19trizano/hub/v1/node.proto\x1a\x1btrizano/node/v1/event.proto\"\xe3\x01\n" +
+	"\x1atrizano/hub/v1/event.proto\x12\x0etrizano.hub.v1\x1a\x19trizano/hub/v1/auth.proto\x1a\x18trizano/hub/v1/hub.proto\x1a\x19trizano/hub/v1/node.proto\x1a\x1btrizano/node/v1/event.proto\"\x84\x02\n" +
 	"\fWatchRequest\x12\x14\n" +
 	"\x05since\x18\x01 \x01(\x04R\x05since\x12,\n" +
 	"\x05entry\x18\x02 \x01(\v2\x16.trizano.hub.v1.CursorR\x05entry\x12=\n" +
-	"\x05nodes\x18\x03 \x03(\v2'.trizano.hub.v1.WatchRequest.NodesEntryR\x05nodes\x1aP\n" +
+	"\x05nodes\x18\x03 \x03(\v2'.trizano.hub.v1.WatchRequest.NodesEntryR\x05nodes\x12\x1f\n" +
+	"\vbrief_tools\x18\x04 \x01(\bR\n" +
+	"briefTools\x1aP\n" +
 	"\n" +
 	"NodesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12,\n" +

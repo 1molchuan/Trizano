@@ -115,10 +115,15 @@ func (m *Manager) ImportNative(ctx context.Context, req *nodev1.ImportNativeSess
 				if _, exists := sess.index[it.Id]; exists {
 					continue
 				}
-				sess.index[it.Id] = len(sess.items)
-				sess.items = append(sess.items, it)
-				sess.mgr.persistItem(sess.id, it)
-				upserts = append(upserts, proto.Clone(it).(*nodev1.Item))
+				brief, abbreviated := abbreviateItem(it)
+				sess.index[brief.Id] = len(sess.items)
+				sess.items = append(sess.items, brief)
+				if abbreviated {
+					sess.mgr.persistItemWithDetail(sess.id, brief, it)
+				} else {
+					sess.mgr.persistItem(sess.id, brief)
+				}
+				upserts = append(upserts, proto.Clone(brief).(*nodev1.Item))
 				added++
 			}
 			if len(upserts) > 0 {
@@ -163,7 +168,16 @@ func (m *Manager) ImportNative(ctx context.Context, req *nodev1.ImportNativeSess
 	if err := m.store.PutSession(newID, data, nativeID); err != nil {
 		return nil, 0, err
 	}
-	if err := m.store.PutItems(newID, items); err != nil {
+	briefs := make([]*nodev1.Item, len(items))
+	var details []*nodev1.Item
+	for i, it := range items {
+		brief, abbreviated := abbreviateItem(it)
+		briefs[i] = brief
+		if abbreviated {
+			details = append(details, it)
+		}
+	}
+	if err := m.store.PutItemsWithDetails(newID, briefs, details); err != nil {
 		_ = m.store.DeleteSession(newID)
 		return nil, 0, err
 	}

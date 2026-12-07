@@ -33,6 +33,11 @@ const (
 	// SessionServiceGetSessionViewProcedure is the procedure name of the SessionService's
 	// GetSessionView RPC.
 	SessionServiceGetSessionViewProcedure = "/trizano.node.v1.SessionService/GetSessionView"
+	// SessionServiceGetItemDetailsProcedure is the procedure name of the SessionService's
+	// GetItemDetails RPC.
+	SessionServiceGetItemDetailsProcedure = "/trizano.node.v1.SessionService/GetItemDetails"
+	// SessionServiceSearchItemsProcedure is the procedure name of the SessionService's SearchItems RPC.
+	SessionServiceSearchItemsProcedure = "/trizano.node.v1.SessionService/SearchItems"
 	// SessionServiceSendMessageProcedure is the procedure name of the SessionService's SendMessage RPC.
 	SessionServiceSendMessageProcedure = "/trizano.node.v1.SessionService/SendMessage"
 	// SessionServiceInterruptProcedure is the procedure name of the SessionService's Interrupt RPC.
@@ -133,6 +138,20 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_trizano_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("GetSessionView"),
 			Procedure:  SessionServiceGetSessionViewProcedure,
+		}
+	})
+	sessionServiceGetItemDetailsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("GetItemDetails"),
+			Procedure:  SessionServiceGetItemDetailsProcedure,
+		}
+	})
+	sessionServiceSearchItemsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_session_proto.Services().ByName("SessionService").Methods().ByName("SearchItems"),
+			Procedure:  SessionServiceSearchItemsProcedure,
 		}
 	})
 	sessionServiceSendMessageSpec = sync.OnceValue(func() connect.Spec {
@@ -345,6 +364,11 @@ type SessionServiceClient interface {
 	ListSessions(context.Context, *v1.ListSessionsRequest) (*v1.ListSessionsResponse, error)
 	CreateSession(context.Context, *v1.CreateSessionRequest) (*v1.CreateSessionResponse, error)
 	GetSessionView(context.Context, *v1.GetSessionViewRequest) (*v1.GetSessionViewResponse, error)
+	// Returns full (unabbreviated) timeline items by id.
+	GetItemDetails(context.Context, *v1.GetItemDetailsRequest) (*v1.GetItemDetailsResponse, error)
+	// Searches the whole session timeline (including full tool outputs and
+	// earlier turns) and returns matching item ids in timeline order.
+	SearchItems(context.Context, *v1.SearchItemsRequest) (*v1.SearchItemsResponse, error)
 	SendMessage(context.Context, *v1.SendMessageRequest) (*v1.SendMessageResponse, error)
 	Interrupt(context.Context, *v1.InterruptRequest) (*v1.InterruptResponse, error)
 	AnswerPrompt(context.Context, *v1.AnswerPromptRequest) (*v1.AnswerPromptResponse, error)
@@ -418,6 +442,11 @@ type SessionServiceHandler interface {
 	ListSessions(context.Context, *v1.ListSessionsRequest) (*v1.ListSessionsResponse, error)
 	CreateSession(context.Context, *v1.CreateSessionRequest) (*v1.CreateSessionResponse, error)
 	GetSessionView(context.Context, *v1.GetSessionViewRequest) (*v1.GetSessionViewResponse, error)
+	// Returns full (unabbreviated) timeline items by id.
+	GetItemDetails(context.Context, *v1.GetItemDetailsRequest) (*v1.GetItemDetailsResponse, error)
+	// Searches the whole session timeline (including full tool outputs and
+	// earlier turns) and returns matching item ids in timeline order.
+	SearchItems(context.Context, *v1.SearchItemsRequest) (*v1.SearchItemsResponse, error)
 	SendMessage(context.Context, *v1.SendMessageRequest) (*v1.SendMessageResponse, error)
 	Interrupt(context.Context, *v1.InterruptRequest) (*v1.InterruptResponse, error)
 	AnswerPrompt(context.Context, *v1.AnswerPromptRequest) (*v1.AnswerPromptResponse, error)
@@ -488,6 +517,8 @@ func RegisterSessionServiceHandler(server *connect.Server, svc SessionServiceHan
 		connect.Method{Spec: sessionServiceListSessionsSpec(), Handler: adapter.listSessions},
 		connect.Method{Spec: sessionServiceCreateSessionSpec(), Handler: adapter.createSession},
 		connect.Method{Spec: sessionServiceGetSessionViewSpec(), Handler: adapter.getSessionView},
+		connect.Method{Spec: sessionServiceGetItemDetailsSpec(), Handler: adapter.getItemDetails},
+		connect.Method{Spec: sessionServiceSearchItemsSpec(), Handler: adapter.searchItems},
 		connect.Method{Spec: sessionServiceSendMessageSpec(), Handler: adapter.sendMessage},
 		connect.Method{Spec: sessionServiceInterruptSpec(), Handler: adapter.interrupt},
 		connect.Method{Spec: sessionServiceAnswerPromptSpec(), Handler: adapter.answerPrompt},
@@ -533,6 +564,14 @@ func (UnimplementedSessionServiceHandler) CreateSession(context.Context, *v1.Cre
 
 func (UnimplementedSessionServiceHandler) GetSessionView(context.Context, *v1.GetSessionViewRequest) (*v1.GetSessionViewResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.SessionService.GetSessionView is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) GetItemDetails(context.Context, *v1.GetItemDetailsRequest) (*v1.GetItemDetailsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.SessionService.GetItemDetails is not implemented")
+}
+
+func (UnimplementedSessionServiceHandler) SearchItems(context.Context, *v1.SearchItemsRequest) (*v1.SearchItemsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.SessionService.SearchItems is not implemented")
 }
 
 func (UnimplementedSessionServiceHandler) SendMessage(context.Context, *v1.SendMessageRequest) (*v1.SendMessageResponse, error) {
@@ -674,6 +713,22 @@ func (c *sessionServiceClient) CreateSession(ctx context.Context, req *v1.Create
 func (c *sessionServiceClient) GetSessionView(ctx context.Context, req *v1.GetSessionViewRequest) (*v1.GetSessionViewResponse, error) {
 	var res v1.GetSessionViewResponse
 	if err := c.client.CallUnary(ctx, sessionServiceGetSessionViewSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) GetItemDetails(ctx context.Context, req *v1.GetItemDetailsRequest) (*v1.GetItemDetailsResponse, error) {
+	var res v1.GetItemDetailsResponse
+	if err := c.client.CallUnary(ctx, sessionServiceGetItemDetailsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *sessionServiceClient) SearchItems(ctx context.Context, req *v1.SearchItemsRequest) (*v1.SearchItemsResponse, error) {
+	var res v1.SearchItemsResponse
+	if err := c.client.CallUnary(ctx, sessionServiceSearchItemsSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -943,6 +998,30 @@ func (h sessionServiceHandler) getSessionView(ctx context.Context, _ connect.Spe
 		return err
 	}
 	res, err := h.svc.GetSessionView(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) getItemDetails(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetItemDetailsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetItemDetails(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h sessionServiceHandler) searchItems(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SearchItemsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SearchItems(ctx, &req)
 	if err != nil {
 		return err
 	}
