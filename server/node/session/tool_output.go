@@ -32,6 +32,9 @@ func capToolOutput(s string) string {
 	return formatCappedToolOutput(head, len(s)-len(head)-len(tail), tail)
 }
 
+// capToolItem bounds what a tool item carries: output past the cap is cut to
+// its head and tail, and the input goes once the item holds the diff or the
+// command, which is all a client shows of such a call.
 func capToolItem(it *nodev1.Item) {
 	t := it.GetTool()
 	if t == nil {
