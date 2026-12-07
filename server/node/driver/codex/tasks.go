@@ -1,7 +1,6 @@
 package codex
 
 import (
-	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -78,6 +77,7 @@ func advance(t *nodev1.Task, state nodev1.TaskState) bool {
 // collab follows a collab tool call: spawnAgent starts a task per agent it
 // spawned, and every call tells the states of the agents it addressed.
 func (c *conn) collab(it *threadItem) {
+	c.host.registerSubagents(c, it.ReceiverThreadIDs)
 	c.changeTasks(func() []*nodev1.Task {
 		var changed []*nodev1.Task
 		if it.Tool == "spawnAgent" {
@@ -238,7 +238,7 @@ func (c *conn) listTerminals() {
 	for cursor := (*string)(nil); ; {
 		var page backgroundTerminalsResponse
 		// An app-server without background terminals runs no such tasks.
-		if err := callInto(context.Background(), c.peer, "thread/backgroundTerminals/list", backgroundTerminalsParams{ThreadID: c.threadID, Cursor: cursor}, &page); err != nil {
+		if err := callInto(c.ctx, c.peer, "thread/backgroundTerminals/list", backgroundTerminalsParams{ThreadID: c.threadID, Cursor: cursor}, &page); err != nil {
 			return
 		}
 		live = append(live, page.Data...)
@@ -391,7 +391,7 @@ func (c *conn) StopTask(id string) <-chan error {
 
 func (c *conn) terminate(processID string) error {
 	var res terminateResponse
-	if err := callInto(context.Background(), c.peer, "thread/backgroundTerminals/terminate", terminateParams{ThreadID: c.threadID, ProcessID: processID}, &res); err != nil {
+	if err := callInto(c.ctx, c.peer, "thread/backgroundTerminals/terminate", terminateParams{ThreadID: c.threadID, ProcessID: processID}, &res); err != nil {
 		return err
 	}
 	if !res.Terminated {

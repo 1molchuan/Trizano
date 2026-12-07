@@ -338,7 +338,7 @@ func thread(method string, params json.RawMessage) any {
 		return map[string]any{"config": map[string]any{"model_reasoning_summary": "concise"}}
 	case "thread/start":
 		return map[string]any{"thread": map[string]any{"id": "th"}, "model": "gpt-6.2-sol", "reasoningEffort": "low", "serviceTier": nil}
-	case "thread/settings/update", "turn/start":
+	case "thread/settings/update", "turn/start", "thread/unsubscribe", "turn/interrupt":
 		return map[string]any{}
 	}
 	return nil
@@ -490,11 +490,11 @@ func TestSendWithAttachmentsAndMcpElicitation(t *testing.T) {
 	if err := c.Answer(promptItem, "allow", ""); err != nil {
 		t.Fatal(err)
 	}
-	c.Close()
-	for range c.events {
-	}
 	if !strings.Contains(string(p.sent[len(p.sent)-1].Result), `"action":"accept"`) {
 		t.Errorf("elicitation reply %+v", p.sent[len(p.sent)-1])
+	}
+	c.Close()
+	for range c.events {
 	}
 }
 

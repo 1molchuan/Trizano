@@ -22,6 +22,7 @@ func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage
 	case "item/commandExecution/requestApproval":
 		var p commandApprovalParams
 		if err := json.Unmarshal(params, &p); err != nil {
+			c.host.clearRequest(id)
 			return c.peer.ReplyError(id, -32602, err.Error())
 		}
 		title := "允许执行这条命令？"
@@ -51,6 +52,7 @@ func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage
 	case "item/fileChange/requestApproval":
 		var p fileChangeApprovalParams
 		if err := json.Unmarshal(params, &p); err != nil {
+			c.host.clearRequest(id)
 			return c.peer.ReplyError(id, -32602, err.Error())
 		}
 		grant := ""
@@ -61,6 +63,7 @@ func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage
 	case "item/permissions/requestApproval":
 		var p permissionsApprovalParams
 		if err := json.Unmarshal(params, &p); err != nil {
+			c.host.clearRequest(id)
 			return c.peer.ReplyError(id, -32602, err.Error())
 		}
 		detail := ""
@@ -85,6 +88,7 @@ func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage
 	case "item/tool/requestUserInput":
 		var p userInputParams
 		if err := json.Unmarshal(params, &p); err != nil {
+			c.host.clearRequest(id)
 			return c.peer.ReplyError(id, -32602, err.Error())
 		}
 		var questionIDs []string
@@ -111,9 +115,11 @@ func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage
 		} else {
 			// Unsupported (e.g. URL elicitation): cancel instead of decline so
 			// connector/browser plugins do not persist a thread-wide site denial.
+			c.host.clearRequest(id)
 			return c.peer.Reply(id, elicitation.Cancel())
 		}
 	default:
+		c.host.clearRequest(id)
 		return c.peer.ReplyError(id, rpc.MethodNotFound, "Trizano does not handle "+method)
 	}
 	it := &nodev1.Item{Id: c.promptID(id), Body: &nodev1.Item_Prompt{Prompt: prompt}}
@@ -151,14 +157,19 @@ func (c *conn) settlePendingForTool(toolItem string, succeeded bool) {
 		return
 	}
 	var ids []string
+	var reqIDs []json.RawMessage
 	c.mu.Lock()
 	for id, req := range c.pending {
 		if req.toolItem == toolItem {
 			delete(c.pending, id)
 			ids = append(ids, id)
+			reqIDs = append(reqIDs, req.request)
 		}
 	}
 	c.mu.Unlock()
+	for _, rid := range reqIDs {
+		c.host.clearRequest(rid)
+	}
 	for _, id := range ids {
 		it, ok := c.items[id]
 		if !ok {

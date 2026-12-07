@@ -128,14 +128,15 @@ type collaborationModeListResponse struct {
 
 // threadStartParams also serves thread/resume, which adds ThreadID.
 type threadStartParams struct {
-	ThreadID          string `json:"threadId,omitempty"`
-	Cwd               string `json:"cwd"`
-	Model             string `json:"model,omitempty"`
-	ApprovalPolicy    any    `json:"approvalPolicy,omitempty"` // a string or {granular:{…}}
-	ApprovalsReviewer string `json:"approvalsReviewer,omitempty"`
-	Sandbox           string `json:"sandbox,omitempty"`
-	ServiceTier       string `json:"serviceTier,omitempty"`
-	ExcludeTurns      bool   `json:"excludeTurns,omitempty"`
+	ThreadID          string         `json:"threadId,omitempty"`
+	Cwd               string         `json:"cwd"`
+	Model             string         `json:"model,omitempty"`
+	ApprovalPolicy    any            `json:"approvalPolicy,omitempty"` // a string or {granular:{…}}
+	ApprovalsReviewer string         `json:"approvalsReviewer,omitempty"`
+	Sandbox           string         `json:"sandbox,omitempty"`
+	ServiceTier       string         `json:"serviceTier,omitempty"`
+	ExcludeTurns      bool           `json:"excludeTurns,omitempty"`
+	Config            map[string]any `json:"config,omitempty"`
 }
 
 type threadResponse struct {
@@ -267,6 +268,7 @@ type errorNotification struct {
 }
 
 type resolvedNotification struct {
+	ThreadID  string          `json:"threadId"`
 	RequestID json.RawMessage `json:"requestId"`
 }
 
@@ -446,6 +448,7 @@ type terminateResponse struct {
 }
 
 type commandApprovalParams struct {
+	ThreadID               string            `json:"threadId"`
 	ItemID                 string            `json:"itemId"`
 	Command                string            `json:"command"`
 	Kind                   string            `json:"kind"`
@@ -464,12 +467,14 @@ type commandApprovalParams struct {
 }
 
 type fileChangeApprovalParams struct {
+	ThreadID  string `json:"threadId"`
 	ItemID    string `json:"itemId"`
 	Reason    string `json:"reason"`
 	GrantRoot string `json:"grantRoot"`
 }
 
 type permissionsApprovalParams struct {
+	ThreadID    string          `json:"threadId"`
 	ItemID      string          `json:"itemId"`
 	Reason      string          `json:"reason"`
 	Permissions json.RawMessage `json:"permissions"`
@@ -480,6 +485,7 @@ type approvalResult struct {
 }
 
 type userInputParams struct {
+	ThreadID  string `json:"threadId"`
 	ItemID    string `json:"itemId"`
 	Questions []struct {
 		ID       string `json:"id"`
