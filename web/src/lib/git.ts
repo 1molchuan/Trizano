@@ -165,7 +165,9 @@ export function useGitStatus(
 
   useEffect(() => {
     if (!poll) return;
-    const id = setInterval(refresh, POLL_MS);
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, POLL_MS);
     return () => clearInterval(id);
   }, [poll, refresh]);
 
