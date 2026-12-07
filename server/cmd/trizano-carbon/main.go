@@ -127,6 +127,7 @@ func main() {
 	dist := flag.String("node-dist", filepath.Join(exeDir, "dist"), "directory of trizano-h3_<os>_<arch> programs for ssh and WSL nodes")
 	remoteDir := flag.String("remote-dir", ".trizano", "where ssh and WSL nodes keep the node program and state, relative to the remote home")
 	sshConfig := flag.String("ssh-config", "", "ssh config file (default ~/.ssh/config)")
+	notifyPlugins := flag.String("notify-plugins", "", "directory of notification channel plugins (skip downloading)")
 	flag.Parse()
 
 	_, port, err := net.SplitHostPort(*listen)
@@ -134,14 +135,15 @@ func main() {
 		fail(err)
 	}
 	restart, err := run(*listen, hub.Config{
-		DataDir:     *dataDir,
-		Origins:     append([]string{"http://localhost:" + port}, origins...),
-		Origin:      cmp.Or(origins...),
-		Local:       nodes.LocalDialer{Bin: *nodeBin, Root: *nodeRoot},
-		NoLocalNode: *noLocalNode,
-		Dist:        nodes.Dist{Dir: *dist},
-		RemoteDir:   *remoteDir,
-		SSHConfig:   *sshConfig,
+		DataDir:         *dataDir,
+		Origins:         append([]string{"http://localhost:" + port}, origins...),
+		Origin:          cmp.Or(origins...),
+		Local:           nodes.LocalDialer{Bin: *nodeBin, Root: *nodeRoot},
+		NoLocalNode:     *noLocalNode,
+		Dist:            nodes.Dist{Dir: *dist},
+		RemoteDir:       *remoteDir,
+		SSHConfig:       *sshConfig,
+		NotifyPluginDir: *notifyPlugins,
 		SelfUpdate: &selfupdate.Config{
 			AppDir:   exeDir,
 			NodeBin:  *nodeBin,

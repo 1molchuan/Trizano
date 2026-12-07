@@ -74,6 +74,13 @@ type Config struct {
 	// SelfUpdate enables checking GitHub Releases and upgrading the hub in
 	// place; nil when embedded inside the desktop app.
 	SelfUpdate *selfupdate.Config
+	// NotifyPluginDir loads official notification plugins from this directory
+	// instead of downloading them into <DataDir>/plugins/<version>/.
+	NotifyPluginDir string
+	// ReleaseRepo and ReleaseDownload locate the GitHub Release used to
+	// download official notification plugins; empty uses selfupdate's defaults.
+	ReleaseRepo     string
+	ReleaseDownload string
 }
 
 type Hub struct {
@@ -192,7 +199,12 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 		}
 	}
 	h.roster.startEntrySync()
-	if h.notify, err = notify.NewManager(ctx, st, h.nodes, h.publish); err != nil {
+	if h.notify, err = notify.NewManager(ctx, notify.Config{
+		DataDir:         cfg.DataDir,
+		PluginDir:       cfg.NotifyPluginDir,
+		ReleaseRepo:     cfg.ReleaseRepo,
+		ReleaseDownload: cfg.ReleaseDownload,
+	}, st, h.nodes, h.publish); err != nil {
 		return nil, err
 	}
 	h.notifyWatcher = startNotifyWatcher(ctx, h.events, h.nodes, h.notify, cfg.Origin)
@@ -201,6 +213,7 @@ func New(ctx context.Context, cfg Config) (*Hub, error) {
 		su.OnChange = func(u *hubv1.HubUpdate) {
 			h.publish(&hubv1.Event{Kind: &hubv1.Event_HubUpdate{HubUpdate: &hubv1.HubUpdateChanged{Update: u}}})
 		}
+		su.BeforeSwap = h.notify.PrefetchPlugins
 		h.updater = selfupdate.New(su)
 		h.updater.Start(ctx)
 	}

@@ -87,22 +87,24 @@ var migrations = []string{
 		id      BLOB PRIMARY KEY,
 		expires INTEGER NOT NULL
 	);`,
-	// Notification channels (local to this entry) and message routes for
-	// deduplication, button answers, quoted replies and edits.
+	// Notification channels (local to this entry), message routes and added
+	// third-party plugins.
 	`CREATE TABLE notify_channels (
-		id            TEXT PRIMARY KEY,
-		title         TEXT NOT NULL,
-		kind          TEXT NOT NULL,
-		enabled       INTEGER NOT NULL,
-		allow_inbound INTEGER NOT NULL,
-		input_delay_s INTEGER NOT NULL,
-		events        TEXT NOT NULL,
-		config        BLOB NOT NULL,
-		secrets       BLOB NOT NULL,
-		binding       BLOB,
-		bot           TEXT NOT NULL,
-		created       INTEGER NOT NULL,
-		updated       INTEGER NOT NULL
+		id               TEXT PRIMARY KEY,
+		title            TEXT NOT NULL,
+		plugin           TEXT NOT NULL,
+		enabled          INTEGER NOT NULL,
+		allow_inbound    INTEGER NOT NULL,
+		input_delay_s    INTEGER NOT NULL,
+		events           TEXT NOT NULL,
+		config           BLOB NOT NULL,
+		secrets          BLOB NOT NULL,
+		binding          BLOB,
+		state            BLOB,
+		fallback_channel TEXT NOT NULL DEFAULT '',
+		bot              TEXT NOT NULL,
+		created          INTEGER NOT NULL,
+		updated          INTEGER NOT NULL
 	);
 	CREATE TABLE notify_routes (
 		id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -117,7 +119,12 @@ var migrations = []string{
 		created    INTEGER NOT NULL
 	);
 	CREATE UNIQUE INDEX idx_notify_routes_msg ON notify_routes (channel_id, chat_id, msg_id) WHERE msg_id != '';
-	CREATE INDEX idx_notify_routes_prompt ON notify_routes (node_id, session, item);`,
+	CREATE INDEX idx_notify_routes_prompt ON notify_routes (node_id, session, item);
+	CREATE TABLE notify_plugins (
+		name  TEXT PRIMARY KEY,
+		path  TEXT NOT NULL,
+		added INTEGER NOT NULL
+	);`,
 }
 
 type Store struct {
@@ -489,28 +496,30 @@ func (s *Store) AddRosterStatement(id []byte, st *rosterv1.Signed) error {
 
 // NotifyChannelRow is a configured notification channel stored on this entry.
 type NotifyChannelRow struct {
-	ID           string
-	Title        string
-	Kind         string
-	Enabled      bool
-	AllowInbound bool
-	InputDelayS  int32
-	Events       string
-	Config       []byte
-	Secrets      []byte
-	Binding      []byte
-	Bot          string
-	Created      time.Time
-	Updated      time.Time
+	ID              string
+	Title           string
+	Plugin          string
+	Enabled         bool
+	AllowInbound    bool
+	InputDelayS     int32
+	Events          string
+	Config          []byte
+	Secrets         []byte
+	Binding         []byte
+	State           []byte
+	FallbackChannel string
+	Bot             string
+	Created         time.Time
+	Updated         time.Time
 }
 
-const notifyChannelColumns = `id, title, kind, enabled, allow_inbound, input_delay_s, events, config, secrets, binding, bot, created, updated`
+const notifyChannelColumns = `id, title, plugin, enabled, allow_inbound, input_delay_s, events, config, secrets, binding, state, fallback_channel, bot, created, updated`
 
 func scanNotifyChannel(row interface{ Scan(...any) error }) (NotifyChannelRow, error) {
 	var r NotifyChannelRow
 	var enabled, allowInbound int
 	var created, updated int64
-	err := row.Scan(&r.ID, &r.Title, &r.Kind, &enabled, &allowInbound, &r.InputDelayS, &r.Events, &r.Config, &r.Secrets, &r.Binding, &r.Bot, &created, &updated)
+	err := row.Scan(&r.ID, &r.Title, &r.Plugin, &enabled, &allowInbound, &r.InputDelayS, &r.Events, &r.Config, &r.Secrets, &r.Binding, &r.State, &r.FallbackChannel, &r.Bot, &created, &updated)
 	r.Enabled = enabled != 0
 	r.AllowInbound = allowInbound != 0
 	r.Created, r.Updated = time.UnixMilli(created), time.UnixMilli(updated)
@@ -550,8 +559,8 @@ func boolInt(b bool) int {
 func (s *Store) CreateNotifyChannel(r NotifyChannelRow) error {
 	now := time.Now().UnixMilli()
 	_, err := s.db.Exec(
-		`INSERT INTO notify_channels (`+notifyChannelColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.ID, r.Title, r.Kind, boolInt(r.Enabled), boolInt(r.AllowInbound), r.InputDelayS, r.Events, r.Config, r.Secrets, r.Binding, r.Bot, now, now,
+		`INSERT INTO notify_channels (`+notifyChannelColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.ID, r.Title, r.Plugin, boolInt(r.Enabled), boolInt(r.AllowInbound), r.InputDelayS, r.Events, r.Config, r.Secrets, r.Binding, r.State, r.FallbackChannel, r.Bot, now, now,
 	)
 	return err
 }
@@ -559,8 +568,8 @@ func (s *Store) CreateNotifyChannel(r NotifyChannelRow) error {
 func (s *Store) UpdateNotifyChannel(r NotifyChannelRow) error {
 	now := time.Now().UnixMilli()
 	_, err := s.db.Exec(
-		`UPDATE notify_channels SET title = ?, enabled = ?, allow_inbound = ?, input_delay_s = ?, events = ?, config = ?, secrets = ?, bot = ?, updated = ? WHERE id = ?`,
-		r.Title, boolInt(r.Enabled), boolInt(r.AllowInbound), r.InputDelayS, r.Events, r.Config, r.Secrets, r.Bot, now, r.ID,
+		`UPDATE notify_channels SET title = ?, enabled = ?, allow_inbound = ?, input_delay_s = ?, events = ?, config = ?, secrets = ?, fallback_channel = ?, bot = ?, updated = ? WHERE id = ?`,
+		r.Title, boolInt(r.Enabled), boolInt(r.AllowInbound), r.InputDelayS, r.Events, r.Config, r.Secrets, r.FallbackChannel, r.Bot, now, r.ID,
 	)
 	return err
 }
@@ -570,9 +579,64 @@ func (s *Store) UpdateNotifyChannelBinding(id string, binding []byte) error {
 	return err
 }
 
+func (s *Store) UpdateNotifyChannelBound(id string, secrets, binding []byte) error {
+	_, err := s.db.Exec(`UPDATE notify_channels SET secrets = ?, binding = ?, updated = ? WHERE id = ?`, secrets, binding, time.Now().UnixMilli(), id)
+	return err
+}
+
+func (s *Store) UpdateNotifyChannelState(id string, state []byte) error {
+	_, err := s.db.Exec(`UPDATE notify_channels SET state = ?, updated = ? WHERE id = ?`, state, time.Now().UnixMilli(), id)
+	return err
+}
+
+func (s *Store) ClearNotifyChannelFallback(targetID string) error {
+	_, err := s.db.Exec(`UPDATE notify_channels SET fallback_channel = '' WHERE fallback_channel = ?`, targetID)
+	return err
+}
+
 // DeleteNotifyChannel removes the channel and reports whether a row was deleted.
 func (s *Store) DeleteNotifyChannel(id string) (bool, error) {
 	res, err := s.db.Exec(`DELETE FROM notify_channels WHERE id = ?`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// NotifyPluginRow is a third-party notification plugin added by path.
+type NotifyPluginRow struct {
+	Name  string
+	Path  string
+	Added time.Time
+}
+
+func (s *Store) NotifyPlugins() ([]NotifyPluginRow, error) {
+	rows, err := s.db.Query(`SELECT name, path, added FROM notify_plugins ORDER BY added`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []NotifyPluginRow
+	for rows.Next() {
+		var r NotifyPluginRow
+		var added int64
+		if err := rows.Scan(&r.Name, &r.Path, &added); err != nil {
+			return nil, err
+		}
+		r.Added = time.UnixMilli(added)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) AddNotifyPlugin(name, path string) error {
+	_, err := s.db.Exec(`INSERT INTO notify_plugins (name, path, added) VALUES (?, ?, ?)`, name, path, time.Now().UnixMilli())
+	return err
+}
+
+func (s *Store) DeleteNotifyPlugin(name string) (bool, error) {
+	res, err := s.db.Exec(`DELETE FROM notify_plugins WHERE name = ?`, name)
 	if err != nil {
 		return false, err
 	}

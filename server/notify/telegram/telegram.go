@@ -1,4 +1,5 @@
-package notify
+// Package telegram is the official Telegram Bot notification plugin.
+package telegram
 
 import (
 	"bytes"
@@ -14,8 +15,45 @@ import (
 	"strings"
 	"time"
 
-	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	"github.com/1molchuan/trizano/server/internal/version"
+	"github.com/1molchuan/trizano/server/notify/plugin"
 )
+
+// Info describes the Telegram plugin for the hub's channel form.
+func Info() plugin.Info {
+	return plugin.Info{
+		Name:    "telegram",
+		Title:   "Telegram",
+		Version: version.Version,
+		Fields: []plugin.Field{
+			{
+				Key:         "bot_token",
+				Label:       "Bot Token",
+				Type:        plugin.FieldSecret,
+				Required:    true,
+				Placeholder: "123456:ABC-DEF...",
+			},
+			{
+				Key:         "proxy_url",
+				Label:       "代理地址",
+				Type:        plugin.FieldString,
+				Advanced:    true,
+				Placeholder: "http://127.0.0.1:7890 或 socks5://...",
+			},
+			{
+				Key:         "api_base",
+				Label:       "API 地址",
+				Type:        plugin.FieldString,
+				Advanced:    true,
+				Placeholder: defaultTelegramAPIBase,
+			},
+		},
+		Caps: plugin.Caps{
+			Receive: true,
+			Edit:    true,
+		},
+	}
+}
 
 const (
 	defaultTelegramAPIBase = "https://api.telegram.org"
@@ -26,9 +64,9 @@ const (
 )
 
 var (
-	_ Channel  = (*telegram)(nil)
-	_ Editor   = (*telegram)(nil)
-	_ Receiver = (*telegram)(nil)
+	_ plugin.Channel  = (*telegram)(nil)
+	_ plugin.Editor   = (*telegram)(nil)
+	_ plugin.Receiver = (*telegram)(nil)
 )
 
 var tgHTMLReplacer = strings.NewReplacer(
@@ -40,33 +78,27 @@ var tgHTMLReplacer = strings.NewReplacer(
 type telegram struct {
 	token  string
 	base   string
-	chatID string
 	client *http.Client
 }
 
-func newTelegram(ch *hubv1.NotifyChannel) (*telegram, error) {
-	cfg := ch.GetTelegram()
+// Open constructs a Telegram channel from its configured values.
+func Open(values map[string]string, _ json.RawMessage) (plugin.Channel, error) {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.Proxy = nil
-	if cfg.ProxyUrl != "" {
-		u, err := url.Parse(cfg.ProxyUrl)
+	if proxyURL := strings.TrimSpace(values["proxy_url"]); proxyURL != "" {
+		u, err := url.Parse(proxyURL)
 		if err != nil || u.Scheme == "" || u.Host == "" {
 			return nil, errors.New("无效的代理地址")
 		}
 		tr.Proxy = http.ProxyURL(u)
 	}
-	base := strings.TrimRight(cfg.ApiBase, "/")
+	base := strings.TrimRight(strings.TrimSpace(values["api_base"]), "/")
 	if base == "" {
 		base = defaultTelegramAPIBase
 	}
-	var chatID string
-	if ch.Binding != nil {
-		chatID = ch.Binding.ChatId
-	}
 	return &telegram{
-		token:  cfg.BotToken,
+		token:  values["bot_token"],
 		base:   base,
-		chatID: chatID,
 		client: &http.Client{Transport: tr},
 	}, nil
 }
@@ -81,7 +113,7 @@ func (t *telegram) Check(ctx context.Context) (string, error) {
 	return "@" + me.Username, nil
 }
 
-func (t *telegram) Send(ctx context.Context, n Notice, route int64) (Ref, error) {
+func (t *telegram) Send(ctx context.Context, to string, n plugin.Notice, route int64) (plugin.Ref, error) {
 	req := struct {
 		ChatID             string                `json:"chat_id"`
 		Text               string                `json:"text"`
@@ -89,7 +121,7 @@ func (t *telegram) Send(ctx context.Context, n Notice, route int64) (Ref, error)
 		LinkPreviewOptions *tgLinkPreviewOptions `json:"link_preview_options,omitempty"`
 		ReplyMarkup        *tgReplyMarkup        `json:"reply_markup,omitempty"`
 	}{
-		ChatID:             t.chatID,
+		ChatID:             to,
 		Text:               formatNotice(n),
 		ParseMode:          "HTML",
 		LinkPreviewOptions: &tgLinkPreviewOptions{IsDisabled: true},
@@ -97,15 +129,15 @@ func (t *telegram) Send(ctx context.Context, n Notice, route int64) (Ref, error)
 	}
 	var msg tgMessage
 	if err := t.call(ctx, "sendMessage", req, &msg, tgCallTimeout); err != nil {
-		return Ref{}, err
+		return plugin.Ref{}, err
 	}
-	return Ref{
+	return plugin.Ref{
 		Chat:    strconv.FormatInt(msg.Chat.ID, 10),
 		Message: strconv.FormatInt(msg.MessageID, 10),
 	}, nil
 }
 
-func (t *telegram) Edit(ctx context.Context, ref Ref, n Notice) error {
+func (t *telegram) Edit(ctx context.Context, ref plugin.Ref, n plugin.Notice) error {
 	req := struct {
 		ChatID             string                `json:"chat_id"`
 		MessageID          json.RawMessage       `json:"message_id"`
@@ -124,7 +156,7 @@ func (t *telegram) Edit(ctx context.Context, ref Ref, n Notice) error {
 	return t.call(ctx, "editMessageText", req, nil, tgCallTimeout)
 }
 
-func (t *telegram) Receive(ctx context.Context, in Inbox) error {
+func (t *telegram) Receive(ctx context.Context, h plugin.Host) error {
 	var offset int64
 	backoff := tgMinBackoff
 	ready := false
@@ -157,7 +189,7 @@ func (t *telegram) Receive(ctx context.Context, in Inbox) error {
 				return err
 			}
 			ready = false
-			in.State(hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_CONNECTING, err)
+			h.State(plugin.Connecting, err)
 			if tgSleep(ctx, backoff) != nil {
 				return nil
 			}
@@ -168,7 +200,7 @@ func (t *telegram) Receive(ctx context.Context, in Inbox) error {
 		if !ready {
 			ready = true
 			backoff = tgMinBackoff
-			in.State(hubv1.NotifyChannelState_NOTIFY_CHANNEL_STATE_READY, nil)
+			h.State(plugin.Ready, nil)
 		}
 		for _, u := range updates {
 			if u.UpdateID >= offset {
@@ -177,17 +209,17 @@ func (t *telegram) Receive(ctx context.Context, in Inbox) error {
 			if ctx.Err() != nil {
 				return nil
 			}
-			t.handleUpdate(ctx, in, u)
+			t.handleUpdate(ctx, h, u)
 		}
 	}
 }
 
-func (t *telegram) handleUpdate(ctx context.Context, in Inbox, u tgUpdate) {
+func (t *telegram) handleUpdate(ctx context.Context, h plugin.Host, u tgUpdate) {
 	if m := u.Message; m != nil {
 		if m.From == nil || m.Text == "" {
 			return
 		}
-		from := From{
+		from := plugin.From{
 			Chat: strconv.FormatInt(m.Chat.ID, 10),
 			User: strconv.FormatInt(m.From.ID, 10),
 			Name: tgDisplayName(m.From),
@@ -196,7 +228,7 @@ func (t *telegram) handleUpdate(ctx context.Context, in Inbox, u tgUpdate) {
 		if m.ReplyToMessage != nil {
 			quoted = strconv.FormatInt(m.ReplyToMessage.MessageID, 10)
 		}
-		if reply := in.Text(ctx, from, quoted, m.Text); reply != "" {
+		if reply := h.Text(ctx, from, quoted, m.Text); reply != "" {
 			t.reply(ctx, from.Chat, m.MessageID, reply)
 		}
 		return
@@ -216,12 +248,12 @@ func (t *telegram) handleUpdate(ctx context.Context, in Inbox, u tgUpdate) {
 		if !ok {
 			return
 		}
-		from := From{
+		from := plugin.From{
 			Chat: strconv.FormatInt(cq.Message.Chat.ID, 10),
 			User: strconv.FormatInt(cq.From.ID, 10),
 			Name: tgDisplayName(&cq.From),
 		}
-		if reply := in.Press(ctx, from, route, idx); reply != "" {
+		if reply := h.Press(ctx, from, route, idx); reply != "" {
 			t.reply(ctx, from.Chat, cq.Message.MessageID, reply)
 		}
 	}
@@ -379,7 +411,7 @@ type tgUpdate struct {
 	CallbackQuery *tgCallbackQuery `json:"callback_query"`
 }
 
-func formatNotice(n Notice) string {
+func formatNotice(n plugin.Notice) string {
 	lines := []string{"<b>" + tgHTMLReplacer.Replace(n.Title) + "</b>"}
 	if n.Body != "" {
 		lines = append(lines, "<blockquote expandable>"+tgHTMLReplacer.Replace(n.Body)+"</blockquote>")

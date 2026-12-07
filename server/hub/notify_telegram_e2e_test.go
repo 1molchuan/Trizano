@@ -108,7 +108,7 @@ func TestNotifyTelegramE2E(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	th := startHub(t, tools(t), hub.Config{})
+	th := startHub(t, tools(t), hub.Config{NotifyPluginDir: notifyPluginDir})
 	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 	waitFor(t, th.events, "local node hello", nodeHello("nodes/"+th.local))
 
@@ -116,15 +116,14 @@ func TestNotifyTelegramE2E(t *testing.T) {
 	created, err := notifyClient.CreateChannel(th.ctx, &hubv1.CreateChannelRequest{
 		Channel: &hubv1.NotifyChannel{
 			Title:             "e2e-telegram",
+			Plugin:            "telegram",
 			Enabled:           true,
 			Events:            []hubv1.NoticeKind{hubv1.NoticeKind_NOTICE_KIND_INPUT},
 			InputDelaySeconds: 0,
 			AllowInbound:      true,
-			Config: &hubv1.NotifyChannel_Telegram{
-				Telegram: &hubv1.TelegramConfig{
-					BotToken: token,
-					ApiBase:  srv.URL,
-				},
+			Values: map[string]string{
+				"bot_token": token,
+				"api_base":  srv.URL,
 			},
 		},
 	})
