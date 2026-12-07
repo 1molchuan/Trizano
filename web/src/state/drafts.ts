@@ -106,9 +106,22 @@ function persistAttachments(list: DraftAttachment[]): DraftAttachment[] {
   return list.filter((a) => a.uploaded).map(({ previewUrl: _, ...a }) => a);
 }
 
+function draftAttachments(d: Draft): DraftAttachment[] {
+  return d.edit ? [...d.attachments, ...d.edit.savedAttachments] : d.attachments;
+}
+
+function revokeDroppedPreviews(prev: Draft, next: Draft) {
+  const prevList = draftAttachments(prev);
+  if (!prevList.some((a) => a.previewUrl)) return;
+  const kept = new Set(draftAttachments(next).flatMap((a) => (a.previewUrl ? [a.previewUrl] : [])));
+  for (const a of prevList) if (a.previewUrl && !kept.has(a.previewUrl)) URL.revokeObjectURL(a.previewUrl);
+}
+
 export function updateDraft(scope: string, f: (d: Draft) => Draft) {
-  const next = f(draftOf(scope));
-  drafts.set(scope, next);
+  const prev = draftOf(scope);
+  const next = f(prev);
+  revokeDroppedPreviews(prev, next);
+  drafts.set(scope, isEmpty(next) ? EMPTY : next);
   if (isEmpty(next)) removeItem(storageKey(scope), "session");
   else
     writeJSON(
@@ -121,6 +134,18 @@ export function updateDraft(scope: string, f: (d: Draft) => Draft) {
       "session",
     );
   for (const l of listeners) l();
+}
+
+/** Revokes and drops any local object URLs held in scope's draft when leaving its view. */
+export function revokeDraftPreviews(scope: string) {
+  const cur = drafts.get(scope);
+  if (!cur || !draftAttachments(cur).some((a) => a.previewUrl)) return;
+  const strip = (list: DraftAttachment[]) => list.map(({ previewUrl: _, ...a }) => a);
+  updateDraft(scope, (d) => ({
+    ...d,
+    attachments: strip(d.attachments),
+    ...(d.edit ? { edit: { ...d.edit, savedAttachments: strip(d.edit.savedAttachments) } } : {}),
+  }));
 }
 
 export function toDraftAttachment(a: Attachment): DraftAttachment {
