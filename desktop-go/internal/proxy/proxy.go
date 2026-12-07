@@ -101,9 +101,11 @@ func Start(rt desktop.Runtime) (*Server, error) {
 	mux.HandleFunc("POST /_desktop/open-external", s.requireSecret(s.apiOpenExternal))
 	mux.HandleFunc("POST /_desktop/badge", s.requireSecret(s.apiSetBadge))
 	mux.HandleFunc("POST /_desktop/notify", s.requireSecret(s.apiNotify))
+	mux.HandleFunc("POST /_desktop/notify/settings", s.requireSecret(s.apiSetNotifySettings))
 	mux.HandleFunc("GET /_desktop/notify/permission", s.requireSecret(s.apiNotifyPermission))
 	mux.HandleFunc("POST /_desktop/notify/request-permission", s.requireSecret(s.apiNotifyRequestPermission))
 	mux.HandleFunc("POST /_desktop/focus", s.requireSecret(s.apiFocus))
+	mux.HandleFunc("POST /_desktop/dirty", s.requireSecret(s.apiSetDirty))
 	mux.HandleFunc("POST /_desktop/window-theme", s.requireSecret(s.apiSetWindowTheme))
 	mux.HandleFunc("POST /_desktop/drag", s.requireSecret(s.apiDrag))
 	mux.HandleFunc("GET /_desktop/forwards", s.requireSecret(s.apiListForwards))
@@ -127,6 +129,24 @@ func (s *Server) Port() uint16 { return s.port }
 
 // Origin returns the loopback HTTP origin (e.g. "http://127.0.0.1:47801").
 func (s *Server) Origin() string { return s.origin }
+
+// UpstreamClient returns an http.Client that routes Connect/HTTP requests to
+// the active hub using the proxy's multi-entry failover, Hello key pinning, and
+// ticket management.
+func (s *Server) UpstreamClient() *http.Client {
+	return &http.Client{Transport: upstreamTransport{s: s}}
+}
+
+// RefreshEntries asynchronously refreshes the entry list for a remote hub.
+func (s *Server) RefreshEntries(hubID string) {
+	s.spawnRefreshEntries(hubID)
+}
+
+func (s *Server) notifyRouteChanged() {
+	if s.rt.OnRouteChanged != nil {
+		s.rt.OnRouteChanged()
+	}
+}
 
 // Close stops the proxy server and waits for background entry refreshes to exit.
 func (s *Server) Close() error {
@@ -226,6 +246,7 @@ func (s *Server) apiSetMode(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.notifyRouteChanged()
 	writeJSON(w, http.StatusOK, s.rt.Snapshot())
 }
 
@@ -255,6 +276,7 @@ func (s *Server) apiStandaloneStart(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.notifyRouteChanged()
 	writeJSON(w, http.StatusOK, s.rt.Snapshot())
 }
 
@@ -264,6 +286,7 @@ func (s *Server) apiStandaloneStop(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.notifyRouteChanged()
 	writeJSON(w, http.StatusOK, s.rt.Snapshot())
 }
 
@@ -294,6 +317,7 @@ func (s *Server) apiSaveHub(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.notifyRouteChanged()
 	writeJSON(w, http.StatusOK, s.rt.Snapshot())
 }
 
@@ -308,6 +332,7 @@ func (s *Server) apiSelectHub(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.notifyRouteChanged()
 	writeJSON(w, http.StatusOK, s.rt.Snapshot())
 }
 
@@ -322,6 +347,7 @@ func (s *Server) apiRemoveHub(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.notifyRouteChanged()
 	writeJSON(w, http.StatusOK, s.rt.Snapshot())
 }
 
@@ -341,6 +367,7 @@ func (s *Server) apiSetHubAuth(w http.ResponseWriter, r *http.Request) {
 	if body.HubID != store.StandaloneHubID {
 		s.spawnRefreshEntries(body.HubID)
 	}
+	s.notifyRouteChanged()
 	writeJSON(w, http.StatusOK, s.rt.Snapshot())
 }
 
@@ -381,6 +408,7 @@ func (s *Server) apiClearHubToken(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.notifyRouteChanged()
 	writeJSON(w, http.StatusOK, s.rt.Snapshot())
 }
 
@@ -440,15 +468,30 @@ func (s *Server) apiSetBadge(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) apiNotify(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Title string `json:"title"`
-		Body  string `json:"body"`
-		Tag   string `json:"tag"`
+		Title  string `json:"title"`
+		Body   string `json:"body"`
+		Tag    string `json:"tag"`
+		Silent bool   `json:"silent"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	if err := s.rt.Native.Notify(body.Title, body.Body, body.Tag); err != nil {
+	if err := s.rt.Native.Notify(body.Title, body.Body, body.Tag, body.Silent); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) apiSetNotifySettings(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Notifications store.NotifyMode `json:"notifications"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if err := s.rt.Hubs.SetNotifyMode(body.Notifications); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -474,6 +517,17 @@ func (s *Server) apiNotifyRequestPermission(w http.ResponseWriter, _ *http.Reque
 
 func (s *Server) apiFocus(w http.ResponseWriter, _ *http.Request) {
 	s.rt.Native.FocusWindow()
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) apiSetDirty(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Dirty bool `json:"dirty"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	s.rt.Native.SetDirty(body.Dirty)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

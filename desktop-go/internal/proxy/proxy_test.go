@@ -60,12 +60,14 @@ func (f *fakeNative) SetBadge(waiting, running uint32) {
 	f.mu.Unlock()
 }
 
-func (f *fakeNative) Notify(title, body, tag string) error {
+func (f *fakeNative) Notify(title, body, tag string, _ bool) error {
 	f.mu.Lock()
 	f.lastNotify = [3]string{title, body, tag}
 	f.mu.Unlock()
 	return nil
 }
+
+func (f *fakeNative) DismissNotification(string) {}
 
 func (f *fakeNative) NotificationPermission() (desktop.NotificationPermission, error) {
 	f.mu.Lock()
@@ -84,6 +86,8 @@ func (f *fakeNative) FocusWindow() {
 	f.focused = true
 	f.mu.Unlock()
 }
+
+func (f *fakeNative) SetDirty(bool) {}
 
 func (f *fakeNative) SetWindowButtonsTheme(theme string) {
 	f.mu.Lock()

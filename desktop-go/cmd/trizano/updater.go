@@ -312,11 +312,8 @@ func (u *shellUpdater) syncMenus() {
 		appLabel = fmt.Sprintf("检查更新…（%s 可用）", avail)
 	}
 
+	u.shell.setTrayUpdateMenu(trayLabel, !pkgManaged)
 	mygo.RunOnMain(func() {
-		if u.shell.updateItem != nil {
-			u.shell.updateItem.SetLabel(trayLabel)
-			u.shell.updateItem.SetEnabled(!pkgManaged)
-		}
 		if u.shell.appUpdateItem != nil {
 			u.shell.appUpdateItem.SetLabel(appLabel)
 			u.shell.appUpdateItem.SetEnabled(!pkgManaged)
