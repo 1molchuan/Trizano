@@ -88,6 +88,9 @@ func (m *Manager) ImportNative(ctx context.Context, req *nodev1.ImportNativeSess
 	if err != nil {
 		return nil, 0, err
 	}
+	for _, it := range items {
+		capToolItem(it)
+	}
 	if title == "" {
 		title = agent + " 原生会话"
 	}
