@@ -1,7 +1,7 @@
 import { clone } from "@bufbuild/protobuf";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { InfoIcon, PlusIcon } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import {
   NotifyChannelSchema,
@@ -14,6 +14,7 @@ import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
+import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
 import { getSetting } from "~/lib/settings";
 import { hub } from "~/rpc/client";
@@ -59,6 +60,10 @@ export function NotifySettings() {
     });
   };
 
+  const removePlugin = (name: string) => {
+    setPlugins((prev) => prev.filter((p) => p.name !== name));
+  };
+
   const openCreate = () => {
     setEditing(null);
     setDialogOpen(true);
@@ -98,6 +103,12 @@ export function NotifySettings() {
           ))
         )}
       </SettingsSection>
+
+      <CustomPluginsSection
+        plugins={plugins.filter((p) => !p.official)}
+        onInstalled={upsertPlugin}
+        onRemoved={removePlugin}
+      />
 
       {dialogOpen && (
         <ChannelDialog
@@ -234,5 +245,103 @@ function ChannelRow({
         <QrBindPrompt channelName={channel.name} status={channel.status} rebind={Boolean(channel.binding)} />
       )}
     </SettingsRow>
+  );
+}
+
+function CustomPluginsSection({
+  plugins,
+  onInstalled,
+  onRemoved,
+}: {
+  plugins: NotifyPlugin[];
+  onInstalled: (plugin: NotifyPlugin) => void;
+  onRemoved: (name: string) => void;
+}) {
+  const [path, setPath] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
+
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = path.trim();
+    if (!trimmed) return;
+    setAdding(true);
+    const res = await attempt("无法添加插件", () =>
+      hub.notify.installPlugin({ source: { case: "path", value: trimmed } }),
+    );
+    setAdding(false);
+    if (res?.plugin) {
+      onInstalled(res.plugin);
+      setPath("");
+      toast("已添加插件", res.plugin.title || res.plugin.name, { tone: "success" });
+    }
+  };
+
+  const remove = async (plugin: NotifyPlugin) => {
+    const yes =
+      !getSetting("confirmDelete") ||
+      (await confirm({
+        title: `移除自定义插件「${plugin.title || plugin.name}」？`,
+        description: "移除后将不再在列表中显示该插件；正在使用它的渠道需先删除。",
+        action: "移除",
+        destructive: true,
+      }));
+    if (!yes) return;
+    setRemoving(plugin.name);
+    const res = await attempt("无法移除插件", () => hub.notify.removePlugin({ name: plugin.name }));
+    setRemoving(null);
+    if (res) onRemoved(plugin.name);
+  };
+
+  return (
+    <SettingsSection
+      id="notify-custom-plugins"
+      title="自定义插件"
+      description="填写入口所在机器上的可执行文件路径，添加第三方通知渠道插件。"
+    >
+      <div className="px-3 py-3 sm:px-4">
+        <form onSubmit={(e) => void add(e)} className="flex items-center gap-2">
+          <Input
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
+            placeholder="/path/to/trizano-notify-custom"
+            aria-label="自定义插件路径"
+            className="flex-1 font-mono"
+          />
+          <Button type="submit" size="sm" variant="outline" disabled={adding || !path.trim()}>
+            {adding ? "添加中…" : "添加"}
+          </Button>
+        </form>
+      </div>
+      {plugins.map((plugin) => (
+        <SettingsRow
+          key={plugin.name}
+          id={`notify-plugin-${plugin.name}`}
+          title={
+            <>
+              <span className="truncate">{plugin.title || plugin.name}</span>
+              <Badge variant="secondary" className="font-mono font-normal text-muted-foreground">
+                {plugin.name}
+              </Badge>
+              {plugin.version && (
+                <span className="font-mono font-normal text-muted-foreground text-xs">{plugin.version}</span>
+              )}
+            </>
+          }
+          description={<code className="break-all font-mono">{plugin.path}</code>}
+          control={
+            <Button
+              size="xs"
+              variant="ghost"
+              className="text-destructive-foreground"
+              disabled={removing === plugin.name}
+              onClick={() => void remove(plugin)}
+            >
+              {removing === plugin.name ? "移除中…" : "移除"}
+            </Button>
+          }
+        />
+      ))}
+    </SettingsSection>
   );
 }

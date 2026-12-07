@@ -162,7 +162,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     id: "notify",
     title: "通知渠道",
     section: "notify",
-    keywords: ["通知", "渠道", "Telegram", "飞书", "Webhook", "机器人", "Server酱", "钉钉", "企业微信", "ntfy"],
+    keywords: ["通知", "渠道", "插件", "Telegram", "飞书", "微信", "Webhook", "机器人", "Server酱", "钉钉", "企业微信", "ntfy"],
   },
   { id: "archived", title: "归档的会话", section: "archived", keywords: ["归档", "取回"] },
   { id: "about", title: "关于", section: "about", keywords: ["版本", "构建", "关于", "t3code", "Hub", "升级", "更新"] },
