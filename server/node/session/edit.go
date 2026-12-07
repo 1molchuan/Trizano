@@ -44,42 +44,15 @@ type editTarget struct {
 // findEditTarget verifies that itemID is the first non-callback user message of
 // its turn and returns the turns that editing or withdrawing it drops.
 func findEditTarget(items []*nodev1.Item, itemID string) (editTarget, error) {
-	var turns []string
-	turnPos := make(map[string]int)
-	firstItemPos := make(map[string]int)
-	firstUserID := make(map[string]string)
-	var found *nodev1.Item
-	var foundTurn string
-	for i, it := range items {
-		tid, ok := turnOf(it)
-		if !ok {
-			continue
-		}
-		if _, seen := turnPos[tid]; !seen {
-			turnPos[tid] = len(turns)
-			turns = append(turns, tid)
-			firstItemPos[tid] = i
-		}
-		if it.GetUser() != nil {
-			if _, hasUser := firstUserID[tid]; !hasUser {
-				firstUserID[tid] = it.Id
+	if i := slices.IndexFunc(items, func(it *nodev1.Item) bool { return it.Id == itemID }); i >= 0 {
+		if u := items[i].GetUser(); u != nil && len(u.WatchCallbacks) == 0 {
+			tid, _ := turnOf(items[i])
+			if target := findTurnTarget(items, tid); target.item == items[i] {
+				return target, nil
 			}
 		}
-		if it.Id == itemID {
-			found = it
-			foundTurn = tid
-		}
 	}
-	if found == nil || found.GetUser() == nil || len(found.GetUser().WatchCallbacks) > 0 || firstUserID[foundTurn] != itemID {
-		return editTarget{}, connect.NewError(connect.CodeInvalidArgument, "只能编辑或撤回每轮的第一条用户消息")
-	}
-	idx := turnPos[foundTurn]
-	return editTarget{
-		targetIdx:    idx,
-		droppedTurns: slices.Clone(turns[idx:]),
-		item:         found,
-		firstDropPos: firstItemPos[foundTurn],
-	}, nil
+	return editTarget{}, connect.NewError(connect.CodeInvalidArgument, "只能编辑或撤回每轮的第一条用户消息")
 }
 
 // findTurnTarget returns the truncation target starting at turnID; item is nil

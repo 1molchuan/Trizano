@@ -286,21 +286,11 @@ func (s *Session) run() {
 					c.done <- err
 					continue
 				}
-				s.drainConnEvents()
+				s.drainEvents()
 			}
 			c.done <- c.f()
 		case ev, ok := <-events:
-			s.idle.Reset(timelineIdle)
-			s.agentIdle.Reset(agentIdle)
-			if !ok {
-				s.flushStreamed()
-				s.connExited()
-				continue
-			}
-			if _, ok := ev.(driver.Delta); !ok {
-				s.flushStreamed()
-			}
-			s.apply(ev)
+			s.onEvent(ev, ok)
 		case <-due:
 			s.flushStreamed()
 		case <-idle:
@@ -327,21 +317,29 @@ func (s *Session) run() {
 	}
 }
 
-func (s *Session) drainConnEvents() {
+// onEvent takes what the agent reported; ok is false once its process exited.
+func (s *Session) onEvent(ev driver.Event, ok bool) {
+	s.idle.Reset(timelineIdle)
+	s.agentIdle.Reset(agentIdle)
+	if !ok {
+		s.flushStreamed()
+		s.connExited()
+		return
+	}
+	if _, ok := ev.(driver.Delta); !ok {
+		s.flushStreamed()
+	}
+	s.apply(ev)
+}
+
+// drainEvents takes what the agent already reported before a command runs,
+// so that the command sees the session as the agent left it: a send must not
+// open a turn that the end of an earlier one, still waiting here, closes.
+func (s *Session) drainEvents() {
 	for s.conn != nil {
 		select {
 		case ev, ok := <-s.conn.Events():
-			s.idle.Reset(timelineIdle)
-			s.agentIdle.Reset(agentIdle)
-			if !ok {
-				s.flushStreamed()
-				s.connExited()
-				return
-			}
-			if _, ok := ev.(driver.Delta); !ok {
-				s.flushStreamed()
-			}
-			s.apply(ev)
+			s.onEvent(ev, ok)
 		default:
 			s.flushStreamed()
 			return
@@ -787,6 +785,8 @@ func protoAttachments(resolved []driver.Attachment) []*nodev1.Attachment {
 	return out
 }
 
+// openTurnLocked starts the bookkeeping of a new turn, whether a message or
+// the agent itself starts it.
 func (s *Session) openTurnLocked(ctx context.Context) {
 	s.data.TurnSeq++
 	s.turn, s.turnStart, s.lastProgress, s.genStart, s.genElapsed = ids.New(), time.Now(), s.mgr.now(), time.Time{}, 0

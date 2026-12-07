@@ -286,12 +286,21 @@ type conn struct {
 	settings driver.Settings
 
 	// Turn and background subagent state (guarded by mu).
-	turnActive      bool
-	turnGen         uint64
-	inRun           bool
-	waitingBg       bool
-	interrupting    bool
-	tracksMsgs      bool
+	turnActive bool
+	turnGen    uint64
+	// From a run's system/init to its result. A turn spans the runs of all
+	// its messages: the CLI ends a run cut short by a steer and runs the
+	// steer next.
+	inRun        bool
+	waitingBg    bool
+	interrupting bool
+	// The CLI names in each result the messages that run took
+	// (msg_lifecycle_v1); without it every root result ends the turn.
+	tracksMsgs bool
+	// The CLI's interrupt can drop the steers still queued too
+	// (interrupt_cancel_queued_v1); without it they run after the stop.
+	cancelsQueued bool
+	// The uuids of the messages written in this turn that no result named yet.
 	pendingMsgs     map[string]struct{}
 	pendingUsage    driver.Usage
 	pendingErr      error
@@ -453,13 +462,9 @@ func (c *conn) Send(in driver.Input) error {
 	}
 	if err := c.sendWithPriority(in, ""); err != nil {
 		c.mu.Lock()
-		if c.turnGen == gen {
-			if uuid != "" {
-				delete(c.pendingMsgs, uuid)
-			}
-			if opened && !c.inRun && len(c.pendingMsgs) == 0 {
-				c.turnActive = false
-			}
+		delete(c.pendingMsgs, uuid)
+		if opened && c.turnGen == gen && !c.inRun && len(c.pendingMsgs) == 0 {
+			c.turnActive = false
 		}
 		c.mu.Unlock()
 		return err
@@ -475,13 +480,14 @@ func (c *conn) Steer(in driver.Input) error {
 	if !c.ready {
 		return errors.New("claude is still initializing")
 	}
+	// A turn that ended while the session still thought it running takes the
+	// message as the next turn instead.
 	uuid := messageUUID(in.ID)
 	c.mu.Lock()
 	if !c.turnActive {
 		c.mu.Unlock()
 		return driver.ErrSteerQueue
 	}
-	gen := c.turnGen
 	c.waitingBg = false
 	if uuid != "" {
 		c.pendingMsgs[uuid] = struct{}{}
@@ -489,9 +495,7 @@ func (c *conn) Steer(in driver.Input) error {
 	c.mu.Unlock()
 	if err := c.sendWithPriority(in, "now"); err != nil {
 		c.mu.Lock()
-		if c.turnGen == gen && uuid != "" {
-			delete(c.pendingMsgs, uuid)
-		}
+		delete(c.pendingMsgs, uuid)
 		c.mu.Unlock()
 		return err
 	}
@@ -535,13 +539,7 @@ func (c *conn) release() {
 	defer c.sendMu.Unlock()
 	c.ready = true
 	for _, in := range c.held {
-		if err := c.send(in); err != nil {
-			if uuid := messageUUID(in.ID); uuid != "" {
-				c.mu.Lock()
-				delete(c.pendingMsgs, uuid)
-				c.mu.Unlock()
-			}
-		}
+		c.send(in)
 	}
 	c.held = nil
 }
@@ -550,6 +548,10 @@ func (c *conn) Interrupt() error {
 	c.mu.Lock()
 	c.interrupting = true
 	gen := c.turnGen
+	request := map[string]any{"subtype": "interrupt"}
+	if c.cancelsQueued {
+		request["cancel_queued"] = true
+	}
 	bgIDs := make([]string, 0, len(c.runningBgAgents))
 	for id := range c.runningBgAgents {
 		bgIDs = append(bgIDs, id)
@@ -560,7 +562,7 @@ func (c *conn) Interrupt() error {
 	for _, id := range bgIDs {
 		_ = c.control(map[string]any{"subtype": "stop_task", "task_id": id}, nil)
 	}
-	return c.control(map[string]any{"subtype": "interrupt"}, func(r *controlResponse) {
+	return c.control(request, func(r *controlResponse) {
 		c.report(r)
 		c.mu.Lock()
 		shouldFinish := c.turnActive && !c.inRun && c.turnGen == gen
@@ -769,9 +771,8 @@ func (c *conn) system(m *message, line []byte) {
 		c.sessionID = m.SessionID
 		var emitStarted bool
 		c.mu.Lock()
-		if slices.Contains(m.Capabilities, "msg_lifecycle_v1") {
-			c.tracksMsgs = true
-		}
+		c.tracksMsgs = slices.Contains(m.Capabilities, "msg_lifecycle_v1")
+		c.cancelsQueued = slices.Contains(m.Capabilities, "interrupt_cancel_queued_v1")
 		c.inRun = true
 		c.waitingBg = false
 		if !c.turnActive {
