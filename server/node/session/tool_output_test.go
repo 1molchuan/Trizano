@@ -328,23 +328,23 @@ func TestBriefToolOutput(t *testing.T) {
 	wantTail := cutUTF8Suffix(out10K, briefToolOutputTailBytes)
 	for source, byID := range map[string]map[string]*nodev1.ToolCall{"mem": inMem, "store": stored, "event": published} {
 		sh := byID["sh-10k"]
-		if sh.Output != wantHead || sh.OutputTail != wantTail || sh.OutputBytes != int64(len(out10K)) {
+		if sh.Output != wantHead || sh.OutputTail != wantTail || sh.OutputTotalBytes != int64(len(out10K)) {
 			t.Errorf("%s[sh-10k]: bytes=%d head=%d tail=%d, want bytes=%d head=%d tail=%d",
-				source, sh.OutputBytes, len(sh.Output), len(sh.OutputTail), len(out10K), len(wantHead), len(wantTail))
+				source, sh.OutputTotalBytes, len(sh.Output), len(sh.OutputTail), len(out10K), len(wantHead), len(wantTail))
 		}
 		if !utf8.ValidString(sh.Output) || !utf8.ValidString(sh.OutputTail) {
 			t.Errorf("%s[sh-10k]: invalid UTF-8", source)
 		}
-		if small := byID["sh-1k"]; small.Output != out1K || small.OutputBytes != 0 || small.OutputTail != "" {
-			t.Errorf("%s[sh-1k] modified: bytes=%d tail=%q", source, small.OutputBytes, small.OutputTail)
+		if small := byID["sh-1k"]; small.Output != out1K || small.OutputTotalBytes != 0 || small.OutputTail != "" {
+			t.Errorf("%s[sh-1k] modified: bytes=%d tail=%q", source, small.OutputTotalBytes, small.OutputTail)
 		}
-		if task := byID["task-10k"]; task.Output != task10K || task.OutputBytes != 0 || task.OutputTail != "" {
-			t.Errorf("%s[task-10k] modified: bytes=%d tail=%q", source, task.OutputBytes, task.OutputTail)
+		if task := byID["task-10k"]; task.Output != task10K || task.OutputTotalBytes != 0 || task.OutputTail != "" {
+			t.Errorf("%s[task-10k] modified: bytes=%d tail=%q", source, task.OutputTotalBytes, task.OutputTail)
 		}
 	}
 
 	got, err := s.ItemDetails(t.Context(), []string{"sh-10k"})
-	if err != nil || len(got) != 1 || got[0].GetTool().Output != out10K || got[0].GetTool().OutputBytes != 0 {
+	if err != nil || len(got) != 1 || got[0].GetTool().Output != out10K || got[0].GetTool().OutputTotalBytes != 0 {
 		t.Fatalf("ItemDetails(sh-10k) = %v, err = %v", got, err)
 	}
 }
@@ -442,7 +442,7 @@ func TestBriefToolRunningToTerminal(t *testing.T) {
 		}
 		for _, it := range v.Items {
 			if it.Id == "run-1" {
-				return it.GetTool().Output == full && it.GetTool().OutputBytes == 0
+				return it.GetTool().Output == full && it.GetTool().OutputTotalBytes == 0
 			}
 		}
 		return false
@@ -466,8 +466,8 @@ func TestBriefToolRunningToTerminal(t *testing.T) {
 			got = it.GetTool()
 		}
 	}
-	if got.OutputBytes != int64(len(full)) || got.Output != cutUTF8Prefix(full, briefToolOutputHeadBytes) || got.OutputTail != cutUTF8Suffix(full, briefToolOutputTailBytes) {
-		t.Fatalf("after terminal: bytes=%d head=%d tail=%d", got.OutputBytes, len(got.Output), len(got.OutputTail))
+	if got.OutputTotalBytes != int64(len(full)) || got.Output != cutUTF8Prefix(full, briefToolOutputHeadBytes) || got.OutputTail != cutUTF8Suffix(full, briefToolOutputTailBytes) {
+		t.Fatalf("after terminal: bytes=%d head=%d tail=%d", got.OutputTotalBytes, len(got.Output), len(got.OutputTail))
 	}
 	fullItems, err := s.ItemDetails(t.Context(), []string{"run-1"})
 	if err != nil || len(fullItems) != 1 || fullItems[0].GetTool().Output != full {
@@ -505,15 +505,15 @@ func TestViewBriefToolsFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tc := findTool(fullView.Items); tc.Output != out || tc.OutputBytes != 0 {
-		t.Errorf("full View: len=%d bytes=%d", len(tc.Output), tc.OutputBytes)
+	if tc := findTool(fullView.Items); tc.Output != out || tc.OutputTotalBytes != 0 {
+		t.Errorf("full View: len=%d bytes=%d", len(tc.Output), tc.OutputTotalBytes)
 	}
 	briefView, err := s.GetView(t.Context(), 0, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tc := findTool(briefView.Items); tc.OutputBytes != int64(len(out)) || tc.Output == out {
-		t.Errorf("brief View: len=%d bytes=%d", len(tc.Output), tc.OutputBytes)
+	if tc := findTool(briefView.Items); tc.OutputTotalBytes != int64(len(out)) || tc.Output == out {
+		t.Errorf("brief View: len=%d bytes=%d", len(tc.Output), tc.OutputTotalBytes)
 	}
 }
 
@@ -546,12 +546,12 @@ func TestLegacyItemLazySplitOnWake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(v.Items) != 1 || v.Items[0].GetTool().OutputBytes != int64(len(out)) {
+	if len(v.Items) != 1 || v.Items[0].GetTool().OutputTotalBytes != int64(len(out)) {
 		t.Fatalf("woken brief view = %+v", v.Items)
 	}
 	// Memory holds brief form.
 	if err := s2.look(t.Context(), func() error {
-		if len(s2.items) != 1 || s2.items[0].GetTool().OutputBytes != int64(len(out)) {
+		if len(s2.items) != 1 || s2.items[0].GetTool().OutputTotalBytes != int64(len(out)) {
 			t.Errorf("in-memory item not brief: %+v", s2.items)
 		}
 		return nil
@@ -565,7 +565,7 @@ func TestLegacyItemLazySplitOnWake(t *testing.T) {
 	}
 	// Both tables are now split on disk.
 	storedItems, err := st.Items(s.id)
-	if err != nil || len(storedItems) != 1 || storedItems[0].GetTool().OutputBytes != int64(len(out)) {
+	if err != nil || len(storedItems) != 1 || storedItems[0].GetTool().OutputTotalBytes != int64(len(out)) {
 		t.Fatalf("items table not split: %v, err=%v", storedItems, err)
 	}
 	storedDetails, err := st.ItemDetails(s.id, []string{"legacy-1"})

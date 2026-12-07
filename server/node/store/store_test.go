@@ -399,7 +399,7 @@ func TestItemDetails(t *testing.T) {
 	defer st.Close()
 
 	brief1 := &nodev1.Item{Id: "t1", Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
-		Name: "Bash", Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED, Output: "head1", OutputTail: "tail1", OutputBytes: 10000,
+		Name: "Bash", Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED, Output: "head1", OutputTail: "tail1", OutputTotalBytes: 10000,
 	}}}
 	full1 := &nodev1.Item{Id: "t1", Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
 		Name: "Bash", Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED, Output: strings.Repeat("a", 10000),
@@ -411,7 +411,7 @@ func TestItemDetails(t *testing.T) {
 		Name: "Bash", Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED, Output: strings.Repeat("z", 5000),
 	}}}
 	brief3 := &nodev1.Item{Id: "t3", Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
-		Name: "Bash", Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED, Output: "head3", OutputTail: "tail3", OutputBytes: 5000,
+		Name: "Bash", Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED, Output: "head3", OutputTail: "tail3", OutputTotalBytes: 5000,
 	}}}
 
 	if err := cmp.Or(

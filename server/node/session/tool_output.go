@@ -99,7 +99,7 @@ func IsBriefItem(it *nodev1.Item) bool {
 	if t == nil {
 		return false
 	}
-	if t.OutputBytes > 0 {
+	if t.OutputTotalBytes > 0 {
 		return true
 	}
 	for _, c := range t.GetFileChanges().GetChanges() {
@@ -119,7 +119,7 @@ func abbreviateItem(full *nodev1.Item) (*nodev1.Item, bool) {
 		return full, false
 	}
 	// Task tools hold a subagent's final reply shown inline in the UI (~0.1 MiB total).
-	trimOutput := t.Kind != nodev1.ToolKind_TOOL_KIND_TASK && t.OutputBytes == 0 && len(t.Output) > briefToolOutputBytes
+	trimOutput := t.Kind != nodev1.ToolKind_TOOL_KIND_TASK && t.OutputTotalBytes == 0 && len(t.Output) > briefToolOutputBytes
 	trimDiff := false
 	for _, c := range t.GetFileChanges().GetChanges() {
 		if c.DiffBytes == 0 && len(c.UnifiedDiff) > briefFileDiffBytes {
@@ -133,7 +133,7 @@ func abbreviateItem(full *nodev1.Item) (*nodev1.Item, bool) {
 	brief := proto.Clone(full).(*nodev1.Item)
 	bt := brief.GetTool()
 	if trimOutput {
-		bt.OutputBytes = int64(len(bt.Output))
+		bt.OutputTotalBytes = int64(len(bt.Output))
 		// Clone slices so brief items do not pin the full output's backing array in memory.
 		bt.OutputTail = strings.Clone(cutUTF8Suffix(bt.Output, briefToolOutputTailBytes))
 		bt.Output = strings.Clone(cutUTF8Prefix(bt.Output, briefToolOutputHeadBytes))

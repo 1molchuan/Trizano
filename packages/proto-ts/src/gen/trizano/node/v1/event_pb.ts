@@ -47,7 +47,7 @@ export type WatchRequest = Message<"trizano.node.v1.WatchRequest"> & {
   boot: string;
 
   /**
-   * Caller understands brief tool items (output_bytes / diff_bytes). When
+   * Caller understands brief tool items (output_total_bytes / diff_bytes). When
    * false, the node hydrates full tool items before sending.
    *
    * @generated from field: bool brief_tools = 3;

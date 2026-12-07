@@ -1490,11 +1490,11 @@ type ToolCall struct {
 	Status ToolStatus       `protobuf:"varint,4,opt,name=status,proto3,enum=trizano.node.v1.ToolStatus" json:"status,omitempty"`
 	Input  *structpb.Struct `protobuf:"bytes,5,opt,name=input,proto3" json:"input,omitempty"`
 	Output string           `protobuf:"bytes,6,opt,name=output,proto3" json:"output,omitempty"`
-	// When output_bytes > 0, this item is abbreviated: output holds the head and
-	// output_tail holds the tail of an output_bytes-byte output; fetch the full
+	// When output_total_bytes > 0, this item is abbreviated: output holds the head and
+	// output_tail holds the tail of an output_total_bytes-byte output; fetch the full
 	// item via SessionService.GetItemDetails. When 0, output is complete.
-	OutputTail  string `protobuf:"bytes,7,opt,name=output_tail,json=outputTail,proto3" json:"output_tail,omitempty"`
-	OutputBytes int64  `protobuf:"varint,8,opt,name=output_bytes,json=outputBytes,proto3" json:"output_bytes,omitempty"`
+	OutputTail       string `protobuf:"bytes,7,opt,name=output_tail,json=outputTail,proto3" json:"output_tail,omitempty"`
+	OutputTotalBytes int64  `protobuf:"varint,8,opt,name=output_total_bytes,json=outputTotalBytes,proto3" json:"output_total_bytes,omitempty"`
 	// Types that are valid to be assigned to Detail:
 	//
 	//	*ToolCall_Shell
@@ -1584,9 +1584,9 @@ func (x *ToolCall) GetOutputTail() string {
 	return ""
 }
 
-func (x *ToolCall) GetOutputBytes() int64 {
+func (x *ToolCall) GetOutputTotalBytes() int64 {
 	if x != nil {
-		return x.OutputBytes
+		return x.OutputTotalBytes
 	}
 	return 0
 }
@@ -3249,7 +3249,7 @@ const file_trizano_node_v1_item_proto_rawDesc = "" +
 	"\tReasoning\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1c\n" +
 	"\tstreaming\x18\x02 \x01(\bR\tstreaming\x125\n" +
-	"\bduration\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\bduration\"\xeb\x03\n" +
+	"\bduration\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\bduration\"\xf6\x03\n" +
 	"\bToolCall\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12-\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x19.trizano.node.v1.ToolKindR\x04kind\x12\x14\n" +
@@ -3258,8 +3258,8 @@ const file_trizano_node_v1_item_proto_rawDesc = "" +
 	"\x05input\x18\x05 \x01(\v2\x17.google.protobuf.StructR\x05input\x12\x16\n" +
 	"\x06output\x18\x06 \x01(\tR\x06output\x12\x1f\n" +
 	"\voutput_tail\x18\a \x01(\tR\n" +
-	"outputTail\x12!\n" +
-	"\foutput_bytes\x18\b \x01(\x03R\voutputBytes\x124\n" +
+	"outputTail\x12,\n" +
+	"\x12output_total_bytes\x18\b \x01(\x03R\x10outputTotalBytes\x124\n" +
 	"\x05shell\x18\n" +
 	" \x01(\v2\x1c.trizano.node.v1.ShellDetailH\x00R\x05shell\x12G\n" +
 	"\ffile_changes\x18\v \x01(\v2\".trizano.node.v1.FileChangesDetailH\x00R\vfileChanges\x12=\n" +

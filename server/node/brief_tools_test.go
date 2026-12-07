@@ -137,10 +137,10 @@ func TestWatchBriefTools(t *testing.T) {
 
 	gotFull := waitTool(fullStream)
 	gotBrief := waitTool(briefStream)
-	if gotFull.Output != longOut || gotFull.OutputBytes != 0 || gotFull.OutputTail != "" {
-		t.Fatalf("legacy Watch got len=%d bytes=%d tail=%d, want full %d", len(gotFull.Output), gotFull.OutputBytes, len(gotFull.OutputTail), len(longOut))
+	if gotFull.Output != longOut || gotFull.OutputTotalBytes != 0 || gotFull.OutputTail != "" {
+		t.Fatalf("legacy Watch got len=%d bytes=%d tail=%d, want full %d", len(gotFull.Output), gotFull.OutputTotalBytes, len(gotFull.OutputTail), len(longOut))
 	}
-	if gotBrief.OutputBytes != int64(len(longOut)) || !strings.HasPrefix(gotBrief.Output, "HEAD-") || !strings.HasSuffix(gotBrief.OutputTail, "-TAIL") || len(gotBrief.Output) > 1024 || len(gotBrief.OutputTail) > 1024 {
-		t.Fatalf("brief Watch got bytes=%d head=%d tail=%d", gotBrief.OutputBytes, len(gotBrief.Output), len(gotBrief.OutputTail))
+	if gotBrief.OutputTotalBytes != int64(len(longOut)) || !strings.HasPrefix(gotBrief.Output, "HEAD-") || !strings.HasSuffix(gotBrief.OutputTail, "-TAIL") || len(gotBrief.Output) > 1024 || len(gotBrief.OutputTail) > 1024 {
+		t.Fatalf("brief Watch got bytes=%d head=%d tail=%d", gotBrief.OutputTotalBytes, len(gotBrief.Output), len(gotBrief.OutputTail))
 	}
 }

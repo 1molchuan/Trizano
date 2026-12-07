@@ -27,7 +27,7 @@ type WatchRequest struct {
 	Since uint64 `protobuf:"varint,1,opt,name=since,proto3" json:"since,omitempty"`
 	// Boot of the log `since` belongs to. Resuming requires it to match.
 	Boot string `protobuf:"bytes,2,opt,name=boot,proto3" json:"boot,omitempty"`
-	// Caller understands brief tool items (output_bytes / diff_bytes). When
+	// Caller understands brief tool items (output_total_bytes / diff_bytes). When
 	// false, the node hydrates full tool items before sending.
 	BriefTools    bool `protobuf:"varint,3,opt,name=brief_tools,json=briefTools,proto3" json:"brief_tools,omitempty"`
 	unknownFields protoimpl.UnknownFields

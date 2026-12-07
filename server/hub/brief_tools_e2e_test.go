@@ -46,8 +46,8 @@ func TestBriefToolsThroughHub(t *testing.T) {
 	})
 
 	const wantBytes = int64(len("LONG-HEAD-") + 16*400 + len("-LONG-TAIL"))
-	if gotBrief.OutputBytes != wantBytes || !strings.HasPrefix(gotBrief.Output, "LONG-HEAD-") || !strings.HasSuffix(gotBrief.OutputTail, "-LONG-TAIL") || len(gotBrief.Output) > 1024 || len(gotBrief.OutputTail) > 1024 {
-		t.Fatalf("hub brief Watch got bytes=%d head=%d tail=%d", gotBrief.OutputBytes, len(gotBrief.Output), len(gotBrief.OutputTail))
+	if gotBrief.OutputTotalBytes != wantBytes || !strings.HasPrefix(gotBrief.Output, "LONG-HEAD-") || !strings.HasSuffix(gotBrief.OutputTail, "-LONG-TAIL") || len(gotBrief.Output) > 1024 || len(gotBrief.OutputTail) > 1024 {
+		t.Fatalf("hub brief Watch got bytes=%d head=%d tail=%d", gotBrief.OutputTotalBytes, len(gotBrief.Output), len(gotBrief.OutputTail))
 	}
 
 	details, err := sessions.GetItemDetails(th.ctx, &nodev1.GetItemDetailsRequest{
