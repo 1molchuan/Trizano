@@ -141,43 +141,22 @@ function TaskOutput({ nodeId, name, running }: { nodeId: string; name: string; r
   const [tries, setTries] = useState(0);
   useEffect(() => {
     let live = true;
-    let active = true;
-    let loading = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
-      timer = undefined;
-      loading = true;
       try {
         const res = await nodeApi(nodeId).sessions.getTaskOutput({ name });
         if (!live) return;
         setText(stripAnsi(res.text));
         setError(undefined);
-        if (!running) {
-          active = false;
-        } else if (document.visibilityState === "visible") {
-          timer = setTimeout(poll, OUTPUT_POLL_MS);
-        }
+        if (running) timer = setTimeout(poll, OUTPUT_POLL_MS);
       } catch (err) {
-        active = false;
         if (live) setError(ConnectError.from(err).rawMessage);
-      } finally {
-        loading = false;
       }
     };
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") {
-        if (active && !loading && timer === undefined) void poll();
-      } else {
-        clearTimeout(timer);
-        timer = undefined;
-      }
-    };
-    if (document.visibilityState === "visible") void poll();
-    document.addEventListener("visibilitychange", onVisibility);
+    void poll();
     return () => {
       live = false;
       clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [nodeId, name, running, tries]);
 
