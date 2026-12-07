@@ -52,6 +52,7 @@ export interface DesktopState {
 declare global {
   interface Window {
     __TRIZANO_DESKTOP_INFO__?: DesktopInfo;
+    __trizanoNavigate?: (to: string) => void;
   }
 }
 
@@ -265,8 +266,16 @@ export async function desktopSetBadge(waiting: number, running: number): Promise
   await desktopRequest("/_desktop/badge", { body: { waiting, running } });
 }
 
-export async function desktopNotify(title: string, body: string, tag?: string): Promise<void> {
-  await desktopRequest("/_desktop/notify", { body: { title, body, tag: tag ?? null } });
+export async function desktopNotify(title: string, body: string, tag?: string, silent?: boolean): Promise<void> {
+  await desktopRequest("/_desktop/notify", { body: { title, body, tag: tag ?? null, silent: Boolean(silent) } });
+}
+
+export async function desktopSyncNotifySettings(notifications: "off" | "system" | "sound" | "both"): Promise<void> {
+  await desktopRequest("/_desktop/notify/settings", { body: { notifications } });
+}
+
+export async function desktopSetDirty(dirty: boolean): Promise<void> {
+  await desktopRequest("/_desktop/dirty", { body: { dirty } });
 }
 
 export async function desktopNotificationPermission(): Promise<NotificationPermission> {

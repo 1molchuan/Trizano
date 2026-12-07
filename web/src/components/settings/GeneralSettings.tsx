@@ -168,8 +168,8 @@ function NotificationsRow() {
   const [permission, setPermission] = useState<NotificationPermission>(() =>
     desktop ? "granted" : webNotificationPermission(),
   );
-  const wantsSystem = value === "system" || value === "both";
-  const wantsSound = value === "sound" || value === "both";
+  const wantsSystem = desktop ? value !== "off" : value === "system" || value === "both";
+  const wantsSound = !desktop && (value === "sound" || value === "both");
 
   useEffect(() => {
     if (!desktop) {
@@ -195,8 +195,9 @@ function NotificationsRow() {
 
   const choose = async (next: DeviceSettings["notifications"]) => {
     setSetting("notifications", next);
-    if (next === "sound" || next === "both") unlockSound();
-    if (!NOTIFY.find((o) => o.value === next)!.system) return;
+    if (!desktop && (next === "sound" || next === "both")) unlockSound();
+    const needsSystemPerm = desktop ? next !== "off" : NOTIFY.find((o) => o.value === next)!.system;
+    if (!needsSystemPerm) return;
     const perm = await requestPermission();
     if (perm === "granted") return;
     toast(
@@ -204,7 +205,7 @@ function NotificationsRow() {
       desktop ? "请在系统通知设置中允许 Trizano 发送通知。" : "可在浏览器地址栏网站权限中重新开启；提示音仍可正常使用。",
       { tone: "warning" },
     );
-    setSetting("notifications", next === "both" ? "sound" : "off");
+    setSetting("notifications", !desktop && next === "both" ? "sound" : "off");
   };
 
   const sendTest = async () => {
@@ -221,7 +222,7 @@ function NotificationsRow() {
       }
       if (desktop) {
         try {
-          await desktopNotify("Trizano 测试通知", "权限审批和对话完成提醒已就绪。", "test");
+          await desktopNotify("Trizano 测试通知", "权限审批和对话完成提醒已就绪。", "test", value === "system");
           toast("已发送系统测试通知", undefined, { tone: "success" });
         } catch (err) {
           toast("发送桌面通知失败", err instanceof Error ? err.message : String(err), { tone: "error" });

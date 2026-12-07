@@ -8,9 +8,9 @@ import { SessionState, type Session } from "@trizano/proto/node/v1/session";
 
 import {
   desktopNotificationPermission,
-  desktopNotify,
   desktopRequestNotificationPermission,
-  desktopSetBadge,
+  desktopSetDirty,
+  desktopSyncNotifySettings,
   isDesktop,
 } from "~/lib/desktop";
 import {
@@ -54,16 +54,21 @@ export function NotificationCoordinator() {
     shown.current.delete(viewing);
   });
 
-  // Sync native desktop notification permission and request once when enabled;
-  // on Web, offer a one-time non-intrusive toast to grant browser notification permission.
+  // On desktop, the Go shell owns OS notifications, sound, and badges; sync
+  // notification preferences and permission to Go. On Web, offer a one-time
+  // non-intrusive toast to grant browser notification permission.
   useEffect(() => {
     const mode = getSetting("notifications");
     const wantsSystem = mode === "system" || mode === "both";
     if (isDesktop()) {
-      unlockSound();
-      const syncDesktopPermission = () => {
+      void desktopSetDirty(false).catch(() => {});
+      let lastSynced: string | undefined;
+      const syncDesktopSettings = () => {
         const currentMode = getSetting("notifications");
-        const wants = currentMode === "system" || currentMode === "both";
+        if (currentMode === lastSynced) return;
+        lastSynced = currentMode;
+        void desktopSyncNotifySettings(currentMode).catch(() => {});
+        const wants = currentMode !== "off";
         void desktopNotificationPermission()
           .then(async (perm) => {
             desktopPerm.current = perm;
@@ -73,8 +78,8 @@ export function NotificationCoordinator() {
           })
           .catch(() => {});
       };
-      syncDesktopPermission();
-      return onSettingsChange(syncDesktopPermission);
+      syncDesktopSettings();
+      return onSettingsChange(syncDesktopSettings);
     }
     if (!wantsSystem || webNotificationPermission() !== "default") return;
     if (readText(WEB_PERMISSION_PROMPT_KEY, "session")) return;
@@ -129,26 +134,20 @@ export function NotificationCoordinator() {
         inApp: getSetting("inAppNotifications"),
         permission: desktop ? desktopPerm.current : webNotificationPermission(),
       });
-      if (to.sound) playSound(kind);
+      if (!desktop && to.sound) playSound(kind);
       if (to.toast) toast(title, body, { tone: TONE[kind], actions: [{ label: "打开", run: open }] });
-      if (to.system) {
-        if (desktop) {
-          void desktopNotify(title, body, key).catch((err) => {
-            console.warn("desktop notification failed:", err);
-          });
-        } else {
-          shown.current.get(key)?.close();
-          try {
-            const n = new Notification(title, { body, tag: key, icon: "/favicon.svg" });
-            n.onclick = () => {
-              window.focus();
-              open();
-              n.close();
-            };
-            shown.current.set(key, n);
-          } catch (err) {
-            console.warn("browser notification failed:", err);
-          }
+      if (!desktop && to.system) {
+        shown.current.get(key)?.close();
+        try {
+          const n = new Notification(title, { body, tag: key, icon: "/favicon.svg" });
+          n.onclick = () => {
+            window.focus();
+            open();
+            n.close();
+          };
+          shown.current.set(key, n);
+        } catch (err) {
+          console.warn("browser notification failed:", err);
         }
       }
     };
@@ -177,6 +176,7 @@ export function NotificationCoordinator() {
   }, []);
 
   useEffect(() => {
+    if (isDesktop()) return;
     const stop = () => {
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("keydown", unlock);
@@ -191,26 +191,16 @@ export function NotificationCoordinator() {
   }, []);
 
   const waiting = useAppStore((s) => countWaitingSessions(s.nodes));
-  const running = useAppStore((s) =>
-    Object.values(s.nodes).reduce(
-      (n, d) => n + Object.values(d.sessions).filter((x) => x.state === SessionState.RUNNING && !x.archiveTime).length,
-      0,
-    ),
-  );
   useEffect(() => {
     document.title = waiting > 0 ? `(${waiting}) ${TITLE}` : TITLE;
-    if (isDesktop()) {
-      void desktopSetBadge(waiting, running).catch(() => {});
-    }
-  }, [waiting, running]);
+  }, [waiting]);
 
-  // Signing out takes along what the device was told: its notifications, the count in the title and on the Dock.
+  // Signing out takes along what the device was told: its notifications and the count in the title.
   useEffect(
     () => () => {
       for (const n of shown.current.values()) n.close();
       shown.current.clear();
       document.title = TITLE;
-      if (isDesktop()) void desktopSetBadge(0, 0).catch(() => {});
     },
     [],
   );

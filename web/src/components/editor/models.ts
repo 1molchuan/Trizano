@@ -6,6 +6,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { useSyncExternalStore } from "react";
 
 import type { EditorModels } from "~/components/editor/types";
+import { desktopSetDirty, isDesktop } from "~/lib/desktop";
 import { isIdeSettingsPath, saveIdeSettingsJson } from "~/lib/ideSettings";
 import { nodeApi } from "~/rpc/client";
 import { reloadWorkspaceScripts } from "~/state/scripts";
@@ -200,6 +201,13 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
     return paths;
   }
 
+  hasDirty(): boolean {
+    for (const entry of this.entries.values()) {
+      if (entry.dirty) return true;
+    }
+    return false;
+  }
+
   /** Replaces a clean or reloaded model's text from disk and resets its saved version and conflict. */
   syncFromDisk(wsKey: string, path: string, text: string, sha256: string) {
     const entry = this.entries.get(modelKey(wsKey, path));
@@ -285,6 +293,17 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
 }
 
 export const modelPool = new ModelPool();
+
+// Report aggregate unsaved editor state to the desktop shell on transitions so
+// it never destroys a hidden WebView with unsaved edits.
+let lastReportedDesktopDirty = false;
+modelPool.subscribe(() => {
+  if (!isDesktop()) return;
+  const dirty = modelPool.hasDirty();
+  if (dirty === lastReportedDesktopDirty) return;
+  lastReportedDesktopDirty = dirty;
+  void desktopSetDirty(dirty).catch(() => {});
+});
 
 export const editorModels: EditorModels = {
   useDirty(wsKey, path) {

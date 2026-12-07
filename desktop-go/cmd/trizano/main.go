@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/1molchuan/trizano/desktop-go/internal/desktop"
 	"github.com/1molchuan/trizano/desktop-go/internal/forward"
+	"github.com/1molchuan/trizano/desktop-go/internal/notify"
 	"github.com/1molchuan/trizano/desktop-go/internal/proxy"
 	"github.com/1molchuan/trizano/desktop-go/internal/standalone"
 	"github.com/1molchuan/trizano/desktop-go/internal/store"
@@ -36,20 +38,31 @@ const windowBackgroundColor = "light-dark(#ffffff, #141518)"
 var buildVersion = "0.0.0-dev"
 
 type shell struct {
+	hubs       *store.HubStore
 	standalone desktop.Standalone
 	forwards   desktop.Forwards
 	proxy      desktop.ProxyServer
 	updater    *shellUpdater
+	watcher    *notify.Watcher
+	reaper     *windowReaper
 	win        atomic.Pointer[mygo.Window]
 
+	origin  string
+	preload string
+
 	tray          *mygo.Tray
-	statusItem    *mygo.MenuItem
-	webItem       *mygo.MenuItem
-	updateItem    *mygo.MenuItem
 	appUpdateItem *mygo.MenuItem
 
-	mu     sync.Mutex
-	webURL string
+	mu             sync.Mutex
+	webURL         string
+	waiting        uint32
+	running        uint32
+	waitingItems   []notify.WaitingItem
+	updateLabel    string
+	updateEnabled  bool
+	windowTheme    mygo.ThemeSource
+	windowThemeSet bool
+	notifs         map[string]*mygo.Notification
 
 	explicitQuit atomic.Bool
 	// quitting is read/written on the main thread only (OnBeforeQuit -> OnClose).
@@ -75,16 +88,22 @@ func main() {
 		Language: "zh-Hans",
 	}))
 
-	s := &shell{}
+	s := &shell{
+		updateLabel:   "检查更新…",
+		updateEnabled: true,
+		notifs:        make(map[string]*mygo.Notification),
+	}
 	exitCode := 0
 
-	mygo.App.OnSecondInstance(func([]string, string) { s.focusWindow() })
+	// Keep the process alive in the system tray when the window is destroyed to reclaim WebView memory.
+	mygo.App.OnWindowAllClosed(func() {})
+	mygo.App.OnSecondInstance(func([]string, string) { s.openWindow("") })
 	mygo.App.OnActivate(func(hasVisibleWindows bool) {
 		if !hasVisibleWindows {
-			s.focusWindow()
+			s.openWindow("")
 		}
 	})
-	mygo.App.OnNotificationClick(func(string) { s.focusWindow() })
+	mygo.App.OnNotificationClick(func(id string) { s.openWindow(sessionRouteFromTag(id)) })
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 		if s.updater != nil && s.updater.interceptQuit(e) {
 			return
@@ -126,11 +145,13 @@ func (s *shell) start(dataDir string) error {
 	if err != nil {
 		return fmt.Errorf("加载 Hub 配置失败：%w", err)
 	}
+	s.hubs = hubs
 
 	resourceDir, _ := mygo.App.Path(mygo.PathResources)
 	s.standalone = standalone.New(dataDir, resourceDir)
 	s.forwards = forward.New()
 	s.updater = newShellUpdater(s, hubs)
+	s.reaper = newWindowReaper(s.destroyHiddenWindow)
 
 	if runtime.GOOS == "darwin" {
 		s.appUpdateItem = updater.MenuItem()
@@ -170,11 +191,17 @@ func (s *shell) start(dataDir string) error {
 		Secret:      secret,
 		Native:      hooks,
 		Updater:     s.updater,
+		OnRouteChanged: func() {
+			if s.watcher != nil {
+				s.watcher.NotifyRouteChanged()
+			}
+		},
 	})
 	if err != nil {
 		return fmt.Errorf("启动本地代理服务失败：%w", err)
 	}
 	s.proxy = srv
+	s.watcher = notify.StartWatcher(hubs, srv.UpstreamClient(), srv.RefreshEntries, &notifySink{shell: s})
 
 	if hubs.Mode() == store.ModeStandalone {
 		cfg := hubs.StandaloneConfig()
@@ -188,10 +215,12 @@ func (s *shell) start(dataDir string) error {
 				log.Printf("save standalone port: %v", err)
 			}
 			hooks.SyncTrayWebURL(fmt.Sprintf("http://localhost:%d", actualPort))
+			s.watcher.NotifyRouteChanged()
 		}()
 	}
 
-	preload := buildPreloadScript(desktop.DesktopInfo{
+	s.origin = srv.Origin()
+	s.preload = buildPreloadScript(desktop.DesktopInfo{
 		Platform:       desktopPlatform(),
 		Version:        appVersion(),
 		Hostname:       host,
@@ -200,10 +229,16 @@ func (s *shell) start(dataDir string) error {
 		CustomTitleBar: true,
 	})
 
-	origin := srv.Origin()
+	s.createWindow(s.origin + "/")
+	return nil
+}
+
+// createWindow builds the main WebView window on the main thread, hidden until
+// OnReadyToShow fires, and restores its previous bounds via StateKey.
+func (s *shell) createWindow(targetURL string) {
 	opts := mygo.WindowOptions{
 		Title:           appName,
-		URL:             origin + "/",
+		URL:             targetURL,
 		Width:           1340,
 		Height:          860,
 		MinWidth:        900,
@@ -212,9 +247,8 @@ func (s *shell) start(dataDir string) error {
 		BackgroundColor: windowBackgroundColor,
 		StateKey:        "main",
 		Page: mygo.PageOptions{
-			PreloadScript:        preload,
-			TrustedOrigins:       []string{origin},
-			BackgroundThrottling: mygo.ThrottlingOff,
+			PreloadScript:  s.preload,
+			TrustedOrigins: []string{s.origin},
 		},
 	}
 	if runtime.GOOS == "darwin" {
@@ -227,34 +261,107 @@ func (s *shell) start(dataDir string) error {
 	win := mygo.NewWindow(opts)
 	// MyGo fires OnReadyToShow once per window (guarded by Window.readyShow), so
 	// reloads and tray hides never pop the window back up.
-	win.OnReadyToShow(win.Show)
-	win.OnClose(func(e *mygo.CloseEvent) {
-		if !s.quitting && s.tray != nil {
-			e.PreventDefault()
-			win.Hide()
-		}
-	})
-	s.win.Store(win)
-	return nil
-}
-
-func (s *shell) focusWindow() {
-	win := s.win.Load()
-	if win == nil {
-		return
-	}
-	mygo.RunOnMain(func() {
-		if win.IsMinimized() {
-			win.Restore()
-		}
+	win.OnReadyToShow(func() {
 		win.Show()
 		win.Focus()
 		mygo.App.Focus()
 	})
+	win.OnClose(func(e *mygo.CloseEvent) {
+		if !s.quitting && s.tray != nil {
+			e.PreventDefault()
+			win.Hide()
+			s.reaper.OnHidden()
+		}
+	})
+	win.OnClosed(func() {
+		if s.win.CompareAndSwap(win, nil) {
+			s.refreshTrayMenu()
+		}
+	})
+
+	s.mu.Lock()
+	theme, themeSet := s.windowTheme, s.windowThemeSet
+	s.mu.Unlock()
+	if themeSet {
+		win.SetWindowButtonsTheme(theme)
+	}
+
+	s.win.Store(win)
+	s.refreshTrayMenu()
+}
+
+// openWindow shows and focuses the main window (recreating it if it was
+// destroyed while hidden in the tray) and navigates to route when non-empty.
+func (s *shell) openWindow(route string) {
+	mygo.RunOnMain(func() {
+		if s.quitting || s.origin == "" {
+			return
+		}
+		s.reaper.OnShown()
+		if win := s.win.Load(); win != nil {
+			if win.IsMinimized() {
+				win.Restore()
+			}
+			win.Show()
+			win.Focus()
+			mygo.App.Focus()
+			if route != "" {
+				navigateWindow(win, route)
+			}
+			return
+		}
+		targetURL := s.origin + "/"
+		if route != "" {
+			targetURL = s.origin + route
+		}
+		s.createWindow(targetURL)
+	})
+}
+
+func (s *shell) destroyHiddenWindow() {
+	mygo.RunOnMain(func() {
+		win := s.win.Load()
+		if win == nil || s.quitting || win.IsVisible() {
+			return
+		}
+		s.win.CompareAndSwap(win, nil)
+		win.Destroy()
+		s.refreshTrayMenu()
+	})
+}
+
+func navigateWindow(win *mygo.Window, route string) {
+	encoded, err := json.Marshal(route)
+	if err != nil {
+		return
+	}
+	js := fmt.Sprintf("((p)=>{if(window.__trizanoNavigate)window.__trizanoNavigate(p);else location.assign(p)})(%s)", encoded)
+	go func() {
+		_, _ = win.Page().Eval(js)
+	}()
+}
+
+func sessionRoute(nodeID, sessionName string) string {
+	id := strings.TrimPrefix(sessionName, "sessions/")
+	return "/s/" + url.PathEscape(nodeID) + "/" + url.PathEscape(id)
+}
+
+func sessionRouteFromTag(tag string) string {
+	nodeID, sessionID, ok := strings.Cut(tag, "/sessions/")
+	if !ok || nodeID == "" || sessionID == "" {
+		return ""
+	}
+	return "/s/" + url.PathEscape(nodeID) + "/" + url.PathEscape(sessionID)
 }
 
 func (s *shell) shutdown() {
 	s.shutdownOnce.Do(func() {
+		if s.reaper != nil {
+			s.reaper.Stop()
+		}
+		if s.watcher != nil {
+			s.watcher.Close()
+		}
 		if s.updater != nil {
 			s.updater.close()
 		}

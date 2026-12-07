@@ -384,6 +384,34 @@ func (b upstreamBody) reader() io.Reader {
 	return bytes.NewReader(b.buffered)
 }
 
+type upstreamTransport struct {
+	s *Server
+}
+
+func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	route, ok := t.s.rt.Hubs.ActiveRoute()
+	if !ok {
+		return nil, errors.New("请先选择启动模式或配置 Hub 地址")
+	}
+	var buf []byte
+	if req.Body != nil {
+		var err error
+		buf, err = io.ReadAll(req.Body)
+		_ = req.Body.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	resp, checked, err := t.s.sendUpstream(req.Context(), route, req.Method, req.URL.RequestURI(), req.Header, false, upstreamBody{buffered: buf})
+	if err != nil {
+		return nil, err
+	}
+	if checked {
+		t.s.spawnRefreshEntries(route.HubID)
+	}
+	return resp, nil
+}
+
 func (s *Server) sendUpstream(
 	ctx context.Context,
 	route store.Route,

@@ -153,7 +153,7 @@ When building web apps on a remote host, you do not need to set up manual SSH po
 
 ## Notifications
 
-- **Web and Desktop**: Whenever any Session awaits an approval, finishes a Turn, or encounters an error, Trizano fires OS notifications, optional sound alerts, in-app toasts, and tab-title / Dock / taskbar badges according to your settings. Closing the desktop window hides it to the system tray by default so background notifications keep arriving; clicking a notification restores and focuses the window.
+- **Web and Desktop**: Whenever any Session awaits an approval, finishes a Turn, or encounters an error, Trizano fires OS notifications, optional sound alerts, in-app toasts, and tab-title / Dock / taskbar badges according to your settings. Closing the desktop window hides it to the system tray and destroys the idle WebView after 3 minutes (when no unsaved editor changes remain) to free memory while the Go shell keeps delivering notifications, badges, and a dynamic list of waiting sessions in the tray menu; clicking a tray entry or notification recreates the window on demand and jumps straight to that Session.
 - **Android**: Because Trizano does not rely on Google Play Services (GMS), signing in starts a lightweight foreground service (persistent status bar entry: **Connected to hub** / 「已连接 hub」) to hold the event stream open. When the app is backgrounded, approvals and Turn completions raise instant notifications. **Approval notifications include inline Deny / Allow actions** so you can approve directly from the notification shade (allowing requires unlocking the device); handling an approval on any client immediately clears the notification everywhere.
 
 ---

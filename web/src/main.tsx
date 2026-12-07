@@ -238,6 +238,12 @@ const router = createRouter({
   defaultNotFoundComponent: NotFound,
 });
 
+if (isDesktop()) {
+  window.__trizanoNavigate = (to) => {
+    void router.navigate({ to });
+  };
+}
+
 declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;
