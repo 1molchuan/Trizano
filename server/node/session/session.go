@@ -106,6 +106,9 @@ type Session struct {
 	// is to be. See delta.
 	streamed []*streamedText
 	flushDue *time.Timer
+	// cappedTools holds head+rolling-tail buffers for tool items whose streamed
+	// output exceeded maxToolOutputBytes and stopped emitting ItemDelta events.
+	cappedTools map[string]*cappedToolStream
 
 	// T3code-style automatic title generation state (owned by run goroutine).
 	titleLocked      bool
@@ -169,6 +172,7 @@ func (s *Session) save() {
 
 // sleep forgets the timeline, which the store holds.
 func (s *Session) sleep() {
+	s.flushCappedTools()
 	s.save()
 	s.items, s.index = nil, nil
 }
@@ -319,6 +323,7 @@ func (s *Session) run() {
 			// What an agent streamed into a turn that ends here is stored
 			// like that of a turn that ended.
 			s.flushStreamed()
+			s.flushCappedTools()
 			s.save()
 			return
 		}
@@ -1494,6 +1499,7 @@ func (s *Session) usage() *nodev1.ContextUsage {
 // turnEnded closes the turn with a TurnEnd item. A failed turn also gets a
 // notice that carries the error.
 func (s *Session) turnEnded(err error, usage driver.Usage, unconsumedSteers []string) {
+	s.flushCappedTools()
 	s.save()
 	s.cancelPrompts()
 	s.driverToSession = nil
@@ -1781,6 +1787,8 @@ func (s *Session) upsertFromDriver(it *nodev1.Item) {
 			it = s.handleReadOnlyPromptLocked(it, origID)
 		}
 	}
+	delete(s.cappedTools, it.Id)
+	capToolItem(it)
 	s.upsert(it)
 	if t := it.GetTool(); t != nil && t.Status == nodev1.ToolStatus_TOOL_STATUS_COMPLETED && len(t.GetFileChanges().GetChanges()) > 0 {
 		if r, dir := s.reviewTarget(); r != nil {
@@ -1946,11 +1954,35 @@ type streamedText struct {
 // event per item; until then neither the item nor the rev shows it, so a
 // view taken meanwhile and the events after it agree.
 func (s *Session) delta(itemID, text string) {
-	if _, ok := s.index[itemID]; !ok {
+	i, ok := s.index[itemID]
+	if !ok {
 		slog.Error("driver streamed into an unknown item", "session", s.id, "item", itemID)
 		return
 	}
 	s.lastProgress = s.mgr.now()
+	if tool := s.items[i].GetTool(); tool != nil {
+		if cs := s.cappedTools[itemID]; cs != nil {
+			cs.write(text)
+			return
+		}
+		pendingIdx, pendingText := -1, ""
+		for idx, st := range s.streamed {
+			if st.item == itemID {
+				pendingIdx, pendingText = idx, st.text
+				break
+			}
+		}
+		if len(tool.Output)+len(pendingText)+len(text) > maxToolOutputBytes {
+			if s.cappedTools == nil {
+				s.cappedTools = make(map[string]*cappedToolStream)
+			}
+			s.cappedTools[itemID] = newCappedToolStream(tool.Output + pendingText + text)
+			if pendingIdx >= 0 {
+				s.streamed = slices.Delete(s.streamed, pendingIdx, pendingIdx+1)
+			}
+			return
+		}
+	}
 	if s.flushDue == nil {
 		s.flushDue = time.NewTimer(streamWindow)
 	}
@@ -1961,6 +1993,23 @@ func (s *Session) delta(itemID, text string) {
 		}
 	}
 	s.streamed = append(s.streamed, &streamedText{item: itemID, text: text})
+}
+
+func (s *Session) flushCappedTools() {
+	if len(s.cappedTools) == 0 {
+		return
+	}
+	capped := s.cappedTools
+	s.cappedTools = nil
+	for _, it := range s.items {
+		cs, ok := capped[it.Id]
+		if !ok {
+			continue
+		}
+		cp := proto.Clone(it).(*nodev1.Item)
+		cp.GetTool().Output = cs.format()
+		s.upsert(cp)
+	}
 }
 
 // flushStreamed applies the text streamed since the last flush and
