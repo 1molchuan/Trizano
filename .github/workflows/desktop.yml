@@ -61,7 +61,31 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: trizano-hub
-          path: bin/release/*
+          path: |
+            bin/release/*
+            !bin/release/trizano-notify-*
+          if-no-files-found: error
+
+  # Official notification channel plugins for Linux, macOS, and Windows.
+  build-plugins:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Build notification plugins
+        run: make plugins-release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trizano-plugins
+          path: bin/plugins-release/*
           if-no-files-found: error
 
   build-android:
@@ -122,11 +146,12 @@ jobs:
           if-no-files-found: error
 
   publish-release:
-    needs: [build-desktop-go, build-hub, build-android]
+    needs: [build-desktop-go, build-hub, build-plugins, build-android]
     if: >-
       always()
       && !cancelled()
       && needs.build-desktop-go.result == 'success'
+      && needs.build-plugins.result == 'success'
       && (needs.build-hub.result == 'success' || needs.build-hub.result == 'skipped')
       && (needs.build-android.result == 'success' || needs.build-android.result == 'skipped')
       && (startsWith(github.ref, 'refs/tags/v') || inputs.tag != '')
