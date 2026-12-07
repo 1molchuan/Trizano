@@ -23,8 +23,13 @@ service NotifyService {
   rpc TestChannel(TestChannelRequest) returns (TestChannelResponse);
   // Starts binding a bot to the owner's chat: the owner sends "/bind <code>"
   // to the bot before the code expires. A new code replaces the old one.
-  // Progress and the binding arrive as NotifyChannelsChanged.
+  // WeChat channels are bound by scanning instead: the QR code comes in the
+  // channel's status, and the code in the response is empty. Progress and
+  // the binding arrive as NotifyChannelsChanged.
   rpc StartBinding(StartBindingRequest) returns (StartBindingResponse);
+  // Sends the number WeChat shows after a scan, while the status asks for
+  // it (bind_needs_code). A wrong number asks again.
+  rpc SubmitBindingCode(SubmitBindingCodeRequest) returns (SubmitBindingCodeResponse);
 }
 
 message NotifyChannel {
@@ -44,6 +49,7 @@ message NotifyChannel {
     TelegramConfig telegram = 10;
     LarkConfig lark = 11;
     WebhookConfig webhook = 12;
+    WeixinConfig weixin = 13;
   }
   // Bots only: the chat the bot talks to and the one person it takes
   // messages from; unset until bound. Output only.
@@ -85,6 +91,21 @@ message LarkConfig {
   // Open platform base; empty for https://open.feishu.cn, and
   // https://open.larksuite.com for Lark.
   string api_base = 4;
+}
+
+// Personal WeChat through ClawBot (iLink), bound by scanning a QR code with
+// WeChat. The bot may only write within 24 hours of the owner's last
+// message, and a limited number of times in that window; notices it cannot
+// send go to fallback_channel, and the owner gets a summary of them with
+// the next message.
+message WeixinConfig {
+  // Whether a scan logged the bot in. Output only.
+  bool has_bot_token = 1;
+  // Name of the channel that takes notices while the window is closed;
+  // empty to only count them. Neither this channel nor another WeChat one.
+  string fallback_channel = 2;
+  // iLink base for the QR login; empty for https://ilinkai.weixin.qq.com.
+  string api_base = 3;
 }
 
 message WebhookConfig {
@@ -133,6 +154,28 @@ message NotifyChannelStatus {
   // While binding: the code to send and when it expires.
   string bind_code = 3;
   google.protobuf.Timestamp bind_expire_time = 4;
+  // WeChat while binding: the QR code to scan as PNG, and the link it holds
+  // for opening on the phone itself.
+  bytes bind_qr_png = 5;
+  string bind_qr_url = 6;
+  // WeChat after the scan: the number WeChat shows is to be sent with
+  // SubmitBindingCode.
+  bool bind_needs_code = 7;
+  // WeChat only: when the bot may write.
+  NotifyWindow window = 8;
+}
+
+// NotifyWindow is when a WeChat bot may write: for 24 hours from the owner's
+// last message, up to `limit` messages.
+message NotifyWindow {
+  // Unset until the owner first writes after binding.
+  google.protobuf.Timestamp expire_time = 1;
+  // Messages sent in this window, and how many it allows.
+  int32 sent = 2;
+  int32 limit = 3;
+  // Notices that could not be sent since the window closed; summed up when
+  // the owner writes again.
+  int32 missed = 4;
 }
 
 enum NotifyChannelState {
@@ -184,6 +227,13 @@ message TestChannelResponse {}
 message StartBindingRequest {
   string name = 1;
 }
+
+message SubmitBindingCodeRequest {
+  string name = 1;
+  string code = 2;
+}
+
+message SubmitBindingCodeResponse {}
 
 message StartBindingResponse {
   string code = 1;

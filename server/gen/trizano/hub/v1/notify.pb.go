@@ -214,6 +214,7 @@ type NotifyChannel struct {
 	//	*NotifyChannel_Telegram
 	//	*NotifyChannel_Lark
 	//	*NotifyChannel_Webhook
+	//	*NotifyChannel_Weixin
 	Config isNotifyChannel_Config `protobuf_oneof:"config"`
 	// Bots only: the chat the bot talks to and the one person it takes
 	// messages from; unset until bound. Output only.
@@ -333,6 +334,15 @@ func (x *NotifyChannel) GetWebhook() *WebhookConfig {
 	return nil
 }
 
+func (x *NotifyChannel) GetWeixin() *WeixinConfig {
+	if x != nil {
+		if x, ok := x.Config.(*NotifyChannel_Weixin); ok {
+			return x.Weixin
+		}
+	}
+	return nil
+}
+
 func (x *NotifyChannel) GetBinding() *NotifyBinding {
 	if x != nil {
 		return x.Binding
@@ -370,11 +380,17 @@ type NotifyChannel_Webhook struct {
 	Webhook *WebhookConfig `protobuf:"bytes,12,opt,name=webhook,proto3,oneof"`
 }
 
+type NotifyChannel_Weixin struct {
+	Weixin *WeixinConfig `protobuf:"bytes,13,opt,name=weixin,proto3,oneof"`
+}
+
 func (*NotifyChannel_Telegram) isNotifyChannel_Config() {}
 
 func (*NotifyChannel_Lark) isNotifyChannel_Config() {}
 
 func (*NotifyChannel_Webhook) isNotifyChannel_Config() {}
+
+func (*NotifyChannel_Weixin) isNotifyChannel_Config() {}
 
 // Fields marked write-only are taken on create and update and never
 // returned; their has_ field tells whether one is set.
@@ -522,6 +538,75 @@ func (x *LarkConfig) GetApiBase() string {
 	return ""
 }
 
+// Personal WeChat through ClawBot (iLink), bound by scanning a QR code with
+// WeChat. The bot may only write within 24 hours of the owner's last
+// message, and a limited number of times in that window; notices it cannot
+// send go to fallback_channel, and the owner gets a summary of them with
+// the next message.
+type WeixinConfig struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether a scan logged the bot in. Output only.
+	HasBotToken bool `protobuf:"varint,1,opt,name=has_bot_token,json=hasBotToken,proto3" json:"has_bot_token,omitempty"`
+	// Name of the channel that takes notices while the window is closed;
+	// empty to only count them. Neither this channel nor another WeChat one.
+	FallbackChannel string `protobuf:"bytes,2,opt,name=fallback_channel,json=fallbackChannel,proto3" json:"fallback_channel,omitempty"`
+	// iLink base for the QR login; empty for https://ilinkai.weixin.qq.com.
+	ApiBase       string `protobuf:"bytes,3,opt,name=api_base,json=apiBase,proto3" json:"api_base,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WeixinConfig) Reset() {
+	*x = WeixinConfig{}
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WeixinConfig) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WeixinConfig) ProtoMessage() {}
+
+func (x *WeixinConfig) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WeixinConfig.ProtoReflect.Descriptor instead.
+func (*WeixinConfig) Descriptor() ([]byte, []int) {
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *WeixinConfig) GetHasBotToken() bool {
+	if x != nil {
+		return x.HasBotToken
+	}
+	return false
+}
+
+func (x *WeixinConfig) GetFallbackChannel() string {
+	if x != nil {
+		return x.FallbackChannel
+	}
+	return ""
+}
+
+func (x *WeixinConfig) GetApiBase() string {
+	if x != nil {
+		return x.ApiBase
+	}
+	return ""
+}
+
 type WebhookConfig struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Preset WebhookPreset          `protobuf:"varint,1,opt,name=preset,proto3,enum=trizano.hub.v1.WebhookPreset" json:"preset,omitempty"`
@@ -543,7 +628,7 @@ type WebhookConfig struct {
 
 func (x *WebhookConfig) Reset() {
 	*x = WebhookConfig{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[3]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -555,7 +640,7 @@ func (x *WebhookConfig) String() string {
 func (*WebhookConfig) ProtoMessage() {}
 
 func (x *WebhookConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[3]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -568,7 +653,7 @@ func (x *WebhookConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WebhookConfig.ProtoReflect.Descriptor instead.
 func (*WebhookConfig) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{3}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *WebhookConfig) GetPreset() WebhookPreset {
@@ -635,7 +720,7 @@ type NotifyBinding struct {
 
 func (x *NotifyBinding) Reset() {
 	*x = NotifyBinding{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[4]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -647,7 +732,7 @@ func (x *NotifyBinding) String() string {
 func (*NotifyBinding) ProtoMessage() {}
 
 func (x *NotifyBinding) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[4]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -660,7 +745,7 @@ func (x *NotifyBinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotifyBinding.ProtoReflect.Descriptor instead.
 func (*NotifyBinding) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{4}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *NotifyBinding) GetChatId() string {
@@ -700,13 +785,22 @@ type NotifyChannelStatus struct {
 	// While binding: the code to send and when it expires.
 	BindCode       string                 `protobuf:"bytes,3,opt,name=bind_code,json=bindCode,proto3" json:"bind_code,omitempty"`
 	BindExpireTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=bind_expire_time,json=bindExpireTime,proto3" json:"bind_expire_time,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// WeChat while binding: the QR code to scan as PNG, and the link it holds
+	// for opening on the phone itself.
+	BindQrPng []byte `protobuf:"bytes,5,opt,name=bind_qr_png,json=bindQrPng,proto3" json:"bind_qr_png,omitempty"`
+	BindQrUrl string `protobuf:"bytes,6,opt,name=bind_qr_url,json=bindQrUrl,proto3" json:"bind_qr_url,omitempty"`
+	// WeChat after the scan: the number WeChat shows is to be sent with
+	// SubmitBindingCode.
+	BindNeedsCode bool `protobuf:"varint,7,opt,name=bind_needs_code,json=bindNeedsCode,proto3" json:"bind_needs_code,omitempty"`
+	// WeChat only: when the bot may write.
+	Window        *NotifyWindow `protobuf:"bytes,8,opt,name=window,proto3" json:"window,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *NotifyChannelStatus) Reset() {
 	*x = NotifyChannelStatus{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[5]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -718,7 +812,7 @@ func (x *NotifyChannelStatus) String() string {
 func (*NotifyChannelStatus) ProtoMessage() {}
 
 func (x *NotifyChannelStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[5]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -731,7 +825,7 @@ func (x *NotifyChannelStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotifyChannelStatus.ProtoReflect.Descriptor instead.
 func (*NotifyChannelStatus) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{5}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *NotifyChannelStatus) GetState() NotifyChannelState {
@@ -762,6 +856,108 @@ func (x *NotifyChannelStatus) GetBindExpireTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *NotifyChannelStatus) GetBindQrPng() []byte {
+	if x != nil {
+		return x.BindQrPng
+	}
+	return nil
+}
+
+func (x *NotifyChannelStatus) GetBindQrUrl() string {
+	if x != nil {
+		return x.BindQrUrl
+	}
+	return ""
+}
+
+func (x *NotifyChannelStatus) GetBindNeedsCode() bool {
+	if x != nil {
+		return x.BindNeedsCode
+	}
+	return false
+}
+
+func (x *NotifyChannelStatus) GetWindow() *NotifyWindow {
+	if x != nil {
+		return x.Window
+	}
+	return nil
+}
+
+// NotifyWindow is when a WeChat bot may write: for 24 hours from the owner's
+// last message, up to `limit` messages.
+type NotifyWindow struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Unset until the owner first writes after binding.
+	ExpireTime *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=expire_time,json=expireTime,proto3" json:"expire_time,omitempty"`
+	// Messages sent in this window, and how many it allows.
+	Sent  int32 `protobuf:"varint,2,opt,name=sent,proto3" json:"sent,omitempty"`
+	Limit int32 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	// Notices that could not be sent since the window closed; summed up when
+	// the owner writes again.
+	Missed        int32 `protobuf:"varint,4,opt,name=missed,proto3" json:"missed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NotifyWindow) Reset() {
+	*x = NotifyWindow{}
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NotifyWindow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NotifyWindow) ProtoMessage() {}
+
+func (x *NotifyWindow) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NotifyWindow.ProtoReflect.Descriptor instead.
+func (*NotifyWindow) Descriptor() ([]byte, []int) {
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *NotifyWindow) GetExpireTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpireTime
+	}
+	return nil
+}
+
+func (x *NotifyWindow) GetSent() int32 {
+	if x != nil {
+		return x.Sent
+	}
+	return 0
+}
+
+func (x *NotifyWindow) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *NotifyWindow) GetMissed() int32 {
+	if x != nil {
+		return x.Missed
+	}
+	return 0
+}
+
 type ListChannelsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -770,7 +966,7 @@ type ListChannelsRequest struct {
 
 func (x *ListChannelsRequest) Reset() {
 	*x = ListChannelsRequest{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[6]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -782,7 +978,7 @@ func (x *ListChannelsRequest) String() string {
 func (*ListChannelsRequest) ProtoMessage() {}
 
 func (x *ListChannelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[6]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -795,7 +991,7 @@ func (x *ListChannelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListChannelsRequest.ProtoReflect.Descriptor instead.
 func (*ListChannelsRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{6}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{8}
 }
 
 type ListChannelsResponse struct {
@@ -807,7 +1003,7 @@ type ListChannelsResponse struct {
 
 func (x *ListChannelsResponse) Reset() {
 	*x = ListChannelsResponse{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[7]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -819,7 +1015,7 @@ func (x *ListChannelsResponse) String() string {
 func (*ListChannelsResponse) ProtoMessage() {}
 
 func (x *ListChannelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[7]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -832,7 +1028,7 @@ func (x *ListChannelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListChannelsResponse.ProtoReflect.Descriptor instead.
 func (*ListChannelsResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{7}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ListChannelsResponse) GetChannels() []*NotifyChannel {
@@ -852,7 +1048,7 @@ type CreateChannelRequest struct {
 
 func (x *CreateChannelRequest) Reset() {
 	*x = CreateChannelRequest{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[8]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -864,7 +1060,7 @@ func (x *CreateChannelRequest) String() string {
 func (*CreateChannelRequest) ProtoMessage() {}
 
 func (x *CreateChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[8]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -877,7 +1073,7 @@ func (x *CreateChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateChannelRequest.ProtoReflect.Descriptor instead.
 func (*CreateChannelRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{8}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CreateChannelRequest) GetChannel() *NotifyChannel {
@@ -896,7 +1092,7 @@ type CreateChannelResponse struct {
 
 func (x *CreateChannelResponse) Reset() {
 	*x = CreateChannelResponse{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[9]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -908,7 +1104,7 @@ func (x *CreateChannelResponse) String() string {
 func (*CreateChannelResponse) ProtoMessage() {}
 
 func (x *CreateChannelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[9]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -921,7 +1117,7 @@ func (x *CreateChannelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateChannelResponse.ProtoReflect.Descriptor instead.
 func (*CreateChannelResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{9}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *CreateChannelResponse) GetChannel() *NotifyChannel {
@@ -941,7 +1137,7 @@ type UpdateChannelRequest struct {
 
 func (x *UpdateChannelRequest) Reset() {
 	*x = UpdateChannelRequest{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[10]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -953,7 +1149,7 @@ func (x *UpdateChannelRequest) String() string {
 func (*UpdateChannelRequest) ProtoMessage() {}
 
 func (x *UpdateChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[10]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -966,7 +1162,7 @@ func (x *UpdateChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateChannelRequest.ProtoReflect.Descriptor instead.
 func (*UpdateChannelRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{10}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *UpdateChannelRequest) GetChannel() *NotifyChannel {
@@ -985,7 +1181,7 @@ type UpdateChannelResponse struct {
 
 func (x *UpdateChannelResponse) Reset() {
 	*x = UpdateChannelResponse{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[11]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -997,7 +1193,7 @@ func (x *UpdateChannelResponse) String() string {
 func (*UpdateChannelResponse) ProtoMessage() {}
 
 func (x *UpdateChannelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[11]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1010,7 +1206,7 @@ func (x *UpdateChannelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateChannelResponse.ProtoReflect.Descriptor instead.
 func (*UpdateChannelResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{11}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *UpdateChannelResponse) GetChannel() *NotifyChannel {
@@ -1029,7 +1225,7 @@ type DeleteChannelRequest struct {
 
 func (x *DeleteChannelRequest) Reset() {
 	*x = DeleteChannelRequest{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[12]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1041,7 +1237,7 @@ func (x *DeleteChannelRequest) String() string {
 func (*DeleteChannelRequest) ProtoMessage() {}
 
 func (x *DeleteChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[12]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1054,7 +1250,7 @@ func (x *DeleteChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteChannelRequest.ProtoReflect.Descriptor instead.
 func (*DeleteChannelRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{12}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *DeleteChannelRequest) GetName() string {
@@ -1072,7 +1268,7 @@ type DeleteChannelResponse struct {
 
 func (x *DeleteChannelResponse) Reset() {
 	*x = DeleteChannelResponse{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[13]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1084,7 +1280,7 @@ func (x *DeleteChannelResponse) String() string {
 func (*DeleteChannelResponse) ProtoMessage() {}
 
 func (x *DeleteChannelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[13]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1097,7 +1293,7 @@ func (x *DeleteChannelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteChannelResponse.ProtoReflect.Descriptor instead.
 func (*DeleteChannelResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{13}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{15}
 }
 
 type TestChannelRequest struct {
@@ -1109,7 +1305,7 @@ type TestChannelRequest struct {
 
 func (x *TestChannelRequest) Reset() {
 	*x = TestChannelRequest{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[14]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1121,7 +1317,7 @@ func (x *TestChannelRequest) String() string {
 func (*TestChannelRequest) ProtoMessage() {}
 
 func (x *TestChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[14]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1134,7 +1330,7 @@ func (x *TestChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestChannelRequest.ProtoReflect.Descriptor instead.
 func (*TestChannelRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{14}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *TestChannelRequest) GetName() string {
@@ -1152,7 +1348,7 @@ type TestChannelResponse struct {
 
 func (x *TestChannelResponse) Reset() {
 	*x = TestChannelResponse{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[15]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1164,7 +1360,7 @@ func (x *TestChannelResponse) String() string {
 func (*TestChannelResponse) ProtoMessage() {}
 
 func (x *TestChannelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[15]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1177,7 +1373,7 @@ func (x *TestChannelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestChannelResponse.ProtoReflect.Descriptor instead.
 func (*TestChannelResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{15}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{17}
 }
 
 type StartBindingRequest struct {
@@ -1189,7 +1385,7 @@ type StartBindingRequest struct {
 
 func (x *StartBindingRequest) Reset() {
 	*x = StartBindingRequest{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[16]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1201,7 +1397,7 @@ func (x *StartBindingRequest) String() string {
 func (*StartBindingRequest) ProtoMessage() {}
 
 func (x *StartBindingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[16]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1214,7 +1410,7 @@ func (x *StartBindingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartBindingRequest.ProtoReflect.Descriptor instead.
 func (*StartBindingRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{16}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *StartBindingRequest) GetName() string {
@@ -1222,6 +1418,94 @@ func (x *StartBindingRequest) GetName() string {
 		return x.Name
 	}
 	return ""
+}
+
+type SubmitBindingCodeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Code          string                 `protobuf:"bytes,2,opt,name=code,proto3" json:"code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SubmitBindingCodeRequest) Reset() {
+	*x = SubmitBindingCodeRequest{}
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubmitBindingCodeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubmitBindingCodeRequest) ProtoMessage() {}
+
+func (x *SubmitBindingCodeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubmitBindingCodeRequest.ProtoReflect.Descriptor instead.
+func (*SubmitBindingCodeRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *SubmitBindingCodeRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SubmitBindingCodeRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+type SubmitBindingCodeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SubmitBindingCodeResponse) Reset() {
+	*x = SubmitBindingCodeResponse{}
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubmitBindingCodeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubmitBindingCodeResponse) ProtoMessage() {}
+
+func (x *SubmitBindingCodeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubmitBindingCodeResponse.ProtoReflect.Descriptor instead.
+func (*SubmitBindingCodeResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{20}
 }
 
 type StartBindingResponse struct {
@@ -1234,7 +1518,7 @@ type StartBindingResponse struct {
 
 func (x *StartBindingResponse) Reset() {
 	*x = StartBindingResponse{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[17]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1246,7 +1530,7 @@ func (x *StartBindingResponse) String() string {
 func (*StartBindingResponse) ProtoMessage() {}
 
 func (x *StartBindingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[17]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1259,7 +1543,7 @@ func (x *StartBindingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartBindingResponse.ProtoReflect.Descriptor instead.
 func (*StartBindingResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{17}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *StartBindingResponse) GetCode() string {
@@ -1287,7 +1571,7 @@ type NotifyChannelsChanged struct {
 
 func (x *NotifyChannelsChanged) Reset() {
 	*x = NotifyChannelsChanged{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[18]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1299,7 +1583,7 @@ func (x *NotifyChannelsChanged) String() string {
 func (*NotifyChannelsChanged) ProtoMessage() {}
 
 func (x *NotifyChannelsChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[18]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1312,7 +1596,7 @@ func (x *NotifyChannelsChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotifyChannelsChanged.ProtoReflect.Descriptor instead.
 func (*NotifyChannelsChanged) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{18}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *NotifyChannelsChanged) GetChannels() []*NotifyChannel {
@@ -1326,7 +1610,7 @@ var File_trizano_hub_v1_notify_proto protoreflect.FileDescriptor
 
 const file_trizano_hub_v1_notify_proto_rawDesc = "" +
 	"\n" +
-	"\x1btrizano/hub/v1/notify.proto\x12\x0etrizano.hub.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x99\x04\n" +
+	"\x1btrizano/hub/v1/notify.proto\x12\x0etrizano.hub.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd1\x04\n" +
 	"\rNotifyChannel\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
@@ -1337,7 +1621,8 @@ const file_trizano_hub_v1_notify_proto_rawDesc = "" +
 	"\btelegram\x18\n" +
 	" \x01(\v2\x1e.trizano.hub.v1.TelegramConfigH\x00R\btelegram\x120\n" +
 	"\x04lark\x18\v \x01(\v2\x1a.trizano.hub.v1.LarkConfigH\x00R\x04lark\x129\n" +
-	"\awebhook\x18\f \x01(\v2\x1d.trizano.hub.v1.WebhookConfigH\x00R\awebhook\x127\n" +
+	"\awebhook\x18\f \x01(\v2\x1d.trizano.hub.v1.WebhookConfigH\x00R\awebhook\x126\n" +
+	"\x06weixin\x18\r \x01(\v2\x1c.trizano.hub.v1.WeixinConfigH\x00R\x06weixin\x127\n" +
 	"\abinding\x18\x14 \x01(\v2\x1d.trizano.hub.v1.NotifyBindingR\abinding\x12;\n" +
 	"\x06status\x18\x15 \x01(\v2#.trizano.hub.v1.NotifyChannelStatusR\x06status\x12\x10\n" +
 	"\x03bot\x18\x16 \x01(\tR\x03botB\b\n" +
@@ -1353,7 +1638,11 @@ const file_trizano_hub_v1_notify_proto_rawDesc = "" +
 	"\n" +
 	"app_secret\x18\x02 \x01(\tR\tappSecret\x12$\n" +
 	"\x0ehas_app_secret\x18\x03 \x01(\bR\fhasAppSecret\x12\x19\n" +
-	"\bapi_base\x18\x04 \x01(\tR\aapiBase\"\xe1\x02\n" +
+	"\bapi_base\x18\x04 \x01(\tR\aapiBase\"x\n" +
+	"\fWeixinConfig\x12\"\n" +
+	"\rhas_bot_token\x18\x01 \x01(\bR\vhasBotToken\x12)\n" +
+	"\x10fallback_channel\x18\x02 \x01(\tR\x0ffallbackChannel\x12\x19\n" +
+	"\bapi_base\x18\x03 \x01(\tR\aapiBase\"\xe1\x02\n" +
 	"\rWebhookConfig\x125\n" +
 	"\x06preset\x18\x01 \x01(\x0e2\x1d.trizano.hub.v1.WebhookPresetR\x06preset\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x17\n" +
@@ -1370,12 +1659,22 @@ const file_trizano_hub_v1_notify_proto_rawDesc = "" +
 	"\achat_id\x18\x01 \x01(\tR\x06chatId\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\tR\x06userId\x12!\n" +
 	"\fdisplay_name\x18\x03 \x01(\tR\vdisplayName\x127\n" +
-	"\tbind_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\bbindTime\"\xc8\x01\n" +
+	"\tbind_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\bbindTime\"\xe6\x02\n" +
 	"\x13NotifyChannelStatus\x128\n" +
 	"\x05state\x18\x01 \x01(\x0e2\".trizano.hub.v1.NotifyChannelStateR\x05state\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\x12\x1b\n" +
 	"\tbind_code\x18\x03 \x01(\tR\bbindCode\x12D\n" +
-	"\x10bind_expire_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x0ebindExpireTime\"\x15\n" +
+	"\x10bind_expire_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x0ebindExpireTime\x12\x1e\n" +
+	"\vbind_qr_png\x18\x05 \x01(\fR\tbindQrPng\x12\x1e\n" +
+	"\vbind_qr_url\x18\x06 \x01(\tR\tbindQrUrl\x12&\n" +
+	"\x0fbind_needs_code\x18\a \x01(\bR\rbindNeedsCode\x124\n" +
+	"\x06window\x18\b \x01(\v2\x1c.trizano.hub.v1.NotifyWindowR\x06window\"\x8d\x01\n" +
+	"\fNotifyWindow\x12;\n" +
+	"\vexpire_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"expireTime\x12\x12\n" +
+	"\x04sent\x18\x02 \x01(\x05R\x04sent\x12\x14\n" +
+	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12\x16\n" +
+	"\x06missed\x18\x04 \x01(\x05R\x06missed\"\x15\n" +
 	"\x13ListChannelsRequest\"Q\n" +
 	"\x14ListChannelsResponse\x129\n" +
 	"\bchannels\x18\x01 \x03(\v2\x1d.trizano.hub.v1.NotifyChannelR\bchannels\"O\n" +
@@ -1394,7 +1693,11 @@ const file_trizano_hub_v1_notify_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"\x15\n" +
 	"\x13TestChannelResponse\")\n" +
 	"\x13StartBindingRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"g\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"B\n" +
+	"\x18SubmitBindingCodeRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04code\x18\x02 \x01(\tR\x04code\"\x1b\n" +
+	"\x19SubmitBindingCodeResponse\"g\n" +
 	"\x14StartBindingResponse\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12;\n" +
 	"\vexpire_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
@@ -1420,14 +1723,15 @@ const file_trizano_hub_v1_notify_proto_rawDesc = "" +
 	"\x1cNOTIFY_CHANNEL_STATE_STOPPED\x10\x01\x12#\n" +
 	"\x1fNOTIFY_CHANNEL_STATE_CONNECTING\x10\x02\x12\x1e\n" +
 	"\x1aNOTIFY_CHANNEL_STATE_READY\x10\x03\x12\x1e\n" +
-	"\x1aNOTIFY_CHANNEL_STATE_ERROR\x10\x042\xb7\x04\n" +
+	"\x1aNOTIFY_CHANNEL_STATE_ERROR\x10\x042\xa1\x05\n" +
 	"\rNotifyService\x12Y\n" +
 	"\fListChannels\x12#.trizano.hub.v1.ListChannelsRequest\x1a$.trizano.hub.v1.ListChannelsResponse\x12\\\n" +
 	"\rCreateChannel\x12$.trizano.hub.v1.CreateChannelRequest\x1a%.trizano.hub.v1.CreateChannelResponse\x12\\\n" +
 	"\rUpdateChannel\x12$.trizano.hub.v1.UpdateChannelRequest\x1a%.trizano.hub.v1.UpdateChannelResponse\x12\\\n" +
 	"\rDeleteChannel\x12$.trizano.hub.v1.DeleteChannelRequest\x1a%.trizano.hub.v1.DeleteChannelResponse\x12V\n" +
 	"\vTestChannel\x12\".trizano.hub.v1.TestChannelRequest\x1a#.trizano.hub.v1.TestChannelResponse\x12Y\n" +
-	"\fStartBinding\x12#.trizano.hub.v1.StartBindingRequest\x1a$.trizano.hub.v1.StartBindingResponseB\xb9\x01\n" +
+	"\fStartBinding\x12#.trizano.hub.v1.StartBindingRequest\x1a$.trizano.hub.v1.StartBindingResponse\x12h\n" +
+	"\x11SubmitBindingCode\x12(.trizano.hub.v1.SubmitBindingCodeRequest\x1a).trizano.hub.v1.SubmitBindingCodeResponseB\xb9\x01\n" +
 	"\x12com.trizano.hub.v1B\vNotifyProtoP\x01Z<github.com/1molchuan/trizano/server/gen/trizano/hub/v1;hubv1\xa2\x02\x03THX\xaa\x02\x0eTrizano.Hub.V1\xca\x02\x0eTrizano\\Hub\\V1\xe2\x02\x1aTrizano\\Hub\\V1\\GPBMetadata\xea\x02\x10Trizano::Hub::V1b\x06proto3"
 
 var (
@@ -1443,69 +1747,78 @@ func file_trizano_hub_v1_notify_proto_rawDescGZIP() []byte {
 }
 
 var file_trizano_hub_v1_notify_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_trizano_hub_v1_notify_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_trizano_hub_v1_notify_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_trizano_hub_v1_notify_proto_goTypes = []any{
-	(NoticeKind)(0),               // 0: trizano.hub.v1.NoticeKind
-	(WebhookPreset)(0),            // 1: trizano.hub.v1.WebhookPreset
-	(NotifyChannelState)(0),       // 2: trizano.hub.v1.NotifyChannelState
-	(*NotifyChannel)(nil),         // 3: trizano.hub.v1.NotifyChannel
-	(*TelegramConfig)(nil),        // 4: trizano.hub.v1.TelegramConfig
-	(*LarkConfig)(nil),            // 5: trizano.hub.v1.LarkConfig
-	(*WebhookConfig)(nil),         // 6: trizano.hub.v1.WebhookConfig
-	(*NotifyBinding)(nil),         // 7: trizano.hub.v1.NotifyBinding
-	(*NotifyChannelStatus)(nil),   // 8: trizano.hub.v1.NotifyChannelStatus
-	(*ListChannelsRequest)(nil),   // 9: trizano.hub.v1.ListChannelsRequest
-	(*ListChannelsResponse)(nil),  // 10: trizano.hub.v1.ListChannelsResponse
-	(*CreateChannelRequest)(nil),  // 11: trizano.hub.v1.CreateChannelRequest
-	(*CreateChannelResponse)(nil), // 12: trizano.hub.v1.CreateChannelResponse
-	(*UpdateChannelRequest)(nil),  // 13: trizano.hub.v1.UpdateChannelRequest
-	(*UpdateChannelResponse)(nil), // 14: trizano.hub.v1.UpdateChannelResponse
-	(*DeleteChannelRequest)(nil),  // 15: trizano.hub.v1.DeleteChannelRequest
-	(*DeleteChannelResponse)(nil), // 16: trizano.hub.v1.DeleteChannelResponse
-	(*TestChannelRequest)(nil),    // 17: trizano.hub.v1.TestChannelRequest
-	(*TestChannelResponse)(nil),   // 18: trizano.hub.v1.TestChannelResponse
-	(*StartBindingRequest)(nil),   // 19: trizano.hub.v1.StartBindingRequest
-	(*StartBindingResponse)(nil),  // 20: trizano.hub.v1.StartBindingResponse
-	(*NotifyChannelsChanged)(nil), // 21: trizano.hub.v1.NotifyChannelsChanged
-	nil,                           // 22: trizano.hub.v1.WebhookConfig.HeadersEntry
-	(*timestamppb.Timestamp)(nil), // 23: google.protobuf.Timestamp
+	(NoticeKind)(0),                   // 0: trizano.hub.v1.NoticeKind
+	(WebhookPreset)(0),                // 1: trizano.hub.v1.WebhookPreset
+	(NotifyChannelState)(0),           // 2: trizano.hub.v1.NotifyChannelState
+	(*NotifyChannel)(nil),             // 3: trizano.hub.v1.NotifyChannel
+	(*TelegramConfig)(nil),            // 4: trizano.hub.v1.TelegramConfig
+	(*LarkConfig)(nil),                // 5: trizano.hub.v1.LarkConfig
+	(*WeixinConfig)(nil),              // 6: trizano.hub.v1.WeixinConfig
+	(*WebhookConfig)(nil),             // 7: trizano.hub.v1.WebhookConfig
+	(*NotifyBinding)(nil),             // 8: trizano.hub.v1.NotifyBinding
+	(*NotifyChannelStatus)(nil),       // 9: trizano.hub.v1.NotifyChannelStatus
+	(*NotifyWindow)(nil),              // 10: trizano.hub.v1.NotifyWindow
+	(*ListChannelsRequest)(nil),       // 11: trizano.hub.v1.ListChannelsRequest
+	(*ListChannelsResponse)(nil),      // 12: trizano.hub.v1.ListChannelsResponse
+	(*CreateChannelRequest)(nil),      // 13: trizano.hub.v1.CreateChannelRequest
+	(*CreateChannelResponse)(nil),     // 14: trizano.hub.v1.CreateChannelResponse
+	(*UpdateChannelRequest)(nil),      // 15: trizano.hub.v1.UpdateChannelRequest
+	(*UpdateChannelResponse)(nil),     // 16: trizano.hub.v1.UpdateChannelResponse
+	(*DeleteChannelRequest)(nil),      // 17: trizano.hub.v1.DeleteChannelRequest
+	(*DeleteChannelResponse)(nil),     // 18: trizano.hub.v1.DeleteChannelResponse
+	(*TestChannelRequest)(nil),        // 19: trizano.hub.v1.TestChannelRequest
+	(*TestChannelResponse)(nil),       // 20: trizano.hub.v1.TestChannelResponse
+	(*StartBindingRequest)(nil),       // 21: trizano.hub.v1.StartBindingRequest
+	(*SubmitBindingCodeRequest)(nil),  // 22: trizano.hub.v1.SubmitBindingCodeRequest
+	(*SubmitBindingCodeResponse)(nil), // 23: trizano.hub.v1.SubmitBindingCodeResponse
+	(*StartBindingResponse)(nil),      // 24: trizano.hub.v1.StartBindingResponse
+	(*NotifyChannelsChanged)(nil),     // 25: trizano.hub.v1.NotifyChannelsChanged
+	nil,                               // 26: trizano.hub.v1.WebhookConfig.HeadersEntry
+	(*timestamppb.Timestamp)(nil),     // 27: google.protobuf.Timestamp
 }
 var file_trizano_hub_v1_notify_proto_depIdxs = []int32{
 	0,  // 0: trizano.hub.v1.NotifyChannel.events:type_name -> trizano.hub.v1.NoticeKind
 	4,  // 1: trizano.hub.v1.NotifyChannel.telegram:type_name -> trizano.hub.v1.TelegramConfig
 	5,  // 2: trizano.hub.v1.NotifyChannel.lark:type_name -> trizano.hub.v1.LarkConfig
-	6,  // 3: trizano.hub.v1.NotifyChannel.webhook:type_name -> trizano.hub.v1.WebhookConfig
-	7,  // 4: trizano.hub.v1.NotifyChannel.binding:type_name -> trizano.hub.v1.NotifyBinding
-	8,  // 5: trizano.hub.v1.NotifyChannel.status:type_name -> trizano.hub.v1.NotifyChannelStatus
-	1,  // 6: trizano.hub.v1.WebhookConfig.preset:type_name -> trizano.hub.v1.WebhookPreset
-	22, // 7: trizano.hub.v1.WebhookConfig.headers:type_name -> trizano.hub.v1.WebhookConfig.HeadersEntry
-	23, // 8: trizano.hub.v1.NotifyBinding.bind_time:type_name -> google.protobuf.Timestamp
-	2,  // 9: trizano.hub.v1.NotifyChannelStatus.state:type_name -> trizano.hub.v1.NotifyChannelState
-	23, // 10: trizano.hub.v1.NotifyChannelStatus.bind_expire_time:type_name -> google.protobuf.Timestamp
-	3,  // 11: trizano.hub.v1.ListChannelsResponse.channels:type_name -> trizano.hub.v1.NotifyChannel
-	3,  // 12: trizano.hub.v1.CreateChannelRequest.channel:type_name -> trizano.hub.v1.NotifyChannel
-	3,  // 13: trizano.hub.v1.CreateChannelResponse.channel:type_name -> trizano.hub.v1.NotifyChannel
-	3,  // 14: trizano.hub.v1.UpdateChannelRequest.channel:type_name -> trizano.hub.v1.NotifyChannel
-	3,  // 15: trizano.hub.v1.UpdateChannelResponse.channel:type_name -> trizano.hub.v1.NotifyChannel
-	23, // 16: trizano.hub.v1.StartBindingResponse.expire_time:type_name -> google.protobuf.Timestamp
-	3,  // 17: trizano.hub.v1.NotifyChannelsChanged.channels:type_name -> trizano.hub.v1.NotifyChannel
-	9,  // 18: trizano.hub.v1.NotifyService.ListChannels:input_type -> trizano.hub.v1.ListChannelsRequest
-	11, // 19: trizano.hub.v1.NotifyService.CreateChannel:input_type -> trizano.hub.v1.CreateChannelRequest
-	13, // 20: trizano.hub.v1.NotifyService.UpdateChannel:input_type -> trizano.hub.v1.UpdateChannelRequest
-	15, // 21: trizano.hub.v1.NotifyService.DeleteChannel:input_type -> trizano.hub.v1.DeleteChannelRequest
-	17, // 22: trizano.hub.v1.NotifyService.TestChannel:input_type -> trizano.hub.v1.TestChannelRequest
-	19, // 23: trizano.hub.v1.NotifyService.StartBinding:input_type -> trizano.hub.v1.StartBindingRequest
-	10, // 24: trizano.hub.v1.NotifyService.ListChannels:output_type -> trizano.hub.v1.ListChannelsResponse
-	12, // 25: trizano.hub.v1.NotifyService.CreateChannel:output_type -> trizano.hub.v1.CreateChannelResponse
-	14, // 26: trizano.hub.v1.NotifyService.UpdateChannel:output_type -> trizano.hub.v1.UpdateChannelResponse
-	16, // 27: trizano.hub.v1.NotifyService.DeleteChannel:output_type -> trizano.hub.v1.DeleteChannelResponse
-	18, // 28: trizano.hub.v1.NotifyService.TestChannel:output_type -> trizano.hub.v1.TestChannelResponse
-	20, // 29: trizano.hub.v1.NotifyService.StartBinding:output_type -> trizano.hub.v1.StartBindingResponse
-	24, // [24:30] is the sub-list for method output_type
-	18, // [18:24] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	7,  // 3: trizano.hub.v1.NotifyChannel.webhook:type_name -> trizano.hub.v1.WebhookConfig
+	6,  // 4: trizano.hub.v1.NotifyChannel.weixin:type_name -> trizano.hub.v1.WeixinConfig
+	8,  // 5: trizano.hub.v1.NotifyChannel.binding:type_name -> trizano.hub.v1.NotifyBinding
+	9,  // 6: trizano.hub.v1.NotifyChannel.status:type_name -> trizano.hub.v1.NotifyChannelStatus
+	1,  // 7: trizano.hub.v1.WebhookConfig.preset:type_name -> trizano.hub.v1.WebhookPreset
+	26, // 8: trizano.hub.v1.WebhookConfig.headers:type_name -> trizano.hub.v1.WebhookConfig.HeadersEntry
+	27, // 9: trizano.hub.v1.NotifyBinding.bind_time:type_name -> google.protobuf.Timestamp
+	2,  // 10: trizano.hub.v1.NotifyChannelStatus.state:type_name -> trizano.hub.v1.NotifyChannelState
+	27, // 11: trizano.hub.v1.NotifyChannelStatus.bind_expire_time:type_name -> google.protobuf.Timestamp
+	10, // 12: trizano.hub.v1.NotifyChannelStatus.window:type_name -> trizano.hub.v1.NotifyWindow
+	27, // 13: trizano.hub.v1.NotifyWindow.expire_time:type_name -> google.protobuf.Timestamp
+	3,  // 14: trizano.hub.v1.ListChannelsResponse.channels:type_name -> trizano.hub.v1.NotifyChannel
+	3,  // 15: trizano.hub.v1.CreateChannelRequest.channel:type_name -> trizano.hub.v1.NotifyChannel
+	3,  // 16: trizano.hub.v1.CreateChannelResponse.channel:type_name -> trizano.hub.v1.NotifyChannel
+	3,  // 17: trizano.hub.v1.UpdateChannelRequest.channel:type_name -> trizano.hub.v1.NotifyChannel
+	3,  // 18: trizano.hub.v1.UpdateChannelResponse.channel:type_name -> trizano.hub.v1.NotifyChannel
+	27, // 19: trizano.hub.v1.StartBindingResponse.expire_time:type_name -> google.protobuf.Timestamp
+	3,  // 20: trizano.hub.v1.NotifyChannelsChanged.channels:type_name -> trizano.hub.v1.NotifyChannel
+	11, // 21: trizano.hub.v1.NotifyService.ListChannels:input_type -> trizano.hub.v1.ListChannelsRequest
+	13, // 22: trizano.hub.v1.NotifyService.CreateChannel:input_type -> trizano.hub.v1.CreateChannelRequest
+	15, // 23: trizano.hub.v1.NotifyService.UpdateChannel:input_type -> trizano.hub.v1.UpdateChannelRequest
+	17, // 24: trizano.hub.v1.NotifyService.DeleteChannel:input_type -> trizano.hub.v1.DeleteChannelRequest
+	19, // 25: trizano.hub.v1.NotifyService.TestChannel:input_type -> trizano.hub.v1.TestChannelRequest
+	21, // 26: trizano.hub.v1.NotifyService.StartBinding:input_type -> trizano.hub.v1.StartBindingRequest
+	22, // 27: trizano.hub.v1.NotifyService.SubmitBindingCode:input_type -> trizano.hub.v1.SubmitBindingCodeRequest
+	12, // 28: trizano.hub.v1.NotifyService.ListChannels:output_type -> trizano.hub.v1.ListChannelsResponse
+	14, // 29: trizano.hub.v1.NotifyService.CreateChannel:output_type -> trizano.hub.v1.CreateChannelResponse
+	16, // 30: trizano.hub.v1.NotifyService.UpdateChannel:output_type -> trizano.hub.v1.UpdateChannelResponse
+	18, // 31: trizano.hub.v1.NotifyService.DeleteChannel:output_type -> trizano.hub.v1.DeleteChannelResponse
+	20, // 32: trizano.hub.v1.NotifyService.TestChannel:output_type -> trizano.hub.v1.TestChannelResponse
+	24, // 33: trizano.hub.v1.NotifyService.StartBinding:output_type -> trizano.hub.v1.StartBindingResponse
+	23, // 34: trizano.hub.v1.NotifyService.SubmitBindingCode:output_type -> trizano.hub.v1.SubmitBindingCodeResponse
+	28, // [28:35] is the sub-list for method output_type
+	21, // [21:28] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_trizano_hub_v1_notify_proto_init() }
@@ -1517,6 +1830,7 @@ func file_trizano_hub_v1_notify_proto_init() {
 		(*NotifyChannel_Telegram)(nil),
 		(*NotifyChannel_Lark)(nil),
 		(*NotifyChannel_Webhook)(nil),
+		(*NotifyChannel_Weixin)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1524,7 +1838,7 @@ func file_trizano_hub_v1_notify_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_trizano_hub_v1_notify_proto_rawDesc), len(file_trizano_hub_v1_notify_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   20,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

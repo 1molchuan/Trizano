@@ -175,6 +175,8 @@ func newChannel(ch *hubv1.NotifyChannel) (Channel, error) {
 		return newTelegram(ch)
 	case *hubv1.NotifyChannel_Lark:
 		return newLark(ch)
+	case *hubv1.NotifyChannel_Weixin:
+		return nil, connect.NewError(connect.CodeUnimplemented, "尚未实现")
 	default:
 		return nil, connect.NewError(connect.CodeInvalidArgument, "缺少渠道配置")
 	}
@@ -614,6 +616,10 @@ func (m *Manager) StartBinding(_ context.Context, req *hubv1.StartBindingRequest
 		Code:       code,
 		ExpireTime: timestamppb.New(expire),
 	}, nil
+}
+
+func (m *Manager) SubmitBindingCode(context.Context, *hubv1.SubmitBindingCodeRequest) (*hubv1.SubmitBindingCodeResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "尚未实现")
 }
 
 func (m *Manager) expireBindCode(id, code string) {

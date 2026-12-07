@@ -260,3 +260,100 @@ T、L 只依赖 `channel.go`，用自己的假服务器和假 Inbox 测试。C �
 
 - 真实的 Telegram 和飞书都还没有实测，测试只用了假服务器。待实测的是：飞书 1.0 卡片的按钮回调能否经长连接的 `card.action.trigger` 送到；`update_multi` 卡片能否正常编辑。
 - 绑定码没有限制输错次数。按“个人自托管”的安全强度暂不加：只有在绑定时这个窗口才开着，而且平台本身限制发消息的速率。
+
+## 9. 第二期规格：微信 ClawBot（iLink）
+
+第 7 节的平台限制都成立。第二期的分包与范围：
+
+| 包 | 分支 | 范围 |
+|---|---|---|
+| X 后端 | `feat/nw-backend` | `server/hub/notify/weixin.go`；manager 的扫码绑定、兜底渠道、窗口状态、序号回复；store 迁移；9.6 节的测试 |
+| Y Web | `feat/nw-web` | 设置页的微信类型、二维码、验证数字、窗口状态；只跑 tsc |
+
+基础提交在 `feat/notify-weixin` 上，包含：proto 加了 `WeixinConfig`、`NotifyWindow`、`NotifyChannelStatus` 新增的几个字段、`SubmitBindingCode` RPC；manager 里加了这两处的桩，现在返回 Unimplemented。
+
+### 9.1 iLink 接口
+
+以下按官方插件 `@tencent-weixin/openclaw-weixin` 2.4.10 的源码核对过。
+
+- **公共请求头**：
+  - `Content-Type: application/json`
+  - `AuthorizationType: ilink_bot_token`
+  - `X-WECHAT-UIN`：随机 uint32 转成十进制字符串，再做 base64，每次请求重新生成
+  - `iLink-App-Id: bot`
+  - `iLink-App-ClientVersion: 132106`（即 2.4.10 编码成 `major<<16|minor<<8|patch`）
+  - 有 token 时加 `Authorization: Bearer <bot_token>`
+- **POST 请求体**都带 `"base_info":{"channel_version":"2.4.10","bot_agent":"Trizano"}`。
+- **扫码登录**，固定走 `api_base`（默认 `https://ilinkai.weixin.qq.com`）：
+  - `POST /ilink/bot/get_bot_qrcode?bot_type=3`，body 为 `{"local_token_list":[<已有 token>]}`，返回 `{qrcode, qrcode_img_content}`。`qrcode_img_content` 就是二维码里要放的链接。
+  - `GET /ilink/bot/get_qrcode_status?qrcode=<qrcode>[&verify_code=<数字>]` 是长轮询，客户端超时 35 秒；超时就当作 `wait`，接着轮询。`status` 的取值和处理：
+    - `wait`、`scaned`：继续轮询。
+    - `need_verifycode`：状态里置 `bind_needs_code=true`，等 `SubmitBindingCode` 交来数字，下一次轮询带上 `verify_code`。又一次 `need_verifycode` 说明数字不对，继续等。
+    - `verify_code_blocked` 或 `expired`：重新取二维码，最多刷新 3 次，超过就结束，报错误。
+    - `scaned_but_redirect`：换成 `https://<redirect_host>` 继续轮询。
+    - `binded_redirect`：这个 ClawBot 已经连过，保留现有绑定，结束。
+    - `confirmed`：拿到 `bot_token`、`baseurl`、`ilink_bot_id`、`ilink_user_id`（扫码人）。
+  - 绑定码同样 5 分钟有效。超时或再次调用 `StartBinding` 都结束上一次轮询。
+- **收消息**：`POST <baseurl>/ilink/bot/getupdates`，body 为 `{"get_updates_buf":<上次的值>, base_info}`，客户端超时 35 秒，超时按空结果处理。返回 `{ret, errcode, msgs, get_updates_buf}`，`get_updates_buf` 要保存下来，下次带上。`ret` 或 `errcode` 为 -14 表示登录失效，Receive 直接返回错误，提示重新扫码。
+- **入站消息**：用 `from_user_id` 和 `context_token`。正文取 `item_list` 里 `type=1` 那项的 `text_item.text`；语音取 `voice_item` 的转写文字（字段名照官方插件 `inbound.ts` 核对）。引用的消息在某个 item 的 `ref_msg` 里，ID 优先取 `svr_id`，没有再取 `message_item.msg_id`。
+- **发消息**：`POST <baseurl>/ilink/bot/sendmessage`，body 为 `{"msg":{"from_user_id":"","to_user_id":<绑定者>,"client_id":"trizano-<随机>","message_type":2,"message_state":2,"context_token":<最近一次的>,"item_list":[{"type":1,"text_item":{"text":...}}]}, base_info}`，返回 `{ret, errmsg, message_id}`。`message_id` 和对方引用时的 `svr_id` 是同一个值（官方插件的引用缓存就是这么对应的），作为 `Ref.Message` 保存。`ret=-2` 表示窗口关闭或超了条数。
+- **notifystart / notifystop**：Receive 开始时调 `POST <baseurl>/ilink/bot/msg/notifystart`，失败只记日志；不调 notifystop。
+
+### 9.2 绑定
+
+- 微信渠道没有用户要填的凭据，`Check` 不发请求，返回空串。
+- `StartBinding` 时由 manager 起一个 goroutine 走扫码流程，二维码用 `rsc.io/qr` 生成 PNG，放进 `status.bind_qr_png`，`status.bind_qr_url` 放链接；每有进展就发一次 `NotifyChannelsChanged`。
+- `confirmed` 之后：
+  - `bot_token` 和 `baseurl` 存进 secrets；
+  - binding 设为 `{chat_id: ilink_user_id, user_id: ilink_user_id, display_name: "微信"}`；
+  - 清掉绑定状态，重建渠道。
+- 微信渠道只要启用并且已绑定，就一直跑 Receive：入站消息要刷新窗口。`allow_inbound` 只决定 Inbox 理不理这些消息。
+
+### 9.3 窗口
+
+- **状态**：每个微信渠道持有一份窗口状态，在 manager 里，发送端和接收端共用同一个指针，存进 `notify_channels` 新增的 `state` 列（JSON）。状态包括：`context_token`、`last_inbound`、`sent`、`closed`、`reminded`、`missed`（最多留 20 条标题）、`get_updates_buf`。每次变化就保存，并发一次 `NotifyChannelsChanged`，让设置页上的窗口状态跟着更新。
+- **规则**：
+  - 只有绑定者的消息算数，别人发来的直接丢弃，Inbox 也不交。
+  - 入站消息到达时：更新 `context_token` 和 `last_inbound`，`sent` 清零，`closed` 和 `reminded` 复位。若 `missed` 非空，先回一条汇总，再把消息交给 Inbox。汇总内容：“窗口关闭期间有 N 条通知（已转到兜底渠道 / 没有兜底渠道），最近的：”，后面逐行列标题，最多 10 行。汇总也计入 `sent`。
+  - 窗口开着的条件：有 token、`now < last_inbound+24h`、`sent < 10`、没有 `closed`。
+  - 窗口关着时 Send：把标题记进 `missed`，返回 `ErrWindowClosed`，不发请求。`sendmessage` 返回 -2 也一样，同时把 `closed` 置为 true。
+  - 发通知时，若剩余时间不到 4 小时，或者 `sent >= 8`，就在末尾加一行“回复任意消息续期通知窗口（还剩 X 小时 / Y 条）”，同时把 `reminded` 置为 true。
+  - Receive 每轮长轮询之后检查一次：`now >= last_inbound+20h`、窗口还开着、本窗口还没提醒过，就单独发一条上面那句提醒。
+- **兜底**：manager 的发送 op 收到 `errors.Is(err, ErrWindowClosed)` 时，若配置了 `fallback_channel`，并且那个渠道能发这类通知，就把同一个 Delivery 交给它：建自己的路由，按钮照常带上。`build()` 时校验兜底渠道：必须存在，不能是自己，也不能是微信渠道。删除渠道时，把以它为兜底的渠道的 `fallback_channel` 清空。
+- **状态下发**：`status.window` 照窗口状态填，`limit` 固定为 10。
+
+### 9.4 内容与回复
+
+- 微信只发纯文本：标题、正文、位置、链接各占一行。有按钮时追加“引用这条消息回复序号：1 仅允许本次　2 拒绝”。
+- 微信不能编辑消息，不实现 `Editor`，“已处理”在微信里不改。
+- **序号回复**（manager 通用逻辑，Telegram 和飞书也适用）：`Inbox.Text` 收到引用回复时，若路由带按钮答复，并且文本是 1 到 N 之间的整数，就按 `Press(idx-1)` 处理，不当追问发出去。
+
+### 9.5 Web（Y）
+
+- 渠道类型加“微信”。表单内容：
+  - 兜底渠道下拉框：列出当前入口的非微信渠道，加一项“不转发”；
+  - “高级”里放 iLink 地址；
+  - 一段说明：要先在手机微信里开通 ClawBot；机器人只能在你最近一次给它发消息后 24 小时内发通知，每个窗口约 10 条；关闭期间的通知转到兜底渠道，下次你说话时补一条汇总。
+- 微信渠道的“绑定”按钮叫“扫码绑定”。点了以后显示 `bind_qr_png`（`data:image/png;base64,...`），配“在手机上打开”的链接（`bind_qr_url`）和倒计时。`bind_needs_code` 为 true 时，显示数字输入框和提交按钮（调 `SubmitBindingCode`）。绑定完成后提示“给 ClawBot 发一句话以打开通知窗口”。
+- 渠道行的状态里加窗口信息：
+  - 没有 `window.expire_time`：“等你给 ClawBot 发第一句话”；
+  - 窗口开着：“通知窗口还剩 X 小时 · 已发 sent/limit”；
+  - 窗口已关：“窗口已关闭，错过 N 条，给 ClawBot 发任意消息恢复”。
+- 测试按钮对微信同样要求已绑定。
+
+### 9.6 测试（只写这些）
+
+1. X：`server/hub/notify/weixin_test.go`，用假 iLink（`httptest`）和假 Inbox，覆盖：
+   - 扫码流程：`wait → need_verifycode → 提交数字 → confirmed`，拿到 token、baseurl 和 user；
+   - 入站消息打开窗口，Inbox 收到的 `quoted` 是 `svr_id`；
+   - Send 带上 context_token，按钮渲染成序号；
+   - 返回 -2 之后，Send 返回 `ErrWindowClosed` 并记下 missed；
+   - 下一条入站消息先触发汇总；
+   - 剩余时间不到 4 小时时追加提醒行（窗口状态里的 `now` 可以换成测试时钟）；
+   - getupdates 返回 -14 时 Receive 返回错误。
+2. X：`server/hub/notify_weixin_e2e_test.go`，经 hub，用假 iLink 加一个 CUSTOM webhook 作兜底：
+   - 建微信渠道，`StartBinding`，状态里有二维码，假服务器确认后出现 binding；
+   - 注入一条入站消息，fakeclaude 发起权限请求，sendmessage 的正文带序号；
+   - 注入一条引用回复“1”，提示被回答；
+   - 让假服务器对 sendmessage 返回 -2，下一条完成通知进了 webhook；
+   - 再注入一条入站消息，收到汇总。

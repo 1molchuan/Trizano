@@ -39,6 +39,9 @@ const (
 	NotifyServiceTestChannelProcedure = "/trizano.hub.v1.NotifyService/TestChannel"
 	// NotifyServiceStartBindingProcedure is the procedure name of the NotifyService's StartBinding RPC.
 	NotifyServiceStartBindingProcedure = "/trizano.hub.v1.NotifyService/StartBinding"
+	// NotifyServiceSubmitBindingCodeProcedure is the procedure name of the NotifyService's
+	// SubmitBindingCode RPC.
+	NotifyServiceSubmitBindingCodeProcedure = "/trizano.hub.v1.NotifyService/SubmitBindingCode"
 )
 
 var (
@@ -84,6 +87,13 @@ var (
 			Procedure:  NotifyServiceStartBindingProcedure,
 		}
 	})
+	notifyServiceSubmitBindingCodeSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_hub_v1_notify_proto.Services().ByName("NotifyService").Methods().ByName("SubmitBindingCode"),
+			Procedure:  NotifyServiceSubmitBindingCodeProcedure,
+		}
+	})
 )
 
 // NotifyServiceClient is a client for the trizano.hub.v1.NotifyService service.
@@ -99,8 +109,13 @@ type NotifyServiceClient interface {
 	TestChannel(context.Context, *v1.TestChannelRequest) (*v1.TestChannelResponse, error)
 	// Starts binding a bot to the owner's chat: the owner sends "/bind <code>"
 	// to the bot before the code expires. A new code replaces the old one.
-	// Progress and the binding arrive as NotifyChannelsChanged.
+	// WeChat channels are bound by scanning instead: the QR code comes in the
+	// channel's status, and the code in the response is empty. Progress and
+	// the binding arrive as NotifyChannelsChanged.
 	StartBinding(context.Context, *v1.StartBindingRequest) (*v1.StartBindingResponse, error)
+	// Sends the number WeChat shows after a scan, while the status asks for
+	// it (bind_needs_code). A wrong number asks again.
+	SubmitBindingCode(context.Context, *v1.SubmitBindingCodeRequest) (*v1.SubmitBindingCodeResponse, error)
 }
 
 // NewNotifyServiceClient constructs a client for the trizano.hub.v1.NotifyService service. Multiple
@@ -122,8 +137,13 @@ type NotifyServiceHandler interface {
 	TestChannel(context.Context, *v1.TestChannelRequest) (*v1.TestChannelResponse, error)
 	// Starts binding a bot to the owner's chat: the owner sends "/bind <code>"
 	// to the bot before the code expires. A new code replaces the old one.
-	// Progress and the binding arrive as NotifyChannelsChanged.
+	// WeChat channels are bound by scanning instead: the QR code comes in the
+	// channel's status, and the code in the response is empty. Progress and
+	// the binding arrive as NotifyChannelsChanged.
 	StartBinding(context.Context, *v1.StartBindingRequest) (*v1.StartBindingResponse, error)
+	// Sends the number WeChat shows after a scan, while the status asks for
+	// it (bind_needs_code). A wrong number asks again.
+	SubmitBindingCode(context.Context, *v1.SubmitBindingCodeRequest) (*v1.SubmitBindingCodeResponse, error)
 }
 
 // RegisterNotifyServiceHandler registers svc as the trizano.hub.v1.NotifyService implementation on
@@ -137,6 +157,7 @@ func RegisterNotifyServiceHandler(server *connect.Server, svc NotifyServiceHandl
 		connect.Method{Spec: notifyServiceDeleteChannelSpec(), Handler: adapter.deleteChannel},
 		connect.Method{Spec: notifyServiceTestChannelSpec(), Handler: adapter.testChannel},
 		connect.Method{Spec: notifyServiceStartBindingSpec(), Handler: adapter.startBinding},
+		connect.Method{Spec: notifyServiceSubmitBindingCodeSpec(), Handler: adapter.submitBindingCode},
 	)
 }
 
@@ -165,6 +186,10 @@ func (UnimplementedNotifyServiceHandler) TestChannel(context.Context, *v1.TestCh
 
 func (UnimplementedNotifyServiceHandler) StartBinding(context.Context, *v1.StartBindingRequest) (*v1.StartBindingResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.hub.v1.NotifyService.StartBinding is not implemented")
+}
+
+func (UnimplementedNotifyServiceHandler) SubmitBindingCode(context.Context, *v1.SubmitBindingCodeRequest) (*v1.SubmitBindingCodeResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.hub.v1.NotifyService.SubmitBindingCode is not implemented")
 }
 
 type notifyServiceClient struct {
@@ -214,6 +239,14 @@ func (c *notifyServiceClient) TestChannel(ctx context.Context, req *v1.TestChann
 func (c *notifyServiceClient) StartBinding(ctx context.Context, req *v1.StartBindingRequest) (*v1.StartBindingResponse, error) {
 	var res v1.StartBindingResponse
 	if err := c.client.CallUnary(ctx, notifyServiceStartBindingSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *notifyServiceClient) SubmitBindingCode(ctx context.Context, req *v1.SubmitBindingCodeRequest) (*v1.SubmitBindingCodeResponse, error) {
+	var res v1.SubmitBindingCodeResponse
+	if err := c.client.CallUnary(ctx, notifyServiceSubmitBindingCodeSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -287,6 +320,18 @@ func (h notifyServiceHandler) startBinding(ctx context.Context, _ connect.Spec, 
 		return err
 	}
 	res, err := h.svc.StartBinding(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h notifyServiceHandler) submitBindingCode(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SubmitBindingCodeRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SubmitBindingCode(ctx, &req)
 	if err != nil {
 		return err
 	}

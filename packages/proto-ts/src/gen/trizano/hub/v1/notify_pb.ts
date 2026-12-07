@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file trizano/hub/v1/notify.proto.
  */
 export const file_trizano_hub_v1_notify: GenFile = /*@__PURE__*/
-  fileDesc("Cht0cml6YW5vL2h1Yi92MS9ub3RpZnkucHJvdG8SDnRyaXphbm8uaHViLnYxIqsDCg1Ob3RpZnlDaGFubmVsEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSDwoHZW5hYmxlZBgDIAEoCBIqCgZldmVudHMYBCADKA4yGi50cml6YW5vLmh1Yi52MS5Ob3RpY2VLaW5kEhsKE2lucHV0X2RlbGF5X3NlY29uZHMYBSABKAUSFQoNYWxsb3dfaW5ib3VuZBgGIAEoCBIyCgh0ZWxlZ3JhbRgKIAEoCzIeLnRyaXphbm8uaHViLnYxLlRlbGVncmFtQ29uZmlnSAASKgoEbGFyaxgLIAEoCzIaLnRyaXphbm8uaHViLnYxLkxhcmtDb25maWdIABIwCgd3ZWJob29rGAwgASgLMh0udHJpemFuby5odWIudjEuV2ViaG9va0NvbmZpZ0gAEi4KB2JpbmRpbmcYFCABKAsyHS50cml6YW5vLmh1Yi52MS5Ob3RpZnlCaW5kaW5nEjMKBnN0YXR1cxgVIAEoCzIjLnRyaXphbm8uaHViLnYxLk5vdGlmeUNoYW5uZWxTdGF0dXMSCwoDYm90GBYgASgJQggKBmNvbmZpZyJfCg5UZWxlZ3JhbUNvbmZpZxIRCglib3RfdG9rZW4YASABKAkSFQoNaGFzX2JvdF90b2tlbhgCIAEoCBIRCglwcm94eV91cmwYAyABKAkSEAoIYXBpX2Jhc2UYBCABKAkiWgoKTGFya0NvbmZpZxIOCgZhcHBfaWQYASABKAkSEgoKYXBwX3NlY3JldBgCIAEoCRIWCg5oYXNfYXBwX3NlY3JldBgDIAEoCBIQCghhcGlfYmFzZRgEIAEoCSKOAgoNV2ViaG9va0NvbmZpZxItCgZwcmVzZXQYASABKA4yHS50cml6YW5vLmh1Yi52MS5XZWJob29rUHJlc2V0EgsKA3VybBgCIAEoCRIPCgdoYXNfdXJsGAMgASgIEjsKB2hlYWRlcnMYBCADKAsyKi50cml6YW5vLmh1Yi52MS5XZWJob29rQ29uZmlnLkhlYWRlcnNFbnRyeRIVCg1ib2R5X3RlbXBsYXRlGAUgASgJEhMKC3NpZ25fc2VjcmV0GAYgASgJEhcKD2hhc19zaWduX3NlY3JldBgHIAEoCBouCgxIZWFkZXJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJ2Cg1Ob3RpZnlCaW5kaW5nEg8KB2NoYXRfaWQYASABKAkSDwoHdXNlcl9pZBgCIAEoCRIUCgxkaXNwbGF5X25hbWUYAyABKAkSLQoJYmluZF90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKgAQoTTm90aWZ5Q2hhbm5lbFN0YXR1cxIxCgVzdGF0ZRgBIAEoDjIiLnRyaXphbm8uaHViLnYxLk5vdGlmeUNoYW5uZWxTdGF0ZRINCgVlcnJvchgCIAEoCRIRCgliaW5kX2NvZGUYAyABKAkSNAoQYmluZF9leHBpcmVfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiFQoTTGlzdENoYW5uZWxzUmVxdWVzdCJHChRMaXN0Q2hhbm5lbHNSZXNwb25zZRIvCghjaGFubmVscxgBIAMoCzIdLnRyaXphbm8uaHViLnYxLk5vdGlmeUNoYW5uZWwiRgoUQ3JlYXRlQ2hhbm5lbFJlcXVlc3QSLgoHY2hhbm5lbBgBIAEoCzIdLnRyaXphbm8uaHViLnYxLk5vdGlmeUNoYW5uZWwiRwoVQ3JlYXRlQ2hhbm5lbFJlc3BvbnNlEi4KB2NoYW5uZWwYASABKAsyHS50cml6YW5vLmh1Yi52MS5Ob3RpZnlDaGFubmVsIkYKFFVwZGF0ZUNoYW5uZWxSZXF1ZXN0Ei4KB2NoYW5uZWwYASABKAsyHS50cml6YW5vLmh1Yi52MS5Ob3RpZnlDaGFubmVsIkcKFVVwZGF0ZUNoYW5uZWxSZXNwb25zZRIuCgdjaGFubmVsGAEgASgLMh0udHJpemFuby5odWIudjEuTm90aWZ5Q2hhbm5lbCIkChREZWxldGVDaGFubmVsUmVxdWVzdBIMCgRuYW1lGAEgASgJIhcKFURlbGV0ZUNoYW5uZWxSZXNwb25zZSIiChJUZXN0Q2hhbm5lbFJlcXVlc3QSDAoEbmFtZRgBIAEoCSIVChNUZXN0Q2hhbm5lbFJlc3BvbnNlIiMKE1N0YXJ0QmluZGluZ1JlcXVlc3QSDAoEbmFtZRgBIAEoCSJVChRTdGFydEJpbmRpbmdSZXNwb25zZRIMCgRjb2RlGAEgASgJEi8KC2V4cGlyZV90aW1lGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJIChVOb3RpZnlDaGFubmVsc0NoYW5nZWQSLwoIY2hhbm5lbHMYASADKAsyHS50cml6YW5vLmh1Yi52MS5Ob3RpZnlDaGFubmVsKnMKCk5vdGljZUtpbmQSGwoXTk9USUNFX0tJTkRfVU5TUEVDSUZJRUQQABIVChFOT1RJQ0VfS0lORF9JTlBVVBABEhkKFU5PVElDRV9LSU5EX0NPTVBMRVRFRBACEhYKEk5PVElDRV9LSU5EX0ZBSUxFRBADKtoBCg1XZWJob29rUHJlc2V0Eh4KGldFQkhPT0tfUFJFU0VUX1VOU1BFQ0lGSUVEEAASGQoVV0VCSE9PS19QUkVTRVRfQ1VTVE9NEAESHQoZV0VCSE9PS19QUkVTRVRfU0VSVkVSQ0hBThACEhsKF1dFQkhPT0tfUFJFU0VUX0xBUktfQk9UEAMSHAoYV0VCSE9PS19QUkVTRVRfV0VDT01fQk9UEAQSGwoXV0VCSE9PS19QUkVTRVRfRElOR1RBTEsQBRIXChNXRUJIT09LX1BSRVNFVF9OVEZZEAYqwQEKEk5vdGlmeUNoYW5uZWxTdGF0ZRIkCiBOT1RJRllfQ0hBTk5FTF9TVEFURV9VTlNQRUNJRklFRBAAEiAKHE5PVElGWV9DSEFOTkVMX1NUQVRFX1NUT1BQRUQQARIjCh9OT1RJRllfQ0hBTk5FTF9TVEFURV9DT05ORUNUSU5HEAISHgoaTk9USUZZX0NIQU5ORUxfU1RBVEVfUkVBRFkQAxIeChpOT1RJRllfQ0hBTk5FTF9TVEFURV9FUlJPUhAEMrcECg1Ob3RpZnlTZXJ2aWNlElkKDExpc3RDaGFubmVscxIjLnRyaXphbm8uaHViLnYxLkxpc3RDaGFubmVsc1JlcXVlc3QaJC50cml6YW5vLmh1Yi52MS5MaXN0Q2hhbm5lbHNSZXNwb25zZRJcCg1DcmVhdGVDaGFubmVsEiQudHJpemFuby5odWIudjEuQ3JlYXRlQ2hhbm5lbFJlcXVlc3QaJS50cml6YW5vLmh1Yi52MS5DcmVhdGVDaGFubmVsUmVzcG9uc2USXAoNVXBkYXRlQ2hhbm5lbBIkLnRyaXphbm8uaHViLnYxLlVwZGF0ZUNoYW5uZWxSZXF1ZXN0GiUudHJpemFuby5odWIudjEuVXBkYXRlQ2hhbm5lbFJlc3BvbnNlElwKDURlbGV0ZUNoYW5uZWwSJC50cml6YW5vLmh1Yi52MS5EZWxldGVDaGFubmVsUmVxdWVzdBolLnRyaXphbm8uaHViLnYxLkRlbGV0ZUNoYW5uZWxSZXNwb25zZRJWCgtUZXN0Q2hhbm5lbBIiLnRyaXphbm8uaHViLnYxLlRlc3RDaGFubmVsUmVxdWVzdBojLnRyaXphbm8uaHViLnYxLlRlc3RDaGFubmVsUmVzcG9uc2USWQoMU3RhcnRCaW5kaW5nEiMudHJpemFuby5odWIudjEuU3RhcnRCaW5kaW5nUmVxdWVzdBokLnRyaXphbm8uaHViLnYxLlN0YXJ0QmluZGluZ1Jlc3BvbnNlQrkBChJjb20udHJpemFuby5odWIudjFCC05vdGlmeVByb3RvUAFaPGdpdGh1Yi5jb20vMW1vbGNodWFuL3RyaXphbm8vc2VydmVyL2dlbi90cml6YW5vL2h1Yi92MTtodWJ2MaICA1RIWKoCDlRyaXphbm8uSHViLlYxygIOVHJpemFub1xIdWJcVjHiAhpUcml6YW5vXEh1YlxWMVxHUEJNZXRhZGF0YeoCEFRyaXphbm86Okh1Yjo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("Cht0cml6YW5vL2h1Yi92MS9ub3RpZnkucHJvdG8SDnRyaXphbm8uaHViLnYxItsDCg1Ob3RpZnlDaGFubmVsEgwKBG5hbWUYASABKAkSDQoFdGl0bGUYAiABKAkSDwoHZW5hYmxlZBgDIAEoCBIqCgZldmVudHMYBCADKA4yGi50cml6YW5vLmh1Yi52MS5Ob3RpY2VLaW5kEhsKE2lucHV0X2RlbGF5X3NlY29uZHMYBSABKAUSFQoNYWxsb3dfaW5ib3VuZBgGIAEoCBIyCgh0ZWxlZ3JhbRgKIAEoCzIeLnRyaXphbm8uaHViLnYxLlRlbGVncmFtQ29uZmlnSAASKgoEbGFyaxgLIAEoCzIaLnRyaXphbm8uaHViLnYxLkxhcmtDb25maWdIABIwCgd3ZWJob29rGAwgASgLMh0udHJpemFuby5odWIudjEuV2ViaG9va0NvbmZpZ0gAEi4KBndlaXhpbhgNIAEoCzIcLnRyaXphbm8uaHViLnYxLldlaXhpbkNvbmZpZ0gAEi4KB2JpbmRpbmcYFCABKAsyHS50cml6YW5vLmh1Yi52MS5Ob3RpZnlCaW5kaW5nEjMKBnN0YXR1cxgVIAEoCzIjLnRyaXphbm8uaHViLnYxLk5vdGlmeUNoYW5uZWxTdGF0dXMSCwoDYm90GBYgASgJQggKBmNvbmZpZyJfCg5UZWxlZ3JhbUNvbmZpZxIRCglib3RfdG9rZW4YASABKAkSFQoNaGFzX2JvdF90b2tlbhgCIAEoCBIRCglwcm94eV91cmwYAyABKAkSEAoIYXBpX2Jhc2UYBCABKAkiWgoKTGFya0NvbmZpZxIOCgZhcHBfaWQYASABKAkSEgoKYXBwX3NlY3JldBgCIAEoCRIWCg5oYXNfYXBwX3NlY3JldBgDIAEoCBIQCghhcGlfYmFzZRgEIAEoCSJRCgxXZWl4aW5Db25maWcSFQoNaGFzX2JvdF90b2tlbhgBIAEoCBIYChBmYWxsYmFja19jaGFubmVsGAIgASgJEhAKCGFwaV9iYXNlGAMgASgJIo4CCg1XZWJob29rQ29uZmlnEi0KBnByZXNldBgBIAEoDjIdLnRyaXphbm8uaHViLnYxLldlYmhvb2tQcmVzZXQSCwoDdXJsGAIgASgJEg8KB2hhc191cmwYAyABKAgSOwoHaGVhZGVycxgEIAMoCzIqLnRyaXphbm8uaHViLnYxLldlYmhvb2tDb25maWcuSGVhZGVyc0VudHJ5EhUKDWJvZHlfdGVtcGxhdGUYBSABKAkSEwoLc2lnbl9zZWNyZXQYBiABKAkSFwoPaGFzX3NpZ25fc2VjcmV0GAcgASgIGi4KDEhlYWRlcnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBInYKDU5vdGlmeUJpbmRpbmcSDwoHY2hhdF9pZBgBIAEoCRIPCgd1c2VyX2lkGAIgASgJEhQKDGRpc3BsYXlfbmFtZRgDIAEoCRItCgliaW5kX3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIpECChNOb3RpZnlDaGFubmVsU3RhdHVzEjEKBXN0YXRlGAEgASgOMiIudHJpemFuby5odWIudjEuTm90aWZ5Q2hhbm5lbFN0YXRlEg0KBWVycm9yGAIgASgJEhEKCWJpbmRfY29kZRgDIAEoCRI0ChBiaW5kX2V4cGlyZV90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBITCgtiaW5kX3FyX3BuZxgFIAEoDBITCgtiaW5kX3FyX3VybBgGIAEoCRIXCg9iaW5kX25lZWRzX2NvZGUYByABKAgSLAoGd2luZG93GAggASgLMhwudHJpemFuby5odWIudjEuTm90aWZ5V2luZG93ImwKDE5vdGlmeVdpbmRvdxIvCgtleHBpcmVfdGltZRgBIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDAoEc2VudBgCIAEoBRINCgVsaW1pdBgDIAEoBRIOCgZtaXNzZWQYBCABKAUiFQoTTGlzdENoYW5uZWxzUmVxdWVzdCJHChRMaXN0Q2hhbm5lbHNSZXNwb25zZRIvCghjaGFubmVscxgBIAMoCzIdLnRyaXphbm8uaHViLnYxLk5vdGlmeUNoYW5uZWwiRgoUQ3JlYXRlQ2hhbm5lbFJlcXVlc3QSLgoHY2hhbm5lbBgBIAEoCzIdLnRyaXphbm8uaHViLnYxLk5vdGlmeUNoYW5uZWwiRwoVQ3JlYXRlQ2hhbm5lbFJlc3BvbnNlEi4KB2NoYW5uZWwYASABKAsyHS50cml6YW5vLmh1Yi52MS5Ob3RpZnlDaGFubmVsIkYKFFVwZGF0ZUNoYW5uZWxSZXF1ZXN0Ei4KB2NoYW5uZWwYASABKAsyHS50cml6YW5vLmh1Yi52MS5Ob3RpZnlDaGFubmVsIkcKFVVwZGF0ZUNoYW5uZWxSZXNwb25zZRIuCgdjaGFubmVsGAEgASgLMh0udHJpemFuby5odWIudjEuTm90aWZ5Q2hhbm5lbCIkChREZWxldGVDaGFubmVsUmVxdWVzdBIMCgRuYW1lGAEgASgJIhcKFURlbGV0ZUNoYW5uZWxSZXNwb25zZSIiChJUZXN0Q2hhbm5lbFJlcXVlc3QSDAoEbmFtZRgBIAEoCSIVChNUZXN0Q2hhbm5lbFJlc3BvbnNlIiMKE1N0YXJ0QmluZGluZ1JlcXVlc3QSDAoEbmFtZRgBIAEoCSI2ChhTdWJtaXRCaW5kaW5nQ29kZVJlcXVlc3QSDAoEbmFtZRgBIAEoCRIMCgRjb2RlGAIgASgJIhsKGVN1Ym1pdEJpbmRpbmdDb2RlUmVzcG9uc2UiVQoUU3RhcnRCaW5kaW5nUmVzcG9uc2USDAoEY29kZRgBIAEoCRIvCgtleHBpcmVfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiSAoVTm90aWZ5Q2hhbm5lbHNDaGFuZ2VkEi8KCGNoYW5uZWxzGAEgAygLMh0udHJpemFuby5odWIudjEuTm90aWZ5Q2hhbm5lbCpzCgpOb3RpY2VLaW5kEhsKF05PVElDRV9LSU5EX1VOU1BFQ0lGSUVEEAASFQoRTk9USUNFX0tJTkRfSU5QVVQQARIZChVOT1RJQ0VfS0lORF9DT01QTEVURUQQAhIWChJOT1RJQ0VfS0lORF9GQUlMRUQQAyraAQoNV2ViaG9va1ByZXNldBIeChpXRUJIT09LX1BSRVNFVF9VTlNQRUNJRklFRBAAEhkKFVdFQkhPT0tfUFJFU0VUX0NVU1RPTRABEh0KGVdFQkhPT0tfUFJFU0VUX1NFUlZFUkNIQU4QAhIbChdXRUJIT09LX1BSRVNFVF9MQVJLX0JPVBADEhwKGFdFQkhPT0tfUFJFU0VUX1dFQ09NX0JPVBAEEhsKF1dFQkhPT0tfUFJFU0VUX0RJTkdUQUxLEAUSFwoTV0VCSE9PS19QUkVTRVRfTlRGWRAGKsEBChJOb3RpZnlDaGFubmVsU3RhdGUSJAogTk9USUZZX0NIQU5ORUxfU1RBVEVfVU5TUEVDSUZJRUQQABIgChxOT1RJRllfQ0hBTk5FTF9TVEFURV9TVE9QUEVEEAESIwofTk9USUZZX0NIQU5ORUxfU1RBVEVfQ09OTkVDVElORxACEh4KGk5PVElGWV9DSEFOTkVMX1NUQVRFX1JFQURZEAMSHgoaTk9USUZZX0NIQU5ORUxfU1RBVEVfRVJST1IQBDKhBQoNTm90aWZ5U2VydmljZRJZCgxMaXN0Q2hhbm5lbHMSIy50cml6YW5vLmh1Yi52MS5MaXN0Q2hhbm5lbHNSZXF1ZXN0GiQudHJpemFuby5odWIudjEuTGlzdENoYW5uZWxzUmVzcG9uc2USXAoNQ3JlYXRlQ2hhbm5lbBIkLnRyaXphbm8uaHViLnYxLkNyZWF0ZUNoYW5uZWxSZXF1ZXN0GiUudHJpemFuby5odWIudjEuQ3JlYXRlQ2hhbm5lbFJlc3BvbnNlElwKDVVwZGF0ZUNoYW5uZWwSJC50cml6YW5vLmh1Yi52MS5VcGRhdGVDaGFubmVsUmVxdWVzdBolLnRyaXphbm8uaHViLnYxLlVwZGF0ZUNoYW5uZWxSZXNwb25zZRJcCg1EZWxldGVDaGFubmVsEiQudHJpemFuby5odWIudjEuRGVsZXRlQ2hhbm5lbFJlcXVlc3QaJS50cml6YW5vLmh1Yi52MS5EZWxldGVDaGFubmVsUmVzcG9uc2USVgoLVGVzdENoYW5uZWwSIi50cml6YW5vLmh1Yi52MS5UZXN0Q2hhbm5lbFJlcXVlc3QaIy50cml6YW5vLmh1Yi52MS5UZXN0Q2hhbm5lbFJlc3BvbnNlElkKDFN0YXJ0QmluZGluZxIjLnRyaXphbm8uaHViLnYxLlN0YXJ0QmluZGluZ1JlcXVlc3QaJC50cml6YW5vLmh1Yi52MS5TdGFydEJpbmRpbmdSZXNwb25zZRJoChFTdWJtaXRCaW5kaW5nQ29kZRIoLnRyaXphbm8uaHViLnYxLlN1Ym1pdEJpbmRpbmdDb2RlUmVxdWVzdBopLnRyaXphbm8uaHViLnYxLlN1Ym1pdEJpbmRpbmdDb2RlUmVzcG9uc2VCuQEKEmNvbS50cml6YW5vLmh1Yi52MUILTm90aWZ5UHJvdG9QAVo8Z2l0aHViLmNvbS8xbW9sY2h1YW4vdHJpemFuby9zZXJ2ZXIvZ2VuL3RyaXphbm8vaHViL3YxO2h1YnYxogIDVEhYqgIOVHJpemFuby5IdWIuVjHKAg5Ucml6YW5vXEh1YlxWMeICGlRyaXphbm9cSHViXFYxXEdQQk1ldGFkYXRh6gIQVHJpemFubzo6SHViOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message trizano.hub.v1.NotifyChannel
@@ -79,6 +79,12 @@ export type NotifyChannel = Message<"trizano.hub.v1.NotifyChannel"> & {
      */
     value: WebhookConfig;
     case: "webhook";
+  } | {
+    /**
+     * @generated from field: trizano.hub.v1.WeixinConfig weixin = 13;
+     */
+    value: WeixinConfig;
+    case: "weixin";
   } | { case: undefined; value?: undefined };
 
   /**
@@ -194,6 +200,46 @@ export const LarkConfigSchema: GenMessage<LarkConfig> = /*@__PURE__*/
   messageDesc(file_trizano_hub_v1_notify, 2);
 
 /**
+ * Personal WeChat through ClawBot (iLink), bound by scanning a QR code with
+ * WeChat. The bot may only write within 24 hours of the owner's last
+ * message, and a limited number of times in that window; notices it cannot
+ * send go to fallback_channel, and the owner gets a summary of them with
+ * the next message.
+ *
+ * @generated from message trizano.hub.v1.WeixinConfig
+ */
+export type WeixinConfig = Message<"trizano.hub.v1.WeixinConfig"> & {
+  /**
+   * Whether a scan logged the bot in. Output only.
+   *
+   * @generated from field: bool has_bot_token = 1;
+   */
+  hasBotToken: boolean;
+
+  /**
+   * Name of the channel that takes notices while the window is closed;
+   * empty to only count them. Neither this channel nor another WeChat one.
+   *
+   * @generated from field: string fallback_channel = 2;
+   */
+  fallbackChannel: string;
+
+  /**
+   * iLink base for the QR login; empty for https://ilinkai.weixin.qq.com.
+   *
+   * @generated from field: string api_base = 3;
+   */
+  apiBase: string;
+};
+
+/**
+ * Describes the message trizano.hub.v1.WeixinConfig.
+ * Use `create(WeixinConfigSchema)` to create a new message.
+ */
+export const WeixinConfigSchema: GenMessage<WeixinConfig> = /*@__PURE__*/
+  messageDesc(file_trizano_hub_v1_notify, 3);
+
+/**
  * @generated from message trizano.hub.v1.WebhookConfig
  */
 export type WebhookConfig = Message<"trizano.hub.v1.WebhookConfig"> & {
@@ -247,7 +293,7 @@ export type WebhookConfig = Message<"trizano.hub.v1.WebhookConfig"> & {
  * Use `create(WebhookConfigSchema)` to create a new message.
  */
 export const WebhookConfigSchema: GenMessage<WebhookConfig> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_notify, 3);
+  messageDesc(file_trizano_hub_v1_notify, 4);
 
 /**
  * @generated from message trizano.hub.v1.NotifyBinding
@@ -284,7 +330,7 @@ export type NotifyBinding = Message<"trizano.hub.v1.NotifyBinding"> & {
  * Use `create(NotifyBindingSchema)` to create a new message.
  */
 export const NotifyBindingSchema: GenMessage<NotifyBinding> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_notify, 4);
+  messageDesc(file_trizano_hub_v1_notify, 5);
 
 /**
  * @generated from message trizano.hub.v1.NotifyChannelStatus
@@ -314,6 +360,34 @@ export type NotifyChannelStatus = Message<"trizano.hub.v1.NotifyChannelStatus"> 
    * @generated from field: google.protobuf.Timestamp bind_expire_time = 4;
    */
   bindExpireTime?: Timestamp | undefined;
+
+  /**
+   * WeChat while binding: the QR code to scan as PNG, and the link it holds
+   * for opening on the phone itself.
+   *
+   * @generated from field: bytes bind_qr_png = 5;
+   */
+  bindQrPng: Uint8Array;
+
+  /**
+   * @generated from field: string bind_qr_url = 6;
+   */
+  bindQrUrl: string;
+
+  /**
+   * WeChat after the scan: the number WeChat shows is to be sent with
+   * SubmitBindingCode.
+   *
+   * @generated from field: bool bind_needs_code = 7;
+   */
+  bindNeedsCode: boolean;
+
+  /**
+   * WeChat only: when the bot may write.
+   *
+   * @generated from field: trizano.hub.v1.NotifyWindow window = 8;
+   */
+  window?: NotifyWindow | undefined;
 };
 
 /**
@@ -321,7 +395,49 @@ export type NotifyChannelStatus = Message<"trizano.hub.v1.NotifyChannelStatus"> 
  * Use `create(NotifyChannelStatusSchema)` to create a new message.
  */
 export const NotifyChannelStatusSchema: GenMessage<NotifyChannelStatus> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_notify, 5);
+  messageDesc(file_trizano_hub_v1_notify, 6);
+
+/**
+ * NotifyWindow is when a WeChat bot may write: for 24 hours from the owner's
+ * last message, up to `limit` messages.
+ *
+ * @generated from message trizano.hub.v1.NotifyWindow
+ */
+export type NotifyWindow = Message<"trizano.hub.v1.NotifyWindow"> & {
+  /**
+   * Unset until the owner first writes after binding.
+   *
+   * @generated from field: google.protobuf.Timestamp expire_time = 1;
+   */
+  expireTime?: Timestamp | undefined;
+
+  /**
+   * Messages sent in this window, and how many it allows.
+   *
+   * @generated from field: int32 sent = 2;
+   */
+  sent: number;
+
+  /**
+   * @generated from field: int32 limit = 3;
+   */
+  limit: number;
+
+  /**
+   * Notices that could not be sent since the window closed; summed up when
+   * the owner writes again.
+   *
+   * @generated from field: int32 missed = 4;
+   */
+  missed: number;
+};
+
+/**
+ * Describes the message trizano.hub.v1.NotifyWindow.
+ * Use `create(NotifyWindowSchema)` to create a new message.
+ */
+export const NotifyWindowSchema: GenMessage<NotifyWindow> = /*@__PURE__*/
+  messageDesc(file_trizano_hub_v1_notify, 7);
 
 /**
  * @generated from message trizano.hub.v1.ListChannelsRequest
@@ -334,7 +450,7 @@ export type ListChannelsRequest = Message<"trizano.hub.v1.ListChannelsRequest"> 
  * Use `create(ListChannelsRequestSchema)` to create a new message.
  */
 export const ListChannelsRequestSchema: GenMessage<ListChannelsRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_notify, 6);
+  messageDesc(file_trizano_hub_v1_notify, 8);
 
 /**
  * @generated from message trizano.hub.v1.ListChannelsResponse
@@ -351,7 +467,7 @@ export type ListChannelsResponse = Message<"trizano.hub.v1.ListChannelsResponse"
  * Use `create(ListChannelsResponseSchema)` to create a new message.
  */
 export const ListChannelsResponseSchema: GenMessage<ListChannelsResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_notify, 7);
+  messageDesc(file_trizano_hub_v1_notify, 9);
 
 /**
  * @generated from message trizano.hub.v1.CreateChannelRequest
@@ -370,7 +486,7 @@ export type CreateChannelRequest = Message<"trizano.hub.v1.CreateChannelRequest"
  * Use `create(CreateChannelRequestSchema)` to create a new message.
  */
 export const CreateChannelRequestSchema: GenMessage<CreateChannelRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_notify, 8);
+  messageDesc(file_trizano_hub_v1_notify, 10);
 
 /**
  * @generated from message trizano.hub.v1.CreateChannelResponse
@@ -387,7 +503,7 @@ export type CreateChannelResponse = Message<"trizano.hub.v1.CreateChannelRespons
  * Use `create(CreateChannelResponseSchema)` to create a new message.
  */
 export const CreateChannelResponseSchema: GenMessage<CreateChannelResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_notify, 9);
+  messageDesc(file_trizano_hub_v1_notify, 11);
 
 /**
  * @generated from message trizano.hub.v1.UpdateChannelRequest
@@ -406,7 +522,7 @@ export type UpdateChannelRequest = Message<"trizano.hub.v1.UpdateChannelRequest"
  * Use `create(UpdateChannelRequestSchema)` to create a new message.
  */
 export const UpdateChannelRequestSchema: GenMessage<UpdateChannelRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_notify, 10);
+  messageDesc(file_trizano_hub_v1_notify, 12);
 
 /**
  * @generated from message trizano.hub.v1.UpdateChannelResponse
@@ -423,7 +539,7 @@ export type UpdateChannelResponse = Message<"trizano.hub.v1.UpdateChannelRespons
  * Use `create(UpdateChannelResponseSchema)` to create a new message.
  */
 export const UpdateChannelResponseSchema: GenMessage<UpdateChannelResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_notify, 11);
+  messageDesc(file_trizano_hub_v1_notify, 13);
 
 /**
  * @generated from message trizano.hub.v1.DeleteChannelRequest
@@ -440,7 +556,7 @@ export type DeleteChannelRequest = Message<"trizano.hub.v1.DeleteChannelRequest"
  * Use `create(DeleteChannelRequestSchema)` to create a new message.
  */
 export const DeleteChannelRequestSchema: GenMessage<DeleteChannelRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_notify, 12);
+  messageDesc(file_trizano_hub_v1_notify, 14);
 
 /**
  * @generated from message trizano.hub.v1.DeleteChannelResponse
@@ -453,7 +569,7 @@ export type DeleteChannelResponse = Message<"trizano.hub.v1.DeleteChannelRespons
  * Use `create(DeleteChannelResponseSchema)` to create a new message.
  */
 export const DeleteChannelResponseSchema: GenMessage<DeleteChannelResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_notify, 13);
+  messageDesc(file_trizano_hub_v1_notify, 15);
 
 /**
  * @generated from message trizano.hub.v1.TestChannelRequest
@@ -470,7 +586,7 @@ export type TestChannelRequest = Message<"trizano.hub.v1.TestChannelRequest"> & 
  * Use `create(TestChannelRequestSchema)` to create a new message.
  */
 export const TestChannelRequestSchema: GenMessage<TestChannelRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_notify, 14);
+  messageDesc(file_trizano_hub_v1_notify, 16);
 
 /**
  * @generated from message trizano.hub.v1.TestChannelResponse
@@ -483,7 +599,7 @@ export type TestChannelResponse = Message<"trizano.hub.v1.TestChannelResponse"> 
  * Use `create(TestChannelResponseSchema)` to create a new message.
  */
 export const TestChannelResponseSchema: GenMessage<TestChannelResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_notify, 15);
+  messageDesc(file_trizano_hub_v1_notify, 17);
 
 /**
  * @generated from message trizano.hub.v1.StartBindingRequest
@@ -500,7 +616,42 @@ export type StartBindingRequest = Message<"trizano.hub.v1.StartBindingRequest"> 
  * Use `create(StartBindingRequestSchema)` to create a new message.
  */
 export const StartBindingRequestSchema: GenMessage<StartBindingRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_notify, 16);
+  messageDesc(file_trizano_hub_v1_notify, 18);
+
+/**
+ * @generated from message trizano.hub.v1.SubmitBindingCodeRequest
+ */
+export type SubmitBindingCodeRequest = Message<"trizano.hub.v1.SubmitBindingCodeRequest"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string code = 2;
+   */
+  code: string;
+};
+
+/**
+ * Describes the message trizano.hub.v1.SubmitBindingCodeRequest.
+ * Use `create(SubmitBindingCodeRequestSchema)` to create a new message.
+ */
+export const SubmitBindingCodeRequestSchema: GenMessage<SubmitBindingCodeRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_hub_v1_notify, 19);
+
+/**
+ * @generated from message trizano.hub.v1.SubmitBindingCodeResponse
+ */
+export type SubmitBindingCodeResponse = Message<"trizano.hub.v1.SubmitBindingCodeResponse"> & {
+};
+
+/**
+ * Describes the message trizano.hub.v1.SubmitBindingCodeResponse.
+ * Use `create(SubmitBindingCodeResponseSchema)` to create a new message.
+ */
+export const SubmitBindingCodeResponseSchema: GenMessage<SubmitBindingCodeResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_hub_v1_notify, 20);
 
 /**
  * @generated from message trizano.hub.v1.StartBindingResponse
@@ -522,7 +673,7 @@ export type StartBindingResponse = Message<"trizano.hub.v1.StartBindingResponse"
  * Use `create(StartBindingResponseSchema)` to create a new message.
  */
 export const StartBindingResponseSchema: GenMessage<StartBindingResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_notify, 17);
+  messageDesc(file_trizano_hub_v1_notify, 21);
 
 /**
  * NotifyChannelsChanged carries every channel whenever one changes: settings,
@@ -542,7 +693,7 @@ export type NotifyChannelsChanged = Message<"trizano.hub.v1.NotifyChannelsChange
  * Use `create(NotifyChannelsChangedSchema)` to create a new message.
  */
 export const NotifyChannelsChangedSchema: GenMessage<NotifyChannelsChanged> = /*@__PURE__*/
-  messageDesc(file_trizano_hub_v1_notify, 18);
+  messageDesc(file_trizano_hub_v1_notify, 22);
 
 /**
  * @generated from enum trizano.hub.v1.NoticeKind
@@ -726,7 +877,9 @@ export const NotifyService: GenService<{
   /**
    * Starts binding a bot to the owner's chat: the owner sends "/bind <code>"
    * to the bot before the code expires. A new code replaces the old one.
-   * Progress and the binding arrive as NotifyChannelsChanged.
+   * WeChat channels are bound by scanning instead: the QR code comes in the
+   * channel's status, and the code in the response is empty. Progress and
+   * the binding arrive as NotifyChannelsChanged.
    *
    * @generated from rpc trizano.hub.v1.NotifyService.StartBinding
    */
@@ -734,6 +887,17 @@ export const NotifyService: GenService<{
     methodKind: "unary";
     input: typeof StartBindingRequestSchema;
     output: typeof StartBindingResponseSchema;
+  },
+  /**
+   * Sends the number WeChat shows after a scan, while the status asks for
+   * it (bind_needs_code). A wrong number asks again.
+   *
+   * @generated from rpc trizano.hub.v1.NotifyService.SubmitBindingCode
+   */
+  submitBindingCode: {
+    methodKind: "unary";
+    input: typeof SubmitBindingCodeRequestSchema;
+    output: typeof SubmitBindingCodeResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_trizano_hub_v1_notify, 0);
