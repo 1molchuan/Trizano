@@ -598,8 +598,11 @@ func splitSessionRef(ref string) (nodeID, session string) {
 func callOrch(ctx context.Context, method string, payload any, out any) error {
 	sock := os.Getenv("TRIZANO_SOCKET")
 	token := os.Getenv("TRIZANO_SESSION_TOKEN")
-	if sock == "" || token == "" {
+	if sock == "" {
 		return errors.New("TRIZANO_SOCKET 和 TRIZANO_SESSION_TOKEN 环境变量未设置（仅可在 Trizano 会话内调用）")
+	}
+	if token == "" {
+		return errors.New("未设置 TRIZANO_SESSION_TOKEN：当前智能体进程由多个会话合用，请改为运行会话说明里给出的专属命令行路径，不要直接运行 $TRIZANO_CLI")
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {

@@ -80,24 +80,45 @@ func (d *Driver) Read(ctx context.Context, cwd, handle string) ([]*nodev1.Item, 
 	return items, nil
 }
 
+type replayConn struct {
+	*conn
+	p *proc.Process
+}
+
 // open starts the agent in cwd for a conn that opens no session: one that
 // lists the conversations or, with replay, reads one back. Its events end
 // when its process does.
-func (d *Driver) open(cwd string, replay bool) (*conn, error) {
+func (d *Driver) open(cwd string, replay bool) (*replayConn, error) {
 	p, err := proc.StartWithEnv(cwd, d.agent.Env, d.agent.Command, buildLaunchArgs(d.agent, nil, nil)...)
 	if err != nil {
 		return nil, err
 	}
 	c := newConn(p, p.Exited(), driver.Spec{Cwd: cwd})
-	c.agent, c.p, c.replay = d.agent, p, replay
-	go c.run()
-	return c, nil
+	c.agent, c.replay = d.agent, replay
+	rc := &replayConn{conn: c, p: p}
+	go rc.run()
+	return rc, nil
+}
+
+func (rc *replayConn) run() {
+	readErr := rc.p.ReadLines(func(line []byte) error { return rc.peer.Dispatch(line, rc.conn) })
+	if readErr != nil {
+		rc.p.Close()
+	}
+	waitErr := rc.p.Wait()
+	rc.cancel()
+	rc.emitMu.Lock()
+	rc.emitDone = true
+	rc.emitMu.Unlock()
+	rc.emitters.Wait()
+	rc.err = errors.Join(readErr, waitErr)
+	close(rc.events)
 }
 
 // closeOpened stops the agent of a conn open started and waits for it.
-func (c *conn) closeOpened() {
-	c.p.Close()
-	for range c.Events() {
+func (rc *replayConn) closeOpened() {
+	rc.p.Close()
+	for range rc.Events() {
 	}
 }
 

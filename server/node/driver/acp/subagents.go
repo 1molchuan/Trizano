@@ -562,7 +562,7 @@ func (c *conn) startAntigravitySubagentWatcher(toolCallID, childID, title, logUR
 		defer ticker.Stop()
 		for {
 			select {
-			case <-c.subagentCtx.Done():
+			case <-c.ctx.Done():
 				return
 			case <-ticker.C:
 				if poll() {

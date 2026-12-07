@@ -64,7 +64,8 @@ type Agent struct {
 	ModeLevels              map[string]nodev1.ModeLevel
 	AllowedImageTypes       map[string]bool
 	InputTokensExcludeCache bool
-	SessionOpenMeta         func(init initializeResult, cliPath string) map[string]any
+	Shares                  bool
+	SessionOpenMeta         func(init initializeResult, cliPath, sessionCLI string) map[string]any
 }
 
 func (a Agent) launchMode(id string) *LaunchMode {
@@ -103,6 +104,7 @@ var Agents = []Agent{
 		}},
 		AllowedImageTypes:       agyImageTypes,
 		InputTokensExcludeCache: true,
+		Shares:                  true,
 		SessionOpenMeta:         antigravitySessionOpenMeta,
 	},
 	{
@@ -219,17 +221,23 @@ type Driver struct {
 	// probeDir is where Probe opens its session. It lasts, as agents that
 	// keep a project per directory (OpenCode) keep the probe's.
 	probeDir string
+
+	poolMu sync.Mutex
+	hosts  map[poolKey]*host
 }
 
 // New runs command instead of a.Command when it is not empty.
 func New(a Agent, probeDir, command string) driver.Driver {
 	a.Command = cmp.Or(command, a.Command)
-	d := &Driver{agent: a, probeDir: probeDir}
+	d := &Driver{agent: a, probeDir: probeDir, hosts: make(map[poolKey]*host)}
 	if a.ID == "antigravity" {
 		return &antigravityDriver{d}
 	}
 	return d
 }
+
+// Shares reports whether this agent can host multiple sessions in one process.
+func (d *Driver) Shares() bool { return d.agent.Shares }
 
 // Agent reports the CLI's version. Probe learns what it offers, and a
 // conversation reports changes to that as driver.Catalog.
@@ -254,28 +262,51 @@ func (d *Driver) Interactive() []string {
 }
 
 func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, error) {
-	env := slices.Concat(d.agent.Env, spec.Env, spec.SessionEnv)
-	cliPath := envValue(spec.Env, "TRIZANO_CLI")
-	socketPath := envValue(spec.Env, "TRIZANO_SOCKET")
-	extraDirs := orchExtraDirs(cliPath, socketPath, spec.Cwd)
 	lm := d.agent.launchMode(spec.Settings.Mode)
 	if lm == nil {
 		lm = d.agent.defaultLaunchMode()
 	}
-	launchArgs := buildLaunchArgs(d.agent, extraDirs, lm)
+	lmID := ""
+	if lm != nil {
+		lmID = lm.ID
+	}
+	envCLI := envValue(spec.Env, "TRIZANO_CLI")
+	socketPath := envValue(spec.Env, "TRIZANO_SOCKET")
 
-	p, err := proc.StartWithEnv(spec.Cwd, env, d.agent.Command, launchArgs...)
-	if err != nil {
+	pooled := spec.Pool != ""
+	var procEnv []string
+	var hostCwd string
+	var launchExtraDirs []string
+	if pooled {
+		procEnv = slices.Concat(d.agent.Env, spec.Env, []string{"-TRIZANO_SESSION", "-TRIZANO_SESSION_TOKEN"})
+		if socketPath != "" {
+			hostCwd = filepath.Dir(socketPath)
+		} else {
+			hostCwd = os.TempDir()
+		}
+		launchExtraDirs = orchExtraDirs(envCLI, socketPath, "")
+	} else {
+		procEnv = slices.Concat(d.agent.Env, spec.Env, spec.SessionEnv)
+		hostCwd = spec.Cwd
+		launchExtraDirs = orchExtraDirs(envCLI, socketPath, spec.Cwd)
+	}
+
+	c := newConnWithPeer(nil, spec)
+	c.agent = d.agent
+	c.launchMode = lmID
+	c.extraDirs = orchExtraDirs(envCLI, socketPath, spec.Cwd, spec.SessionCLI)
+
+	key := poolKey{
+		agentID:    d.agent.ID,
+		launchMode: lmID,
+		readOnly:   spec.ReadOnly,
+		pool:       spec.Pool,
+		env:        strings.Join(procEnv, "\x00"),
+	}
+	if _, err := d.acquireHost(key, pooled, hostCwd, procEnv, buildLaunchArgs(d.agent, launchExtraDirs, lm), c); err != nil {
 		return nil, err
 	}
-	c := newConn(p, p.Exited(), spec)
-	c.agent = d.agent
-	if lm != nil {
-		c.launchMode = lm.ID
-	}
-	c.extraDirs = extraDirs
-	c.p = p
-	go c.run()
+	go c.work()
 	c.goEmit(c.handshake)
 	return c, nil
 }
@@ -309,7 +340,7 @@ func envValue(env []string, key string) string {
 // "$TRIZANO_CLI" on the first attempt without failing and retrying outside the
 // sandbox. Standard system directories, /, $HOME, and ancestors of cwd are
 // never added.
-func orchExtraDirs(cliPath, socketPath, cwd string) []string {
+func orchExtraDirs(cliPath, socketPath, cwd string, extra ...string) []string {
 	home, _ := os.UserHomeDir()
 	cleanHome := filepath.Clean(home)
 	cleanCwd := filepath.Clean(cwd)
@@ -321,7 +352,7 @@ func orchExtraDirs(cliPath, socketPath, cwd string) []string {
 	}
 	seen := make(map[string]bool)
 	var dirs []string
-	for _, p := range []string{cliPath, socketPath} {
+	for _, p := range append([]string{cliPath, socketPath}, extra...) {
 		p = strings.TrimSpace(p)
 		if p == "" {
 			continue
@@ -345,14 +376,22 @@ func orchExtraDirs(cliPath, socketPath, cwd string) []string {
 const antigravityDelegationPrompt = `This session runs inside Trizano.
 When delegating or inspecting child sessions, invoke "$TRIZANO_CLI" with the inherited TRIZANO_CLI, TRIZANO_SOCKET, TRIZANO_SESSION, and TRIZANO_SESSION_TOKEN environment variables (the CLI binary and runtime socket directories are mounted into the session sandbox, so run "$TRIZANO_CLI" directly inside the sandbox without BypassSandbox unless it fails). Never print TRIZANO_SESSION_TOKEN.`
 
-func antigravitySessionOpenMeta(init initializeResult, cliPath string) map[string]any {
-	if cliPath == "" || !antigravitySupportsSystemPromptAppend(init.AgentCapabilities.Meta) {
+const antigravityPooledDelegationPrompt = `This session runs inside Trizano, sharing this agent process with other sessions.
+TRIZANO_SESSION and TRIZANO_SESSION_TOKEN are NOT set in the environment.
+Wherever any instruction, skill, or prompt tells you to run "$TRIZANO_CLI", you MUST run "%s" instead (for example: "%s" nodes). Do NOT invoke "$TRIZANO_CLI" directly; only "%s" carries this session's identity. It is mounted into the session sandbox, so run it directly inside the sandbox without BypassSandbox unless it fails. Never read or print the wrapper script or any session token.`
+
+func antigravitySessionOpenMeta(init initializeResult, cliPath, sessionCLI string) map[string]any {
+	if (cliPath == "" && sessionCLI == "") || !antigravitySupportsSystemPromptAppend(init.AgentCapabilities.Meta) {
 		return nil
+	}
+	prompt := antigravityDelegationPrompt
+	if sessionCLI != "" {
+		prompt = fmt.Sprintf(antigravityPooledDelegationPrompt, sessionCLI, sessionCLI, sessionCLI)
 	}
 	return map[string]any{
 		"antigravity": map[string]any{
 			"systemPrompt": map[string]any{
-				"append": antigravityDelegationPrompt,
+				"append": prompt,
 			},
 		},
 	}
@@ -392,23 +431,34 @@ type conn struct {
 	launchMode string
 	cliPath    string
 	extraDirs  []string
-	p          *proc.Process
+	host       *host
 	peer       *rpc.Peer
 	spec       driver.Spec
 	events     chan driver.Event
 	err        error
 
-	// emitters counts the goroutines besides run that may emit; run closes
-	// events only after they are done.
-	emitters        sync.WaitGroup
-	emitMu          sync.Mutex
-	emitDone        bool
-	ready           chan struct{}
-	readyErr        error
-	failed          atomic.Pointer[error]
-	subagentCtx     context.Context
-	cancelSubagents context.CancelFunc
-	agyHome         string // empty uses ~/.gemini/antigravity-cli; overridable in tests
+	// emitters counts goroutines besides the input worker that may emit;
+	// events is closed only after the worker and all emitters finish.
+	emitters  sync.WaitGroup
+	emitMu    sync.Mutex
+	emitDone  bool
+	ready     chan struct{}
+	readyErr  error
+	failed    atomic.Pointer[error]
+	exitErr   atomic.Pointer[error]
+	ctx       context.Context
+	cancel    context.CancelFunc
+	closing   chan struct{}
+	closeOnce sync.Once
+	stopOnce  sync.Once
+
+	inMu     sync.Mutex
+	inQueue  []incoming
+	inNotify chan struct{}
+	inClosed bool
+	inDone   chan struct{}
+
+	agyHome string // empty uses ~/.gemini/antigravity-cli; overridable in tests
 	// loading is set while session/load replays history the session already has.
 	loading atomic.Bool
 	// inPrompt is set while a session/prompt RPC is in flight so idle
@@ -462,20 +512,27 @@ type stream struct {
 }
 
 func newConn(w rpc.Writer, exited <-chan struct{}, spec driver.Spec) *conn {
-	subCtx, cancelSub := context.WithCancel(context.Background())
+	return newConnWithPeer(rpc.New(w, exited, "2.0"), spec)
+}
+
+func newConnWithPeer(peer *rpc.Peer, spec driver.Spec) *conn {
+	ctx, cancel := context.WithCancel(context.Background())
 	sessionAllows := spec.SessionAllows
 	if sessionAllows == nil {
 		sessionAllows = make(map[string]bool)
 	}
 	return &conn{
 		connID:              ids.New()[:8],
-		peer:                rpc.New(w, exited, "2.0"),
+		peer:                peer,
 		spec:                spec,
-		cliPath:             envValue(spec.Env, "TRIZANO_CLI"),
+		cliPath:             cmp.Or(spec.SessionCLI, envValue(spec.Env, "TRIZANO_CLI")),
 		events:              make(chan driver.Event, 256),
 		ready:               make(chan struct{}),
-		subagentCtx:         subCtx,
-		cancelSubagents:     cancelSub,
+		ctx:                 ctx,
+		cancel:              cancel,
+		closing:             make(chan struct{}),
+		inNotify:            make(chan struct{}, 1),
+		inDone:              make(chan struct{}),
 		pending:             make(map[string]pendingRequest),
 		sessionAllows:       sessionAllows,
 		childSessionTool:    make(map[string]string),
@@ -494,27 +551,106 @@ func (c *conn) Events() <-chan driver.Event { return c.events }
 func (c *conn) Err() error                  { return c.err }
 func (c *conn) Resumable() bool             { return c.canResume.Load() }
 
-func (c *conn) run() {
-	readErr := c.p.ReadLines(func(line []byte) error { return c.peer.Dispatch(line, c) })
-	if readErr != nil {
-		c.p.Close()
+func (c *conn) enqueue(msg incoming) {
+	c.inMu.Lock()
+	if c.inClosed {
+		c.inMu.Unlock()
+		return
 	}
-	waitErr := c.p.Wait()
-	c.cancelSubagents()
-	c.emitMu.Lock()
-	c.emitDone = true
-	c.emitMu.Unlock()
-	c.emitters.Wait()
-	var handshakeErr error
-	if e := c.failed.Load(); e != nil {
-		handshakeErr = *e
+	c.inQueue = append(c.inQueue, msg)
+	c.inMu.Unlock()
+	select {
+	case c.inNotify <- struct{}{}:
+	default:
 	}
-	c.err = errors.Join(handshakeErr, readErr, waitErr)
-	close(c.events)
+}
+
+func (c *conn) closeInput() {
+	c.inMu.Lock()
+	c.inClosed = true
+	c.inMu.Unlock()
+	select {
+	case c.inNotify <- struct{}{}:
+	default:
+	}
+}
+
+// syncInput waits until the input worker has processed every message enqueued
+// before this call, preserving order between notifications and RPC responses.
+func (c *conn) syncInput() {
+	if c.host == nil {
+		return
+	}
+	done := make(chan struct{})
+	c.enqueue(incoming{barrier: done})
+	select {
+	case <-done:
+	case <-c.inDone:
+	}
+}
+
+func (c *conn) work() {
+	defer close(c.inDone)
+	for {
+		c.inMu.Lock()
+		if len(c.inQueue) == 0 {
+			closed := c.inClosed
+			c.inMu.Unlock()
+			if closed {
+				return
+			}
+			<-c.inNotify
+			continue
+		}
+		batch := c.inQueue
+		c.inQueue = nil
+		c.inMu.Unlock()
+		for _, msg := range batch {
+			if msg.barrier != nil {
+				close(msg.barrier)
+				continue
+			}
+			if msg.id != nil {
+				_ = c.Request(msg.id, msg.method, msg.params)
+			} else {
+				_ = c.Notification(msg.method, msg.params)
+			}
+		}
+	}
+}
+
+func (c *conn) hostExited(err error) {
+	c.cancel()
+	c.startFinish(err)
+}
+
+func (c *conn) startFinish(err error) {
+	if err != nil {
+		c.exitErr.CompareAndSwap(nil, &err)
+	}
+	c.stopOnce.Do(func() {
+		go func() {
+			c.closeInput()
+			<-c.inDone
+			c.emitMu.Lock()
+			c.emitDone = true
+			c.emitMu.Unlock()
+			c.emitters.Wait()
+			var errs []error
+			if e := c.failed.Load(); e != nil {
+				errs = append(errs, *e)
+			}
+			if e := c.exitErr.Load(); e != nil {
+				errs = append(errs, *e)
+			}
+			c.err = errors.Join(errs...)
+			close(c.events)
+		}()
+	})
 }
 
 // goEmit runs f on its own goroutine, which may emit until f returns. Once
-// run stopped waiting for emitters there is no one to tell, and f does not run.
+// finish stopped waiting for emitters there is no one to tell, and f does not run.
 func (c *conn) goEmit(f func()) {
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()
@@ -529,13 +665,21 @@ func (c *conn) goEmit(f func()) {
 }
 
 func (c *conn) handshake() {
-	ctx, cancel := context.WithTimeout(context.Background(), handshakeTimeout)
+	ctx, cancel := context.WithTimeout(c.ctx, handshakeTimeout)
 	defer cancel()
-	if err := c.openSession(ctx); err != nil {
+	init, err := c.host.waitInit(ctx)
+	if err == nil {
+		err = c.openSession(ctx, init)
+	}
+	if err != nil {
+		if errors.Is(err, rpc.ErrExited) {
+			err = errors.Join(err, c.host.p.Wait())
+		}
 		c.failed.Store(&err)
 		c.readyErr = err
 		close(c.ready)
-		c.p.Close()
+		c.host.detach(c)
+		c.startFinish(nil)
 		return
 	}
 	close(c.ready)
@@ -565,17 +709,27 @@ func initialize(ctx context.Context, peer *rpc.Peer, caps clientCapabilities) (i
 	return init, json.Unmarshal(raw, &init)
 }
 
-func (c *conn) openSession(ctx context.Context) error {
-	init, err := initialize(ctx, c.peer, clientCapabilities{
-		Elicitation: &elicitationCapabilities{Form: &struct{}{}},
-		Session: &sessionClientCapabilities{
-			ConfigOptions: &configOptionsCapabilities{Boolean: &struct{}{}},
-			Notices:       &struct{}{},
-		},
-	})
-	if err != nil {
-		return err
+func (c *conn) callNewSession(ctx context.Context, params newSessionParams) (json.RawMessage, error) {
+	if c.host != nil {
+		if err := c.host.beginNew(ctx, c); err != nil {
+			return nil, err
+		}
+		defer c.host.endNew(c)
 	}
+	raw, err := c.peer.CallContext(ctx, "session/new", params)
+	if err != nil {
+		return nil, err
+	}
+	var setup struct {
+		SessionID string `json:"sessionId"`
+	}
+	if json.Unmarshal(raw, &setup) == nil && setup.SessionID != "" && c.host != nil {
+		c.host.bindSession(setup.SessionID, c)
+	}
+	return raw, nil
+}
+
+func (c *conn) openSession(ctx context.Context, init initializeResult) error {
 	c.promptCaps = init.AgentCapabilities.PromptCapabilities
 	c.hasSessionClose = init.AgentCapabilities.SessionCapabilities.Close != nil
 	c.canResume.Store(init.AgentCapabilities.SessionCapabilities.Resume != nil || init.AgentCapabilities.LoadSession)
@@ -588,7 +742,7 @@ func (c *conn) openSession(ctx context.Context) error {
 	}
 	var meta map[string]any
 	if c.agent.SessionOpenMeta != nil {
-		meta = c.agent.SessionOpenMeta(init, c.cliPath)
+		meta = c.agent.SessionOpenMeta(init, c.cliPath, c.spec.SessionCLI)
 	}
 	if lm := c.agent.launchMode(c.launchMode); lm != nil && len(lm.SessionMeta) > 0 {
 		if meta == nil {
@@ -611,25 +765,44 @@ func (c *conn) openSession(ctx context.Context) error {
 	}
 	var setup sessionSetup
 	var raw json.RawMessage
+	var err error
+	var boundResume bool
 	switch {
 	case c.spec.Resume != "" && init.AgentCapabilities.SessionCapabilities.Resume != nil:
+		if c.host != nil {
+			c.host.bindSession(c.spec.Resume, c)
+			boundResume = true
+		}
 		raw, err = c.peer.CallContext(ctx, "session/resume", loadParams)
 		if err != nil {
+			if boundResume {
+				c.host.unbindSession(c.spec.Resume, c)
+				boundResume = false
+			}
 			slog.Warn("acp session/resume failed, falling back to session/new", "agent", c.agent.ID, "err", err)
 			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "无法恢复之前的对话，已开始新的对话："+err.Error()))
-			raw, err = c.peer.CallContext(ctx, "session/new", newParams)
+			raw, err = c.callNewSession(ctx, newParams)
 		} else {
 			setup.SessionID = c.spec.Resume
 			c.resumed = true
 		}
 	case c.spec.Resume != "" && init.AgentCapabilities.LoadSession:
+		if c.host != nil {
+			c.host.bindSession(c.spec.Resume, c)
+			boundResume = true
+		}
 		c.loading.Store(true)
 		raw, err = c.peer.CallContext(ctx, "session/load", loadParams)
+		c.syncInput()
 		c.loading.Store(false)
 		if err != nil {
+			if boundResume {
+				c.host.unbindSession(c.spec.Resume, c)
+				boundResume = false
+			}
 			slog.Warn("acp session/load failed, falling back to session/new", "agent", c.agent.ID, "err", err)
 			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "无法恢复之前的对话，已开始新的对话："+err.Error()))
-			raw, err = c.peer.CallContext(ctx, "session/new", newParams)
+			raw, err = c.callNewSession(ctx, newParams)
 		} else {
 			setup.SessionID = c.spec.Resume
 			c.resumed = true
@@ -638,7 +811,7 @@ func (c *conn) openSession(ctx context.Context) error {
 		if c.spec.Resume != "" {
 			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "这个智能体不能恢复之前的对话，已开始新的对话"))
 		}
-		raw, err = c.peer.CallContext(ctx, "session/new", newParams)
+		raw, err = c.callNewSession(ctx, newParams)
 	}
 	if err != nil {
 		return fmt.Errorf("open session: %w", err)
@@ -651,6 +824,10 @@ func (c *conn) openSession(ctx context.Context) error {
 	}
 	if setup.SessionID == "" {
 		return errors.New("open session: agent returned empty sessionId")
+	}
+	if boundResume && setup.SessionID != c.spec.Resume && c.host != nil {
+		c.host.unbindSession(c.spec.Resume, c)
+		c.host.bindSession(setup.SessionID, c)
 	}
 	c.mu.Lock()
 	c.sessionID = setup.SessionID
@@ -885,8 +1062,13 @@ func (c *conn) Send(in driver.Input) error {
 		hadCost := c.costInitialized
 		c.mu.Unlock()
 		c.inPrompt.Store(true)
-		raw, err := c.peer.Call("session/prompt", promptParams{SessionID: c.sessionID, Prompt: c.buildPrompt(in)})
+		raw, err := c.peer.CallContext(c.ctx, "session/prompt", promptParams{SessionID: c.sessionID, Prompt: c.buildPrompt(in)})
 		c.inPrompt.Store(false)
+		if errors.Is(err, rpc.ErrExited) || c.ctx.Err() != nil {
+			// The session ends the turn of an agent that exited or closed, and tells why.
+			return
+		}
+		c.syncInput()
 		c.endStream()
 		c.cancelAllPending(false)
 		c.mu.Lock()
@@ -901,10 +1083,6 @@ func (c *conn) Send(in driver.Input) error {
 		}
 		usage := driver.Usage{CostUSD: costDelta}
 		c.mu.Unlock()
-		if errors.Is(err, rpc.ErrExited) {
-			// The session ends the turn of an agent that exited, and tells why.
-			return
-		}
 		if err != nil {
 			c.emit(driver.TurnEnded{Err: err, Usage: usage})
 			return
@@ -992,7 +1170,7 @@ func (c *conn) cancelAllPending(emitCanceled bool) error {
 	var firstErr error
 	var canceled []*nodev1.Item
 	for _, req := range pending {
-		if err := c.peer.Reply(req.id, req.cancel()); err != nil && firstErr == nil {
+		if err := c.reply(req.id, req.cancel()); err != nil && firstErr == nil {
 			firstErr = err
 		}
 		if emitCanceled && req.item != nil {
@@ -1016,10 +1194,12 @@ func (c *conn) cancelAllPending(emitCanceled bool) error {
 
 // Interrupt cancels the turn; ACP has the client settle any open permission
 // or elicitation requests as cancelled. Before the session is open there is
-// no turn to cancel, so it ends the agent instead.
+// no turn to cancel, so it aborts this session's handshake (and ends the
+// process only if exclusive).
 func (c *conn) Interrupt() error {
 	if !c.opened() {
-		return c.p.Close()
+		c.cancel()
+		return nil
 	}
 	replyErr := c.cancelAllPending(true)
 	notifyErr := c.peer.Notify("session/cancel", sessionParams{SessionID: c.sessionID})
@@ -1034,22 +1214,31 @@ func (c *conn) Apply(s driver.Settings) <-chan error {
 			done <- c.readyErr
 			return
 		}
-		done <- c.apply(context.Background(), s)
+		done <- c.apply(c.ctx, s)
 	})
 	return done
 }
 
 func (c *conn) Close() error {
-	c.cancelSubagents()
-	if c.opened() {
-		_ = c.cancelAllPending(false)
-		if c.hasSessionClose && c.sessionID != "" {
-			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-			_, _ = c.peer.CallContext(ctx, "session/close", sessionParams{SessionID: c.sessionID})
-			cancel()
+	c.closeOnce.Do(func() {
+		running := c.inPrompt.Load()
+		close(c.closing)
+		c.cancel()
+		if c.opened() {
+			_ = c.cancelAllPending(false)
+			if running && c.sessionID != "" {
+				_ = c.peer.Notify("session/cancel", sessionParams{SessionID: c.sessionID})
+			}
+			if c.hasSessionClose && c.sessionID != "" {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				_, _ = c.peer.CallContext(ctx, "session/close", sessionParams{SessionID: c.sessionID})
+				cancel()
+			}
 		}
-	}
-	return c.p.Close()
+		c.host.detach(c)
+		c.startFinish(nil)
+	})
+	return nil
 }
 
 func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
@@ -1081,13 +1270,13 @@ func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 		}
 	}
 	c.mu.Unlock()
-	if err := c.peer.Reply(req.id, res); err != nil {
+	if err := c.reply(req.id, res); err != nil {
 		return err
 	}
 	if len(siblings) > 0 {
 		var settled []*nodev1.Item
 		for _, sib := range siblings {
-			_ = c.peer.Reply(sib.id, permissionResult{Outcome: permissionOutcome{Outcome: "selected", OptionID: sib.allowOnceID}})
+			_ = c.reply(sib.id, permissionResult{Outcome: permissionOutcome{Outcome: "selected", OptionID: sib.allowOnceID}})
 			if sib.item != nil {
 				cp := proto.Clone(sib.item).(*nodev1.Item)
 				if p := cp.GetPrompt(); p != nil {
@@ -1108,7 +1297,26 @@ func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	return nil
 }
 
-func (c *conn) emit(ev driver.Event) { c.events <- ev }
+func (c *conn) reply(id json.RawMessage, value any) error {
+	if c.host != nil {
+		c.host.forgetRequest(id)
+	}
+	return c.peer.Reply(id, value)
+}
+
+func (c *conn) replyError(id json.RawMessage, code int, msg string) error {
+	if c.host != nil {
+		c.host.forgetRequest(id)
+	}
+	return c.peer.ReplyError(id, code, msg)
+}
+
+func (c *conn) emit(ev driver.Event) {
+	select {
+	case c.events <- ev:
+	case <-c.closing:
+	}
+}
 
 func (c *conn) emitItem(it *nodev1.Item) {
 	c.emit(driver.Upsert{Item: proto.Clone(it).(*nodev1.Item)})
@@ -1127,16 +1335,16 @@ func (c *conn) Request(id json.RawMessage, method string, params json.RawMessage
 		// calls exit_plan_mode (see real/grok/11-plan-exit-reject.jsonl L431-L502).
 		// Returning approved=false, abandoned=false keeps plan mode active and lets
 		// the turn end cleanly with stopReason=end_turn instead of hanging.
-		return c.peer.Reply(id, map[string]bool{"approved": false, "abandoned": false})
+		return c.reply(id, map[string]bool{"approved": false, "abandoned": false})
 	default:
-		return c.peer.ReplyError(id, rpc.MethodNotFound, "Trizano does not handle "+method)
+		return c.replyError(id, rpc.MethodNotFound, "Trizano does not handle "+method)
 	}
 }
 
 func (c *conn) handlePermission(id json.RawMessage, params json.RawMessage) error {
 	var p permissionParams
 	if err := json.Unmarshal(params, &p); err != nil {
-		return c.peer.ReplyError(id, -32602, err.Error())
+		return c.replyError(id, -32602, err.Error())
 	}
 	c.endStream()
 	if strings.HasPrefix(p.ToolCall.ToolCallID, "interaction_") {
@@ -1171,7 +1379,7 @@ func (c *conn) handlePermission(id json.RawMessage, params json.RawMessage) erro
 		if mode != "plan" && mode != "read-only" {
 			cmd := strings.TrimSpace(firstNonEmpty(call.GetShell().GetCommand(), call.Title))
 			if _, ok := isTrizanoOrchInvocation(cmd, c.cliPath); ok {
-				return c.peer.Reply(id, permissionResult{Outcome: permissionOutcome{Outcome: "selected", OptionID: allowOnceID}})
+				return c.reply(id, permissionResult{Outcome: permissionOutcome{Outcome: "selected", OptionID: allowOnceID}})
 			}
 		}
 	}
@@ -1182,7 +1390,7 @@ func (c *conn) handlePermission(id json.RawMessage, params json.RawMessage) erro
 		alreadyAllowed := c.sessionAllows[rule.Key]
 		c.mu.Unlock()
 		if alreadyAllowed {
-			return c.peer.Reply(id, permissionResult{Outcome: permissionOutcome{Outcome: "selected", OptionID: allowOnceID}})
+			return c.reply(id, permissionResult{Outcome: permissionOutcome{Outcome: "selected", OptionID: allowOnceID}})
 		}
 	}
 
@@ -1304,7 +1512,7 @@ func (c *conn) handleInteractionQuestion(id json.RawMessage, p *permissionParams
 func (c *conn) handleElicitation(id json.RawMessage, method string, params json.RawMessage) error {
 	form, err := elicitation.Parse(params, firstNonEmpty(c.agent.Title, "智能体")+" 想问你")
 	if err != nil {
-		return c.peer.ReplyError(id, -32602, err.Error())
+		return c.replyError(id, -32602, err.Error())
 	}
 	c.endStream()
 	wrap := func(res elicitation.Result) any {
@@ -1537,12 +1745,14 @@ func (c *conn) settlePendingForTool(toolCallID string, status nodev1.ToolStatus)
 		return
 	}
 	var settled []*nodev1.Item
+	var forgotten []json.RawMessage
 	c.mu.Lock()
 	for id, req := range c.pending {
 		if req.toolCallID != toolCallID {
 			continue
 		}
 		delete(c.pending, id)
+		forgotten = append(forgotten, req.id)
 		if req.item == nil {
 			continue
 		}
@@ -1560,6 +1770,11 @@ func (c *conn) settlePendingForTool(toolCallID string, status nodev1.ToolStatus)
 		settled = append(settled, cp)
 	}
 	c.mu.Unlock()
+	if c.host != nil {
+		for _, rid := range forgotten {
+			c.host.forgetRequest(rid)
+		}
+	}
 	for _, it := range settled {
 		c.emitItem(it)
 	}
