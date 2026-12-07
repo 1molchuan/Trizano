@@ -17,7 +17,11 @@ export type TimelineStep = { timeline: SessionTimeline } | "stale" | "gap";
  * accurate. Of a timeline without its earlier turns, an item it lacks that was
  * created before its first item is one of those turns and stays out.
  */
-export function applyItems(timeline: SessionTimeline, ev: ItemsChanged): TimelineStep {
+export function applyItems(
+  timeline: SessionTimeline,
+  ev: ItemsChanged,
+  onReplace?: (prev: Item, next: Item) => void,
+): TimelineStep {
   const order = position(timeline, ev.rev);
   if (order !== "next") return order;
   if (timeline.earlier > 0 && ev.remove.length > 0) return "gap";
@@ -25,8 +29,10 @@ export function applyItems(timeline: SessionTimeline, ev: ItemsChanged): Timelin
   const items = timeline.items.filter((it) => !removed.has(it.id));
   for (const it of ev.upsert) {
     const i = items.findIndex((existing) => existing.id === it.id);
-    if (i !== -1) items[i] = it;
-    else if (!(timeline.earlier > 0 && compareTime(it.createTime, items[0]?.createTime) < 0)) items.push(it);
+    if (i !== -1) {
+      onReplace?.(items[i]!, it);
+      items[i] = it;
+    } else if (!(timeline.earlier > 0 && compareTime(it.createTime, items[0]?.createTime) < 0)) items.push(it);
   }
   return { timeline: { ...timeline, rev: ev.rev, items } };
 }

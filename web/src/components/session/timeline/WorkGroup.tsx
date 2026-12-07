@@ -147,7 +147,7 @@ function detailsOf(item: Item): ReactNode {
       if (b.value.kind === ToolKind.SKILL && !b.value.output && (!b.value.input || Object.keys(b.value.input).length === 0)) {
         return undefined;
       }
-      return <ToolDetail call={b.value} />;
+      return <ToolDetail itemId={item.id} call={b.value} />;
     case "reasoning":
       return b.value.text ? <ReasoningDetails segments={[{ id: item.id, text: b.value.text }]} /> : undefined;
     case "todos":

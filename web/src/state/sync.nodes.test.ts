@@ -142,8 +142,8 @@ describe("the event stream", () => {
     await vi.waitFor(() => expect(rpc.watched).toHaveLength(2), { timeout: 3_000 });
     sync.abort();
     expect(rpc.watched).toEqual([
-      { entry: undefined, nodes: {} },
-      { entry: { boot: "entry-boot", seq: 8n }, nodes: { "nodes/vps": { boot: "vps-boot", seq: 41n } } },
+      { entry: undefined, nodes: {}, briefTools: true },
+      { entry: { boot: "entry-boot", seq: 8n }, nodes: { "nodes/vps": { boot: "vps-boot", seq: 41n } }, briefTools: true },
     ]);
   });
 });

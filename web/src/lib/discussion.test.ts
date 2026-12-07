@@ -1,5 +1,7 @@
 import { create } from "@bufbuild/protobuf";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("~/rpc/client", () => ({ nodeApi: () => ({ sessions: {} }) }));
 
 import { AgentSchema } from "@trizano/proto/node/v1/agent";
 import {

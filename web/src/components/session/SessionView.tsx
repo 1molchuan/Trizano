@@ -70,11 +70,7 @@ export function SessionView({
   const takeBackToBottom = useCallback((back: (() => void) | undefined) => setBackToBottom(() => back), []);
   const [handoff, setHandoff] = useState<{ open: boolean; cutoffTurn: number; agentId?: string }>({ open: false, cutoffTurn: 0 });
   const [searchOpen, setSearchOpen] = useState(false);
-  // Search looks through the whole conversation.
   const earlier = timeline?.earlier ?? 0;
-  useEffect(() => {
-    if (searchOpen && earlier > 0) void attempt("无法加载更早的对话", () => loadTimeline(nodeId, sessionName, true));
-  }, [searchOpen, earlier, nodeId, sessionName]);
   const [highlightedItemId, setHighlightedItemId] = useState<string>();
   const [scrollTarget, setScrollTarget] = useState<{ itemId: string; nonce: number }>();
   const [main, setMain] = useState<HTMLDivElement | null>(null);
@@ -298,7 +294,11 @@ export function SessionView({
               <div ref={setSwipeEl} className="relative flex min-h-0 flex-1">
                 <TimelineSearchBar
                   open={searchOpen}
+                  nodeId={nodeId}
+                  sessionName={sessionName}
                   items={timeline?.items}
+                  earlier={earlier}
+                  onLoadEarlier={() => loadTimeline(nodeId, sessionName, true)}
                   paneId={paneId}
                   onClose={() => setSearchOpen(false)}
                   onSelectMatch={(itemId) => setScrollTarget({ itemId, nonce: Date.now() })}

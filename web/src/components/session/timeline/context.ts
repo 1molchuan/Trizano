@@ -14,6 +14,8 @@ import { attempt } from "~/state/toast";
 export interface TimelineCtx {
   nodeId: string;
   session: Session;
+  /** Real session resource name for item-detail RPCs (differs from session.name in native subagent overlays). */
+  detailSessionName: string;
   /** Items by id, to name the tool a prompt gated. */
   byId: Map<string, Item>;
   /** Native subagent child items grouped by their spawning parent tool item id. */
