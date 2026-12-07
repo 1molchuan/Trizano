@@ -82,6 +82,38 @@ func findEditTarget(items []*nodev1.Item, itemID string) (editTarget, error) {
 	}, nil
 }
 
+// findTurnTarget returns the truncation target starting at turnID; item is nil
+// when that turn has no user message.
+func findTurnTarget(items []*nodev1.Item, turnID string) editTarget {
+	var turns []string
+	turnPos := make(map[string]int)
+	firstItemPos := make(map[string]int)
+	firstUser := make(map[string]*nodev1.Item)
+	for i, it := range items {
+		tid, ok := turnOf(it)
+		if !ok {
+			continue
+		}
+		if _, seen := turnPos[tid]; !seen {
+			turnPos[tid] = len(turns)
+			turns = append(turns, tid)
+			firstItemPos[tid] = i
+		}
+		if it.GetUser() != nil {
+			if _, hasUser := firstUser[tid]; !hasUser {
+				firstUser[tid] = it
+			}
+		}
+	}
+	idx := turnPos[turnID]
+	return editTarget{
+		targetIdx:    idx,
+		droppedTurns: slices.Clone(turns[idx:]),
+		item:         firstUser[turnID],
+		firstDropPos: firstItemPos[turnID],
+	}
+}
+
 func partitionItems(items []*nodev1.Item, target editTarget) (kept, removed []*nodev1.Item, removedIDs []string) {
 	drop := make(map[string]bool, len(target.droppedTurns))
 	for _, tid := range target.droppedTurns {
@@ -225,6 +257,9 @@ func (s *Session) planTruncationLocked(target editTarget) (nodev1.ConversationTr
 	if target.targetIdx == 0 {
 		return nodev1.ConversationTruncation_CONVERSATION_TRUNCATION_RESET, "", nil
 	}
+	if target.item == nil {
+		return nodev1.ConversationTruncation_CONVERSATION_TRUNCATION_REBUILD, "", nil
+	}
 	if tr, ok := s.mgr.driver(s.data.Agent).(driver.Truncator); ok {
 		if s.handle == "" {
 			return nodev1.ConversationTruncation_CONVERSATION_TRUNCATION_REBUILD, "", nil
@@ -255,6 +290,10 @@ func (s *Session) executeEditLocked(ctx context.Context, spec editSpec) (*nodev1
 	if err != nil {
 		return nil, err
 	}
+	return s.executeTargetLocked(ctx, target, spec)
+}
+
+func (s *Session) executeTargetLocked(ctx context.Context, target editTarget, spec editSpec) (*nodev1.EditMessageResponse, error) {
 	mode, anchor, err := s.planTruncationLocked(target)
 	if err != nil {
 		return nil, err

@@ -206,15 +206,7 @@ func (s *Session) Rewind(ctx context.Context, toTurn int32) (*nodev1.Session, in
 		if target < 0 || target >= len(turns) {
 			return connect.Errorf(connect.CodeInvalidArgument, "无效的回滚目标轮次 %d（当前共 %d 轮）", target, len(turns))
 		}
-		targetTurnID := turns[target].TurnID
-		var itemID string
-		for _, it := range s.items {
-			if tid, ok := turnOf(it); ok && tid == targetTurnID && it.GetUser() != nil {
-				itemID = it.Id
-				break
-			}
-		}
-		res, err := s.executeEditLocked(ctx, editSpec{itemID: itemID, clearQueue: true})
+		res, err := s.executeTargetLocked(ctx, findTurnTarget(s.items, turns[target].TurnID), editSpec{clearQueue: true})
 		if err != nil {
 			return err
 		}
