@@ -1976,7 +1976,7 @@ func (s *Session) delta(itemID, text string) {
 			if s.cappedTools == nil {
 				s.cappedTools = make(map[string]*cappedToolStream)
 			}
-			s.cappedTools[itemID] = newCappedToolStream(tool.Output, pendingText, text)
+			s.cappedTools[itemID] = newCappedToolStream(tool.Output + pendingText + text)
 			if pendingIdx >= 0 {
 				s.streamed = slices.Delete(s.streamed, pendingIdx, pendingIdx+1)
 			}

@@ -2,8 +2,6 @@ package session
 
 import (
 	"fmt"
-	"strings"
-	"unicode/utf8"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -47,45 +45,23 @@ type cappedToolStream struct {
 	total int
 }
 
-func newCappedToolStream(parts ...string) *cappedToolStream {
-	var headBuf strings.Builder
-	for _, p := range parts {
-		need := toolOutputHeadBytes + 1 - headBuf.Len()
-		if need <= 0 {
-			break
-		}
-		if len(p) <= need {
-			headBuf.WriteString(p)
-		} else {
-			headBuf.WriteString(p[:need])
-		}
-	}
-	c := &cappedToolStream{
-		head: cutUTF8Prefix(headBuf.String(), toolOutputHeadBytes),
-	}
-	for _, p := range parts {
-		c.write(p)
-	}
+// newCappedToolStream starts from all the output so far, already over the cap.
+func newCappedToolStream(output string) *cappedToolStream {
+	c := &cappedToolStream{head: cutUTF8Prefix(output, toolOutputHeadBytes)}
+	c.write(output)
 	return c
 }
 
 func (c *cappedToolStream) write(s string) {
 	c.total += len(s)
-	if len(s) > toolOutputTailBytes {
-		c.tail = append(c.tail[:0], cutUTF8Suffix(s, toolOutputTailBytes)...)
-		return
-	}
 	c.tail = append(c.tail, s...)
-	if cut := len(c.tail) - toolOutputTailBytes; cut > 0 {
-		for cut < len(c.tail) && !utf8.RuneStart(c.tail[cut]) {
-			cut++
-		}
-		copy(c.tail, c.tail[cut:])
-		c.tail = c.tail[:len(c.tail)-cut]
+	// Trimming only past twice the window keeps appends amortized O(1).
+	if len(c.tail) > 2*toolOutputTailBytes {
+		c.tail = append(c.tail[:0], cutUTF8Suffix(string(c.tail), toolOutputTailBytes)...)
 	}
 }
 
 func (c *cappedToolStream) format() string {
-	tail := string(c.tail)
+	tail := cutUTF8Suffix(string(c.tail), toolOutputTailBytes)
 	return formatCappedToolOutput(c.head, c.total-len(c.head)-len(tail), tail)
 }

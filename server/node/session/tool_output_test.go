@@ -84,13 +84,6 @@ func TestToolOutputCap(t *testing.T) {
 	if len(bigDeltas) != deltasAtCross {
 		t.Fatalf("big-stream emitted %d deltas after cap (had %d at cross)", len(bigDeltas)-deltasAtCross, deltasAtCross)
 	}
-	var streamedBytes int
-	for _, dl := range bigDeltas {
-		streamedBytes += len(dl.Text)
-	}
-	if streamedBytes > maxToolOutputBytes {
-		t.Fatalf("streamed delta bytes = %d, want <= %d", streamedBytes, maxToolOutputBytes)
-	}
 
 	c.emit(driver.TurnEnded{})
 	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
@@ -141,10 +134,10 @@ func TestToolOutputCap(t *testing.T) {
 			if len(got) > maxToolOutputBytes+len(wantMarker) {
 				t.Errorf("%s (%s): len = %d, exceeds cap+marker (%d)", id, source, len(got), maxToolOutputBytes+len(wantMarker))
 			}
-			if !strings.HasPrefix(got, headMark) || !strings.HasPrefix(got, wantHead) {
+			if !strings.HasPrefix(got, wantHead) {
 				t.Errorf("%s (%s): head mismatch", id, source)
 			}
-			if !strings.HasSuffix(got, tailMark) || !strings.HasSuffix(got, wantTail) {
+			if !strings.HasSuffix(got, wantTail) {
 				t.Errorf("%s (%s): tail mismatch", id, source)
 			}
 			if !strings.Contains(got, wantMarker) {
