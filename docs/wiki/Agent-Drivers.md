@@ -26,14 +26,14 @@ For the Node daemon and Session actor lifecycle, see [Node Internals](Node-Inter
 
 ## Core Interfaces and Optional Extensions
 
-The driver contract lives in `server/node/driver/driver.go`. It consists of two required interfaces—`Driver` (static discovery and process launch) and `Conn` (a single running Session process)—plus eight optional capability interfaces that the Session layer activates via type assertions.
+The driver contract lives in `server/node/driver/driver.go`. It consists of two required interfaces—`Driver` (static discovery and process launch) and `Conn` (a single running Session connection)—plus nine optional capability interfaces that the Session layer activates via type assertions.
 
 ### Required Interfaces
 
 - **`driver.Driver`**:
   - `Agent(ctx) *nodev1.Agent`: Lightweight check for the binary path and version (or an unavailability reason); invoked on every refresh.
   - `Probe(ctx) (*nodev1.Agent, error)`: Queries models, options, permission modes, defaults, and slash commands from the CLI without starting a conversation Turn. Results are cached by the manager per CLI version.
-  - `Start(ctx, spec Spec) (Conn, error)`: Spawns the agent subprocess. `Spec` carries the working directory (`Cwd`), resume handle (`Resume`), native fork flag (`Fork`), read-only flag (`ReadOnly`), settings (`Settings`: model, mode, Plan, and custom options), and Node-injected environment variables (`Env`).
+  - `Start(ctx, spec Spec) (Conn, error)`: Starts or attaches to an agent subprocess. `Spec` carries the working directory (`Cwd`), resume handle (`Resume`), native fork flag (`Fork`), truncation anchor (`ResumeAt`), read-only flag (`ReadOnly`), settings (`Settings`: model, mode, Plan, and custom options), process-level environment variables (`Env`), per-session identity variables (`SessionEnv`), process-sharing pool key (`Pool`), per-session wrapper script path (`SessionCLI`), and persisted session-level allow rules (`SessionAllows`).
   - `Interactive() []string`: Declares the command line used to launch the agent's native interactive TUI.
 - **`driver.Conn`**:
   - `Events() <-chan Event` and `Err() error`: Streams normalized events; closes the channel when the process exits, with `Err()` returning the exit cause.
@@ -41,7 +41,8 @@ The driver contract lives in `server/node/driver/driver.go`. It consists of two 
   - `Interrupt() error`: Cancels the currently running Turn.
   - `Answer(prompt, option, text) error`: Responds to an Approval, question, or plan card; returns `ErrPromptNotPending` if the prompt is no longer active in the driver.
   - `Apply(s Settings) <-chan error`: Applies model, mode, Plan, or option changes live. If a setting can only take effect by restarting the process (such as toggling Claude extended thinking or Antigravity skip-permissions mode), it returns `driver.ErrRestart`, and the Session layer restarts and resumes via the native handle automatically.
-  - `Close() error`: Terminates the subprocess.
+  - `Resumable() bool`: Reports whether closing this connection and starting a new one with the session's native handle resumes without losing context.
+  - `Close() error`: Closes the session connection (stopping the subprocess if dedicated, or closing only this session on a shared process).
 
 ### Optional Extension Interfaces
 
@@ -52,6 +53,7 @@ All optional interfaces are defined in `server/node/driver/driver.go` and implem
 | `Importer` | `Driver` | `Conversations(ctx, cwd)`, `Read(ctx, cwd, handle)` | List and replay historical conversations managed by the agent itself | `acp`, `pi` |
 | `RateLimitReader` | `Driver` | `ReadRateLimits(ctx)` | Actively query subscription rate-limit windows for the current account | `claude`, `codex`, `acp` (Antigravity only) |
 | `Truncator` | `Driver` | `ResumePoint(cwd, handle, id)` | Locate the native resume anchor before a dropped Turn for in-place truncation | `claude` |
+| `Sharer` | `Driver` | `Shares()` | Declare whether the agent can host multiple Sessions in one shared process | `codex`, `acp` (Antigravity only) |
 | `Tasks` | `Conn` | `StopTask(id)`, `TaskOutput(id)` | Stop a background task and read its trailing output | `claude`, `codex` |
 | `Steerer` | `Conn` | `Steer(in Input)` | Inject a mid-turn instruction without interrupting the active Turn (may return `ErrSteerQueue` to fall back to queuing) | `claude`, `codex`, Discussion Room `Conn` |
 | `WatchReceiver` | `Conn` | `DeliverWatch(callbacks)` | Consume watch callbacks while the Session is `RUNNING` without waiting for idle | Discussion Room `Conn` |
@@ -80,6 +82,7 @@ The Codex driver runs `codex app-server` and exchanges JSONL JSON-RPC messages (
 - **Handshake and Turns**: Calls `initialize`, sends the `initialized` notification, reads `config/read`, and invokes `thread/start` or `thread/resume`. Messages use `turn/start`, steering uses `turn/steer`, cancellation uses `turn/interrupt`, live setting updates use `thread/settings/update`, fork uses `thread/fork`, and message editing/withdrawal uses `thread/revert`.
 - **Permission mode mapping** (`server/node/driver/codex/settings.go`): Exposes four modes: `read-only` (read-only sandbox, `untrusted`), `default` (`workspace-write`, `on-request`), `auto` (`workspace-write` + `auto_review` reviewer), and `full-access` (`danger-full-access` with fine-grained approval policy while preserving MCP elicitation prompts).
 - **Background tasks**: Only background shell commands declare `Task.stoppable = true` and support stopping and reading output through the `Tasks` interface.
+- **Process pooling** (`server/node/driver/codex/host.go`): Implements `driver.Sharer` (`Shares() = true`). When `spec.Pool` is set, conversations share a `codex app-server` host grouped by `(Pool, ReadOnly, sorted Env)`. Per-conversation identity (`TRIZANO_SESSION`, `TRIZANO_SESSION_TOKEN`) plus `TRIZANO_CLI`, `TRIZANO_SOCKET`, and `TRIZANO_NODE` are passed on `thread/start` and `thread/resume` via `config.shell_environment_policy.set` instead of the shared process environment. Codex sandboxing runs per conversation (write boundaries stay isolated per thread `cwd`). Closing a shared conversation interrupts any active turn (`turn/interrupt`) and calls `thread/unsubscribe`.
 
 ### `pi` (`server/node/driver/pi/`)
 
@@ -112,12 +115,27 @@ Built-in registrations live in the declarative `Agents` slice in `server/node/dr
 
 Key implementation details:
 
-- **Declarative `acp.Agent` fields**: Agent-specific behavior is declared on `acp.Agent` (`Subcommand`, `InteractiveArgs`, `Env`/`ProbeEnv`, `ProbeSessionDirFlag`, `AddDirFlag`, `LaunchModes` with CLI `Args` or `SessionMeta`, `ModeLevels`, `AllowedImageTypes`, `InputTokensExcludeCache`, and `SessionOpenMeta`) rather than branching on agent IDs across the driver.
+- **Declarative `acp.Agent` fields**: Agent-specific behavior is declared on `acp.Agent` (`Subcommand`, `InteractiveArgs`, `Env`/`ProbeEnv`, `ProbeSessionDirFlag`, `AddDirFlag`, `LaunchModes` with CLI `Args` or `SessionMeta`, `ModeLevels`, `AllowedImageTypes`, `InputTokensExcludeCache`, `Shares`, and `SessionOpenMeta`) rather than branching on agent IDs across the driver.
 - **Opening and resuming Sessions**: After `initialize`, the driver prefers `session/resume` when advertised, then `session/load` (ignoring replayed `session/update` frames during load so already-persisted Node items are not duplicated), falling back to `session/new` with a notice if neither is available or both fail.
 - **Permissions, forms, and notices**: The client does not advertise filesystem or terminal proxy capabilities; agents use their own tools and emit `session/request_permission` (plus optional `elicitation` forms), mapped to `Prompt` cards. Pending requests are cancelled per protocol on Turn end or interruption. The driver also advertises `session.notices` to render `notice` updates and closes idle autonomous-turn streams (Kimi `usage_update`, Grok `_x.ai/session_notification` `turn_completed`).
 - **Configuration negotiation**: Parses `configOptions` (matching `category` or `id` such as `model`, `mode`, `thought_level`, `thinking`, `model_config`, with fallback for legacy `models`/`modes`), dynamically updating available options via `driver.Catalog` and `driver.Selection`.
 - **Read-only plan handling for Grok**: In `--permission-mode plan`, Grok emits a reverse `_x.ai/exit_plan_mode` RPC when the model finishes planning; the driver replies `{"approved": false, "abandoned": false}` so plan mode stays active and the Turn finishes cleanly without hanging.
-- **Antigravity specifics**: Automatically passes `<root>/orch/` via `--add-dir` into the sandbox so the agent can invoke `"$TRIZANO_CLI"` directly, supports injecting orchestration guidance via `systemPrompt.append`, and provides a `dangerously-skip-permissions` mode (returning `ErrRestart` when toggled so the Session restarts and resumes).
+- **Antigravity specifics**: Automatically passes `<root>/orch/` via `--add-dir` into the sandbox so the agent can invoke `"$TRIZANO_CLI"` directly, supports injecting orchestration guidance via `systemPrompt.append`, provides a `dangerously-skip-permissions` mode (returning `ErrRestart` when toggled so the Session restarts and resumes), and is currently the only built-in ACP agent with `Shares: true` (process pooling). When pooled, `<root>/orch/s/<session-id>/` is mounted via `additionalDirectories`, `systemPrompt.append` directs the agent to invoke the per-session wrapper script instead of `"$TRIZANO_CLI"` (and never read or print the wrapper script or token), and `conn.cliPath` adopts `spec.SessionCLI` for permission auto-approval. Note that Antigravity's sandbox is process-level, so Sessions sharing one `agy acp` process are not sandbox-isolated from each other.
+
+### Agent Process Pooling (`acp/pool.go`, `codex/host.go`)
+
+Because modern agent CLIs hold hundreds of megabytes of resident memory per process, drivers implementing `driver.Sharer` can host multiple Sessions inside one process:
+
+- **Scope setting (`NodeSettings.agent_pool_scope`)**: Configured per Node in Web/Desktop **Settings → Agents** (not available in Android):
+  - `AGENT_POOL_SCOPE_NONE`: Dedicated process per Session.
+  - `AGENT_POOL_SCOPE_REPO` (default): Sessions in the same Git repository (the main checkout and all linked worktrees, resolved via `git.CommonDir`) share a process; non-Git directories group by cleaned canonical path.
+  - `AGENT_POOL_SCOPE_ALL`: All eligible Sessions on the Node share a process regardless of working directory.
+- **Driver eligibility**: Currently enabled for **Antigravity** (`acp`) and **Codex** (`codex`). Claude Code and Pi protocols do not support multiple Sessions per process. Other built-in ACP agents and custom ACP agents default to `Shares = false` (not yet concurrency-verified).
+- **Host grouping and routing**: Sessions share a host when agent, ACP launch mode, `ReadOnly`, pool key (`Spec.Pool`), and process-level environment all match. Pooled hosts run with the `orch/` directory (`filepath.Dir(TRIZANO_SOCKET)`) as working directory (falling back to `os.TempDir()` for ACP and `spec.Cwd` for Codex when `TRIZANO_SOCKET` is absent). Each host runs a single stdout reader goroutine that routes notifications and server requests by `sessionId` (ACP) or `threadId` (Codex) into each Session's own unbounded FIFO queue so a slow consumer never blocks sibling Sessions; cancel/resolved notifications lacking a session/thread ID (`$/cancel_request`, `serverRequest/resolved`) are routed by tracked `requestId`.
+- **Lifecycle and session cap**: Closing a pooled Session tears down only that Session (ACP sends `session/cancel` if a turn is active followed by `session/close`; Codex sends `turn/interrupt` if active followed by `thread/unsubscribe`). Because neither agent releases memory when sessions close, a host waits `pooledIdleGrace = 30s` after its last Session leaves before exiting, and retires once it has served `maxPooledSessions = 16` cumulative Sessions (accepting no new Sessions and exiting immediately when its last Session leaves). If the host process exits unexpectedly, every attached Session receives the exit event.
+- **Measured memory impact (Linux, real messages)**:
+  - `agy` 1.5.25: ~340 MB per dedicated process vs. **308 MB** RSS for 4 sessions that ran messages in 1 shared process.
+  - `codex` 0.172.0: **269 MB** PSS for 4 sessions sharing 1 `codex app-server` process vs. **473–720 MB** PSS across 4 separate processes (473 MB for 4 empty processes; ~620–720 MB once all 4 run messages).
 
 ### Shared JSON-RPC Layer (`server/node/driver/rpc/rpc.go`)
 
@@ -164,17 +182,20 @@ Trizano can import historical conversations started outside the Trizano UI on th
 
 To keep long-running Nodes from exhausting memory, process slots, or inotify watches across historical and delegated Sessions, `session.Session` (`server/node/session/session.go`) enforces two idle timers:
 
-- **Timeline memory eviction (`timelineIdle = 5m`)**: At startup, the Node loads only Session metadata; timelines load on demand from SQLite. A Session with no live agent process evicts its in-memory timeline after 5 minutes without access (lightweight operations like listing, pinning, archiving, and snapshots use the `look()` path and do not wake the timeline).
-- **Agent process shutdown (`agentIdle = 30m`)**: When a Session is not `RUNNING` and has no active background tasks, 30 minutes with neither agent output nor Session requests shuts down the subprocess and frees the in-memory timeline. The next message automatically respawns and resumes using the persisted `native_handle`.
+- **Timeline memory eviction (`timelineIdle = 2m`)**: At startup, the Node loads only Session metadata; timelines load on demand from SQLite. A Session with no live agent process evicts its in-memory timeline after 2 minutes without access (lightweight operations like listing, pinning, archiving, snapshots, `GetItemDetails`, and `SearchItems` use the `look()` path and do not wake the timeline).
+- **Agent process shutdown (`agentIdle = 10m` / `nonResumableAgentIdle = 30m` / `childAgentIdle = 30s`)**: When a Session is idle (not `RUNNING`, no running background tasks, no pending prompts, no queued messages or pending edits/steers, not watching other Sessions, and not participating in an active Discussion Room), a resumable connection (`handle != ""` and `Conn.Resumable()`) closes after 10 minutes of inactivity, a non-resumable connection stays alive for 30 minutes, and a delegated child Session closes after a 30-second grace window once its Turn ends and its watch callback is delivered to the parent. Closing the connection also puts the timeline to sleep; the next message respawns and resumes via `native_handle` while preserving Node-side `Spec.SessionAllows`.
 
-## Event Normalization into Items
+## Event Normalization, Diffs, and Brief Tool Items
 
-Drivers translate CLI output into `driver.Event`, and the Session actor normalizes, batches, persists, and broadcasts them in `Session.apply()` (`server/node/session/session.go`):
+Drivers translate CLI output into `driver.Event`, and the Session actor normalizes, caps, abbreviates, batches, persists, and broadcasts them (`server/node/session/session.go`, `tool_output.go`):
 
 1. **Driver event kinds**: `Upsert` (insert or replace an item), `Delta` (append streaming text to an item), `Handle` (persist native resume handle), `Catalog`/`Selection` (update available options and current selection), `Context` (context window usage), `TaskUpdate`, `Commands`, `RateLimits`, and `TurnEnded` (close the Turn with token, cost, and throughput totals).
-2. **Unified `Item` model** (`proto/trizano/node/v1/item.proto`): Every item has a per-Session `id`, `turn`, timestamp, and optional `parent_tool_id` (nesting native subagent steps under their parent tool call). Its `body` covers `UserMessage`, `AssistantText`, `Reasoning` (the Node computes `duration` when reasoning finishes), `ToolCall` (`ShellDetail`, `FileChangesDetail`, `SubagentDetail`), `Prompt` (tool Approval, question, plan), `TodoList`, `Notice`, `TurnEnd`, and Discussion Room items.
-3. **To-do sources**: Each Turn has at most one `TodoList`, updated in place as it changes. Claude edits its list one task at a time with `TaskCreate` / `TaskUpdate`; the Node does not show these as tool rows but, after each call returns, reads back the list the CLI stores in `<config dir>/tasks/<session id>/*.json` (config dir from `CLAUDE_CONFIG_DIR`, `~/.claude` by default) and shows it whole in id order, so the list is complete after `--resume` too. A subagent's `TodoWrite` never replaces the main Session's list. Codex lists come from `turn/plan/updated`, ACP agents' from standard `plan` updates, and Antigravity's own `update_steps` tool (which sends the whole list each time) becomes a to-do list as well.
-4. **50 ms streaming batching**: `Delta` chunks are not broadcast character by character. They accumulate in memory for up to `streamWindow = 50ms` and flush as a single `ItemDelta` per item; any non-`Delta` event or incoming request flushes immediately so streaming deltas stay strictly ordered with `rev`.
+2. **Unified diff generation (`server/node/driver/diff`)**: `diff.Unified(path, before, after)` strips matching prefix and suffix lines first (returning `""` when lines are identical), diffs the trimmed middle with Myers O(ND) capped at `myersMaxD = 1000` (bounding worst-case `int32` trace to ~4 MiB and falling back to replacing only the trimmed middle above the cap), and formats standard multi-hunk unified diffs with 3 lines of context and numeric hunk headers reflecting the input text's line numbers (file line numbers for whole-file agents like Antigravity and Codex add/delete; fragment line numbers for fragment-based agents like Claude).
+3. **Tool item capping and input trimming (`capToolItem`)**: At the Session boundary, single-item output is capped at 256 KiB (32 KiB head + omitted marker + 224 KiB tail), `FileChange.additions` and `deletions` are computed from inline diffs, and `ToolCall.input` is cleared whenever an `EDIT` tool carries `file_changes` or a tool carries a non-empty `shell.command` (clients do not render raw `input` when structured diffs or commands are present).
+4. **Brief tool items**: Terminal tool items whose output exceeds 2 KiB (`TOOL_KIND_TASK` exempt) are abbreviated to 1 KiB head (`output`) + 1 KiB tail (`output_tail`) with `output_total_bytes` set; `FileChange.unified_diff` values over 16 KiB are omitted with `diff_bytes` set. Running tools are never abbreviated. Awake memory and events hold only the brief form while full items live in SQLite `item_details` (see [Node Internals](Node-Internals.md) and [Event Sync](Event-Sync.md)).
+5. **Unified `Item` model** (`proto/trizano/node/v1/item.proto`): Every item has a per-Session `id`, `turn`, timestamp, and optional `parent_tool_id` (nesting native subagent steps under their parent tool call). Its `body` covers `UserMessage`, `AssistantText`, `Reasoning` (the Node computes `duration` when reasoning finishes), `ToolCall` (`ShellDetail`, `FileChangesDetail`, `SubagentDetail`), `Prompt` (tool Approval, question, plan), `TodoList`, `Notice`, `TurnEnd`, and Discussion Room items.
+6. **To-do sources**: Each Turn has at most one `TodoList`, updated in place as it changes. Claude edits its list one task at a time with `TaskCreate` / `TaskUpdate`; the Node does not show these as tool rows but, after each call returns, reads back the list the CLI stores in `<config dir>/tasks/<session id>/*.json` (config dir from `CLAUDE_CONFIG_DIR`, `~/.claude` by default) and shows it whole in id order, so the list is complete after `--resume` too. A subagent's `TodoWrite` never replaces the main Session's list. Codex lists come from `turn/plan/updated`, ACP agents' from standard `plan` updates, and Antigravity's own `update_steps` tool (which sends the whole list each time) becomes a to-do list as well.
+7. **50 ms streaming batching**: `Delta` chunks are not broadcast character by character. They accumulate in memory for up to `streamWindow = 50ms` and flush as a single `ItemDelta` per item; any non-`Delta` event or incoming request flushes immediately so streaming deltas stay strictly ordered with `rev`.
 
 ## Custom ACP Agents (Settings)
 
@@ -191,6 +212,7 @@ Known limitations of custom ACP agents:
 - **Permission level inference**: Custom agents have no agent-specific `ModeLevels` table; permission levels are inferred solely from generic mode ID conventions (`modeLevel()` in `server/node/driver/acp/config.go`).
 - **Read-only Discussion Rooms**: Because custom mode IDs or CLI enforcement semantics may not be known, read-only isolation in Discussion Rooms cannot always be guaranteed. Whenever a read-only participant's resolved mode is neither `READ_ONLY` nor `ASK` (including `UNSPECIFIED`), the room still launches the participant and posts a `WARNING` notice on the room timeline.
 - **Editing on Android**: The Android client can use custom ACP agents configured on a Node, but adding or editing them is only available in Web and Desktop Settings.
+- **Process pooling**: Custom ACP agents default to `Shares = false` (one process per Session) because multi-session concurrency and sandbox isolation have not been verified for arbitrary CLIs.
 
 ## Adding a New Built-in ACP Agent
 

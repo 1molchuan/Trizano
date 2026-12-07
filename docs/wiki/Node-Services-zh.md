@@ -17,13 +17,13 @@
 | `PortService` | `port.proto` | 按需发现节点本机开发服务器监听端口与终止进程 | 本页下文 |
 | `PreviewService` | `preview.proto` | 经 WebSocket 的本机回环端口 TCP 隧道与可选批注脚本注入 | 本页下文 |
 | `BrowserService` | `browser.proto` | 节点托管无头 Chromium 标签、CDP 帧串流与 DOM 批注截图 | 本页下文 |
-| `SystemService` | `system.proto` | 节点信息、配置、主机健康遥测、控制桥、名册同步、关停与热更 | 本页遥测节 / [节点内部机制](Node-Internals-zh.md) |
+| `SystemService` | `system.proto` | 节点信息、配置（含 `agent_pool_scope`）、主机健康遥测、控制桥、名册同步、关停与热更 | 本页遥测节 / [节点内部机制](Node-Internals-zh.md) |
 | `UsageService` | `usage.proto` | 每轮 token/费用记录查询与智能体订阅额度窗口 | 本页下文 |
 | `WorkspaceService` | `workspace.proto` | 工作区增删改查、目录浏览建目录与三层项目脚本合并 | 本页脚本节 |
 | `TerminalService` | `terminal.proto` | PTY/tmux/ConPTY 终端管理、shell 探测与双向附着 | [节点内部机制](Node-Internals-zh.md) |
-| `SessionService` | `session.proto` | 会话生命周期、排队插话、任务、分叉、编辑与撤回、导入、编排与讨论室 | [节点内部机制](Node-Internals-zh.md) / [多智能体编排](Orchestration-zh.md) / [讨论室](Discussion-Rooms-zh.md) |
+| `SessionService` | `session.proto` | 会话生命周期、工具摘要视图（`brief_tools`）、`GetItemDetails`、`SearchItems`、排队插话、任务、分叉、编辑与撤回、导入、编排与讨论室 | [节点内部机制](Node-Internals-zh.md) / [事件同步](Event-Sync-zh.md) / [多智能体编排](Orchestration-zh.md) / [讨论室](Discussion-Rooms-zh.md) |
 | `AgentService` | `agent.proto` | 列举节点上可用的编码智能体及探测到的模型、模式与选项 | [智能体驱动层](Agent-Drivers-zh.md) |
-| `EventService` | `event.proto` | 节点级 `Watch` 实时事件流（带 `boot` 与 `node_seq` 游标） | [事件与状态同步](Event-Sync-zh.md) |
+| `EventService` | `event.proto` | 节点级 `Watch` 实时事件流（带 `boot`、`node_seq` 游标与 `brief_tools` 协商） | [事件与状态同步](Event-Sync-zh.md) |
 
 > **路径统一约定**：节点返回的所有绝对路径与相对路径均使用正斜杠（Windows 写作 `C:/Users/...`），入参同时兼容正反斜杠。
 
@@ -165,6 +165,7 @@ flowchart LR
 - **分级采集**：基础快照含总 CPU、每核 CPU、内存与交换分区明细、根/家目录磁盘、非回环网卡总收发速率、进程数、运行时间与平均负载（Windows 上负载恒为 0）。仅当存在 `detail=true` 的订阅者时，才采集分网卡速率、各挂载点磁盘以及 Top 5 CPU / 内存聚合进程。
 - **RPC**：
   - `SystemService.GetInfo`：返回节点静态信息（版本、主机名、OS/架构、内核、发行版名、CPU 型号与核数、节点公钥）并附带最新健康快照。
+  - `SystemService.GetSettings` / `UpdateSettings`：读写 `NodeSettings`（各智能体启停/可执行路径/委派默认值、自动标题开关、`custom_agents` 及进程合用范围 `agent_pool_scope`：`NONE` / `REPO` 默认 / `ALL`）。
   - `SystemService.GetHealth`：按需返回单次健康快照（空闲时现采一次）。
   - `SystemService.WatchHealth`（server-stream）：首条消息附带环形缓冲内的完整 `history` 切片供客户端即刻绘出曲线，此后每 2 秒推送新点；慢消费者丢弃旧帧只保留最新值。
 
