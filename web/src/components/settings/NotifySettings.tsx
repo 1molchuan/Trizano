@@ -1,7 +1,7 @@
 import { clone, create } from "@bufbuild/protobuf";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
-import { CheckIcon, ChevronRightIcon, CopyIcon, InfoIcon, PlusIcon } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { CheckIcon, ChevronRightIcon, CopyIcon, ExternalLinkIcon, InfoIcon, PlusIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import {
   LarkConfigSchema,
@@ -13,6 +13,8 @@ import {
   WebhookPreset,
   WeixinConfigSchema,
   type NotifyChannel,
+  type NotifyChannelStatus,
+  type NotifyWindow,
 } from "@trizano/proto/hub/v1/notify";
 
 import { Alert, AlertDescription } from "~/components/ui/alert";
@@ -37,6 +39,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/c
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
+import { bytesToBase64 } from "~/lib/desktop";
 import { formatElapsed } from "~/lib/format";
 import { getSetting } from "~/lib/settings";
 import { hub } from "~/rpc/client";
@@ -195,7 +198,24 @@ function ChannelRow({ channel, onEdit }: { channel: NotifyChannel; onEdit: () =>
   const [startingBind, setStartingBind] = useState(false);
   // The code StartBinding issued comes back in the channel's status, through NotifyChannelsChanged.
   const bind = !isWeixin && isBot && !channel.binding ? channel.status : undefined;
+  const hasWeixinBind =
+    isWeixin && Boolean(channel.status && (channel.status.bindQrPng.length > 0 || channel.status.bindNeedsCode));
   const canBind = isBot && (!channel.binding || (isWeixin && channel.status?.state === NotifyChannelState.ERROR));
+  const [justBound, setJustBound] = useState(false);
+  const prevBindState = useRef({ bound: Boolean(channel.binding), scanning: hasWeixinBind });
+
+  useEffect(() => {
+    const prev = prevBindState.current;
+    const bound = Boolean(channel.binding);
+    const rebindDone =
+      prev.scanning && !hasWeixinBind && bound && channel.status?.state !== NotifyChannelState.ERROR;
+    if (isWeixin && ((!prev.bound && bound) || rebindDone)) {
+      setJustBound(true);
+    } else if (hasWeixinBind || channel.status?.window?.expireTime) {
+      setJustBound(false);
+    }
+    prevBindState.current = { bound, scanning: hasWeixinBind };
+  }, [isWeixin, channel.binding, hasWeixinBind, channel.status?.state, channel.status?.window?.expireTime]);
 
   const toggle = async (enabled: boolean) => {
     const next = clone(NotifyChannelSchema, channel);
@@ -252,6 +272,7 @@ function ChannelRow({ channel, onEdit }: { channel: NotifyChannel; onEdit: () =>
       description={
         <div className="flex flex-col gap-0.5">
           {meta.length > 0 && <span>{meta.join(" · ")}</span>}
+          {isWeixin && channel.binding && <WeixinWindowStatus window={channel.status?.window} />}
           {channel.status?.error && <span className="text-destructive-foreground">{channel.status.error}</span>}
         </div>
       }
@@ -288,13 +309,20 @@ function ChannelRow({ channel, onEdit }: { channel: NotifyChannel; onEdit: () =>
       {bind?.bindCode && (
         <BindPrompt code={bind.bindCode} expireMs={timestampMs(bind.bindExpireTime!)} bot={channel.bot} />
       )}
+      {hasWeixinBind && channel.status && (
+        <WeixinBindPrompt channelName={channel.name} status={channel.status} rebind={Boolean(channel.binding)} />
+      )}
+      {justBound && !hasWeixinBind && !channel.status?.window?.expireTime && (
+        <div className="mt-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-muted-foreground text-xs">
+          绑定已完成，给 ClawBot 发一句话以打开通知窗口。
+        </div>
+      )}
     </SettingsRow>
   );
 }
 
-function BindPrompt({ code, expireMs, bot }: { code: string; expireMs: number; bot: string }) {
+function useRemainingSeconds(expireMs: number): number {
   const [now, setNow] = useState(() => Date.now());
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     const start = Date.now();
@@ -306,9 +334,139 @@ function BindPrompt({ code, expireMs, bot }: { code: string; expireMs: number; b
       if (current >= expireMs) clearInterval(timer);
     }, 1_000);
     return () => clearInterval(timer);
-  }, [code, expireMs]);
+  }, [expireMs]);
 
-  const remaining = Math.max(0, Math.ceil((expireMs - now) / 1_000));
+  return Math.max(0, Math.ceil((expireMs - now) / 1_000));
+}
+
+function formatWindowRemaining(ms: number): string {
+  const hours = ms / 3_600_000;
+  if (hours >= 1) return `${Math.round(hours)} 小时`;
+  return `${Math.max(1, Math.ceil(ms / 60_000))} 分钟`;
+}
+
+function WeixinWindowStatus({ window: win }: { window?: NotifyWindow }) {
+  const expireMs = win?.expireTime ? timestampMs(win.expireTime) : 0;
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!expireMs) return;
+    const current = Date.now();
+    setNow(current);
+    if (current >= expireMs) return;
+    const timer = setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      if (t >= expireMs) clearInterval(timer);
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [expireMs]);
+
+  if (!win || !expireMs) return <span>等你给 ClawBot 发第一句话</span>;
+
+  const remainingMs = expireMs - now;
+  const closed = remainingMs <= 0 || (win.limit > 0 && win.sent >= win.limit) || win.missed > 0;
+  if (closed) {
+    return (
+      <span className="text-warning-foreground">
+        {win.missed > 0
+          ? `窗口已关闭，错过 ${win.missed} 条，给 ClawBot 发任意消息恢复`
+          : "窗口已关闭，给 ClawBot 发任意消息恢复"}
+      </span>
+    );
+  }
+  return (
+    <span>
+      通知窗口还剩 {formatWindowRemaining(remainingMs)} · 已发 {win.sent}/{win.limit}
+    </span>
+  );
+}
+
+function WeixinBindPrompt({
+  channelName,
+  status,
+  rebind,
+}: {
+  channelName: string;
+  status: NotifyChannelStatus;
+  rebind: boolean;
+}) {
+  const expireMs = status.bindExpireTime ? timestampMs(status.bindExpireTime) : 0;
+  const remaining = useRemainingSeconds(expireMs);
+  const [code, setCode] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const qrSrc = useMemo(
+    () => (status.bindQrPng.length > 0 ? `data:image/png;base64,${bytesToBase64(status.bindQrPng)}` : ""),
+    [status.bindQrPng],
+  );
+
+  const submitCode = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = code.trim();
+    if (!trimmed) return;
+    setSubmitting(true);
+    const res = await attempt("提交验证数字失败", () =>
+      hub.notify.submitBindingCode({ name: channelName, code: trimmed }),
+    );
+    setSubmitting(false);
+    if (res) setCode("");
+  };
+
+  const expired = expireMs > 0 && remaining === 0;
+
+  return (
+    <div className="mt-3 flex flex-col gap-3 rounded-lg border border-border bg-muted/40 p-3 text-xs sm:flex-row sm:items-start">
+      {qrSrc && (
+        <img
+          src={qrSrc}
+          alt="微信绑定二维码"
+          className="size-40 shrink-0 rounded-md border border-border bg-white p-2 [image-rendering:pixelated]"
+        />
+      )}
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <span className="text-muted-foreground">
+          {expired
+            ? `二维码已过期，请重新点击「${rebind ? "重新扫码" : "扫码绑定"}」。`
+            : status.bindNeedsCode
+              ? `请填写微信上显示的验证数字并提交${expireMs > 0 ? `（剩余 ${formatElapsed(remaining)}）` : ""}。`
+              : `用微信扫描二维码完成绑定${expireMs > 0 ? `（剩余 ${formatElapsed(remaining)}）` : ""}。`}
+        </span>
+        {status.bindQrUrl && !expired && (
+          <a
+            href={status.bindQrUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex w-fit items-center gap-1 text-foreground underline underline-offset-2 hover:text-primary"
+          >
+            在手机上打开
+            <ExternalLinkIcon className="size-3" />
+          </a>
+        )}
+        {status.bindNeedsCode && !expired && (
+          <form onSubmit={(e) => void submitCode(e)} className="flex items-center gap-2 pt-1">
+            <Input
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              placeholder="输入微信上显示的数字"
+              aria-label="微信验证数字"
+              className="max-w-44 font-mono"
+            />
+            <Button type="submit" size="sm" disabled={submitting || !code.trim()}>
+              {submitting ? "提交中…" : "提交"}
+            </Button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function BindPrompt({ code, expireMs, bot }: { code: string; expireMs: number; bot: string }) {
+  const remaining = useRemainingSeconds(expireMs);
+  const [copied, setCopied] = useState(false);
   const command = `/bind ${code}`;
 
   const copy = async () => {
