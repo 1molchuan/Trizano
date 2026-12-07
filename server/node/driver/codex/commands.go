@@ -65,7 +65,7 @@ func skillDescription(s skill) string {
 // loadSkills learns the skills of the conversation's directory and reports
 // the commands. Without skills/list the client offers Agent.commands.
 func (c *conn) loadSkills() {
-	skills, err := listSkills(context.Background(), c.peer, c.spec.Cwd)
+	skills, err := listSkills(c.ctx, c.peer, c.spec.Cwd)
 	if err != nil {
 		return
 	}

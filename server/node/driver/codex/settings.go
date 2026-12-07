@@ -3,6 +3,7 @@ package codex
 import (
 	"cmp"
 	"encoding/json"
+	"strings"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/node/driver"
@@ -71,18 +72,46 @@ func modeOf(sandbox, reviewer string) string {
 	return ""
 }
 
-func threadParams(cwd, resume string, s driver.Settings) threadStartParams {
+func threadParams(spec driver.Spec) threadStartParams {
+	s := spec.Settings
 	pol := policyOf(s.Mode)
-	return threadStartParams{
-		ThreadID:          resume,
-		Cwd:               cwd,
+	p := threadStartParams{
+		ThreadID:          spec.Resume,
+		Cwd:               spec.Cwd,
 		Model:             s.Model,
 		ApprovalPolicy:    pol.approval,
 		ApprovalsReviewer: pol.reviewer,
 		Sandbox:           pol.sandbox,
 		ServiceTier:       fastTier(s),
-		ExcludeTurns:      resume != "",
+		ExcludeTurns:      spec.Resume != "",
 	}
+	if spec.Pool != "" {
+		if envSet := threadEnvSet(spec); len(envSet) > 0 {
+			p.Config = map[string]any{
+				"shell_environment_policy": map[string]any{
+					"set": envSet,
+				},
+			}
+		}
+	}
+	return p
+}
+
+// threadEnvSet builds per-conversation environment overrides for pooled
+// threads: SessionEnv plus the shared Trizano control variables.
+func threadEnvSet(spec driver.Spec) map[string]string {
+	set := make(map[string]string, len(spec.SessionEnv)+3)
+	for _, key := range []string{"TRIZANO_CLI", "TRIZANO_SOCKET", "TRIZANO_NODE"} {
+		if v := envValue(spec.Env, key); v != "" {
+			set[key] = v
+		}
+	}
+	for _, kv := range spec.SessionEnv {
+		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+			set[k] = v
+		}
+	}
+	return set
 }
 
 // turnParams carries all of s, as Codex keeps a turn's overrides for the
