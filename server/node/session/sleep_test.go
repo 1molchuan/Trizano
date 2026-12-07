@@ -224,6 +224,9 @@ func TestIdleAgentCloses(t *testing.T) {
 	if err := s.Send(t.Context(), "long", nil); err != nil {
 		t.Fatal(err)
 	}
+	if got := d.spec(1).Resume; got != "h1" {
+		t.Fatalf("restarted spec.Resume = %q, want %q", got, "h1")
+	}
 	if snap := waitState(t, s, nodev1.SessionState_SESSION_STATE_RUNNING); snap.TurnStartTime == nil {
 		t.Fatal("expected turn_start_time while running")
 	}
@@ -236,4 +239,88 @@ func TestIdleAgentCloses(t *testing.T) {
 		t.Fatalf("expected turn_start_time cleared after turn, got %v", snap.TurnStartTime)
 	}
 	eventually(t, "the agent to close after its turn", func() bool { return closed(1) })
+}
+
+func TestNonResumableAgentNotClosedAtAgentIdle(t *testing.T) {
+	idle := agentIdle
+	agentIdle = 40 * time.Millisecond
+	t.Cleanup(func() { agentIdle = idle })
+
+	d := &fakeDriver{catalog: testCatalog(), nonResumable: true}
+	m := newManager(t, d)
+	s, _ := create(t, m, &nodev1.CreateSessionRequest{Text: "hello"})
+	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
+
+	time.Sleep(4 * agentIdle)
+	c := d.conn(0)
+	d.mu.Lock()
+	closed0 := c.closed
+	d.mu.Unlock()
+	if closed0 || asleep(s) {
+		t.Fatalf("non-resumable agent closed at agentIdle: closed=%v asleep=%v", closed0, asleep(s))
+	}
+}
+
+func TestDelegatedChildClosesAfterWatchDelivered(t *testing.T) {
+	grace := childAgentIdle
+	childAgentIdle = 100 * time.Millisecond
+	t.Cleanup(func() { childAgentIdle = grace })
+
+	d := &fakeDriver{catalog: testCatalog()}
+	m := newManager(t, d)
+	m.SetLocalNodeID("local")
+	ctx := t.Context()
+
+	parent, parentData := create(t, m, &nodev1.CreateSessionRequest{Text: "hello"})
+	waitState(t, parent, nodev1.SessionState_SESSION_STATE_IDLE)
+
+	closed := func(i int) bool {
+		c := d.conn(i)
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return c.closed
+	}
+
+	// 1. Delegated child finishes turn and watch callback is delivered -> closes after childAgentIdle.
+	child1, child1Data := create(t, m, &nodev1.CreateSessionRequest{
+		Parent: &nodev1.SessionParent{NodeId: "local", Session: parentData.Name},
+		Text:   "long",
+	})
+	waitState(t, child1, nodev1.SessionState_SESSION_STATE_RUNNING)
+	if _, err := m.Watch(ctx, &nodev1.WatchSessionRequest{
+		Session:       child1Data.Name,
+		NotifyNodeId:  "local",
+		NotifySession: parentData.Name,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d.conn(1).emit(driver.TurnEnded{})
+	waitState(t, child1, nodev1.SessionState_SESSION_STATE_IDLE)
+	eventually(t, "watch delivered for child1", func() bool { return len(m.ListWatches(parentData.Name)) == 0 })
+	eventually(t, "child1 closed after grace", func() bool { return closed(1) && asleep(child1) })
+	waitState(t, parent, nodev1.SessionState_SESSION_STATE_IDLE)
+
+	// 2. Pending approval on child blocks close after watch delivery.
+	child2, child2Data := create(t, m, &nodev1.CreateSessionRequest{
+		Parent: &nodev1.SessionParent{NodeId: "local", Session: parentData.Name},
+		Text:   "long",
+	})
+	waitState(t, child2, nodev1.SessionState_SESSION_STATE_RUNNING)
+	if _, err := m.Watch(ctx, &nodev1.WatchSessionRequest{
+		Session:       child2Data.Name,
+		NotifyNodeId:  "local",
+		NotifySession: parentData.Name,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d.conn(2).emit(driver.TurnEnded{})
+	waitState(t, child2, nodev1.SessionState_SESSION_STATE_IDLE)
+	eventually(t, "watch delivered for child2", func() bool { return len(m.ListWatches(parentData.Name)) == 0 })
+	d.conn(2).emit(approvalPrompt("perm-hold", "Allow command"))
+	eventually(t, "child2 pending approval", func() bool { return child2.snapshot().Attention })
+
+	time.Sleep(3 * childAgentIdle)
+	if closed(2) {
+		t.Fatal("child2 with pending approval must not close after watch grace")
+	}
 }

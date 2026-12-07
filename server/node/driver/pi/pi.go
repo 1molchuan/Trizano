@@ -170,6 +170,7 @@ func newConn(p *proc.Process, spec driver.Spec, mode string) *conn {
 
 func (c *conn) Events() <-chan driver.Event { return c.events }
 func (c *conn) Err() error                  { return c.err }
+func (c *conn) Resumable() bool             { return true }
 func (c *conn) Close() error                { return c.p.Close() }
 
 func (c *conn) emit(ev driver.Event) { c.events <- ev }

@@ -514,7 +514,8 @@ func (c *conn) Interrupt() error {
 	})
 }
 
-func (c *conn) Close() error { return c.p.Close() }
+func (c *conn) Resumable() bool { return true }
+func (c *conn) Close() error    { return c.p.Close() }
 
 func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	requestID := strings.TrimPrefix(prompt.Id, "perm-")

@@ -51,13 +51,14 @@ type fakeDriver struct {
 	gate   chan struct{}
 	probes atomic.Int32
 
-	mu        sync.Mutex
-	specs     []driver.Spec
-	conns     []*fakeConn
-	sendErr   error
-	applyErr  error
-	answerErr error
-	onStart   func()
+	mu           sync.Mutex
+	specs        []driver.Spec
+	conns        []*fakeConn
+	sendErr      error
+	applyErr     error
+	answerErr    error
+	nonResumable bool
+	onStart      func()
 }
 
 func (d *fakeDriver) Agent(ctx context.Context) *nodev1.Agent {
@@ -126,6 +127,11 @@ type fakeConn struct {
 
 func (c *fakeConn) Events() <-chan driver.Event { return c.events }
 func (c *fakeConn) Err() error                  { return nil }
+func (c *fakeConn) Resumable() bool {
+	c.d.mu.Lock()
+	defer c.d.mu.Unlock()
+	return !c.d.nonResumable
+}
 
 // emit delivers events in order from another goroutine, as a driver does.
 func (c *fakeConn) emit(evs ...driver.Event) {

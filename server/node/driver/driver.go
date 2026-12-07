@@ -55,6 +55,10 @@ type Spec struct {
 	Settings Settings
 	// Extra KEY=VALUE environment variables injected into the agent subprocess.
 	Env []string
+	// SessionAllows holds node-side session-scoped permission rules approved in
+	// earlier processes of this session; drivers with local allow caches read
+	// and update it in place while their Conn is alive.
+	SessionAllows map[string]bool
 }
 
 // ErrRestart tells that the agent takes the settings only in a new process.
@@ -168,6 +172,9 @@ type Conn interface {
 	// Apply makes the conversation run with s. The channel yields once: nil
 	// when the agent took s, ErrRestart, or why the agent refused.
 	Apply(s Settings) <-chan error
+	// Resumable reports whether closing this process and starting a new one
+	// with the session's handle can continue the conversation without losing context.
+	Resumable() bool
 	// Close stops the process.
 	Close() error
 }

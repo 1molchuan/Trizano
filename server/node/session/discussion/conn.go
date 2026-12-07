@@ -409,6 +409,7 @@ func NewConn(opts Options) (*Conn, error) {
 
 func (c *Conn) Events() <-chan driver.Event { return c.events }
 func (c *Conn) Err() error                  { return nil }
+func (c *Conn) Resumable() bool             { return true }
 
 func (c *Conn) Send(in driver.Input) error {
 	select {
