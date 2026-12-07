@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.connectrpc.getOrThrow
 import kotlinx.coroutines.CancellationException
@@ -660,20 +662,13 @@ fun UnifiedDiffView(
             }
         }
 
-        val hScroll = rememberScrollState()
+        val rows: LazyListScope.() -> Unit = {
+            itemsIndexed(lines, key = { idx, _ -> idx }) { _, row -> DiffLineRow(row = row, wrap = wrap) }
+        }
         if (wrap) {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(vertical = 6.dp),
-            ) {
-                itemsIndexed(lines, key = { idx, _ -> idx }) { _, row ->
-                    DiffLineRow(row = row, wrap = true)
-                }
-            }
+            LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 6.dp), content = rows)
         } else {
-            val textMeasurer = rememberTextMeasurer()
-            val density = LocalDensity.current
-            val widestSample = remember(lines) {
+            val widest = remember(lines) {
                 lines.maxByOrNull { row ->
                     val prefixCols = if (row.kind != DiffLineKind.HEADER && row.kind != DiffLineKind.HUNK) 10 else 0
                     prefixCols + visualWidthEstimate(row.text)
@@ -681,29 +676,31 @@ fun UnifiedDiffView(
                     if (row.kind != DiffLineKind.HEADER && row.kind != DiffLineKind.HUNK) "0000 0000 ${row.text}" else row.text
                 }.orEmpty()
             }
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val minWidth = maxWidth
-                val contentWidth = remember(widestSample, minWidth, density) {
-                    val px = textMeasurer.measure(
-                        text = AnnotatedString(widestSample),
-                        style = Mono,
-                        softWrap = false,
-                        maxLines = 1,
-                    ).size.width
-                    // 16dp row horizontal padding + 8dp slack prevents right-edge glyph clipping.
-                    maxOf(minWidth, with(density) { px.toDp() } + 24.dp)
-                }
-                Box(Modifier.fillMaxWidth().horizontalScroll(hScroll)) {
-                    LazyColumn(
-                        modifier = Modifier.width(contentWidth),
-                        contentPadding = PaddingValues(vertical = 6.dp),
-                    ) {
-                        itemsIndexed(lines, key = { idx, _ -> idx }) { _, row ->
-                            DiffLineRow(row = row, wrap = false)
-                        }
-                    }
-                }
-            }
+            // 16dp row horizontal padding + 8dp slack prevents right-edge glyph clipping.
+            SidewaysLazyColumn(widest, 24.dp, Modifier.fillMaxWidth(), PaddingValues(vertical = 6.dp), rows)
+        }
+    }
+}
+
+/** Unwrapped mono rows that scroll sideways together, as wide as the widest of them. */
+@Composable
+private fun SidewaysLazyColumn(
+    widest: String,
+    slack: Dp,
+    modifier: Modifier,
+    contentPadding: PaddingValues,
+    content: LazyListScope.() -> Unit,
+) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier) {
+        val minWidth = maxWidth
+        val width = remember(widest, minWidth, density) {
+            val px = measurer.measure(AnnotatedString(widest), style = Mono, softWrap = false, maxLines = 1).size.width
+            maxOf(minWidth, with(density) { px.toDp() } + slack)
+        }
+        Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            LazyColumn(Modifier.width(width), contentPadding = contentPadding, content = content)
         }
     }
 }
@@ -1246,52 +1243,22 @@ private fun NumberedCodePreview(
     val lines = remember(content) { content.lines().take(3_000) }
     val digits = lines.size.toString().length.coerceAtLeast(3)
     val shape = RoundedCornerShape(12.dp)
-    val hScroll = rememberScrollState()
     val cardMod = modifier
         .fillMaxWidth()
         .clip(shape)
         .border(1.dp, cs.outlineVariant, shape)
         .background(cs.surfaceContainer)
-
+    val rows: LazyListScope.() -> Unit = {
+        itemsIndexed(lines, key = { idx, _ -> idx }) { idx, line ->
+            CodePreviewLineRow(idx = idx, digits = digits, line = line, wrap = wrap)
+        }
+    }
     if (wrap) {
-        LazyColumn(
-            modifier = cardMod,
-            contentPadding = PaddingValues(vertical = 8.dp),
-        ) {
-            itemsIndexed(lines, key = { idx, _ -> idx }) { idx, line ->
-                CodePreviewLineRow(idx = idx, digits = digits, line = line, wrap = true)
-            }
-        }
+        LazyColumn(cardMod, contentPadding = PaddingValues(vertical = 8.dp), content = rows)
     } else {
-        val textMeasurer = rememberTextMeasurer()
-        val density = LocalDensity.current
-        val widestSample = remember(lines, digits) {
-            val longest = lines.maxByOrNull(::visualWidthEstimate).orEmpty()
-            "${"0".repeat(digits)}  $longest"
-        }
-        BoxWithConstraints(cardMod) {
-            val minWidth = maxWidth
-            val contentWidth = remember(widestSample, minWidth, density) {
-                val px = textMeasurer.measure(
-                    text = AnnotatedString(widestSample),
-                    style = Mono,
-                    softWrap = false,
-                    maxLines = 1,
-                ).size.width
-                // 20dp row horizontal padding + 8dp slack prevents right-edge glyph clipping.
-                maxOf(minWidth, with(density) { px.toDp() } + 28.dp)
-            }
-            Box(Modifier.fillMaxWidth().horizontalScroll(hScroll)) {
-                LazyColumn(
-                    modifier = Modifier.width(contentWidth),
-                    contentPadding = PaddingValues(vertical = 8.dp),
-                ) {
-                    itemsIndexed(lines, key = { idx, _ -> idx }) { idx, line ->
-                        CodePreviewLineRow(idx = idx, digits = digits, line = line, wrap = false)
-                    }
-                }
-            }
-        }
+        val widest = remember(lines, digits) { "${"0".repeat(digits)}  ${lines.maxByOrNull(::visualWidthEstimate).orEmpty()}" }
+        // 20dp row horizontal padding + 8dp slack prevents right-edge glyph clipping.
+        SidewaysLazyColumn(widest, 28.dp, cardMod, PaddingValues(vertical = 8.dp), rows)
     }
 }
 
