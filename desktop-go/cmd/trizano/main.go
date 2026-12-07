@@ -28,6 +28,10 @@ import (
 
 const appName = "Trizano"
 
+// windowBackgroundColor matches the default "codex" theme --background in
+// web/src/index.css so the window never flashes white before the page paints.
+const windowBackgroundColor = "light-dark(#ffffff, #141518)"
+
 // buildVersion is the fallback version when running unpackaged (outside mygo build).
 var buildVersion = "0.0.0-dev"
 
@@ -198,13 +202,15 @@ func (s *shell) start(dataDir string) error {
 
 	origin := srv.Origin()
 	opts := mygo.WindowOptions{
-		Title:     appName,
-		URL:       origin + "/",
-		Width:     1340,
-		Height:    860,
-		MinWidth:  900,
-		MinHeight: 620,
-		StateKey:  "main",
+		Title:           appName,
+		URL:             origin + "/",
+		Width:           1340,
+		Height:          860,
+		MinWidth:        900,
+		MinHeight:       620,
+		Hidden:          true,
+		BackgroundColor: windowBackgroundColor,
+		StateKey:        "main",
 		Page: mygo.PageOptions{
 			PreloadScript:        preload,
 			TrustedOrigins:       []string{origin},
@@ -219,13 +225,16 @@ func (s *shell) start(dataDir string) error {
 	}
 
 	win := mygo.NewWindow(opts)
-	s.win.Store(win)
+	// MyGo fires OnReadyToShow once per window (guarded by Window.readyShow), so
+	// reloads and tray hides never pop the window back up.
+	win.OnReadyToShow(win.Show)
 	win.OnClose(func(e *mygo.CloseEvent) {
 		if !s.quitting && s.tray != nil {
 			e.PreventDefault()
 			win.Hide()
 		}
 	})
+	s.win.Store(win)
 	return nil
 }
 
