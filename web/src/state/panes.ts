@@ -7,7 +7,9 @@
 
 import { create } from "zustand";
 
+import { editorModels } from "~/components/editor/models";
 import { isMarkdown } from "~/lib/fileIcon";
+import { isIdeSettingsPath } from "~/lib/ideSettings";
 import { isRecord, readJSON, writeJSON } from "~/lib/safeStorage";
 
 export type PaneKind = "tasks" | "terminal" | "diff" | "files" | "knowledge" | "sidechat" | "services" | "browser";
@@ -495,13 +497,13 @@ export const panes = {
   },
   /** Opens path in the workspace's single preview tab (italic), replacing any previous unpinned preview tab. */
   previewFile(wsKey: string, path: string) {
-    const prev = usePanes.getState().files[wsKey];
-    if (prev?.preview !== undefined && !prev.tabs.includes(path)) dropMarkdownModes(wsKey, [prev.preview]);
+    let replaced: string | undefined;
     usePanes.setState((s) => {
       const f = s.files[wsKey] ?? DEFAULT_FILES;
       const switched = f.active !== null && f.active !== path;
       const existing = f.tabs.includes(path);
       const replaceAt = !existing && f.preview !== undefined ? f.tabs.indexOf(f.preview) : -1;
+      if (replaceAt !== -1) replaced = f.preview;
       const tabs = existing
         ? f.tabs
         : replaceAt !== -1
@@ -522,6 +524,14 @@ export const panes = {
         ...pausedFollow(s, wsKey, switched),
       };
     });
+    if (replaced !== undefined) {
+      dropMarkdownModes(wsKey, [replaced]);
+      const files = usePanes.getState().files;
+      const stillOpen = isIdeSettingsPath(replaced)
+        ? Object.values(files).some((f) => f.tabs.includes(replaced!))
+        : files[wsKey]!.tabs.includes(replaced);
+      if (!stillOpen) editorModels.close(wsKey, replaced);
+    }
   },
   /** Pins the preview tab if it currently holds path. */
   pinFile(wsKey: string, path: string) {

@@ -3,8 +3,9 @@
 // loads Monaco language configurations on demand, and keeps themes in sync
 // with index.css CSS variables.
 
-import { shikiToMonaco, textmateThemeToMonacoTheme } from "@shikijs/monaco";
+import { textmateThemeToMonacoTheme } from "@shikijs/monaco";
 import type { BundledLanguage, Highlighter } from "shiki";
+import { EncodedTokenMetadata, INITIAL, type StateStack } from "shiki/textmate";
 
 import EditorWorker from "monaco-esm/editor/editor.worker.js?worker";
 
@@ -156,16 +157,50 @@ const SHIKI_TO_MONACO_CONF: Record<string, string> = {
 };
 
 const JSON_LANGS = new Set(["json", "jsonc", "json5"]);
+/** Matches @shikijs/monaco's default line-length cap so minified lines skip TextMate tokenization. */
+const TOKENIZE_MAX_LINE_LENGTH = 20_000;
+/** Matches @shikijs/monaco's default per-line budget so pathological grammars cannot stall the main thread. */
+const TOKENIZE_TIME_LIMIT_MS = 500;
 
-// Capture unwrapped Monaco entrypoints before shikiToMonaco patches them so re-binding
-// after lazy-loading a new language never stacks wrapper layers.
-const rawSetTheme = monaco.editor.setTheme.bind(monaco.editor);
-const rawCreate = monaco.editor.create.bind(monaco.editor);
+class TokenizerState implements monaco.languages.IState {
+  constructor(readonly ruleStack: StateStack) {}
+  clone() {
+    return new TokenizerState(this.ruleStack);
+  }
+  equals(other: monaco.languages.IState) {
+    return other instanceof TokenizerState && this.ruleStack.equals(other.ruleStack);
+  }
+}
+
+function normalizeColor(color: string): string {
+  const raw = (color.charCodeAt(0) === 35 ? color.slice(1) : color).toLowerCase();
+  return raw.length === 3 || raw.length === 4 ? raw.replace(/./g, (c) => c + c) : raw;
+}
+
+/** Matches @shikijs/vscode-textmate FontStyle bitmask values (ambient const enum unavailable under isolatedModules). */
+const FONT_STYLE_BITS = [
+  [1, "italic"],
+  [2, "bold"],
+  [4, "underline"],
+  [8, "strikethrough"],
+] as const;
+
+function fontStyleBits(style: number): string {
+  if (style <= 0) return "";
+  const parts: string[] = [];
+  for (const [bit, name] of FONT_STYLE_BITS) if (style & bit) parts.push(name);
+  return parts.join(" ");
+}
 
 const baseShikiThemes: Partial<Record<string, monaco.editor.IStandaloneThemeData>> = {};
 const registeredLangs = new Set<string>(["plaintext"]);
 const pendingLangs = new Map<string, Promise<string>>();
+const tokenProviders = new Map<string, { dispose(): void }>();
+const langConfigs = new Map<string, { dispose(): void }>();
+const colorMap: string[] = [];
+const colorStyleToScopeMap = new Map<string, string>();
 
+let activeHighlighter: Highlighter | undefined;
 let readyPromise: Promise<Highlighter> | undefined;
 let jsonSchemaPromise: Promise<void> | undefined;
 let themeObserverStarted = false;
@@ -181,26 +216,61 @@ export function syncMonacoTheme() {
     const base = baseShikiThemes[id];
     if (base) monaco.editor.defineTheme(id, buildMonacoTheme(base, vars));
   }
-  monaco.editor.setTheme(currentThemeId());
+  const themeId = currentThemeId();
+  if (activeHighlighter) {
+    const ret = activeHighlighter.setTheme(themeId);
+    colorMap.length = ret.colorMap.length;
+    for (let i = 0; i < ret.colorMap.length; i++) colorMap[i] = ret.colorMap[i]!;
+    colorStyleToScopeMap.clear();
+    for (const rule of baseShikiThemes[themeId]?.rules ?? []) {
+      if (!rule.foreground) continue;
+      const key = rule.fontStyle ? `${rule.foreground}|${rule.fontStyle}` : rule.foreground;
+      if (!colorStyleToScopeMap.has(key)) colorStyleToScopeMap.set(key, rule.token);
+    }
+  }
+  monaco.editor.setTheme(themeId);
 }
 
-function bindShiki(highlighter: Highlighter) {
-  monaco.editor.setTheme = rawSetTheme;
-  monaco.editor.create = rawCreate;
-  shikiToMonaco(highlighter, monaco as never);
-  syncMonacoTheme();
+/** Registers a Shiki tokens provider for a single language, disposing any replaced registration. */
+function registerShikiTokens(highlighter: Highlighter, lang: string) {
+  tokenProviders.get(lang)?.dispose();
+  tokenProviders.set(
+    lang,
+    monaco.languages.setTokensProvider(lang, {
+      getInitialState: () => new TokenizerState(INITIAL),
+      tokenize(line, state) {
+        if (line.length >= TOKENIZE_MAX_LINE_LENGTH) {
+          return { endState: state, tokens: [{ startIndex: 0, scopes: "" }] };
+        }
+        const result = highlighter
+          .getLanguage(lang)
+          .tokenizeLine2(line, (state as TokenizerState).ruleStack, TOKENIZE_TIME_LIMIT_MS);
+        const tokens: monaco.languages.IToken[] = [];
+        for (let j = 0; j < result.tokens.length; j += 2) {
+          const startIndex = result.tokens[j]!;
+          const metadata = result.tokens[j + 1]!;
+          const color = normalizeColor(colorMap[EncodedTokenMetadata.getForeground(metadata)] ?? "");
+          const fontStyle = fontStyleBits(EncodedTokenMetadata.getFontStyle(metadata));
+          const key = fontStyle ? `${color}|${fontStyle}` : color;
+          tokens.push({ startIndex, scopes: color ? (colorStyleToScopeMap.get(key) ?? "") : "" });
+        }
+        return { endState: new TokenizerState(result.ruleStack), tokens };
+      },
+    }),
+  );
 }
 
 /** Initializes the shared Shiki highlighter and theme observer once. */
 export function ensureMonacoReady(): Promise<Highlighter> {
   readyPromise ??= sharedHighlighter()
     .then((highlighter) => {
+      activeHighlighter = highlighter;
       for (const id of Object.values(SHIKI_THEMES)) {
         baseShikiThemes[id] = textmateThemeToMonacoTheme(
           highlighter.getTheme(id),
         ) as unknown as monaco.editor.IStandaloneThemeData;
       }
-      bindShiki(highlighter);
+      syncMonacoTheme();
       if (!themeObserverStarted) {
         themeObserverStarted = true;
         new MutationObserver(() => syncMonacoTheme()).observe(document.documentElement, {
@@ -241,8 +311,11 @@ export async function ensureLanguageId(langId: string): Promise<string> {
         highlighter.loadLanguage(candidate as BundledLanguage),
         loadConf(candidate),
       ]);
-      if (conf) monaco.languages.setLanguageConfiguration(candidate, conf);
-      bindShiki(highlighter);
+      if (conf) {
+        langConfigs.get(candidate)?.dispose();
+        langConfigs.set(candidate, monaco.languages.setLanguageConfiguration(candidate, conf));
+      }
+      registerShikiTokens(highlighter, candidate);
       registeredLangs.add(candidate);
       return candidate;
     })().finally(() => {

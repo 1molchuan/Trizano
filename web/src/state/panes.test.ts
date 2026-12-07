@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("~/rpc/client", () => ({ nodeApi: () => ({}) }));
+
 let held: Map<string, string>;
 let listeners: Map<string, () => void>;
 
@@ -363,5 +365,52 @@ describe("panes", () => {
     panes.previewFile(key, "d.ts");
     panes.closeFile(key, "d.ts");
     expect(files()).toMatchObject({ tabs: ["pinned.ts", "b.ts", "c.ts"], active: "c.ts", preview: undefined });
+  });
+
+  it("closes replaced preview models so the pool keeps only the current preview and pinned tabs", async () => {
+    const { panes } = await load();
+    const { modelPool } = await import("~/components/editor/models");
+    const key = "local/w";
+    const fakeModel = () => ({
+      getValue: () => "",
+      setValue: () => {},
+      getAlternativeVersionId: () => 1,
+      onDidChangeContent: () => ({ dispose: () => {} }),
+      dispose: vi.fn(),
+    });
+    const register = (path: string) => {
+      const model = fakeModel();
+      modelPool.register({ nodeId: "local", workspace: "w", wsKey: key, path, model, sha256: "" });
+      return model;
+    };
+
+    panes.showFile(key, "pinned.ts");
+    const pinned = register("pinned.ts");
+
+    panes.previewFile(key, "a.ts");
+    const a = register("a.ts");
+    panes.previewFile(key, "b.ts");
+    const b = register("b.ts");
+    panes.previewFile(key, "c.ts");
+    const c = register("c.ts");
+    panes.pinFile(key, "c.ts");
+    panes.previewFile(key, "d.ts");
+    const d = register("d.ts");
+    panes.previewFile(key, "e.ts");
+    const e = register("e.ts");
+
+    expect(a.dispose).toHaveBeenCalledTimes(1);
+    expect(b.dispose).toHaveBeenCalledTimes(1);
+    expect(d.dispose).toHaveBeenCalledTimes(1);
+    expect(pinned.dispose).not.toHaveBeenCalled();
+    expect(c.dispose).not.toHaveBeenCalled();
+    expect(e.dispose).not.toHaveBeenCalled();
+
+    expect(modelPool.get(key, "a.ts")).toBeUndefined();
+    expect(modelPool.get(key, "b.ts")).toBeUndefined();
+    expect(modelPool.get(key, "d.ts")).toBeUndefined();
+    expect(modelPool.get(key, "pinned.ts")).toBeDefined();
+    expect(modelPool.get(key, "c.ts")).toBeDefined();
+    expect(modelPool.get(key, "e.ts")).toBeDefined();
   });
 });

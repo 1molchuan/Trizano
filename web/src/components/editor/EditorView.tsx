@@ -492,7 +492,7 @@ export default function EditorView(props: EditorTabProps) {
       });
       entry.baseSha256 = res.baseSha256;
       entry.baseExists = true;
-      entry.baseModel.setValue(nextBase);
+      entry.baseModel?.setValue(nextBase);
     } catch (err) {
       toast("接受改动失败", ConnectError.from(err).rawMessage, { tone: "error" });
     } finally {
@@ -977,6 +977,20 @@ export default function EditorView(props: EditorTabProps) {
       hunksRef.current = [];
     };
   }, [isReady, tabKey, wsKey, path, mode, isLarge]);
+
+  // Dispose the review baseline model when leaving review mode or closing/switching the tab.
+  useEffect(() => {
+    const clear = () => {
+      const entry = getEntry(wsKey, path);
+      if (!entry?.baseModel) return;
+      entry.baseModel.dispose();
+      entry.baseModel = null;
+      entry.baseExists = false;
+      entry.baseSha256 = "";
+    };
+    if (!reviewing) clear();
+    return clear;
+  }, [wsKey, path, reviewing]);
 
   // Update live editor options without recreating the editor.
   useEffect(() => {
