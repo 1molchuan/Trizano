@@ -191,6 +191,7 @@ type HandoffInput struct {
 	TargetModel     string
 	CutoffTurn      int  // 0 uses the latest completed turn
 	AllowIncomplete bool // include interrupted/failed turns (used by REBUILD truncation)
+	SessionCLI      string
 	Items           []*nodev1.Item
 }
 
@@ -246,7 +247,7 @@ func BuildHandoff(in HandoffInput) (string, *nodev1.SessionHandoff, error) {
 		fmt.Fprintf(&header, "cwd: %s\n", in.SourceCwd)
 	}
 	fmt.Fprintf(&header, "turns: %d/%d\n", cutoff, len(all))
-	fmt.Fprintf(&header, "read_more: \"$TRIZANO_CLI\" thread read %s --messages --from <n> --to <m>\n", ref)
+	fmt.Fprintf(&header, "read_more: %s thread read %s --messages --from <n> --to <m>\n", cliRef(in.SessionCLI), ref)
 	if latestPlan != "" {
 		header.WriteString("\n## Active Plan\n")
 		header.WriteString(truncateHeadUTF8(strings.TrimSpace(latestPlan), maxHandoffPlanBytes))
@@ -355,6 +356,15 @@ func BuildHandoff(in HandoffInput) (string, *nodev1.SessionHandoff, error) {
 		CreateTime:       timestamppb.Now(),
 	}
 	return text, meta, nil
+}
+
+// rewriteHandoffCLI substitutes a pooled connection's per-session CLI path
+// into a stored handoff block's read_more line.
+func rewriteHandoffCLI(text, sessionCLI string) string {
+	if sessionCLI == "" {
+		return text
+	}
+	return strings.Replace(text, `read_more: "$TRIZANO_CLI" `, "read_more: "+cliRef(sessionCLI)+" ", 1)
 }
 
 func formatTurnBlock(t TurnRecord, withActivities bool) string {

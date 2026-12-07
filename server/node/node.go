@@ -140,6 +140,9 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 	if err == nil {
 		err = n.review.SweepBlobs(time.Now().Add(-reviewBlobGrace))
 	}
+	if err == nil {
+		err = os.RemoveAll(layout.OrchSessions())
+	}
 	if err != nil {
 		n.sessions.Close()
 		n.review.Close()

@@ -53,8 +53,18 @@ type Spec struct {
 	ResumeAt string
 	ReadOnly bool
 	Settings Settings
-	// Extra KEY=VALUE environment variables injected into the agent subprocess.
+	// Env holds process-level KEY=VALUE environment variables shared by every
+	// session on the node (e.g. TRIZANO_CLI, TRIZANO_SOCKET, TRIZANO_NODE).
 	Env []string
+	// SessionEnv holds per-session KEY=VALUE identity variables (e.g.
+	// TRIZANO_SESSION, TRIZANO_SESSION_TOKEN).
+	SessionEnv []string
+	// Pool groups sessions that may share one agent process. Empty means this
+	// session runs in its own process.
+	Pool string
+	// SessionCLI is the per-session wrapper script path created when Pool is
+	// non-empty; empty when this session does not share a process.
+	SessionCLI string
 	// SessionAllows holds node-side session-scoped permission rules approved in
 	// earlier processes of this session; drivers with local allow caches read
 	// and update it in place while their Conn is alive.
@@ -326,6 +336,11 @@ type Importer interface {
 // RateLimitReader is a Driver whose agent reports its account's rate limits.
 type RateLimitReader interface {
 	ReadRateLimits(ctx context.Context) (*nodev1.AgentRateLimits, error)
+}
+
+// Sharer is a Driver whose agent can host multiple sessions in one process.
+type Sharer interface {
+	Shares() bool
 }
 
 // Conversation is one an agent keeps.

@@ -45,7 +45,8 @@ func DefaultLayout() (Layout, error) {
 func (l Layout) Socket() string {
 	return filepath.Join(sockpath.Dir(filepath.Join(l.Root, "run"), len("node.sock")), "node.sock")
 }
-func (l Layout) OrchDir() string { return filepath.Join(l.Root, "orch") }
+func (l Layout) OrchDir() string      { return filepath.Join(l.Root, "orch") }
+func (l Layout) OrchSessions() string { return filepath.Join(l.Root, "orch", "s") }
 
 // OrchSocket is the agents' socket in <root>/orch, or apart from the owner's
 // socket where its path is too long, so a sandbox mounting its directory

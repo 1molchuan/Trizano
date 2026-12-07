@@ -687,9 +687,9 @@ func turnOutcomeToWatch(o nodev1.TurnOutcome) nodev1.WatchOutcome {
 
 // FormatWatchNotice builds the prompt sent to a parent session when watched
 // child sessions need input, appear stalled, or finish their turn.
-func FormatWatchNotice(callbacks []*nodev1.WatchCallback) string {
+func FormatWatchNotice(callbacks []*nodev1.WatchCallback, sessionCLI string) string {
 	var b strings.Builder
-	b.WriteString("[trizano watch] Read each watched session's result via \"$TRIZANO_CLI\" thread read <ref>, then continue:\n")
+	fmt.Fprintf(&b, "[trizano watch] Read each watched session's result via %s thread read <ref>, then continue:\n", cliRef(sessionCLI))
 	for _, cb := range callbacks {
 		ref := cb.Session
 		if cb.NodeId != "" {
