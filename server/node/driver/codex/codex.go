@@ -255,20 +255,13 @@ func (c *conn) handshake() {
 }
 
 func (c *conn) startThread() (*threadResponse, error) {
-	if !c.host.shared {
-		<-c.host.initReady
+	select {
+	case <-c.host.initReady:
 		if c.host.initErr != nil {
 			return nil, c.host.initErr
 		}
-	} else {
-		select {
-		case <-c.host.initReady:
-			if c.host.initErr != nil {
-				return nil, c.host.initErr
-			}
-		case <-c.ctx.Done():
-			return nil, c.ctx.Err()
-		}
+	case <-c.ctx.Done():
+		return nil, c.ctx.Err()
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, handshakeTimeout)
 	defer cancel()
@@ -496,7 +489,7 @@ func (c *conn) Resumable() bool { return true }
 
 func (c *conn) Close() error {
 	c.closeOnce.Do(func() {
-		if c.handshaken() {
+		if c.host.shared && c.handshaken() {
 			c.mu.Lock()
 			active, turnID := c.turnActive, c.turnID
 			c.mu.Unlock()

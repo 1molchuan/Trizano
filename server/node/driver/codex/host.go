@@ -17,17 +17,19 @@ import (
 	"github.com/1molchuan/trizano/server/node/driver/rpc"
 )
 
-// defaultIdleTTL is how long an empty shared app-server stays alive before
-// exiting: thread/unsubscribe does not release its ~250 MB RSS/PSS, while 60s
-// bridges quick session switches and sequential subagent spawns.
-const defaultIdleTTL = 60 * time.Second
+// pooledIdleGrace keeps an idle shared app-server warm across brief gaps
+// between sessions or subtasks while still reclaiming its ~250 MB memory once
+// the pool goes quiet (aligned with ACP's pooledIdleGrace).
+var pooledIdleGrace = 30 * time.Second
+
+// maxPooledSessions caps the cumulative conversations a pooled host serves
+// before retiring: thread/unsubscribe does not release memory and each thread
+// that ran messages retains ~12-25 MB, so 16 bounds retained growth.
+var maxPooledSessions = 16
 
 // closeRPCTimeout bounds best-effort turn/interrupt and thread/unsubscribe
 // calls during Close so a wedged app-server cannot stall session teardown.
 const closeRPCTimeout = 5 * time.Second
-
-// hostIdleTTL is defaultIdleTTL, lowered by tests.
-var hostIdleTTL = defaultIdleTTL
 
 type poolKey struct {
 	pool     string
@@ -57,6 +59,7 @@ type host struct {
 
 	initReady chan struct{}
 	initErr   error
+	started   bool
 
 	mu        sync.Mutex
 	conns     map[*conn]struct{}
@@ -65,6 +68,8 @@ type host struct {
 	reqOwner  map[string]*conn
 	idleTimer *time.Timer
 	idleGen   uint64
+	served    int
+	retired   bool
 	closing   bool
 }
 
@@ -95,6 +100,11 @@ func (d *Driver) startPooled(spec driver.Spec) (*conn, error) {
 			}
 			h.idleGen++
 			c := h.openLocked(spec)
+			h.served++
+			if h.served >= maxPooledSessions {
+				h.retired = true
+				delete(d.hosts, key)
+			}
 			h.mu.Unlock()
 			d.mu.Unlock()
 			c.start()
@@ -117,9 +127,14 @@ func (d *Driver) startPooled(spec driver.Spec) (*conn, error) {
 	if d.hosts == nil {
 		d.hosts = make(map[poolKey]*host)
 	}
-	d.hosts[key] = h
 	h.mu.Lock()
 	c := h.openLocked(spec)
+	h.served = 1
+	if h.served >= maxPooledSessions {
+		h.retired = true
+	} else {
+		d.hosts[key] = h
+	}
 	h.mu.Unlock()
 	d.mu.Unlock()
 	h.start()
@@ -128,6 +143,7 @@ func (d *Driver) startPooled(spec driver.Spec) (*conn, error) {
 }
 
 func (h *host) start() {
+	h.started = true
 	timeout := handshakeTimeout
 	go h.run()
 	go h.init(timeout)
@@ -233,16 +249,19 @@ func (h *host) detach(c *conn) {
 		}
 	}
 	empty := len(h.conns) == 0 && !h.closing
-	if empty && !h.shared {
+	if empty && (!h.shared || h.retired) {
 		h.closing = true
 		h.mu.Unlock()
 		h.p.Close()
+		if h.started {
+			<-h.initReady
+		}
 		return
 	}
 	if empty && h.shared {
 		h.idleGen++
 		gen := h.idleGen
-		h.idleTimer = time.AfterFunc(hostIdleTTL, func() { h.idleExpire(gen) })
+		h.idleTimer = time.AfterFunc(pooledIdleGrace, func() { h.idleExpire(gen) })
 	}
 	h.mu.Unlock()
 }

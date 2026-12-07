@@ -15,11 +15,18 @@ import (
 	"github.com/1molchuan/trizano/server/node/driver"
 )
 
-func setIdleTTL(t *testing.T, ttl time.Duration) {
+func setIdleGrace(t *testing.T, ttl time.Duration) {
 	t.Helper()
-	prev := hostIdleTTL
-	hostIdleTTL = ttl
-	t.Cleanup(func() { hostIdleTTL = prev })
+	prev := pooledIdleGrace
+	pooledIdleGrace = ttl
+	t.Cleanup(func() { pooledIdleGrace = prev })
+}
+
+func setMaxPooledSessions(t *testing.T, n int) {
+	t.Helper()
+	prev := maxPooledSessions
+	maxPooledSessions = n
+	t.Cleanup(func() { maxPooledSessions = prev })
 }
 
 func parseEnvReply(t *testing.T, items map[string]*nodev1.Item) (pid int, sess string) {
@@ -57,7 +64,7 @@ func closeAndDrain(t *testing.T, c driver.Conn) {
 }
 
 func TestPoolShared(t *testing.T) {
-	setIdleTTL(t, 80*time.Millisecond)
+	setIdleGrace(t, 80*time.Millisecond)
 	d, logPath := fakeCodex(t)
 	if !d.Shares() {
 		t.Fatal("Driver.Shares() = false")
@@ -242,12 +249,12 @@ func TestPoolShared(t *testing.T) {
 	select {
 	case <-h.p.Exited():
 	case <-time.After(3 * time.Second):
-		t.Fatal("shared host did not exit after hostIdleTTL")
+		t.Fatal("shared host did not exit after pooledIdleGrace")
 	}
 }
 
 func TestPoolIsolation(t *testing.T) {
-	setIdleTTL(t, 80*time.Millisecond)
+	setIdleGrace(t, 80*time.Millisecond)
 	d, _ := fakeCodex(t)
 
 	// Different Pools start separate processes.
@@ -362,7 +369,7 @@ func TestPoolProcessKilled(t *testing.T) {
 }
 
 func TestPoolUnreadSiblingDoesNotBlock(t *testing.T) {
-	setIdleTTL(t, 80*time.Millisecond)
+	setIdleGrace(t, 80*time.Millisecond)
 	d, _ := fakeCodex(t)
 	c1, err := d.Start(context.Background(), driver.Spec{
 		Cwd:      t.TempDir(),
@@ -413,6 +420,57 @@ func TestPoolUnreadSiblingDoesNotBlock(t *testing.T) {
 
 	closeAndDrain(t, c2)
 	closeAndDrain(t, c1)
+}
+
+func TestPoolMaxSessions(t *testing.T) {
+	setMaxPooledSessions(t, 2)
+	setIdleGrace(t, 10*time.Second)
+	d, _ := fakeCodex(t)
+	spec := func() driver.Spec {
+		return driver.Spec{
+			Cwd:      t.TempDir(),
+			Pool:     "cap-pool",
+			Settings: driver.Settings{Mode: "default"},
+		}
+	}
+	c1, err := d.Start(context.Background(), spec())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c2, err := d.Start(context.Background(), spec())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c3, err := d.Start(context.Background(), spec())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h1 := c1.(*conn).host
+	h2 := c3.(*conn).host
+	if c2.(*conn).host != h1 {
+		t.Fatal("first two sessions did not share host")
+	}
+	if h2 == h1 {
+		t.Fatal("third session reused host past maxPooledSessions")
+	}
+	t.Cleanup(func() { h2.p.Close() })
+
+	pid1, _ := parseEnvReply(t, collectItems(t, c1, "env"))
+	pid2, _ := parseEnvReply(t, collectItems(t, c2, "env"))
+	pid3, _ := parseEnvReply(t, collectItems(t, c3, "env"))
+	if pid1 != pid2 || pid3 == pid1 {
+		t.Fatalf("pids = %d, %d, %d; want first two equal and third different", pid1, pid2, pid3)
+	}
+
+	// Retired host exits immediately once its last session closes (well before pooledIdleGrace).
+	closeAndDrain(t, c1)
+	closeAndDrain(t, c2)
+	select {
+	case <-h1.p.Exited():
+	case <-time.After(2 * time.Second):
+		t.Fatal("retired host did not exit immediately after its last session closed")
+	}
+	closeAndDrain(t, c3)
 }
 
 func collectItems(t *testing.T, c driver.Conn, text string) map[string]*nodev1.Item {
