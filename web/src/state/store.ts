@@ -143,10 +143,16 @@ export function storeEpoch(): number {
 export const behind = new Set<string>();
 
 const resetListeners = new Set<() => void>();
+const evictListeners = new Set<(key: string) => void>();
 
 /** Registers a module reset hook invoked whenever resetAppStore runs. */
 export function onAppStoreReset(fn: () => void) {
   resetListeners.add(fn);
+}
+
+/** Registers a listener invoked whenever a hidden timeline is evicted. */
+export function onTimelineEvicted(fn: (key: string) => void) {
+  evictListeners.add(fn);
 }
 
 /** Forgets everything the signed-out device was shown. */
@@ -214,6 +220,7 @@ function evictTimeline(key: string) {
     clearTimeout(timer);
     hiddenTimers.delete(key);
   }
+  for (const fn of evictListeners) fn(key);
   useAppStore.setState((s) => {
     if (!(key in s.timelines) && !(key in s.commands)) return s;
     const { [key]: _, ...timelines } = s.timelines;

@@ -1,9 +1,15 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
 
 import { ItemSchema, ToolKind, ToolStatus } from "@trizano/proto/node/v1/item";
 
-import { matchIndex, searchMatches } from "./TimelineSearchBar";
+import { matchIndex, mergeSearchMatches, searchMatches, TimelineSearchBar } from "./TimelineSearchBar";
+
+vi.mock("~/rpc/client", () => ({
+  nodeApi: () => ({ sessions: { searchItems: vi.fn(async () => ({ itemIds: [] })) } }),
+}));
 
 type Body = MessageInitShape<typeof ItemSchema>["body"];
 const item = (id: string, body: Body, parentToolId = "") => create(ItemSchema, { id, turn: "t1", parentToolId, body });
@@ -15,18 +21,63 @@ describe("searchMatches", () => {
     item("sub", { case: "tool", value: { name: "Agent", kind: ToolKind.TASK, title: "子代理", status: ToolStatus.RUNNING } }),
     item("sr", { case: "reasoning", value: { text: "子代理在想 token" } }, "sub"),
     item("t", { case: "tool", value: { name: "Bash", kind: ToolKind.SHELL, title: "grep", output: "TOKEN=1" } }),
+    item("cmd", {
+      case: "tool",
+      value: {
+        name: "Bash",
+        kind: ToolKind.SHELL,
+        title: "检查环境",
+        detail: { case: "shell", value: { command: "env | grep TOKEN" } },
+      },
+    }),
   ];
 
-  it("finds the query in any case across messages, thoughts and tool output", () => {
-    expect(searchMatches(items, " token ", true)).toEqual(["u", "r", "sr", "t"]);
+  it("finds the query in any case across messages, thoughts, shell command and tool output", () => {
+    expect(searchMatches(items, " token ", true)).toEqual(["u", "r", "sr", "t", "cmd"]);
   });
 
   it("leaves out the thoughts the timeline hides, but not a subagent's", () => {
-    expect(searchMatches(items, "token", false)).toEqual(["u", "sr", "t"]);
+    expect(searchMatches(items, "token", false)).toEqual(["u", "sr", "t", "cmd"]);
   });
 
   it("finds nothing for a blank query", () => {
     expect(searchMatches(items, "  ", true)).toEqual([]);
+  });
+});
+
+describe("mergeSearchMatches", () => {
+  const items = [
+    item("i1", { case: "user", value: { text: "hello" } }),
+    item("i2", {
+      case: "tool",
+      value: { name: "Bash", kind: ToolKind.SHELL, title: "logs", output: "head", outputTail: "tail", outputBytes: 8192n },
+    }),
+    item("i3", { case: "text", value: { text: "needle here" } }),
+  ];
+
+  it("merges remote hits into local hits in timeline order and counts unloaded earlier turns without triggering load", () => {
+    const localIds = searchMatches(items, "needle", true);
+    expect(localIds).toEqual(["i3"]);
+
+    // Node found two hits in earlier unloaded turns ("old-1", "old-2"), the omitted middle of "i2", and "i3".
+    const merged = mergeSearchMatches(items, localIds, ["old-1", "old-2", "i2", "i3"]);
+    expect(merged.matches).toEqual(["i2", "i3"]);
+    expect(merged.earlierIds).toEqual(["old-1", "old-2"]);
+
+    const loadEarlier = vi.fn(async () => undefined);
+    renderToStaticMarkup(
+      createElement(TimelineSearchBar, {
+        open: true,
+        nodeId: "n1",
+        sessionName: "sessions/s1",
+        items,
+        earlier: 3,
+        onLoadEarlier: loadEarlier,
+        onClose: () => undefined,
+        onSelectMatch: () => undefined,
+      }),
+    );
+    expect(loadEarlier).not.toHaveBeenCalled();
   });
 });
 

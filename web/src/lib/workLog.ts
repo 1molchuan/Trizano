@@ -631,10 +631,23 @@ export function diffStat(unifiedDiff: string): { adds: number; dels: number } {
   return { adds, dels };
 }
 
+export function changeStat(c: FileChange): { adds: number; dels: number } {
+  // Older nodes do not populate additions/deletions; fall back to counting the inline diff at this proto boundary.
+  if (c.additions > 0 || c.deletions > 0 || c.unifiedDiff === "") {
+    return { adds: c.additions, dels: c.deletions };
+  }
+  return diffStat(c.unifiedDiff);
+}
+
 export function sumStats(changes: FileChange[]): { adds: number; dels: number } {
-  return changes
-    .map((c) => diffStat(c.unifiedDiff))
-    .reduce((a, b) => ({ adds: a.adds + b.adds, dels: a.dels + b.dels }), { adds: 0, dels: 0 });
+  let adds = 0;
+  let dels = 0;
+  for (const c of changes) {
+    const s = changeStat(c);
+    adds += s.adds;
+    dels += s.dels;
+  }
+  return { adds, dels };
 }
 
 const toolVerbs: Record<Category, [running: string, done: string]> = {

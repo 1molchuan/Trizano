@@ -307,6 +307,7 @@ function NativeOverlayContent({
           key={toolItemId}
           nodeId={parentNodeId}
           session={syntheticSession}
+          detailSessionName={parentSession.name}
           agent={parentAgent}
           items={syntheticItems}
           earlier={0}

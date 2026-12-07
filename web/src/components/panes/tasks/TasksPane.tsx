@@ -36,6 +36,7 @@ export function TasksPane({ scope, nodeId, session }: PaneProps) {
     () => ({
       nodeId,
       session,
+      detailSessionName: session.name,
       onAnswer,
       onOpenFile,
       onRunCommand,
