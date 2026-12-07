@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"encoding/json"
 	"path/filepath"
+	"regexp"
+	"strings"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/node/driver"
@@ -35,12 +37,9 @@ func (u *contextUsage) context() driver.Context {
 		out.CompactThreshold = u.AutoCompactThreshold
 	}
 	for _, cat := range u.Categories {
-		kind := contextKinds[cat.Kind]
-		if cat.IsDeferred && cat.Kind == "" {
-			kind = nodev1.ContextCategoryKind_CONTEXT_CATEGORY_KIND_DEFERRED
-		}
-		category := &nodev1.ContextCategory{Id: cat.ID, Name: cat.Name, Tokens: cat.Tokens, Kind: kind}
-		switch cat.ID {
+		id := cmp.Or(cat.ID, categoryID(cat.Name))
+		category := &nodev1.ContextCategory{Id: id, Name: cat.Name, Tokens: cat.Tokens, Kind: categoryKind(cat.Kind, id, cat.IsDeferred)}
+		switch id {
 		case "mcp_tools":
 			for _, tool := range u.MCPTools {
 				if tool.IsLoaded == nil || *tool.IsLoaded {
@@ -58,4 +57,28 @@ func (u *contextUsage) context() driver.Context {
 		out.Categories = append(out.Categories, category)
 	}
 	return out
+}
+
+// Claude Code 2.1.224 gives a category its name alone; later versions add an
+// id, which is the name in snake case, and a kind.
+var nonWord = regexp.MustCompile(`[^a-z0-9]+`)
+
+func categoryID(name string) string {
+	return strings.Trim(nonWord.ReplaceAllString(strings.ToLower(name), "_"), "_")
+}
+
+// categoryKind is the kind the CLI gives, or the one the id tells when it
+// gives none.
+func categoryKind(kind, id string, deferred bool) nodev1.ContextCategoryKind {
+	switch {
+	case kind != "":
+		return contextKinds[kind]
+	case deferred:
+		return nodev1.ContextCategoryKind_CONTEXT_CATEGORY_KIND_DEFERRED
+	case id == "free_space":
+		return nodev1.ContextCategoryKind_CONTEXT_CATEGORY_KIND_FREE
+	case strings.HasSuffix(id, "_buffer"):
+		return nodev1.ContextCategoryKind_CONTEXT_CATEGORY_KIND_BUFFER
+	}
+	return nodev1.ContextCategoryKind_CONTEXT_CATEGORY_KIND_USED
 }

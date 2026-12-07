@@ -313,6 +313,33 @@ func TestContextUsage(t *testing.T) {
 	}
 }
 
+// Claude Code 2.1.224 (seen on Windows) names categories without ids or kinds.
+func TestContextUsageNamesOnly(t *testing.T) {
+	var u contextUsage
+	if err := json.Unmarshal([]byte(`{"categories":[
+		{"name":"System prompt","tokens":6348,"color":"promptBorder"},
+		{"name":"MCP tools","tokens":11488,"color":"cyan_FOR_SUBAGENTS_ONLY"},
+		{"name":"Memory files","tokens":258,"color":"claude"},
+		{"name":"Autocompact buffer","tokens":33000,"color":"inactive"},
+		{"name":"Free space","tokens":119913,"color":"promptBorder"}],
+		"totalTokens":44707,"maxTokens":200000,"rawMaxTokens":200000,
+		"memoryFiles":[{"path":"/c/Users/u/.claude/CLAUDE.md","type":"User","tokens":258}],
+		"mcpTools":[{"name":"mcp__exa__web_fetch","serverName":"exa","tokens":825,"isLoaded":false}]}`), &u); err != nil {
+		t.Fatal(err)
+	}
+	used := nodev1.ContextCategoryKind_CONTEXT_CATEGORY_KIND_USED
+	want := []*nodev1.ContextCategory{
+		{Id: "system_prompt", Name: "System prompt", Tokens: 6348, Kind: used},
+		{Id: "mcp_tools", Name: "MCP tools", Tokens: 11488, Kind: used},
+		{Id: "memory_files", Name: "Memory files", Tokens: 258, Kind: used, Count: 1, Files: []*nodev1.ContextFile{{Path: "/c/Users/u/.claude/CLAUDE.md", Tokens: 258}}},
+		{Id: "autocompact_buffer", Name: "Autocompact buffer", Tokens: 33000, Kind: nodev1.ContextCategoryKind_CONTEXT_CATEGORY_KIND_BUFFER},
+		{Id: "free_space", Name: "Free space", Tokens: 119913, Kind: nodev1.ContextCategoryKind_CONTEXT_CATEGORY_KIND_FREE},
+	}
+	if got := u.context().Categories; !slices.EqualFunc(got, want, func(a, b *nodev1.ContextCategory) bool { return proto.Equal(a, b) }) {
+		t.Fatalf("categories %v", got)
+	}
+}
+
 // A compaction asks again how full the context is.
 func TestCompactBoundary(t *testing.T) {
 	f := newFake()
