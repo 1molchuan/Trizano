@@ -131,12 +131,17 @@ message AttachTerminalRequest {
     bytes input = 2;
     // The terminal takes the size of the client that resized it last.
     TerminalSize resize = 3;
+    // Cumulative snapshot/output/resync bytes the client has finished writing.
+    uint64 acked = 4;
   }
 }
 
 message AttachTerminalStart {
   string name = 1;
   TerminalSize size = 2;
+  // When true, the client reports acked byte counts and the node pauses
+  // delivery past its unacked window, resyncing in-band on backlog overflow.
+  bool flow_control = 3;
 }
 
 message AttachTerminalResponse {
@@ -147,6 +152,8 @@ message AttachTerminalResponse {
     bytes output = 2;
     // The last response, once the shell exited.
     TerminalExited exited = 3;
+    // Recent output replacing the screen after the client fell behind and missed output.
+    bytes resync = 4;
   }
 }
 

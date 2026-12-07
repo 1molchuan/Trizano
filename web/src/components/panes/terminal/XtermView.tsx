@@ -247,23 +247,32 @@ export function XtermView(p: {
       }
       graceTimer ??= setTimeout(notifyInsertReady, INSERT_GRACE_MS);
     };
+    const writeSnapshot = (data: Uint8Array, ack: () => void) => {
+      // Queue reset behind pending writes so stale chunks cannot land after reset.
+      if (data.length === 0) {
+        t.write("", () => t.reset());
+        return;
+      }
+      replayPending++;
+      t.write("", () => t.reset());
+      t.write(data, () => {
+        replayPending = Math.max(0, replayPending - 1);
+        checkInsertReady();
+        ack();
+      });
+    };
     const socket = attachTerminal(
       nodeId,
       name,
       {
         size,
-        snapshot: (data) => {
-          t.reset();
-          if (data.length === 0) return;
-          replayPending++;
+        snapshot: writeSnapshot,
+        resync: writeSnapshot,
+        output: (data, ack) => {
           t.write(data, () => {
-            replayPending = Math.max(0, replayPending - 1);
-            checkInsertReady();
+            if (!insertReady && data.length > 0) checkInsertReady();
+            ack();
           });
-        },
-        output: (data) => {
-          if (!insertReady && data.length > 0) t.write(data, checkInsertReady);
-          else t.write(data);
         },
         exited: (code) => t.write(`\r\n\x1b[2m[进程已退出，退出码 ${code}]\x1b[0m`),
         status: (status) => callbacks.current.onStatus?.(status),
