@@ -1,7 +1,7 @@
 import { clone, create } from "@bufbuild/protobuf";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { CheckIcon, ChevronRightIcon, CopyIcon, ExternalLinkIcon, InfoIcon, PlusIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import {
   LarkConfigSchema,
@@ -201,21 +201,6 @@ function ChannelRow({ channel, onEdit }: { channel: NotifyChannel; onEdit: () =>
   const hasWeixinBind =
     isWeixin && Boolean(channel.status && (channel.status.bindQrPng.length > 0 || channel.status.bindNeedsCode));
   const canBind = isBot && (!channel.binding || (isWeixin && channel.status?.state === NotifyChannelState.ERROR));
-  const [justBound, setJustBound] = useState(false);
-  const prevBindState = useRef({ bound: Boolean(channel.binding), scanning: hasWeixinBind });
-
-  useEffect(() => {
-    const prev = prevBindState.current;
-    const bound = Boolean(channel.binding);
-    const rebindDone =
-      prev.scanning && !hasWeixinBind && bound && channel.status?.state !== NotifyChannelState.ERROR;
-    if (isWeixin && ((!prev.bound && bound) || rebindDone)) {
-      setJustBound(true);
-    } else if (hasWeixinBind || channel.status?.window?.expireTime) {
-      setJustBound(false);
-    }
-    prevBindState.current = { bound, scanning: hasWeixinBind };
-  }, [isWeixin, channel.binding, hasWeixinBind, channel.status?.state, channel.status?.window?.expireTime]);
 
   const toggle = async (enabled: boolean) => {
     const next = clone(NotifyChannelSchema, channel);
@@ -312,11 +297,6 @@ function ChannelRow({ channel, onEdit }: { channel: NotifyChannel; onEdit: () =>
       {hasWeixinBind && channel.status && (
         <WeixinBindPrompt channelName={channel.name} status={channel.status} rebind={Boolean(channel.binding)} />
       )}
-      {justBound && !hasWeixinBind && !channel.status?.window?.expireTime && (
-        <div className="mt-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-muted-foreground text-xs">
-          绑定已完成，给 ClawBot 发一句话以打开通知窗口。
-        </div>
-      )}
     </SettingsRow>
   );
 }
@@ -362,7 +342,7 @@ function WeixinWindowStatus({ window: win }: { window?: NotifyWindow }) {
     return () => clearInterval(timer);
   }, [expireMs]);
 
-  if (!win || !expireMs) return <span>等你给 ClawBot 发第一句话</span>;
+  if (!win || !expireMs) return <span className="text-warning-foreground">已绑定，给 ClawBot 发一句话以打开通知窗口</span>;
 
   const remainingMs = expireMs - now;
   const closed = remainingMs <= 0 || (win.limit > 0 && win.sent >= win.limit) || win.missed > 0;
