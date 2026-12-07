@@ -54,7 +54,7 @@ describe("mergeSearchMatches and stepSearch", () => {
     item("i1", { case: "user", value: { text: "hello" } }),
     item("i2", {
       case: "tool",
-      value: { name: "Bash", kind: ToolKind.SHELL, title: "logs", output: "head", outputTail: "tail", outputBytes: 8192n },
+      value: { name: "Bash", kind: ToolKind.SHELL, title: "logs", output: "head", outputTail: "tail", outputTotalBytes: 8192n },
     }),
     item("i3", { case: "text", value: { text: "needle here" } }),
   ];

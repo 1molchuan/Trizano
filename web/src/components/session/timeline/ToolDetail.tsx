@@ -85,7 +85,7 @@ export function ToolDetail({ itemId, call }: { itemId: string; call: ToolCall })
     );
   }
   const file = toolFileOf(resolved);
-  const hasOutput = resolved.output !== "" || resolved.outputBytes > 0n;
+  const hasOutput = resolved.output !== "" || resolved.outputTotalBytes > 0n;
   return (
     <div className="flex max-h-96 flex-col gap-1.5 overflow-auto py-1 select-text">
       {file && (
@@ -123,10 +123,10 @@ function ToolOutput({
   onRetry: () => void;
   className?: string;
 }) {
-  if (call.outputBytes === 0n) {
+  if (call.outputTotalBytes === 0n) {
     return call.output ? <pre className={cn("whitespace-pre-wrap break-all", className)}>{call.output}</pre> : null;
   }
-  const omitted = Math.max(0, Number(call.outputBytes) - utf8ByteLength(call.output) - utf8ByteLength(call.outputTail));
+  const omitted = Math.max(0, Number(call.outputTotalBytes) - utf8ByteLength(call.output) - utf8ByteLength(call.outputTail));
   return (
     <div className={cn("min-w-0", className)}>
       {call.output && <pre className="whitespace-pre-wrap break-all">{call.output}</pre>}
@@ -168,11 +168,11 @@ function ShellDetailBlock({
   const { copyToClipboard } = useCopyToClipboard();
   const [menuOpen, setMenuOpen] = useState(false);
   const [copyingOutput, setCopyingOutput] = useState(false);
-  const hasOutput = call.output !== "" || call.outputBytes > 0n;
+  const hasOutput = call.output !== "" || call.outputTotalBytes > 0n;
 
   const handleCopyOutput = async () => {
     if (copyingOutput) return;
-    if (call.outputBytes === 0n) {
+    if (call.outputTotalBytes === 0n) {
       copyToClipboard(call.output);
       return;
     }
@@ -214,7 +214,7 @@ function ShellDetailBlock({
             {hasOutput && (
               <MenuItem
                 disabled={copyingOutput}
-                closeOnClick={call.outputBytes === 0n}
+                closeOnClick={call.outputTotalBytes === 0n}
                 onClick={() => void handleCopyOutput()}
               >
                 {copyingOutput ? <Spinner className="size-3.5" /> : <CopyIcon />}

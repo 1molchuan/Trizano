@@ -67,7 +67,7 @@ export function hasBriefDiff(call: ToolCall): boolean {
 }
 
 export function isBriefTool(call: ToolCall): boolean {
-  return call.outputBytes > 0n || hasBriefDiff(call);
+  return call.outputTotalBytes > 0n || hasBriefDiff(call);
 }
 
 /** Tracks a mounted ToolDetail so a running tool finishing as brief preserves its streamed output. */
@@ -162,11 +162,11 @@ export function preserveExpandedToolOutput(sessionKey: string, prev: Item, next:
   if (
     expanded.has(entryKey(sessionKey, next.id)) &&
     prevCall.status === ToolStatus.RUNNING &&
-    prevCall.outputBytes === 0n &&
+    prevCall.outputTotalBytes === 0n &&
     prevCall.output !== "" &&
-    nextCall.outputBytes > 0n &&
+    nextCall.outputTotalBytes > 0n &&
     !hasBriefDiff(nextCall) &&
-    utf8ByteLength(prevCall.output) === Number(nextCall.outputBytes) &&
+    utf8ByteLength(prevCall.output) === Number(nextCall.outputTotalBytes) &&
     prevCall.output.startsWith(nextCall.output) &&
     prevCall.output.endsWith(nextCall.outputTail)
   ) {
@@ -174,7 +174,7 @@ export function preserveExpandedToolOutput(sessionKey: string, prev: Item, next:
       ...next,
       body: {
         case: "tool",
-        value: { ...nextCall, output: prevCall.output, outputTail: "", outputBytes: 0n },
+        value: { ...nextCall, output: prevCall.output, outputTail: "", outputTotalBytes: 0n },
       },
     });
     return;
