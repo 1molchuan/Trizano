@@ -480,3 +480,20 @@ T、L 只依赖 `channel.go`，用自己的假服务器和假 Inbox 测试。C �
 | W | `feat/np-web` | 10.5 |
 
 三个包都基于 `feat/notify-plugins` 的基础提交。合并顺序：H → P → W，最后迁入微信。
+
+### 10.7 落地记录
+
+- **manager**：每个渠道一个 `*plugin.Process`。新建或修改渠道时，先用新配置起进程跑 Check，通过后再替换旧进程。五处“起进程并挂接”合成一个 `startChannel`；“加锁改状态再发事件”合成 `updateRun`。精简后 manager.go 为 1728 行。
+- **兜底**：兜底渠道不需要自己订阅这类通知，可以建一个只作兜底的渠道。同一次投递已经发过的渠道不重复发。
+- **微信插件**：
+  - 重新扫码时 `local_token_list` 传空数组。
+  - 窗口提前关闭（返回 -2）时，上报 `Sent=Limit`、`Expire=LastInbound`，设置页据此显示“已关闭”。
+  - 插件不知道 hub 有没有配兜底渠道，所以汇总文案是中性的“窗口关闭期间有 N 条通知，最近的：”。
+  - 要求输入数字时，`BindProgress` 仍带着二维码。
+- **官方插件的文件名**：插件目录里，`trizano-notify-<name>` 和 Release 里的原名 `trizano-notify-<name>_<os>_<arch>` 都认，离线时直接拖进去不用改名。
+- **发版**：`build-plugins` 是独立的 job，不依赖 hub 归档那个 job。桌面端独立模式的 hub 也要按版本去下载插件，所以每次发版都必须带上插件。
+- **验证**：
+  - 经 hub 的端到端测试有 5 条：Webhook、Telegram、微信、兜底、下载；连跑 4 遍都通过；全量 `go test -race ./...` 通过。
+  - 浏览器走查用了假 Telegram 和假 iLink，走完了“选插件 → 动态表单 → 绑定 → 按钮或序号审批 → 已处理 → 窗口关闭转兜底 → 汇总”。
+  - 走查时误连了真实 iLink，`get_bot_qrcode` 正常返回了二维码，说明请求头和请求体被真实服务端接受。
+- **没实测的**：真实的 Telegram、飞书机器人和微信扫码。
