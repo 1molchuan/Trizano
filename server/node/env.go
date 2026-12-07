@@ -79,14 +79,12 @@ func mergeLoginEnv(current map[string]string, prevAdopted map[string]bool, login
 	set = make(map[string]string)
 	adopted = make(map[string]bool)
 
-	if lp := login["PATH"]; lp != "" || wsl {
-		merged := mergePath(current["PATH"], lp)
-		if wsl {
-			merged = windowsLast(merged)
-		}
-		if merged != current["PATH"] {
-			set["PATH"] = merged
-		}
+	merged := mergePath(current["PATH"], login["PATH"])
+	if wsl {
+		merged = windowsLast(merged)
+	}
+	if merged != current["PATH"] {
+		set["PATH"] = merged
 	}
 
 	for k, v := range login {
