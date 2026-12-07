@@ -423,6 +423,7 @@ type conn struct {
 	promptCaps      promptCapabilities // written before ready is closed
 	hasSessionClose bool               // written before ready is closed
 	resumed         bool               // written before ready is closed
+	canResume       atomic.Bool
 
 	mu                    sync.Mutex
 	pending               map[string]pendingRequest // prompt item id → pending request
@@ -462,6 +463,10 @@ type stream struct {
 
 func newConn(w rpc.Writer, exited <-chan struct{}, spec driver.Spec) *conn {
 	subCtx, cancelSub := context.WithCancel(context.Background())
+	sessionAllows := spec.SessionAllows
+	if sessionAllows == nil {
+		sessionAllows = make(map[string]bool)
+	}
 	return &conn{
 		connID:              ids.New()[:8],
 		peer:                rpc.New(w, exited, "2.0"),
@@ -472,7 +477,7 @@ func newConn(w rpc.Writer, exited <-chan struct{}, spec driver.Spec) *conn {
 		subagentCtx:         subCtx,
 		cancelSubagents:     cancelSub,
 		pending:             make(map[string]pendingRequest),
-		sessionAllows:       make(map[string]bool),
+		sessionAllows:       sessionAllows,
 		childSessionTool:    make(map[string]string),
 		childStreams:        make(map[string]*stream),
 		subagentTasks:       make(map[string]*nodev1.Task),
@@ -487,6 +492,7 @@ func (c *conn) elicitID(id json.RawMessage) string { return "elicit-" + c.connID
 
 func (c *conn) Events() <-chan driver.Event { return c.events }
 func (c *conn) Err() error                  { return c.err }
+func (c *conn) Resumable() bool             { return c.canResume.Load() }
 
 func (c *conn) run() {
 	readErr := c.p.ReadLines(func(line []byte) error { return c.peer.Dispatch(line, c) })
@@ -572,6 +578,7 @@ func (c *conn) openSession(ctx context.Context) error {
 	}
 	c.promptCaps = init.AgentCapabilities.PromptCapabilities
 	c.hasSessionClose = init.AgentCapabilities.SessionCapabilities.Close != nil
+	c.canResume.Store(init.AgentCapabilities.SessionCapabilities.Resume != nil || init.AgentCapabilities.LoadSession)
 	c.mu.Lock()
 	c.supportsChildSessions = supportsOpenCodeChildSessions(init.AgentCapabilities.Meta)
 	c.mu.Unlock()

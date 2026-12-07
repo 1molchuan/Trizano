@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -47,16 +48,27 @@ type command struct {
 // histories promptly once the user moves on.
 var timelineIdle = 2 * time.Minute
 
-// agentIdle is how long a session out of a turn, with no task running, keeps
-// its agent process after the agent last reported or the session was last
-// asked for anything. The next message starts the agent again from its handle.
-var agentIdle = 30 * time.Minute
+// agentIdle is how long a resumable agent process stays alive after its last
+// activity: measured ~290 MB per claude and ~580 MB per agy process, so 10m
+// reclaims memory promptly while keeping back-to-back turns warm.
+var agentIdle = 10 * time.Minute
+
+// nonResumableAgentIdle preserves the legacy 30m idle window for connections
+// that cannot resume without losing conversation context.
+var nonResumableAgentIdle = 30 * time.Minute
+
+// childAgentIdle is the grace window after a delegated child session's turn
+// ends and its watch callback is delivered to the parent, leaving room for an
+// immediate follow-up before releasing the agent process.
+var childAgentIdle = 30 * time.Second
 
 // Session is one conversation. Its fields after mgr are owned by the run
 // goroutine; every other goroutine goes through do.
 type Session struct {
 	mgr      *Manager
 	id       string
+	agent    string
+	running  atomic.Bool
 	cmds     chan command
 	quit     chan struct{}
 	stopped  chan struct{}
@@ -85,6 +97,8 @@ type Session struct {
 	idle *time.Timer
 	// agentIdle fires once the agent process was left alone for agentIdle.
 	agentIdle        *time.Timer
+	childGrace       bool
+	sessionAllows    map[string]bool
 	driverToSession  map[string]string
 	sessionToDriver  map[string]string
 	conn             driver.Conn
@@ -125,6 +139,7 @@ func newSession(m *Manager, data *nodev1.Session, handle, pendingContext string,
 	s := &Session{
 		mgr:            m,
 		id:             idOf(data.Name),
+		agent:          data.Agent,
 		cmds:           make(chan command),
 		quit:           make(chan struct{}),
 		stopped:        make(chan struct{}),
@@ -133,8 +148,10 @@ func newSession(m *Manager, data *nodev1.Session, handle, pendingContext string,
 		pendingContext: pendingContext,
 		tasks:          make(map[string]*nodev1.Task, len(tasks)),
 		idle:           time.NewTimer(timelineIdle),
-		agentIdle:      time.NewTimer(agentIdle),
+		agentIdle:      time.NewTimer(nonResumableAgentIdle),
+		sessionAllows:  make(map[string]bool),
 	}
+	s.running.Store(data.State == nodev1.SessionState_SESSION_STATE_RUNNING)
 	for _, t := range tasks {
 		s.tasks[taskID(t.Name)] = t
 	}
@@ -155,7 +172,9 @@ func (s *Session) wake() error {
 		}
 	}
 	s.idle.Reset(timelineIdle)
-	s.agentIdle.Reset(agentIdle)
+	if s.conn != nil {
+		s.agentIdle.Reset(s.agentIdleDuration())
+	}
 	return nil
 }
 
@@ -295,7 +314,6 @@ func (s *Session) run() {
 			c.done <- c.f()
 		case ev, ok := <-events:
 			s.idle.Reset(timelineIdle)
-			s.agentIdle.Reset(agentIdle)
 			if !ok {
 				s.flushStreamed()
 				s.connExited()
@@ -305,14 +323,19 @@ func (s *Session) run() {
 				s.flushStreamed()
 			}
 			s.apply(ev)
+			if s.conn != nil {
+				s.agentIdle.Reset(s.agentIdleDuration())
+			}
 		case <-due:
 			s.flushStreamed()
 		case <-idle:
 			s.sleep()
 		case <-agentIdled:
-			if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING && !s.taskRunning() {
+			if !s.agentCloseBlocked() {
 				s.closeConn()
 				s.sleep()
+			} else {
+				s.agentIdle.Reset(s.agentIdleDuration())
 			}
 		case <-s.quit:
 			if s.pendingEdit != nil {
@@ -854,12 +877,15 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 		s.closeConn()
 	}
 	s.restart = false
+	s.childGrace = false
 	if s.conn == nil {
 		if err := s.startConn(ctx); err != nil {
 			s.data.LastTurnOutcome = nodev1.TurnOutcome_TURN_OUTCOME_FAILED
 			s.setState(nodev1.SessionState_SESSION_STATE_FAILED, err.Error())
 			return connect.NewError(connect.CodeFailedPrecondition, err.Error())
 		}
+	} else {
+		s.agentIdle.Reset(s.agentIdleDuration())
 	}
 	s.data.TurnSeq++
 	s.turn, s.turnStart, s.lastProgress, s.genStart, s.genElapsed = ids.New(), time.Now(), s.mgr.now(), time.Time{}, 0
@@ -1074,7 +1100,9 @@ func (s *Session) startConn(ctx context.Context) error {
 		}
 		s.driverToSession = nil
 		s.sessionToDriver = nil
+		s.childGrace = false
 		s.conn = conn
+		s.agentIdle.Reset(s.agentIdleDuration())
 		return nil
 	}
 	cwd := s.data.WorktreePath
@@ -1090,20 +1118,23 @@ func (s *Session) startConn(ctx context.Context) error {
 		return err
 	}
 	conn, err := s.mgr.driver(s.data.Agent).Start(ctx, driver.Spec{
-		Cwd:      cwd,
-		Resume:   cmp.Or(s.handle, s.forkFrom),
-		Fork:     s.handle == "" && s.forkFrom != "",
-		ResumeAt: s.resumeAt,
-		ReadOnly: s.data.ReadOnly,
-		Settings: effective(agent, settings(s.data)),
-		Env:      s.mgr.sessionEnv(s.data.Name, int(s.data.GetParent().GetHopCount())),
+		Cwd:           cwd,
+		Resume:        cmp.Or(s.handle, s.forkFrom),
+		Fork:          s.handle == "" && s.forkFrom != "",
+		ResumeAt:      s.resumeAt,
+		ReadOnly:      s.data.ReadOnly,
+		Settings:      effective(agent, settings(s.data)),
+		Env:           s.mgr.sessionEnv(s.data.Name, int(s.data.GetParent().GetHopCount())),
+		SessionAllows: s.sessionAllows,
 	})
 	if err != nil {
 		return err
 	}
 	s.driverToSession = nil
 	s.sessionToDriver = nil
+	s.childGrace = false
 	s.conn = conn
+	s.agentIdle.Reset(s.agentIdleDuration())
 	return nil
 }
 
@@ -1113,7 +1144,59 @@ func (s *Session) closeConn() {
 	for range s.conn.Events() {
 	}
 	s.conn = nil
+	s.childGrace = false
 	s.endTasks()
+}
+
+func (s *Session) resumable() bool {
+	return s.conn != nil && s.handle != "" && s.conn.Resumable()
+}
+
+func (s *Session) agentIdleDuration() time.Duration {
+	if !s.resumable() {
+		return nonResumableAgentIdle
+	}
+	if s.childGrace {
+		return childAgentIdle
+	}
+	return agentIdle
+}
+
+func (s *Session) agentCloseBlocked() bool {
+	return s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING ||
+		s.taskRunning() ||
+		s.pendingPrompt() ||
+		len(s.data.QueuedMessages) > 0 || s.pendingSteer != nil || s.pendingEdit != nil ||
+		(s.mgr.watches != nil && s.mgr.watches.isWatching(s.data.Name)) ||
+		s.inRunningDiscussion()
+}
+
+func (s *Session) inRunningDiscussion() bool {
+	p := s.data.GetParent()
+	if p == nil || p.Session == "" || !sameTargetNode(p.NodeId, "", s.mgr.LocalNodeID()) {
+		return false
+	}
+	parent, err := s.mgr.Get(p.Session)
+	return err == nil && parent.agent == DiscussionAgentID && parent.running.Load()
+}
+
+// onWatchDelivered starts the short post-delivery grace window on a delegated
+// child session once its terminal watch callback reaches its parent.
+func (s *Session) onWatchDelivered(notifyNodeID, notifySession string) {
+	ctx, cancel := context.WithTimeout(context.Background(), watchViewTimeout)
+	defer cancel()
+	_ = s.look(ctx, func() error {
+		p := s.data.GetParent()
+		if p == nil || p.Session != notifySession || !sameTargetNode(p.NodeId, notifyNodeID, s.mgr.LocalNodeID()) {
+			return nil
+		}
+		if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING || !s.resumable() {
+			return nil
+		}
+		s.childGrace = true
+		s.agentIdle.Reset(childAgentIdle)
+		return nil
+	})
 }
 
 func settings(d *nodev1.Session) driver.Settings {
@@ -1760,6 +1843,7 @@ func (s *Session) taskRunning() bool {
 func (s *Session) connExited() {
 	err := s.conn.Err()
 	s.conn = nil
+	s.childGrace = false
 	s.endTasks()
 	if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {
 		if err != nil {
@@ -2124,6 +2208,7 @@ func (s *Session) pendingPrompt() bool {
 
 func (s *Session) setState(state nodev1.SessionState, errMsg string) {
 	s.data.State, s.data.Error = state, errMsg
+	s.running.Store(state == nodev1.SessionState_SESSION_STATE_RUNNING)
 	if state == nodev1.SessionState_SESSION_STATE_RUNNING {
 		s.data.TurnStartTime = timestamppb.New(s.turnStart)
 	} else {

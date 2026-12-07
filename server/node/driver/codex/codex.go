@@ -407,7 +407,8 @@ func (c *conn) keep(s driver.Settings) {
 	c.mu.Unlock()
 }
 
-func (c *conn) Close() error { return c.p.Close() }
+func (c *conn) Resumable() bool { return true }
+func (c *conn) Close() error    { return c.p.Close() }
 
 func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	c.mu.Lock()

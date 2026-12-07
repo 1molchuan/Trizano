@@ -264,6 +264,20 @@ func (wm *watchManager) List(notifySession string) []*nodev1.SessionWatch {
 	return out
 }
 
+func (wm *watchManager) isWatching(sessionName string) bool {
+	localID := wm.mgr.LocalNodeID()
+	wm.mu.Lock()
+	defer wm.mu.Unlock()
+	for _, w := range wm.watches {
+		if w.Status == watchStatusWatching &&
+			w.NotifySession == sessionName &&
+			sameTargetNode(w.NotifyNodeId, "", localID) {
+			return true
+		}
+	}
+	return false
+}
+
 func (wm *watchManager) OnTurnEnded() {
 	wm.trigger()
 }
@@ -501,6 +515,7 @@ func (wm *watchManager) reconcile() {
 		cancel()
 
 		if err == nil && !busy {
+			var deliveredTerminal []string
 			wm.mu.Lock()
 			ts := timestamppb.New(wm.mgr.now())
 			for _, item := range batch {
@@ -511,6 +526,7 @@ func (wm *watchManager) reconcile() {
 				if item.obs.kind == obsTerminal {
 					delete(wm.watches, cur.Id)
 					_ = wm.mgr.store.DeleteWatch(cur.Id)
+					deliveredTerminal = append(deliveredTerminal, cur.Session)
 					continue
 				}
 				cur.Delivered = item.obs.fingerprint
@@ -522,6 +538,11 @@ func (wm *watchManager) reconcile() {
 				}
 			}
 			wm.mu.Unlock()
+			for _, sessionName := range deliveredTerminal {
+				if sess, gerr := wm.mgr.Get(sessionName); gerr == nil {
+					sess.onWatchDelivered(target.nodeID, target.session)
+				}
+			}
 			continue
 		}
 

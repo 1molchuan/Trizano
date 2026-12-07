@@ -174,7 +174,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 | 模块 | 职责 |
 |---|---|
 | `node`（`daemon.go`、`node.go`、`join.go`、`connect.go`、`admin_cli.go`、`health*.go`、`svc_*.go`） | `serve`（守护进程，监听属主通道 `run/node.sock` 与智能体通道 `orch/s.sock`，复制 CLI 到 `orch/trizano-h3`，按 `entries.json` 和名册向每个带地址的入口各维护一条出站反向 WebSocket，`--connect` 已废弃）、`join`（交互式注册到 hub）、`attach`（stdio 桥）、`stop`（让守护进程停掉智能体后退出）和 `admin`（直连 `run/node.sock`、不经 hub 的属主应急 CLI：`sessions`、`show`、`prompts`、`answer`、`send`、`cancel`，只输出给人看的文本；关闭守护进程用 `stop`）；各 Connect 服务的实现（`Shutdown` 仅允许属主通道）；控制桥（`bridge.go`）和独立于主路由的委派端点 `/internal/orch/*`（`orch_http.go`）；节点设置与单 owner 主机探针采样器（`healthSampler`：按需运行，2 秒采样、150 点/5 分钟环形缓冲、最后一个订阅者离开后宽限 30 秒停采，Linux/darwin/Windows 全无 CGO 手写采集，仅 `detail=true` 订阅时采集磁盘/网卡/Top 进程明细） |
-| `node/session` | 每个会话一个 actor goroutine，是该会话状态的唯一所有者；维护显示模型（items 和 rev），持久化 native handle。时间线只在用到时留在内存里：节点启动时只读会话行，有请求要用时间线才从库里载入；没有智能体进程的会话闲置 5 分钟后把它放掉（列出会话、置顶、归档、改名不会载入）。智能体进程在会话不在轮次中、也没有运行中的后台任务时，闲置 30 分钟（期间既无智能体输出也无对会话的请求）就关掉，下次发消息再从 native handle 拉起，免得委派出去的子会话长期占着进程、内存和 inotify 实例。会话管理器负责智能体探测（结果按 CLI 版本缓存）、排队与插话、fork、编辑与撤回、交接、watch、原生会话导入（Claude Code、Codex 读 transcript，ACP 智能体经 `driver.Importer`，§5.3）、标题生成和用量回填（§5.4） |
+| `node/session` | 每个会话一个 actor goroutine，是该会话状态的唯一所有者；维护显示模型（items 和 rev），持久化 native handle。时间线只在用到时留在内存里：节点启动时只读会话行，有请求要用时间线才从库里载入；没有智能体进程的会话闲置 5 分钟后把它放掉（列出会话、置顶、归档、改名不会载入）。可续上的智能体进程（已拿到 native handle 且 `Conn.Resumable()` 为真，ACP 按 `initialize` 声明的 `session/resume` 或 `loadSession` 能力判定）在空闲 10 分钟后关闭并让时间线休眠，不可续上的连接保持 30 分钟；委派子会话在一轮结束且 watch 回调投递给父会话后，宽限 30 秒关闭进程。会话在运行中、有后台任务、有待回答的批准或提问、有排队消息/待处理插话或编辑、正在 watch 其他会话、或作为进行中讨论室参与者时不关闭；下次发消息从 native handle 重新拉起，节点侧维护的会话级放行规则（如 ACP 的 `sessionAllows`）随会话保留并经 `Spec.SessionAllows` 带回新连接。会话管理器负责智能体探测（结果按 CLI 版本缓存）、排队与插话、fork、编辑与撤回、交接、watch、原生会话导入（Claude Code、Codex 读 transcript，ACP 智能体经 `driver.Importer`，§5.3）、标题生成和用量回填（§5.4） |
 | `node/driver/*` | 智能体驱动，见 §5 |
 | `node/terminal` | PTY（`creack/pty`）上的登录 shell 和智能体原生界面；有 tmux 时持久化（将来可加 zellij、herdr，接口参考 Moshi 的 mux drivers） |
 | `node/ports` | 按需发现节点本机监听的开发服务器（Linux 读 `/proc/net/tcp{,6}` 与 `/proc/*/fd`，macOS 用 `lsof`，Windows 用 `netstat -ano` 加进程表），排除节点自身与托管 Chromium，仅保留归属工作区或 `GET /` 返回 `text/html` 的端口（探测结果按 `(port, pid)` 缓存），按 `<title>` / 工作区+框架 / 入口脚本起名；支持发 SIGTERM 停止进程 |
@@ -330,6 +330,7 @@ type Conn interface {
     Interrupt() error
     Answer(prompt *nodev1.Item, option string, text string) error // 回应批准、提问、计划
     Apply(s Settings) <-chan error // 模型、模式、计划、选项；只能换进程生效时返回 ErrRestart
+    Resumable() bool               // 关掉进程后能否靠 handle 无损续上（ACP 看 initialize 能力）
     Close() error
 }
 

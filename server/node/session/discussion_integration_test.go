@@ -94,6 +94,7 @@ func (c *discMockConn) Apply(driver.Settings) <-chan error {
 	ch <- nil
 	return ch
 }
+func (c *discMockConn) Resumable() bool { return true }
 func (c *discMockConn) Close() error {
 	c.once.Do(func() { close(c.events) })
 	return nil

@@ -420,6 +420,7 @@ func (s *Session) truncateLocked(ctx context.Context, target editTarget, mode no
 	}
 	s.data.Error = ""
 	s.data.State = nodev1.SessionState_SESSION_STATE_IDLE
+	s.running.Store(false)
 	s.data.TurnStartTime = nil
 	s.data.Attention = s.pendingPrompt()
 	s.data.LastTurnOutcome = lastOutcome(kept)

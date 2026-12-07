@@ -118,6 +118,7 @@ func (c *editFakeConn) Apply(driver.Settings) <-chan error {
 	ch <- nil
 	return ch
 }
+func (c *editFakeConn) Resumable() bool { return true }
 func (c *editFakeConn) Close() error {
 	c.mu.Lock()
 	c.closed = true
