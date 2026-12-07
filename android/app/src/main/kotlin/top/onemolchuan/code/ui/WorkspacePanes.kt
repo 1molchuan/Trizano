@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,7 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,8 +58,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.connectrpc.getOrThrow
@@ -387,12 +390,15 @@ private fun DiffBrowserPane(
                         Muted("当前范围无文本差异")
                     }
                 } else {
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    Column(Modifier.weight(1f).fillMaxWidth()) {
                         if (diffTruncated) {
                             Muted("差异较大，已按完整文件截断至 4 MiB。", Modifier.padding(bottom = 6.dp))
                         }
-                        UnifiedDiffView(diff = patch, wrap = wrap)
-                        Spacer(Modifier.height(16.dp))
+                        UnifiedDiffView(
+                            diff = patch,
+                            wrap = wrap,
+                            modifier = Modifier.weight(1f, fill = false).padding(bottom = 16.dp),
+                        )
                     }
                 }
             }
@@ -441,11 +447,10 @@ private fun DiffBrowserPane(
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // Branch summary card
         item(key = "branch-card") {
-            SurfaceGroup {
+            SurfaceGroup(Modifier.padding(bottom = 10.dp)) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -479,7 +484,7 @@ private fun DiffBrowserPane(
                 options = DiffViewFilter.entries.map { it to it.label },
                 selected = filter,
                 onSelect = { filter = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                 height = 36.dp,
             )
         }
@@ -488,28 +493,27 @@ private fun DiffBrowserPane(
             if (commits.isEmpty()) {
                 item(key = "no-commits") { Muted("暂无提交记录", Modifier.padding(12.dp)) }
             } else {
-                item(key = "commit-group") {
-                    SurfaceGroup {
-                        commits.forEachIndexed { idx, c ->
-                            if (idx > 0) GroupDivider()
-                            GroupRow(
-                                title = c.subject.ifBlank { c.shortSha },
-                                note = "${c.shortSha} · ${c.author} · ${ago(c.time)}",
-                                chevron = true,
-                                onClick = { selectedCommit = c },
-                            )
-                        }
+                itemsIndexed(commits, key = { _, c -> "commit:${c.sha}" }) { idx, c ->
+                    LazyGroupItem(index = idx, count = commits.size) {
+                        GroupRow(
+                            title = c.subject.ifBlank { c.shortSha },
+                            note = "${c.shortSha} · ${c.author} · ${ago(c.time)}",
+                            chevron = true,
+                            onClick = { selectedCommit = c },
+                        )
                     }
                 }
             }
         } else {
             if (st.filesCount > 4) {
                 item(key = "diff-search") {
-                    SearchPillField(
-                        value = search,
-                        onValueChange = { search = it },
-                        placeholder = "筛选变动文件…",
-                    )
+                    Box(Modifier.padding(bottom = 10.dp)) {
+                        SearchPillField(
+                            value = search,
+                            onValueChange = { search = it },
+                            placeholder = "筛选变动文件…",
+                        )
+                    }
                 }
             }
 
@@ -523,60 +527,57 @@ private fun DiffBrowserPane(
                     }
                 }
             } else {
-                item(key = "files-group") {
-                    SurfaceGroup {
-                        filteredFiles.forEachIndexed { idx, f ->
-                            if (idx > 0) GroupDivider(46.dp)
-                            val ch = if (filter == DiffViewFilter.STAGED) f.staged else (f.unstaged.takeIf { it != GitChange.GIT_CHANGE_UNSPECIFIED } ?: f.staged)
-                            val (badge, badgeColor) = gitChangeBadge(ch)
-                            val fileName = f.path.substringAfterLast('/')
-                            val dir = f.path.substringBeforeLast('/', "").takeIf { it != f.path }
-                            Row(
+                itemsIndexed(filteredFiles, key = { _, f -> "file:${f.path}" }) { idx, f ->
+                    LazyGroupItem(index = idx, count = filteredFiles.size, dividerInset = 46.dp) {
+                        val ch = if (filter == DiffViewFilter.STAGED) f.staged else (f.unstaged.takeIf { it != GitChange.GIT_CHANGE_UNSPECIFIED } ?: f.staged)
+                        val (badge, badgeColor) = gitChangeBadge(ch)
+                        val fileName = f.path.substringAfterLast('/')
+                        val dir = f.path.substringBeforeLast('/', "").takeIf { it != f.path }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedFile = f }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
                                 Modifier
-                                    .fillMaxWidth()
-                                    .clickable { selectedFile = f }
-                                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    .size(24.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(badgeColor.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Box(
-                                    Modifier
-                                        .size(24.dp)
-                                        .clip(RoundedCornerShape(7.dp))
-                                        .background(badgeColor.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(badge, style = MaterialTheme.typography.labelSmall, color = badgeColor, fontWeight = FontWeight.Bold)
-                                }
-                                Column(Modifier.weight(1f)) {
+                                Text(badge, style = MaterialTheme.typography.labelSmall, color = badgeColor, fontWeight = FontWeight.Bold)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    fileName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (!dir.isNullOrBlank()) {
                                     Text(
-                                        fileName,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        dir,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    if (!dir.isNullOrBlank()) {
-                                        Text(
-                                            dir,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
                                 }
-                                if (f.binary) {
-                                    Muted(if (isImagePathOrMime(f.path)) "图片" else "二进制")
-                                } else {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        if (f.insertions > 0) Text("+${f.insertions}", style = MaterialTheme.typography.labelSmall, color = extra.success)
-                                        if (f.deletions > 0) Text("-${f.deletions}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                                    }
-                                }
-                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                            if (f.binary) {
+                                Muted(if (isImagePathOrMime(f.path)) "图片" else "二进制")
+                            } else {
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    if (f.insertions > 0) Text("+${f.insertions}", style = MaterialTheme.typography.labelSmall, color = extra.success)
+                                    if (f.deletions > 0) Text("-${f.deletions}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -659,46 +660,104 @@ fun UnifiedDiffView(
             }
         }
 
-        val innerMod = if (wrap) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-        Column(innerMod.padding(vertical = 6.dp)) {
-            for (row in lines) {
-                val bg = when (row.kind) {
-                    DiffLineKind.ADD -> extra.diffAdd
-                    DiffLineKind.DELETE -> extra.diffRemove
-                    DiffLineKind.HUNK -> cs.primaryContainer.copy(alpha = 0.45f)
-                    else -> Color.Transparent
+        val hScroll = rememberScrollState()
+        if (wrap) {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(vertical = 6.dp),
+            ) {
+                itemsIndexed(lines, key = { idx, _ -> idx }) { _, row ->
+                    DiffLineRow(row = row, wrap = true)
                 }
-                val fg = when (row.kind) {
-                    DiffLineKind.HUNK -> cs.primary
-                    DiffLineKind.HEADER -> cs.onSurfaceVariant
-                    else -> cs.onSurface
-                }
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(bg)
-                        .padding(horizontal = 8.dp, vertical = 1.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    if (row.kind != DiffLineKind.HEADER && row.kind != DiffLineKind.HUNK) {
-                        val oldStr = row.oldLine?.toString().orEmpty().padStart(4, ' ')
-                        val newStr = row.newLine?.toString().orEmpty().padStart(4, ' ')
-                        Text(
-                            "$oldStr $newStr ",
-                            style = Mono,
-                            color = cs.onSurfaceVariant.copy(alpha = 0.65f),
-                        )
-                    }
-                    Text(
-                        text = row.text,
+            }
+        } else {
+            val textMeasurer = rememberTextMeasurer()
+            val density = LocalDensity.current
+            val widestSample = remember(lines) {
+                lines.maxByOrNull { row ->
+                    val prefixCols = if (row.kind != DiffLineKind.HEADER && row.kind != DiffLineKind.HUNK) 10 else 0
+                    prefixCols + visualWidthEstimate(row.text)
+                }?.let { row ->
+                    if (row.kind != DiffLineKind.HEADER && row.kind != DiffLineKind.HUNK) "0000 0000 ${row.text}" else row.text
+                }.orEmpty()
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val minWidth = maxWidth
+                val contentWidth = remember(widestSample, minWidth, density) {
+                    val px = textMeasurer.measure(
+                        text = AnnotatedString(widestSample),
                         style = Mono,
-                        color = fg,
-                        softWrap = wrap,
-                    )
+                        softWrap = false,
+                        maxLines = 1,
+                    ).size.width
+                    // 16dp row horizontal padding + 8dp slack prevents right-edge glyph clipping.
+                    maxOf(minWidth, with(density) { px.toDp() } + 24.dp)
+                }
+                Box(Modifier.fillMaxWidth().horizontalScroll(hScroll)) {
+                    LazyColumn(
+                        modifier = Modifier.width(contentWidth),
+                        contentPadding = PaddingValues(vertical = 6.dp),
+                    ) {
+                        itemsIndexed(lines, key = { idx, _ -> idx }) { _, row ->
+                            DiffLineRow(row = row, wrap = false)
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun DiffLineRow(row: ParsedDiffLine, wrap: Boolean) {
+    val extra = LocalExtra.current
+    val cs = MaterialTheme.colorScheme
+    val bg = when (row.kind) {
+        DiffLineKind.ADD -> extra.diffAdd
+        DiffLineKind.DELETE -> extra.diffRemove
+        DiffLineKind.HUNK -> cs.primaryContainer.copy(alpha = 0.45f)
+        else -> Color.Transparent
+    }
+    val fg = when (row.kind) {
+        DiffLineKind.HUNK -> cs.primary
+        DiffLineKind.HEADER -> cs.onSurfaceVariant
+        else -> cs.onSurface
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(bg)
+            .padding(horizontal = 8.dp, vertical = 1.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        if (row.kind != DiffLineKind.HEADER && row.kind != DiffLineKind.HUNK) {
+            val oldStr = row.oldLine?.toString().orEmpty().padStart(4, ' ')
+            val newStr = row.newLine?.toString().orEmpty().padStart(4, ' ')
+            Text(
+                "$oldStr $newStr ",
+                style = Mono,
+                color = cs.onSurfaceVariant.copy(alpha = 0.65f),
+            )
+        }
+        Text(
+            text = row.text,
+            style = Mono,
+            color = fg,
+            softWrap = wrap,
+        )
+    }
+}
+
+private fun visualWidthEstimate(line: String): Int {
+    var cols = 0
+    for (ch in line) {
+        cols += when {
+            ch == '\t' -> 4
+            ch.code > 0x7F -> 2
+            else -> 1
+        }
+    }
+    return cols
 }
 
 @Composable
@@ -827,29 +886,26 @@ private fun FilesBrowserPane(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             ) {
                 if (searchMatches.isEmpty()) {
-                    item { Muted("未找到匹配的文件", Modifier.padding(16.dp)) }
+                    item(key = "no-matches") { Muted("未找到匹配的文件", Modifier.padding(16.dp)) }
                 } else {
-                    item {
-                        SurfaceGroup {
-                            searchMatches.forEachIndexed { idx, m ->
-                                if (idx > 0) GroupDivider(46.dp)
-                                FileEntryRow(
-                                    name = m.path.substringAfterLast('/'),
-                                    note = m.path.substringBeforeLast('/', "").takeIf { it != m.path },
-                                    isDir = m.directory,
-                                    isImage = !m.directory && isImagePathOrMime(m.path),
-                                    ignored = false,
-                                    sizeText = null,
-                                    onClick = {
-                                        if (m.directory) {
-                                            search = ""
-                                            currentDir = m.path
-                                        } else {
-                                            onOpenPathChange(m.path)
-                                        }
-                                    },
-                                )
-                            }
+                    itemsIndexed(searchMatches, key = { _, m -> "match:${m.path}" }) { idx, m ->
+                        LazyGroupItem(index = idx, count = searchMatches.size, dividerInset = 46.dp) {
+                            FileEntryRow(
+                                name = m.path.substringAfterLast('/'),
+                                note = m.path.substringBeforeLast('/', "").takeIf { it != m.path },
+                                isDir = m.directory,
+                                isImage = !m.directory && isImagePathOrMime(m.path),
+                                ignored = false,
+                                sizeText = null,
+                                onClick = {
+                                    if (m.directory) {
+                                        search = ""
+                                        currentDir = m.path
+                                    } else {
+                                        onOpenPathChange(m.path)
+                                    }
+                                },
+                            )
                         }
                     }
                 }
@@ -868,26 +924,23 @@ private fun FilesBrowserPane(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             ) {
                 if (entries.isEmpty()) {
-                    item { Muted("这个目录是空的", Modifier.padding(16.dp)) }
+                    item(key = "empty-dir") { Muted("这个目录是空的", Modifier.padding(16.dp)) }
                 } else {
-                    item {
-                        SurfaceGroup {
-                            entries.forEachIndexed { idx, entry ->
-                                if (idx > 0) GroupDivider(46.dp)
-                                val name = entry.path.substringAfterLast('/')
-                                FileEntryRow(
-                                    name = name,
-                                    note = if (entry.symlink) "符号链接" else null,
-                                    isDir = entry.directory,
-                                    isImage = !entry.directory && isImagePathOrMime(entry.path),
-                                    ignored = entry.ignored,
-                                    sizeText = if (entry.directory) null else formatBytes(entry.size),
-                                    onClick = {
-                                        if (entry.directory) currentDir = entry.path
-                                        else onOpenPathChange(entry.path)
-                                    },
-                                )
-                            }
+                    itemsIndexed(entries, key = { _, e -> "entry:${e.path}" }) { idx, entry ->
+                        LazyGroupItem(index = idx, count = entries.size, dividerInset = 46.dp) {
+                            val name = entry.path.substringAfterLast('/')
+                            FileEntryRow(
+                                name = name,
+                                note = if (entry.symlink) "符号链接" else null,
+                                isDir = entry.directory,
+                                isImage = !entry.directory && isImagePathOrMime(entry.path),
+                                ignored = entry.ignored,
+                                sizeText = if (entry.directory) null else formatBytes(entry.size),
+                                onClick = {
+                                    if (entry.directory) currentDir = entry.path
+                                    else onOpenPathChange(entry.path)
+                                },
+                            )
                         }
                     }
                 }
@@ -1139,11 +1192,11 @@ private fun FilePreviewPane(
             }
             meta != null -> {
                 val content = meta!!.text
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    if (meta!!.truncated) {
-                        Muted("文件超过 1 MiB，仅预览前 1 MiB 内容。", Modifier.padding(bottom = 8.dp))
-                    }
-                    if (isMd && renderMarkdown) {
+                if (isMd && renderMarkdown) {
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        if (meta!!.truncated) {
+                            Muted("文件超过 1 MiB，仅预览前 1 MiB 内容。", Modifier.padding(bottom = 8.dp))
+                        }
                         SurfaceGroup {
                             Box(Modifier.padding(14.dp)) {
                                 StreamingMd(
@@ -1156,10 +1209,19 @@ private fun FilePreviewPane(
                                 )
                             }
                         }
-                    } else {
-                        NumberedCodePreview(content = content, wrap = wrap)
+                        Spacer(Modifier.height(16.dp))
                     }
-                    Spacer(Modifier.height(16.dp))
+                } else {
+                    Column(Modifier.weight(1f).fillMaxWidth()) {
+                        if (meta!!.truncated) {
+                            Muted("文件超过 1 MiB，仅预览前 1 MiB 内容。", Modifier.padding(bottom = 8.dp))
+                        }
+                        NumberedCodePreview(
+                            content = content,
+                            wrap = wrap,
+                            modifier = Modifier.weight(1f, fill = false).padding(bottom = 16.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1175,31 +1237,74 @@ private fun FilePreviewPane(
 }
 
 @Composable
-private fun NumberedCodePreview(content: String, wrap: Boolean) {
+private fun NumberedCodePreview(
+    content: String,
+    wrap: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val cs = MaterialTheme.colorScheme
     val lines = remember(content) { content.lines().take(3_000) }
     val digits = lines.size.toString().length.coerceAtLeast(3)
     val shape = RoundedCornerShape(12.dp)
-    val innerMod = if (wrap) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .border(1.dp, cs.outlineVariant, shape)
-            .background(cs.surfaceContainer),
-    ) {
-        Column(innerMod.padding(vertical = 8.dp)) {
-            lines.forEachIndexed { idx, line ->
-                Row(Modifier.padding(horizontal = 10.dp, vertical = 0.5.dp), verticalAlignment = Alignment.Top) {
-                    Text(
-                        "${(idx + 1).toString().padStart(digits, ' ')}  ",
-                        style = Mono,
-                        color = cs.onSurfaceVariant.copy(alpha = 0.55f),
-                    )
-                    Text(line, style = Mono, color = cs.onSurface, softWrap = wrap)
+    val hScroll = rememberScrollState()
+    val cardMod = modifier
+        .fillMaxWidth()
+        .clip(shape)
+        .border(1.dp, cs.outlineVariant, shape)
+        .background(cs.surfaceContainer)
+
+    if (wrap) {
+        LazyColumn(
+            modifier = cardMod,
+            contentPadding = PaddingValues(vertical = 8.dp),
+        ) {
+            itemsIndexed(lines, key = { idx, _ -> idx }) { idx, line ->
+                CodePreviewLineRow(idx = idx, digits = digits, line = line, wrap = true)
+            }
+        }
+    } else {
+        val textMeasurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val widestSample = remember(lines, digits) {
+            val longest = lines.maxByOrNull(::visualWidthEstimate).orEmpty()
+            "${"0".repeat(digits)}  $longest"
+        }
+        BoxWithConstraints(cardMod) {
+            val minWidth = maxWidth
+            val contentWidth = remember(widestSample, minWidth, density) {
+                val px = textMeasurer.measure(
+                    text = AnnotatedString(widestSample),
+                    style = Mono,
+                    softWrap = false,
+                    maxLines = 1,
+                ).size.width
+                // 20dp row horizontal padding + 8dp slack prevents right-edge glyph clipping.
+                maxOf(minWidth, with(density) { px.toDp() } + 28.dp)
+            }
+            Box(Modifier.fillMaxWidth().horizontalScroll(hScroll)) {
+                LazyColumn(
+                    modifier = Modifier.width(contentWidth),
+                    contentPadding = PaddingValues(vertical = 8.dp),
+                ) {
+                    itemsIndexed(lines, key = { idx, _ -> idx }) { idx, line ->
+                        CodePreviewLineRow(idx = idx, digits = digits, line = line, wrap = false)
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CodePreviewLineRow(idx: Int, digits: Int, line: String, wrap: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 0.5.dp), verticalAlignment = Alignment.Top) {
+        Text(
+            "${(idx + 1).toString().padStart(digits, ' ')}  ",
+            style = Mono,
+            color = cs.onSurfaceVariant.copy(alpha = 0.55f),
+        )
+        Text(line, style = Mono, color = cs.onSurface, softWrap = wrap)
     }
 }
 
