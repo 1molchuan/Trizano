@@ -17,6 +17,11 @@ import (
 // others count 0.
 const maxCounted = 200
 
+// maxCountedBytes is the untracked file size cap for line counting (16 MiB),
+// matching Winc's large-file threshold where reading the whole file stops
+// being negligible.
+const maxCountedBytes = 16 << 20
+
 // Status reads the state of the work tree dir lies in.
 func Status(ctx context.Context, dir string) (*nodev1.GitStatus, error) {
 	t, ok, err := find(ctx, dir)
@@ -133,11 +138,11 @@ func atoi32(s string) int32 {
 }
 
 // countLines counts the lines of an untracked file, as git would add them; a
-// file holding a NUL is binary. A file that is gone, unreadable or not
-// regular since git listed it counts 0.
+// file holding a NUL is binary. A file that is gone, unreadable, not regular
+// or larger than maxCountedBytes counts 0.
 func countLines(path string) (lines int32, binary bool) {
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxCountedBytes {
 		return 0, false
 	}
 	f, err := os.Open(path)
