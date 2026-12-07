@@ -48,6 +48,9 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 		}
 		srcData = proto.Clone(src.data).(*nodev1.Session)
 		srcHandle = cmp.Or(src.handle, src.forkFrom)
+		// The fork copies the stored rows, so what an interrupted turn left
+		// streamed in memory goes to the store first.
+		src.save()
 		turns := ExtractTurns(src.items)
 		totalTurns = len(turns)
 		cutoff := int(req.CutoffTurn)

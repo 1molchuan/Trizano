@@ -1,8 +1,8 @@
 package node
 
 import (
+	"cmp"
 	"context"
-	"log/slog"
 
 	"connectrpc.com/connect/v2"
 
@@ -29,7 +29,10 @@ func (s eventService) Watch(ctx context.Context, req *nodev1.WatchRequest, strea
 	}
 	send := func(ev *nodev1.Event) error {
 		if !req.BriefTools {
-			ev = s.hydrateEvent(ev)
+			var err error
+			if ev, err = s.wholeItems(ev); err != nil {
+				return err
+			}
 		}
 		return stream.Send(&nodev1.WatchResponse{Event: ev})
 	}
@@ -53,42 +56,28 @@ func (s eventService) Watch(ctx context.Context, req *nodev1.WatchRequest, strea
 	}
 }
 
-// hydrateEvent replaces brief tool items in an ItemsChanged event with their
-// full rows from item_details for legacy subscribers that did not set
-// brief_tools, without mutating the shared event in the log.
-func (s eventService) hydrateEvent(ev *nodev1.Event) *nodev1.Event {
+// wholeItems is ev with the brief tool items it upserts replaced by their
+// whole form from the store, for a subscriber that does not take brief items.
+// The event in the log, which other subscribers share, stays as it is.
+func (s eventService) wholeItems(ev *nodev1.Event) (*nodev1.Event, error) {
 	ic := ev.GetItems()
-	if ic == nil {
-		return ev
-	}
 	var briefIDs []string
-	for _, it := range ic.Upsert {
+	for _, it := range ic.GetUpsert() {
 		if session.IsBriefItem(it) {
 			briefIDs = append(briefIDs, it.Id)
 		}
 	}
 	if len(briefIDs) == 0 {
-		return ev
+		return ev, nil
 	}
-	sessionID, ok := ids.ID("sessions", ic.Session)
-	if !ok {
-		return ev
-	}
+	sessionID, _ := ids.ID("sessions", ic.Session)
 	details, err := s.n.store.ItemDetails(sessionID, briefIDs)
 	if err != nil {
-		slog.Error("hydrate event items", "session", sessionID, "err", err)
-		return ev
-	}
-	if len(details) == 0 {
-		return ev
+		return nil, err
 	}
 	upserts := make([]*nodev1.Item, len(ic.Upsert))
 	for i, it := range ic.Upsert {
-		if full, ok := details[it.Id]; ok {
-			upserts[i] = full
-		} else {
-			upserts[i] = it
-		}
+		upserts[i] = cmp.Or(details[it.Id], it)
 	}
 	return &nodev1.Event{
 		Seq: ev.Seq,
@@ -98,5 +87,5 @@ func (s eventService) hydrateEvent(ev *nodev1.Event) *nodev1.Event {
 			Upsert:  upserts,
 			Remove:  ic.Remove,
 		}},
-	}
+	}, nil
 }
