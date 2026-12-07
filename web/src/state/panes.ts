@@ -255,6 +255,21 @@ function dropMarkdownModes(wsKey: string, paths: readonly string[]) {
   useMarkdownModes.setState((s) => ({ [wsKey]: Object.fromEntries(Object.entries(s[wsKey] ?? {}).filter(([p]) => !paths.includes(p))) }));
 }
 
+/** By wsKey -> path, for this page only: files switched to the editor in the session files pane. */
+const useFileEditing = create<Record<string, Record<string, true>>>(() => ({}));
+
+export function useFileEditMode(wsKey: string, path: string | null): boolean {
+  return useFileEditing((s) => path !== null && s[wsKey]?.[path] === true);
+}
+
+export function isFileEditMode(wsKey: string, path: string): boolean {
+  return useFileEditing.getState()[wsKey]?.[path] === true;
+}
+
+function dropFileEditModes(wsKey: string, paths: readonly string[]) {
+  useFileEditing.setState((s) => ({ [wsKey]: Object.fromEntries(Object.entries(s[wsKey] ?? {}).filter(([p]) => !paths.includes(p))) }));
+}
+
 export function useTasksClearedAt(scope: string): number {
   return usePanes((s) => s.tasksClearedAt[scope] ?? 0);
 }
@@ -592,6 +607,7 @@ export const panes = {
   },
   closeFiles(wsKey: string, paths: readonly string[]) {
     dropMarkdownModes(wsKey, paths);
+    dropFileEditModes(wsKey, paths);
     const drop = new Set(paths);
     setFilesOf(wsKey, (f) => {
       const tabs = f.tabs.filter((t) => !drop.has(t));
@@ -616,6 +632,15 @@ export const panes = {
     if (mode === "render" && f?.active === path && f.line !== undefined) {
       setFilesOf(wsKey, () => ({ line: undefined }));
     }
+  },
+  setFileEditMode(wsKey: string, path: string, editing: boolean) {
+    if (!editing) {
+      dropFileEditModes(wsKey, [path]);
+      return;
+    }
+    useFileEditing.setState((s) => ({ [wsKey]: { ...s[wsKey], [path]: true } }));
+    panes.pinFile(wsKey, path);
+    if (isMarkdown(path)) panes.setMarkdownMode(wsKey, path, "source");
   },
   openTerminal(scope: string, wsKey: string, name: string) {
     panes.open(scope, "terminal");

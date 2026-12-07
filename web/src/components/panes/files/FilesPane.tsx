@@ -30,7 +30,18 @@ import { FileMenuItems } from "~/components/panes/files/FileMenuItems";
 import { FileTabs } from "~/components/panes/files/FileTabs";
 import { FileTree } from "~/components/panes/files/FileTree";
 import { RunButton } from "~/components/panes/files/RunButton";
-import { closeFileTab, ExternalPath, MarkdownModeButton, OpenFile, saveFile, useEditingPath, useEditsFile, useRefreshes } from "~/components/panes/files/FileEditor";
+import {
+  closeFileTab,
+  EditFileButton,
+  ExternalPath,
+  MarkdownModeButton,
+  OpenFile,
+  saveFile,
+  useEditingPath,
+  useEditsFile,
+  useFileInEditor,
+  useRefreshes,
+} from "~/components/panes/files/FileEditor";
 import { dirName, filesView, rawUrl, useFilesView } from "~/components/panes/files/files";
 import { copyText } from "~/components/session/SessionActions";
 import {
@@ -46,6 +57,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "~/components/ui/menu";
+import { isPdf } from "~/lib/fileIcon";
 import { useCommand } from "~/lib/keybindings";
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
 import { setSetting, useSetting } from "~/lib/settings";
@@ -110,8 +122,12 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
   const place = !narrow ? "beside" : files.active ? "over" : "alone";
   const showTree = (shown: boolean) => (narrow ? setFloating(shown) : set({ tree: shown }));
 
+  const activeReviewing = files.active !== null && reviewFiles.has(files.active);
+  const editsFile = useEditsFile(files.active);
+  const inEditor = useFileInEditor(key, files.active, activeReviewing, true);
+  const canEdit = files.active !== null && editsFile && !isPdf(files.active);
   const paneActive = placement.mode === "sheet" || placement.active;
-  useCommand("file.save", () => saveFile(key, files.active!), useEditsFile(files.active) && paneActive);
+  useCommand("file.save", () => saveFile(key, files.active!), inEditor && paneActive);
 
   const showInTree = (path: string) => {
     const reveal = () => filesView.reveal(key, path, path !== files.active);
@@ -148,6 +164,7 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
           onClose={(path) => void closeFileTab(key, path)}
         />
         {files.active && <MarkdownModeButton wsKey={key} path={files.active} />}
+        {files.active && canEdit && !inEditor && <EditFileButton wsKey={key} path={files.active} />}
         {files.active && !external && <RunButton nodeId={nodeId} scope={scope} workspace={workspace} path={files.active} active={paneActive} />}
       </div>
     ) : undefined;
@@ -232,7 +249,16 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
         {(files.active || !narrow) && (
           <div className="relative min-w-0 flex-1" onPointerDown={() => setFloating(false)}>
             {files.active ? (
-              <OpenFile nodeId={nodeId} workspace={workspace} files={{ ...files, active: files.active }} scope={scope} review={review} onOpen={open} />
+              <OpenFile
+                nodeId={nodeId}
+                workspace={workspace}
+                files={{ ...files, active: files.active }}
+                scope={scope}
+                review={review}
+                previewFirst
+                onOpen={open}
+                onUserEdit={() => panes.setFileEditMode(key, files.active!, true)}
+              />
             ) : (
               <PaneEmpty icon={FolderTreeIcon} action={files.tree ? undefined : { label: "显示文件树", run: () => showTree(true) }}>
                 {files.tree ? "在文件树里选择一个文件。" : "没有打开的文件。"}
