@@ -23,7 +23,7 @@ message WatchRequest {
   uint64 since = 1;
   // Boot of the log `since` belongs to. Resuming requires it to match.
   string boot = 2;
-  // Caller understands brief tool items (output_bytes / diff_bytes). When
+  // Caller understands brief tool items (output_total_bytes / diff_bytes). When
   // false, the node hydrates full tool items before sending.
   bool brief_tools = 3;
 }

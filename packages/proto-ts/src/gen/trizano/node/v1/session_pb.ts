@@ -1241,7 +1241,7 @@ export type GetSessionViewRequest = Message<"trizano.node.v1.GetSessionViewReque
   lastTurns: number;
 
   /**
-   * Caller understands brief tool items (output_bytes / diff_bytes). When
+   * Caller understands brief tool items (output_total_bytes / diff_bytes). When
    * false, the node hydrates full tool items for legacy clients.
    *
    * @generated from field: bool brief_tools = 3;

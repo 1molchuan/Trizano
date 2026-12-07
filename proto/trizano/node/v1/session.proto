@@ -423,7 +423,7 @@ message GetSessionViewRequest {
   // those of earlier turns. All of the timeline when 0. Turns are counted as
   // RewindSession and ForkSession number them.
   int32 last_turns = 2;
-  // Caller understands brief tool items (output_bytes / diff_bytes). When
+  // Caller understands brief tool items (output_total_bytes / diff_bytes). When
   // false, the node hydrates full tool items for legacy clients.
   bool brief_tools = 3;
 }

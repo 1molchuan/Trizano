@@ -2577,7 +2577,7 @@ type GetSessionViewRequest struct {
 	// those of earlier turns. All of the timeline when 0. Turns are counted as
 	// RewindSession and ForkSession number them.
 	LastTurns int32 `protobuf:"varint,2,opt,name=last_turns,json=lastTurns,proto3" json:"last_turns,omitempty"`
-	// Caller understands brief tool items (output_bytes / diff_bytes). When
+	// Caller understands brief tool items (output_total_bytes / diff_bytes). When
 	// false, the node hydrates full tool items for legacy clients.
 	BriefTools    bool `protobuf:"varint,3,opt,name=brief_tools,json=briefTools,proto3" json:"brief_tools,omitempty"`
 	unknownFields protoimpl.UnknownFields
