@@ -89,7 +89,7 @@ sequenceDiagram
 - **工具摘要形态与兼容性（`brief_tools`）**：醒着的会话内存和 4 MiB 节点事件窗口中只保留工具摘要形态——终态输出超过 2 KiB（`TOOL_KIND_TASK` 不截）只留头尾各 1 KiB（`output`、`output_tail`）并记 `output_total_bytes`；单个改动 diff 超过 16 KiB 拿掉 `unified_diff` 并记 `diff_bytes`（`additions`/`deletions` 保留）；运行中的工具不做摘要。完整条目存在 SQLite `item_details` 表中。
   - 在 `Watch` 与 `GetSessionView` 上带 `brief_tools = true` 的客户端直接收摘要形态，展开工具时通过 `SessionService.GetItemDetails` 按需取全文，全文搜索可走 `SessionService.SearchItems`（流式扫描 `item_details` 与早期轮次，不唤醒休眠会话）。
   - 不带 `brief_tools` 的客户端保持完全兼容：节点在 `GetSessionView` 返回前以及 `EventService.Watch` 发送 `ItemsChanged` 前（`server/node/svc_event.go` 的 `wholeItems`）自动从 `item_details` 补全完整条目。
-  - 目前安卓端已在 `Watch`（`Store.kt`、`ConnectionService.kt`）与 `GetSessionView`（`Store.kt`）启用 `brief_tools = true`，增删行数直接读 `FileChange.additions`/`deletions`，打开工具详情时按需调 `GetItemDetails`；Web 端尚未开启 `brief_tools`，仍由节点补全完整条目。
+  - Web 端（`web/src/state/sync.ts`）与安卓端（`Store.kt`、`ConnectionService.kt`）都在 `Watch` 与 `GetSessionView` 上启用 `brief_tools = true`，增删行数直接读 `FileChange.additions`/`deletions`，展开工具时按需调 `GetItemDetails`（Web 的全文缓存在 `web/src/state/itemDetails.ts`，每个会话最多 32 条、4 MiB）；Web 的时间线搜索另外合并 `SearchItems` 的命中。只有不带该开关的旧版客户端才由节点补全完整条目。
 - **客户端尾部懒加载**：Web（`web/src/state/sync.ts`）与安卓（`android/app/src/main/kotlin/top/onemolchuan/code/state/Store.kt`）首次打开会话都传 `lastTurns = 2`（`TAIL_TURNS = 2`），只拉取最后 2 轮。节点在 `Session.GetView()` 中截断更早的轮次，同时返回 `earlier_turns`（省略的轮数）和 `earlier_changes`（直接用 `FileChange.additions`/`deletions` 汇总省略轮次的文件改动，供 Web 输入框上方展示改动统计而无需拉全量）。
 - **按需展开全量**：用户点击时间线顶部的“显示更早的 N 轮”按钮，或在 Web 端打开时间线搜索（`SessionView.tsx`）、打开上下文明细（`ContextPopover.tsx`）时，以 `lastTurns = 0` 重新拉取全部轮次。Web 端如果尾部拉取还在进行中就收到全量请求，不会并行发两条请求，而是置 `flight.upgrade = true` 在尾部拉取结束后紧接着拉全量。
 - **未加载早期轮次的事件过滤**：`applyItems`（Web `web/src/state/timeline.ts` 与安卓 `Timeline.kt`）在 `earlier > 0` 时，若收到一条本地不存在且 `create_time` 早于当前首条 item 的插入项（通常是早期轮次子代理的迟到更新），会直接忽略，防止它被错插到时间线末尾。
@@ -108,7 +108,7 @@ Web 与安卓各自实现了一套同构的状态同步器，核心状态机和 
 
 两份实现按端侧形态存在少量合理差异：
 
-- **Web 端**：有 `oncePerTask` 渲染合并、`fetching.missed` 拉取期间事件暂存、`showTimeline` 引用计数清理隐藏时间线，并消费终端、串流浏览器标签和审阅（`ReviewChanged`）事件；目前尚未传 `brief_tools`，由节点补全完整工具条目。
+- **Web 端**：有 `oncePerTask` 渲染合并、`fetching.missed` 拉取期间事件暂存、`showTimeline` 引用计数清理隐藏时间线，并消费终端、串流浏览器标签和审阅（`ReviewChanged`）事件；带 `brief_tools` 接收工具摘要形态，展开时取的全文放在 store 之外的 `itemDetails` 缓存里。
 - **安卓端**：在 `Watch` 和 `GetSessionView` 上均传 `brief_tools = true`，展开工具详情时经 `SessionService.GetItemDetails` 按需拉取全文与大 diff；直接忽略 `BROWSER_TAB`、`BROWSER_TAB_REMOVED`、`REVIEW` 事件（安卓用本地转发预览，无串流浏览器与 IDE 审阅）；事件流由应用级前台服务 `ConnectionService` 持续驱动（见 [客户端实现](Client-Internals-zh.md)），断连时结合 `Failover` 和 `raceEntries` 在多个入口间自动切换且保留全部游标（见 [多入口与容灾](Multi-Entry-zh.md)）。
 
 改动 `proto/trizano/hub/v1/event.proto`、`proto/trizano/node/v1/event.proto`、`GetSessionView` 语义或任一端的重拉规则时，务必同时检查上述两套文件并补齐双端测试。

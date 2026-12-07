@@ -41,7 +41,7 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 
 - **独立 IDE 窗口与懒加载 Monaco**：路由 `/ide` 与 `/ide/$node/$workspace` 渲染全窗口的 `IdeWindow`（隐藏应用左侧栏，手机端直接提示在电脑使用，不加载编辑器）。`Workbench.tsx` 采用类 VS Code 布局：活动栏 + 主侧栏（资源管理器、搜索、源码管理、审阅、扩展）、中央编辑器区 + 底部终端面板、另一侧的智能体对话栏和底部状态栏。编辑器入口 `web/src/components/editor/index.tsx` 用 `React.lazy` 延迟加载 `EditorView.tsx`，`vite.config.ts` 通过 `rolldownOptions.output.codeSplitting` 将 Monaco 单独拆进 `monaco` chunk；`monaco-core.ts` 按需导入编辑功能并跳过内置 Monarch 语法，改由 `monaco.ts` 接入共享 Shiki 实例（`@shikijs/monaco`）完成语法着色，同时仅按需加载 JSON worker 与各语言的 `LanguageConfiguration`。
 - **二叉分屏树（`web/src/state/split.ts`）**：Agents 窗口由 `SplitStage` 渲染，路由 `/` 与 `/s/$node/$session` 挂在同一个无路径布局路由 `_stage` 下（`web/src/main.tsx`），切换聚焦分屏时不会卸载整棵树，地址栏只镜像当前聚焦叶子。分屏树最多 `MAX_PANES = 4` 个叶子（会话或内嵌新建页），分支比例限制在 `[0.15, 0.85]` 且保证每个叶子不小于 `320×260` px，布局持久化到 `localStorage`（键 `trizano:split:v1`）。支持从侧栏拖入会话按落点分屏或替换，快捷键为 `mod+alt+d`（向右分屏）、`mod+alt+shift+d`（向下分屏）、`mod+alt+x`（关闭当前面板）；同一会话在树里不重复打开，窗口宽度小于 `SPLIT_MIN_STAGE_WIDTH = 900` px 或手机端自动退化为仅展示聚焦块。
-- **时间线工具条目与搜索**：Web 端目前尚未在 `Watch` 和 `GetSessionView` 上开启 `brief_tools = true`，节点按兼容路径从 `item_details` 补全完整工具条目；`TimelineSearchBar.tsx` 在本地已加载条目中搜索（打开搜索时自动拉取 `lastTurns = 0` 全量轮次）。节点侧已就绪 `SessionService.GetItemDetails` 与 `SessionService.SearchItems` 供启用摘要形态的客户端使用。
+- **时间线工具条目与搜索**：Web 端在 `Watch` 和 `GetSessionView`（`state/sync.ts`）上带 `brief_tools = true`，store 里的工具条目是摘要形态，Diff 卡片的增删行数直接读 `FileChange.additions`/`deletions`。展开被摘要的工具时先显示头尾，再由 `state/itemDetails.ts` 经 `SessionService.GetItemDetails` 取全文；全文不进 store，放在每个会话一份的缓存里（最多 32 条、4 MiB，超出时淘汰最早取到的）。`TimelineSearchBar.tsx` 在已加载条目里本地匹配，同时防抖 200 毫秒调 `SessionService.SearchItems`，把节点返回的命中（长输出中段、还没加载的更早轮次）并进同一份结果和计数；打开搜索不再拉全量轮次，跳到更早轮次的命中时才加载。
 
 ## 安卓客户端（`android/`）
 

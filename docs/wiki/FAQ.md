@@ -130,7 +130,7 @@ It lets multiple **Antigravity** or **Codex** sessions on the same machine share
 ### Why do edit diff cards only show a few lines around each change, and why do long tool outputs load on demand?
 
 - **Focused diff cards**: Edit cards render standard unified diffs with 3 lines of context around each change and real line numbers instead of embedding the entire file, keeping timelines readable and fast (and ensuring edits deep inside large files stay visible on Android). Click the file path on the card whenever you want to inspect the whole file.
-- **On-demand long outputs**: Very long tool outputs and oversized diffs are stored on the Node rather than kept in full in every live timeline event, which cuts Node memory and network traffic roughly in half. Short outputs show immediately; on Android, expanding a long output displays its start and end right away while fetching the full text automatically (with a retry button if the fetch fails).
+- **On-demand long outputs**: Very long tool outputs and oversized diffs are stored on the Node rather than kept in full in every live timeline event, which cuts Node memory and network traffic roughly in half. Short outputs show immediately; expanding a long output displays its start and end right away while fetching the full text automatically (with a retry button if the fetch fails).
 
 ---
 
