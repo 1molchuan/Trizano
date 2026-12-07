@@ -2,6 +2,7 @@ package session
 
 import (
 	"fmt"
+	"strings"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -32,8 +33,16 @@ func capToolOutput(s string) string {
 }
 
 func capToolItem(it *nodev1.Item) {
-	if t := it.GetTool(); t != nil && len(t.Output) > maxToolOutputBytes {
+	t := it.GetTool()
+	if t == nil {
+		return
+	}
+	if len(t.Output) > maxToolOutputBytes {
 		t.Output = capToolOutput(t.Output)
+	}
+	if (t.Kind == nodev1.ToolKind_TOOL_KIND_EDIT && len(t.GetFileChanges().GetChanges()) > 0) ||
+		strings.TrimSpace(t.GetShell().GetCommand()) != "" {
+		t.Input = nil
 	}
 }
 

@@ -60,6 +60,7 @@ func (s eventService) Watch(ctx context.Context, req *hubv1.WatchRequest, stream
 			return err
 		}
 	}
+	sub.Backlog = nil
 	for _, n := range s.h.nodes.List() {
 		if n.State == hubv1.NodeState_NODE_STATE_ONLINE {
 			fs.follow(n.Name)
