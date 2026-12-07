@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 
 import type { Agent } from "@trizano/proto/node/v1/agent";
 import {
+  AgentPoolScope,
   AgentSettingsSchema,
   CustomAgentSchema,
   type AgentSettings,
@@ -27,6 +28,7 @@ import {
 } from "~/components/ui/dialog";
 import { Hint } from "~/components/ui/hint";
 import { Input } from "~/components/ui/input";
+import { Radio, RadioGroup } from "~/components/ui/radio-group";
 import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
 import { getSetting } from "~/lib/settings";
@@ -34,7 +36,7 @@ import { nodeApi } from "~/rpc/client";
 import { useAppStore } from "~/state/store";
 import { attempt } from "~/state/toast";
 
-import { useOnlineNodes } from "./nodes";
+import { patchNodeSettings, useOnlineNodes } from "./nodes";
 import { SettingsEmpty, SettingsRow, SettingsSection } from "./SettingsSection";
 
 /** Which agents each online machine offers, and with which executable; the machines keep these settings. */
@@ -75,10 +77,69 @@ function NodeAgents({ nodeId, multiNode }: { nodeId: string; multiNode: boolean 
         {data.agents.map((agent) => (
           <AgentRow key={agent.id} nodeId={nodeId} agent={agent} settings={data.settings!} />
         ))}
+        <PoolScopeRow nodeId={nodeId} settings={data.settings} />
       </SettingsSection>
       <CustomAgentsSection nodeId={nodeId} nodeTitle={data.node.title} multiNode={multiNode} settings={data.settings} />
     </div>
   );
+}
+
+const POOL_SCOPE_OPTIONS: { value: AgentPoolScope; label: string; description: string }[] = [
+  { value: AgentPoolScope.NONE, label: "不合用", description: "每个会话一个进程。" },
+  { value: AgentPoolScope.REPO, label: "同一个仓库（默认）", description: "同一个 git 仓库（包括它的 worktree）里的会话合用。" },
+  { value: AgentPoolScope.ALL, label: "全部", description: "这台机器上的会话都合用。" },
+];
+
+function PoolScopeRow({ nodeId, settings }: { nodeId: string; settings: NodeSettings }) {
+  const scope = settings.agentPoolScope === AgentPoolScope.UNSPECIFIED ? AgentPoolScope.REPO : settings.agentPoolScope;
+  return (
+    <SettingsRow
+      id={`agent-pool-scope-${nodeId}`}
+      title="智能体进程合用"
+      description="让多个会话共用一个智能体进程，省内存。目前对 Antigravity 和 Codex 生效。合用同一个进程的会话之间没有沙箱隔离。修改后对之后新启动的智能体进程生效。"
+    >
+      <RadioGroup
+        value={scope}
+        onValueChange={(next) =>
+          void attempt("无法保存设置", () =>
+            nodeApi(nodeId).system.updateSettings({
+              settings: patchNodeSettings(settings, { agentPoolScope: next as AgentPoolScope }),
+            }),
+          )
+        }
+        aria-label="智能体进程合用"
+        className="mt-3 max-w-2xl gap-2"
+      >
+        {POOL_SCOPE_OPTIONS.map((opt) => (
+          <label
+            key={opt.value}
+            className="flex min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border border-border px-3 py-2 text-left hover:bg-accent/50 has-[[data-checked]]:border-ring has-[[data-checked]]:ring-1 has-[[data-checked]]:ring-ring"
+          >
+            <Radio value={opt.value} className="mt-0.5" />
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="font-medium text-sm">{opt.label}</span>
+              <span className="text-muted-foreground text-xs">{opt.description}</span>
+            </span>
+          </label>
+        ))}
+      </RadioGroup>
+    </SettingsRow>
+  );
+}
+
+/** Builds the replacement NodeSettings with one agent's fields updated. */
+export function buildAgentSettings(
+  settings: NodeSettings,
+  id: string,
+  patch: Partial<Pick<AgentSettings, "disabled" | "command" | "delegationModel" | "delegationMode">>,
+): NodeSettings {
+  const { disabled, command, delegationModel, delegationMode } = settings.agents[id] ?? create(AgentSettingsSchema);
+  return patchNodeSettings(settings, {
+    agents: {
+      ...settings.agents,
+      [id]: create(AgentSettingsSchema, { disabled, command, delegationModel, delegationMode, ...patch }),
+    },
+  });
 }
 
 /** Replaces the machine's settings with one agent's changed; the machine takes the whole set. */
@@ -88,19 +149,8 @@ function updateAgent(
   id: string,
   patch: Partial<Pick<AgentSettings, "disabled" | "command" | "delegationModel" | "delegationMode">>,
 ) {
-  const { disabled, command, delegationModel, delegationMode } = settings.agents[id] ?? create(AgentSettingsSchema);
   return attempt("无法保存设置", () =>
-    nodeApi(nodeId).system.updateSettings({
-      settings: {
-        disableAutoTitle: settings.disableAutoTitle,
-        titleInstructions: settings.titleInstructions,
-        customAgents: settings.customAgents,
-        agents: {
-          ...settings.agents,
-          [id]: create(AgentSettingsSchema, { disabled, command, delegationModel, delegationMode, ...patch }),
-        },
-      },
-    }),
+    nodeApi(nodeId).system.updateSettings({ settings: buildAgentSettings(settings, id, patch) }),
   );
 }
 
@@ -148,12 +198,10 @@ function CustomAgentsSection({
     const { [agent.id]: _, ...restAgents } = settings.agents;
     await attempt("无法删除自定义智能体", () =>
       nodeApi(nodeId).system.updateSettings({
-        settings: {
-          disableAutoTitle: settings.disableAutoTitle,
-          titleInstructions: settings.titleInstructions,
+        settings: patchNodeSettings(settings, {
           agents: restAgents,
           customAgents: settings.customAgents.filter((c) => c.id !== agent.id),
-        },
+        }),
       }),
     );
   };
@@ -259,12 +307,7 @@ function CustomAgentDialog({
     setSaving(true);
     const res = await attempt("无法保存自定义智能体", () =>
       nodeApi(nodeId).system.updateSettings({
-        settings: {
-          disableAutoTitle: settings.disableAutoTitle,
-          titleInstructions: settings.titleInstructions,
-          agents: settings.agents,
-          customAgents,
-        },
+        settings: patchNodeSettings(settings, { customAgents }),
       }),
     );
     setSaving(false);
