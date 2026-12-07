@@ -34,6 +34,7 @@ type incoming struct {
 	id      json.RawMessage // non-nil for Request, nil for Notification
 	method  string
 	params  json.RawMessage
+	fn      func()
 	barrier chan struct{}
 }
 

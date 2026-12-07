@@ -600,3 +600,43 @@ func TestCodexProtocolHardening(t *testing.T) {
 		t.Fatalf("mcp null output = %q", mcpNull.GetTool().Output)
 	}
 }
+
+func TestPruneItemsAfterTurn(t *testing.T) {
+	c := newConn(newFakeProcess(silent), driver.Spec{})
+	longOut, _ := json.Marshal(strings.Repeat("a", 100<<10))
+
+	feed(t, c,
+		`{"method":"turn/started","params":{"threadId":"th_1","turn":{"id":"turn_1","items":[],"status":"inProgress"}}}`,
+		`{"method":"item/started","params":{"threadId":"th_1","turnId":"turn_1","item":{"type":"commandExecution","id":"done_1","command":"cat big.log","cwd":"/work","commandActions":[],"status":"inProgress"}}}`,
+		`{"method":"item/completed","params":{"threadId":"th_1","turnId":"turn_1","item":{"type":"commandExecution","id":"done_1","command":"cat big.log","cwd":"/work","commandActions":[],"status":"completed","aggregatedOutput":`+string(longOut)+`,"exitCode":0}}}`,
+		`{"method":"item/started","params":{"threadId":"th_1","turnId":"turn_1","item":{"type":"commandExecution","id":"bg_1","command":"tail -f app.log","cwd":"/work","commandActions":[],"status":"inProgress"}}}`,
+		`{"method":"turn/completed","params":{"threadId":"th_1","turn":{"id":"turn_1","items":[],"status":"completed"}}}`,
+	)
+
+	if _, ok := c.items["done_1"]; ok {
+		t.Fatalf("finished tool done_1 still retained in c.items")
+	}
+	bg, ok := c.items["bg_1"]
+	if !ok {
+		t.Fatalf("running tool bg_1 was pruned from c.items")
+	}
+	if bg.GetTool().Title != "tail -f app.log" || bg.GetTool().Kind != nodev1.ToolKind_TOOL_KIND_SHELL {
+		t.Fatalf("retained bg_1 = %+v", bg.GetTool())
+	}
+
+	events := feed(t, c,
+		`{"method":"turn/started","params":{"threadId":"th_1","turn":{"id":"turn_2","items":[],"status":"inProgress"}}}`,
+		`{"method":"item/commandExecution/outputDelta","params":{"threadId":"th_1","turnId":"turn_2","itemId":"bg_1","delta":"bg line\n"}}`,
+		`{"method":"item/completed","params":{"threadId":"th_1","turnId":"turn_2","item":{"type":"commandExecution","id":"bg_1","command":"tail -f app.log","cwd":"/work","commandActions":[],"status":"completed","aggregatedOutput":"bg line\n","exitCode":0}}}`,
+	)
+	if len(events) != 2 {
+		t.Fatalf("events = %#v, want delta + upsert", events)
+	}
+	if d, ok := events[0].(driver.Delta); !ok || d.Item != "bg_1" || d.Text != "bg line\n" {
+		t.Fatalf("event 0 = %#v, want bg_1 delta", events[0])
+	}
+	call := events[1].(driver.Upsert).Item.GetTool()
+	if call.Title != "tail -f app.log" || call.Kind != nodev1.ToolKind_TOOL_KIND_SHELL || call.Status != nodev1.ToolStatus_TOOL_STATUS_COMPLETED || call.Output != "bg line\n" {
+		t.Fatalf("bg_1 after next-turn completion = %+v", call)
+	}
+}

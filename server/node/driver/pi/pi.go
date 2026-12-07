@@ -661,7 +661,18 @@ func (c *conn) finishTurn(err error) {
 	c.lastStopReason = ""
 	c.lastErrorMsg = ""
 	c.mu.Unlock()
+	c.pruneTools()
 	c.emit(driver.TurnEnded{Err: err, Usage: usage})
+}
+
+// pruneTools drops finished tool entries once a turn ends; running tools stay
+// so later updates still resolve their title and kind.
+func (c *conn) pruneTools() {
+	for id, it := range c.tools {
+		if it.GetTool().Status != nodev1.ToolStatus_TOOL_STATUS_RUNNING {
+			delete(c.tools, id)
+		}
+	}
 }
 
 func (c *conn) cancelAllPending() {
