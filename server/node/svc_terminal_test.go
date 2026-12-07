@@ -207,11 +207,11 @@ func TestAttachTerminalFlowControl(t *testing.T) {
 			case *nodev1.AttachTerminalResponse_Output:
 				tail = append(tail, k.Output...)
 				received += uint64(len(k.Output))
-				if err := stream.Send(&nodev1.AttachTerminalRequest{
+				// The shell may exit and the node end the stream before this ack
+				// lands; how the stream ends shows in Receive, not here.
+				_ = stream.Send(&nodev1.AttachTerminalRequest{
 					Kind: &nodev1.AttachTerminalRequest_Acked{Acked: received},
-				}); err != nil {
-					t.Fatal(err)
-				}
+				})
 			case *nodev1.AttachTerminalResponse_Exited:
 				if k.Exited.ExitCode != 0 {
 					t.Fatalf("exit code %d, want 0", k.Exited.ExitCode)
