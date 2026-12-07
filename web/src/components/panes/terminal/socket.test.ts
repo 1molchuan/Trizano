@@ -42,6 +42,7 @@ let shown: string[];
 const sink = (): TerminalSink => ({
   size: () => create(TerminalSizeSchema, { cols: 80, rows: 24 }),
   snapshot: () => shown.push("snapshot"),
+  resync: () => shown.push("resync"),
   output: (data) => shown.push(new TextDecoder().decode(data)),
   exited: () => shown.push("exited"),
   status: (s) => statuses.push(s.kind),

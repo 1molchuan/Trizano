@@ -52,7 +52,7 @@ func TestScriptTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, out, detach := term.Attach()
+	snapshot, out, _, detach := term.Attach()
 	defer detach()
 	// The echoed line holds the command, not its output.
 	seen := snapshot
@@ -109,7 +109,7 @@ func TestKillWithDetachedChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	term, _ := m.Get(created.Name)
-	_, out, detach := term.Attach()
+	_, out, _, detach := term.Attach()
 	defer detach()
 	// A server left running in the background, as people do.
 	term.Write([]byte("(sleep 20 &) ; echo started-$((6*7))\n"))

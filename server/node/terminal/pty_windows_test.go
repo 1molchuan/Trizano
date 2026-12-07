@@ -170,7 +170,7 @@ func TestWindowsScriptTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, out, detach := term.Attach()
+	snapshot, out, _, detach := term.Attach()
 	defer detach()
 	seen := snapshot
 	for deadline := time.After(30 * time.Second); !bytes.Contains(seen, []byte("trizano-42")); {

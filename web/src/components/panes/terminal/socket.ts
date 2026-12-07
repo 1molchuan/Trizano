@@ -10,6 +10,10 @@ import {
 
 const MIN_BACKOFF_MS = 500;
 const MAX_BACKOFF_MS = 8_000;
+/** Batch write acks up to 64 KiB (1/16 of the node's 1 MiB flow window) to avoid one frame per chunk. */
+const ACK_BATCH_BYTES = 64n << 10n;
+/** Flush any sub-threshold ack remainder once xterm finishes a burst (~3 frames at 60 Hz). */
+const ACK_IDLE_MS = 50;
 /** Close codes the hub gives a request that fails the same way each time (4400 + the HTTP status), and 1000 when the stream ended. */
 const NORMAL_CLOSURE = 1000;
 const PERMANENT_MIN = 4400;
@@ -21,9 +25,11 @@ export type TerminalStatus = { kind: "connecting" } | { kind: "attached" } | { k
 export interface TerminalSink {
   /** The size of the screen, sent when (re)attaching. */
   size(): TerminalSize;
-  /** Replaces the screen with the terminal's recent output. */
-  snapshot(data: Uint8Array): void;
-  output(data: Uint8Array): void;
+  /** Replaces the screen with the terminal's recent output; call ack once written. */
+  snapshot(data: Uint8Array, ack: () => void): void;
+  /** Replaces the screen after falling behind the stream; call ack once written. */
+  resync(data: Uint8Array, ack: () => void): void;
+  output(data: Uint8Array, ack: () => void): void;
   exited(code: number): void;
   status(status: TerminalStatus): void;
 }
@@ -57,17 +63,35 @@ export function attachTerminal(nodeId: string, name: string, sink: TerminalSink,
   let exited = false;
   let backoff = MIN_BACKOFF_MS;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let ackTimer: ReturnType<typeof setTimeout> | undefined;
   const waiting: Uint8Array[] = [];
 
   const frame = (kind: AttachTerminalRequest["kind"]) => toBinary(AttachTerminalRequestSchema, create(AttachTerminalRequestSchema, { kind }));
 
   const open = () => {
+    clearTimeout(ackTimer);
+    ackTimer = undefined;
     sink.status({ kind: opened ? "reconnecting" : "connecting" });
     const socket = new WebSocket(url);
     ws = socket;
     socket.binaryType = "arraybuffer";
+    let ackedTotal = 0n;
+    let ackedSent = 0n;
+    const flushAck = () => {
+      clearTimeout(ackTimer);
+      ackTimer = undefined;
+      if (ackedTotal === ackedSent || socket !== ws || socket.readyState !== WebSocket.OPEN) return;
+      ackedSent = ackedTotal;
+      socket.send(frame({ case: "acked", value: ackedSent }));
+    };
+    const ack = (bytes: number) => {
+      if (bytes === 0 || closed || socket !== ws) return;
+      ackedTotal += BigInt(bytes);
+      if (ackedTotal - ackedSent >= ACK_BATCH_BYTES) flushAck();
+      else ackTimer ??= setTimeout(flushAck, ACK_IDLE_MS);
+    };
     socket.onopen = () => {
-      socket.send(frame({ case: "start", value: create(AttachTerminalStartSchema, { name, size: sink.size() }) }));
+      socket.send(frame({ case: "start", value: create(AttachTerminalStartSchema, { name, size: sink.size(), flowControl: true }) }));
       for (const data of waiting.splice(0)) socket.send(frame({ case: "input", value: data }));
       opened = true;
     };
@@ -75,14 +99,23 @@ export function attachTerminal(nodeId: string, name: string, sink: TerminalSink,
       if (closed) return;
       const res = fromBinary(AttachTerminalResponseSchema, new Uint8Array(e.data));
       switch (res.kind.case) {
-        case "snapshot":
+        case "snapshot": {
+          const data = res.kind.value;
           backoff = MIN_BACKOFF_MS;
           sink.status({ kind: "attached" });
-          sink.snapshot(res.kind.value);
+          sink.snapshot(data, () => ack(data.length));
           return;
-        case "output":
-          sink.output(res.kind.value);
+        }
+        case "resync": {
+          const data = res.kind.value;
+          sink.resync(data, () => ack(data.length));
           return;
+        }
+        case "output": {
+          const data = res.kind.value;
+          sink.output(data, () => ack(data.length));
+          return;
+        }
         case "exited":
           exited = true;
           sink.exited(res.kind.value.exitCode);
@@ -90,6 +123,8 @@ export function attachTerminal(nodeId: string, name: string, sink: TerminalSink,
       }
     };
     socket.onclose = (e) => {
+      clearTimeout(ackTimer);
+      ackTimer = undefined;
       if (closed || exited) return;
       if (closedForGood(e.code)) {
         closed = true;
@@ -115,6 +150,7 @@ export function attachTerminal(nodeId: string, name: string, sink: TerminalSink,
     close: () => {
       closed = true;
       clearTimeout(retry);
+      clearTimeout(ackTimer);
       ws?.close();
     },
   };
