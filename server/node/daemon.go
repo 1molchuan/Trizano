@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/pprof"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -179,7 +180,14 @@ func Serve(ctx context.Context, layout Layout) error {
 
 	h2 := &http2.Server{}
 	handler := n.Handler()
-	h2Opts := &http2.ServeConnOpts{Context: withOwner(ctx), Handler: handler, BaseConfig: &http.Server{}}
+	ownerMux := http.NewServeMux()
+	ownerMux.HandleFunc("/debug/pprof/", pprof.Index)
+	ownerMux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+	ownerMux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+	ownerMux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+	ownerMux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+	ownerMux.Handle("/", handler)
+	h2Opts := &http2.ServeConnOpts{Context: withOwner(ctx), Handler: ownerMux, BaseConfig: &http.Server{}}
 	orchH2Opts := &http2.ServeConnOpts{Context: ctx, Handler: n.OrchHandler(), BaseConfig: &http.Server{}}
 	n.connectors.start(handler)
 	orchDone := make(chan struct{})

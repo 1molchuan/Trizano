@@ -83,6 +83,7 @@ hub 对节点 API 采用无解码反向代理，因此向 `trizano.node.v1` 新�
 - **客户端寻址**：客户端为每个节点构造 base URL 为 `/nodes/{node}` 的 Connect transport（Web 见 `web/src/rpc/client.ts`），资源全局键为 `(节点 ID, 节点内资源名)`。
 - **信任边界与 403 拦截**：代理层在 `isProxyForbidden` 中对外一律返回 `403 Forbidden`，禁止外部客户端触达：
   - `internal/*`（节点编排内部路由）
+  - `debug/*`（节点属主通道上的 `pprof` 路由）
   - `SystemService/Shutdown`
   - `SystemService/OpenControlBridge`
   - `SystemService/SyncRoster`

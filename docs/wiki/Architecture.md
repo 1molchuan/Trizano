@@ -83,6 +83,7 @@ The Hub reverse-proxies Node APIs without decoding payloads, so adding an RPC or
 - **Client addressing**: Clients instantiate a Connect transport per Node with base URL `/nodes/{node}` (see `web/src/rpc/client.ts` on web). Globally, every resource is keyed by `(node ID, node-local resource ID)`.
 - **Trust boundary and 403 blocklist**: `isProxyForbidden` unconditionally returns `403 Forbidden` to external clients for:
   - `internal/*` (Node orchestration internal routes)
+  - `debug/*` (Node `pprof` endpoints on the owner socket)
   - `SystemService/Shutdown`
   - `SystemService/OpenControlBridge`
   - `SystemService/SyncRoster`

@@ -101,6 +101,67 @@ Protobuf 是 hub、节点和三端客户端的唯一契约源，改接口只改 
 - **保留扩展接口**：删减或替换功能时保留既有的扩展边界（`driver.Driver`、`nodes.Dialer` 等）。
 - **语言与提交格式**：代码注释和 git commit message 使用英文，commit 严格采用 Conventional Commits 格式（如 `feat(approval): ...`、`fix(sync): ...`、`docs(wiki): ...`）；界面文案、面向用户的错误提示与仓库内设计文档使用中文，README 与 wiki 维护中英双语版本并同步更新。
 
+## 性能排查
+
+节点守护进程和 hub 仅在各自的属主本地 Unix socket 上挂载 Go `net/http/pprof` 路由，不对外网监听端口、反向节点连接或智能体编排通道 `orch/s.sock` 开放（hub 反向代理同样对 `/nodes/{node}/debug/*` 返回 `403`）。
+
+### 节点（`trizano-h3`）
+
+节点属主通道（`~/.trizano/node/run/node.sock`，权限 `0600`）仅使用明文 HTTP/2（h2c），用 `curl` 访问时须加 `--http2-prior-knowledge`：
+
+```bash
+# 堆内存快照
+curl --http2-prior-knowledge --unix-socket ~/.trizano/node/run/node.sock \
+  http://node/debug/pprof/heap -o node-heap.pb.gz
+
+# 30 秒 CPU 采样
+curl --http2-prior-knowledge --unix-socket ~/.trizano/node/run/node.sock \
+  "http://node/debug/pprof/profile?seconds=30" -o node-cpu.pb.gz
+
+# 终端或浏览器查看
+go tool pprof -top node-heap.pb.gz
+go tool pprof -http=:6060 node-cpu.pb.gz
+```
+
+其余标准端点（`/debug/pprof/goroutine?debug=2`、`allocs`、`block`、`mutex`、`trace?seconds=5`）用法相同。若节点数据目录路径过长触发了 `sockpath` 缩短，socket 位于 `~/.trizano/run/<目录哈希>/node.sock`。
+
+### Hub（`trizano-carbon`）
+
+hub 管理通道（`~/.trizano/hub/admin.sock`，位于 `0700` 数据目录内）使用 HTTP/1.1：
+
+```bash
+# 堆内存快照
+curl --unix-socket ~/.trizano/hub/admin.sock \
+  http://hub/debug/pprof/heap -o hub-heap.pb.gz
+
+# 30 秒 CPU 采样
+curl --unix-socket ~/.trizano/hub/admin.sock \
+  "http://hub/debug/pprof/profile?seconds=30" -o hub-cpu.pb.gz
+
+go tool pprof -top hub-heap.pb.gz
+```
+
+### 网页卡顿记录
+
+网页性能记录默认关闭（不注册观察者、不计时）。在浏览器 DevTools 控制台执行以下命令并刷新页面即可启用：
+
+```js
+localStorage.setItem("trizano.perf", "1");
+location.reload();
+```
+
+启用后，控制台会以 `console.warn`（`[perf] ...`）记录两类卡顿：
+
+- 经 `PerformanceObserver` 观察到的超过 **50 ms** 的主线程 `longtask`（输出耗时，若发生在同步事件处理窗口内则附带事件类型）。
+- `web/src/state/sync.ts` 中单条事件应用耗时超过 **16 ms**（60 Hz 单帧预算）的记录。
+
+排查完成后关闭：
+
+```js
+localStorage.removeItem("trizano.perf");
+location.reload();
+```
+
 ## 发版流程
 
 推送 `v*` 标签会自动触发 `.github/workflows/desktop.yml` 完成全平台桌面安装包、hub 发行包与安卓 APK 的构建和发布，发版前需同步更新客户端版本号（`trizano-carbon` 与 `trizano-h3` 的版本号由 git 标签经 `Makefile` 的 `VERSION` 自动注入）。

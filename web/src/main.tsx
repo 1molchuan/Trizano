@@ -37,6 +37,7 @@ import { useSettingsEffects } from "~/hooks/useSettingsEffects";
 import { getDesktopState, hasCustomTitleBar, isDesktop, onDesktopDragMouseDown } from "~/lib/desktop";
 import { bootAndConnectStandalone, connectDesktopHub } from "~/lib/desktopAuth";
 import { useCommand } from "~/lib/keybindings";
+import { initPerf } from "~/lib/perf";
 import { cn } from "~/lib/utils";
 import { checkSignIn, useAuth } from "~/state/auth";
 import { resetAppStore } from "~/state/store";
@@ -325,6 +326,8 @@ function Connecting() {
     </main>
   );
 }
+
+initPerf();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
