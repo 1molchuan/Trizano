@@ -66,7 +66,10 @@ func TestSearchWalk(t *testing.T) {
 
 func TestIndexExpiryEviction(t *testing.T) {
 	dir := workspace(t, map[string]string{"a.txt": ""})
-	x := Index{ttl: 40 * time.Millisecond}
+	ttl := indexTTL
+	indexTTL = 40 * time.Millisecond
+	t.Cleanup(func() { indexTTL = ttl })
+	var x Index
 	if got := searchPaths(t, &x, dir, ""); !slices.Equal(got, []string{"a.txt"}) {
 		t.Fatalf("paths %v, want [a.txt]", got)
 	}
