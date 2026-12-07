@@ -6,6 +6,8 @@ import { AlertCircleIcon, FileQuestionIcon, MessageSquareQuoteIcon } from "lucid
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { PaneEmpty } from "~/components/panes/PaneEmpty";
+import { LargeTextView } from "~/components/panes/files/LargeTextView";
+import { rawUrl } from "~/components/panes/files/files";
 import { Skeleton } from "~/components/ui/skeleton";
 import { IDE_SETTINGS_URI, ideSettingsSchema, isIdeSettingsPath, serializeIdeSettings } from "~/lib/ideSettings";
 import { isMac } from "~/lib/platform";
@@ -38,6 +40,7 @@ type MonacoEntry = ModelEntry<monaco.editor.ITextModel>;
 type LoadState =
   | { status: "loading"; key: string }
   | { status: "ready"; key: string; large: boolean }
+  | { status: "large-readonly"; key: string }
   | { status: "fallback"; key: string }
   | { status: "error"; key: string; error: ConnectError };
 
@@ -293,12 +296,12 @@ export default function EditorView(props: EditorTabProps) {
     if (alreadyReady) {
       setLoad({ status: "ready", key: tabKey, large: isLargeText(existing.model.getValue()) });
     } else {
-      setLoad({ status: "loading", key: tabKey });
+      setLoad((prev) => (prev.key === tabKey && prev.status === "large-readonly" ? prev : { status: "loading", key: tabKey }));
     }
 
     const fetchContent = async () => {
-      await ensureMonacoReady();
       if (isIdeSettingsPath(path)) {
+        await ensureMonacoReady();
         await ensureJsonSchema(IDE_SETTINGS_URI, ideSettingsSchema());
         return {
           binary: false,
@@ -340,11 +343,18 @@ export default function EditorView(props: EditorTabProps) {
     fetchContent()
       .then(async (data) => {
         if (cancelled) return;
-        if (data.binary || data.truncated || (!reviewing && isFallbackMime(data.mimeType))) {
+        if (data.binary || (!reviewing && isFallbackMime(data.mimeType))) {
           if (getEntry(wsKey, path)) modelPool.close(wsKey, path);
           setLoad({ status: "fallback", key: tabKey });
           return;
         }
+        if (data.truncated) {
+          if (getEntry(wsKey, path)) modelPool.close(wsKey, path);
+          setLoad({ status: "large-readonly", key: tabKey });
+          return;
+        }
+        await ensureMonacoReady();
+        if (cancelled) return;
 
         const large = isLargeText(data.text) || (reviewing && isLargeText(data.baseText));
         const override = getEntry(wsKey, path)?.languageOverride;
@@ -1014,6 +1024,17 @@ export default function EditorView(props: EditorTabProps) {
         <Skeleton className="h-4 w-4/5" />
         <Skeleton className="h-4 w-2/5" />
       </div>
+    );
+  }
+
+  if (load.status === "large-readonly") {
+    return (
+      <LargeTextView
+        key={tabKey}
+        url={rawUrl(nodeId, workspace, path)}
+        downloadUrl={rawUrl(nodeId, workspace, path, { download: true })}
+        notice="文件较大，只读查看"
+      />
     );
   }
 

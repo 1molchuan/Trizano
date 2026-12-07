@@ -13,6 +13,7 @@ import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { Markdown } from "~/components/Markdown";
 import { PaneEmpty } from "~/components/panes/PaneEmpty";
+import { LargeTextView } from "~/components/panes/files/LargeTextView";
 import {
   baseName,
   dirName,
@@ -39,6 +40,10 @@ import { attempt } from "~/state/toast";
 
 /** Larger texts are shown plain: highlighting them would hold the page up. */
 const HIGHLIGHT_MAX = 200_000;
+/** Extra rows rendered above and below CodePreview's viewport so wheel scrolling stays seamless. */
+const CODE_OVERSCAN_LINES = 15;
+/** Top and bottom padding (px) inside CodePreview's code surface, matching py-2. */
+const CODE_VERTICAL_PAD = 8;
 
 /** What the preview draws of a file, read from the workspace or from outside it. */
 type Shown = Pick<ReadFileResponse, "mimeType" | "text" | "binary" | "truncated">;
@@ -103,7 +108,7 @@ export function FilePreview(props: {
     return <PaneEmpty action={action}>无法预览此文件。</PaneEmpty>;
   }
 
-  const renderText = (text: string, truncated = false) => (
+  const renderText = (text: string) => (
     <div className="flex h-full flex-col">
       <div className="relative min-h-0 flex-1">
         {isMarkdown(path) && !props.source ? (
@@ -119,14 +124,6 @@ export function FilePreview(props: {
           <CodePreview key={path} path={path} text={text} line={props.line} lineNonce={props.lineNonce} />
         )}
       </div>
-      {truncated && (
-        <div className="shrink-0 border-divider border-t px-3 py-2 text-muted-foreground text-xs">
-          文件超过 1 MiB，只显示了开头。
-          <a href={url({ download: true })} download className="ms-1 text-foreground underline underline-offset-4">
-            下载
-          </a>
-        </div>
-      )}
     </div>
   );
 
@@ -167,8 +164,18 @@ export function FilePreview(props: {
   if (file.binary) {
     return <PaneEmpty action={{ label: "下载", run: () => download(url({ download: true })) }}>无法预览此文件。</PaneEmpty>;
   }
+  if (file.truncated) {
+    return (
+      <LargeTextView
+        key={`${path}@${version}`}
+        url={url()}
+        downloadUrl={url({ download: true })}
+        notice="文件较大，只读查看"
+      />
+    );
+  }
 
-  return renderText(file.text, file.truncated);
+  return renderText(file.text);
 }
 
 /** Fitted into the pane; a click shows it at full size. */
@@ -198,26 +205,106 @@ function CodePreview({ path, text, line, lineNonce }: { path: string; text: stri
   // The newline that ends the last line starts no line of its own.
   const lines = useHighlightedLines(text.replace(/\n$/, ""), text.length <= HIGHLIGHT_MAX ? langOf(path) : undefined);
   const wrap = useSetting("codeWrap");
+  const codeFontSize = useSetting("codeFontSize");
+  const lineHeight = Math.round(codeFontSize * 1.5);
+  const gutterWidth = `calc(${String(lines.length).length}ch + 1.75rem)`;
+
+  const scrollRef = useRef<HTMLDivElement>(null);
   const target = useRef<HTMLDivElement>(null);
+  const linesLenRef = useRef(lines.length);
+  linesLenRef.current = lines.length;
+  const lineHeightRef = useRef(lineHeight);
+  lineHeightRef.current = lineHeight;
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(600);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || wrap) return;
+    const update = () => setViewportHeight(el.clientHeight || 600);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [wrap]);
 
   // Chromium's scrollIntoView returns a promise, which an effect must not.
   useEffect(() => {
-    target.current?.scrollIntoView({ block: "center" });
-  }, [line, lineNonce]);
+    if (line === undefined) return;
+    if (wrap) {
+      target.current?.scrollIntoView({ block: "center" });
+      return;
+    }
+    const el = scrollRef.current;
+    if (!el || linesLenRef.current === 0) return;
+    const clamped = Math.max(1, Math.min(line, linesLenRef.current));
+    const lh = lineHeightRef.current;
+    const rowTop = CODE_VERTICAL_PAD + (clamped - 1) * lh;
+    const nextTop = Math.max(0, rowTop - (el.clientHeight - lh) / 2);
+    el.scrollTop = nextTop;
+    setScrollTop(nextTop);
+  }, [line, lineNonce, wrap]);
+
+  if (wrap) {
+    // Fixed-width flex gutter replaces subgrid so per-row content-visibility: auto preserves line-number alignment.
+    return (
+      <div ref={scrollRef} className="pane-scroll h-full overflow-auto">
+        <div className="code-surface w-full py-2">
+          {lines.map((html, i) => (
+            <div
+              key={i}
+              ref={i + 1 === line ? target : undefined}
+              className={cn("flex", i + 1 === line && "bg-info-surface")}
+              style={{ contentVisibility: "auto", containIntrinsicBlockSize: `auto ${lineHeight}px` }}
+            >
+              <span
+                className="shrink-0 select-none ps-3 pe-4 text-end text-muted-foreground tabular-nums"
+                style={{ width: gutterWidth }}
+              >
+                {i + 1}
+              </span>
+              <span className="shiki min-w-0 flex-1 pe-4" dangerouslySetInnerHTML={{ __html: html }} />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const startIdx = Math.max(0, Math.floor((scrollTop - CODE_VERTICAL_PAD) / lineHeight) - CODE_OVERSCAN_LINES);
+  const endIdx = Math.min(lines.length, Math.ceil((scrollTop + viewportHeight - CODE_VERTICAL_PAD) / lineHeight) + CODE_OVERSCAN_LINES);
 
   return (
-    <div className="pane-scroll h-full overflow-auto">
-      <div className={cn("code-surface grid grid-cols-[auto_1fr] py-2", wrap ? "w-full" : "w-max min-w-full")}>
-        {lines.map((html, i) => (
-          <div
-            key={i}
-            ref={i + 1 === line ? target : undefined}
-            className={cn("col-span-2 grid grid-cols-subgrid", i + 1 === line && "bg-info-surface")}
-          >
-            <span className="select-none ps-3 pe-4 text-end text-muted-foreground tabular-nums">{i + 1}</span>
-            <span className="shiki pe-4" dangerouslySetInnerHTML={{ __html: html }} />
-          </div>
-        ))}
+    <div
+      ref={scrollRef}
+      onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+      className="pane-scroll h-full overflow-auto"
+    >
+      <div
+        className="code-surface w-max min-w-full"
+        style={{
+          paddingTop: CODE_VERTICAL_PAD + startIdx * lineHeight,
+          paddingBottom: CODE_VERTICAL_PAD + (lines.length - endIdx) * lineHeight,
+        }}
+      >
+        {lines.slice(startIdx, endIdx).map((html, offset) => {
+          const i = startIdx + offset;
+          return (
+            <div
+              key={i}
+              className={cn("flex", i + 1 === line && "bg-info-surface")}
+              style={{ height: lineHeight, lineHeight: `${lineHeight}px` }}
+            >
+              <span
+                className="shrink-0 select-none ps-3 pe-4 text-end text-muted-foreground tabular-nums"
+                style={{ width: gutterWidth }}
+              >
+                {i + 1}
+              </span>
+              <span className="shiki pe-4" dangerouslySetInnerHTML={{ __html: html }} />
+            </div>
+          );
+        })}
       </div>
     </div>
   );

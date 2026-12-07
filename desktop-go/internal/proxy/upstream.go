@@ -81,7 +81,7 @@ func (s *Server) proxyHTTP(w http.ResponseWriter, r *http.Request) {
 	dst := w.Header()
 	for name, vals := range resp.Header {
 		if isHopByHop(name) || strings.EqualFold(name, "Set-Cookie") ||
-			strings.EqualFold(name, "Content-Length") || strings.EqualFold(name, ticketHeader) {
+			(strings.EqualFold(name, "Content-Length") && r.Method != http.MethodHead) || strings.EqualFold(name, ticketHeader) {
 			continue
 		}
 		for _, v := range vals {
