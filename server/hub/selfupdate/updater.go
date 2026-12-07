@@ -44,26 +44,28 @@ const (
 
 // Config configures the hub self-updater.
 type Config struct {
-	Repo     string
-	API      string
-	Download string
-	AppDir   string
-	NodeBin  string
-	NodeDist string
-	Restart  func()
-	OnChange func(*hubv1.HubUpdate)
+	Repo       string
+	API        string
+	Download   string
+	AppDir     string
+	NodeBin    string
+	NodeDist   string
+	Restart    func()
+	OnChange   func(*hubv1.HubUpdate)
+	BeforeSwap func(ctx context.Context, targetVersion string)
 }
 
 // Updater is the single owner of HubUpdate state.
 type Updater struct {
-	repo     string
-	api      string
-	download string
-	appDir   string
-	current  string
-	restart  func()
-	onChange func(*hubv1.HubUpdate)
-	client   *http.Client
+	repo       string
+	api        string
+	download   string
+	appDir     string
+	current    string
+	restart    func()
+	onChange   func(*hubv1.HubUpdate)
+	beforeSwap func(ctx context.Context, targetVersion string)
+	client     *http.Client
 
 	mu    sync.Mutex
 	ctx   context.Context
@@ -77,15 +79,16 @@ func New(cfg Config) *Updater {
 	current := version.Version
 	reason := computeUnsupportedReason(current, appDir, cfg.NodeBin, cfg.NodeDist)
 	return &Updater{
-		repo:     cmp.Or(cfg.Repo, DefaultRepo),
-		api:      strings.TrimRight(cmp.Or(cfg.API, DefaultAPI), "/"),
-		download: strings.TrimRight(cmp.Or(cfg.Download, DefaultDownload), "/"),
-		appDir:   appDir,
-		current:  current,
-		restart:  cfg.Restart,
-		onChange: cfg.OnChange,
-		client:   &http.Client{},
-		ctx:      context.Background(),
+		repo:       cmp.Or(cfg.Repo, DefaultRepo),
+		api:        strings.TrimRight(cmp.Or(cfg.API, DefaultAPI), "/"),
+		download:   strings.TrimRight(cmp.Or(cfg.Download, DefaultDownload), "/"),
+		appDir:     appDir,
+		current:    current,
+		restart:    cfg.Restart,
+		onChange:   cfg.OnChange,
+		beforeSwap: cfg.BeforeSwap,
+		client:     &http.Client{},
+		ctx:        context.Background(),
 		state: hubv1.HubUpdate{
 			CurrentVersion:    current,
 			UnsupportedReason: reason,
@@ -218,14 +221,23 @@ func (u *Updater) latestRelease(ctx context.Context) (*release, error) {
 	return &rel, nil
 }
 
-// get fetches url and fails unless the response is 200; name says what it is in the error.
-func (u *Updater) get(ctx context.Context, url, name string) (*http.Response, error) {
+// ReleaseBaseURL returns the base URL of a GitHub Release's download assets.
+func ReleaseBaseURL(download, repo, ver string) string {
+	return fmt.Sprintf("%s/%s/releases/download/v%s",
+		strings.TrimRight(cmp.Or(download, DefaultDownload), "/"),
+		cmp.Or(repo, DefaultRepo),
+		ver,
+	)
+}
+
+// httpGet fetches url and fails unless the response is 200; name says what it is in the error.
+func httpGet(ctx context.Context, client *http.Client, url, userAgent, name string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "trizano-carbon/"+u.current)
-	resp, err := u.client.Do(req)
+	req.Header.Set("User-Agent", userAgent)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -234,6 +246,10 @@ func (u *Updater) get(ctx context.Context, url, name string) (*http.Response, er
 		return nil, fmt.Errorf("下载 %s 失败：HTTP %s", name, resp.Status)
 	}
 	return resp, nil
+}
+
+func (u *Updater) get(ctx context.Context, url, name string) (*http.Response, error) {
+	return httpGet(ctx, u.client, url, "trizano-carbon/"+u.current, name)
 }
 
 // Upgrade starts upgrading the hub to target in the background.
@@ -290,26 +306,15 @@ func (u *Updater) runUpgrade(ctx context.Context, target string) {
 
 func (u *Updater) stageAndSwap(ctx context.Context, target, nextDir string) error {
 	archiveName := fmt.Sprintf("trizano_%s_%s_%s.tar.gz", target, runtime.GOOS, runtime.GOARCH)
-	baseURL := fmt.Sprintf("%s/%s/releases/download/v%s", u.download, u.repo, target)
+	baseURL := ReleaseBaseURL(u.download, u.repo, target)
 
-	sums, err := u.fetchBytes(ctx, baseURL+"/SHA256SUMS", "SHA256SUMS")
-	if err != nil {
-		return err
-	}
-	expectedSum, err := lookupSHA256(sums, archiveName)
-	if err != nil {
-		return err
-	}
-
-	archivePath, gotSum, err := u.downloadArchive(ctx, baseURL+"/"+archiveName, archiveName)
+	archivePath, err := DownloadVerified(ctx, u.client, baseURL, archiveName, "trizano-carbon/"+u.current, filepath.Dir(u.appDir), func(downloaded, total int64) {
+		u.update(func(s *hubv1.HubUpdate) { s.DownloadedBytes, s.TotalBytes = downloaded, total })
+	})
 	if err != nil {
 		return err
 	}
 	defer os.Remove(archivePath)
-
-	if gotSum != expectedSum {
-		return fmt.Errorf("%s 的 SHA-256 与 SHA256SUMS 不一致", archiveName)
-	}
 
 	if err := os.RemoveAll(nextDir); err != nil {
 		return err
@@ -327,11 +332,15 @@ func (u *Updater) stageAndSwap(ctx context.Context, target, nextDir string) erro
 		return fmt.Errorf("新版本输出 %q，期望 %q", got, target)
 	}
 
+	if u.beforeSwap != nil {
+		u.beforeSwap(ctx, target)
+	}
+
 	return swapDirs(nextDir, u.appDir)
 }
 
-func (u *Updater) fetchBytes(ctx context.Context, url, name string) ([]byte, error) {
-	resp, err := u.get(ctx, url, name)
+func fetchBytes(ctx context.Context, client *http.Client, url, userAgent, name string) ([]byte, error) {
+	resp, err := httpGet(ctx, client, url, userAgent, name)
 	if err != nil {
 		return nil, err
 	}
@@ -339,51 +348,75 @@ func (u *Updater) fetchBytes(ctx context.Context, url, name string) ([]byte, err
 	return io.ReadAll(resp.Body)
 }
 
-// downloadArchive saves url next to the install directory and returns the
-// file's path and SHA-256, reporting progress about once a second.
-func (u *Updater) downloadArchive(ctx context.Context, url, name string) (string, string, error) {
-	resp, err := u.get(ctx, url, name)
+// DownloadVerified fetches SHA256SUMS and filename from baseURL into a
+// temporary file in dstDir, verifies its SHA-256 and returns the temp path.
+// The caller owns the returned file and is responsible for renaming or removing it.
+func DownloadVerified(ctx context.Context, client *http.Client, baseURL, filename, userAgent, dstDir string, onProgress func(downloaded, total int64)) (string, error) {
+	sums, err := fetchBytes(ctx, client, baseURL+"/SHA256SUMS", userAgent, "SHA256SUMS")
 	if err != nil {
-		return "", "", err
+		return "", err
+	}
+	expectedSum, err := LookupSHA256(sums, filename)
+	if err != nil {
+		return "", err
+	}
+
+	resp, err := httpGet(ctx, client, baseURL+"/"+filename, userAgent, filename)
+	if err != nil {
+		return "", err
 	}
 	defer resp.Body.Close()
-	tmp, err := os.CreateTemp(filepath.Dir(u.appDir), ".trizano-upgrade-*")
+
+	tmp, err := os.CreateTemp(dstDir, ".trizano-dl-*")
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	defer tmp.Close()
+
 	total := max(resp.ContentLength, 0)
-	progress := &progressWriter{u: u, total: total}
-	u.update(func(s *hubv1.HubUpdate) { s.DownloadedBytes, s.TotalBytes = 0, total })
 	hasher := sha256.New()
-	if _, err := io.Copy(io.MultiWriter(tmp, hasher, progress), resp.Body); err != nil {
+	var dst io.Writer = io.MultiWriter(tmp, hasher)
+	var pw *progressWriter
+	if onProgress != nil {
+		pw = &progressWriter{onProgress: onProgress, total: total}
+		onProgress(0, total)
+		dst = io.MultiWriter(tmp, hasher, pw)
+	}
+	if _, err := io.Copy(dst, resp.Body); err != nil {
 		os.Remove(tmp.Name())
-		return "", "", err
+		return "", err
 	}
 	if err := tmp.Close(); err != nil {
 		os.Remove(tmp.Name())
-		return "", "", err
+		return "", err
 	}
-	u.update(func(s *hubv1.HubUpdate) { s.DownloadedBytes, s.TotalBytes = progress.n, cmp.Or(total, progress.n) })
-	return tmp.Name(), hex.EncodeToString(hasher.Sum(nil)), nil
+	if pw != nil {
+		onProgress(pw.n, cmp.Or(total, pw.n))
+	}
+	if hex.EncodeToString(hasher.Sum(nil)) != expectedSum {
+		os.Remove(tmp.Name())
+		return "", fmt.Errorf("%s 的 SHA-256 与 SHA256SUMS 不一致", filename)
+	}
+	return tmp.Name(), nil
 }
 
 type progressWriter struct {
-	u        *Updater
-	total, n int64
-	last     time.Time
+	onProgress func(downloaded, total int64)
+	total, n   int64
+	last       time.Time
 }
 
 func (w *progressWriter) Write(p []byte) (int, error) {
 	w.n += int64(len(p))
 	if time.Since(w.last) >= progressInterval {
 		w.last = time.Now()
-		w.u.update(func(s *hubv1.HubUpdate) { s.DownloadedBytes, s.TotalBytes = w.n, w.total })
+		w.onProgress(w.n, w.total)
 	}
 	return len(p), nil
 }
 
-func lookupSHA256(sums []byte, filename string) (string, error) {
+// LookupSHA256 finds filename's hex SHA-256 digest in a SHA256SUMS file.
+func LookupSHA256(sums []byte, filename string) (string, error) {
 	for line := range strings.SplitSeq(string(sums), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 2 {
