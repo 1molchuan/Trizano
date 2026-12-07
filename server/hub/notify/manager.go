@@ -618,6 +618,18 @@ func (m *Manager) StartBinding(_ context.Context, req *hubv1.StartBindingRequest
 	}, nil
 }
 
+func (m *Manager) ListPlugins(context.Context, *hubv1.ListPluginsRequest) (*hubv1.ListPluginsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "尚未实现")
+}
+
+func (m *Manager) InstallPlugin(context.Context, *hubv1.InstallPluginRequest) (*hubv1.InstallPluginResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "尚未实现")
+}
+
+func (m *Manager) RemovePlugin(context.Context, *hubv1.RemovePluginRequest) (*hubv1.RemovePluginResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "尚未实现")
+}
+
 func (m *Manager) SubmitBindingCode(context.Context, *hubv1.SubmitBindingCodeRequest) (*hubv1.SubmitBindingCodeResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "尚未实现")
 }

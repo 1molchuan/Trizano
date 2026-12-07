@@ -22,6 +22,63 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type NotifyFieldType int32
+
+const (
+	NotifyFieldType_NOTIFY_FIELD_TYPE_UNSPECIFIED NotifyFieldType = 0
+	NotifyFieldType_NOTIFY_FIELD_TYPE_STRING      NotifyFieldType = 1
+	// Write-only, shown masked.
+	NotifyFieldType_NOTIFY_FIELD_TYPE_SECRET NotifyFieldType = 2
+	NotifyFieldType_NOTIFY_FIELD_TYPE_SELECT NotifyFieldType = 3
+	// Several lines.
+	NotifyFieldType_NOTIFY_FIELD_TYPE_TEXT NotifyFieldType = 4
+)
+
+// Enum value maps for NotifyFieldType.
+var (
+	NotifyFieldType_name = map[int32]string{
+		0: "NOTIFY_FIELD_TYPE_UNSPECIFIED",
+		1: "NOTIFY_FIELD_TYPE_STRING",
+		2: "NOTIFY_FIELD_TYPE_SECRET",
+		3: "NOTIFY_FIELD_TYPE_SELECT",
+		4: "NOTIFY_FIELD_TYPE_TEXT",
+	}
+	NotifyFieldType_value = map[string]int32{
+		"NOTIFY_FIELD_TYPE_UNSPECIFIED": 0,
+		"NOTIFY_FIELD_TYPE_STRING":      1,
+		"NOTIFY_FIELD_TYPE_SECRET":      2,
+		"NOTIFY_FIELD_TYPE_SELECT":      3,
+		"NOTIFY_FIELD_TYPE_TEXT":        4,
+	}
+)
+
+func (x NotifyFieldType) Enum() *NotifyFieldType {
+	p := new(NotifyFieldType)
+	*p = x
+	return p
+}
+
+func (x NotifyFieldType) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (NotifyFieldType) Descriptor() protoreflect.EnumDescriptor {
+	return file_trizano_hub_v1_notify_proto_enumTypes[0].Descriptor()
+}
+
+func (NotifyFieldType) Type() protoreflect.EnumType {
+	return &file_trizano_hub_v1_notify_proto_enumTypes[0]
+}
+
+func (x NotifyFieldType) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use NotifyFieldType.Descriptor instead.
+func (NotifyFieldType) EnumDescriptor() ([]byte, []int) {
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{0}
+}
+
 type NoticeKind int32
 
 const (
@@ -59,11 +116,11 @@ func (x NoticeKind) String() string {
 }
 
 func (NoticeKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_trizano_hub_v1_notify_proto_enumTypes[0].Descriptor()
+	return file_trizano_hub_v1_notify_proto_enumTypes[1].Descriptor()
 }
 
 func (NoticeKind) Type() protoreflect.EnumType {
-	return &file_trizano_hub_v1_notify_proto_enumTypes[0]
+	return &file_trizano_hub_v1_notify_proto_enumTypes[1]
 }
 
 func (x NoticeKind) Number() protoreflect.EnumNumber {
@@ -72,7 +129,7 @@ func (x NoticeKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use NoticeKind.Descriptor instead.
 func (NoticeKind) EnumDescriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{0}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{1}
 }
 
 type WebhookPreset int32
@@ -122,11 +179,11 @@ func (x WebhookPreset) String() string {
 }
 
 func (WebhookPreset) Descriptor() protoreflect.EnumDescriptor {
-	return file_trizano_hub_v1_notify_proto_enumTypes[1].Descriptor()
+	return file_trizano_hub_v1_notify_proto_enumTypes[2].Descriptor()
 }
 
 func (WebhookPreset) Type() protoreflect.EnumType {
-	return &file_trizano_hub_v1_notify_proto_enumTypes[1]
+	return &file_trizano_hub_v1_notify_proto_enumTypes[2]
 }
 
 func (x WebhookPreset) Number() protoreflect.EnumNumber {
@@ -135,7 +192,7 @@ func (x WebhookPreset) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use WebhookPreset.Descriptor instead.
 func (WebhookPreset) EnumDescriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{1}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{2}
 }
 
 type NotifyChannelState int32
@@ -179,11 +236,11 @@ func (x NotifyChannelState) String() string {
 }
 
 func (NotifyChannelState) Descriptor() protoreflect.EnumDescriptor {
-	return file_trizano_hub_v1_notify_proto_enumTypes[2].Descriptor()
+	return file_trizano_hub_v1_notify_proto_enumTypes[3].Descriptor()
 }
 
 func (NotifyChannelState) Type() protoreflect.EnumType {
-	return &file_trizano_hub_v1_notify_proto_enumTypes[2]
+	return &file_trizano_hub_v1_notify_proto_enumTypes[3]
 }
 
 func (x NotifyChannelState) Number() protoreflect.EnumNumber {
@@ -192,7 +249,7 @@ func (x NotifyChannelState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use NotifyChannelState.Descriptor instead.
 func (NotifyChannelState) EnumDescriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{2}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{3}
 }
 
 type NotifyChannel struct {
@@ -223,9 +280,20 @@ type NotifyChannel struct {
 	Status *NotifyChannelStatus `protobuf:"bytes,21,opt,name=status,proto3" json:"status,omitempty"`
 	// Bots only: the bot as the platform shows it, like "@trizano_bot", learnt
 	// when the credentials were checked. Output only.
-	Bot           string `protobuf:"bytes,22,opt,name=bot,proto3" json:"bot,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Bot string `protobuf:"bytes,22,opt,name=bot,proto3" json:"bot,omitempty"`
+	// NotifyPlugin.name of the plugin that runs the channel.
+	Plugin string `protobuf:"bytes,23,opt,name=plugin,proto3" json:"plugin,omitempty"`
+	// Values of the plugin's fields by key. Values of secret fields are
+	// write-only: left out of responses, which list their keys in
+	// secrets_set, and kept when left empty on update.
+	Values     map[string]string `protobuf:"bytes,24,rep,name=values,proto3" json:"values,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	SecretsSet []string          `protobuf:"bytes,25,rep,name=secrets_set,json=secretsSet,proto3" json:"secrets_set,omitempty"`
+	// Name of the channel that takes the notices this one cannot send while
+	// its reply window is closed; empty to only count them. Not a channel
+	// whose plugin has a reply window itself.
+	FallbackChannel string `protobuf:"bytes,26,opt,name=fallback_channel,json=fallbackChannel,proto3" json:"fallback_channel,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *NotifyChannel) Reset() {
@@ -364,6 +432,34 @@ func (x *NotifyChannel) GetBot() string {
 	return ""
 }
 
+func (x *NotifyChannel) GetPlugin() string {
+	if x != nil {
+		return x.Plugin
+	}
+	return ""
+}
+
+func (x *NotifyChannel) GetValues() map[string]string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+func (x *NotifyChannel) GetSecretsSet() []string {
+	if x != nil {
+		return x.SecretsSet
+	}
+	return nil
+}
+
+func (x *NotifyChannel) GetFallbackChannel() string {
+	if x != nil {
+		return x.FallbackChannel
+	}
+	return ""
+}
+
 type isNotifyChannel_Config interface {
 	isNotifyChannel_Config()
 }
@@ -392,6 +488,379 @@ func (*NotifyChannel_Webhook) isNotifyChannel_Config() {}
 
 func (*NotifyChannel_Weixin) isNotifyChannel_Config() {}
 
+// NotifyPlugin is a program that connects channels to one platform. The
+// entry starts one process of it per channel.
+type NotifyPlugin struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// "telegram", "lark", "webhook", "weixin" for the official plugins;
+	// what the program calls itself for the others.
+	Name  string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// Markdown shown above the channel form, like the steps to set the
+	// platform up.
+	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	// Official plugins come with the entry's release and are downloaded on
+	// demand; the others are programs the owner added by path.
+	Official bool `protobuf:"varint,4,opt,name=official,proto3" json:"official,omitempty"`
+	// Downloaded or added. Version, fields and capabilities are known only
+	// then.
+	Installed bool `protobuf:"varint,5,opt,name=installed,proto3" json:"installed,omitempty"`
+	// Path of an added program.
+	Path          string              `protobuf:"bytes,6,opt,name=path,proto3" json:"path,omitempty"`
+	Version       string              `protobuf:"bytes,7,opt,name=version,proto3" json:"version,omitempty"`
+	Fields        []*NotifyField      `protobuf:"bytes,8,rep,name=fields,proto3" json:"fields,omitempty"`
+	Capabilities  *NotifyCapabilities `protobuf:"bytes,9,opt,name=capabilities,proto3" json:"capabilities,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NotifyPlugin) Reset() {
+	*x = NotifyPlugin{}
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NotifyPlugin) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NotifyPlugin) ProtoMessage() {}
+
+func (x *NotifyPlugin) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NotifyPlugin.ProtoReflect.Descriptor instead.
+func (*NotifyPlugin) Descriptor() ([]byte, []int) {
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *NotifyPlugin) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *NotifyPlugin) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *NotifyPlugin) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *NotifyPlugin) GetOfficial() bool {
+	if x != nil {
+		return x.Official
+	}
+	return false
+}
+
+func (x *NotifyPlugin) GetInstalled() bool {
+	if x != nil {
+		return x.Installed
+	}
+	return false
+}
+
+func (x *NotifyPlugin) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *NotifyPlugin) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *NotifyPlugin) GetFields() []*NotifyField {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
+func (x *NotifyPlugin) GetCapabilities() *NotifyCapabilities {
+	if x != nil {
+		return x.Capabilities
+	}
+	return nil
+}
+
+type NotifyCapabilities struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Takes messages from the platform: binds by "/bind <code>" (unless
+	// bind_qr), takes button presses and quoted replies.
+	Receive bool `protobuf:"varint,1,opt,name=receive,proto3" json:"receive,omitempty"`
+	// Rewrites a sent notice once its prompt was answered elsewhere.
+	Edit bool `protobuf:"varint,2,opt,name=edit,proto3" json:"edit,omitempty"`
+	// Binds by scanning a QR code instead of "/bind <code>".
+	BindQr bool `protobuf:"varint,3,opt,name=bind_qr,json=bindQr,proto3" json:"bind_qr,omitempty"`
+	// May only write within a reply window; reports NotifyChannelStatus.window
+	// and hands what it cannot send to fallback_channel.
+	Window        bool `protobuf:"varint,4,opt,name=window,proto3" json:"window,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NotifyCapabilities) Reset() {
+	*x = NotifyCapabilities{}
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NotifyCapabilities) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NotifyCapabilities) ProtoMessage() {}
+
+func (x *NotifyCapabilities) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NotifyCapabilities.ProtoReflect.Descriptor instead.
+func (*NotifyCapabilities) Descriptor() ([]byte, []int) {
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *NotifyCapabilities) GetReceive() bool {
+	if x != nil {
+		return x.Receive
+	}
+	return false
+}
+
+func (x *NotifyCapabilities) GetEdit() bool {
+	if x != nil {
+		return x.Edit
+	}
+	return false
+}
+
+func (x *NotifyCapabilities) GetBindQr() bool {
+	if x != nil {
+		return x.BindQr
+	}
+	return false
+}
+
+func (x *NotifyCapabilities) GetWindow() bool {
+	if x != nil {
+		return x.Window
+	}
+	return false
+}
+
+// NotifyField is one input of a channel form.
+type NotifyField struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Key         string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Label       string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	Type        NotifyFieldType        `protobuf:"varint,3,opt,name=type,proto3,enum=trizano.hub.v1.NotifyFieldType" json:"type,omitempty"`
+	Placeholder string                 `protobuf:"bytes,4,opt,name=placeholder,proto3" json:"placeholder,omitempty"`
+	Help        string                 `protobuf:"bytes,5,opt,name=help,proto3" json:"help,omitempty"`
+	// NOTIFY_FIELD_TYPE_SELECT only.
+	Options      []*NotifyFieldOption `protobuf:"bytes,6,rep,name=options,proto3" json:"options,omitempty"`
+	DefaultValue string               `protobuf:"bytes,7,opt,name=default_value,json=defaultValue,proto3" json:"default_value,omitempty"`
+	Required     bool                 `protobuf:"varint,8,opt,name=required,proto3" json:"required,omitempty"`
+	// Shown folded under "高级".
+	Advanced bool `protobuf:"varint,9,opt,name=advanced,proto3" json:"advanced,omitempty"`
+	// Shown only while the field `show_if_key` has one of `show_if_values`.
+	ShowIfKey     string   `protobuf:"bytes,10,opt,name=show_if_key,json=showIfKey,proto3" json:"show_if_key,omitempty"`
+	ShowIfValues  []string `protobuf:"bytes,11,rep,name=show_if_values,json=showIfValues,proto3" json:"show_if_values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NotifyField) Reset() {
+	*x = NotifyField{}
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NotifyField) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NotifyField) ProtoMessage() {}
+
+func (x *NotifyField) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NotifyField.ProtoReflect.Descriptor instead.
+func (*NotifyField) Descriptor() ([]byte, []int) {
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *NotifyField) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *NotifyField) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *NotifyField) GetType() NotifyFieldType {
+	if x != nil {
+		return x.Type
+	}
+	return NotifyFieldType_NOTIFY_FIELD_TYPE_UNSPECIFIED
+}
+
+func (x *NotifyField) GetPlaceholder() string {
+	if x != nil {
+		return x.Placeholder
+	}
+	return ""
+}
+
+func (x *NotifyField) GetHelp() string {
+	if x != nil {
+		return x.Help
+	}
+	return ""
+}
+
+func (x *NotifyField) GetOptions() []*NotifyFieldOption {
+	if x != nil {
+		return x.Options
+	}
+	return nil
+}
+
+func (x *NotifyField) GetDefaultValue() string {
+	if x != nil {
+		return x.DefaultValue
+	}
+	return ""
+}
+
+func (x *NotifyField) GetRequired() bool {
+	if x != nil {
+		return x.Required
+	}
+	return false
+}
+
+func (x *NotifyField) GetAdvanced() bool {
+	if x != nil {
+		return x.Advanced
+	}
+	return false
+}
+
+func (x *NotifyField) GetShowIfKey() string {
+	if x != nil {
+		return x.ShowIfKey
+	}
+	return ""
+}
+
+func (x *NotifyField) GetShowIfValues() []string {
+	if x != nil {
+		return x.ShowIfValues
+	}
+	return nil
+}
+
+type NotifyFieldOption struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Value         string                 `protobuf:"bytes,1,opt,name=value,proto3" json:"value,omitempty"`
+	Label         string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NotifyFieldOption) Reset() {
+	*x = NotifyFieldOption{}
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NotifyFieldOption) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NotifyFieldOption) ProtoMessage() {}
+
+func (x *NotifyFieldOption) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NotifyFieldOption.ProtoReflect.Descriptor instead.
+func (*NotifyFieldOption) Descriptor() ([]byte, []int) {
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *NotifyFieldOption) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *NotifyFieldOption) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
 // Fields marked write-only are taken on create and update and never
 // returned; their has_ field tells whether one is set.
 type TelegramConfig struct {
@@ -410,7 +879,7 @@ type TelegramConfig struct {
 
 func (x *TelegramConfig) Reset() {
 	*x = TelegramConfig{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[1]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -422,7 +891,7 @@ func (x *TelegramConfig) String() string {
 func (*TelegramConfig) ProtoMessage() {}
 
 func (x *TelegramConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[1]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -435,7 +904,7 @@ func (x *TelegramConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelegramConfig.ProtoReflect.Descriptor instead.
 func (*TelegramConfig) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{1}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *TelegramConfig) GetBotToken() string {
@@ -482,7 +951,7 @@ type LarkConfig struct {
 
 func (x *LarkConfig) Reset() {
 	*x = LarkConfig{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[2]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -494,7 +963,7 @@ func (x *LarkConfig) String() string {
 func (*LarkConfig) ProtoMessage() {}
 
 func (x *LarkConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[2]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -507,7 +976,7 @@ func (x *LarkConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LarkConfig.ProtoReflect.Descriptor instead.
 func (*LarkConfig) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{2}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *LarkConfig) GetAppId() string {
@@ -558,7 +1027,7 @@ type WeixinConfig struct {
 
 func (x *WeixinConfig) Reset() {
 	*x = WeixinConfig{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[3]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -570,7 +1039,7 @@ func (x *WeixinConfig) String() string {
 func (*WeixinConfig) ProtoMessage() {}
 
 func (x *WeixinConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[3]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -583,7 +1052,7 @@ func (x *WeixinConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WeixinConfig.ProtoReflect.Descriptor instead.
 func (*WeixinConfig) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{3}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *WeixinConfig) GetHasBotToken() bool {
@@ -628,7 +1097,7 @@ type WebhookConfig struct {
 
 func (x *WebhookConfig) Reset() {
 	*x = WebhookConfig{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[4]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -640,7 +1109,7 @@ func (x *WebhookConfig) String() string {
 func (*WebhookConfig) ProtoMessage() {}
 
 func (x *WebhookConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[4]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -653,7 +1122,7 @@ func (x *WebhookConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WebhookConfig.ProtoReflect.Descriptor instead.
 func (*WebhookConfig) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{4}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *WebhookConfig) GetPreset() WebhookPreset {
@@ -720,7 +1189,7 @@ type NotifyBinding struct {
 
 func (x *NotifyBinding) Reset() {
 	*x = NotifyBinding{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[5]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -732,7 +1201,7 @@ func (x *NotifyBinding) String() string {
 func (*NotifyBinding) ProtoMessage() {}
 
 func (x *NotifyBinding) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[5]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -745,7 +1214,7 @@ func (x *NotifyBinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotifyBinding.ProtoReflect.Descriptor instead.
 func (*NotifyBinding) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{5}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *NotifyBinding) GetChatId() string {
@@ -800,7 +1269,7 @@ type NotifyChannelStatus struct {
 
 func (x *NotifyChannelStatus) Reset() {
 	*x = NotifyChannelStatus{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[6]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -812,7 +1281,7 @@ func (x *NotifyChannelStatus) String() string {
 func (*NotifyChannelStatus) ProtoMessage() {}
 
 func (x *NotifyChannelStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[6]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -825,7 +1294,7 @@ func (x *NotifyChannelStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotifyChannelStatus.ProtoReflect.Descriptor instead.
 func (*NotifyChannelStatus) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{6}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *NotifyChannelStatus) GetState() NotifyChannelState {
@@ -902,7 +1371,7 @@ type NotifyWindow struct {
 
 func (x *NotifyWindow) Reset() {
 	*x = NotifyWindow{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[7]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -914,7 +1383,7 @@ func (x *NotifyWindow) String() string {
 func (*NotifyWindow) ProtoMessage() {}
 
 func (x *NotifyWindow) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[7]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -927,7 +1396,7 @@ func (x *NotifyWindow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotifyWindow.ProtoReflect.Descriptor instead.
 func (*NotifyWindow) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{7}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *NotifyWindow) GetExpireTime() *timestamppb.Timestamp {
@@ -958,6 +1427,294 @@ func (x *NotifyWindow) GetMissed() int32 {
 	return 0
 }
 
+type ListPluginsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListPluginsRequest) Reset() {
+	*x = ListPluginsRequest{}
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListPluginsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListPluginsRequest) ProtoMessage() {}
+
+func (x *ListPluginsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListPluginsRequest.ProtoReflect.Descriptor instead.
+func (*ListPluginsRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{12}
+}
+
+type ListPluginsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Plugins       []*NotifyPlugin        `protobuf:"bytes,1,rep,name=plugins,proto3" json:"plugins,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListPluginsResponse) Reset() {
+	*x = ListPluginsResponse{}
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListPluginsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListPluginsResponse) ProtoMessage() {}
+
+func (x *ListPluginsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListPluginsResponse.ProtoReflect.Descriptor instead.
+func (*ListPluginsResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ListPluginsResponse) GetPlugins() []*NotifyPlugin {
+	if x != nil {
+		return x.Plugins
+	}
+	return nil
+}
+
+type InstallPluginRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Source:
+	//
+	//	*InstallPluginRequest_Name
+	//	*InstallPluginRequest_Path
+	Source        isInstallPluginRequest_Source `protobuf_oneof:"source"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InstallPluginRequest) Reset() {
+	*x = InstallPluginRequest{}
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InstallPluginRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InstallPluginRequest) ProtoMessage() {}
+
+func (x *InstallPluginRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InstallPluginRequest.ProtoReflect.Descriptor instead.
+func (*InstallPluginRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *InstallPluginRequest) GetSource() isInstallPluginRequest_Source {
+	if x != nil {
+		return x.Source
+	}
+	return nil
+}
+
+func (x *InstallPluginRequest) GetName() string {
+	if x != nil {
+		if x, ok := x.Source.(*InstallPluginRequest_Name); ok {
+			return x.Name
+		}
+	}
+	return ""
+}
+
+func (x *InstallPluginRequest) GetPath() string {
+	if x != nil {
+		if x, ok := x.Source.(*InstallPluginRequest_Path); ok {
+			return x.Path
+		}
+	}
+	return ""
+}
+
+type isInstallPluginRequest_Source interface {
+	isInstallPluginRequest_Source()
+}
+
+type InstallPluginRequest_Name struct {
+	// An official plugin by name.
+	Name string `protobuf:"bytes,1,opt,name=name,proto3,oneof"`
+}
+
+type InstallPluginRequest_Path struct {
+	// A program on the entry's machine.
+	Path string `protobuf:"bytes,2,opt,name=path,proto3,oneof"`
+}
+
+func (*InstallPluginRequest_Name) isInstallPluginRequest_Source() {}
+
+func (*InstallPluginRequest_Path) isInstallPluginRequest_Source() {}
+
+type InstallPluginResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Plugin        *NotifyPlugin          `protobuf:"bytes,1,opt,name=plugin,proto3" json:"plugin,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InstallPluginResponse) Reset() {
+	*x = InstallPluginResponse{}
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InstallPluginResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InstallPluginResponse) ProtoMessage() {}
+
+func (x *InstallPluginResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InstallPluginResponse.ProtoReflect.Descriptor instead.
+func (*InstallPluginResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *InstallPluginResponse) GetPlugin() *NotifyPlugin {
+	if x != nil {
+		return x.Plugin
+	}
+	return nil
+}
+
+type RemovePluginRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemovePluginRequest) Reset() {
+	*x = RemovePluginRequest{}
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemovePluginRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemovePluginRequest) ProtoMessage() {}
+
+func (x *RemovePluginRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemovePluginRequest.ProtoReflect.Descriptor instead.
+func (*RemovePluginRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *RemovePluginRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type RemovePluginResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemovePluginResponse) Reset() {
+	*x = RemovePluginResponse{}
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemovePluginResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemovePluginResponse) ProtoMessage() {}
+
+func (x *RemovePluginResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemovePluginResponse.ProtoReflect.Descriptor instead.
+func (*RemovePluginResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{17}
+}
+
 type ListChannelsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -966,7 +1723,7 @@ type ListChannelsRequest struct {
 
 func (x *ListChannelsRequest) Reset() {
 	*x = ListChannelsRequest{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[8]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -978,7 +1735,7 @@ func (x *ListChannelsRequest) String() string {
 func (*ListChannelsRequest) ProtoMessage() {}
 
 func (x *ListChannelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[8]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -991,7 +1748,7 @@ func (x *ListChannelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListChannelsRequest.ProtoReflect.Descriptor instead.
 func (*ListChannelsRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{8}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{18}
 }
 
 type ListChannelsResponse struct {
@@ -1003,7 +1760,7 @@ type ListChannelsResponse struct {
 
 func (x *ListChannelsResponse) Reset() {
 	*x = ListChannelsResponse{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[9]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1015,7 +1772,7 @@ func (x *ListChannelsResponse) String() string {
 func (*ListChannelsResponse) ProtoMessage() {}
 
 func (x *ListChannelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[9]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1028,7 +1785,7 @@ func (x *ListChannelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListChannelsResponse.ProtoReflect.Descriptor instead.
 func (*ListChannelsResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{9}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ListChannelsResponse) GetChannels() []*NotifyChannel {
@@ -1048,7 +1805,7 @@ type CreateChannelRequest struct {
 
 func (x *CreateChannelRequest) Reset() {
 	*x = CreateChannelRequest{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[10]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1060,7 +1817,7 @@ func (x *CreateChannelRequest) String() string {
 func (*CreateChannelRequest) ProtoMessage() {}
 
 func (x *CreateChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[10]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1073,7 +1830,7 @@ func (x *CreateChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateChannelRequest.ProtoReflect.Descriptor instead.
 func (*CreateChannelRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{10}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *CreateChannelRequest) GetChannel() *NotifyChannel {
@@ -1092,7 +1849,7 @@ type CreateChannelResponse struct {
 
 func (x *CreateChannelResponse) Reset() {
 	*x = CreateChannelResponse{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[11]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1104,7 +1861,7 @@ func (x *CreateChannelResponse) String() string {
 func (*CreateChannelResponse) ProtoMessage() {}
 
 func (x *CreateChannelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[11]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1117,7 +1874,7 @@ func (x *CreateChannelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateChannelResponse.ProtoReflect.Descriptor instead.
 func (*CreateChannelResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{11}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *CreateChannelResponse) GetChannel() *NotifyChannel {
@@ -1137,7 +1894,7 @@ type UpdateChannelRequest struct {
 
 func (x *UpdateChannelRequest) Reset() {
 	*x = UpdateChannelRequest{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[12]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1149,7 +1906,7 @@ func (x *UpdateChannelRequest) String() string {
 func (*UpdateChannelRequest) ProtoMessage() {}
 
 func (x *UpdateChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[12]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1162,7 +1919,7 @@ func (x *UpdateChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateChannelRequest.ProtoReflect.Descriptor instead.
 func (*UpdateChannelRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{12}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *UpdateChannelRequest) GetChannel() *NotifyChannel {
@@ -1181,7 +1938,7 @@ type UpdateChannelResponse struct {
 
 func (x *UpdateChannelResponse) Reset() {
 	*x = UpdateChannelResponse{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[13]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1193,7 +1950,7 @@ func (x *UpdateChannelResponse) String() string {
 func (*UpdateChannelResponse) ProtoMessage() {}
 
 func (x *UpdateChannelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[13]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1206,7 +1963,7 @@ func (x *UpdateChannelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateChannelResponse.ProtoReflect.Descriptor instead.
 func (*UpdateChannelResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{13}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *UpdateChannelResponse) GetChannel() *NotifyChannel {
@@ -1225,7 +1982,7 @@ type DeleteChannelRequest struct {
 
 func (x *DeleteChannelRequest) Reset() {
 	*x = DeleteChannelRequest{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[14]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1237,7 +1994,7 @@ func (x *DeleteChannelRequest) String() string {
 func (*DeleteChannelRequest) ProtoMessage() {}
 
 func (x *DeleteChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[14]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1250,7 +2007,7 @@ func (x *DeleteChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteChannelRequest.ProtoReflect.Descriptor instead.
 func (*DeleteChannelRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{14}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *DeleteChannelRequest) GetName() string {
@@ -1268,7 +2025,7 @@ type DeleteChannelResponse struct {
 
 func (x *DeleteChannelResponse) Reset() {
 	*x = DeleteChannelResponse{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[15]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1280,7 +2037,7 @@ func (x *DeleteChannelResponse) String() string {
 func (*DeleteChannelResponse) ProtoMessage() {}
 
 func (x *DeleteChannelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[15]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1293,7 +2050,7 @@ func (x *DeleteChannelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteChannelResponse.ProtoReflect.Descriptor instead.
 func (*DeleteChannelResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{15}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{25}
 }
 
 type TestChannelRequest struct {
@@ -1305,7 +2062,7 @@ type TestChannelRequest struct {
 
 func (x *TestChannelRequest) Reset() {
 	*x = TestChannelRequest{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[16]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1317,7 +2074,7 @@ func (x *TestChannelRequest) String() string {
 func (*TestChannelRequest) ProtoMessage() {}
 
 func (x *TestChannelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[16]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1330,7 +2087,7 @@ func (x *TestChannelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestChannelRequest.ProtoReflect.Descriptor instead.
 func (*TestChannelRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{16}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *TestChannelRequest) GetName() string {
@@ -1348,7 +2105,7 @@ type TestChannelResponse struct {
 
 func (x *TestChannelResponse) Reset() {
 	*x = TestChannelResponse{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[17]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1360,7 +2117,7 @@ func (x *TestChannelResponse) String() string {
 func (*TestChannelResponse) ProtoMessage() {}
 
 func (x *TestChannelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[17]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1373,7 +2130,7 @@ func (x *TestChannelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestChannelResponse.ProtoReflect.Descriptor instead.
 func (*TestChannelResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{17}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{27}
 }
 
 type StartBindingRequest struct {
@@ -1385,7 +2142,7 @@ type StartBindingRequest struct {
 
 func (x *StartBindingRequest) Reset() {
 	*x = StartBindingRequest{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[18]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1397,7 +2154,7 @@ func (x *StartBindingRequest) String() string {
 func (*StartBindingRequest) ProtoMessage() {}
 
 func (x *StartBindingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[18]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1410,7 +2167,7 @@ func (x *StartBindingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartBindingRequest.ProtoReflect.Descriptor instead.
 func (*StartBindingRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{18}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *StartBindingRequest) GetName() string {
@@ -1430,7 +2187,7 @@ type SubmitBindingCodeRequest struct {
 
 func (x *SubmitBindingCodeRequest) Reset() {
 	*x = SubmitBindingCodeRequest{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[19]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1442,7 +2199,7 @@ func (x *SubmitBindingCodeRequest) String() string {
 func (*SubmitBindingCodeRequest) ProtoMessage() {}
 
 func (x *SubmitBindingCodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[19]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1455,7 +2212,7 @@ func (x *SubmitBindingCodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitBindingCodeRequest.ProtoReflect.Descriptor instead.
 func (*SubmitBindingCodeRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{19}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *SubmitBindingCodeRequest) GetName() string {
@@ -1480,7 +2237,7 @@ type SubmitBindingCodeResponse struct {
 
 func (x *SubmitBindingCodeResponse) Reset() {
 	*x = SubmitBindingCodeResponse{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[20]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1492,7 +2249,7 @@ func (x *SubmitBindingCodeResponse) String() string {
 func (*SubmitBindingCodeResponse) ProtoMessage() {}
 
 func (x *SubmitBindingCodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[20]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1505,7 +2262,7 @@ func (x *SubmitBindingCodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitBindingCodeResponse.ProtoReflect.Descriptor instead.
 func (*SubmitBindingCodeResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{20}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{30}
 }
 
 type StartBindingResponse struct {
@@ -1518,7 +2275,7 @@ type StartBindingResponse struct {
 
 func (x *StartBindingResponse) Reset() {
 	*x = StartBindingResponse{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[21]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1530,7 +2287,7 @@ func (x *StartBindingResponse) String() string {
 func (*StartBindingResponse) ProtoMessage() {}
 
 func (x *StartBindingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[21]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1543,7 +2300,7 @@ func (x *StartBindingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartBindingResponse.ProtoReflect.Descriptor instead.
 func (*StartBindingResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{21}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *StartBindingResponse) GetCode() string {
@@ -1571,7 +2328,7 @@ type NotifyChannelsChanged struct {
 
 func (x *NotifyChannelsChanged) Reset() {
 	*x = NotifyChannelsChanged{}
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[22]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1583,7 +2340,7 @@ func (x *NotifyChannelsChanged) String() string {
 func (*NotifyChannelsChanged) ProtoMessage() {}
 
 func (x *NotifyChannelsChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_hub_v1_notify_proto_msgTypes[22]
+	mi := &file_trizano_hub_v1_notify_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1596,7 +2353,7 @@ func (x *NotifyChannelsChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NotifyChannelsChanged.ProtoReflect.Descriptor instead.
 func (*NotifyChannelsChanged) Descriptor() ([]byte, []int) {
-	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{22}
+	return file_trizano_hub_v1_notify_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *NotifyChannelsChanged) GetChannels() []*NotifyChannel {
@@ -1610,7 +2367,7 @@ var File_trizano_hub_v1_notify_proto protoreflect.FileDescriptor
 
 const file_trizano_hub_v1_notify_proto_rawDesc = "" +
 	"\n" +
-	"\x1btrizano/hub/v1/notify.proto\x12\x0etrizano.hub.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd1\x04\n" +
+	"\x1btrizano/hub/v1/notify.proto\x12\x0etrizano.hub.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb3\x06\n" +
 	"\rNotifyChannel\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
@@ -1625,8 +2382,47 @@ const file_trizano_hub_v1_notify_proto_rawDesc = "" +
 	"\x06weixin\x18\r \x01(\v2\x1c.trizano.hub.v1.WeixinConfigH\x00R\x06weixin\x127\n" +
 	"\abinding\x18\x14 \x01(\v2\x1d.trizano.hub.v1.NotifyBindingR\abinding\x12;\n" +
 	"\x06status\x18\x15 \x01(\v2#.trizano.hub.v1.NotifyChannelStatusR\x06status\x12\x10\n" +
-	"\x03bot\x18\x16 \x01(\tR\x03botB\b\n" +
-	"\x06config\"\x89\x01\n" +
+	"\x03bot\x18\x16 \x01(\tR\x03bot\x12\x16\n" +
+	"\x06plugin\x18\x17 \x01(\tR\x06plugin\x12A\n" +
+	"\x06values\x18\x18 \x03(\v2).trizano.hub.v1.NotifyChannel.ValuesEntryR\x06values\x12\x1f\n" +
+	"\vsecrets_set\x18\x19 \x03(\tR\n" +
+	"secretsSet\x12)\n" +
+	"\x10fallback_channel\x18\x1a \x01(\tR\x0ffallbackChannel\x1a9\n" +
+	"\vValuesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\b\n" +
+	"\x06config\"\xbf\x02\n" +
+	"\fNotifyPlugin\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x1a\n" +
+	"\bofficial\x18\x04 \x01(\bR\bofficial\x12\x1c\n" +
+	"\tinstalled\x18\x05 \x01(\bR\tinstalled\x12\x12\n" +
+	"\x04path\x18\x06 \x01(\tR\x04path\x12\x18\n" +
+	"\aversion\x18\a \x01(\tR\aversion\x123\n" +
+	"\x06fields\x18\b \x03(\v2\x1b.trizano.hub.v1.NotifyFieldR\x06fields\x12F\n" +
+	"\fcapabilities\x18\t \x01(\v2\".trizano.hub.v1.NotifyCapabilitiesR\fcapabilities\"s\n" +
+	"\x12NotifyCapabilities\x12\x18\n" +
+	"\areceive\x18\x01 \x01(\bR\areceive\x12\x12\n" +
+	"\x04edit\x18\x02 \x01(\bR\x04edit\x12\x17\n" +
+	"\abind_qr\x18\x03 \x01(\bR\x06bindQr\x12\x16\n" +
+	"\x06window\x18\x04 \x01(\bR\x06window\"\x80\x03\n" +
+	"\vNotifyField\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x123\n" +
+	"\x04type\x18\x03 \x01(\x0e2\x1f.trizano.hub.v1.NotifyFieldTypeR\x04type\x12 \n" +
+	"\vplaceholder\x18\x04 \x01(\tR\vplaceholder\x12\x12\n" +
+	"\x04help\x18\x05 \x01(\tR\x04help\x12;\n" +
+	"\aoptions\x18\x06 \x03(\v2!.trizano.hub.v1.NotifyFieldOptionR\aoptions\x12#\n" +
+	"\rdefault_value\x18\a \x01(\tR\fdefaultValue\x12\x1a\n" +
+	"\brequired\x18\b \x01(\bR\brequired\x12\x1a\n" +
+	"\badvanced\x18\t \x01(\bR\badvanced\x12\x1e\n" +
+	"\vshow_if_key\x18\n" +
+	" \x01(\tR\tshowIfKey\x12$\n" +
+	"\x0eshow_if_values\x18\v \x03(\tR\fshowIfValues\"?\n" +
+	"\x11NotifyFieldOption\x12\x14\n" +
+	"\x05value\x18\x01 \x01(\tR\x05value\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\"\x89\x01\n" +
 	"\x0eTelegramConfig\x12\x1b\n" +
 	"\tbot_token\x18\x01 \x01(\tR\bbotToken\x12\"\n" +
 	"\rhas_bot_token\x18\x02 \x01(\bR\vhasBotToken\x12\x1b\n" +
@@ -1674,7 +2470,19 @@ const file_trizano_hub_v1_notify_proto_rawDesc = "" +
 	"expireTime\x12\x12\n" +
 	"\x04sent\x18\x02 \x01(\x05R\x04sent\x12\x14\n" +
 	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12\x16\n" +
-	"\x06missed\x18\x04 \x01(\x05R\x06missed\"\x15\n" +
+	"\x06missed\x18\x04 \x01(\x05R\x06missed\"\x14\n" +
+	"\x12ListPluginsRequest\"M\n" +
+	"\x13ListPluginsResponse\x126\n" +
+	"\aplugins\x18\x01 \x03(\v2\x1c.trizano.hub.v1.NotifyPluginR\aplugins\"L\n" +
+	"\x14InstallPluginRequest\x12\x14\n" +
+	"\x04name\x18\x01 \x01(\tH\x00R\x04name\x12\x14\n" +
+	"\x04path\x18\x02 \x01(\tH\x00R\x04pathB\b\n" +
+	"\x06source\"M\n" +
+	"\x15InstallPluginResponse\x124\n" +
+	"\x06plugin\x18\x01 \x01(\v2\x1c.trizano.hub.v1.NotifyPluginR\x06plugin\")\n" +
+	"\x13RemovePluginRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"\x16\n" +
+	"\x14RemovePluginResponse\"\x15\n" +
 	"\x13ListChannelsRequest\"Q\n" +
 	"\x14ListChannelsResponse\x129\n" +
 	"\bchannels\x18\x01 \x03(\v2\x1d.trizano.hub.v1.NotifyChannelR\bchannels\"O\n" +
@@ -1703,7 +2511,13 @@ const file_trizano_hub_v1_notify_proto_rawDesc = "" +
 	"\vexpire_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"expireTime\"R\n" +
 	"\x15NotifyChannelsChanged\x129\n" +
-	"\bchannels\x18\x01 \x03(\v2\x1d.trizano.hub.v1.NotifyChannelR\bchannels*s\n" +
+	"\bchannels\x18\x01 \x03(\v2\x1d.trizano.hub.v1.NotifyChannelR\bchannels*\xaa\x01\n" +
+	"\x0fNotifyFieldType\x12!\n" +
+	"\x1dNOTIFY_FIELD_TYPE_UNSPECIFIED\x10\x00\x12\x1c\n" +
+	"\x18NOTIFY_FIELD_TYPE_STRING\x10\x01\x12\x1c\n" +
+	"\x18NOTIFY_FIELD_TYPE_SECRET\x10\x02\x12\x1c\n" +
+	"\x18NOTIFY_FIELD_TYPE_SELECT\x10\x03\x12\x1a\n" +
+	"\x16NOTIFY_FIELD_TYPE_TEXT\x10\x04*s\n" +
 	"\n" +
 	"NoticeKind\x12\x1b\n" +
 	"\x17NOTICE_KIND_UNSPECIFIED\x10\x00\x12\x15\n" +
@@ -1723,8 +2537,11 @@ const file_trizano_hub_v1_notify_proto_rawDesc = "" +
 	"\x1cNOTIFY_CHANNEL_STATE_STOPPED\x10\x01\x12#\n" +
 	"\x1fNOTIFY_CHANNEL_STATE_CONNECTING\x10\x02\x12\x1e\n" +
 	"\x1aNOTIFY_CHANNEL_STATE_READY\x10\x03\x12\x1e\n" +
-	"\x1aNOTIFY_CHANNEL_STATE_ERROR\x10\x042\xa1\x05\n" +
-	"\rNotifyService\x12Y\n" +
+	"\x1aNOTIFY_CHANNEL_STATE_ERROR\x10\x042\xb2\a\n" +
+	"\rNotifyService\x12V\n" +
+	"\vListPlugins\x12\".trizano.hub.v1.ListPluginsRequest\x1a#.trizano.hub.v1.ListPluginsResponse\x12\\\n" +
+	"\rInstallPlugin\x12$.trizano.hub.v1.InstallPluginRequest\x1a%.trizano.hub.v1.InstallPluginResponse\x12Y\n" +
+	"\fRemovePlugin\x12#.trizano.hub.v1.RemovePluginRequest\x1a$.trizano.hub.v1.RemovePluginResponse\x12Y\n" +
 	"\fListChannels\x12#.trizano.hub.v1.ListChannelsRequest\x1a$.trizano.hub.v1.ListChannelsResponse\x12\\\n" +
 	"\rCreateChannel\x12$.trizano.hub.v1.CreateChannelRequest\x1a%.trizano.hub.v1.CreateChannelResponse\x12\\\n" +
 	"\rUpdateChannel\x12$.trizano.hub.v1.UpdateChannelRequest\x1a%.trizano.hub.v1.UpdateChannelResponse\x12\\\n" +
@@ -1746,79 +2563,104 @@ func file_trizano_hub_v1_notify_proto_rawDescGZIP() []byte {
 	return file_trizano_hub_v1_notify_proto_rawDescData
 }
 
-var file_trizano_hub_v1_notify_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_trizano_hub_v1_notify_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_trizano_hub_v1_notify_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_trizano_hub_v1_notify_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_trizano_hub_v1_notify_proto_goTypes = []any{
-	(NoticeKind)(0),                   // 0: trizano.hub.v1.NoticeKind
-	(WebhookPreset)(0),                // 1: trizano.hub.v1.WebhookPreset
-	(NotifyChannelState)(0),           // 2: trizano.hub.v1.NotifyChannelState
-	(*NotifyChannel)(nil),             // 3: trizano.hub.v1.NotifyChannel
-	(*TelegramConfig)(nil),            // 4: trizano.hub.v1.TelegramConfig
-	(*LarkConfig)(nil),                // 5: trizano.hub.v1.LarkConfig
-	(*WeixinConfig)(nil),              // 6: trizano.hub.v1.WeixinConfig
-	(*WebhookConfig)(nil),             // 7: trizano.hub.v1.WebhookConfig
-	(*NotifyBinding)(nil),             // 8: trizano.hub.v1.NotifyBinding
-	(*NotifyChannelStatus)(nil),       // 9: trizano.hub.v1.NotifyChannelStatus
-	(*NotifyWindow)(nil),              // 10: trizano.hub.v1.NotifyWindow
-	(*ListChannelsRequest)(nil),       // 11: trizano.hub.v1.ListChannelsRequest
-	(*ListChannelsResponse)(nil),      // 12: trizano.hub.v1.ListChannelsResponse
-	(*CreateChannelRequest)(nil),      // 13: trizano.hub.v1.CreateChannelRequest
-	(*CreateChannelResponse)(nil),     // 14: trizano.hub.v1.CreateChannelResponse
-	(*UpdateChannelRequest)(nil),      // 15: trizano.hub.v1.UpdateChannelRequest
-	(*UpdateChannelResponse)(nil),     // 16: trizano.hub.v1.UpdateChannelResponse
-	(*DeleteChannelRequest)(nil),      // 17: trizano.hub.v1.DeleteChannelRequest
-	(*DeleteChannelResponse)(nil),     // 18: trizano.hub.v1.DeleteChannelResponse
-	(*TestChannelRequest)(nil),        // 19: trizano.hub.v1.TestChannelRequest
-	(*TestChannelResponse)(nil),       // 20: trizano.hub.v1.TestChannelResponse
-	(*StartBindingRequest)(nil),       // 21: trizano.hub.v1.StartBindingRequest
-	(*SubmitBindingCodeRequest)(nil),  // 22: trizano.hub.v1.SubmitBindingCodeRequest
-	(*SubmitBindingCodeResponse)(nil), // 23: trizano.hub.v1.SubmitBindingCodeResponse
-	(*StartBindingResponse)(nil),      // 24: trizano.hub.v1.StartBindingResponse
-	(*NotifyChannelsChanged)(nil),     // 25: trizano.hub.v1.NotifyChannelsChanged
-	nil,                               // 26: trizano.hub.v1.WebhookConfig.HeadersEntry
-	(*timestamppb.Timestamp)(nil),     // 27: google.protobuf.Timestamp
+	(NotifyFieldType)(0),              // 0: trizano.hub.v1.NotifyFieldType
+	(NoticeKind)(0),                   // 1: trizano.hub.v1.NoticeKind
+	(WebhookPreset)(0),                // 2: trizano.hub.v1.WebhookPreset
+	(NotifyChannelState)(0),           // 3: trizano.hub.v1.NotifyChannelState
+	(*NotifyChannel)(nil),             // 4: trizano.hub.v1.NotifyChannel
+	(*NotifyPlugin)(nil),              // 5: trizano.hub.v1.NotifyPlugin
+	(*NotifyCapabilities)(nil),        // 6: trizano.hub.v1.NotifyCapabilities
+	(*NotifyField)(nil),               // 7: trizano.hub.v1.NotifyField
+	(*NotifyFieldOption)(nil),         // 8: trizano.hub.v1.NotifyFieldOption
+	(*TelegramConfig)(nil),            // 9: trizano.hub.v1.TelegramConfig
+	(*LarkConfig)(nil),                // 10: trizano.hub.v1.LarkConfig
+	(*WeixinConfig)(nil),              // 11: trizano.hub.v1.WeixinConfig
+	(*WebhookConfig)(nil),             // 12: trizano.hub.v1.WebhookConfig
+	(*NotifyBinding)(nil),             // 13: trizano.hub.v1.NotifyBinding
+	(*NotifyChannelStatus)(nil),       // 14: trizano.hub.v1.NotifyChannelStatus
+	(*NotifyWindow)(nil),              // 15: trizano.hub.v1.NotifyWindow
+	(*ListPluginsRequest)(nil),        // 16: trizano.hub.v1.ListPluginsRequest
+	(*ListPluginsResponse)(nil),       // 17: trizano.hub.v1.ListPluginsResponse
+	(*InstallPluginRequest)(nil),      // 18: trizano.hub.v1.InstallPluginRequest
+	(*InstallPluginResponse)(nil),     // 19: trizano.hub.v1.InstallPluginResponse
+	(*RemovePluginRequest)(nil),       // 20: trizano.hub.v1.RemovePluginRequest
+	(*RemovePluginResponse)(nil),      // 21: trizano.hub.v1.RemovePluginResponse
+	(*ListChannelsRequest)(nil),       // 22: trizano.hub.v1.ListChannelsRequest
+	(*ListChannelsResponse)(nil),      // 23: trizano.hub.v1.ListChannelsResponse
+	(*CreateChannelRequest)(nil),      // 24: trizano.hub.v1.CreateChannelRequest
+	(*CreateChannelResponse)(nil),     // 25: trizano.hub.v1.CreateChannelResponse
+	(*UpdateChannelRequest)(nil),      // 26: trizano.hub.v1.UpdateChannelRequest
+	(*UpdateChannelResponse)(nil),     // 27: trizano.hub.v1.UpdateChannelResponse
+	(*DeleteChannelRequest)(nil),      // 28: trizano.hub.v1.DeleteChannelRequest
+	(*DeleteChannelResponse)(nil),     // 29: trizano.hub.v1.DeleteChannelResponse
+	(*TestChannelRequest)(nil),        // 30: trizano.hub.v1.TestChannelRequest
+	(*TestChannelResponse)(nil),       // 31: trizano.hub.v1.TestChannelResponse
+	(*StartBindingRequest)(nil),       // 32: trizano.hub.v1.StartBindingRequest
+	(*SubmitBindingCodeRequest)(nil),  // 33: trizano.hub.v1.SubmitBindingCodeRequest
+	(*SubmitBindingCodeResponse)(nil), // 34: trizano.hub.v1.SubmitBindingCodeResponse
+	(*StartBindingResponse)(nil),      // 35: trizano.hub.v1.StartBindingResponse
+	(*NotifyChannelsChanged)(nil),     // 36: trizano.hub.v1.NotifyChannelsChanged
+	nil,                               // 37: trizano.hub.v1.NotifyChannel.ValuesEntry
+	nil,                               // 38: trizano.hub.v1.WebhookConfig.HeadersEntry
+	(*timestamppb.Timestamp)(nil),     // 39: google.protobuf.Timestamp
 }
 var file_trizano_hub_v1_notify_proto_depIdxs = []int32{
-	0,  // 0: trizano.hub.v1.NotifyChannel.events:type_name -> trizano.hub.v1.NoticeKind
-	4,  // 1: trizano.hub.v1.NotifyChannel.telegram:type_name -> trizano.hub.v1.TelegramConfig
-	5,  // 2: trizano.hub.v1.NotifyChannel.lark:type_name -> trizano.hub.v1.LarkConfig
-	7,  // 3: trizano.hub.v1.NotifyChannel.webhook:type_name -> trizano.hub.v1.WebhookConfig
-	6,  // 4: trizano.hub.v1.NotifyChannel.weixin:type_name -> trizano.hub.v1.WeixinConfig
-	8,  // 5: trizano.hub.v1.NotifyChannel.binding:type_name -> trizano.hub.v1.NotifyBinding
-	9,  // 6: trizano.hub.v1.NotifyChannel.status:type_name -> trizano.hub.v1.NotifyChannelStatus
-	1,  // 7: trizano.hub.v1.WebhookConfig.preset:type_name -> trizano.hub.v1.WebhookPreset
-	26, // 8: trizano.hub.v1.WebhookConfig.headers:type_name -> trizano.hub.v1.WebhookConfig.HeadersEntry
-	27, // 9: trizano.hub.v1.NotifyBinding.bind_time:type_name -> google.protobuf.Timestamp
-	2,  // 10: trizano.hub.v1.NotifyChannelStatus.state:type_name -> trizano.hub.v1.NotifyChannelState
-	27, // 11: trizano.hub.v1.NotifyChannelStatus.bind_expire_time:type_name -> google.protobuf.Timestamp
-	10, // 12: trizano.hub.v1.NotifyChannelStatus.window:type_name -> trizano.hub.v1.NotifyWindow
-	27, // 13: trizano.hub.v1.NotifyWindow.expire_time:type_name -> google.protobuf.Timestamp
-	3,  // 14: trizano.hub.v1.ListChannelsResponse.channels:type_name -> trizano.hub.v1.NotifyChannel
-	3,  // 15: trizano.hub.v1.CreateChannelRequest.channel:type_name -> trizano.hub.v1.NotifyChannel
-	3,  // 16: trizano.hub.v1.CreateChannelResponse.channel:type_name -> trizano.hub.v1.NotifyChannel
-	3,  // 17: trizano.hub.v1.UpdateChannelRequest.channel:type_name -> trizano.hub.v1.NotifyChannel
-	3,  // 18: trizano.hub.v1.UpdateChannelResponse.channel:type_name -> trizano.hub.v1.NotifyChannel
-	27, // 19: trizano.hub.v1.StartBindingResponse.expire_time:type_name -> google.protobuf.Timestamp
-	3,  // 20: trizano.hub.v1.NotifyChannelsChanged.channels:type_name -> trizano.hub.v1.NotifyChannel
-	11, // 21: trizano.hub.v1.NotifyService.ListChannels:input_type -> trizano.hub.v1.ListChannelsRequest
-	13, // 22: trizano.hub.v1.NotifyService.CreateChannel:input_type -> trizano.hub.v1.CreateChannelRequest
-	15, // 23: trizano.hub.v1.NotifyService.UpdateChannel:input_type -> trizano.hub.v1.UpdateChannelRequest
-	17, // 24: trizano.hub.v1.NotifyService.DeleteChannel:input_type -> trizano.hub.v1.DeleteChannelRequest
-	19, // 25: trizano.hub.v1.NotifyService.TestChannel:input_type -> trizano.hub.v1.TestChannelRequest
-	21, // 26: trizano.hub.v1.NotifyService.StartBinding:input_type -> trizano.hub.v1.StartBindingRequest
-	22, // 27: trizano.hub.v1.NotifyService.SubmitBindingCode:input_type -> trizano.hub.v1.SubmitBindingCodeRequest
-	12, // 28: trizano.hub.v1.NotifyService.ListChannels:output_type -> trizano.hub.v1.ListChannelsResponse
-	14, // 29: trizano.hub.v1.NotifyService.CreateChannel:output_type -> trizano.hub.v1.CreateChannelResponse
-	16, // 30: trizano.hub.v1.NotifyService.UpdateChannel:output_type -> trizano.hub.v1.UpdateChannelResponse
-	18, // 31: trizano.hub.v1.NotifyService.DeleteChannel:output_type -> trizano.hub.v1.DeleteChannelResponse
-	20, // 32: trizano.hub.v1.NotifyService.TestChannel:output_type -> trizano.hub.v1.TestChannelResponse
-	24, // 33: trizano.hub.v1.NotifyService.StartBinding:output_type -> trizano.hub.v1.StartBindingResponse
-	23, // 34: trizano.hub.v1.NotifyService.SubmitBindingCode:output_type -> trizano.hub.v1.SubmitBindingCodeResponse
-	28, // [28:35] is the sub-list for method output_type
-	21, // [21:28] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	1,  // 0: trizano.hub.v1.NotifyChannel.events:type_name -> trizano.hub.v1.NoticeKind
+	9,  // 1: trizano.hub.v1.NotifyChannel.telegram:type_name -> trizano.hub.v1.TelegramConfig
+	10, // 2: trizano.hub.v1.NotifyChannel.lark:type_name -> trizano.hub.v1.LarkConfig
+	12, // 3: trizano.hub.v1.NotifyChannel.webhook:type_name -> trizano.hub.v1.WebhookConfig
+	11, // 4: trizano.hub.v1.NotifyChannel.weixin:type_name -> trizano.hub.v1.WeixinConfig
+	13, // 5: trizano.hub.v1.NotifyChannel.binding:type_name -> trizano.hub.v1.NotifyBinding
+	14, // 6: trizano.hub.v1.NotifyChannel.status:type_name -> trizano.hub.v1.NotifyChannelStatus
+	37, // 7: trizano.hub.v1.NotifyChannel.values:type_name -> trizano.hub.v1.NotifyChannel.ValuesEntry
+	7,  // 8: trizano.hub.v1.NotifyPlugin.fields:type_name -> trizano.hub.v1.NotifyField
+	6,  // 9: trizano.hub.v1.NotifyPlugin.capabilities:type_name -> trizano.hub.v1.NotifyCapabilities
+	0,  // 10: trizano.hub.v1.NotifyField.type:type_name -> trizano.hub.v1.NotifyFieldType
+	8,  // 11: trizano.hub.v1.NotifyField.options:type_name -> trizano.hub.v1.NotifyFieldOption
+	2,  // 12: trizano.hub.v1.WebhookConfig.preset:type_name -> trizano.hub.v1.WebhookPreset
+	38, // 13: trizano.hub.v1.WebhookConfig.headers:type_name -> trizano.hub.v1.WebhookConfig.HeadersEntry
+	39, // 14: trizano.hub.v1.NotifyBinding.bind_time:type_name -> google.protobuf.Timestamp
+	3,  // 15: trizano.hub.v1.NotifyChannelStatus.state:type_name -> trizano.hub.v1.NotifyChannelState
+	39, // 16: trizano.hub.v1.NotifyChannelStatus.bind_expire_time:type_name -> google.protobuf.Timestamp
+	15, // 17: trizano.hub.v1.NotifyChannelStatus.window:type_name -> trizano.hub.v1.NotifyWindow
+	39, // 18: trizano.hub.v1.NotifyWindow.expire_time:type_name -> google.protobuf.Timestamp
+	5,  // 19: trizano.hub.v1.ListPluginsResponse.plugins:type_name -> trizano.hub.v1.NotifyPlugin
+	5,  // 20: trizano.hub.v1.InstallPluginResponse.plugin:type_name -> trizano.hub.v1.NotifyPlugin
+	4,  // 21: trizano.hub.v1.ListChannelsResponse.channels:type_name -> trizano.hub.v1.NotifyChannel
+	4,  // 22: trizano.hub.v1.CreateChannelRequest.channel:type_name -> trizano.hub.v1.NotifyChannel
+	4,  // 23: trizano.hub.v1.CreateChannelResponse.channel:type_name -> trizano.hub.v1.NotifyChannel
+	4,  // 24: trizano.hub.v1.UpdateChannelRequest.channel:type_name -> trizano.hub.v1.NotifyChannel
+	4,  // 25: trizano.hub.v1.UpdateChannelResponse.channel:type_name -> trizano.hub.v1.NotifyChannel
+	39, // 26: trizano.hub.v1.StartBindingResponse.expire_time:type_name -> google.protobuf.Timestamp
+	4,  // 27: trizano.hub.v1.NotifyChannelsChanged.channels:type_name -> trizano.hub.v1.NotifyChannel
+	16, // 28: trizano.hub.v1.NotifyService.ListPlugins:input_type -> trizano.hub.v1.ListPluginsRequest
+	18, // 29: trizano.hub.v1.NotifyService.InstallPlugin:input_type -> trizano.hub.v1.InstallPluginRequest
+	20, // 30: trizano.hub.v1.NotifyService.RemovePlugin:input_type -> trizano.hub.v1.RemovePluginRequest
+	22, // 31: trizano.hub.v1.NotifyService.ListChannels:input_type -> trizano.hub.v1.ListChannelsRequest
+	24, // 32: trizano.hub.v1.NotifyService.CreateChannel:input_type -> trizano.hub.v1.CreateChannelRequest
+	26, // 33: trizano.hub.v1.NotifyService.UpdateChannel:input_type -> trizano.hub.v1.UpdateChannelRequest
+	28, // 34: trizano.hub.v1.NotifyService.DeleteChannel:input_type -> trizano.hub.v1.DeleteChannelRequest
+	30, // 35: trizano.hub.v1.NotifyService.TestChannel:input_type -> trizano.hub.v1.TestChannelRequest
+	32, // 36: trizano.hub.v1.NotifyService.StartBinding:input_type -> trizano.hub.v1.StartBindingRequest
+	33, // 37: trizano.hub.v1.NotifyService.SubmitBindingCode:input_type -> trizano.hub.v1.SubmitBindingCodeRequest
+	17, // 38: trizano.hub.v1.NotifyService.ListPlugins:output_type -> trizano.hub.v1.ListPluginsResponse
+	19, // 39: trizano.hub.v1.NotifyService.InstallPlugin:output_type -> trizano.hub.v1.InstallPluginResponse
+	21, // 40: trizano.hub.v1.NotifyService.RemovePlugin:output_type -> trizano.hub.v1.RemovePluginResponse
+	23, // 41: trizano.hub.v1.NotifyService.ListChannels:output_type -> trizano.hub.v1.ListChannelsResponse
+	25, // 42: trizano.hub.v1.NotifyService.CreateChannel:output_type -> trizano.hub.v1.CreateChannelResponse
+	27, // 43: trizano.hub.v1.NotifyService.UpdateChannel:output_type -> trizano.hub.v1.UpdateChannelResponse
+	29, // 44: trizano.hub.v1.NotifyService.DeleteChannel:output_type -> trizano.hub.v1.DeleteChannelResponse
+	31, // 45: trizano.hub.v1.NotifyService.TestChannel:output_type -> trizano.hub.v1.TestChannelResponse
+	35, // 46: trizano.hub.v1.NotifyService.StartBinding:output_type -> trizano.hub.v1.StartBindingResponse
+	34, // 47: trizano.hub.v1.NotifyService.SubmitBindingCode:output_type -> trizano.hub.v1.SubmitBindingCodeResponse
+	38, // [38:48] is the sub-list for method output_type
+	28, // [28:38] is the sub-list for method input_type
+	28, // [28:28] is the sub-list for extension type_name
+	28, // [28:28] is the sub-list for extension extendee
+	0,  // [0:28] is the sub-list for field type_name
 }
 
 func init() { file_trizano_hub_v1_notify_proto_init() }
@@ -1832,13 +2674,17 @@ func file_trizano_hub_v1_notify_proto_init() {
 		(*NotifyChannel_Webhook)(nil),
 		(*NotifyChannel_Weixin)(nil),
 	}
+	file_trizano_hub_v1_notify_proto_msgTypes[14].OneofWrappers = []any{
+		(*InstallPluginRequest_Name)(nil),
+		(*InstallPluginRequest_Path)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_trizano_hub_v1_notify_proto_rawDesc), len(file_trizano_hub_v1_notify_proto_rawDesc)),
-			NumEnums:      3,
-			NumMessages:   24,
+			NumEnums:      4,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

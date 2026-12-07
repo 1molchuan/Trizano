@@ -357,3 +357,126 @@ T、L 只依赖 `channel.go`，用自己的假服务器和假 Inbox 测试。C �
    - 注入一条引用回复“1”，提示被回答；
    - 让假服务器对 sendmessage 返回 -2，下一条完成通知进了 webhook；
    - 再注入一条入站消息，收到汇总。
+
+## 10. 插件化（第三期，取代内置渠道）
+
+2026-12-07 用户决定：所有通知渠道统一做成插件，由 hub 按需下载。插件化对体积没有好处：三个内置渠道合计约 0.5 MB，而一个 Go 写的插件就有 6～8 MB。它的好处是：社区可以自己加渠道；微信这类借用官方 OpenClaw 插件身份的灰色协议，不进核心。设计和 Antigravity 讨论过一轮。
+
+### 10.1 定稿
+
+- **核心与插件的分工**：
+  - hub 核心管：什么时候推（watcher）、判重和路由表、`/bind` 码、谁可以回复、按钮和回复做什么、“已处理”时改消息、兜底渠道。
+  - 插件只管和平台打交道：发消息、改消息、收消息、扫码登录、回复窗口。
+- **进程模型**：每个渠道一个插件进程，用 JSON-RPC 2.0 通信，一行一条消息，走 stdin 和 stdout；stderr 是插件的日志，hub 逐行转进自己的日志。
+- **插件开发包 `server/notify/plugin`**（基础提交里已经实现并测过）：
+  - 纯 Go 类型，不依赖 hubv1。
+  - 插件的 main 调用 `plugin.Serve(info, open)`。
+  - hub 用 `plugin.Start` 启动插件，拿到 `*plugin.Process`，它有 `Open`、`Check`、`Send`、`Edit`、`Receive`、`BindQR`、`SubmitCode`、`Close`、`Exited`、`Err` 这些方法；插件的回调交给启动时传入的 `plugin.Host`。
+  - 协议的方法名和参数见 `wire.go`。第三方插件照这份协议用任何语言都能写。
+- **`Send` 带收件人**：发给谁（绑定的 chat）由核心在每次 Send 时传进去，插件不记绑定，绑定变了也不用重启插件。
+- **插件状态**：插件自己的状态，比如微信的窗口、各会话的 context_token、拉消息的游标，用 `Host.SaveState` 交给 hub，存进 `notify_channels.state`，下次 Open 时原样带回。扫码得到的凭据用 `Host.Bound` 交给 hub，存进渠道的 secrets。
+- **窗口关闭**：`Send` 返回 `plugin.ErrWindowClosed`（协议错误码 -32010），由核心转给 `fallback_channel`。`fallback_channel` 是渠道的通用字段，任何渠道都能设。
+- **官方插件**有四个：`telegram`、`lark`、`webhook`、`weixin`。
+  - 渠道代码放 `server/notify/<name>/`，main 放 `server/cmd/trizano-notify-<name>/`。
+  - Release 里每个插件、每个平台单独一个文件：`trizano-notify-<name>_<os>_<arch>`，Windows 加 `.exe`。平台包括 linux、darwin 的 amd64 和 arm64，以及 windows/amd64。这些文件都计入 SHA256SUMS。
+- **安装位置**：
+  - 官方插件下载到 `<data>/plugins/<hub 版本>/`。不能放安装目录，`hub/selfupdate` 要求安装目录里只有固定的几个文件。
+  - 开发构建用 `--notify-plugins <dir>` 指定插件目录，不下载。
+  - 离线时，手动把文件放进对应目录即可。
+- **第三方插件**：在设置里填可执行文件的路径，hub 启动它跑一次 `initialize`，拿到它的名字和表单。不做插件市场，也不验签。
+
+### 10.2 契约（基础提交是增量的，H 包收尾）
+
+- 基础提交给 `NotifyChannel` 加了 `plugin`、`values`、`secrets_set`、`fallback_channel` 四个字段，加了 `NotifyPlugin`、`NotifyField`、`NotifyCapabilities` 三个消息，加了 `ListPlugins`、`InstallPlugin`、`RemovePlugin` 三个 RPC（现在是桩）。
+- H 包要删掉：`oneof config`，`TelegramConfig`、`LarkConfig`、`WebhookConfig`、`WeixinConfig` 四个消息，以及 `WebhookPreset`。webhook 的预设变成 webhook 插件里一个 select 字段的选项。第一期还没合进 main，notify.proto 可以直接删改。
+- secret 类型字段的值只写不读：响应里不带这些值，只在 `secrets_set` 里列出已经设置的键；更新时留空表示保持原值。
+
+### 10.3 hub 宿主（H）
+
+- **插件目录与安装**：
+  - `ListPlugins` 返回内置目录（四个官方插件的名字、标题、说明，安装前也能列出）、已安装的官方插件和第三方插件。
+  - 插件的 `Info` 在安装时，或者 hub 启动后第一次用到时，由 `plugin.Describe` 取得，缓存在内存里。
+  - 第三方插件记在新表 `notify_plugins(name, path, added)` 里，名字不能和官方插件重名。
+  - `InstallPlugin` 下载官方插件：
+    - 地址是 `https://github.com/<repo>/releases/download/v<版本>/<文件>`，用同一个 Release 的 SHA256SUMS 校验；
+    - 先下载到临时文件，校验通过后改名放进目录，Unix 上加可执行权限；
+    - 开发构建（没有发布版本号）又没给 `--notify-plugins` 时，报错“开发构建请用 --notify-plugins 指定插件目录”。
+  - 下载代码从 `hub/selfupdate` 里抽出共用的部分，不要复制一份。
+  - Release 的地址做成可配置，测试里换成假服务器。
+- **渠道进程**：
+  - 每个启用的渠道一个 `*plugin.Process`。正在绑定、但渠道没启用时，也要起进程。
+  - 启动顺序：`Start` → `Open(values 加 secrets, state)`。
+  - 新建或修改渠道时，用新配置起一个新进程，调 `Check`；成功后替换旧进程，失败就关掉新进程，把平台的错误以 `InvalidArgument` 返回。不再为 Check 起临时实例。
+  - `TestChannel` 用正在跑的进程。
+- **收消息**：插件有 `receive` 能力时，以下两种情况跑 `Receive`：正在用 `/bind` 码绑定；或者渠道已启用、已绑定，并且（`allow_inbound` 打开，或者插件有 `window` 能力）。
+- **绑定**：
+  - 插件有 `bind_qr` 能力时，`StartBinding` 跑 `BindQR`，5 分钟后取消。`BindProgress` 写进 `status` 的 `bind_qr_png`、`bind_qr_url`、`bind_needs_code`。`SubmitBindingCode` 转给 `SubmitCode`。
+  - `Bound` 时：把凭据并进 secrets，把 binding 存起来，然后用新配置重启进程。
+  - 其他插件还是用 `/bind` 码。
+- **进程退出**：
+  - `Start`、`initialize` 或 `Open` 失败（文件不在、协议版本不对、配置错）时，状态置为 ERROR，把错误写进 `status.error`，不自动重试，等配置改了再起。
+  - 正常跑起来以后进程意外退出，按 1 秒起、翻倍、上限 30 秒的退避重启（这算连接层）。重启时 `status.error` 显示 `Process.Err()`，里面带 stderr 的最后几行。
+- **Host 的实现**：
+  - `State`、`Text`、`Press` 沿用第一期 `Inbox` 的逻辑，包括序号回复（9.4）。
+  - `SaveState` 写 `state` 列。
+  - `Window` 写进 `status.window` 并发事件。
+  - `BindProgress` 和 `Bound` 见上文。
+- **兜底**：发送 op 收到 `errors.Is(err, plugin.ErrWindowClosed)` 时，转给 `fallback_channel`，复用给单个渠道建路由、入队的那段逻辑。校验 `fallback_channel` 时，被引用的渠道必须存在、不能是自己、它的插件不能有 `window` 能力。删除渠道时，清空以它为兜底的其他渠道的 `fallback_channel`。
+- **store**：第一期的 notify 迁移还没发布，可以直接改：
+  - `notify_channels`：`kind` 换成 `plugin`；`config` 存非 secret 的 values（JSON）；`secrets` 存 secret 的 values（JSON）；新增 `state`、`fallback_channel` 两列。
+  - 新表 `notify_plugins`。
+- **自升级**：`selfupdate.Config` 加一个钩子。在 `stageAndSwap` 换目录之前，把正在用的官方插件预先下载到 `<data>/plugins/<目标版本>/`，失败只记日志。hub 启动时，等当前版本把在用的插件都备齐了，再删掉其他版本的目录。
+- **命令行**：`trizano-carbon` 加 `--notify-plugins`，传给 `hub.Config.NotifyPluginDir`。桌面端独立模式不传，走下载。
+- **搬迁**：
+  - 用 `git mv` 把 `hub/notify/telegram.go`、`webhook.go` 和它们的测试搬到 `server/notify/telegram`、`server/notify/webhook`，改成实现 `plugin.Channel` 等接口，写好 main（`server/cmd/trizano-notify-{telegram,webhook}`）。
+  - webhook 去掉 `text/template`，CUSTOM 模板改成占位符 `{{kind}} {{title}} {{body}} {{location}} {{url}}`，替换成转义好的 JSON 字符串内容（不带外层引号）。
+  - 删除 `hub/notify/lark.go`、`lark_frame.go` 和它们的测试（由 P 包重建为插件）。
+  - `channel.go` 里的 `Notice`、`Ref`、`From` 改用 `plugin` 包的类型。
+- **测试**：
+  - 第一期的 `notify_e2e_test.go`（webhook）和 `notify_telegram_e2e_test.go` 改成走插件。插件程序在 `TestMain` 里从 `./cmd/trizano-notify-{webhook,telegram}` `go build` 到临时目录，作为 `NotifyPluginDir`。
+  - 新增一条兜底测试：一个假的带窗口插件（`server/hub/testdata/fakewindow`，用开发包写），Send 返回 `ErrWindowClosed`，通知进了 webhook。
+  - 新增一条下载测试：假 Release 服务器提供插件文件和 SHA256SUMS，`InstallPlugin` 能装上；校验和不对时报错。
+
+### 10.4 官方插件（P）
+
+- 飞书：从基础提交里的 `hub/notify/lark.go`、`lark_frame.go` 和它们的测试，重建为 `server/notify/lark` 和 `server/cmd/trizano-notify-lark`，改成实现开发包的接口；平台逻辑不改。
+- 字段定义：
+
+| 插件 | 字段 | 能力 |
+|---|---|---|
+| telegram | `bot_token`（secret，必填）；`proxy_url`、`api_base`（advanced） | receive、edit |
+| lark | `app_id`（必填）、`app_secret`（secret，必填）、`api_base`（advanced）；description 写飞书后台的配置步骤 | receive、edit |
+| webhook | `preset`（select：serverchan、lark_bot、wecom_bot、dingtalk、ntfy、custom）、`url`（secret，必填）；`sign_secret`（secret，只在 lark_bot、dingtalk 时显示）；`headers`（text，只在 custom 时显示）；`body_template`（text，只在 custom 时显示） | 无 |
+| weixin | `api_base`（advanced）；description 写 ClawBot 的说明 | receive、bind_qr、window |
+
+  telegram 和 webhook 的字段定义由 H 写，P 照这张表核对。
+- 微信：等另一个会话按内置方式写完 `weixin.go`（第 9 节），再改成插件 `server/notify/weixin`：
+  - context_token 按用户分别保存，Send 时按 `to` 选用；
+  - 窗口状态和游标用 `SaveState` 保存，用 `Window` 上报；
+  - 扫码流程放进 `BindQR`，进展用 `BindProgress` 报，拿到凭据后调 `Bound`。
+- 构建与发布：
+  - `Makefile` 的 `build` 把四个插件构建到 `bin/plugins/`（本机平台），供 `make dev` 用，`make dev` 给 hub 加上 `--notify-plugins bin/plugins`；
+  - `hub-release` 和 `.github/workflows/desktop.yml` 为五个平台构建四个插件，上传到 Release，并计入 SHA256SUMS。
+
+### 10.5 Web（W）
+
+- 设置页改成按插件描述动态生成表单，删掉写死的各渠道表单：
+  - 添加渠道时，先从 `ListPlugins` 里选插件。没安装的显示“下载插件”，点了调 `InstallPlugin`，期间转圈。
+  - 选好插件后，按 `fields` 渲染表单：string 用输入框，secret 用密码框（已设置时占位文字为“已设置，留空不改”），select 用下拉框，text 用多行文本框；`advanced` 的字段折进“高级”；`show_if` 控制显隐；`required` 必填。表单上方用现有的 Markdown 组件渲染插件的 `description`。
+  - 插件有 `window` 能力时，显示兜底渠道下拉框，选项是没有 `window` 能力的其他渠道。
+- 绑定和状态按 capabilities 通用显示：
+  - 有 `receive`、没有 `bind_qr`：显示 `/bind` 码提示。
+  - 有 `bind_qr`：显示二维码提示，就是第二期的 `WeixinBindPrompt`，改成通用组件。
+  - 有 `window`：显示窗口状态。
+- “自定义插件”区：填路径，调 `InstallPlugin{path}` 添加；列出已添加的插件，可以移除。
+- 只跑 tsc。
+
+### 10.6 分包
+
+| 包 | 分支 | 范围 |
+|---|---|---|
+| H | `feat/np-host` | 10.2、10.3 |
+| P | `feat/np-plugins` | 10.4（不含微信）。等 X 交付后再做微信 |
+| W | `feat/np-web` | 10.5 |
+
+三个包都基于 `feat/notify-plugins` 的基础提交。合并顺序：H → P → W，最后迁入微信。

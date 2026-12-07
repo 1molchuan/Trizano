@@ -12,6 +12,16 @@ option java_multiple_files = true;
 // the chat they are bound to. Channels live on this entry only and are not
 // synced to other entries, so one bot is enabled on one entry at a time.
 service NotifyService {
+  // Lists the official plugins of this entry's release, installed or not,
+  // and the programs the owner added as plugins.
+  rpc ListPlugins(ListPluginsRequest) returns (ListPluginsResponse);
+  // Downloads an official plugin of this entry's release and checks it
+  // against the release's SHA256SUMS, or adds a program on this machine as
+  // a plugin. Either way the plugin is started once to learn its form.
+  rpc InstallPlugin(InstallPluginRequest) returns (InstallPluginResponse);
+  // Forgets a program added as a plugin. FAILED_PRECONDITION while a channel
+  // uses it.
+  rpc RemovePlugin(RemovePluginRequest) returns (RemovePluginResponse);
   rpc ListChannels(ListChannelsRequest) returns (ListChannelsResponse);
   rpc CreateChannel(CreateChannelRequest) returns (CreateChannelResponse);
   // Replaces the channel's settings with `channel`'s. Write-only secrets left
@@ -59,6 +69,86 @@ message NotifyChannel {
   // Bots only: the bot as the platform shows it, like "@trizano_bot", learnt
   // when the credentials were checked. Output only.
   string bot = 22;
+  // NotifyPlugin.name of the plugin that runs the channel.
+  string plugin = 23;
+  // Values of the plugin's fields by key. Values of secret fields are
+  // write-only: left out of responses, which list their keys in
+  // secrets_set, and kept when left empty on update.
+  map<string, string> values = 24;
+  repeated string secrets_set = 25;
+  // Name of the channel that takes the notices this one cannot send while
+  // its reply window is closed; empty to only count them. Not a channel
+  // whose plugin has a reply window itself.
+  string fallback_channel = 26;
+}
+
+// NotifyPlugin is a program that connects channels to one platform. The
+// entry starts one process of it per channel.
+message NotifyPlugin {
+  // "telegram", "lark", "webhook", "weixin" for the official plugins;
+  // what the program calls itself for the others.
+  string name = 1;
+  string title = 2;
+  // Markdown shown above the channel form, like the steps to set the
+  // platform up.
+  string description = 3;
+  // Official plugins come with the entry's release and are downloaded on
+  // demand; the others are programs the owner added by path.
+  bool official = 4;
+  // Downloaded or added. Version, fields and capabilities are known only
+  // then.
+  bool installed = 5;
+  // Path of an added program.
+  string path = 6;
+  string version = 7;
+  repeated NotifyField fields = 8;
+  NotifyCapabilities capabilities = 9;
+}
+
+message NotifyCapabilities {
+  // Takes messages from the platform: binds by "/bind <code>" (unless
+  // bind_qr), takes button presses and quoted replies.
+  bool receive = 1;
+  // Rewrites a sent notice once its prompt was answered elsewhere.
+  bool edit = 2;
+  // Binds by scanning a QR code instead of "/bind <code>".
+  bool bind_qr = 3;
+  // May only write within a reply window; reports NotifyChannelStatus.window
+  // and hands what it cannot send to fallback_channel.
+  bool window = 4;
+}
+
+// NotifyField is one input of a channel form.
+message NotifyField {
+  string key = 1;
+  string label = 2;
+  NotifyFieldType type = 3;
+  string placeholder = 4;
+  string help = 5;
+  // NOTIFY_FIELD_TYPE_SELECT only.
+  repeated NotifyFieldOption options = 6;
+  string default_value = 7;
+  bool required = 8;
+  // Shown folded under "高级".
+  bool advanced = 9;
+  // Shown only while the field `show_if_key` has one of `show_if_values`.
+  string show_if_key = 10;
+  repeated string show_if_values = 11;
+}
+
+enum NotifyFieldType {
+  NOTIFY_FIELD_TYPE_UNSPECIFIED = 0;
+  NOTIFY_FIELD_TYPE_STRING = 1;
+  // Write-only, shown masked.
+  NOTIFY_FIELD_TYPE_SECRET = 2;
+  NOTIFY_FIELD_TYPE_SELECT = 3;
+  // Several lines.
+  NOTIFY_FIELD_TYPE_TEXT = 4;
+}
+
+message NotifyFieldOption {
+  string value = 1;
+  string label = 2;
 }
 
 enum NoticeKind {
@@ -187,6 +277,31 @@ enum NotifyChannelState {
   NOTIFY_CHANNEL_STATE_READY = 3;
   NOTIFY_CHANNEL_STATE_ERROR = 4;
 }
+
+message ListPluginsRequest {}
+
+message ListPluginsResponse {
+  repeated NotifyPlugin plugins = 1;
+}
+
+message InstallPluginRequest {
+  oneof source {
+    // An official plugin by name.
+    string name = 1;
+    // A program on the entry's machine.
+    string path = 2;
+  }
+}
+
+message InstallPluginResponse {
+  NotifyPlugin plugin = 1;
+}
+
+message RemovePluginRequest {
+  string name = 1;
+}
+
+message RemovePluginResponse {}
 
 message ListChannelsRequest {}
 

@@ -24,6 +24,13 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// NotifyServiceListPluginsProcedure is the procedure name of the NotifyService's ListPlugins RPC.
+	NotifyServiceListPluginsProcedure = "/trizano.hub.v1.NotifyService/ListPlugins"
+	// NotifyServiceInstallPluginProcedure is the procedure name of the NotifyService's InstallPlugin
+	// RPC.
+	NotifyServiceInstallPluginProcedure = "/trizano.hub.v1.NotifyService/InstallPlugin"
+	// NotifyServiceRemovePluginProcedure is the procedure name of the NotifyService's RemovePlugin RPC.
+	NotifyServiceRemovePluginProcedure = "/trizano.hub.v1.NotifyService/RemovePlugin"
 	// NotifyServiceListChannelsProcedure is the procedure name of the NotifyService's ListChannels RPC.
 	NotifyServiceListChannelsProcedure = "/trizano.hub.v1.NotifyService/ListChannels"
 	// NotifyServiceCreateChannelProcedure is the procedure name of the NotifyService's CreateChannel
@@ -45,6 +52,27 @@ const (
 )
 
 var (
+	notifyServiceListPluginsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_hub_v1_notify_proto.Services().ByName("NotifyService").Methods().ByName("ListPlugins"),
+			Procedure:  NotifyServiceListPluginsProcedure,
+		}
+	})
+	notifyServiceInstallPluginSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_hub_v1_notify_proto.Services().ByName("NotifyService").Methods().ByName("InstallPlugin"),
+			Procedure:  NotifyServiceInstallPluginProcedure,
+		}
+	})
+	notifyServiceRemovePluginSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_hub_v1_notify_proto.Services().ByName("NotifyService").Methods().ByName("RemovePlugin"),
+			Procedure:  NotifyServiceRemovePluginProcedure,
+		}
+	})
 	notifyServiceListChannelsSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -98,6 +126,16 @@ var (
 
 // NotifyServiceClient is a client for the trizano.hub.v1.NotifyService service.
 type NotifyServiceClient interface {
+	// Lists the official plugins of this entry's release, installed or not,
+	// and the programs the owner added as plugins.
+	ListPlugins(context.Context, *v1.ListPluginsRequest) (*v1.ListPluginsResponse, error)
+	// Downloads an official plugin of this entry's release and checks it
+	// against the release's SHA256SUMS, or adds a program on this machine as
+	// a plugin. Either way the plugin is started once to learn its form.
+	InstallPlugin(context.Context, *v1.InstallPluginRequest) (*v1.InstallPluginResponse, error)
+	// Forgets a program added as a plugin. FAILED_PRECONDITION while a channel
+	// uses it.
+	RemovePlugin(context.Context, *v1.RemovePluginRequest) (*v1.RemovePluginResponse, error)
 	ListChannels(context.Context, *v1.ListChannelsRequest) (*v1.ListChannelsResponse, error)
 	CreateChannel(context.Context, *v1.CreateChannelRequest) (*v1.CreateChannelResponse, error)
 	// Replaces the channel's settings with `channel`'s. Write-only secrets left
@@ -126,6 +164,16 @@ func NewNotifyServiceClient(client *connect.Client) NotifyServiceClient {
 
 // NotifyServiceHandler is an implementation of the trizano.hub.v1.NotifyService service.
 type NotifyServiceHandler interface {
+	// Lists the official plugins of this entry's release, installed or not,
+	// and the programs the owner added as plugins.
+	ListPlugins(context.Context, *v1.ListPluginsRequest) (*v1.ListPluginsResponse, error)
+	// Downloads an official plugin of this entry's release and checks it
+	// against the release's SHA256SUMS, or adds a program on this machine as
+	// a plugin. Either way the plugin is started once to learn its form.
+	InstallPlugin(context.Context, *v1.InstallPluginRequest) (*v1.InstallPluginResponse, error)
+	// Forgets a program added as a plugin. FAILED_PRECONDITION while a channel
+	// uses it.
+	RemovePlugin(context.Context, *v1.RemovePluginRequest) (*v1.RemovePluginResponse, error)
 	ListChannels(context.Context, *v1.ListChannelsRequest) (*v1.ListChannelsResponse, error)
 	CreateChannel(context.Context, *v1.CreateChannelRequest) (*v1.CreateChannelResponse, error)
 	// Replaces the channel's settings with `channel`'s. Write-only secrets left
@@ -151,6 +199,9 @@ type NotifyServiceHandler interface {
 func RegisterNotifyServiceHandler(server *connect.Server, svc NotifyServiceHandler) {
 	adapter := notifyServiceHandler{svc: svc}
 	server.Register(
+		connect.Method{Spec: notifyServiceListPluginsSpec(), Handler: adapter.listPlugins},
+		connect.Method{Spec: notifyServiceInstallPluginSpec(), Handler: adapter.installPlugin},
+		connect.Method{Spec: notifyServiceRemovePluginSpec(), Handler: adapter.removePlugin},
 		connect.Method{Spec: notifyServiceListChannelsSpec(), Handler: adapter.listChannels},
 		connect.Method{Spec: notifyServiceCreateChannelSpec(), Handler: adapter.createChannel},
 		connect.Method{Spec: notifyServiceUpdateChannelSpec(), Handler: adapter.updateChannel},
@@ -163,6 +214,18 @@ func RegisterNotifyServiceHandler(server *connect.Server, svc NotifyServiceHandl
 
 // UnimplementedNotifyServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedNotifyServiceHandler struct{}
+
+func (UnimplementedNotifyServiceHandler) ListPlugins(context.Context, *v1.ListPluginsRequest) (*v1.ListPluginsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.hub.v1.NotifyService.ListPlugins is not implemented")
+}
+
+func (UnimplementedNotifyServiceHandler) InstallPlugin(context.Context, *v1.InstallPluginRequest) (*v1.InstallPluginResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.hub.v1.NotifyService.InstallPlugin is not implemented")
+}
+
+func (UnimplementedNotifyServiceHandler) RemovePlugin(context.Context, *v1.RemovePluginRequest) (*v1.RemovePluginResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.hub.v1.NotifyService.RemovePlugin is not implemented")
+}
 
 func (UnimplementedNotifyServiceHandler) ListChannels(context.Context, *v1.ListChannelsRequest) (*v1.ListChannelsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.hub.v1.NotifyService.ListChannels is not implemented")
@@ -194,6 +257,30 @@ func (UnimplementedNotifyServiceHandler) SubmitBindingCode(context.Context, *v1.
 
 type notifyServiceClient struct {
 	client *connect.Client
+}
+
+func (c *notifyServiceClient) ListPlugins(ctx context.Context, req *v1.ListPluginsRequest) (*v1.ListPluginsResponse, error) {
+	var res v1.ListPluginsResponse
+	if err := c.client.CallUnary(ctx, notifyServiceListPluginsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *notifyServiceClient) InstallPlugin(ctx context.Context, req *v1.InstallPluginRequest) (*v1.InstallPluginResponse, error) {
+	var res v1.InstallPluginResponse
+	if err := c.client.CallUnary(ctx, notifyServiceInstallPluginSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *notifyServiceClient) RemovePlugin(ctx context.Context, req *v1.RemovePluginRequest) (*v1.RemovePluginResponse, error) {
+	var res v1.RemovePluginResponse
+	if err := c.client.CallUnary(ctx, notifyServiceRemovePluginSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
 }
 
 func (c *notifyServiceClient) ListChannels(ctx context.Context, req *v1.ListChannelsRequest) (*v1.ListChannelsResponse, error) {
@@ -253,6 +340,42 @@ func (c *notifyServiceClient) SubmitBindingCode(ctx context.Context, req *v1.Sub
 }
 
 type notifyServiceHandler struct{ svc NotifyServiceHandler }
+
+func (h notifyServiceHandler) listPlugins(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListPluginsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListPlugins(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h notifyServiceHandler) installPlugin(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.InstallPluginRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.InstallPlugin(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h notifyServiceHandler) removePlugin(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RemovePluginRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RemovePlugin(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
 
 func (h notifyServiceHandler) listChannels(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
 	var req v1.ListChannelsRequest
