@@ -295,7 +295,7 @@ func (r *Registry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 }
 
 func isProxyForbidden(procedure string) bool {
-	if strings.HasPrefix(procedure, "internal/") {
+	if strings.HasPrefix(procedure, "internal/") || strings.HasPrefix(procedure, "debug/") {
 		return true
 	}
 	switch "/" + procedure {

@@ -73,6 +73,7 @@ hub 的鉴权中间件（`server/hub/hub.go`）采用默认拒绝策略：除明
 
 1. **禁止对外暴露的路径（直接返回 `403`）**：
    - `/nodes/{node}/internal/*`（防止客户端冒充智能体调用内部编排接口）
+   - `/nodes/{node}/debug/*`（节点 `pprof` 接口仅允许经本机属主通道 `run/node.sock` 访问）
    - `SystemService/Shutdown`（仅允许节点本机属主通道 `run/node.sock` 关闭守护进程）
    - `SystemService/OpenControlBridge`（仅限 hub 自身与节点建立跨节点控制桥）
    - `SystemService/SyncRoster`（仅限 hub 自身与节点同步名册）

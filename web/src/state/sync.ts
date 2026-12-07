@@ -7,6 +7,7 @@ import type { Event as NodeEvent } from "@trizano/proto/node/v1/event";
 import type { GetSessionViewResponse, Session } from "@trizano/proto/node/v1/session";
 
 import { getDesktopState, isDesktop } from "~/lib/desktop";
+import { measureSyncEvent, perfEnabled } from "~/lib/perf";
 import { moveLocalPrefs } from "~/lib/prefs";
 import { checkWebBuild } from "~/lib/webBuild";
 import { hub, nodeApi } from "~/rpc/client";
@@ -82,7 +83,12 @@ export async function runSync(signal: AbortSignal) {
       for await (const res of hub.events.watch(cursors, { signal: AbortSignal.any([signal, stalled.signal]) })) {
         clearTimeout(stall);
         stall = setTimeout(() => stalled.abort(), STALL_TIMEOUT_MS);
-        await applyHubEvent(res.event!, cursors, desktop);
+        const ev = res.event!;
+        if (perfEnabled && ev.kind.case !== "heartbeat") {
+          await measureSyncEvent(syncEventType(ev), () => applyHubEvent(ev, cursors, desktop));
+        } else {
+          await applyHubEvent(ev, cursors, desktop);
+        }
         backoff = MIN_BACKOFF_MS;
       }
     } catch (err) {
@@ -97,6 +103,10 @@ export async function runSync(signal: AbortSignal) {
     await new Promise((resolve) => setTimeout(resolve, backoff));
     backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
   }
+}
+
+function syncEventType(ev: HubEvent): string {
+  return ev.kind.case === "nodeEvent" ? `nodeEvent:${ev.kind.value.event!.kind.case ?? "unknown"}` : (ev.kind.case ?? "unknown");
 }
 
 /** Applies an event and moves the cursors past it; a heartbeat moves none. */

@@ -73,6 +73,7 @@ Every client request routed to `/nodes/{node}/<procedure>` passes through two is
 
 1. **Blocked external paths (always return `403`)**:
    - `/nodes/{node}/internal/*` (prevents clients from impersonating agents calling internal orchestration endpoints)
+   - `/nodes/{node}/debug/*` (restricts node `pprof` endpoints to the local owner channel `run/node.sock`)
    - `SystemService/Shutdown` (restricted strictly to the Node's local owner channel `run/node.sock`)
    - `SystemService/OpenControlBridge` (restricted to the Hub itself for cross-Node control bridges)
    - `SystemService/SyncRoster` (restricted to the Hub itself for Roster synchronization)

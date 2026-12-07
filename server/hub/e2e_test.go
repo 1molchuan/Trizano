@@ -476,24 +476,32 @@ func TestProxyBlocksHubOnlyNodeRPCs(t *testing.T) {
 	th := startHub(t, tools(t), hub.Config{})
 	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
 
-	for _, procedure := range []string{
-		nodev1connect.SystemServiceShutdownProcedure,
-		nodev1connect.SystemServiceOpenControlBridgeProcedure,
-		nodev1connect.SystemServiceSyncRosterProcedure,
+	for _, tc := range []struct {
+		method string
+		path   string
+		body   string
+	}{
+		{http.MethodPost, nodev1connect.SystemServiceShutdownProcedure, "{}"},
+		{http.MethodPost, nodev1connect.SystemServiceOpenControlBridgeProcedure, "{}"},
+		{http.MethodPost, nodev1connect.SystemServiceSyncRosterProcedure, "{}"},
+		{http.MethodGet, "/debug/pprof/", ""},
+		{http.MethodGet, "/debug/pprof/heap", ""},
 	} {
-		req, err := http.NewRequestWithContext(th.ctx, http.MethodPost, th.url+"/nodes/"+th.local+procedure, strings.NewReader("{}"))
+		req, err := http.NewRequestWithContext(th.ctx, tc.method, th.url+"/nodes/"+th.local+tc.path, strings.NewReader(tc.body))
 		if err != nil {
 			t.Fatal(err)
 		}
 		req.Header.Set("Authorization", "Bearer "+th.token)
-		req.Header.Set("Content-Type", "application/json")
+		if tc.body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusForbidden {
-			t.Errorf("POST %s: status = %d, want 403", procedure, resp.StatusCode)
+			t.Errorf("%s %s: status = %d, want 403", tc.method, tc.path, resp.StatusCode)
 		}
 	}
 
