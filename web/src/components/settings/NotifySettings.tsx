@@ -1,7 +1,7 @@
 import { clone, create } from "@bufbuild/protobuf";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
-import { CheckIcon, ChevronRightIcon, CopyIcon, InfoIcon, PlusIcon } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { CheckIcon, ChevronRightIcon, CopyIcon, ExternalLinkIcon, InfoIcon, PlusIcon } from "lucide-react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import {
   LarkConfigSchema,
@@ -11,7 +11,10 @@ import {
   TelegramConfigSchema,
   WebhookConfigSchema,
   WebhookPreset,
+  WeixinConfigSchema,
   type NotifyChannel,
+  type NotifyChannelStatus,
+  type NotifyWindow,
 } from "@trizano/proto/hub/v1/notify";
 
 import { Alert, AlertDescription } from "~/components/ui/alert";
@@ -36,6 +39,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/c
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import { Textarea } from "~/components/ui/textarea";
+import { bytesToBase64 } from "~/lib/desktop";
 import { formatElapsed } from "~/lib/format";
 import { getSetting } from "~/lib/settings";
 import { hub } from "~/rpc/client";
@@ -44,7 +48,7 @@ import { attempt, toast } from "~/state/toast";
 
 import { SettingsEmpty, SettingsRow, SettingsSection } from "./SettingsSection";
 
-type ChannelKind = "telegram" | "lark" | "webhook";
+type ChannelKind = "telegram" | "lark" | "weixin" | "webhook";
 
 const NOTICE_KINDS: { value: NoticeKind; label: string; hint: string }[] = [
   { value: NoticeKind.INPUT, label: "等你确认", hint: "权限审批、提问、计划确认" },
@@ -74,6 +78,8 @@ function channelKindLabel(channel: NotifyChannel): string {
       return "Telegram";
     case "lark":
       return "飞书";
+    case "weixin":
+      return "微信";
     case "webhook":
       return `Webhook · ${presetInfo(channel.config.value.preset).label}`;
     default:
@@ -185,12 +191,16 @@ function ChannelStatusBadge({ channel }: { channel: NotifyChannel }) {
 }
 
 function ChannelRow({ channel, onEdit }: { channel: NotifyChannel; onEdit: () => void }) {
-  const isBot = channel.config.case === "telegram" || channel.config.case === "lark";
+  const isWeixin = channel.config.case === "weixin";
+  const isBot = channel.config.case === "telegram" || channel.config.case === "lark" || isWeixin;
   const [toggling, setToggling] = useState(false);
   const [testing, setTesting] = useState(false);
   const [startingBind, setStartingBind] = useState(false);
   // The code StartBinding issued comes back in the channel's status, through NotifyChannelsChanged.
-  const bind = isBot && !channel.binding ? channel.status : undefined;
+  const bind = !isWeixin && isBot && !channel.binding ? channel.status : undefined;
+  const hasWeixinBind =
+    isWeixin && Boolean(channel.status && (channel.status.bindQrPng.length > 0 || channel.status.bindNeedsCode));
+  const canBind = isBot && (!channel.binding || (isWeixin && channel.status?.state === NotifyChannelState.ERROR));
 
   const toggle = async (enabled: boolean) => {
     const next = clone(NotifyChannelSchema, channel);
@@ -247,14 +257,15 @@ function ChannelRow({ channel, onEdit }: { channel: NotifyChannel; onEdit: () =>
       description={
         <div className="flex flex-col gap-0.5">
           {meta.length > 0 && <span>{meta.join(" · ")}</span>}
+          {isWeixin && channel.binding && <WeixinWindowStatus window={channel.status?.window} />}
           {channel.status?.error && <span className="text-destructive-foreground">{channel.status.error}</span>}
         </div>
       }
       control={
         <div className="flex flex-wrap items-center gap-2">
-          {isBot && !channel.binding && (
+          {canBind && (
             <Button size="xs" variant="outline" disabled={startingBind} onClick={() => void startBind()}>
-              {startingBind ? "生成中…" : "绑定"}
+              {startingBind ? "生成中…" : isWeixin ? (channel.binding ? "重新扫码" : "扫码绑定") : "绑定"}
             </Button>
           )}
           <Button
@@ -283,13 +294,15 @@ function ChannelRow({ channel, onEdit }: { channel: NotifyChannel; onEdit: () =>
       {bind?.bindCode && (
         <BindPrompt code={bind.bindCode} expireMs={timestampMs(bind.bindExpireTime!)} bot={channel.bot} />
       )}
+      {hasWeixinBind && channel.status && (
+        <WeixinBindPrompt channelName={channel.name} status={channel.status} rebind={Boolean(channel.binding)} />
+      )}
     </SettingsRow>
   );
 }
 
-function BindPrompt({ code, expireMs, bot }: { code: string; expireMs: number; bot: string }) {
+function useRemainingSeconds(expireMs: number): number {
   const [now, setNow] = useState(() => Date.now());
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     const start = Date.now();
@@ -301,9 +314,139 @@ function BindPrompt({ code, expireMs, bot }: { code: string; expireMs: number; b
       if (current >= expireMs) clearInterval(timer);
     }, 1_000);
     return () => clearInterval(timer);
-  }, [code, expireMs]);
+  }, [expireMs]);
 
-  const remaining = Math.max(0, Math.ceil((expireMs - now) / 1_000));
+  return Math.max(0, Math.ceil((expireMs - now) / 1_000));
+}
+
+function formatWindowRemaining(ms: number): string {
+  const hours = ms / 3_600_000;
+  if (hours >= 1) return `${Math.round(hours)} 小时`;
+  return `${Math.max(1, Math.ceil(ms / 60_000))} 分钟`;
+}
+
+function WeixinWindowStatus({ window: win }: { window?: NotifyWindow }) {
+  const expireMs = win?.expireTime ? timestampMs(win.expireTime) : 0;
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!expireMs) return;
+    const current = Date.now();
+    setNow(current);
+    if (current >= expireMs) return;
+    const timer = setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      if (t >= expireMs) clearInterval(timer);
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [expireMs]);
+
+  if (!win || !expireMs) return <span className="text-warning-foreground">已绑定，给 ClawBot 发一句话以打开通知窗口</span>;
+
+  const remainingMs = expireMs - now;
+  const closed = remainingMs <= 0 || (win.limit > 0 && win.sent >= win.limit) || win.missed > 0;
+  if (closed) {
+    return (
+      <span className="text-warning-foreground">
+        {win.missed > 0
+          ? `窗口已关闭，错过 ${win.missed} 条，给 ClawBot 发任意消息恢复`
+          : "窗口已关闭，给 ClawBot 发任意消息恢复"}
+      </span>
+    );
+  }
+  return (
+    <span>
+      通知窗口还剩 {formatWindowRemaining(remainingMs)} · 已发 {win.sent}/{win.limit}
+    </span>
+  );
+}
+
+function WeixinBindPrompt({
+  channelName,
+  status,
+  rebind,
+}: {
+  channelName: string;
+  status: NotifyChannelStatus;
+  rebind: boolean;
+}) {
+  const expireMs = status.bindExpireTime ? timestampMs(status.bindExpireTime) : 0;
+  const remaining = useRemainingSeconds(expireMs);
+  const [code, setCode] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const qrSrc = useMemo(
+    () => (status.bindQrPng.length > 0 ? `data:image/png;base64,${bytesToBase64(status.bindQrPng)}` : ""),
+    [status.bindQrPng],
+  );
+
+  const submitCode = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = code.trim();
+    if (!trimmed) return;
+    setSubmitting(true);
+    const res = await attempt("提交验证数字失败", () =>
+      hub.notify.submitBindingCode({ name: channelName, code: trimmed }),
+    );
+    setSubmitting(false);
+    if (res) setCode("");
+  };
+
+  const expired = expireMs > 0 && remaining === 0;
+
+  return (
+    <div className="mt-3 flex flex-col gap-3 rounded-lg border border-border bg-muted/40 p-3 text-xs sm:flex-row sm:items-start">
+      {qrSrc && (
+        <img
+          src={qrSrc}
+          alt="微信绑定二维码"
+          className="size-40 shrink-0 rounded-md border border-border bg-white p-2 [image-rendering:pixelated]"
+        />
+      )}
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <span className="text-muted-foreground">
+          {expired
+            ? `二维码已过期，请重新点击「${rebind ? "重新扫码" : "扫码绑定"}」。`
+            : status.bindNeedsCode
+              ? `请填写微信上显示的验证数字并提交${expireMs > 0 ? `（剩余 ${formatElapsed(remaining)}）` : ""}。`
+              : `用微信扫描二维码完成绑定${expireMs > 0 ? `（剩余 ${formatElapsed(remaining)}）` : ""}。`}
+        </span>
+        {status.bindQrUrl && !expired && (
+          <a
+            href={status.bindQrUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex w-fit items-center gap-1 text-foreground underline underline-offset-2 hover:text-primary"
+          >
+            在手机上打开
+            <ExternalLinkIcon className="size-3" />
+          </a>
+        )}
+        {status.bindNeedsCode && !expired && (
+          <form onSubmit={(e) => void submitCode(e)} className="flex items-center gap-2 pt-1">
+            <Input
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              placeholder="输入微信上显示的数字"
+              aria-label="微信验证数字"
+              className="max-w-44 font-mono"
+            />
+            <Button type="submit" size="sm" disabled={submitting || !code.trim()}>
+              {submitting ? "提交中…" : "提交"}
+            </Button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function BindPrompt({ code, expireMs, bot }: { code: string; expireMs: number; bot: string }) {
+  const remaining = useRemainingSeconds(expireMs);
+  const [copied, setCopied] = useState(false);
   const command = `/bind ${code}`;
 
   const copy = async () => {
@@ -334,9 +477,11 @@ function BindPrompt({ code, expireMs, bot }: { code: string; expireMs: number; b
 }
 
 function ChannelDialog({ editing, onClose }: { editing: NotifyChannel | null; onClose: () => void }) {
+  const channels = useAppStore((s) => s.notifyChannels);
   const initialKind: ChannelKind = editing?.config.case ?? "telegram";
   const initialTg = editing?.config.case === "telegram" ? editing.config.value : undefined;
   const initialLark = editing?.config.case === "lark" ? editing.config.value : undefined;
+  const initialWeixin = editing?.config.case === "weixin" ? editing.config.value : undefined;
   const initialWebhook = editing?.config.case === "webhook" ? editing.config.value : undefined;
 
   const [kind, setKind] = useState<ChannelKind>(initialKind);
@@ -354,6 +499,10 @@ function ChannelDialog({ editing, onClose }: { editing: NotifyChannel | null; on
   const [appId, setAppId] = useState(initialLark?.appId ?? "");
   const [appSecret, setAppSecret] = useState("");
   const [larkApiBase, setLarkApiBase] = useState(initialLark?.apiBase ?? "");
+
+  // WeChat fields
+  const [fallbackChannel, setFallbackChannel] = useState(initialWeixin?.fallbackChannel ?? "");
+  const [wxApiBase, setWxApiBase] = useState(initialWeixin?.apiBase ?? "");
 
   // Webhook fields
   const [preset, setPreset] = useState<WebhookPreset>(
@@ -396,6 +545,14 @@ function ChannelDialog({ editing, onClose }: { editing: NotifyChannel | null; on
           appId: appId.trim(),
           appSecret: appSecret.trim(),
           apiBase: larkApiBase.trim(),
+        }),
+      };
+    } else if (kind === "weixin") {
+      config = {
+        case: "weixin",
+        value: create(WeixinConfigSchema, {
+          fallbackChannel,
+          apiBase: wxApiBase.trim(),
         }),
       };
     } else {
@@ -442,6 +599,12 @@ function ChannelDialog({ editing, onClose }: { editing: NotifyChannel | null; on
   const selectedPreset = presetInfo(preset);
   const showSignSecret = preset === WebhookPreset.LARK_BOT || preset === WebhookPreset.DINGTALK;
   const showCustomWebhook = preset === WebhookPreset.CUSTOM;
+  const fallbackOptions = [
+    { value: "", label: "不转发" },
+    ...channels
+      .filter((c) => c.config.case !== "weixin" && c.name !== editing?.name)
+      .map((c) => ({ value: c.name, label: c.title ? `${c.title} · ${channelKindLabel(c)}` : channelKindLabel(c) })),
+  ];
 
   return (
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
@@ -449,7 +612,11 @@ function ChannelDialog({ editing, onClose }: { editing: NotifyChannel | null; on
         <form onSubmit={(e) => void submit(e)} className="flex min-h-0 flex-1 flex-col">
           <DialogHeader>
             <DialogTitle>{editing ? "编辑通知渠道" : "添加通知渠道"}</DialogTitle>
-            <DialogDescription>保存时会校验机器人凭据；凭据字段留空表示不修改。</DialogDescription>
+            <DialogDescription>
+              {kind === "weixin"
+                ? "保存后点击「扫码绑定」用微信扫码登录。"
+                : "保存时会校验机器人凭据；凭据字段留空表示不修改。"}
+            </DialogDescription>
           </DialogHeader>
           <DialogPanel>
             <div className="flex flex-col gap-4">
@@ -458,6 +625,7 @@ function ChannelDialog({ editing, onClose }: { editing: NotifyChannel | null; on
                 <Segmented<ChannelKind> value={kind} onValueChange={setKind} disabled={editing !== null}>
                   <SegmentedItem value="telegram">Telegram</SegmentedItem>
                   <SegmentedItem value="lark">飞书</SegmentedItem>
+                  <SegmentedItem value="weixin">微信</SegmentedItem>
                   <SegmentedItem value="webhook">Webhook</SegmentedItem>
                 </Segmented>
               </div>
@@ -467,7 +635,15 @@ function ChannelDialog({ editing, onClose }: { editing: NotifyChannel | null; on
                 <Input
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder={kind === "telegram" ? "个人 Telegram" : kind === "lark" ? "飞书机器人" : selectedPreset.label}
+                  placeholder={
+                    kind === "telegram"
+                      ? "个人 Telegram"
+                      : kind === "lark"
+                        ? "飞书机器人"
+                        : kind === "weixin"
+                          ? "个人微信"
+                          : selectedPreset.label
+                  }
                 />
               </label>
 
@@ -566,6 +742,60 @@ function ChannelDialog({ editing, onClose }: { editing: NotifyChannel | null; on
                       <li>回调订阅同样选长连接，添加卡片回传交互；</li>
                       <li>发布版本。</li>
                     </ol>
+                  </div>
+                </>
+              )}
+
+              {kind === "weixin" && (
+                <>
+                  <div className="flex flex-col gap-1.5">
+                    <span className="font-medium text-xs">兜底渠道</span>
+                    <Select<string>
+                      value={fallbackChannel}
+                      onValueChange={(v) => setFallbackChannel(v ?? "")}
+                      items={fallbackOptions}
+                    >
+                      <SelectTrigger size="sm" className="w-full" aria-label="兜底渠道">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectPopup align="start" alignItemWithTrigger={false}>
+                        {fallbackOptions.map((o) => (
+                          <SelectItem key={o.value} value={o.value}>
+                            {o.label}
+                          </SelectItem>
+                        ))}
+                      </SelectPopup>
+                    </Select>
+                    <span className="text-muted-foreground text-xs">微信通知窗口关闭时转发到此渠道。</span>
+                  </div>
+
+                  <Collapsible defaultOpen={Boolean(initialWeixin?.apiBase)}>
+                    <CollapsibleTrigger className="flex items-center gap-1 text-muted-foreground text-xs hover:text-foreground [&[data-panel-open]>svg]:rotate-90">
+                      <ChevronRightIcon className="size-3.5 transition-transform" />
+                      高级
+                    </CollapsibleTrigger>
+                    <CollapsiblePanel>
+                      <div className="flex flex-col gap-3 pt-3">
+                        <label className="flex flex-col gap-1.5">
+                          <span className="font-medium text-xs">iLink 地址</span>
+                          <Input
+                            value={wxApiBase}
+                            onChange={(e) => setWxApiBase(e.target.value)}
+                            placeholder="https://ilinkai.weixin.qq.com"
+                            className="font-mono"
+                          />
+                          <span className="text-muted-foreground text-xs">扫码登录入口地址，留空使用官方地址。</span>
+                        </label>
+                      </div>
+                    </CollapsiblePanel>
+                  </Collapsible>
+
+                  <div className="flex flex-col gap-1 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-muted-foreground text-xs">
+                    <span className="font-medium text-foreground">使用说明</span>
+                    <p>
+                      需先在手机微信里开通 ClawBot。机器人只能在你最近一次给它发消息后的 24 小时内发通知，每个窗口约
+                      10 条；窗口关闭期间的通知会转到兜底渠道，下次你给它发消息时补发一条汇总。
+                    </p>
                   </div>
                 </>
               )}
