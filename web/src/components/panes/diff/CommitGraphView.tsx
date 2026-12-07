@@ -49,11 +49,35 @@ interface GraphEntry {
   reqId: number;
 }
 
+/** Keep at most 8 commit graphs (each holds 100+ commits and lane layouts) so switching workspaces or worktrees does not accumulate unbounded history. */
+const MAX_GRAPH_ENTRIES = 8;
+
 const useGraphCache = create<Record<string, GraphEntry>>(() => ({}));
+const graphOrder = new Set<string>();
 /** Saved scrollTop per gitKey so switching Git tabs restores scroll without re-rendering on scroll. */
 const scrollTopByKey = new Map<string, number>();
 
+function touchGraph(key: string) {
+  graphOrder.delete(key);
+  graphOrder.add(key);
+}
+
+function setGraphEntry(key: string, entry: GraphEntry) {
+  touchGraph(key);
+  useGraphCache.setState((s) => {
+    const next: Record<string, GraphEntry> = { ...s, [key]: entry };
+    while (graphOrder.size > MAX_GRAPH_ENTRIES) {
+      const oldest = graphOrder.values().next().value!;
+      graphOrder.delete(oldest);
+      delete next[oldest];
+      scrollTopByKey.delete(oldest);
+    }
+    return next;
+  }, true);
+}
+
 onAppStoreReset(() => {
+  graphOrder.clear();
   useGraphCache.setState(() => ({}), true);
   scrollTopByKey.clear();
 });
@@ -63,21 +87,19 @@ const EMPTY_REMOTES: ReadonlySet<string> = new Set();
 
 async function fetchFirstPage(key: string, nodeId: string, workspace: string, worktree: string, head: string) {
   const reqId = (useGraphCache.getState()[key]?.reqId ?? 0) + 1;
-  useGraphCache.setState({
-    [key]: {
-      commits: [],
-      rows: [],
-      state: EMPTY_STATE,
-      seen: new Set(),
-      skip: 0,
-      hasMore: false,
-      remoteBranches: EMPTY_REMOTES,
-      head,
-      loaded: false,
-      loading: true,
-      error: undefined,
-      reqId,
-    },
+  setGraphEntry(key, {
+    commits: [],
+    rows: [],
+    state: EMPTY_STATE,
+    seen: new Set(),
+    skip: 0,
+    hasMore: false,
+    remoteBranches: EMPTY_REMOTES,
+    head,
+    loaded: false,
+    loading: true,
+    error: undefined,
+    reqId,
   });
   try {
     const [commitsRes, branchesRes] = await Promise.all([
@@ -93,26 +115,24 @@ async function fetchFirstPage(key: string, nodeId: string, workspace: string, wo
     });
     const { rows, state } = layoutCommits(commits);
     const remoteBranches = new Set(branchesRes.branches.filter((b) => b.remote).map((b) => b.name));
-    useGraphCache.setState({
-      [key]: {
-        commits,
-        rows,
-        state,
-        seen,
-        skip: commitsRes.commits.length,
-        hasMore: commitsRes.hasMore,
-        remoteBranches,
-        head,
-        loaded: true,
-        loading: false,
-        error: undefined,
-        reqId,
-      },
+    setGraphEntry(key, {
+      commits,
+      rows,
+      state,
+      seen,
+      skip: commitsRes.commits.length,
+      hasMore: commitsRes.hasMore,
+      remoteBranches,
+      head,
+      loaded: true,
+      loading: false,
+      error: undefined,
+      reqId,
     });
   } catch (err) {
     const cur = useGraphCache.getState()[key];
     if (!cur || cur.reqId !== reqId) return;
-    useGraphCache.setState({ [key]: { ...cur, loading: false, error: ConnectError.from(err).rawMessage } });
+    setGraphEntry(key, { ...cur, loading: false, error: ConnectError.from(err).rawMessage });
   }
 }
 
@@ -120,7 +140,7 @@ async function fetchNextPage(key: string, nodeId: string, workspace: string, wor
   const cur = useGraphCache.getState()[key];
   if (!cur || cur.loading || !cur.hasMore) return;
   const reqId = cur.reqId + 1;
-  useGraphCache.setState({ [key]: { ...cur, loading: true, error: undefined, reqId } });
+  setGraphEntry(key, { ...cur, loading: true, error: undefined, reqId });
   try {
     const res = await nodeApi(nodeId).git.listCommits({
       workspace,
@@ -138,23 +158,21 @@ async function fetchNextPage(key: string, nodeId: string, workspace: string, wor
       return true;
     });
     const { rows: nextRows, state } = layoutCommits(fresh, latest.state);
-    useGraphCache.setState({
-      [key]: {
-        ...latest,
-        commits: [...latest.commits, ...fresh],
-        rows: [...latest.rows, ...nextRows],
-        state,
-        seen,
-        skip: latest.skip + res.commits.length,
-        hasMore: res.hasMore,
-        loading: false,
-        error: undefined,
-      },
+    setGraphEntry(key, {
+      ...latest,
+      commits: [...latest.commits, ...fresh],
+      rows: [...latest.rows, ...nextRows],
+      state,
+      seen,
+      skip: latest.skip + res.commits.length,
+      hasMore: res.hasMore,
+      loading: false,
+      error: undefined,
     });
   } catch (err) {
     const latest = useGraphCache.getState()[key];
     if (!latest || latest.reqId !== reqId) return;
-    useGraphCache.setState({ [key]: { ...latest, loading: false, error: ConnectError.from(err).rawMessage } });
+    setGraphEntry(key, { ...latest, loading: false, error: ConnectError.from(err).rawMessage });
   }
 }
 
@@ -207,6 +225,8 @@ export function CommitGraphView({ scope, nodeId, workspace, worktree }: PaneProp
       scrollTopByKey.set(key, 0);
       if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
       void fetchFirstPage(key, nodeId, workspace.name, worktree, head);
+    } else {
+      touchGraph(key);
     }
   }, [key, nodeId, workspace.name, worktree, repository, head]);
 

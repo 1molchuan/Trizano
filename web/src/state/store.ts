@@ -152,6 +152,7 @@ export function onAppStoreReset(fn: () => void) {
 /** Forgets everything the signed-out device was shown. */
 export function resetAppStore() {
   epoch += 1;
+  clearHiddenTimers();
   useAppStore.setState(initialState);
   behind.clear();
   splitSession.reset();
@@ -197,16 +198,54 @@ export function useDelegatedChildren(nodeId: string, sessionName: string): { nod
   }, [nodes, nodeId, sessionName]);
 }
 
+/** Retain hidden timelines for 90s so quick switches back avoid a refetch while idle sessions free memory. */
+export const TIMELINE_RETAIN_MS = 90_000;
+/** Keep at most 6 hidden timelines (~13 MB at ~2.15 MB/session) so rapid browsing evicts least-recently-used ones. */
+export const MAX_HIDDEN_TIMELINES = 6;
+
 /** How many mounted views show each timeline, by timelineKey. */
 const shown = new Map<string, number>();
+/** Eviction timers for hidden timelines, in least-recently-hidden order. */
+const hiddenTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function evictTimeline(key: string) {
+  const timer = hiddenTimers.get(key);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    hiddenTimers.delete(key);
+  }
+  useAppStore.setState((s) => {
+    if (!(key in s.timelines) && !(key in s.commands)) return s;
+    const { [key]: _, ...timelines } = s.timelines;
+    const { [key]: __, ...commands } = s.commands;
+    return { timelines, commands };
+  });
+}
+
+function clearHiddenTimers() {
+  for (const timer of hiddenTimers.values()) clearTimeout(timer);
+  hiddenTimers.clear();
+}
 
 /** Counts the timeline as shown until the returned function is called. */
 export function showTimeline(key: string): () => void {
+  const timer = hiddenTimers.get(key);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    hiddenTimers.delete(key);
+  }
   shown.set(key, (shown.get(key) ?? 0) + 1);
   return () => {
     const n = shown.get(key)! - 1;
-    if (n === 0) shown.delete(key);
-    else shown.set(key, n);
+    if (n > 0) {
+      shown.set(key, n);
+      return;
+    }
+    shown.delete(key);
+    hiddenTimers.set(key, setTimeout(() => evictTimeline(key), TIMELINE_RETAIN_MS));
+    if (hiddenTimers.size > MAX_HIDDEN_TIMELINES) {
+      evictTimeline(hiddenTimers.keys().next().value!);
+    }
   };
 }
 

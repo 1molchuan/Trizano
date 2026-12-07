@@ -219,6 +219,28 @@ function setOf<K extends "expanded" | "cursor">(key: K, wsKey: string, value: Fi
   useFilesView.setState((s) => ({ [key]: { ...s[key], [wsKey]: value } }));
 }
 
+/** Cap cached directory listings at 200 (~4-5 workspaces of expanded trees) so long sessions do not grow unbounded. */
+const MAX_LISTINGS = 200;
+const listingOrder = new Set<string>();
+
+function touchListing(key: string) {
+  listingOrder.delete(key);
+  listingOrder.add(key);
+}
+
+function putListing(listings: Record<string, Listing>, key: string, listing: Listing): Record<string, Listing> {
+  touchListing(key);
+  const next = { ...listings, [key]: listing };
+  if (listingOrder.size <= MAX_LISTINGS) return next;
+  for (const k of listingOrder) if (!(k in next)) listingOrder.delete(k);
+  for (const k of listingOrder) {
+    if (listingOrder.size <= MAX_LISTINGS) break;
+    listingOrder.delete(k);
+    delete next[k];
+  }
+  return next;
+}
+
 const loading = new Set<string>();
 
 export const filesView = {
@@ -227,7 +249,11 @@ export const filesView = {
     const key = listingKey(wsKey, dir);
     const version = useFilesView.getState().version[wsKey] ?? 0;
     const flight = `${key}@${version}`;
-    if (useFilesView.getState().listings[key]?.version === version || loading.has(flight)) return;
+    if (useFilesView.getState().listings[key]?.version === version) {
+      touchListing(key);
+      return;
+    }
+    if (loading.has(flight)) return;
     loading.add(flight);
     try {
       const res = await nodeApi(nodeId).files.listDirectory({ workspace, path: dir });
@@ -235,7 +261,7 @@ export const filesView = {
       useFilesView.setState((s) =>
         (s.listings[key]?.version ?? -1) > version
           ? s
-          : { listings: { ...s.listings, [key]: { entries: res.entries, truncated: res.truncated, version } } },
+          : { listings: putListing(s.listings, key, { entries: res.entries, truncated: res.truncated, version }) },
       );
     } catch (err) {
       const e = ConnectError.from(err);

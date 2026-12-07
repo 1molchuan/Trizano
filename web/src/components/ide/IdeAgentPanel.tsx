@@ -36,7 +36,7 @@ import type { SubagentRef } from "~/lib/subagents";
 import type { UploadedAttachment } from "~/lib/uploads";
 import { nodeApi } from "~/rpc/client";
 import { annotationsStore, useScopeAnnotations } from "~/state/annotations";
-import { enterEditDraft, updateDraft, useDraft } from "~/state/drafts";
+import { enterEditDraft, revokeDraftPreviews, updateDraft, useDraft } from "~/state/drafts";
 import { panes, useTimelineJump, wsKey } from "~/state/panes";
 import { sessionIdOf, timelineKey, useAppStore, useNode, useSession, useTimeline } from "~/state/store";
 import { loadTimeline, openTimeline, putSession } from "~/state/sync";
@@ -270,6 +270,7 @@ function NewChat({
   const commands = useMemo(() => mergeSkillCommands(agent?.commands ?? [], skills), [agent?.commands, skills]);
   const draftScope = `ide-new:${wsKey(nodeId, workspace.name)}`;
   const { text, attachments } = useDraft(draftScope);
+  useEffect(() => () => revokeDraftPreviews(draftScope), [draftScope]);
 
   const start = async (text: string, atts: UploadedAttachment[]) => {
     const res = await attempt("无法创建会话", () =>
