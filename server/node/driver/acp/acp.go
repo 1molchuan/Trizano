@@ -575,17 +575,33 @@ func (c *conn) closeInput() {
 	}
 }
 
-// syncInput waits until the input worker has processed every message enqueued
-// before this call, preserving order between notifications and RPC responses.
-func (c *conn) syncInput() {
+// runOnInput runs fn on the input worker after every message enqueued before
+// this call has been processed, preserving order with notifications.
+func (c *conn) runOnInput(fn func()) {
 	if c.host == nil {
+		if fn != nil {
+			fn()
+		}
 		return
 	}
 	done := make(chan struct{})
-	c.enqueue(incoming{barrier: done})
+	c.enqueue(incoming{fn: fn, barrier: done})
 	select {
 	case <-done:
 	case <-c.inDone:
+	}
+}
+
+func (c *conn) syncInput() { c.runOnInput(nil) }
+
+// pruneTools drops finished non-task tool entries once a turn ends; running
+// tools and subagent parent tools stay so later updates still resolve them.
+func (c *conn) pruneTools() {
+	for id, it := range c.tools {
+		call := it.GetTool()
+		if call.Status != nodev1.ToolStatus_TOOL_STATUS_RUNNING && call.Kind != nodev1.ToolKind_TOOL_KIND_TASK {
+			delete(c.tools, id)
+		}
 	}
 }
 
@@ -607,6 +623,9 @@ func (c *conn) work() {
 		c.inMu.Unlock()
 		for _, msg := range batch {
 			if msg.barrier != nil {
+				if msg.fn != nil {
+					msg.fn()
+				}
 				close(msg.barrier)
 				continue
 			}
@@ -1068,7 +1087,7 @@ func (c *conn) Send(in driver.Input) error {
 			// The session ends the turn of an agent that exited or closed, and tells why.
 			return
 		}
-		c.syncInput()
+		c.runOnInput(c.pruneTools)
 		c.endStream()
 		c.cancelAllPending(false)
 		c.mu.Lock()
@@ -1566,6 +1585,7 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		if json.Unmarshal(params, &n) == nil && json.Unmarshal(n.Update, &kind) == nil &&
 			kind.SessionUpdate == "turn_completed" && !c.inPrompt.Load() {
 			c.endStream()
+			c.pruneTools()
 		}
 		return nil
 	}
@@ -1694,6 +1714,7 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		// while no session/prompt is in flight (see real/kimi/07-autonomous-turn.jsonl L69).
 		if !c.inPrompt.Load() {
 			c.endStream()
+			c.pruneTools()
 		}
 	case "notice":
 		var u noticeUpdate

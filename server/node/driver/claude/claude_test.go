@@ -1169,3 +1169,72 @@ func TestTaskListTodos(t *testing.T) {
 		t.Fatalf("second turn todos %v", got)
 	}
 }
+
+func TestPruneToolsAfterTurn(t *testing.T) {
+	c := newConn(newFake(), driver.Settings{})
+	longOut, _ := json.Marshal(strings.Repeat("a", 100<<10))
+
+	c.beginTurn()
+	feed(t, c,
+		[]byte(`{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"tool_use","id":"done_1","name":"Read","input":{"file_path":"big.log"}},{"type":"tool_use","id":"bg_1","name":"Bash","input":{"command":"tail -f app.log","description":"Watch logs"}}]}}`),
+		[]byte(`{"type":"user","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"done_1","content":`+string(longOut)+`}]}}`),
+		[]byte(`{"type":"result","subtype":"success","is_error":false}`),
+	)
+
+	if _, ok := c.tools["done_1"]; ok {
+		t.Fatalf("finished tool done_1 still retained in c.tools")
+	}
+	if _, ok := c.tools["bg_1"]; !ok {
+		t.Fatalf("running tool bg_1 was pruned from c.tools")
+	}
+
+	c.beginTurn()
+	events := feed(t, c,
+		[]byte(`{"type":"user","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"bg_1","content":"bg done"}]}}`),
+	)
+	if len(events) != 1 {
+		t.Fatalf("events = %#v, want 1 upsert", events)
+	}
+	call := events[0].(driver.Upsert).Item.GetTool()
+	if call.Title != "Watch logs" || call.Kind != nodev1.ToolKind_TOOL_KIND_SHELL || call.Status != nodev1.ToolStatus_TOOL_STATUS_COMPLETED || call.Output != "bg done" {
+		t.Fatalf("bg_1 after next-turn result = %+v", call)
+	}
+}
+
+func TestBackgroundSubagentAfterParentTurnEnded(t *testing.T) {
+	c := newConn(newFake(), driver.Settings{})
+
+	c.beginTurn()
+	feed(t, c,
+		[]byte(`{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"tool_use","id":"parent_1","name":"Agent","input":{"description":"Explore repo","prompt":"Find callers","run_in_background":true}}]}}`),
+		[]byte(`{"type":"user","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"parent_1","content":"Agent launched in background"}]}}`),
+		[]byte(`{"type":"result","subtype":"success","is_error":false}`),
+	)
+
+	if _, ok := c.tools["parent_1"]; !ok {
+		t.Fatalf("subagent parent tool parent_1 was pruned from c.tools")
+	}
+
+	events := feed(t, c,
+		[]byte(`{"type":"assistant","parent_tool_use_id":"parent_1","message":{"id":"m2","content":[{"type":"tool_use","id":"child_1","name":"Read","input":{"file_path":"main.go"}}]}}`),
+	)
+	var childItem, parentItem *nodev1.Item
+	for _, ev := range events {
+		up, ok := ev.(driver.Upsert)
+		if !ok {
+			continue
+		}
+		switch up.Item.Id {
+		case "child_1":
+			childItem = up.Item
+		case "parent_1":
+			parentItem = up.Item
+		}
+	}
+	if childItem == nil || childItem.ParentToolId != "parent_1" {
+		t.Fatalf("child item = %+v, want ParentToolId=parent_1", childItem)
+	}
+	if parentItem == nil || parentItem.GetTool().GetSubagent().GetToolUses() != 1 {
+		t.Fatalf("parent item = %+v, want Subagent.ToolUses=1", parentItem)
+	}
+}

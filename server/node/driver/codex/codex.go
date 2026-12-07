@@ -586,6 +586,7 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 			return err
 		}
 		c.endTurn()
+		c.pruneItems()
 		turnUsage := c.finishTurnUsage()
 		c.emit(driver.TurnEnded{Err: turnErr(n.Turn, c.failure), Usage: turnUsage})
 		c.usage, c.failure = tokenUsage{}, ""
@@ -780,6 +781,9 @@ func (c *conn) agentNotification(threadID, method string, params json.RawMessage
 			return err
 		}
 		c.agentTurn(threadID, n.Turn.Status)
+		if method == "turn/completed" {
+			c.pruneItems()
+		}
 		return nil
 	case "item/started", "item/completed":
 		t := c.task(threadID)
@@ -852,6 +856,35 @@ func (c *conn) agentNotification(threadID, method string, params json.RawMessage
 func (c *conn) delta(itemID, text string) {
 	if _, ok := c.items[itemID]; ok {
 		c.emit(driver.Delta{Item: itemID, Text: text})
+	}
+}
+
+// pruneItems drops finished items once a turn ends, keeping running tools,
+// subagent parent tools, still-streaming items, and pending prompts.
+func (c *conn) pruneItems() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id, it := range c.items {
+		switch b := it.Body.(type) {
+		case *nodev1.Item_Tool:
+			if b.Tool.Status != nodev1.ToolStatus_TOOL_STATUS_RUNNING && b.Tool.Kind != nodev1.ToolKind_TOOL_KIND_TASK {
+				delete(c.items, id)
+			}
+		case *nodev1.Item_Text:
+			if !b.Text.Streaming {
+				delete(c.items, id)
+			}
+		case *nodev1.Item_Reasoning:
+			if !b.Reasoning.Streaming {
+				delete(c.items, id)
+			}
+		case *nodev1.Item_Prompt:
+			if _, ok := c.pending[id]; !ok {
+				delete(c.items, id)
+			}
+		default:
+			delete(c.items, id)
+		}
 	}
 }
 

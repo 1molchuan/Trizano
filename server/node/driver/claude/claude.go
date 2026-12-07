@@ -413,8 +413,20 @@ func (c *conn) finishTurn(gen uint64) {
 	c.pendingErr = nil
 	c.mu.Unlock()
 
+	c.pruneTools()
 	c.emit(driver.TurnEnded{Err: err, Usage: usage})
 	c.askContext()
+}
+
+// pruneTools drops finished non-task tool entries once a turn ends; running
+// tools and subagent parent tools stay so later updates and child steps resolve them.
+func (c *conn) pruneTools() {
+	for id, it := range c.tools {
+		call := it.GetTool()
+		if call == nil || (call.Status != nodev1.ToolStatus_TOOL_STATUS_RUNNING && call.Kind != nodev1.ToolKind_TOOL_KIND_TASK) {
+			delete(c.tools, id)
+		}
+	}
 }
 
 func (c *conn) Send(in driver.Input) error {
@@ -809,6 +821,7 @@ func (c *conn) result(m *message) {
 		if c.costInitialized && m.TotalCostUSD > c.cost {
 			c.cost = m.TotalCostUSD
 		}
+		c.pruneTools()
 		return
 	}
 
