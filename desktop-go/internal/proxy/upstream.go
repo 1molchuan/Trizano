@@ -37,6 +37,10 @@ const (
 	happyEyeballsDelay       = 250 * time.Millisecond
 	watchPath                = "/trizano.hub.v1.EventService/Watch"
 	watchAnswerTimeout       = 5 * time.Second
+	// maxReplayBodyBytes caps in-memory buffering for multi-entry failover
+	// replay: 4 MiB covers Connect RPCs and small attachments while larger
+	// uploads stream directly without spiking desktop memory.
+	maxReplayBodyBytes = 4 << 20
 )
 
 var protoJSONUnmarshal = protojson.UnmarshalOptions{DiscardUnknown: true}
@@ -59,11 +63,25 @@ func (s *Server) proxyHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Failover replays the request, so buffer the body once.
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		writeText(w, http.StatusBadRequest, fmt.Sprintf("读取请求失败：%v", err))
-		return
+	// Buffer bodies up to maxReplayBodyBytes so failover can replay them;
+	// larger payloads stream directly to a single entry without replay.
+	var body upstreamBody
+	if r.ContentLength > maxReplayBodyBytes {
+		body = upstreamBody{stream: r.Body, contentLength: r.ContentLength}
+	} else {
+		prefix, err := io.ReadAll(io.LimitReader(r.Body, maxReplayBodyBytes+1))
+		if err != nil {
+			writeText(w, http.StatusBadRequest, fmt.Sprintf("读取请求失败：%v", err))
+			return
+		}
+		if len(prefix) > maxReplayBodyBytes {
+			body = upstreamBody{
+				stream:        io.MultiReader(bytes.NewReader(prefix), r.Body),
+				contentLength: r.ContentLength,
+			}
+		} else {
+			body = upstreamBody{buffered: prefix}
+		}
 	}
 
 	hasPageOrigin := len(r.Header.Values("Origin")) > 0
@@ -294,13 +312,16 @@ func viaGroup[T any](
 			failures = append(failures, fmt.Sprintf("%s：%s", entry.Origin, att.unreachable))
 			continue
 		}
+		if att.err != nil {
+			return zero, false, att.err
+		}
 		if i != current {
 			if err := s.rt.Hubs.SetCurrent(route.HubID, entry.Origin); err != nil {
 				return zero, false, err
 			}
 		}
 		s.markReached(route.HubID)
-		return att.value, checked, att.err
+		return att.value, checked, nil
 	}
 	return zero, false, fmt.Errorf("无法连接 Hub：%s", strings.Join(failures, "；"))
 }
@@ -348,6 +369,21 @@ func (s *Server) markUnreachable(hubID string) {
 	s.mu.Unlock()
 }
 
+type upstreamBody struct {
+	buffered      []byte
+	stream        io.Reader
+	contentLength int64
+}
+
+func (b upstreamBody) replayable() bool { return b.stream == nil }
+
+func (b upstreamBody) reader() io.Reader {
+	if b.stream != nil {
+		return b.stream
+	}
+	return bytes.NewReader(b.buffered)
+}
+
 func (s *Server) sendUpstream(
 	ctx context.Context,
 	route store.Route,
@@ -355,7 +391,7 @@ func (s *Server) sendUpstream(
 	pathAndQuery string,
 	headers http.Header,
 	pageOrigin bool,
-	body []byte,
+	body upstreamBody,
 ) (*http.Response, bool, error) {
 	watch := strings.HasPrefix(pathAndQuery, watchPath)
 	client := s.httpClient
@@ -364,9 +400,12 @@ func (s *Server) sendUpstream(
 	}
 
 	resp, checked, err := viaGroup(ctx, s, route, func(reqCtx context.Context, base string) attempt[*http.Response] {
-		req, err := http.NewRequestWithContext(reqCtx, method, base+pathAndQuery, bytes.NewReader(body))
+		req, err := http.NewRequestWithContext(reqCtx, method, base+pathAndQuery, body.reader())
 		if err != nil {
 			return attempt[*http.Response]{err: fmt.Errorf("无法连接 Hub (%s)：%w", base, err)}
+		}
+		if !body.replayable() {
+			req.ContentLength = body.contentLength
 		}
 		for name, vals := range headers {
 			req.Header[name] = append([]string(nil), vals...)
@@ -385,6 +424,12 @@ func (s *Server) sendUpstream(
 			if reqCtx.Err() != nil {
 				return attempt[*http.Response]{err: fmt.Errorf("无法连接 Hub (%s)：%w", base, err)}
 			}
+			if !body.replayable() {
+				if isUnreachableErr(err) || (watch && isTimeoutErr(err)) {
+					s.markUnreachable(route.HubID)
+				}
+				return attempt[*http.Response]{err: fmt.Errorf("无法连接 Hub (%s)：%w", base, err)}
+			}
 			if watch && isTimeoutErr(err) {
 				return attempt[*http.Response]{unreachable: "入口没有应答事件流"}
 			}
@@ -395,6 +440,10 @@ func (s *Server) sendUpstream(
 		}
 		if isGatewayError(resp.StatusCode, resp.Header) {
 			_ = resp.Body.Close()
+			if !body.replayable() {
+				s.markUnreachable(route.HubID)
+				return attempt[*http.Response]{err: fmt.Errorf("无法连接 Hub (%s)：%s", base, resp.Status)}
+			}
 			return attempt[*http.Response]{unreachable: resp.Status}
 		}
 		return attempt[*http.Response]{value: resp}
@@ -488,7 +537,7 @@ func (s *Server) listEntries(ctx context.Context, hubID string) error {
 		return errors.New("指定的 Hub 不存在")
 	}
 	hdr := http.Header{"Content-Type": {"application/json"}}
-	resp, _, err := s.sendUpstream(ctx, route, http.MethodPost, "/trizano.hub.v1.DeviceService/ListEntries", hdr, false, []byte("{}"))
+	resp, _, err := s.sendUpstream(ctx, route, http.MethodPost, "/trizano.hub.v1.DeviceService/ListEntries", hdr, false, upstreamBody{buffered: []byte("{}")})
 	if err != nil {
 		return err
 	}

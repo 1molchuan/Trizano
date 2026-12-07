@@ -20,6 +20,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/
 import { Spinner } from "~/components/ui/spinner";
 import { formatElapsed, formatTokens } from "~/lib/format";
 import { cn } from "~/lib/utils";
+import { visibleInterval } from "~/lib/visibility";
 import { liveSubagentActivity } from "~/lib/workLog";
 import { nodeApi } from "~/rpc/client";
 import { panes } from "~/state/panes";
@@ -123,8 +124,7 @@ function useSeconds(task: Task, running: boolean): number {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!running) return;
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
+    return visibleInterval(() => setNow(Date.now()), 1000);
   }, [running]);
   const end = running ? now : timestampMs(task.endTime!);
   return Math.max(0, (end - timestampMs(task.createTime!)) / 1000);
