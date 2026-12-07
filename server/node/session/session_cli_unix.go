@@ -23,13 +23,7 @@ func writeSessionCLI(dir string, env []string) (string, error) {
 	}
 	b.WriteString("exec \"$TRIZANO_CLI\" \"$@\"\n")
 	path := filepath.Join(dir, "trizano-h3")
-	if err := os.WriteFile(path, []byte(b.String()), 0o700); err != nil {
-		return "", err
-	}
-	if err := os.Chmod(path, 0o700); err != nil {
-		return "", err
-	}
-	return path, nil
+	return path, os.WriteFile(path, []byte(b.String()), 0o700)
 }
 
 func shQuote(s string) string {
