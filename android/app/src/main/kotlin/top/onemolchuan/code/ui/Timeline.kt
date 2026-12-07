@@ -1,5 +1,7 @@
 package top.onemolchuan.code.ui
 
+import android.graphics.Bitmap
+import android.util.LruCache
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -79,9 +81,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -639,7 +643,7 @@ fun ToolDetailSheet(
                         }
                     }
                     if (change.unifiedDiff.isNotBlank()) {
-                        UnifiedDiffView(change.unifiedDiff)
+                        UnifiedDiffView(change.unifiedDiff, modifier = Modifier.heightIn(max = SHEET_DIFF_MAX_HEIGHT))
                     }
                 }
             }
@@ -950,19 +954,62 @@ private fun AttachmentChip(att: Attachment, onLongClick: (() -> Unit)? = null) {
     }
 }
 
+// 16 MiB holds ~20-40 timeline thumbnails at display density without pressuring the app heap.
+private const val ATTACHMENT_THUMB_CACHE_BYTES = 16 * 1024 * 1024
+// Matches AttachmentImage's maxWidth (220dp) so thumbnails decode at ~1:1 screen pixel density.
+private val ATTACHMENT_THUMB_MAX_DP = 220.dp
+// Fullscreen preview ceiling matching ImageViewer.kt so pinch-zoom stays crisp without holding raw 12MP photos.
+private const val ATTACHMENT_FULL_MAX_DIM = 2048
+// Bounds embedded diff height inside the scrollable bottom sheet (~half a phone screen) so LazyColumn gets finite constraints.
+private val SHEET_DIFF_MAX_HEIGHT = 420.dp
+
+private class CachedThumb(val image: ImageBitmap, val byteCount: Int)
+
+private object AttachmentThumbCache {
+    private val cache = object : LruCache<String, CachedThumb>(ATTACHMENT_THUMB_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: CachedThumb): Int = value.byteCount
+    }
+
+    fun get(key: String): ImageBitmap? = cache.get(key)?.image
+
+    fun put(key: String, bitmap: Bitmap): ImageBitmap {
+        val img = bitmap.asImageBitmap()
+        cache.put(key, CachedThumb(img, bitmap.allocationByteCount))
+        return img
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AttachmentImage(hub: Hub, nodeId: String, att: Attachment, onLongClick: (() -> Unit)? = null) {
-    var bitmap by remember(nodeId, att.id) { mutableStateOf<ImageBitmap?>(null) }
-    var failed by remember(nodeId, att.id) { mutableStateOf(false) }
+    val thumbMaxPx = with(LocalDensity.current) { ATTACHMENT_THUMB_MAX_DP.roundToPx() }
+    val cacheKey = "$nodeId:${att.id}:$thumbMaxPx"
+    var bitmap by remember(cacheKey) { mutableStateOf(AttachmentThumbCache.get(cacheKey)) }
+    var failed by remember(cacheKey) { mutableStateOf(false) }
     var preview by remember { mutableStateOf(false) }
+    var fullBitmap by remember(nodeId, att.id) { mutableStateOf<ImageBitmap?>(null) }
 
-    LaunchedEffect(nodeId, att.id) {
+    LaunchedEffect(cacheKey) {
+        if (bitmap != null) return@LaunchedEffect
         val decoded = runCatching {
             val bytes = hub.fetchAttachmentBytes(nodeId, att.id)
-            withContext(Dispatchers.Default) { decodeSampledBitmap(bytes, 1600) }
+            withContext(Dispatchers.Default) {
+                decodeSampledAndroidBitmap(bytes, thumbMaxPx)?.let { AttachmentThumbCache.put(cacheKey, it) }
+            }
         }.getOrNull()
         if (decoded != null) bitmap = decoded else failed = true
+    }
+
+    LaunchedEffect(preview, nodeId, att.id) {
+        if (!preview) {
+            fullBitmap = null
+            return@LaunchedEffect
+        }
+        val decoded = runCatching {
+            val bytes = hub.fetchAttachmentBytes(nodeId, att.id)
+            withContext(Dispatchers.Default) { decodeSampledBitmap(bytes, ATTACHMENT_FULL_MAX_DIM) }
+        }.getOrNull()
+        if (decoded != null) fullBitmap = decoded
     }
 
     if (failed) {
@@ -981,7 +1028,7 @@ private fun AttachmentImage(hub: Hub, nodeId: String, att: Attachment, onLongCli
             contentDescription = att.name,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .sizeIn(maxWidth = 220.dp, maxHeight = 180.dp)
+                .sizeIn(maxWidth = ATTACHMENT_THUMB_MAX_DP, maxHeight = 180.dp)
                 .clip(shape)
                 .border(1.dp, MaterialTheme.colorScheme.outline, shape)
                 .combinedClickable(onClick = { preview = true }, onLongClick = onLongClick),
@@ -990,7 +1037,7 @@ private fun AttachmentImage(hub: Hub, nodeId: String, att: Attachment, onLongCli
     if (preview && bitmap != null) {
         FullscreenImageDialog(
             title = att.name,
-            bitmap = bitmap!!,
+            bitmap = fullBitmap ?: bitmap!!,
             onDismiss = { preview = false },
         )
     }

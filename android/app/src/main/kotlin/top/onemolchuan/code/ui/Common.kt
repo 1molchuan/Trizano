@@ -1,5 +1,6 @@
 package top.onemolchuan.code.ui
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
@@ -220,12 +221,15 @@ fun formatBytes(bytes: Long): String = when {
     else -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
 }
 
-fun decodeSampledBitmap(bytes: ByteArray, maxDim: Int): ImageBitmap? {
+internal fun decodeSampledAndroidBitmap(bytes: ByteArray, maxDim: Int): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     var sample = 1
     while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) sample *= 2
     val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
 }
+
+fun decodeSampledBitmap(bytes: ByteArray, maxDim: Int): ImageBitmap? =
+    decodeSampledAndroidBitmap(bytes, maxDim)?.asImageBitmap()
