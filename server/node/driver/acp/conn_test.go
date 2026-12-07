@@ -125,7 +125,7 @@ func TestHandshakeTimeout(t *testing.T) {
 	c := newConn(silent{}, nil, driver.Spec{Cwd: t.TempDir()})
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	if err := c.openSession(ctx); !errors.Is(err, context.DeadlineExceeded) {
+	if err := c.openSession(ctx, initializeResult{}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("open session: %v", err)
 	}
 }

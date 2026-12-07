@@ -65,7 +65,7 @@ func TestAntigravitySubagentTranscriptAndStatus(t *testing.T) {
 	c.sessionID = parentUUID
 	c.agyHome = homeDir
 	t.Cleanup(func() {
-		c.cancelSubagents()
+		c.cancel()
 		c.emitters.Wait()
 	})
 
