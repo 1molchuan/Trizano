@@ -42,8 +42,10 @@ type command struct {
 }
 
 // timelineIdle is how long a session without an agent process keeps its
-// timeline in memory after it was last asked for anything.
-var timelineIdle = 5 * time.Minute
+// timeline in memory after it was last asked for anything. Two minutes covers
+// quick tab switches and follow-up reads while dropping megabyte-scale
+// histories promptly once the user moves on.
+var timelineIdle = 2 * time.Minute
 
 // agentIdle is how long a session out of a turn, with no task running, keeps
 // its agent process after the agent last reported or the session was last
@@ -439,10 +441,16 @@ func (s *Session) pendingQuestionSummariesLocked() []*nodev1.PendingQuestionSumm
 // items of earlier turns that came later (their subagents' steps).
 func (s *Session) View(ctx context.Context, lastTurns int) (*nodev1.GetSessionViewResponse, error) {
 	var view *nodev1.GetSessionViewResponse
-	err := s.do(ctx, func() error {
+	err := s.look(ctx, func() error {
 		view = &nodev1.GetSessionViewResponse{
 			Session:  proto.Clone(s.data).(*nodev1.Session),
 			Commands: cloneCommands(s.commands),
+		}
+		if lastTurns > 0 && s.index == nil && s.conn == nil {
+			return s.viewTailFromStore(lastTurns, view)
+		}
+		if err := s.wake(); err != nil {
+			return err
 		}
 		// The view leaves out the items of earlier turns: those before the
 		// first of the last turns, and their subagents' later steps.
@@ -482,23 +490,84 @@ func (s *Session) View(ctx context.Context, lastTurns int) (*nodev1.GetSessionVi
 	return view, err
 }
 
+// viewTailFromStore fills view with the last lastTurns turns by streaming
+// stored items through a bounded window so sleeping sessions stay asleep.
+func (s *Session) viewTailFromStore(lastTurns int, view *nodev1.GetSessionViewResponse) error {
+	type turnStart struct {
+		id    string
+		start int
+	}
+	var (
+		window  []*nodev1.Item
+		active  []turnStart
+		seen    = map[string]bool{}
+		earlier = map[string]bool{}
+		totals  = &nodev1.FileChangeTotals{}
+	)
+	err := s.mgr.store.ScanItems(s.id, func(it *nodev1.Item) error {
+		if t, ok := turnOf(it); ok && !seen[t] {
+			seen[t] = true
+			active = append(active, turnStart{id: t, start: len(window)})
+			if len(active) > lastTurns {
+				earlier[active[0].id] = true
+				shift := active[1].start
+				for _, old := range window[:shift] {
+					addChangeTotals(totals, old)
+				}
+				rem := len(window) - shift
+				copy(window, window[shift:])
+				clear(window[rem:])
+				window = window[:rem]
+				copy(active, active[1:])
+				active = active[:len(active)-1]
+				for i := range active {
+					active[i].start -= shift
+				}
+			}
+		}
+		window = append(window, it)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if len(earlier) > 0 {
+		view.EarlierTurns = int32(len(earlier))
+		for _, it := range window {
+			if earlier[it.Turn] {
+				addChangeTotals(totals, it)
+			} else {
+				view.Items = append(view.Items, it)
+			}
+		}
+		view.EarlierChanges = totals
+	} else {
+		view.Items = window
+	}
+	return nil
+}
+
 // changeTotals sums the file changes of the items' tool calls.
 func changeTotals(items []*nodev1.Item) *nodev1.FileChangeTotals {
 	t := &nodev1.FileChangeTotals{}
 	for _, it := range items {
-		for _, c := range it.GetTool().GetFileChanges().GetChanges() {
-			t.Paths = append(slices.DeleteFunc(t.Paths, func(p string) bool { return p == c.Path }), c.Path)
-			for line := range strings.SplitSeq(c.UnifiedDiff, "\n") {
-				switch {
-				case strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++"):
-					t.Additions++
-				case strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---"):
-					t.Deletions++
-				}
+		addChangeTotals(t, it)
+	}
+	return t
+}
+
+func addChangeTotals(t *nodev1.FileChangeTotals, it *nodev1.Item) {
+	for _, c := range it.GetTool().GetFileChanges().GetChanges() {
+		t.Paths = append(slices.DeleteFunc(t.Paths, func(p string) bool { return p == c.Path }), c.Path)
+		for line := range strings.SplitSeq(c.UnifiedDiff, "\n") {
+			switch {
+			case strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++"):
+				t.Additions++
+			case strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---"):
+				t.Deletions++
 			}
 		}
 	}
-	return t
 }
 
 func (s *Session) Send(ctx context.Context, text string, attachmentIDs []string) error {

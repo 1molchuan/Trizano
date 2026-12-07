@@ -465,6 +465,7 @@ func (m *Manager) run(t *Terminal) {
 	t.mu.Lock()
 	t.exited, t.exitCode = true, exitCode
 	t.busy = false
+	t.output = nil
 	for v := range t.viewers {
 		close(v.ch)
 	}

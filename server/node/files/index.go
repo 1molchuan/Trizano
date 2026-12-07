@@ -17,15 +17,18 @@ const (
 	// whichever comes first.
 	maxCandidates = 50_000
 	listTime      = 2 * time.Second
-	// indexTTL is how long a listing is reused, so that typing an @ mention
-	// does not run git on every key.
-	indexTTL = 15 * time.Second
 )
+
+// indexTTL is how long a listing is reused, so that typing an @ mention does
+// not run git on every key; a listing is dropped once it expires, as a large
+// workspace's paths run to megabytes.
+var indexTTL = 15 * time.Second
 
 // Index searches the files of workspaces. Its zero value is ready to use.
 type Index struct {
 	mu       sync.Mutex
 	listings map[string]listing
+	sweep    *time.Timer
 }
 
 // listing is a workspace's searchable paths as of a time.
@@ -70,8 +73,30 @@ func (x *Index) candidates(ctx context.Context, dir string) ([]candidate, error)
 		x.listings = make(map[string]listing)
 	}
 	x.listings[dir] = l
+	if x.sweep == nil {
+		x.sweep = time.AfterFunc(indexTTL, x.evictExpired)
+	}
 	x.mu.Unlock()
 	return l.cands, nil
+}
+
+// evictExpired drops the expired listings and comes back for the rest.
+func (x *Index) evictExpired() {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	next := time.Duration(0)
+	for k, v := range x.listings {
+		left := indexTTL - time.Since(v.time)
+		if left <= 0 {
+			delete(x.listings, k)
+		} else if next == 0 || left < next {
+			next = left
+		}
+	}
+	x.sweep = nil
+	if next > 0 {
+		x.sweep = time.AfterFunc(next, x.evictExpired)
+	}
 }
 
 // list lists the files of the workspace at dir that git does not ignore,

@@ -120,6 +120,10 @@ func (l *Log[E]) prune(now time.Time) {
 		l.bytes -= l.buf[drop].size
 		drop++
 	}
+	if drop == 0 {
+		return
+	}
+	clear(l.buf[:drop])
 	l.buf = l.buf[drop:]
 }
 
