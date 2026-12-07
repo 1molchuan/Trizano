@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/node/driver"
 	"github.com/1molchuan/trizano/server/node/store"
@@ -236,4 +238,82 @@ func TestIdleAgentCloses(t *testing.T) {
 		t.Fatalf("expected turn_start_time cleared after turn, got %v", snap.TurnStartTime)
 	}
 	eventually(t, "the agent to close after its turn", func() bool { return closed(1) })
+}
+
+// TestSleepingViewLastTurns verifies that View(lastTurns=2) on a sleeping
+// session matches the awake View byte-for-byte without loading s.items.
+func TestSleepingViewLastTurns(t *testing.T) {
+	st := openStore(t)
+	d := &fakeDriver{catalog: testCatalog()}
+	first, _ := startManager(t, st, d)
+	eventually(t, "the catalog", func() bool {
+		a, _ := first.agent("fake")
+		return len(a.Models) > 0
+	})
+	s, created := create(t, first, &nodev1.CreateSessionRequest{Text: "long"})
+	c := d.conn(0)
+	has := func(id string) func() bool {
+		return func() bool {
+			v, _ := s.View(t.Context(), 0)
+			return slices.ContainsFunc(v.Items, func(it *nodev1.Item) bool { return it.Id == id })
+		}
+	}
+	edit := func(id, parent, path, diff string) *nodev1.Item {
+		return &nodev1.Item{Id: id, ParentToolId: parent, Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{Name: "Edit", Detail: &nodev1.ToolCall_FileChanges{
+			FileChanges: &nodev1.FileChangesDetail{Changes: []*nodev1.FileChange{{Path: path, UnifiedDiff: diff}}},
+		}}}}
+	}
+	c.emit(
+		driver.Upsert{Item: &nodev1.Item{Id: "agent", Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{Name: "Agent"}}}},
+		driver.Upsert{Item: edit("edit", "", "a.go", "--- a/a.go\n+++ b/a.go\n@@ -1 +1,2 @@\n-x\n+y\n+z\n")},
+	)
+	eventually(t, "the tool calls", has("edit"))
+	if _, err := s.Interrupt(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, s, nodev1.SessionState_SESSION_STATE_IDLE)
+	for _, text := range []string{"two", "three"} {
+		if err := s.Send(t.Context(), text, nil); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "turn "+text, func() bool {
+			v, _ := s.View(t.Context(), 0)
+			return v.Session.State == nodev1.SessionState_SESSION_STATE_IDLE &&
+				slices.ContainsFunc(v.Items, func(it *nodev1.Item) bool { return it.GetText().GetText() == "done: "+text })
+		})
+	}
+	c.emit(driver.Upsert{Item: edit("step", "agent", "b.go", "+q\n")})
+	eventually(t, "the subagent's step", has("step"))
+	first.Close()
+
+	m := newManagerOn(t, st)
+	s, err := m.Get(created.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asleepView, err := s.View(t.Context(), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var itemsNil bool
+	s.look(t.Context(), func() error {
+		itemsNil = s.items == nil && s.index == nil
+		return nil
+	})
+	if !itemsNil {
+		t.Fatal("View(lastTurns=2) woke a sleeping session")
+	}
+	if _, err := s.View(t.Context(), 0); err != nil {
+		t.Fatal(err)
+	}
+	if asleep(s) {
+		t.Fatal("View(0) did not wake the session")
+	}
+	awakeView, err := s.View(t.Context(), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !proto.Equal(asleepView, awakeView) {
+		t.Fatalf("sleeping View(2) != awake View(2):\nasleep: %v\nawake:  %v", asleepView, awakeView)
+	}
 }

@@ -18,19 +18,32 @@ const (
 	maxCandidates = 50_000
 	listTime      = 2 * time.Second
 	// indexTTL is how long a listing is reused, so that typing an @ mention
-	// does not run git on every key.
+	// does not run git on every key; expired entries are swept once it elapses.
 	indexTTL = 15 * time.Second
+	// maxCachedDirs bounds concurrent workspace listings; 8 covers active
+	// worktrees without letting multi-megabyte path slices accumulate across repos.
+	maxCachedDirs = 8
 )
 
 // Index searches the files of workspaces. Its zero value is ready to use.
 type Index struct {
+	ttl      time.Duration
 	mu       sync.Mutex
 	listings map[string]listing
+	sweep    *time.Timer
+}
+
+func (x *Index) entryTTL() time.Duration {
+	if x.ttl > 0 {
+		return x.ttl
+	}
+	return indexTTL
 }
 
 // listing is a workspace's searchable paths as of a time.
 type listing struct {
 	time  time.Time
+	used  time.Time
 	cands []candidate
 }
 
@@ -54,24 +67,71 @@ func (x *Index) Search(ctx context.Context, dir, query string, limit int) ([]*no
 
 // candidates returns the workspace's paths, listed at most indexTTL ago.
 func (x *Index) candidates(ctx context.Context, dir string) ([]candidate, error) {
+	ttl := x.entryTTL()
 	x.mu.Lock()
 	l, ok := x.listings[dir]
-	x.mu.Unlock()
-	if ok && time.Since(l.time) < indexTTL {
+	if ok && time.Since(l.time) < ttl {
+		l.used = time.Now()
+		x.listings[dir] = l
+		x.mu.Unlock()
 		return l.cands, nil
 	}
+	x.mu.Unlock()
 	files, err := list(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
-	l = listing{time.Now(), withDirectories(files)}
+	now := time.Now()
+	l = listing{time: now, used: now, cands: withDirectories(files)}
 	x.mu.Lock()
+	for k, v := range x.listings {
+		if now.Sub(v.time) >= ttl {
+			delete(x.listings, k)
+		}
+	}
 	if x.listings == nil {
 		x.listings = make(map[string]listing)
 	}
 	x.listings[dir] = l
+	for len(x.listings) > maxCachedDirs {
+		var oldest string
+		var oldestAt time.Time
+		for k, v := range x.listings {
+			if oldest == "" || v.used.Before(oldestAt) {
+				oldest, oldestAt = k, v.used
+			}
+		}
+		delete(x.listings, oldest)
+	}
+	if x.sweep == nil {
+		x.sweep = time.AfterFunc(ttl, x.evictExpired)
+	}
 	x.mu.Unlock()
 	return l.cands, nil
+}
+
+func (x *Index) evictExpired() {
+	ttl := x.entryTTL()
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	now := time.Now()
+	var next time.Duration
+	for k, v := range x.listings {
+		rem := ttl - now.Sub(v.time)
+		if rem <= 0 {
+			delete(x.listings, k)
+			continue
+		}
+		if next == 0 || rem < next {
+			next = rem
+		}
+	}
+	if len(x.listings) == 0 {
+		x.listings = nil
+		x.sweep = nil
+		return
+	}
+	x.sweep = time.AfterFunc(next, x.evictExpired)
 }
 
 // list lists the files of the workspace at dir that git does not ignore,

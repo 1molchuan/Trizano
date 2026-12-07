@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"testing"
+	"time"
 )
 
 func searchPaths(t *testing.T, x *Index, dir, query string) []string {
@@ -60,5 +61,31 @@ func TestSearchWalk(t *testing.T) {
 	var fresh Index
 	if got := searchPaths(t, &fresh, dir, "later"); !slices.Equal(got, []string{"later.txt"}) {
 		t.Errorf("a new index finds %v", got)
+	}
+}
+
+func TestIndexExpiryEviction(t *testing.T) {
+	dir := workspace(t, map[string]string{"a.txt": ""})
+	x := Index{ttl: 40 * time.Millisecond}
+	if got := searchPaths(t, &x, dir, ""); !slices.Equal(got, []string{"a.txt"}) {
+		t.Fatalf("paths %v, want [a.txt]", got)
+	}
+	write(t, dir, "b.txt", "")
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		x.mu.Lock()
+		evicted := len(x.listings) == 0 && x.sweep == nil
+		x.mu.Unlock()
+		if evicted {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("expired listing was not evicted")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := searchPaths(t, &x, dir, ""); !slices.Equal(got, []string{"a.txt", "b.txt"}) {
+		t.Fatalf("paths after eviction %v, want [a.txt b.txt]", got)
 	}
 }

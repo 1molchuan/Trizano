@@ -113,3 +113,29 @@ func TestSlowSubscriberOverflows(t *testing.T) {
 		t.Fatalf("err %v", sub.Err())
 	}
 }
+
+func TestPruneClearsDroppedSlots(t *testing.T) {
+	type ptrEv struct {
+		seq uint64
+		p   *int
+	}
+	l := New[ptrEv](10, time.Hour, func(ptrEv) int { return 1 })
+	for i := range 3 {
+		v := i + 1
+		l.Append(func(seq uint64) ptrEv { return ptrEv{seq: seq, p: &v} })
+	}
+	l.mu.Lock()
+	backing := l.buf
+	l.buf[0].at = time.Now().Add(-2 * time.Hour)
+	l.mu.Unlock()
+
+	sub := l.Subscribe(0, l.Boot())
+	sub.Close()
+
+	if backing[0] != (entry[ptrEv]{}) {
+		t.Fatalf("dropped slot not cleared: %+v", backing[0])
+	}
+	if backing[1].data.p == nil || backing[2].data.p == nil {
+		t.Fatalf("retained slots unexpectedly cleared: %+v", backing[1:])
+	}
+}

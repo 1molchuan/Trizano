@@ -421,6 +421,30 @@ func (s *Store) Items(sessionID string) ([]*nodev1.Item, error) {
 	return collect(rows, func() *nodev1.Item { return new(nodev1.Item) })
 }
 
+// ScanItems visits the session's items in timeline order without holding the
+// full slice in memory.
+func (s *Store) ScanItems(sessionID string, fn func(*nodev1.Item) error) error {
+	rows, err := s.db.Query(`SELECT data FROM items WHERE session_id = ? ORDER BY ord`, sessionID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var data []byte
+		if err := rows.Scan(&data); err != nil {
+			return err
+		}
+		it := new(nodev1.Item)
+		if err := proto.Unmarshal(data, it); err != nil {
+			return err
+		}
+		if err := fn(it); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
 // PutItem replaces the item where it is in the session's timeline, or puts
 // a new one after the last.
 func (s *Store) PutItem(sessionID string, it *nodev1.Item) error {
