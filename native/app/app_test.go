@@ -110,7 +110,6 @@ func TestPagesToComeShowAPlaceholderAndGoBack(t *testing.T) {
 	tt, _, n := win(t, 1200, 800, func() {})
 	for route, title := range map[string]string{
 		"/ide": "IDE", "/ide/mac-mini/trizano?session=s1": "IDE",
-		"/?node=vps&workspace=workspaces%2Fsite": "新建会话",
 	} {
 		n.Go(nav.SessionOf(state.SessionKey{Node: "mac-mini", Session: "s1"}))
 		n.Go(nav.Parse(route))
@@ -140,7 +139,8 @@ func TestUsageRouteShowsTheUsagePage(t *testing.T) {
 
 func TestNarrowWindowOpensTheSidebarAsADrawer(t *testing.T) {
 	tt, _, n := win(t, 390, 800, func() {})
-	if tt.HasText("整理周报") || !tt.HasText("新建会话") {
+	// The sidebar is away: "部署脚本" is in its list alone.
+	if tt.HasText("部署脚本") || !tt.HasExactText("新会话位置") {
 		t.Fatalf("the page first: %q", tt.Texts())
 	}
 	click(t, tt, "显示侧栏")

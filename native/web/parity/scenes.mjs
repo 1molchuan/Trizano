@@ -1254,19 +1254,17 @@ export default [
   {
     name: "import",
     title: "发现并导入本机 CLI 会话对话框",
-    web: async (w, { wide }) => {
-      await w.open("置顶的会话");
-      if (!wide) await w.page.getByRole("button", { name: "Toggle Sidebar" }).click();
-      // The sidebar's folder: first in the page, last as a phone's sheet.
-      const folder = w.page.getByText("demo-docs", { exact: true });
-      await (wide ? folder.first() : folder.last()).click({ button: "right" });
-      await w.click("导入本机 CLI 会话…");
+    // A phone's header buttons have no words to find them by.
+    wideOnly: true,
+    // From the new session page, in the first workspace of the machine.
+    web: async (w) => {
+      await w.home();
+      await w.click("导入本机会话");
       await w.see(/共发现 [1-9]/);
     },
     native: async (n) => {
-      await n.open("置顶的会话");
-      await n.see("置顶的会话 的操作");
-      await n.page.evaluate(() => trizanoSession("import"));
+      await n.home();
+      await n.click("导入本机会话");
       await n.see(/共发现 [1-9]/);
     },
   },
@@ -1493,6 +1491,114 @@ export default [
       if (i > 1) await n.see("移除引用 #1");
     },
   })),
+  // The page of a new session.
+  {
+    name: "new-session",
+    title: "新会话页",
+    web: async (w) => {
+      await w.home();
+      await w.see("最近会话");
+    },
+    native: async (n) => {
+      await n.home();
+      await n.see("最近会话");
+    },
+  },
+  {
+    name: "new-session-typed",
+    title: "新会话页，写了一段话",
+    web: async (w) => {
+      await w.home();
+      await w.page.locator("[contenteditable=true]").click();
+      await w.type("给登录页加一个忘记密码的链接");
+    },
+    native: async (n) => {
+      await n.home();
+      // The input takes text once the machine's state has come.
+      await n.see("最近会话");
+      await n.click("消息");
+      await n.type("给登录页加一个忘记密码的链接");
+    },
+  },
+  {
+    name: "new-session-machine",
+    title: "新会话页，打开机器菜单",
+    web: async (w) => {
+      await w.home();
+      await w.page.getByRole("button", { name: "选择机器" }).click();
+      await w.page.getByRole("menuitemradio").first().waitFor();
+    },
+    native: async (n) => {
+      await n.home();
+      // The machine's state has come once the sessions show.
+      await n.see("最近会话");
+      await n.click("选择机器");
+      await n.still();
+    },
+  },
+  {
+    name: "new-session-workspace",
+    title: "新会话页，打开工作区菜单",
+    web: async (w) => {
+      await w.home();
+      await w.page.getByRole("button", { name: "选择工作区" }).click();
+      await w.see("demo-docs");
+    },
+    native: async (n) => {
+      await n.home();
+      // The machine's state has come once the sessions show.
+      await n.see("最近会话");
+      await n.click("选择工作区");
+      await n.still();
+    },
+  },
+  {
+    name: "new-session-model",
+    title: "新会话页，打开模型选择器",
+    web: async (w) => {
+      await w.home();
+      await w.page.getByRole("button", { name: /^模型：/ }).click();
+      await w.page.getByRole("combobox", { name: "搜索模型" }).waitFor();
+    },
+    native: async (n) => {
+      await n.home();
+      await n.see("最近会话");
+      await n.click(/^模型：/);
+      await n.see("搜索模型");
+    },
+  },
+  {
+    name: "new-session-worktree",
+    title: "新会话页，指定了要新建的 Worktree",
+    web: async (w, o) => {
+      await w.page.goto(`${o.hub}/?${newSessionQuery(o)}`);
+      // The machine's state has come once the input takes text.
+      await w.see("最近会话");
+      await w.see("将在 Worktree 中新建：");
+    },
+    native: async (n, o) => {
+      await n.home();
+      await n.page.evaluate((r) => (location.href = r), `${o.hub}/native/#/?${newSessionQuery(o)}`);
+      await n.see("最近会话");
+      await n.see("取消指定 Worktree");
+      await n.still();
+    },
+  },
+  {
+    name: "new-session-discussion",
+    title: "新会话页，选了讨论室（设置还在迁移中）",
+    web: async (w) => {
+      await w.home();
+      await w.click("讨论室");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.home();
+      await n.see("最近会话");
+      await n.click("讨论室");
+      await n.still();
+    },
+  },
   ...editorScenes,
   // Around the composer: the model picker, the permission mode.
   {
@@ -1903,6 +2009,12 @@ async function terminalPane(d, native) {
   await d.page.keyboard.press("Control+`");
   await d.see("终端 2");
   await d.page.waitForTimeout(1500);
+}
+
+// newSessionQuery is the route's query that has the new session page start in
+// demo-docs, to make a worktree.
+function newSessionQuery({ node, seed }) {
+  return new URLSearchParams({ node, workspace: seed.workspaces["demo-docs"], worktree: "/tmp/demo-docs-wt" }).toString();
 }
 
 // addWorkspace opens the web client's add-workspace dialog; narrow, the

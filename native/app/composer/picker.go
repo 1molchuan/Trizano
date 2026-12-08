@@ -102,6 +102,9 @@ type PickerOptions struct {
 	// through Handoff, or switches to none when Handoff is nil.
 	Locked  string
 	Handoff func(agent string)
+	// NativeCLI starts the agent's own CLI in a terminal, as a button of the
+	// footer; nil, no button.
+	NativeCLI func(agent *nodev1.Agent)
 	// Busy says a choice is on its way.
 	Busy func() bool
 	// Footer is the footer it is in.
@@ -775,7 +778,10 @@ func (b *body) footer() {
 	ui.DynamicOn(b.shown, func(sh shown) {
 		l := layoutOf(optionsOf(sh.agent, sh.model))
 		warn := sh.agent.GetWarning()
-		if l.speed == nil && len(l.toggles) == 0 && len(l.switches) == 0 && warn == "" {
+		// The action is the chosen agent's, not the model highlighted.
+		chosen := b.agent.Peek()
+		action := b.o.NativeCLI != nil && chosen.GetUnavailableReason() == ""
+		if l.speed == nil && len(l.toggles) == 0 && len(l.switches) == 0 && warn == "" && !action {
 			return
 		}
 		values := func() map[string]string { return b.target.Get().Options }
@@ -815,6 +821,18 @@ func (b *body) footer() {
 				ui.Row().Style(warning).Children(func() {
 					icon.Of(icon.TriangleAlert, 14).Style(s.Margin(1, 0, 0, 0))
 					ui.Text(warn).Style(s.MaxLines(3), s.MinWidth(0)).Selectable()
+				})
+			}
+			if action {
+				title := "在独立终端启动 " + chosen.GetTitle() + " 原版 CLI"
+				ui.Button("").Label("原版 CLI").Tooltip(title).Style(theme.Ghost, theme.ButtonXS, s.TextColor(s.Palette.TextMuted), s.NoShrink(true),
+					s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)), s.Margin(0, 0, 0, marginOf(warn == ""))).
+					OnClick(func() {
+						b.close()
+						b.o.NativeCLI(chosen)
+					}).Children(func() {
+					icon.Of(icon.SquareTerminal, 14)
+					ui.Text("原版 CLI")
 				})
 			}
 		})
@@ -860,4 +878,13 @@ func toggleSwitch(title, tip string, value func() bool, flip func(bool)) {
 			}))
 		})
 	})
+}
+
+// marginOf is auto while on, the margin that pushes a button to the end of
+// its row; else none.
+func marginOf(on bool) float32 {
+	if on {
+		return s.AutoMargin
+	}
+	return 0
 }

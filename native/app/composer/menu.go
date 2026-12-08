@@ -177,6 +177,10 @@ func (mn *menu) skills() *ui.Signal[[]*nodev1.Skill] {
 	ui.Watch(func() string { return k.se.Info.Get().GetWorkspace() }, func(ws, _ string) {
 		at := k.se.Key.Node + "/" + ws
 		sig.Set(skillsCache[at])
+		// A page of a new session may have no machine or workspace yet.
+		if k.se.Key.Node == "" || ws == "" {
+			return
+		}
 		var res *nodev1.ListSkillsResponse
 		k.scope.Do(func(ctx context.Context) error {
 			var err error
