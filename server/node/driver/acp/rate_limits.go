@@ -41,6 +41,9 @@ type agyUsageOutput struct {
 					Window            string  `json:"window"`
 					RemainingFraction float64 `json:"remaining_fraction"`
 					ResetTime         string  `json:"reset_time"`
+					// Set on the 5h bucket while the weekly limit is hit;
+					// such a bucket has no reset_time.
+					Disabled bool `json:"disabled"`
 				} `json:"buckets"`
 			} `json:"groups"`
 		} `json:"data"`
@@ -58,6 +61,9 @@ func parseAntigravityUsage(raw []byte, now time.Time) (*nodev1.AgentRateLimits, 
 	var windows []*nodev1.RateLimitWindow
 	for _, g := range u.Command.Data.Groups {
 		for _, b := range g.Buckets {
+			if b.Disabled {
+				continue
+			}
 			var mins int32
 			switch b.Window {
 			case "5h":
