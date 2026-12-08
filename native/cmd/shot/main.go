@@ -9,6 +9,7 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"image/png"
 	"log"
 	"os"
@@ -21,6 +22,8 @@ import (
 
 	"github.com/1molchuan/trizano/native/app"
 	"github.com/1molchuan/trizano/native/app/connect"
+	"github.com/1molchuan/trizano/native/app/settings"
+	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/client"
 	"github.com/1molchuan/trizano/native/fixture"
@@ -37,12 +40,23 @@ func main() {
 	h := flag.Float64("h", 800, "height in DIPs")
 	scale := flag.Float64("scale", 1, "device pixels per DIP")
 	dark := flag.Bool("dark", false, "dark appearance")
+	variant := flag.String("variant", "", "the preset palette, as the theme picker names it")
+	bg := flag.String("bg", "", "a custom background color, #rrggbb")
+	accent := flag.String("accent", "", "a custom accent color, #rrggbb")
 	pairing := flag.Bool("connect", false, "the pairing screen")
 	pair := flag.Bool("pair", false, "the pairing screen showing a code")
 	flag.Parse()
 
+	// The palette is chosen in a store of the shot's own, not the device's.
+	st := store.NewMemory()
+	if *variant != "" {
+		st.Local.Set("trizano:theme-variant", *variant)
+	}
+	if *bg != "" || *accent != "" {
+		st.Local.Set("trizano:custom-colors", fmt.Sprintf(`{"background":%q,"accent":%q}`, *bg, *accent))
+	}
 	tt := ui.NewTester(func() {
-		theme.Use()
+		theme.UseIn(st, settings.New(st))
 		if *pairing || *pair {
 			connect.View(func(*client.Hub) {})
 			return

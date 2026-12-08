@@ -25,7 +25,7 @@ var (
 	// The composer keeps to the chat's column in the lane's gutters, pb-2.5
 	// above the window's edge.
 	lane   = s.Align(s.Center)
-	column = s.Of(s.Width(s.Fill), s.MaxWidth(theme.ChatWidth))
+	column = s.Of(s.Width(s.Fill), s.MaxWidth(theme.ChatMax))
 	queue  = s.Of(s.Gap(4), s.Margin(0, 0, 8, 0))
 	queued = s.Of(s.Gap(8), s.Padding(6, 12), s.Radius(theme.RadiusLG), s.Background(s.Palette.SurfaceHover), theme.TextSM)
 	muted  = s.TextColor(s.Palette.TextMuted)

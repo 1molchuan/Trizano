@@ -16,9 +16,10 @@ const (
 	TopBar = 48
 	// SidebarWidth is the sidebar's 16rem.
 	SidebarWidth = 256
-	// ChatWidth is --chat-content-max-width, the timeline's and the
-	// composer's column.
-	ChatWidth = 768
+	// ChatWidth is --chat-content-max-width at the "comfortable" setting, 46rem
+	// (index.css's own 48rem never shows: useSettingsEffects always sets it);
+	// ChatMax is the column's width as the setting has it.
+	ChatWidth = 736
 	// The chat column's gutter (.chat-lane): 0.75rem, and 3rem from a
 	// window 640 wide (Tailwind's sm).
 	LaneNarrow, LaneWide, LaneBreak = 12, 48, 640
@@ -58,10 +59,10 @@ var (
 		s.Pressed(s.Background(s.Palette.Surface.Alpha(0.8))),
 	)
 	Outline = s.Of(button,
-		s.Background(fieldFace), s.BorderColor(Input), s.TextColor(s.Palette.Text),
+		s.Background(outlineFace), s.BorderColor(Input), s.TextColor(s.Palette.Text),
 		s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: ShadowXS}),
-		s.Hover(s.Background(s.LightDark(s.Hex("#0f172a07"), s.RGBA(255, 255, 255, 0.068)))),
-		s.Pressed(s.Background(s.LightDark(s.Hex("#0f172a07"), s.RGBA(255, 255, 255, 0.068)))),
+		s.Hover(s.Background(outlineHover)),
+		s.Pressed(s.Background(outlineHover)),
 	)
 	Ghost = s.Of(button,
 		s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(s.Palette.Text),
@@ -74,9 +75,28 @@ var (
 	ButtonIconSM = s.Of(s.Width(28), s.Height(28), s.Padding(0))
 )
 
-// The face of fields and outline buttons: the popover's, and in the dark
-// --input at 32% (64% for a hovered button).
-var fieldFace = s.LightDark(s.Hex("#ffffff"), s.RGBA(255, 255, 255, 0.034))
+// The faces of outline buttons (the popover's, and in the dark --input at 32%)
+// and of fields (the background's, and the same in the dark), and the hover of
+// an outline button (--accent at 50%, and in the dark --input at 64%).
+var (
+	outlineFace  = dyn(func(v Vars, dark bool) s.Color { return darkInput(v, dark, "--popover", 0.32) })
+	fieldFace    = dyn(func(v Vars, dark bool) s.Color { return darkInput(v, dark, "--background", 0.32) })
+	outlineHover = dyn(func(v Vars, dark bool) s.Color {
+		if dark {
+			return v.Color("--input").Alpha(0.64)
+		}
+		return v.Color("--accent").Alpha(0.5)
+	})
+)
+
+// darkInput is the property in a light palette and --input faded to a in a
+// dark one.
+func darkInput(v Vars, dark bool, light string, a float32) s.Color {
+	if dark {
+		return v.Color("--input").Alpha(a)
+	}
+	return v.Color(light)
+}
 
 // Field is a text field as web/src/components/ui/input.tsx draws it: a
 // border of --input, which the focus turns to --ring with a halo of it.
@@ -103,5 +123,5 @@ var (
 	// CodeBox is a block of a command and its output: .bg-code, a faint
 	// border, text-xs on 20 in the code font.
 	CodeBox = s.Of(s.Radius(RadiusLG), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(0.6)), s.Background(Code),
-		s.Padding(10, 12), s.Gap(6), TextXS, s.FixedLineHeight(20), s.TextColor(codeFg), s.BreakAll(true))
+		s.Padding(10, 12), s.Gap(6), TextXS, s.FixedLineHeight(20), s.Font(codeFont), s.TextColor(codeFg), s.BreakAll(true))
 )

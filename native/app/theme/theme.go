@@ -1,7 +1,12 @@
-// Package theme is the web client's look as MyGo's: the theme it shows by
-// default ("codex" in web/src/hooks/useTheme.ts, over :root of
-// web/src/index.css), light and dark, its fonts, and the styles its
-// components share.
+// Package theme is the web client's look as MyGo's: its palettes (the eight
+// presets of web/src/index.css and the colors derived from a custom
+// background and accent, web/src/lib/colorTheme.ts), the choice among them
+// and the device settings that restyle the page (Use, Appearance), its fonts,
+// and the styles its components share.
+//
+// The tokens below hold the codex palette, the web's default, until a window's
+// choice changes them: the colors of s.Palette through the window's theme, the
+// others through pairs written in place (pairs.go).
 //
 // Conversions:
 //
@@ -62,7 +67,6 @@ package theme
 import (
 	"embed"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	// MyGo's own strings, as the code editor's and the menus', in Chinese.
@@ -81,6 +85,12 @@ const Font = "Maple Mono CN, Maple Mono"
 var fonts embed.FS
 
 func init() {
+	// The tokens start as the codex palette, the web's default, until a
+	// window's Use says otherwise.
+	light, ld := Derive(Codex, Custom{}, false)
+	dark, dd := Derive(Codex, Custom{}, true)
+	write(light, dark, ld, dd)
+
 	files, _ := fonts.ReadDir("fonts")
 	for _, f := range files {
 		data, _ := fonts.ReadFile("fonts/" + f.Name())
@@ -90,94 +100,43 @@ func init() {
 	}
 }
 
-// Mode is how a window picks light or dark.
-type Mode uint8
-
-const (
-	// System follows the system's appearance.
-	System Mode = iota
-	Light
-	Dark
-)
-
-// Use gives the window the web's theme, and returns the mode it follows,
-// System at first, which a setting changes. Call it once, at the top of the
-// window's view.
-func Use() *ui.Signal[Mode] {
-	c := ui.Current()
-	mode := ui.NewSignal(System)
-	ui.Watch(mode.Get, func(m, _ Mode) {
-		switch m {
-		case Light:
-			c.SetTheme(lightTheme)
-		case Dark:
-			c.SetTheme(darkTheme)
-		default:
-			c.SetThemes(lightTheme, darkTheme)
-		}
-	})
-	return mode
-}
-
-// The window themes, light and dark, from index.css.
-var lightTheme, darkTheme = &ui.Theme{
-	Background:         s.Hex("#ffffff"),
-	Surface:            s.Hex("#f1f3f7"),
-	SurfaceHover:       s.Hex("#0f172a0d"),
-	SurfacePressed:     s.Hex("#2563eb18"),
-	Border:             s.Hex("#0f172a14"),
-	BorderStrong:       s.Hex("#0f172a30"),
-	Text:               s.Hex("#111318"),
-	TextMuted:          s.Hex("#6b7280"),
-	Accent:             s.Hex("#111318"),
-	AccentHover:        s.Hex("#2c313c"),
-	AccentPressed:      s.Hex("#2c313c"),
-	AccentText:         s.Hex("#ffffff"),
-	Danger:             s.Hex("#dc2626"),
-	Warning:            s.Hex("#d97706"),
-	Success:            s.Hex("#16a34a"),
-	Selection:          s.Hex("#2563eb40"),
-	Focus:              s.Hex("#2563eb"),
-	Scrollbar:          s.Hex("#0f172a38"),
-	Inverse:            s.Hex("#111318"),
-	InverseText:        s.Hex("#ffffff"),
-	FontSize:           14,
-	Font:               Font,
-	DisableAutoDimming: true,
-	Radius:             8,
-	Spacing:            4,
-	// ::-webkit-scrollbar is 6 wide with a radius of 3.
-	ScrollbarWidth:  6,
-	FocusRingWidth:  2,
-	FocusRingOffset: 1,
-}, &ui.Theme{
-	Dark:               true,
-	Background:         s.Hex("#141518"),
-	Surface:            s.Hex("#ffffff14"),
-	SurfaceHover:       s.Hex("#ffffff0e"),
-	SurfacePressed:     s.Hex("#ffffff1a"),
-	Border:             s.Hex("#ffffff12"),
-	BorderStrong:       s.Hex("#ffffff2e"),
-	Text:               s.Hex("#eceef2"),
-	TextMuted:          s.Hex("#7a8191"),
-	Accent:             s.Hex("#eef0f4"),
-	AccentHover:        s.Hex("#d8dce4"),
-	AccentPressed:      s.Hex("#d8dce4"),
-	AccentText:         s.Hex("#0e0f12"),
-	Danger:             s.Hex("#ef4444"),
-	Warning:            s.Hex("#f59e0b"),
-	Success:            s.Hex("#22c55e"),
-	Selection:          s.Hex("#5b8ef440"),
-	Focus:              s.Hex("#5b8ef4"),
-	Scrollbar:          s.Hex("#ffffff30"),
-	Inverse:            s.Hex("#eceef2"),
-	InverseText:        s.Hex("#141518"),
-	FontSize:           14,
-	Font:               Font,
-	DisableAutoDimming: true,
-	Radius:             8,
-	Spacing:            4,
-	ScrollbarWidth:     6,
-	FocusRingWidth:     2,
-	FocusRingOffset:    1,
+// themeOf is the window theme of a palette: the colors that follow s.Palette,
+// and the sizes of the web's root.
+func themeOf(v Vars, dark bool) *ui.Theme {
+	focus := v.Color("--ring")
+	selection := focus
+	// The selection is the ring at a quarter of its opacity.
+	selection.A = 0x40
+	return &ui.Theme{
+		Dark:               dark,
+		Background:         v.Color("--background"),
+		Surface:            v.Color("--secondary"),
+		SurfaceHover:       v.Color("--accent"),
+		SurfacePressed:     v.Color("--accent-selected"),
+		Border:             v.Color("--border"),
+		BorderStrong:       v.Color("--border-strong"),
+		Text:               v.Color("--foreground"),
+		TextMuted:          v.Color("--muted-foreground"),
+		Accent:             v.Color("--primary"),
+		AccentHover:        v.Color("--primary-hover"),
+		AccentPressed:      v.Color("--primary-hover"),
+		AccentText:         v.Color("--primary-foreground"),
+		Danger:             v.Color("--destructive"),
+		Warning:            v.Color("--warning"),
+		Success:            v.Color("--success"),
+		Selection:          selection,
+		Focus:              focus,
+		Scrollbar:          v.Color("--scrollbar-thumb"),
+		Inverse:            v.Color("--foreground"),
+		InverseText:        v.Color("--background"),
+		FontSize:           14,
+		Font:               Font,
+		DisableAutoDimming: true,
+		Radius:             8,
+		Spacing:            4,
+		// ::-webkit-scrollbar is 6 wide with a radius of 3.
+		ScrollbarWidth:  6,
+		FocusRingWidth:  2,
+		FocusRingOffset: 1,
+	}
 }
