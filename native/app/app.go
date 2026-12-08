@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/composer"
+	"github.com/1molchuan/trizano/native/app/gitpane"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
@@ -248,6 +249,10 @@ func (sh *shell) show(m *state.App, act state.Actions, p page) {
 // still to come says so.
 func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 	c := ui.Current()
+	gitpane.Register(gitpane.Hooks{
+		Annotate: func(panes.Props, string, string, string) { migrating(c) },
+		OpenIn:   func(string, string, int) { migrating(c) },
+	})
 	return stage.Hooks{
 		Hooks: panes.Hooks{
 			Sidebar: panes.Sidebar{
@@ -266,7 +271,7 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 		Header:   func(key state.SessionKey, pane *stage.Pane, trailing func()) { header(m, sh, key, pane, trailing) },
 		Timeline: func(key state.SessionKey) { timeline.View(m, act, key, timelineHooks(c)) },
 		Composer: func(key state.SessionKey) {
-			composer.View(m, act, key, composer.Slots{Model: composer.Describe}, composer.Hooks{
+			composer.View(m, act, key, composer.Slots{Model: composer.Describe, Above: func(se *state.Session) { gitpane.Dock(m, act, se) }}, composer.Hooks{
 				PreviewImage: func(ui.ImageSource, string, int64) { migrating(c) },
 			})
 		},

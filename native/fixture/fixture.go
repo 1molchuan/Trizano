@@ -55,6 +55,9 @@ type actions struct {
 	whole map[string]*nodev1.Item
 	// stored are the attachments uploaded, by id.
 	stored map[string]stored
+	// repo is Mac mini's trizano repository, made as it is first asked
+	// (git.go).
+	repo *repo
 }
 
 // stored is an attachment uploaded to the fixture's nodes.
@@ -532,7 +535,7 @@ func (images) RoundTrip(req *http.Request) (*http.Response, error) {
 // other methods of these, panic when called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{URL: hubURL + "/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}}
+	return &state.NodeClients{URL: hubURL + "/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}, Git: gitService{a: a}, Review: reviewService{g: gitService{a: a}}}
 }
 
 // RoundTrip is the hub's HTTP for the nodes' attachments: a POST to
