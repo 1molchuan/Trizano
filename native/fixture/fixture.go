@@ -86,39 +86,57 @@ func fill(m *state.App, tick time.Duration) state.Actions {
 var (
 	effort = &nodev1.AgentOption{
 		Id: "effort", Title: "思考力度", Role: nodev1.OptionRole_OPTION_ROLE_REASONING, DefaultValue: "medium",
-		Choices: []*nodev1.OptionChoice{{Id: "low", Title: "低"}, {Id: "medium", Title: "中"}, {Id: "high", Title: "高"}},
+		Choices: []*nodev1.OptionChoice{{Id: "low", Title: "低"}, {Id: "medium", Title: "中"}, {Id: "high", Title: "高", Description: "想得更久，更慢"}},
 	}
-	fast = &nodev1.AgentOption{
-		Id: "fast", Title: "Fast", Role: nodev1.OptionRole_OPTION_ROLE_SPEED, DefaultValue: "off",
-		Choices: []*nodev1.OptionChoice{{Id: "off", Title: "关"}, {Id: "on", Title: "开"}},
+	// tier is Codex's speed: Standard, or the priority tier.
+	tier = &nodev1.AgentOption{
+		Id: "service_tier", Title: "速度", Role: nodev1.OptionRole_OPTION_ROLE_SPEED, DefaultValue: "default",
+		Choices: []*nodev1.OptionChoice{{Id: "default", Title: "Standard"}, {Id: "priority", Title: "Fast", Description: "更快，消耗更多额度"}},
 	}
-	modes = []*nodev1.AgentMode{
-		{Id: "ask", Title: "每次询问", Level: nodev1.ModeLevel_MODE_LEVEL_ASK},
-		{Id: "edits", Title: "自动接受编辑", Level: nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS},
-		{Id: "full", Title: "完全放行", Level: nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS},
+	// fast, thinking and ultracode are Claude's: a speed switch, thinking
+	// the agent restarts for, and a toggle of a workflow.
+	fast      = &nodev1.AgentOption{Id: "fast", Title: "Fast", Description: "更快的输出速度", Role: nodev1.OptionRole_OPTION_ROLE_SPEED, DefaultValue: "false"}
+	thinking  = &nodev1.AgentOption{Id: "thinking", Title: "扩展思考", Role: nodev1.OptionRole_OPTION_ROLE_THINKING, DefaultValue: "true", Restarts: true}
+	ultracode = &nodev1.AgentOption{Id: "ultracode", Title: "Ultracode", Description: "xhigh 力度 + 多智能体工作流编排", DefaultValue: "false"}
+	modes     = []*nodev1.AgentMode{
+		{Id: "ask", Title: "每次询问", Description: "改文件和运行命令前都先问你", Level: nodev1.ModeLevel_MODE_LEVEL_ASK},
+		{Id: "edits", Title: "自动接受编辑", Description: "改文件不问，运行命令前问你", Level: nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS},
+		{Id: "full", Title: "完全放行", Description: "什么都不问，包括联网和删除文件", Level: nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS},
 	}
 	commands = []*nodev1.SlashCommand{
 		{Name: "compact", Description: "压缩上下文"},
 		{Name: "review", Description: "审阅当前改动"},
 		{Name: "init", Description: "生成 AGENTS.md"},
 	}
-	claude      = agent("claude", "Claude Code", []string{"opus", "sonnet", "haiku"}, effort)
-	codex       = agent("codex", "Codex", []string{"gpt-5.5", "gpt-5.5-mini"}, effort, fast)
-	antigravity = agent("antigravity", "Antigravity", []string{"gemini-3-pro", "gemini-3-flash"})
-	opencode    = agent("opencode", "OpenCode", []string{"anthropic/claude-sonnet", "openai/gpt-5.5"})
+	// Claude's models: opus with every kind of option, an older one behind
+	// "more", which a newer supersedes.
+	claude = agent("claude", "Claude Code", []*nodev1.AgentModel{
+		{Id: "opus", Title: "Claude Opus 5.5", Description: "最强的模型，适合复杂任务", Options: []*nodev1.AgentOption{effort, fast, ultracode, thinking}},
+		{Id: "sonnet", Title: "Claude Sonnet 5.5", Description: "日常任务的均衡之选", Options: []*nodev1.AgentOption{effort, thinking}},
+		{Id: "haiku", Title: "Claude Haiku 5.5", Description: "最快的模型"},
+		{Id: "opus-4", Title: "Claude Opus 4", Hidden: true, Upgrade: "opus"},
+	})
+	codex       = agent("codex", "Codex", models("gpt-5.5", "gpt-5.5-mini"), effort, tier)
+	antigravity = agent("antigravity", "Antigravity", models("gemini-3-pro", "gemini-3-flash"))
+	opencode    = agent("opencode", "OpenCode", models("anthropic/claude-sonnet", "openai/gpt-5.5"))
 )
 
 // agent is a sample agent of the models given, the first the default, and
-// of the options.
-func agent(id, title string, models []string, options ...*nodev1.AgentOption) *nodev1.Agent {
-	a := &nodev1.Agent{
-		Id: id, Title: title, Version: "1.0.0", Modes: modes, DefaultModel: models[0], DefaultMode: modes[0].Id,
-		Options: options, SupportsPlan: true, Commands: commands,
+// of the options, probed as the process started.
+func agent(id, title string, models []*nodev1.AgentModel, options ...*nodev1.AgentOption) *nodev1.Agent {
+	return &nodev1.Agent{
+		Id: id, Title: title, Version: "1.0.0", Modes: modes, DefaultModel: models[0].Id, DefaultMode: modes[0].Id,
+		Models: models, Options: options, SupportsPlan: true, Commands: commands, CatalogTime: timestamppb.Now(),
 	}
-	for _, m := range models {
-		a.Models = append(a.Models, &nodev1.AgentModel{Id: m, Title: m})
+}
+
+// models are models of the ids given, titled by them.
+func models(ids ...string) []*nodev1.AgentModel {
+	var out []*nodev1.AgentModel
+	for _, m := range ids {
+		out = append(out, &nodev1.AgentModel{Id: m, Title: m})
 	}
-	return a
+	return out
 }
 
 // connect fills the model as a hub answers a window that connects.
@@ -150,6 +168,12 @@ func (a *actions) connect() {
 		session("mac-mini", "s3", "notes", "claude", "整理周报", nodev1.SessionState_SESSION_STATE_IDLE, true, 3*time.Hour),
 		session("mac-mini", "s4", "notes", "antigravity", "", nodev1.SessionState_SESSION_STATE_FAILED, false, 30*time.Hour),
 	})
+	// s1 runs Opus thinking hard, with some of its context used.
+	s1 := mac.Sessions.Peek()[0].Info.Peek()
+	s1.Model, s1.Mode, s1.Options = "opus", "ask", map[string]string{"effort": "high"}
+	s1.Context = &nodev1.ContextUsage{
+		UsedTokens: 61_200, WindowTokens: 200_000, CostUsd: 0.4213, CacheReadTokens: 82_000, CacheWriteTokens: 3_000, TotalInputTokens: 100_000, LastTokensPerSec: 42.5,
+	}
 	vps.Sessions.Set([]*state.Session{
 		session("vps", "s5", "site", "opencode", "部署脚本", nodev1.SessionState_SESSION_STATE_IDLE, false, 2*time.Hour),
 	})
@@ -524,13 +548,13 @@ func (images) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(&b), Request: req}, nil
 }
 
-// Node answers the calls views make of a node's sessions, workspaces and
-// files from the model, changing it as the node's events would, and those of
-// its usage service that tell its agents' limits. The other clients, and the
-// other methods of these, panic when called.
+// Node answers the calls views make of a node's agents, sessions,
+// workspaces and files from the model, changing it as the node's events
+// would, and those of its usage service that tell its agents' limits. The
+// other clients, and the other methods of these, panic when called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{URL: hubURL + "/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}}
+	return &state.NodeClients{URL: hubURL + "/nodes/" + id, Agents: agents{n: n}, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}}
 }
 
 // RoundTrip is the hub's HTTP for the nodes' attachments: a POST to
@@ -607,6 +631,25 @@ func (a *actions) PutSession(node string, s *nodev1.Session) {
 // The fixture's nodes tell no events and are not reloaded.
 func (a *actions) OnNodeEvent(func(string, *nodev1.Event)) func() { return func() {} }
 func (a *actions) OnNodeReloaded(func(string, bool)) func()       { return func() {} }
+
+// agents is the AgentService of a node of the fixture's.
+type agents struct {
+	nodev1connect.AgentServiceClient
+	n *state.Node
+}
+
+// ListAgents answers the node's agents, probed now when asked to refresh.
+func (s agents) ListAgents(_ context.Context, req *nodev1.ListAgentsRequest) (*nodev1.ListAgentsResponse, error) {
+	res := &nodev1.ListAgentsResponse{}
+	for _, a := range s.n.Agents.Peek() {
+		if req.GetRefresh() {
+			a = proto.Clone(a).(*nodev1.Agent)
+			a.CatalogTime = timestamppb.Now()
+		}
+		res.Agents = append(res.Agents, a)
+	}
+	return res, nil
+}
 
 // sessions is the SessionService of a node of the fixture's.
 type sessions struct {

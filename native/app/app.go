@@ -15,6 +15,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
+	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/notify"
 	"github.com/1molchuan/trizano/native/app/overlay"
@@ -270,8 +271,16 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 		Header:   func(key state.SessionKey, pane *stage.Pane, trailing func()) { header(m, sh, key, pane, trailing) },
 		Timeline: func(key state.SessionKey) { timeline.View(m, act, key, timelineHooks(c)) },
 		Composer: func(key state.SessionKey) {
-			composer.View(m, act, key, composer.Slots{Model: composer.Describe}, composer.Hooks{
+			composer.View(m, act, key, composer.Around(m, act, composer.AroundHooks{
+				OpenSubagent: func(composer.Subagent) { migrating(c) },
+				Handoff:      func(*state.Session, string) { migrating(c) },
+				ShowContext:  func(*state.Session) { migrating(c) },
+			}), composer.Hooks{
 				PreviewImage: func(ui.ImageSource, string, int64) { migrating(c) },
+				Markdown:     markdown.Options{OpenFile: func(string, int) { migrating(c) }, RunCommand: func(string, bool) { migrating(c) }},
+				// The timeline does not tell yet where it is scrolled.
+				Away:  func() bool { return false },
+				ToEnd: func() { migrating(c) },
 			})
 		},
 		NewSession: func(_ layout.Hints, pane *stage.Pane, _ func(state.SessionKey)) { sh.newSession(pane) },

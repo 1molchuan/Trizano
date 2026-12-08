@@ -25,6 +25,7 @@ var (
 	Clay                  = prop("--clay")
 	Info                  = prop("--info")
 	InfoForeground        = prop("--info-foreground")
+	InfoSurface           = prop("--info-surface")
 	DestructiveForeground = prop("--destructive-foreground")
 	WarningForeground     = prop("--warning-foreground")
 	ErrorSurface          = prop("--error-surface")

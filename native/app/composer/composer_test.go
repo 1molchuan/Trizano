@@ -191,7 +191,7 @@ func setup(t *testing.T, w float32, extra func()) *harness {
 			if extra != nil {
 				extra()
 			}
-			ui.DynamicOn(h.key.Get, func(k state.SessionKey) { View(h.m, h.rec, k, Slots{Model: Describe}, Hooks{}) })
+			ui.DynamicOn(h.key.Get, func(k state.SessionKey) { View(h.m, h.rec, k, Slots{}, Hooks{Away: func() bool { return false }}) })
 		})
 		keys.Root()
 		overlay.Root()

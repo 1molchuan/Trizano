@@ -55,6 +55,7 @@
 //	--clay-emphasized       ClayEmphasized
 //	--info                  Info
 //	--info-foreground       InfoForeground
+//	--info-surface          InfoSurface
 //	--destructive-foreground DestructiveForeground
 //	--warning-foreground    WarningForeground
 //	--error-surface         ErrorSurface
