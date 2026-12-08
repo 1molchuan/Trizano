@@ -5,8 +5,19 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app"
 	"github.com/1molchuan/trizano/native/state"
 )
+
+func TestOpensWithoutOwnedWrites(t *testing.T) {
+	tt := ui.NewTester(func() {
+		m := state.New()
+		app.View(m, NewInstant(m))
+	}, 1200, 800)
+	if w, e := tt.OwnedWrites(), tt.StaticEffects(); len(w)+len(e) != 0 || !tt.HasText("原生界面原型") {
+		t.Errorf("owned writes %q, static effects %q, texts %q", w, e, tt.Texts())
+	}
+}
 
 func TestSendAppendsTheReply(t *testing.T) {
 	var m *state.App
