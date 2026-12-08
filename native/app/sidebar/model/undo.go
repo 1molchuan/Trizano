@@ -1,0 +1,94 @@
+package model
+
+import (
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+)
+
+// UndoDuration is how long the newest archive can be undone, as the page's
+// UNDO_MS.
+const UndoDuration = 3 * time.Second
+
+// Offer is an archive the sidebar offers to undo.
+type Offer struct {
+	Node    string
+	Session *nodev1.Session
+	// ID tells offers apart, so an older one's timer leaves a newer one be.
+	ID int
+}
+
+// Undo holds the archive the sidebar offers to undo: the newest one, for
+// UndoDuration, in the footer's bar or by the shortcut. It only holds the
+// offer; undoing it is the session actions' unarchive. All of it is for the
+// main thread.
+type Undo struct {
+	// Pending is the offer, nil for none.
+	Pending *ui.Signal[*Offer]
+	// post runs a function on the main thread, for the timer.
+	post     func(func())
+	seq      int
+	timer    *time.Timer
+	surfaces int
+}
+
+// NewUndo makes an Undo whose timers expire offers through post.
+func NewUndo(post func(func())) *Undo {
+	return &Undo{Pending: ui.NewSignal[*Offer](nil), post: post}
+}
+
+var (
+	undosMu sync.Mutex
+	undos   = map[*ui.Context]*Undo{}
+)
+
+// UseUndo returns the Undo of the window whose view is being made. Windows
+// are few and last as long as the program, so none is dropped.
+func UseUndo() *Undo {
+	undosMu.Lock()
+	defer undosMu.Unlock()
+	c := ui.Current()
+	if _, ok := undos[c]; !ok {
+		undos[c] = NewUndo(c.Post)
+	}
+	return undos[c]
+}
+
+// Offer offers to undo archiving the session, in place of any older offer. It
+// reports false when no footer is on screen to show it.
+func (u *Undo) Offer(node string, session *nodev1.Session) bool {
+	if u.timer != nil {
+		u.timer.Stop()
+	}
+	u.seq++
+	id := u.seq
+	u.Pending.Set(&Offer{node, session, id})
+	u.timer = time.AfterFunc(UndoDuration, func() { u.post(func() { u.expire(id) }) })
+	return u.surfaces > 0
+}
+
+func (u *Undo) expire(id int) {
+	if p := u.Pending.Peek(); p != nil && p.ID == id {
+		u.Pending.Set(nil)
+	}
+}
+
+// Take takes the pending offer away, so it is undone once; nil for none.
+func (u *Undo) Take() *Offer {
+	if u.timer != nil {
+		u.timer.Stop()
+	}
+	p := u.Pending.Peek()
+	u.Pending.Set(nil)
+	return p
+}
+
+// Show says a footer on screen shows the offers until the returned function
+// is called.
+func (u *Undo) Show() (hide func()) {
+	u.surfaces++
+	return func() { u.surfaces-- }
+}
