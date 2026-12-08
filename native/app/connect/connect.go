@@ -1,3 +1,5 @@
+//go:build !js
+
 // Package connect pairs this device with a hub.
 package connect
 
