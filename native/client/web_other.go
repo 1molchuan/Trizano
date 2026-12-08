@@ -26,7 +26,7 @@ func WebHandler(h *Hub, dir string, hosts []string) (http.Handler, error) {
 	}
 	proxy := &httputil.ReverseProxy{
 		Rewrite:   func(r *httputil.ProxyRequest) { r.SetURL(target) },
-		Transport: h.HTTP.Transport,
+		Transport: h.HTTP.(*http.Client).Transport,
 		// Streamed responses, as the event stream, go out as they come.
 		FlushInterval: -1,
 	}

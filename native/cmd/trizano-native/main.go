@@ -15,7 +15,6 @@ import (
 	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/client"
-	"github.com/1molchuan/trizano/native/fixture"
 	"github.com/1molchuan/trizano/native/live"
 	"github.com/1molchuan/trizano/native/state"
 )
@@ -34,8 +33,7 @@ func view() {
 		}
 	})
 	m := state.New()
-	if useFixture() {
-		app.View(m, fixture.New(m))
+	if showFixture(m) {
 		return
 	}
 	hub := ui.NewSignalFunc(client.Saved(), nil)

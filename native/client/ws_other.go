@@ -4,6 +4,7 @@ package client
 
 import (
 	"context"
+	"net/http"
 	"strings"
 
 	"github.com/coder/websocket"
@@ -14,6 +15,6 @@ import (
 // this device: HTTP carries the ticket and proves the hub first, as for any
 // call.
 func (h *Hub) DialWS(ctx context.Context, path string) (*websocket.Conn, error) {
-	ws, _, err := websocket.Dial(ctx, strings.Replace(h.BaseURL, "http", "ws", 1)+path, &websocket.DialOptions{HTTPClient: h.HTTP})
+	ws, _, err := websocket.Dial(ctx, strings.Replace(h.BaseURL, "http", "ws", 1)+path, &websocket.DialOptions{HTTPClient: h.HTTP.(*http.Client)})
 	return ws, err
 }

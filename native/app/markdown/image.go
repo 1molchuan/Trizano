@@ -18,6 +18,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/client"
 	"github.com/1molchuan/trizano/native/state"
 )
 
@@ -218,16 +219,16 @@ func fetch(ctx context.Context, act state.Actions, src string) ([]byte, error) {
 		_, b64, _ := strings.Cut(rest, ",")
 		return base64.StdEncoding.DecodeString(b64)
 	}
-	client, u := http.DefaultClient, src
+	doer, u := client.Plain, src
 	if strings.HasPrefix(src, "/nodes/") {
 		hub := act.Hub()
-		client, u = hub.HTTP, hub.URL+src
+		doer, u = hub.HTTP, hub.URL+src
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
 	}
-	res, err := client.Do(req)
+	res, err := doer.Do(req)
 	if err != nil {
 		return nil, err
 	}

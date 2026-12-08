@@ -2,7 +2,7 @@
 // the embedweb build tag; development builds point the browser at Vite.
 //
 // The browser build of the native client is served beside it at /native/,
-// its WebAssembly kept gzipped only (see gzipped).
+// its WebAssembly kept compressed only (see compressed).
 package webui
 
 import (
@@ -31,11 +31,11 @@ func Handler() http.Handler {
 		})
 	}
 	files := http.FileServerFS(dist)
-	tags := gzipped()
+	tags := compressed()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		if tag, ok := tags[name]; ok {
-			serveGzipped(w, r, name, tag)
+			serveCompressed(w, r, name, tag)
 			return
 		}
 		if _, err := fs.Stat(dist, name); name == "" || err != nil {
@@ -54,13 +54,18 @@ func Handler() http.Handler {
 	})
 }
 
-// gzipped finds the files kept only as NAME.gz, as the native client's
-// WebAssembly, too big to send or embed as it is, and returns the ETag of
-// each by NAME: the hash of what it holds.
-func gzipped() map[string]string {
-	tags := map[string]string{}
+// tags are the ETags of a file kept compressed, by the extension of the
+// compressed file: the hash of what it holds.
+type tags map[string]string
+
+// compressed finds the files kept only as NAME.gz and NAME.br, as the native
+// client's WebAssembly, too big to send or embed as it is, and returns the
+// ETags of each by NAME. The .br is optional, and smaller by a third.
+func compressed() map[string]tags {
+	found := map[string]tags{}
 	err := fs.WalkDir(dist, ".", func(name string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || path.Ext(name) != ".gz" {
+		ext := path.Ext(name)
+		if err != nil || d.IsDir() || (ext != ".gz" && ext != ".br") {
 			return err
 		}
 		f, err := dist.Open(name)
@@ -72,20 +77,32 @@ func gzipped() map[string]string {
 		if _, err := io.Copy(sum, f); err != nil {
 			return err
 		}
-		tags[strings.TrimSuffix(name, ".gz")] = `"` + hex.EncodeToString(sum.Sum(nil)) + `"`
+		base := strings.TrimSuffix(name, ext)
+		if found[base] == nil {
+			found[base] = tags{}
+		}
+		found[base][ext] = `"` + hex.EncodeToString(sum.Sum(nil)) + `"`
 		return nil
 	})
 	if err != nil {
 		panic(err)
 	}
-	return tags
+	return found
 }
 
-// serveGzipped sends name as its NAME.gz holds it to a client that takes
-// gzip, revalidated by its ETag each time it loads, and unzipped to one
-// that does not.
-func serveGzipped(w http.ResponseWriter, r *http.Request, name, tag string) {
-	f, err := dist.Open(name + ".gz")
+// serveCompressed sends name as its NAME.br holds it to a client that takes
+// brotli, or as its NAME.gz holds it to one that takes gzip, revalidated by
+// its ETag each time it loads, and unzipped to one that takes neither.
+func serveCompressed(w http.ResponseWriter, r *http.Request, name string, tags tags) {
+	accepted := r.Header.Get("Accept-Encoding")
+	encoding, ext := "", ".gz"
+	switch {
+	case tags[".br"] != "" && strings.Contains(accepted, "br"):
+		encoding, ext = "br", ".br"
+	case strings.Contains(accepted, "gzip"):
+		encoding = "gzip"
+	}
+	f, err := dist.Open(name + ext)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -94,9 +111,9 @@ func serveGzipped(w http.ResponseWriter, r *http.Request, name, tag string) {
 	h := w.Header()
 	h.Set("Content-Type", mime.TypeByExtension(path.Ext(name)))
 	h.Set("Vary", "Accept-Encoding")
-	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
-		h.Set("Content-Encoding", "gzip")
-		h.Set("ETag", tag)
+	if encoding != "" {
+		h.Set("Content-Encoding", encoding)
+		h.Set("ETag", tags[ext])
 		h.Set("Cache-Control", "no-cache")
 		http.ServeContent(w, r, name, time.Time{}, f.(io.ReadSeeker))
 		return

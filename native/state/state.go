@@ -25,12 +25,12 @@ package state
 
 import (
 	"context"
-	"net/http"
 	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/client"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -256,7 +256,7 @@ type Scope interface {
 // files) goes to URL through HTTP, which is signed in as this device.
 type HubClients struct {
 	URL           string
-	HTTP          *http.Client
+	HTTP          client.Doer
 	Auth          hubv1connect.AuthServiceClient
 	Devices       hubv1connect.DeviceServiceClient
 	Enrollment    hubv1connect.NodeEnrollmentServiceClient
