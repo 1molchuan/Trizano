@@ -107,7 +107,7 @@ func (k *composer) queue() {
 				ui.Show(func() bool { return editing.Get() == id }, func() {
 					ui.Button("").Label("编辑").Style(ghostXS).Disabled(true).Children(func() { icon.Spinner(12, "正在取回") })
 				}, func() {
-					ui.Button("编辑").Style(ghostXS).Disabled(func() bool { return editing.Get() != "" }).OnClick(func() {
+					ui.Button("编辑").Style(ghostXS).Disabled(func() bool { return editing.Get() != "" || k.editing() }).OnClick(func() {
 						editing.Set(id)
 						k.updateQueue("无法取出排队消息", k.deleteQueued(id), func(ok bool) {
 							editing.Set("")

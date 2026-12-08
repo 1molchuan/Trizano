@@ -33,9 +33,21 @@ import (
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
-// Hooks are what the composer asks of the packages it does not import:
-// nothing yet.
-type Hooks struct{}
+// Hooks are what the composer asks of the packages it does not import.
+type Hooks struct {
+	// Extra says that something goes with a message besides its words, as
+	// the quotes taken of the conversation, so that it sends with none
+	// written; Outgoing makes the words a message sends of those written,
+	// and returns sent, which lets what went with them go once the message
+	// went. Nil, nothing goes besides.
+	Extra    func(se *state.Session) bool
+	Outgoing func(se *state.Session, text string) (words string, sent func())
+	// SubmitEdit sends text and the attachments in place of the message
+	// edited, item, the first of the turn numbered turn, withdrawing it
+	// when both are empty, as the person confirms what it drops; done
+	// hears whether it went, the composer leaving edit mode if so.
+	SubmitEdit func(se *state.Session, item string, turn int, text string, attachments []string, done func(ok bool))
+}
 
 // Slots are the parts other packages make around the composer, where the
 // web's SessionComposer puts them, each given the session; a nil one takes
@@ -223,14 +235,14 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 	})
 	k.menu = newMenu(k)
 	keys.Handle(keys.ComposerStash, k.stashCurrent)
-	ui.Watch(k.running.Get, func(on, _ bool) {
+	ui.Watch(func() bool { return k.running.Get() && !k.editing() }, func(on, _ bool) {
 		if !on {
 			k.armed.Set(false)
 		}
 	})
 
 	over := ui.NewSignal("")
-	topped := slots.Attached != nil
+	topped := func() bool { return slots.Attached != nil || k.editing() }
 	ui.Column().Style(column).Children(func() {
 		ui.Show(func() bool { return k.armed.Get() || k.running.Get() && k.stops.Get() > 0 }, func() {
 			ui.Text(func() string {
@@ -243,14 +255,16 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 		k.menu.popup()
 		put(slots.Above, se)
 		k.queue()
-		if topped {
-			ui.Column().Style(cardTop).Children(func() { slots.Attached(se) })
-		}
+		ui.Show(topped, func() {
+			ui.Column().Style(cardTop).Children(func() {
+				ui.Show(k.editing, k.editBanner, func() { put(slots.Attached, se) })
+			})
+		})
 		frame := ui.Column().Style(s.Dynamic(func() s.Attr {
 			switch {
 			case over.Get() != "":
 				return cardOver
-			case topped:
+			case topped():
 				return cardJoined
 			}
 			return card
@@ -294,7 +308,8 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 			})
 		put(slots.Below, se)
 	})
-	overlay.Use(overlay.Composer, k.escape, func() bool { return k.running.Get() || k.ed.Focused() })
+	overlay.Use(overlay.Composer, k.escape, func() bool { return k.editing() || k.running.Get() || k.ed.Focused() })
+	k.followEdit()
 	listenPaste(c, k.ed.Focused, k.addFiles)
 }
 
@@ -320,6 +335,8 @@ func cleanTitle(t string) string {
 func (k *composer) placeholder() string {
 	info := k.se.Info.Get()
 	switch {
+	case k.editing():
+		return "修改消息，清空发送即撤回"
 	case info.GetAgent() == "discussion" && k.running.Get():
 		return "输入插话（Enter 排队，Alt+Enter 注入下一轮 · @ 参与者）"
 	case info.GetAgent() == "discussion":
@@ -333,7 +350,8 @@ func (k *composer) placeholder() string {
 // hasContent says there is something to send: text, or an attachment
 // uploaded.
 func (k *composer) hasContent() bool {
-	return strings.TrimSpace(k.raw.Get().text) != "" || slices.ContainsFunc(k.draft.Get().Attachments, func(a *Attachment) bool { return a.Uploaded != nil })
+	return strings.TrimSpace(k.raw.Get().text) != "" || slices.ContainsFunc(k.draft.Get().Attachments, func(a *Attachment) bool { return a.Uploaded != nil }) ||
+		k.hooks.Extra != nil && k.hooks.Extra(k.se)
 }
 
 func (k *composer) uploading() bool {
@@ -343,7 +361,7 @@ func (k *composer) uploading() bool {
 // canSend and canSteer are the web's, of a composer that queues.
 func (k *composer) canSend() bool { return k.hasContent() && !k.uploading() && !k.sending.Get() }
 
-func (k *composer) canSteer() bool { return k.running.Get() && k.canSend() }
+func (k *composer) canSteer() bool { return k.running.Get() && k.canSend() && !k.editing() }
 
 // key takes the keys of the menu, sending, the clipboard and the window's
 // shortcuts the editor would take for its formats.
@@ -511,6 +529,10 @@ func (k *composer) fingers(touch *ui.Signal[bool]) func(ui.Touch) {
 // submit sends what is written, while the agent works too: the node queues
 // it then.
 func (k *composer) submit() {
+	if k.editing() {
+		k.sendEdit()
+		return
+	}
 	if !k.canSend() {
 		return
 	}
@@ -540,7 +562,11 @@ func (k *composer) deliver(mode nodev1.SendMode) {
 			took[a.Key] = true
 		}
 	}
-	req := &nodev1.SendMessageRequest{Session: "sessions/" + k.se.Key.Session, Text: strings.TrimSpace(sent), Attachments: ids, Mode: mode}
+	text, extraSent := strings.TrimSpace(sent), func() {}
+	if k.hooks.Outgoing != nil {
+		text, extraSent = k.hooks.Outgoing(k.se, text)
+	}
+	req := &nodev1.SendMessageRequest{Session: "sessions/" + k.se.Key.Session, Text: text, Attachments: ids, Mode: mode}
 	k.scope.Do(func(ctx context.Context) error {
 		_, err := k.act.Node(k.se.Key.Node).Sessions.SendMessage(ctx, req)
 		return err
@@ -551,6 +577,7 @@ func (k *composer) deliver(mode nodev1.SendMode) {
 			k.fail("发送失败", err)
 			return
 		}
+		extraSent()
 		k.drafts.Update(k.scopeKey, func(d Draft) Draft {
 			d.Text = unsentText(d.Text, sent)
 			d.Attachments = slices.DeleteFunc(slices.Clone(d.Attachments), func(a *Attachment) bool { return took[a.Key] })
@@ -588,6 +615,10 @@ func (k *composer) stop() {
 // the input and else on a second press soon after; in an idle input it
 // does nothing, as the web's editor keeps the focus.
 func (k *composer) escape() {
+	if k.editing() {
+		k.drafts.ExitEdit(k.scopeKey)
+		return
+	}
 	if !k.running.Peek() {
 		return
 	}
@@ -635,30 +666,36 @@ func (k *composer) footer(slots Slots, set *settings.Settings) {
 				ui.Text("插话").Hidden(func() bool { return row.Size().Get().Width < steerWords })
 			})
 		})
-		if slots.Primary != nil {
-			slots.Primary(k.se)
-			return
-		}
-		ui.Show(func() bool { return k.running.Get() && !k.hasContent() }, func() {
-			ui.Show(func() bool { return k.stops.Get() > 0 }, func() {
-				ui.Button("").Label("正在停止，再按一次强制结束").Tooltip("正在停止… 再按一次强制结束").Style(stop, pulse()).OnClick(k.stop).
-					Children(func() { icon.Of(icon.Stop, 8) })
-			}, func() {
-				ui.Button("").Label("停止").Tooltip("停止 (Esc)").Style(stop).OnClick(k.stop).
-					Children(func() { icon.Of(icon.Stop, 8) })
-			})
+		ui.Show(k.editing, k.editButton, func() { k.primary(slots) })
+	})
+}
+
+// primary is the footer's last button but in edit mode: the slot's, or
+// stopping the turn, or sending.
+func (k *composer) primary(slots Slots) {
+	if slots.Primary != nil {
+		slots.Primary(k.se)
+		return
+	}
+	ui.Show(func() bool { return k.running.Get() && !k.hasContent() }, func() {
+		ui.Show(func() bool { return k.stops.Get() > 0 }, func() {
+			ui.Button("").Label("正在停止，再按一次强制结束").Tooltip("正在停止… 再按一次强制结束").Style(stop, pulse()).OnClick(k.stop).
+				Children(func() { icon.Of(icon.Stop, 8) })
 		}, func() {
-			ui.Button("").Label("发送").Style(send).
-				Tooltip(func() string {
-					if k.running.Get() && k.hasContent() {
-						return "加入队列，回合结束后自动发送"
-					}
-					return ""
-				}).
-				Disabled(func() bool { return !k.canSend() }).
-				OnClick(k.submit).
-				Children(func() { icon.Of(icon.Send, 14) })
+			ui.Button("").Label("停止").Tooltip("停止 (Esc)").Style(stop).OnClick(k.stop).
+				Children(func() { icon.Of(icon.Stop, 8) })
 		})
+	}, func() {
+		ui.Button("").Label("发送").Style(send).
+			Tooltip(func() string {
+				if k.running.Get() && k.hasContent() {
+					return "加入队列，回合结束后自动发送"
+				}
+				return ""
+			}).
+			Disabled(func() bool { return !k.canSend() }).
+			OnClick(k.submit).
+			Children(func() { icon.Of(icon.Send, 14) })
 	})
 }
 

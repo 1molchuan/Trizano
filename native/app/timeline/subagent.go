@@ -171,7 +171,7 @@ func (v *view) native(it *state.Item, call func() *nodev1.ToolCall) {
 			progress = call().GetSubagent().GetProgress()
 		}
 		return statusLine(st(), steps, false, progress)
-	}, Subagent{Tool: it.ID}, func() bool { return st() == subRunning && task().GetStoppable() }, func(done func()) {
+	}, Subagent{Tool: it.ID, Key: v.key}, func() bool { return st() == subRunning && task().GetStoppable() }, func(done func()) {
 		name := task().GetName()
 		v.scope.Do(func(ctx context.Context) error {
 			_, err := v.act.Node(v.key.Node).Sessions.StopTask(ctx, &nodev1.StopTaskRequest{Name: name})
@@ -220,7 +220,7 @@ func (v *view) delegated(call func() *nodev1.ToolCall, child state.SessionKey) {
 			}
 		}
 		return statusLine(st(), latestSteps(items), info().GetAttention(), "")
-	}, Subagent{Node: child.Node, Session: child.Session}, running, func(done func()) {
+	}, Subagent{Key: child}, running, func(done func()) {
 		// Stopped by hand, its going idle is no news.
 		notify.MarkInterrupted(child)
 		v.act.Interrupt(child)
@@ -233,7 +233,7 @@ func (v *view) delegated(call func() *nodev1.ToolCall, child state.SessionKey) {
 func (v *view) subRow(title, role func() string, st func() subState, status func() string, open Subagent, stoppable func() bool, stop func(done func())) {
 	stopping := ui.NewSignal(false)
 	ui.Row().Group().Style(subRow).Children(func() {
-		ui.Column().Style(subOpen).Label(title).OnClick(func() { v.h.OpenSubagent(open) }).Children(func() {
+		ui.Column().Style(subOpen).Label(title).OnClick(func() { v.o.sub.Set(&open) }).Children(func() {
 			ui.Row().Style(subHead).Children(func() {
 				ui.Box().Style(subMark).Children(func() {
 					ui.DynamicOn(st, func(st subState) {

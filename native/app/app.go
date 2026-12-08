@@ -12,6 +12,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
@@ -245,7 +246,9 @@ func View(m *state.App, act state.Actions) {
 	notices.Requests(m, act)
 	ps := panes.Use()
 	session.Host(m, act, session.Hooks{
-		Search:       func(state.SessionKey) { migrating(c) },
+		// The title's menu shows for the session the route shows, whose
+		// timeline handles the search's command.
+		Search:       func(state.SessionKey) { keys.Run(keys.SessionSearch) },
 		OpenURL:      c.OpenURL,
 		ShowTerminal: ps.OpenTerminal,
 		OpenFile:     func(state.SessionKey, string) { migrating(c) },
@@ -318,12 +321,23 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 		Timeline: func(key state.SessionKey) { timeline.View(m, act, key, sh.timelineHooks(c, key)) },
 		Composer: func(key state.SessionKey) {
 			session.WithContext(m, act, key, func() {
-				composer.View(m, act, key, composer.Slots{Model: composer.Describe}, composer.Hooks{})
+				composer.View(m, act, key, composer.Slots{Model: composer.Describe, Above: timeline.Dock}, composer.Hooks{
+					// The quotes taken of the conversation go before the words.
+					Extra: func(se *state.Session) bool { return len(annotations.Of(scopeOf(se.Key)).Get()) > 0 },
+					Outgoing: func(se *state.Session, text string) (string, func()) {
+						return annotations.Outgoing(scopeOf(se.Key), text)
+					},
+					SubmitEdit: timeline.Editor(m, act),
+				})
 			})
 		},
 		NewSession: func(_ layout.Hints, pane *stage.Pane, _ func(state.SessionKey)) { sh.newSession(pane) },
 	}
 }
+
+// scopeOf is a session's key in the drafts and the quotes,
+// "<node>/sessions/<id>".
+func scopeOf(key state.SessionKey) string { return key.Node + "/sessions/" + key.Session }
 
 // migrating says that what was asked for is still to come.
 func migrating(c *ui.Context) { toast.Show(c, toast.Toast{Title: "这个功能还在迁移中"}) }
@@ -400,15 +414,26 @@ func (sh *shell) sidebarHooks(c *ui.Context) sidebar.Hooks {
 func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hooks {
 	later := func() { migrating(c) }
 	show := func(made state.SessionKey) { sh.nav.Go(nav.SessionOf(made)) }
+	drafts := composer.UseDrafts()
 	return timeline.Hooks{
-		OpenFile:     func(string, int) { later() },
-		RunCommand:   func(string, bool) { later() },
-		OpenSubagent: func(timeline.Subagent) { later() },
-		Fork:         func(turn int) { session.Fork(c, key, int32(turn), show) },
-		Handoff:      func(turn int) { session.Handoff(c, key, int32(turn), "", nil) },
-		ShowChanges:  later,
-		ShowPrompt:   func(string) { later() },
-		OpenGraph:    func(*nodev1.DiscussionGraph) { later() },
-		OpenPlan:     func(string, string) { later() },
+		// A message edited opens in the composer, which shows the turn.
+		Edit: func(key state.SessionKey, item string, turn int, msg *nodev1.UserMessage) {
+			drafts.EnterEdit(scopeOf(key), item, turn, msg)
+		},
+		Editing: func(key state.SessionKey) string {
+			if e := drafts.Signal(scopeOf(key)).Get().Edit; e != nil {
+				return e.Item
+			}
+			return ""
+		},
+		AskSide:     func(string, string) { later() },
+		OpenFile:    func(string, int) { later() },
+		RunCommand:  func(string, bool) { later() },
+		Fork:        func(turn int) { session.Fork(c, key, int32(turn), show) },
+		Handoff:     func(turn int) { session.Handoff(c, key, int32(turn), "", nil) },
+		ShowChanges: later,
+		ShowPrompt:  func(string) { later() },
+		OpenGraph:   func(*nodev1.DiscussionGraph) { later() },
+		OpenPlan:    func(string, string) { later() },
 	}
 }
