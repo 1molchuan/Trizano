@@ -3,13 +3,12 @@ package session
 import (
 	"context"
 	"fmt"
-	"math"
-	"strconv"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -60,20 +59,6 @@ func relativeTime(t, now time.Time) string {
 		return fmt.Sprintf("%d 小时前", mins/60)
 	}
 	return fmt.Sprintf("%d 天前", mins/60/24)
-}
-
-// formatBytes is a size in the largest unit it reaches, "1.5 KB".
-func formatBytes(n int64) string {
-	units := []string{"B", "KB", "MB", "GB", "TB"}
-	v, u := float64(n), 0
-	for v >= 1024 && u < len(units)-1 {
-		v /= 1024
-		u++
-	}
-	if u > 0 {
-		v = math.Round(v*10) / 10
-	}
-	return strconv.FormatFloat(v, 'f', -1, 64) + " " + units[u]
 }
 
 func importDialog(h *host, r *importRequest) {
@@ -194,7 +179,7 @@ func nativeRow(h *host, n *state.Node, ns *nodev1.NativeSession, wide func() boo
 						ui.Text(fmt.Sprintf("· %d 轮", ns.GetTurnCount()))
 					}
 					if ns.GetSizeBytes() > 0 {
-						ui.Text("· " + formatBytes(ns.GetSizeBytes()))
+						ui.Text("· " + format.Bytes(ns.GetSizeBytes()))
 					}
 					if ns.GetUpdateTime() != nil {
 						ui.Text("· " + relativeTime(ns.GetUpdateTime().AsTime(), h.c.Now()))

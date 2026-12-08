@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/1molchuan/trizano/native/app/details"
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline/worklog"
@@ -223,7 +224,7 @@ func (v *view) toolOutput(h *details.Handle, call func() *nodev1.ToolCall, outpu
 				icon.Spinner(12, "加载中")
 				ui.Text(func() string {
 					c := call()
-					return fmt.Sprintf("… 省略 %s，正在加载 …", formatBytes(max(0, c.GetOutputTotalBytes()-int64(len(c.GetOutput())+len(c.GetOutputTail())))))
+					return fmt.Sprintf("… 省略 %s，正在加载 …", format.Bytes(max(0, c.GetOutputTotalBytes()-int64(len(c.GetOutput())+len(c.GetOutputTail())))))
 				}).Style(s.MinWidth(0))
 			})
 		})
@@ -282,7 +283,7 @@ func (v *view) diffCard(h *details.Handle, c *nodev1.FileChange, i int) {
 			}, func() {
 				ui.Row().Style(diffNote).Children(func() {
 					icon.Spinner(12, "加载中")
-					ui.Text(fmt.Sprintf("正在加载（共 %s）…", formatBytes(c.GetDiffBytes())))
+					ui.Text(fmt.Sprintf("正在加载（共 %s）…", format.Bytes(c.GetDiffBytes())))
 				})
 			})
 		})

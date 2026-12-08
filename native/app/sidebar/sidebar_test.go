@@ -232,7 +232,7 @@ func TestHeadAndPagesGoWhereTheyName(t *testing.T) {
 		b.click(p.label)
 		b.at(p.route)
 	}
-	b.want("2/3")
+	b.want("2/5")
 	b.click("搜索")
 	if want := []string{"sidebar.toggle", "palette.toggle"}; len(b.hooks) != 2 || b.hooks[0] != want[0] || b.hooks[1] != want[1] {
 		t.Errorf("ran %q, want %q", b.hooks, want)

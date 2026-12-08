@@ -49,6 +49,8 @@ type actions struct {
 	watched map[state.SessionKey]int
 	// branch is the branch every work tree has checked out.
 	branch string
+	// systems are the nodes' SystemServices, by node id (machines.go).
+	systems map[string]*System
 	// Tick is the pause between the chunks of a streamed reply; zero sends
 	// the reply whole, at once, as tests want.
 	tick time.Duration
@@ -188,7 +190,7 @@ func (a *actions) connect() {
 	vps.Settings.Set(&nodev1.NodeSettings{DisableAutoTitle: true})
 	mac.RateLimits.Set(macLimits(now))
 	vps.RateLimits.Set(vpsLimits(now))
-	m.Nodes.Set([]*state.Node{mac, vps, home})
+	m.Nodes.Set(append([]*state.Node{mac, vps, home}, a.machines(mac, vps, home, now)...))
 	m.Me.Set(&hubv1.Device{Name: "devices/d1", Title: "Trizano Native", Kind: hubv1.DeviceKind_DEVICE_KIND_DEVICE_KEY})
 	m.NotifyChannels.Set([]*hubv1.NotifyChannel{{
 		Name: "channels/c1", Title: "Telegram", Enabled: true, Plugin: "telegram", Bot: "@trizano_bot",
@@ -511,16 +513,12 @@ func (a *actions) setState(key state.SessionKey, st nodev1.SessionState) {
 	}
 }
 
-// hubURL is where the fixture's hub is, which no network reaches: its
-// HTTP client answers from memory.
-const hubURL = "http://fixture"
-
 // Hub has the UsageService, the decisions of the DeviceService and the
 // NodeService, the OrchestrationService's handoff, and an HTTP client that
 // keeps attachments in memory (see RoundTrip); calling another client
 // panics, as this is a test double.
 func (a *actions) Hub() *state.HubClients {
-	return &state.HubClients{URL: hubURL, HTTP: &http.Client{Transport: a}, Usage: usage{a: a, prices: &a.prices}, Devices: devices{a: a}, Nodes: hubNodes{a: a}, Orchestration: orchestration{a: a}}
+	return &state.HubClients{URL: HubURL, HTTP: &http.Client{Transport: a}, Usage: usage{a: a, prices: &a.prices}, Devices: devices{a: a}, Nodes: hubNodes{a: a}, Orchestration: orchestration{a: a}}
 }
 
 // images answers every request with an image, as an attachment's.
@@ -545,7 +543,7 @@ func (images) RoundTrip(req *http.Request) (*http.Response, error) {
 // called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{URL: hubURL + "/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}, Git: gitService{branch: &a.branch}, System: system{n: n}}
+	return &state.NodeClients{URL: HubURL + "/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}, Git: gitService{branch: &a.branch}, System: system{SystemServiceClient: a.systems[id].client, n: n}}
 }
 
 // RoundTrip is the hub's HTTP for the nodes' attachments: a POST to
@@ -880,7 +878,8 @@ func Sidebar(m *state.App, now time.Time) {
 	home.Info.Set(seen)
 }
 
-// system is the SystemService of a node of the fixture's.
+// system is the SystemService of a node of the fixture's: its health is the
+// System's (machines.go).
 type system struct {
 	nodev1connect.SystemServiceClient
 	n *state.Node

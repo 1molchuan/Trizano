@@ -2,6 +2,7 @@ package sidebar
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"time"
@@ -9,6 +10,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/format"
+	"github.com/1molchuan/trizano/native/app/health"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/notices"
@@ -329,8 +332,13 @@ func (sb *side) nodeHead(r row) {
 				aggregateDot(r.agg)
 			}
 		})
+		polled := health.For(sb.m, sb.act).Poll(n).Health
 		hint(head, func() string {
-			switch {
+			switch h := polled.Get(); {
+			case h != nil:
+				return fmt.Sprintf("CPU %.0f%% · 内存 %d%% (%s/%s) · 磁盘 %d%%%s · 运行 %s", math.Round(h.CpuPercent),
+					health.PercentOf(h.MemUsedBytes, h.MemTotalBytes), format.Bytes(int64(h.MemUsedBytes)), format.Bytes(int64(h.MemTotalBytes)),
+					health.PercentOf(h.DiskUsedBytes, h.DiskTotalBytes), health.LoadNote(info(), h), health.FormatUptime(h.UptimeSeconds))
 			case online(n):
 				return info().GetTransport()
 			case info().GetError() != "":

@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/nav"
@@ -148,7 +149,7 @@ func (v *view) user(sl *slot) {
 						ui.Row().Style(fileChip).Label(a.GetName()).OnClick(func() { markdown.Download(v.c, v.act, a.GetName(), v.attachment(a)+"?download=1") }).Children(func() {
 							icon.Of(icon.FileText, 14).Style(subtle)
 							ui.Text(a.GetName()).Style(oneLine)
-							ui.Text(formatBytes(a.GetSize())).Style(muted, s.NoShrink(true))
+							ui.Text(format.Bytes(a.GetSize())).Style(muted, s.NoShrink(true))
 							icon.Of(icon.Download, 12).Style(muted)
 						})
 					}
@@ -274,7 +275,7 @@ func (v *view) thumb(a *nodev1.Attachment, expanded *ui.Signal[bool]) {
 	wide := func() bool { return v.c.Size().Get().Width >= theme.LaneBreak }
 	ui.Box().Style(s.When(func() bool { return !expanded.Get() }, thumb), s.When(expanded, thumbBig)).Label(a.GetName()).
 		OnClick(func() {
-			v.box.Show(&markdown.Preview{Src: v.attachment(a), Title: a.GetName(), Subtitle: formatBytes(a.GetSize()), Download: v.attachment(a) + "?download=1"})
+			v.box.Show(&markdown.Preview{Src: v.attachment(a), Title: a.GetName(), Subtitle: format.Bytes(a.GetSize()), Download: v.attachment(a) + "?download=1"})
 		}).Children(func() {
 		ui.Image(img).Fit(ui.Cover).Style(s.Width(func() s.Length {
 			switch {

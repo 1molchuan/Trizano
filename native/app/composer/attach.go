@@ -12,6 +12,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -91,7 +92,7 @@ func (k *composer) chip(a *Attachment) {
 				OnClick(func() {
 					// The image at hand, or the node's; one the node has
 					// downloads from it.
-					p := &markdown.Preview{Title: a.Name, Subtitle: formatBytes(a.Size)}
+					p := &markdown.Preview{Title: a.Name, Subtitle: format.Bytes(a.Size)}
 					if a.Uploaded != nil {
 						p.Src = "/nodes/" + k.se.Key.Node + "/attachments/" + url.PathEscape(a.Uploaded.ID)
 						p.Download = p.Src + "?download=1"
@@ -118,7 +119,7 @@ func (k *composer) chip(a *Attachment) {
 			icon.Of(icon.File, 14).Style(s.TextColor(theme.Subtle))
 		}
 		ui.Text(a.Name).Style(s.MinWidth(0), s.SingleLine(true), s.TextColor(s.Palette.Text))
-		ui.Text(formatBytes(a.Size)).Style(muted, s.NoShrink(true), s.FontFeatures("tnum"))
+		ui.Text(format.Bytes(a.Size)).Style(muted, s.NoShrink(true), s.FontFeatures("tnum"))
 		ui.Button("").Label("移除 " + a.Name).Style(unchipFile).OnClick(remove).Children(func() { icon.Of(icon.X, 12) })
 	})
 }

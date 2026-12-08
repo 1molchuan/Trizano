@@ -2,26 +2,10 @@ package timeline
 
 import (
 	"fmt"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/1molchuan/trizano/native/app/settings"
 )
-
-// formatBytes is a size in its largest unit, to a tenth (lib/format.ts).
-func formatBytes(n int64) string {
-	units := []string{"B", "KB", "MB", "GB", "TB"}
-	v, unit := float64(n), 0
-	for v >= 1024 && unit < len(units)-1 {
-		v /= 1024
-		unit++
-	}
-	if unit == 0 {
-		return fmt.Sprintf("%d B", n)
-	}
-	return strings.TrimSuffix(strconv.FormatFloat(v, 'f', 1, 64), ".0") + " " + units[unit]
-}
 
 // clock is the time of a row as the setting has it, with its day when it
 // is not today (formatClock).

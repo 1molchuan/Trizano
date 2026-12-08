@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -112,19 +111,4 @@ func extOf(mimeType string) string {
 		"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "image/bmp": ".bmp",
 		"application/pdf": ".pdf", "text/plain": ".txt",
 	}[strings.TrimSpace(t)]
-}
-
-// formatBytes is formatBytes of web/src/lib/format.ts: 512 B, 1.5 KB.
-func formatBytes(n int64) string {
-	v := float64(n)
-	units := []string{"B", "KB", "MB", "GB", "TB"}
-	u := 0
-	for v >= 1024 && u < len(units)-1 {
-		v /= 1024
-		u++
-	}
-	if u == 0 {
-		return strconv.FormatInt(n, 10) + " B"
-	}
-	return strconv.FormatFloat(float64(int64(v*10+0.5))/10, 'f', -1, 64) + " " + units[u]
 }
