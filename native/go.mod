@@ -5,6 +5,7 @@ go 1.27.4
 replace github.com/1molchuan/trizano/server => ../server
 
 require (
+	connectrpc.com/connect/v2 v2.0.2
 	github.com/1molchuan/trizano/server v0.0.0-00010101000000-000000000000
 	github.com/egoist/mygo v1.0.0-beta.6
 	google.golang.org/protobuf v1.36.12
