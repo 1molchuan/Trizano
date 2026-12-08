@@ -211,12 +211,13 @@ func editorTarget(hosts map[string]string, id string, n *hubv1.Node, hubHost str
 	return defaultEditorHost(n, hubHost), n.GetWslDistro(), nil
 }
 
-// openIn opens a node's directory in the editor, or tells why it cannot.
-func (h *host) openIn(ed editor, n *state.Node, dir string) {
+// openAt opens a node's path in the editor, a file at a line unless 0 or a
+// directory, or tells why it cannot.
+func (h *host) openAt(ed editor, n *state.Node, path string, line int, directory bool) {
 	host, wsl, err := editorTarget(h.set.EditorHosts.Peek(), n.ID, n.Info.Peek(), h.hubHost())
 	link := ""
 	if err == nil {
-		link, err = openInURL(ed, target{host: host, wsl: wsl, path: dir, directory: true})
+		link, err = openInURL(ed, target{host: host, wsl: wsl, path: path, line: line, directory: directory})
 	}
 	if err != nil {
 		toast.Show(h.c, toast.Toast{Title: "无法在 " + ed.title + " 中打开", Description: err.Error(), Tone: toast.Error})
@@ -224,6 +225,9 @@ func (h *host) openIn(ed editor, n *state.Node, dir string) {
 	}
 	h.hooks.OpenURL(link)
 }
+
+// openIn opens a node's directory in the editor, or tells why it cannot.
+func (h *host) openIn(ed editor, n *state.Node, dir string) { h.openAt(ed, n, dir, 0, true) }
 
 // OpenIn opens the session's directory, its worktree or else its
 // workspace's, in this device's editor, as editor.open does where it can.
@@ -246,3 +250,22 @@ func OpenPath(c *ui.Context, node, path string) {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// OpenFile opens a path of a node, a file at a line unless 0 or a directory,
+// in this device's editor (openIn).
+func OpenFile(c *ui.Context, node, path string, line int, directory bool) {
+	h := hosts[c]
+	h.openAt(editorOf(h.set.Editor.Peek()), nodeOf(h.m, node), path, line, directory)
+}
+
+// Editor is the title of this device's editor, as the settings name it, and
+// its mark, bound to the setting: for the menus that open a file in it.
+func Editor(c *ui.Context) (title string, mark func(size float32) ui.Element) {
+	h := hosts[c]
+	ed := editorOf(h.set.Editor.Get())
+	return ed.title, ed.mark
+}
+
+// CanOpenIn reports, bound, whether this device offers to open in an editor:
+// not on a phone.
+func CanOpenIn(c *ui.Context) bool { return canOpenIn(c) }

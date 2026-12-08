@@ -238,7 +238,7 @@ func (ch *changes) fileTree() {
 				current := func() bool { return isCurrent.Is(r.id) }
 				ui.Row().Group().Style(treeItem, indent, s.When(current, currentItem)).Role(ui.RoleTreeItem).Label(r.path).Checked(current).Children(func() {
 					ui.Row().Style(fileButton).Label(r.path).Tooltip(r.path).OnClick(func() { ch.selectFile(r.id) }).Children(func() {
-						icon.Of(icon.File, 14).Style(subtle, noShrink, s.Margin(0, 0, 0, 18))
+						icon.Seti(r.name, 14, 12).Style(noShrink, s.Margin(0, 0, 0, 18))
 						ui.Text(r.name).Style(fileName, s.When(current, s.TextColor(s.Palette.Text)))
 					})
 					if r.adds > 0 || r.dels > 0 {

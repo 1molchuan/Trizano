@@ -42,6 +42,7 @@ func view() {
 			connect.View(hub.Set)
 			return
 		}
+		setHub(h)
 		app.Window(m, live.Start(m, h), func() { connect.View(hub.Set) })
 	})
 }
@@ -51,8 +52,9 @@ func main() {
 		return
 	}
 	mygo.App.SetLanguages(theme.Locale)
+	registerScheme()
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{Title: "Trizano", Width: 1200, Height: 800, Content: ui.View(view)})
+		useWindow(mygo.NewWindow(mygo.WindowOptions{Title: "Trizano", Width: 1200, Height: 800, Content: ui.View(view)}))
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

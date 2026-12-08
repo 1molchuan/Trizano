@@ -112,6 +112,54 @@ async function nativeTab(n, label) {
   await n.still();
 }
 
+// The files pane over the session that edited files of demo-app, opened with
+// its shortcut and maximized: each scene opens what it shows through the
+// tree, whose rows the web names by their file's name and the native client
+// by its path. A file shows by what it is: code, Markdown, an image, a log
+// too long to read whole.
+const filesScenes = [
+  // Narrow, the tree has the pane to itself, with no words of its own.
+  { name: "files", title: "文件窗格：文件树", see: "在文件树里选择一个文件。", narrowSee: "文件树", role: "tree" },
+  { name: "files-code", title: "文件窗格：代码预览", open: [["src", "src"], ["main.go", "src/main.go"]], see: "main.go", role: "tab" },
+  { name: "files-md", title: "文件窗格：Markdown 预览", open: [["README.md", "README.md"]], see: "一个示例项目。" },
+  { name: "files-image", title: "文件窗格：图片预览", open: [["assets", "assets"], ["logo.png", "assets/logo.png"]], see: "全尺寸预览", role: "button" },
+  // The frames of the embedded pages: a Word document, whose page the hub serves, and a PDF, which
+  // only a browser with a viewer of its own shows (a headless one has none: the words of its fallback).
+  { name: "files-docx", title: "文件窗格：Word 文档（内嵌页）", open: [["docs", "docs"], ["report.docx", "docs/report.docx"]], see: "report.docx", role: "tab", wait: 2500 },
+  { name: "files-pdf", title: "文件窗格：PDF", open: [["docs", "docs"], ["spec.pdf", "docs/spec.pdf"]], see: "spec.pdf", role: "tab", wait: 1500 },
+  { name: "files-large", title: "文件窗格：大文件查看器", open: [["logs", "logs"], ["big.log", "logs/big.log"]], see: "文件较大，只读查看" },
+  { name: "files-menu", title: "文件窗格：文件的右键菜单", menu: ["README.md", "README.md"], see: "复制相对路径" },
+].map((f) => ({
+  name: f.name,
+  title: f.title,
+  web: async (w, { wide }) => {
+    await w.open("改文件");
+    await w.page.keyboard.press("Control+Shift+E");
+    await w.page.keyboard.press("Control+Alt+E");
+    for (const [web] of f.open ?? []) await w.page.getByRole("treeitem", { name: web, exact: true }).click();
+    if (f.menu) await w.page.getByRole("treeitem", { name: f.menu[0], exact: true }).click({ button: "right" });
+    const label = wide ? f.see : (f.narrowSee ?? f.see);
+    if (f.role && (!f.narrowSee || !wide)) await w.page.getByRole(f.role, { name: label, exact: true }).first().waitFor();
+    else await w.see(label);
+    await w.page.waitForTimeout(f.wait ?? 0);
+    await w.still();
+  },
+  native: async (n, { wide }) => {
+    await n.open("改文件");
+    await n.click("消息");
+    await n.page.keyboard.press("Control+Shift+E");
+    await n.page.keyboard.press("Control+Alt+E");
+    for (const [, native] of f.open ?? []) await n.click(native);
+    if (f.menu) {
+      const { bounds: b } = await n.see(f.menu[1]);
+      await n.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { button: "right" });
+    }
+    await n.see(wide ? f.see : (f.narrowSee ?? f.see));
+    await n.page.waitForTimeout(f.wait ?? 0);
+    await n.still();
+  },
+}));
+
 export default [
   {
     name: "signin",
@@ -1600,6 +1648,7 @@ export default [
     },
   },
   ...editorScenes,
+  ...filesScenes,
   // Around the composer: the model picker, the permission mode.
   {
     name: "composer-model",

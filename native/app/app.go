@@ -16,6 +16,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/editor"
+	"github.com/1molchuan/trizano/native/app/filespane"
 	"github.com/1molchuan/trizano/native/app/gitpane"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
@@ -129,6 +130,8 @@ type shell struct {
 	st           *store.Store
 	// m is the model, whose knowledge a workspace's menu shows.
 	m *state.App
+	// files are the files panes, which open the files the window's views name.
+	files *filespane.Files
 }
 
 // banner offers the other entries while this one cannot be reached: in the
@@ -225,6 +228,14 @@ func View(m *state.App, act state.Actions) {
 		}
 	}
 
+	// The files panes and the editor's pool are made before the pages that may show them.
+	sh.files = filespane.Host(m, act, filespane.Hooks{
+		OpenIn:    func(node, path string, line int, dir bool) { session.OpenFile(c, node, path, line, dir) },
+		Editor:    func() (string, func(float32) ui.Element) { return session.Editor(c) },
+		CanOpenIn: func() bool { return session.CanOpenIn(c) },
+	})
+	// The desktop's shell is still to come (D1).
+	editor.Host(m, act, editor.Hooks{ReloadScripts: func(node, workspace string) { scripts.Of(m).Reload(node, workspace) }, Dirty: func(bool) {}})
 	n.View(func() {
 		ui.Row().Style(window, row).Children(func() {
 			ui.Column().Style(side, s.Width(func() s.Length { return s.Px(live.Get()) })).Hidden(func() bool { return !sh.beside() }).Children(func() {
@@ -255,7 +266,7 @@ func View(m *state.App, act state.Actions) {
 	keys.Handle(keys.NavForward, n.Forward)
 	palette.View(m, act, paletteHooks(c))
 	settingsui.View(m, act, settingsHooks(c, act))
-	keys.Handle(keys.FilePicker, func() { pickFile(c, m, n) })
+	keys.Handle(keys.FilePicker, func() { pickFile(c, m, n, sh.files) })
 	th := sh.terminalHooks()
 	panes.Register(layout.Terminal, func(p panes.Props) { terminal.Pane(p, th) })
 	keys.Root()
@@ -272,17 +283,15 @@ func View(m *state.App, act state.Actions) {
 		Search:       func(state.SessionKey) { keys.Run(keys.SessionSearch) },
 		OpenURL:      c.OpenURL,
 		ShowTerminal: ps.OpenTerminal,
-		OpenFile:     func(state.SessionKey, string) { migrating(c) },
+		OpenFile:     func(key state.SessionKey, path string) { sh.files.Open(key, path, 0) },
 	})
-	// The desktop's shell is still to come (D1).
-	editor.Host(m, act, editor.Hooks{ReloadScripts: scripts.Of(m).Reload, Dirty: func(bool) {}})
 	knowledgepane.Host(m, act, kh)
 }
 
 // pickFile opens the file picker over the workspace of the session or of the
-// IDE window shown, as the web's FilePicker does. What a picked file opens
-// in is the files pane's and the editor's, which are not here yet.
-func pickFile(c *ui.Context, m *state.App, n *nav.Nav) {
+// IDE window shown, as the web's FilePicker does: a picked file opens in the
+// session's files pane, or with Mod+Enter in the editor of the settings.
+func pickFile(c *ui.Context, m *state.App, n *nav.Nav, files *filespane.Files) {
 	r := n.Current()
 	node, ws := r.Node, ""
 	switch {
@@ -294,7 +303,15 @@ func pickFile(c *ui.Context, m *state.App, n *nav.Nav) {
 		toast.Show(c, toast.Toast{Title: "先打开一个会话或项目"})
 		return
 	}
-	workspace.PickFile(c, node, ws, nil, func(string, bool) { migrating(c) })
+	wsKey, ps := layout.WsKey(node, ws), panes.Use()
+	workspace.PickFile(c, node, ws, ps.Files(wsKey).Tabs, func(path string, inEditor bool) {
+		switch {
+		case inEditor:
+			files.OpenInEditor(node, ws, path)
+		case r.Page == nav.Session:
+			ps.OpenFile(r.Key().Node+"/sessions/"+r.Key().Session, wsKey, path, 0)
+		}
+	})
 }
 
 // show makes a page.
@@ -333,14 +350,14 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 		Away: func() bool { return !sh.beside() }, Open: sh.open.Get, Fold: sh.open.Set,
 		Trigger: sh.trigger, Drawer: sh.drawer.Set,
 	}
-	installPanes(c)
+	installPanes(c, sh.files)
 	gitpane.Register(gitpane.Hooks{
 		Annotate: func(p panes.Props, id, snippet, note string) {
 			annotations.Add(p.Scope, id, snippet, note, nil)
 			at, _, _ := strings.Cut(snippet, "\n")
 			toast.Show(c, toast.Toast{Title: "已加入批注栏", Description: at, Tone: toast.Success, Duration: 2 * time.Second})
 		},
-		OpenIn: func(string, string, int) { migrating(c) },
+		OpenIn: func(node, path string, line int) { session.OpenFile(c, node, path, line, false) },
 	})
 	return stage.Hooks{
 		Hooks: panes.Hooks{
@@ -427,7 +444,7 @@ func (sh *shell) terminalHooks() terminal.Hooks {
 	c := ui.Current()
 	return terminal.Hooks{
 		Trigger:  sh.trigger,
-		OpenFile: func(panes.Props, string, int) { migrating(c) },
+		OpenFile: func(p panes.Props, path string, line int) { sh.files.Open(p.Key, path, line) },
 		PopOut:   func(string, string) { migrating(c) },
 	}
 }
@@ -489,9 +506,10 @@ func (sh *shell) sidebarHooks(c *ui.Context) sidebar.Hooks {
 
 // installPanes gives the side panes what they ask of the other panes; the
 // panes and dialogs still to come say so.
-func installPanes(c *ui.Context) {
+func installPanes(c *ui.Context, files *filespane.Files) {
 	later := func() { migrating(c) }
-	noMedia := func(panes.Props, string, bool) string { return "" }
+	media := func(p panes.Props, path string, download bool) string { return files.Media(p.Key, path, download) }
+	open := func(p panes.Props, path string, line int) { files.Open(p.Key, path, line) }
 	ps := panes.Use()
 	// A command goes to the terminal of the session's workspace, as the
 	// timeline's do.
@@ -503,14 +521,14 @@ func installPanes(c *ui.Context) {
 		ps.RunTerminalCommand(p.Scope, p.WsKey(), command, mode)
 	}
 	taskspane.Install(taskspane.Hooks{
-		OpenFile:   func(panes.Props, string, int) { later() },
+		OpenFile:   open,
 		RunCommand: run,
-		Media:      noMedia,
+		Media:      media,
 	})
 	sidechat.Install(sidechat.Hooks{
-		OpenFile:   func(panes.Props, string, int) { later() },
+		OpenFile:   open,
 		RunCommand: run,
-		Media:      noMedia,
+		Media:      media,
 		// The panel of what the side agent asks is the composer's, still to come.
 		Prompt: sidechat.Prompt{Pending: func(*state.Session) bool { return false }, Attached: func(*state.Session, string) {}},
 	})
@@ -540,7 +558,8 @@ func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hoo
 			return ""
 		},
 		AskSide:  func(item, quote string) { sidechat.Ask(ps, scopeOf(key), item, quote) },
-		OpenFile: func(string, int) { later() },
+		OpenFile: func(path string, line int) { sh.files.Open(key, path, line) },
+		Media:    func(path string, download bool) string { return sh.files.Media(key, path, download) },
 		// A command goes to the terminal of the session's workspace, run
 		// there or put there unrun.
 		RunCommand: func(command string, insert bool) {

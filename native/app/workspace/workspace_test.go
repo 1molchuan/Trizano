@@ -844,7 +844,8 @@ func TestShortcutOpensThePicker(t *testing.T) {
 	tt.Type("app")
 	tt.Advance(100 * time.Millisecond)
 	tt.Key(0, ui.KeyEnter)
-	same(t, tt.HasText("这个功能还在迁移中"), true)
+	// The file opens in the session's files pane, as a tab.
+	same(t, tt.HasText("打开的文件"), true)
 	// It is the workspace of the session: s5 is the VPS's, which has no files of the fixture's.
 	n.Go(nav.SessionOf(state.SessionKey{Node: "vps", Session: "s5"}))
 	tt.Frame()

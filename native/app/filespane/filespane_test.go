@@ -1,0 +1,775 @@
+package filespane
+
+// The files pane as a user sees it, over the fixture's workspace trizano of
+// Mac mini:
+//
+//  1. With no file open the pane says to choose one, the path row names the
+//     workspace, and the tree lists the top folders first, then the files,
+//     the ignored folder dimmed (TestEmptyPaneShowsTheTree).
+//  2. A click on a folder's row opens it, listing its entries, and another
+//     closes it; the collapse-all button closes every one
+//     (TestFoldersOpenAndClose).
+//  3. In the tree Down and Up move the cursor, Right opens a folder and
+//     then goes into it, Left closes it or goes out, and Enter opens the
+//     file under the cursor as a tab of its own (TestTreeKeys).
+//  4. A click on a file opens it in the preview tab (italic); a click on
+//     another file takes that tab's place; a double click pins it
+//     (TestPreviewTabIsReplacedUntilPinned).
+//  5. A click on a tab shows its file; its close button, or a middle click,
+//     closes it, and the next tab shows (TestTabsSwitchAndClose).
+//  6. A tab's menu closes the others or those to its right, and copies the
+//     file's path (TestTabMenu).
+//  7. A file with unsaved edits shows a dot in its tab; closing it asks first,
+//     keeps it when declined and drops the edits when confirmed
+//     (TestUnsavedTabAsksBeforeClosing).
+//  8. The path row's segments show their folder in the tree; past three
+//     segments the middle folds into "…", whose menu lists them
+//     (TestBreadcrumb).
+//  9. A code file shows as numbered lines, the line asked for marked; "编辑"
+//     puts it in the editor, where a change is kept in the tab's dot
+//     (TestCodePreviewThenEdit).
+// 10. A Markdown file shows rendered, its relative link opens the file it
+//     names, and "源码" shows its text as code and "预览" back
+//     (TestMarkdownPreview).
+// 11. An image shows fitted into the pane; a click opens it large
+//     (TestImagePreview).
+// 12. A binary file says it cannot be previewed and offers its download; one
+//     outside the workspace offers its path to copy (TestBinaryFiles).
+// 13. A file too long to read whole shows in the large file viewer, with its
+//     size and where it is, and "结尾" and "开头" go to its ends; a number
+//     of percent goes to that place (TestLargeFile).
+// 14. A file outside the workspace opens read only, the path row naming
+//     what it is; one the node refuses tells why, with ways out
+//     (TestExternalFiles).
+// 15. The tree's menu on a file offers the editor, the path, the relative
+//     path and the download; on a folder, the upload as well
+//     (TestTreeMenu).
+// 16. The "more" menu's wrapping changes the setting, the tree's side moves
+//     the tree, and refresh lists the folders again (TestMoreMenu).
+// 17. The tree's button hides and shows it, and in a narrow pane it floats over
+//     the file until it is chosen from (TestTreeToggleAndNarrow).
+// 18. A file uploaded shows in its folder, which opens, and says so
+//     (TestUpload).
+// 19. A script that takes the open file shows as "运行", which runs it in a
+//     terminal of the pane; mod+r does too (TestRunButton).
+// 20. A session ending its turn lists the folders and reads the file again
+//     (TestTurnEndRefreshes).
+// 21. A phone shows no editor: no "编辑" button, the file read only
+//     (TestPhoneHasNoEditor).
+// 22. A session's path opens as Open says: in the workspace, the workspace
+//     itself as the tree, outside it read once, refused with a way out
+//     (TestOpen).
+// 23. Choosing another file, or a refresh that finds the tree as it was,
+//     makes no row of the tree anew (TestTreeRowsStay).
+// 24. The settings of the code font size and wrapping restyle the preview
+//     (TestCodeSettings).
+
+import (
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/1molchuan/trizano/native/app/editor"
+	"github.com/1molchuan/trizano/native/app/keys"
+	"github.com/1molchuan/trizano/native/app/layout"
+	"github.com/1molchuan/trizano/native/app/nav"
+	"github.com/1molchuan/trizano/native/app/overlay"
+	"github.com/1molchuan/trizano/native/app/panes"
+	"github.com/1molchuan/trizano/native/app/session/scripts"
+	"github.com/1molchuan/trizano/native/app/settings"
+	"github.com/1molchuan/trizano/native/app/stage"
+	"github.com/1molchuan/trizano/native/app/store"
+	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/toast"
+	"github.com/1molchuan/trizano/native/fixture"
+	"github.com/1molchuan/trizano/native/state"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+)
+
+// TestMain keeps the store the views write in a directory of the tests'.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "filespane-test")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("XDG_CONFIG_HOME", dir)
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+const trizanoWs = "mac-mini/workspaces/trizano"
+
+var s1 = state.SessionKey{Node: "mac-mini", Session: "s1"}
+
+// rig is a session's page of the stage over the sample data, with the files pane.
+type rig struct {
+	t      *testing.T
+	tt     *ui.Tester
+	m      *state.App
+	act    state.Actions
+	n      *nav.Nav
+	ps     *layout.Panes
+	set    *settings.Settings
+	f      *Files
+	opened []string
+}
+
+func newRig(t *testing.T, w, h float32) *rig {
+	r := &rig{t: t}
+	r.tt = ui.NewTester(func() {
+		theme.Use()
+		st := store.Use()
+		for _, k := range []string{layout.SplitStorageKey, layout.PanesStorageKey} {
+			st.Local.Remove(k)
+		}
+		r.set = settings.Use()
+		r.set.CodeWrap.Set(false)
+		r.set.CodeFontSize.Set(13)
+		r.m, r.n, r.ps = state.New(), nav.Use(), panes.Use()
+		r.act = fixture.NewInstant(r.m)
+		scripts.Keep(r.m, r.act)
+		editor.Host(r.m, r.act, editor.Hooks{ReloadScripts: func(string, string) {}, Dirty: func(bool) {}})
+		r.f = Host(r.m, r.act, Hooks{
+			OpenIn: func(node, path string, line int, dir bool) { r.opened = append(r.opened, path) },
+			Editor: func() (string, func(float32) ui.Element) {
+				return "VS Code", func(float32) ui.Element { return ui.Box() }
+			},
+			CanOpenIn: func() bool { return true },
+		})
+		stage.Keep(r.m, r.act)
+		r.n.View(func() {
+			stage.View(r.m, r.act, stage.Hooks{
+				Hooks: panes.Hooks{
+					Sidebar: panes.Sidebar{Away: func() bool { return false }, Open: func() bool { return true }, Fold: func(bool) {}, Drawer: func(bool) {}, Trigger: func() {}},
+					Pill:    func(*state.Session) {}, OpenURL: func(panes.Props, string) {},
+				},
+				Header: func(key state.SessionKey, _ *stage.Pane, trailing func()) {
+					ui.Row().Style(s.Height(theme.TopBar)).Children(func() { trailing() })
+				},
+				Timeline: func(key state.SessionKey) {
+					ui.OnCleanup(r.act.Watch(key))
+					ui.Box().Style(s.Grow(1))
+				},
+				Composer:   func(key state.SessionKey) {},
+				NewSession: func(layout.Hints, *stage.Pane, func(state.SessionKey)) {},
+			})
+		})
+		keys.Root()
+		overlay.Root()
+		toast.Viewport()
+		toast.Host()
+	}, w, h)
+	r.tt.SetLocale(theme.Locale)
+	t.Cleanup(func() {
+		if u := r.tt.Untracked(); len(u) > 0 {
+			t.Errorf("read once: %v", u)
+		}
+		r.tt.Close()
+	})
+	return r
+}
+
+// open shows the session with its files pane, maximized so that it is wide.
+func (r *rig) open(files ...string) {
+	r.n.Go(nav.SessionOf(s1))
+	r.tt.Frame()
+	r.ps.Open(scopeOf(s1), layout.Files)
+	r.ps.ToggleMaximized(scopeOf(s1))
+	for _, p := range files {
+		r.ps.OpenFile(scopeOf(s1), trizanoWs, p, 0)
+	}
+	r.settle()
+}
+
+func (r *rig) settle() { r.tt.Advance(time.Second) }
+
+func (r *rig) click(label string) {
+	r.t.Helper()
+	if err := r.tt.Click(label); err != nil {
+		r.t.Fatalf("%v; texts %q", err, r.tt.Texts())
+	}
+	r.settle()
+}
+
+func (r *rig) has(text string, want bool) {
+	r.t.Helper()
+	if r.tt.HasText(text) != want {
+		r.t.Fatalf("%q shown: %v, want %v; texts %q", text, !want, want, r.tt.Texts())
+	}
+}
+
+func (r *rig) element(name string) ui.AccessInfo {
+	r.t.Helper()
+	for _, a := range r.tt.AccessAll() {
+		if a.Name == name && a.Bounds.W > 0 {
+			return a
+		}
+	}
+	r.t.Fatalf("no %q; texts %q", name, r.tt.Texts())
+	return ui.AccessInfo{}
+}
+
+// tab is the tab of a file, not the tree's row of it.
+func (r *rig) tab(name string) ui.AccessInfo {
+	r.t.Helper()
+	for _, a := range r.tt.AccessAll() {
+		if a.Name == name && a.Role == ui.RoleTab {
+			return a
+		}
+	}
+	r.t.Fatalf("no tab %q", name)
+	return ui.AccessInfo{}
+}
+
+func (r *rig) exists(name string) bool {
+	for _, a := range r.tt.AccessAll() {
+		if a.Name == name && a.Bounds.W > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func centre(a ui.AccessInfo) ui.Point {
+	return ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2}
+}
+
+func (r *rig) clickAt(a ui.AccessInfo) { r.tt.ClickAt(centre(a)); r.settle() }
+
+func (r *rig) double(name string) {
+	r.tt.ClickCount(centre(r.element(name)), 2)
+	r.settle()
+}
+
+func (r *rig) files() layout.FilesState { return r.ps.Files(trizanoWs) }
+
+func (r *rig) key(k ui.Key) { r.tt.Key(0, k); r.settle() }
+
+func TestEmptyPaneShowsTheTree(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	r.has("在文件树里选择一个文件。", true)
+	r.has("trizano", true)
+	var names []string
+	for _, a := range r.tt.AccessAll() {
+		if a.Role == ui.RoleTreeItem && a.Bounds.W > 0 {
+			names = append(names, a.Name)
+		}
+	}
+	want := []string{".trizano", "assets", "big", "bin", "docs", "empty", "logs", "node_modules", "src", "Makefile", "README.md", "logo.png"}
+	if strings.Join(names, ",") != strings.Join(want[:9], ",")+",logo.png,Makefile,README.md" {
+		t.Fatalf("rows %q", names)
+	}
+}
+
+func TestFoldersOpenAndClose(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	r.click("src")
+	for _, p := range []string{"src/main.go", "src/util", "src/long.go"} {
+		r.element(p)
+	}
+	r.click("src")
+	if r.exists("src/main.go") {
+		t.Fatal("src stays open")
+	}
+	r.click("src")
+	r.click("docs")
+	r.element("docs/guide.md")
+	r.click("全部折叠")
+	if r.exists("src/main.go") || r.exists("docs/guide.md") {
+		t.Fatal("collapse all leaves folders open")
+	}
+}
+
+func TestTreeKeys(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	r.clickAt(r.element("文件树"))
+	v := r.f.of(trizanoWs)
+	r.key(ui.KeyDown)
+	r.key(ui.KeyDown)
+	if got := v.cursor.Peek(); got != "assets" {
+		t.Fatalf("cursor %q", got)
+	}
+	for range 7 {
+		r.key(ui.KeyDown)
+	}
+	if got := v.cursor.Peek(); got != "src" {
+		t.Fatalf("cursor %q", got)
+	}
+	r.key(ui.KeyRight)
+	r.element("src/main.go")
+	r.key(ui.KeyRight)
+	if got := v.cursor.Peek(); got != "src/util" {
+		t.Fatalf("cursor %q after Right on an open folder", got)
+	}
+	r.key(ui.KeyLeft)
+	if got := v.cursor.Peek(); got != "src" {
+		t.Fatalf("cursor %q after Left", got)
+	}
+	r.key(ui.KeyLeft)
+	if r.exists("src/main.go") {
+		t.Fatal("Left leaves src open")
+	}
+	r.key(ui.KeyRight)
+	r.key(ui.KeyDown)
+	r.key(ui.KeyDown)
+	r.key(ui.KeyDown)
+	r.key(ui.KeyDown)
+	r.key(ui.KeyEnter)
+	if f := r.files(); f.Active != "src/main.go" || f.Preview != "" {
+		t.Fatalf("files %+v", f)
+	}
+}
+
+func TestPreviewTabIsReplacedUntilPinned(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	r.click("src")
+	r.click("src/main.go")
+	if f := r.files(); f.Active != "src/main.go" || f.Preview != "src/main.go" {
+		t.Fatalf("files %+v", f)
+	}
+	r.click("src/server.go")
+	if f := r.files(); len(f.Tabs) != 1 || f.Active != "src/server.go" || f.Preview != "src/server.go" {
+		t.Fatalf("files %+v", f)
+	}
+	r.double("src/server.go")
+	if f := r.files(); f.Preview != "" {
+		t.Fatalf("files %+v", f)
+	}
+	r.click("src/feature.go")
+	if f := r.files(); len(f.Tabs) != 2 {
+		t.Fatalf("files %+v", f)
+	}
+}
+
+func TestTabsSwitchAndClose(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open("src/main.go", "src/server.go", "README.md")
+	r.click("main.go")
+	if r.files().Active != "src/main.go" {
+		t.Fatalf("files %+v", r.files())
+	}
+	r.click("关闭 main.go")
+	if f := r.files(); f.Active != "src/server.go" || len(f.Tabs) != 2 {
+		t.Fatalf("files %+v", f)
+	}
+	at := centre(r.tab("README.md"))
+	r.tt.PressButton(at, 2, 1)
+	r.tt.ReleaseButton(at, 2)
+	r.settle()
+	if f := r.files(); len(f.Tabs) != 1 {
+		t.Fatalf("files %+v", f)
+	}
+}
+
+func TestTabMenu(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open("src/main.go", "src/server.go", "README.md")
+	if err := r.tt.RightClick("server.go"); err != nil {
+		t.Fatal(err)
+	}
+	r.click("关闭右侧")
+	if f := r.files(); len(f.Tabs) != 2 {
+		t.Fatalf("files %+v", f)
+	}
+	if err := r.tt.RightClick("server.go"); err != nil {
+		t.Fatal(err)
+	}
+	r.click("复制相对路径")
+	if r.tt.Clipboard() != "src/server.go" {
+		t.Fatalf("clipboard %q", r.tt.Clipboard())
+	}
+	if err := r.tt.RightClick("main.go"); err != nil {
+		t.Fatal(err)
+	}
+	r.click("关闭其他")
+	if f := r.files(); len(f.Tabs) != 1 || f.Tabs[0] != "src/main.go" {
+		t.Fatalf("files %+v", f)
+	}
+}
+
+func TestUnsavedTabAsksBeforeClosing(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open("src/main.go")
+	r.click("在编辑器中编辑")
+	if err := r.tt.Focus("src/main.go"); err != nil {
+		t.Fatal(err)
+	}
+	r.tt.Type("// edited\n")
+	r.settle()
+	if rect, ok := r.tt.Find("未保存"); !ok || rect.W == 0 {
+		t.Fatalf("no dot: %v %v", rect, ok)
+	}
+	r.click("关闭 main.go")
+	r.has("放弃对「main.go」的未保存修改？", true)
+	r.tt.Key(0, ui.KeyEscape)
+	r.settle()
+	if len(r.files().Tabs) != 1 {
+		t.Fatal("declined, the tab closed")
+	}
+	r.click("关闭 main.go")
+	r.click("放弃并关闭")
+	if len(r.files().Tabs) != 0 {
+		t.Fatalf("files %+v", r.files())
+	}
+	if text, _ := fixture.File(r.act, "mac-mini", "workspaces/trizano", "src/main.go"); strings.Contains(text, "edited") {
+		t.Fatal("the edit was saved")
+	}
+}
+
+func TestBreadcrumb(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open("src/util/helpers.go")
+	r.click("src")
+	if got := r.f.of(trizanoWs).cursor.Peek(); got != "src" {
+		t.Fatalf("cursor %q", got)
+	}
+	r.ps.OpenFile(scopeOf(s1), trizanoWs, "node_modules/left-pad/index.js", 0)
+	r.settle()
+	r.ps.OpenFile(scopeOf(s1), trizanoWs, "a/b/c/d.txt", 0)
+	r.settle()
+	r.click("显示省略的文件夹")
+	r.element("b")
+	r.element("c")
+}
+
+func TestCodePreviewThenEdit(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	r.ps.OpenFile(scopeOf(s1), trizanoWs, "src/long.go", 150)
+	r.settle()
+	if !r.exists("src/long.go") {
+		t.Fatalf("no preview: %q", r.tt.Texts())
+	}
+	if r.ps.FileEditMode(trizanoWs, "src/long.go") {
+		t.Fatal("opened in the editor")
+	}
+	r.click("在编辑器中编辑")
+	if !r.ps.FileEditMode(trizanoWs, "src/long.go") || r.exists("在编辑器中编辑") {
+		t.Fatalf("not in the editor: %q", r.tt.Texts())
+	}
+}
+
+func TestMarkdownPreview(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open("README.md")
+	r.has("一台常开的 hub 统一管理多台机器上的编码智能体。", true)
+	link, ok := r.tt.Find("详见 使用指南，代码在 src/main.go。")
+	if !ok {
+		t.Fatalf("no link: %q", r.tt.Texts())
+	}
+	// The link is the words after "详见 ".
+	r.tt.ClickAt(ui.Point{X: link.X + 70, Y: link.Y + link.H/2})
+	r.settle()
+	if r.files().Active != "docs/guide.md" {
+		t.Fatalf("files %+v", r.files())
+	}
+	r.click("README.md")
+	r.click("切换到源码")
+	r.has("一台常开的 hub 统一管理多台机器上的编码智能体。", false)
+	r.element("README.md")
+	r.click("切换到渲染预览")
+	r.has("一台常开的 hub 统一管理多台机器上的编码智能体。", true)
+}
+
+func TestImagePreview(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open("docs/shot.png")
+	r.click("全尺寸预览")
+	r.element("图片预览")
+	r.click("关闭预览")
+	if r.exists("图片预览") {
+		t.Fatal("the lightbox stays")
+	}
+}
+
+func TestBinaryFiles(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open("bin/tool.bin")
+	r.has("无法预览此文件。", true)
+	r.element("下载")
+	// A PDF outside the workspace has its path to copy, where the web view is not there.
+	r.ps.OpenFile(scopeOf(s1), trizanoWs, "/Users/me/report.pdf", 0)
+	r.settle()
+	r.has("无法预览此文件。", true)
+	r.click("复制路径")
+	if r.tt.Clipboard() != "/Users/me/report.pdf" {
+		t.Fatalf("clipboard %q", r.tt.Clipboard())
+	}
+}
+
+func TestLargeFile(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open("logs/huge.log")
+	r.has("文件较大，只读查看", true)
+	r.has("约 0%", true)
+	r.click("结尾")
+	r.has("跟随中", true)
+	r.has("约 100%", true)
+	r.click("开头")
+	r.has("约 0%", true)
+	r.has("跟随中", false)
+	r.clickAt(r.element("跳转到百分比"))
+	r.tt.Type("50")
+	r.click("跳转")
+	if !r.tt.HasText("约 49%") && !r.tt.HasText("约 50%") && !r.tt.HasText("约 51%") {
+		t.Fatalf("not at the middle: %q", r.tt.Texts())
+	}
+}
+
+func TestExternalFiles(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	r.f.Open(s1, "/Users/me/.claude/CLAUDE.md", 0)
+	r.settle()
+	if r.files().Active != "/Users/me/.claude/CLAUDE.md" {
+		t.Fatalf("files %+v", r.files())
+	}
+	r.has("外部文件", true)
+	r.has("全局约定", true)
+	if r.exists("在编辑器中编辑") || r.exists("下载") {
+		t.Fatal("an external file offers to edit or download")
+	}
+	r.f.Open(s1, "/Users/me/.ssh/config", 0)
+	r.settle()
+	r.has("无法预览这个文件", true)
+	r.has("在 VS Code 中打开", true)
+	r.click("复制路径")
+	if !strings.Contains(r.tt.Clipboard(), "/Users/me/.ssh/config") {
+		t.Fatalf("clipboard %q", r.tt.Clipboard())
+	}
+	if r.files().Active != "/Users/me/.claude/CLAUDE.md" {
+		t.Fatalf("files %+v", r.files())
+	}
+}
+
+func TestTreeMenu(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	if err := r.tt.RightClick("README.md"); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []string{"在 VS Code 中打开", "用本机默认程序打开", "复制路径", "复制相对路径", "下载"} {
+		r.has(item, true)
+	}
+	r.has("上传文件到此目录", false)
+	r.click("复制路径")
+	if r.tt.Clipboard() != "/Users/me/trizano/README.md" {
+		t.Fatalf("clipboard %q", r.tt.Clipboard())
+	}
+	if err := r.tt.RightClick("README.md"); err != nil {
+		t.Fatal(err)
+	}
+	r.click("在 VS Code 中打开")
+	if len(r.opened) != 1 || r.opened[0] != "/Users/me/trizano/README.md" {
+		t.Fatalf("opened %q", r.opened)
+	}
+	if err := r.tt.RightClick("docs"); err != nil {
+		t.Fatal(err)
+	}
+	r.has("上传文件到此目录", true)
+	r.has("下载", false)
+}
+
+func TestMoreMenu(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open("src/main.go")
+	r.click("更多文件操作")
+	r.click("自动换行")
+	if !r.set.CodeWrap.Peek() {
+		t.Fatal("wrapping stays off")
+	}
+	r.click("文件树位置")
+	r.click("左侧")
+	if r.files().TreeSide != layout.TreeLeft {
+		t.Fatalf("files %+v", r.files())
+	}
+	before := r.f.of(trizanoWs).version.Peek()
+	r.click("刷新")
+	if r.f.of(trizanoWs).version.Peek() != before+1 {
+		t.Fatal("no refresh")
+	}
+}
+
+func TestTreeToggleAndNarrow(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open("src/main.go")
+	r.click("隐藏文件树")
+	if r.files().Tree || r.exists("文件树") {
+		t.Fatalf("files %+v", r.files())
+	}
+	r.click("显示文件树")
+	r.element("文件树")
+
+	// A narrow pane has the tree over the file, and puts it away as a file is chosen.
+	n := newRig(t, 420, 800)
+	n.open("src/main.go")
+	if n.exists("文件树") {
+		t.Fatal("the tree shows beside the file")
+	}
+	n.click("显示文件树")
+	n.element("文件树")
+	n.click("src")
+	n.click("src/server.go")
+	if n.exists("文件树") || n.files().Active != "src/server.go" {
+		t.Fatalf("files %+v", n.files())
+	}
+}
+
+func TestUpload(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	r.f.upload("mac-mini", trizanoWs, "workspaces/trizano", "docs", []local{{name: "new.txt", data: []byte("hi")}})
+	r.settle()
+	r.has("已上传 new.txt", true)
+	r.has("目录：docs", true)
+	r.element("docs/new.txt")
+	if got := r.f.of(trizanoWs).cursor.Peek(); got != "docs/new.txt" {
+		t.Fatalf("cursor %q", got)
+	}
+	if text, ok := fixture.File(r.act, "mac-mini", "workspaces/trizano", "docs/new.txt"); !ok || text != "hi" {
+		t.Fatalf("stored %q %v", text, ok)
+	}
+}
+
+// withFileScripts gives the workspace the scripts that take files: two for Go, one for Markdown.
+func (r *rig) withFileScripts() {
+	n := r.m.Nodes.Peek()[0]
+	var out []*nodev1.Workspace
+	for _, w := range n.Workspaces.Peek() {
+		if w.GetName() == "workspaces/trizano" {
+			w = proto.Clone(w).(*nodev1.Workspace)
+			w.Scripts = append(w.Scripts,
+				&nodev1.ProjectScript{Id: "go-run", Name: "go run", Command: "go run {file}", Extensions: []string{".go"}},
+				&nodev1.ProjectScript{Id: "go-vet", Name: "go vet", Command: "go vet {file}", Extensions: []string{".go"}, Source: nodev1.ScriptSource_SCRIPT_SOURCE_NODE},
+				&nodev1.ProjectScript{Id: "md-lint", Name: "markdownlint", Command: "markdownlint {file}", Extensions: []string{".md"}})
+		}
+		out = append(out, w)
+	}
+	n.Workspaces.Set(out)
+	scripts.Of(r.m).Reload("mac-mini", "workspaces/trizano")
+}
+
+func TestRunButton(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open("src/main.go")
+	r.has("运行", false)
+	r.withFileScripts()
+	r.settle()
+	// Two scripts take a Go file: a menu.
+	r.click("运行当前文件脚本")
+	r.has("go vet", true)
+	r.has("本机", true)
+	r.click("go run")
+	if r.ps.Terminal(trizanoWs) == "" || r.ps.CurrentPane(scopeOf(s1)) != layout.Terminal {
+		t.Fatalf("terminal %q, pane %q", r.ps.Terminal(trizanoWs), r.ps.CurrentPane(scopeOf(s1)))
+	}
+	// One takes a Markdown file: a button, and mod+r.
+	r.ps.OpenFile(scopeOf(s1), trizanoWs, "README.md", 0)
+	r.ps.Open(scopeOf(s1), layout.Files)
+	r.settle()
+	r.element("运行 markdownlint")
+	before := r.ps.Terminal(trizanoWs)
+	r.tt.Key(ui.Cmd, ui.KeyR)
+	r.settle()
+	if r.ps.Terminal(trizanoWs) == before {
+		t.Fatalf("mod+r ran nothing: %q", r.ps.Terminal(trizanoWs))
+	}
+}
+
+func TestTurnEndRefreshes(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	se := r.m.Session(s1)
+	running := proto.Clone(se.Info.Peek()).(*nodev1.Session)
+	running.State = nodev1.SessionState_SESSION_STATE_RUNNING
+	se.Info.Set(running)
+	r.settle()
+	before := r.f.of(trizanoWs).version.Peek()
+	idle := proto.Clone(running).(*nodev1.Session)
+	idle.State = nodev1.SessionState_SESSION_STATE_IDLE
+	se.Info.Set(idle)
+	r.settle()
+	if r.f.of(trizanoWs).version.Peek() != before+1 {
+		t.Fatalf("version %d, was %d", r.f.of(trizanoWs).version.Peek(), before)
+	}
+}
+
+func TestPhoneHasNoEditor(t *testing.T) {
+	r := newRig(t, 390, 800)
+	r.open("src/main.go")
+	if r.exists("在编辑器中编辑") {
+		t.Fatalf("a phone offers the editor: %q", r.tt.Texts())
+	}
+	if r.ps.FileEditMode(trizanoWs, "src/main.go") {
+		t.Fatal("in the editor")
+	}
+}
+
+func TestOpen(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.n.Go(nav.SessionOf(s1))
+	r.tt.Frame()
+	r.f.Open(s1, "/Users/me/trizano/src/main.go", 12)
+	if f := r.files(); f.Active != "src/main.go" || f.Line != 12 {
+		t.Fatalf("files %+v", f)
+	}
+	r.ps.CloseFile(trizanoWs, "src/main.go")
+	r.f.Open(s1, "/Users/me/trizano", 0)
+	r.f.Open(s1, "./", 0)
+	if f := r.files(); len(f.Tabs) != 0 || r.ps.CurrentPane(scopeOf(s1)) != layout.Files {
+		t.Fatalf("files %+v", f)
+	}
+	r.f.Open(s1, "  ", 0)
+	r.f.Open(s1, "/Users/me/.claude/CLAUDE.md", 0)
+	r.settle()
+	if r.files().Active != "/Users/me/.claude/CLAUDE.md" {
+		t.Fatalf("files %+v", r.files())
+	}
+	r.has("始终用中文回答", true)
+	r.f.Open(s1, "/Users/me/.ssh/config", 0)
+	r.settle()
+	r.has("无法预览这个文件", true)
+	if r.files().Active == "/Users/me/.ssh/config" {
+		t.Fatal("a refused file opened")
+	}
+}
+
+func TestTreeRowsStay(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	r.click("src")
+	before := r.tt.Stats().Made
+	r.f.refresh(trizanoWs)
+	r.settle()
+	r.f.setCursor(trizanoWs, "src/main.go")
+	r.settle()
+	if made := r.tt.Stats().Made - before; made != 0 {
+		t.Fatalf("a refresh finding the tree as it was made %d nodes", made)
+	}
+}
+
+func TestCodeSettings(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open("src/long.go")
+	before := r.tt.Image().Pix
+	r.set.CodeFontSize.Set(20)
+	r.settle()
+	after := r.tt.Image().Pix
+	same := len(before) == len(after)
+	for i := 0; same && i < len(before); i++ {
+		same = before[i] == after[i]
+	}
+	if same {
+		t.Fatal("the font size left the preview as it was")
+	}
+}

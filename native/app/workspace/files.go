@@ -242,7 +242,7 @@ func searcher(c *ui.Context, h *host, r *fileRequest, w *nodev1.Workspace, close
 				return plain
 			})).Label(x.path).Role(ui.RoleOption).AccessSelected(func() bool { return row.Index() == cur.Get() }).Tooltip(x.path).
 				OnPointerMove(func(_, _ float32) { active.Set(row.Index()) }).OnClick(func() { pick(x, false) }).Children(func() {
-				icon.Of(icon.File, 16).Style(fileLook)
+				icon.Seti(x.path, 16, 14).Style(fileLook)
 				ui.Spans(spans(name, inName, matched)).Style(s.NoShrink(true))
 				ui.Text(dirName(x.path)).Style(where)
 			})

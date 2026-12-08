@@ -135,7 +135,7 @@ func lines(adds, dels func() int) {
 func fileLine(path string, trailing func(), open func()) {
 	cut := strings.LastIndexAny(path, "/\\") + 1
 	ui.Row().Style(fileRowBox).Role(ui.RoleButton).Label(path).Tooltip(path).OnClick(open).Children(func() {
-		icon.Of(icon.File, 14).Style(subtle, noShrink)
+		icon.Seti(path, 14, 12).Style(noShrink)
 		ui.Text(path[cut:]).Style(s.SingleLine(true), s.MinWidth(0), s.MaxWidth(176), s.TextColor(s.Palette.Text))
 		ui.Text(strings.TrimRight(path[:cut], "/\\")).Style(oneLine, s.Grow(1), muted)
 		trailing()
@@ -192,12 +192,11 @@ func Dock(m *state.App, act state.Actions, se *state.Session) (shown func() bool
 			switch sh {
 			case toReview:
 				reviewSummary(m, act, entry, running, func(path string) {
-					// The files awaiting review show in the Git pane's 待审阅.
-					ps.SetDiffScope(wsKey, "session")
+					// The files awaiting review open in the files pane's editor, in review.
 					if path != "" {
-						ps.ShowDiffFile(scope, wsKey, path)
+						ps.OpenFile(scope, wsKey, path, 0)
 					} else {
-						ps.Open(scope, layout.Diff)
+						ps.Open(scope, layout.Files)
 					}
 				}, node, ws)
 			case changed:

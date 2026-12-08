@@ -453,7 +453,7 @@ func optionContent(o option, hintMax func() float32) {
 		ui.Text(o.title).Style(fill, s.FontWeight(s.Medium))
 		ui.Text(o.hint).Style(roleChip)
 	case fileOption:
-		icon.Of(icon.File, 16).Style(s.TextColor(theme.Subtle))
+		icon.Seti(o.title, 16, 14)
 		ui.Spans(boldSpans(o.title, o.bold)).Style(s.MinWidth(0), s.SingleLine(true))
 	}
 }

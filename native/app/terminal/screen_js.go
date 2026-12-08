@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/embed"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -238,7 +239,7 @@ func mount(conn *term.Conn, sc *Screen, p screenProps) (emulator, error) {
 		})
 		return nil
 	})
-	el = embed(node, func(w, h float32) {
+	el = embed.Element(node, func(w, h float32) {
 		switch {
 		case w == 0 || h == 0:
 		case opened:

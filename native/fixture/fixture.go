@@ -642,6 +642,9 @@ func (a *actions) RoundTrip(req *http.Request) (*http.Response, error) {
 	answer := func(status int, body []byte) (*http.Response, error) {
 		return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(bytes.NewReader(body)), Header: http.Header{}, Request: req}, nil
 	}
+	if strings.HasPrefix(req.URL.Path, "/nodes/") && (strings.HasSuffix(req.URL.Path, "/raw") || strings.HasSuffix(req.URL.Path, "/media")) {
+		return a.serveRaw(req)
+	}
 	if req.Method == http.MethodGet {
 		f, ok := a.stored[req.URL.Path[strings.LastIndex(req.URL.Path, "/")+1:]]
 		if !ok {

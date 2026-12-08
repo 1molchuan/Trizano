@@ -116,7 +116,7 @@ func (k *composer) chip(a *Attachment) {
 		if a.Uploaded == nil {
 			icon.Spinner(14, "上传中")
 		} else {
-			icon.Of(icon.File, 14).Style(s.TextColor(theme.Subtle))
+			icon.Seti(a.Name, 14, 12)
 		}
 		ui.Text(a.Name).Style(s.MinWidth(0), s.SingleLine(true), s.TextColor(s.Palette.Text))
 		ui.Text(format.Bytes(a.Size)).Style(muted, s.NoShrink(true), s.FontFeatures("tnum"))
