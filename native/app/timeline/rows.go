@@ -123,6 +123,12 @@ func (v *view) user(sl *slot) {
 		}
 		plainText := words(u.GetText())
 		isLong := long(plainText)
+		editable := func() bool { return v.ctx.Get().editable[it.ID] }
+		edit := func() {
+			ui.Button("").Style(theme.Ghost, theme.ButtonIconXS).Label("编辑").Tooltip("编辑").Hidden(func() bool { return !editable() }).
+				OnClick(func() { v.h.Edit(v.key, it.ID, v.ctx.Peek().indices[turnOf(val)], u) }).
+				Children(func() { icon.Of(icon.Pencil, 12) })
+		}
 		ui.Column().Group().Style(mine).Children(func() {
 			v.pins(u.GetPinned())
 			if len(images) > 0 {
@@ -160,8 +166,16 @@ func (v *view) user(sl *slot) {
 					}))
 					ui.Row().Style(reveal, s.When(func() bool { return !v.hover() }, s.Opacity(1))).Children(func() {
 						v.rowTime(val.GetCreateTime(), true)
+						edit()
 						v.copyButton("复制", func() string { return plainText })
 					})
+				})
+			} else {
+				// A message of attachments alone has its time and its edit
+				// button at the row's corner.
+				ui.Row().Style(reveal, s.Top(0), s.Right(0), s.Background(s.Palette.Background.Alpha(0.9)), s.When(func() bool { return !v.hover() }, s.Opacity(1))).Children(func() {
+					v.rowTime(val.GetCreateTime(), true)
+					edit()
 				})
 			}
 			if isLong {
@@ -334,14 +348,17 @@ func (v *view) rowTime(ts *timestamppb.Timestamp, always bool) {
 func (v *view) assistant(sl *slot) {
 	it := v.byID(sl.row.Peek().Item.GetId())
 	streaming := func() bool { return it.Value.Get().GetText().GetStreaming() }
-	ui.Column().Style(s.Padding(0, 2), s.MinWidth(0)).Children(func() {
-		v.markdown(it.Text, streaming, lookReply)
+	ui.Column().Style(s.Padding(0, 2), s.MinWidth(0), s.When(func() bool { return v.hovered.Get() == it.ID }, lit)).Children(func() {
+		v.quotable(it.ID, it.Text, streaming)
 		ui.Show(func() bool { return sl.row.Get().Final && !streaming() }, func() {
 			ui.Row().Style(foot).Children(func() {
 				v.copyButton("复制", it.Text.Peek)
 				turn := func() int { return v.ctx.Get().indices[turnOf(it.Value.Get())] }
-				ui.ButtonBase().Style(copyLook).Label(func() string { return fmt.Sprintf("从第 %d 轮分叉出新会话", turn()) }).
-					OnClick(func() { v.h.Fork(turn()) }).Children(func() { icon.Of(icon.GitFork, 12) })
+				// The overlay forks nothing.
+				if !v.o.inner {
+					ui.ButtonBase().Style(copyLook).Label(func() string { return fmt.Sprintf("从第 %d 轮分叉出新会话", turn()) }).
+						OnClick(func() { v.h.Fork(turn()) }).Children(func() { icon.Of(icon.GitFork, 12) })
+				}
 				if ts := it.Value.Peek().GetCreateTime(); ts != nil {
 					ui.Text(func() string { return relative(ts.AsTime(), v.now.Get()) }).Style(ago)
 				}

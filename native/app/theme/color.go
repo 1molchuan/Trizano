@@ -31,6 +31,8 @@ var (
 	WarningSurface        = prop("--warning-surface")
 	DiffAdd               = prop("--diff-addition-foreground")
 	DiffDel               = prop("--diff-deletion-foreground")
+	InfoSurface           = prop("--info-surface")
+	ClayForeground        = prop("--clay-foreground")
 	// codeFg is --code-foreground.
 	codeFg = prop("--code-foreground")
 	// ShadowXS is Tailwind's shadow-xs; ShadowColor is --shadow-color, the

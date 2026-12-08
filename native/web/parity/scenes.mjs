@@ -654,7 +654,116 @@ export default [
       await n.see(/^暂无暂存草稿/);
     },
   },
+  {
+    name: "search",
+    title: "长会话里按 Ctrl+F 搜索",
+    web: async (w) => {
+      await w.open("长会话：多轮对话");
+      await w.page.keyboard.press("Control+f");
+      await w.page.getByPlaceholder("在当前会话中查找…").waitFor();
+      await w.page.waitForTimeout(300);
+      await w.type("轮");
+      await w.page.waitForTimeout(800);
+    },
+    native: async (n) => {
+      await n.open("长会话：多轮对话");
+      await n.page.keyboard.press("Control+f");
+      await n.see("在当前会话中查找");
+      await n.page.waitForTimeout(300);
+      await n.type("轮");
+      await n.page.waitForTimeout(800);
+    },
+  },
+  {
+    name: "minimap",
+    title: "长会话左侧的轮次导航（窄屏没有）",
+    web: (w) => w.open("长会话：多轮对话"),
+    native: (n) => n.open("长会话：多轮对话"),
+  },
+  {
+    name: "subagent-overlay",
+    title: "点子智能体卡片打开浮层",
+    web: async (w) => {
+      await w.open("子智能体");
+      await w.click("已工作");
+      await w.click("Explore the session store");
+      await w.page.getByRole("button", { name: "关闭子代理详情" }).waitFor();
+    },
+    native: async (n) => {
+      await n.open("子智能体");
+      await n.click(/^已工作/);
+      await n.click("Explore the session store");
+      await n.see("关闭子代理详情");
+    },
+  },
+  {
+    name: "edit-mode",
+    title: "编辑一条消息，输入框进入编辑模式",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.getByRole("button", { name: "编辑", exact: true }).first().click();
+      await w.see(/正在编辑第 1 轮的消息/);
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.click("编辑");
+      await n.see("正在编辑第 1 轮的消息");
+    },
+  },
+  {
+    name: "edit-confirm",
+    title: "编辑改过文件的消息后发送，确认回退文件",
+    web: async (w) => {
+      await w.open("改文件");
+      await w.page.getByRole("button", { name: "编辑", exact: true }).first().click();
+      await w.page.getByRole("button", { name: "发送", exact: true }).click();
+      await w.page.getByRole("alertdialog").waitFor();
+    },
+    native: async (n) => {
+      await n.open("改文件");
+      await n.click("编辑");
+      await n.click("发送");
+      await n.see(/^重发并回退文件|^确认重新发送|^撤回这条消息/);
+    },
+  },
+  ...[
+    ["quote-menu", "划选回复里的文字，出现划词菜单"],
+    ["quote-card", "点批注并加入对话，写批注的卡片"],
+    ["quote-dock", "加入对话后，输入框上方的引用"],
+  ].map(([name, title], i) => ({
+    name,
+    title,
+    web: async (w) => {
+      await w.open("长会话：多轮对话");
+      const b = await w.page.getByText("echo: 第八轮：最后总结一下前面说的内容。").filter({ visible: true }).last().boundingBox();
+      await drag(w.page, b);
+      await w.see("批注并加入对话");
+      if (i > 0) await w.click("批注并加入对话");
+      if (i > 1) await w.page.getByRole("button", { name: "加入对话", exact: true }).click();
+    },
+    native: async (n) => {
+      await n.open("长会话：多轮对话");
+      const { bounds } = await n.see("echo: 第八轮：最后总结一下前面说的内容。");
+      await drag(n.page, bounds);
+      await n.see("批注并加入对话");
+      if (i > 0) await n.click("批注并加入对话");
+      if (i > 1) await n.click("加入对话");
+      if (i > 1) await n.see("移除引用 #1");
+    },
+  })),
 ];
+
+// drag selects the start of the text in box b, as a mouse does.
+async function drag(page, b) {
+  const y = b.y + (b.height ?? b.h) / 2;
+  const x = b.x;
+  await page.mouse.move(x + 2, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y, { steps: 4 });
+  await page.mouse.move(x + 150, y, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+}
 
 // addWorkspace opens the web client's add-workspace dialog; narrow, the
 // sidebar with its button is behind a button.

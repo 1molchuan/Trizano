@@ -59,6 +59,11 @@ type Options struct {
 	// (.chat-markdown); Color colors it, the foreground when unset.
 	Size, LineHeight float32
 	Color            s.Color
+
+	// Text, when set, is given the element holding the text each time the
+	// view makes it, whose SelectedTexts and Selecting tell what the person
+	// selects, as the timeline offers what to do with it.
+	Text func(ui.Element)
 }
 
 // extensions are the web's remark-gfm and remark-math: GitHub's tables,
@@ -131,6 +136,9 @@ func build(o *Options, show func(*markdown.Options) *markdown.ViewElement) ui.El
 			// A finger going down a long text scrolls what is around it,
 			// rather than select (timeline.pans).
 			v.md.Element.Style(s.MinWidth(0)).DragAxis(s.Horizontal)
+			if o.Text != nil {
+				o.Text(v.md.Element)
+			}
 		})
 		v.lightbox()
 	})

@@ -53,6 +53,9 @@ type actions struct {
 	whole map[string]*nodev1.Item
 	// stored are the attachments uploaded, by id.
 	stored map[string]stored
+	// earlier are the turns of the timelines not loaded yet, which
+	// LoadEarlier loads and SearchItems searches.
+	earlier map[state.SessionKey][]*state.Item
 }
 
 // stored is an attachment uploaded to the fixture's nodes.
@@ -72,7 +75,7 @@ func NewInstant(m *state.App) state.Actions { return fill(m, 0) }
 func fill(m *state.App, tick time.Duration) state.Actions {
 	ctx, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
-	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, prices: slices.Clone(builtinPrices), watched: map[state.SessionKey]int{}, whole: map[string]*nodev1.Item{}, stored: map[string]stored{}}
+	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, prices: slices.Clone(builtinPrices), watched: map[state.SessionKey]int{}, whole: map[string]*nodev1.Item{}, stored: map[string]stored{}, earlier: map[state.SessionKey][]*state.Item{}}
 	// A hub's samples arrive as the stream connects. A watch's apply, which
 	// runs at once, writes them, as a view's body may not.
 	ui.Watch(func() bool { return m.Stream.Get() == state.Connecting }, func(connecting, _ bool) {
@@ -215,6 +218,15 @@ func (a *actions) load(key state.SessionKey) *state.Timeline {
 	if key.Session == "s2" {
 		turns = 60
 		t.Earlier.Set(3)
+		for turn := range 3 {
+			end := ""
+			if turn == 0 {
+				end = "interrupted"
+			}
+			for _, it := range a.turn(fmt.Sprintf("e%d", turn+1), end) {
+				a.earlier[key] = append(a.earlier[key], state.NewItem(it))
+			}
+		}
 		t.EarlierChanges.Set(&nodev1.FileChangeTotals{Paths: []string{"native/app/timeline/timeline.go", "native/state/state.go"}, Additions: 120, Deletions: 31})
 	}
 	for turn := range turns {
@@ -426,17 +438,8 @@ func (a *actions) item(turn string, it *nodev1.Item) *nodev1.Item {
 
 func (a *actions) LoadEarlier(key state.SessionKey) {
 	t := a.m.Timeline(key)
-	var earlier []*state.Item
-	for turn := range t.Earlier.Peek() {
-		end := ""
-		if turn == 0 {
-			end = "interrupted"
-		}
-		for _, it := range a.turn(fmt.Sprintf("e%d", turn+1), end) {
-			earlier = append(earlier, state.NewItem(it))
-		}
-	}
-	t.Items.Set(append(earlier, t.Items.Peek()...))
+	t.Items.Set(append(a.earlier[key], t.Items.Peek()...))
+	delete(a.earlier, key)
 	t.Earlier.Set(0)
 }
 

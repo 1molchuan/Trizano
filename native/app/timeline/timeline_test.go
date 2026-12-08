@@ -184,17 +184,16 @@ func open(t *testing.T, session string, w, ht float32) *h {
 		return func(args ...any) { x.hooks = append(x.hooks, strings.TrimSpace(name+" "+fmt.Sprint(args...))) }
 	}
 	hooks := Hooks{
-		OpenFile:     func(path string, line int) { log("OpenFile")(path, line) },
-		RunCommand:   func(c string, _ bool) { log("RunCommand")(c) },
-		OpenSubagent: func(sub Subagent) { log("OpenSubagent")(sub.Tool + sub.Node + sub.Session) },
-		Fork:         func(turn int) { log("Fork")(turn) },
-		Handoff:      func(turn int) { log("Handoff")(turn) },
-		ShowChanges:  func() { log("ShowChanges")() },
-		ShowPrompt:   func(item string) { log("ShowPrompt")(item) },
-		OpenImage:    func(string, *nodev1.Attachment) { log("OpenImage")() },
-		Download:     func(string, *nodev1.Attachment) { log("Download")() },
-		OpenGraph:    func(*nodev1.DiscussionGraph) { log("OpenGraph")() },
-		OpenPlan:     func(string, string) { log("OpenPlan")() },
+		OpenFile:    func(path string, line int) { log("OpenFile")(path, line) },
+		RunCommand:  func(c string, _ bool) { log("RunCommand")(c) },
+		Fork:        func(turn int) { log("Fork")(turn) },
+		Handoff:     func(turn int) { log("Handoff")(turn) },
+		ShowChanges: func() { log("ShowChanges")() },
+		ShowPrompt:  func(item string) { log("ShowPrompt")(item) },
+		OpenImage:   func(string, *nodev1.Attachment) { log("OpenImage")() },
+		Download:    func(string, *nodev1.Attachment) { log("Download")() },
+		OpenGraph:   func(*nodev1.DiscussionGraph) { log("OpenGraph")() },
+		OpenPlan:    func(string, string) { log("OpenPlan")() },
 	}
 	x.tt = ui.NewTester(func() {
 		theme.Use()
@@ -585,8 +584,8 @@ func TestSubagentCard(t *testing.T) {
 	x.has(t, "调研 MyGo 的虚拟列表", "Explore", "已完成")
 	x.click(t, "调研 MyGo 的虚拟列表")
 	sub := x.item(t, func(v *nodev1.Item) bool { return v.GetTool().GetKind() == nodev1.ToolKind_TOOL_KIND_TASK })
-	if strings.Join(x.hooks, ";") != "OpenSubagent "+sub.ID {
-		t.Errorf("hooks %q", x.hooks)
+	if o := Overlay(x.tl.Key).Peek(); o == nil || o.Tool != sub.ID {
+		t.Errorf("overlay %+v", o)
 	}
 	y := open(t, "mac-mini/s2", 900, 800)
 	y.has(t, "检查滚动锚点", "正在读取 scroll.go", "停止")

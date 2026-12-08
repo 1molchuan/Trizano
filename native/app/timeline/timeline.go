@@ -6,6 +6,13 @@
 // changes as the items do while the slot, and what the list made of it,
 // stays. Streamed text is no part of the rows, so a delta changes no row;
 // the views of a reply or an output read its item's Text themselves.
+//
+// Over the rows are the interactions: the search in the conversation
+// (search.go), the rail of turns (minimap.go), the overlay of a subagent
+// (overlay.go), the menu of text selected in a reply (selection.go), the
+// jumps to an item (jump.go), and the edits of the person's messages,
+// which the composer sends through Editor (edit.go); Dock is the quotes
+// taken, over the composer.
 package timeline
 
 import (
@@ -17,9 +24,11 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/details"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/markdown"
+	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline/worklog"
@@ -42,8 +51,6 @@ type Hooks struct {
 	// Media is the address an image the text names by path loads from, its
 	// download's when download (resolveMediaUrl); nil shows none.
 	Media func(path string, download bool) string
-	// OpenSubagent opens a subagent in the overlay over the conversation.
-	OpenSubagent func(Subagent)
 	// Fork forks the session from a turn, Handoff hands its context off
 	// from one; turns count from 1.
 	Fork, Handoff func(turn int)
@@ -58,13 +65,56 @@ type Hooks struct {
 	OpenGraph func(*nodev1.DiscussionGraph)
 	// OpenPlan shows a plan of a workspace's knowledge.
 	OpenPlan func(workspace, plan string)
+	// Edit opens a person's message, the first of the turn numbered turn,
+	// in the composer of a session to edit it; Editing is the message the
+	// composer edits, empty for none. Nil, no message is edited.
+	Edit    func(key state.SessionKey, item string, turn int, msg *nodev1.UserMessage)
+	Editing func(key state.SessionKey) string
+	// AskSide asks about a quote of an item in the side chat; nil, the
+	// selection menu does not offer it.
+	AskSide func(item, quote string)
 }
 
-// Subagent names what OpenSubagent opens: the steps under a tool call of
-// the session (Tool), or a delegated session.
+// Subagent is what the overlay over the conversation shows: the steps
+// under the tool call Tool of the session Key, or, with no Tool, the
+// delegated session Key.
 type Subagent struct {
-	Tool          string
-	Node, Session string
+	Tool string
+	Key  state.SessionKey
+}
+
+// overlays are the subagents shown over the sessions' conversations.
+var overlays = map[state.SessionKey]*ui.Signal[*Subagent]{}
+
+// Overlay is the subagent shown over the conversation of a session, nil
+// for none: the composer under it is the subagent's (SubagentComposers).
+// Call it on the main thread.
+func Overlay(key state.SessionKey) *ui.Signal[*Subagent] {
+	sig, ok := overlays[key]
+	if !ok {
+		sig = ui.NewSignalFunc[*Subagent](nil, nil)
+		overlays[key] = sig
+	}
+	return sig
+}
+
+// discussionAgent is the agent of discussion rooms, whose messages are not
+// edited and whose quotes are not asked about aside.
+const discussionAgent = "discussion"
+
+// opts are how a timeline shows: in the session's page, or in the
+// subagent overlay over it.
+type opts struct {
+	// inner is a timeline in the overlay: no message sticks, and no rail,
+	// quotes, forks or handoffs; its lanes are narrow.
+	inner bool
+	// info is the session the timeline shows, as made up of a subagent's
+	// call; nil for the model's.
+	info func() *nodev1.Session
+	// sub is the subagent the page's overlay shows; focused says the
+	// page's pane takes the keys.
+	sub     *ui.Signal[*Subagent]
+	focused func() bool
 }
 
 const (
@@ -140,6 +190,11 @@ type derived struct {
 	stats    map[*nodev1.TurnEnd]worklog.Stat
 	latest   map[string]string
 	runnable string
+	// top is the row of the list holding each item, folded or not;
+	// editable the messages that may be edited.
+	top      map[string]int
+	editable map[string]bool
+	kids     map[string][]*nodev1.Item
 }
 
 // view is one timeline being shown.
@@ -175,20 +230,58 @@ type view struct {
 	scope state.Scope
 	// images are the attachments' images loaded, by URL.
 	images map[string]*ui.Signal[ui.ImageSource]
+	o      opts
+	// els are the elements of the rows made, those folds hold too, which
+	// a jump scrolls to; aim is the row a jump waits to be made, to scroll
+	// it in place as start says, and flash the row flashing.
+	els   map[*slot]ui.Element
+	aim   *slot
+	start bool
+	flash *ui.Signal[*slot]
+	// scroll is where the list is scrolled; hovered the item whose quote
+	// the pointer is on in the composer's dock.
+	scroll  *ui.ScrollState
+	hovered *ui.Signal[string]
+	// focused says the page's pane takes the keys; area is the timeline's
+	// box.
+	focused func() bool
+	area    ui.Element
+	// picked is the text selected of a reply that the selection menu
+	// offers to quote, annotating that its note is being written;
+	// lastDown and lastUp are where the pointer last pressed and went up,
+	// coarse whether a finger did, ups how many times.
+	picked     *ui.Signal[*picked]
+	annotating *ui.Signal[bool]
+	lastDown   ui.Point
+	lastUp     ui.Point
+	coarse     bool
+	ups        *ui.Signal[int]
 }
 
-// View makes the timeline of a session, which it watches while it lasts.
+// View makes the timeline of a session, which it watches while it lasts,
+// with its search, its rail of turns, and the overlay of the subagent
+// opened over it.
 func View(m *state.App, act state.Actions, key state.SessionKey, hooks Hooks) {
-	ui.OnCleanup(act.Watch(key))
-	t := m.Timeline(key)
+	sub := Overlay(key)
+	ui.OnCleanup(func() { sub.Set(nil) })
+	n := nav.Use()
+	o := opts{sub: sub, focused: func() bool { return n.Current().Key() == key }}
 	ui.Column().Style(pane).Children(func() {
-		ui.Show(t.Loaded, func() { show(m, act, t, hooks) }, func() {
-			ui.Column().Style(loading).Children(func() { icon.Spinner(16, "加载中") })
-		})
+		frame(m, act, key, hooks, o)
+		subagentOverlay(m, act, key, hooks, o)
 	})
 }
 
-func show(m *state.App, act state.Actions, t *state.Timeline, hooks Hooks) {
+// frame shows the timeline of a session once loaded, which it watches.
+func frame(m *state.App, act state.Actions, key state.SessionKey, hooks Hooks, o opts) {
+	ui.OnCleanup(act.Watch(key))
+	t := m.Timeline(key)
+	ui.Show(t.Loaded, func() { show(m, act, t, hooks, o) }, func() {
+		ui.Column().Style(loading).Children(func() { icon.Spinner(16, "加载中") })
+	})
+}
+
+func show(m *state.App, act state.Actions, t *state.Timeline, hooks Hooks, o opts) {
 	c := ui.Current()
 	size := c.Size()
 	v := &view{
@@ -197,17 +290,24 @@ func show(m *state.App, act state.Actions, t *state.Timeline, hooks Hooks) {
 		rows: ui.NewSignalFunc[[]*slot](nil, slices.Equal), ctx: ui.NewSignalFunc(&derived{}, nil),
 		folds: map[string]*ui.Signal[bool]{}, now: ui.NewSignal(c.Now()),
 		images: map[string]*ui.Signal[ui.ImageSource]{}, scope: act.Scope(),
+		o: o, els: map[*slot]ui.Element{}, flash: ui.NewSignalFunc[*slot](nil, nil), scroll: ui.NewScrollState(),
+		hovered: annotations.Hovered(scopeOf(t.Key)), focused: o.focused,
+		picked: ui.NewSignalFunc[*picked](nil, nil), annotating: ui.NewSignal(false), ups: ui.NewSignal(0),
 	}
-	// The timeline's Markdown opens what it names through the hooks.
+	// The timeline's Markdown opens what it names through the hooks, and
+	// subagents in the overlay.
 	md := markdown.Options{
 		OpenFile: hooks.OpenFile, RunCommand: hooks.RunCommand, OpenURL: hooks.OpenURL, Media: hooks.Media, App: m, Act: act,
-		OpenSubagent: func(key state.SessionKey) { hooks.OpenSubagent(Subagent{Node: key.Node, Session: key.Session}) },
+		OpenSubagent: func(key state.SessionKey) { o.sub.Set(&Subagent{Key: key}) },
 	}
 	xs, muted := md, md
 	xs.Size, xs.LineHeight = 12, 16
 	muted.Size, muted.LineHeight, muted.Color = 14, 20, s.Palette.TextMuted
 	v.md = map[look]*markdown.Options{lookReply: &md, lookXS: &xs, lookMuted: &muted}
 	v.info = ui.NewMemo(func() *nodev1.Session {
+		if o.info != nil {
+			return o.info()
+		}
 		if se := m.Session(t.Key); se != nil {
 			return se.Info.Get()
 		}
@@ -215,8 +315,15 @@ func show(m *state.App, act state.Actions, t *state.Timeline, hooks Hooks) {
 	})
 	v.taskList = ui.NewMemoFunc(v.tasks, slices.Equal)
 	v.running = ui.NewMemoFunc(v.runningChildren, maps.Equal)
+	v.area = ui.Box().Style(s.Grow(1), s.MinHeight(0))
+	areaSize := v.area.Size()
 	v.lane = ui.NewMemo(func() float32 {
-		if size.Get().Width >= theme.LaneBreak {
+		switch {
+		case o.inner && areaSize.Get().Width >= innerWide:
+			return innerLane
+		case o.inner:
+			return theme.LaneNarrow
+		case size.Get().Width >= theme.LaneBreak:
 			return theme.LaneWide
 		}
 		return theme.LaneNarrow
@@ -227,20 +334,38 @@ func show(m *state.App, act state.Actions, t *state.Timeline, hooks Hooks) {
 	every()
 	ui.OnCleanup(func() { stop() })
 
-	ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+	v.area.Children(func() {
 		v.list = ui.List(v.rows, func(sl *slot) *slot { return sl }, v.top).
 			FollowEnd().EstimatedRowHeight(estimate).Style(list).Label("时间线").Header(v.stuck).
 			HoldRow(func() (int, float32, bool) {
 				i := slices.Index(v.rows.Peek(), v.hold)
 				return i, 0, i >= 0
 			})
+		v.list.TrackScroll(v.scroll)
 		v.backToBottom()
+		if !o.inner {
+			v.minimap()
+			v.selectionMenu()
+			v.searchBar(ui.NewSignal(false))
+		}
 	})
 	v.pending()
 
 	ui.WatchFunc(v.derive, v.apply, nil)
-	v.restore()
+	if !o.inner {
+		v.restore()
+		v.paneJumps()
+	}
 }
+
+const (
+	// innerLane is the overlay's gutter from a card 32rem wide (px-4);
+	// below, px-3.
+	innerLane, innerWide = 16, 512
+)
+
+// scopeOf is a session's key in the stores of the views, "<node>/sessions/<id>".
+func scopeOf(key state.SessionKey) string { return key.Node + "/sessions/" + key.Session }
 
 // derive is the rows of the items as they are, which only their values
 // change: the streamed text is not in them.
@@ -304,14 +429,20 @@ func same(a, b *worklog.Row) bool {
 // out what the rows read besides.
 func (v *view) apply(rows, _ []*worklog.Row) {
 	items := v.t.Items.Peek()
-	d := &derived{byID: make(map[string]*state.Item, len(items)), children: map[string][]*state.Item{}, tasks: map[string]*nodev1.Task{}}
+	d := &derived{byID: make(map[string]*state.Item, len(items)), children: map[string][]*state.Item{}, tasks: map[string]*nodev1.Task{},
+		top: map[string]int{}, kids: map[string][]*nodev1.Item{}}
 	values := make([]*nodev1.Item, len(items))
 	for i, it := range items {
 		d.byID[it.ID] = it
 		values[i] = it.Value.Peek()
 		if p := values[i].GetParentToolId(); p != "" {
 			d.children[p] = append(d.children[p], it)
+			d.kids[p] = append(d.kids[p], values[i])
 		}
+	}
+	// Only a real session's messages are edited, and never a discussion's.
+	if v.h.Edit != nil && v.o.info == nil && v.info.Peek().GetAgent() != discussionAgent {
+		d.editable = worklog.EditableUserIDs(values)
 	}
 	for _, t := range v.taskList.Peek() {
 		if t.GetToolItem() != "" && d.tasks[t.GetToolItem()] == nil {
@@ -349,6 +480,28 @@ func (v *view) apply(rows, _ []*worklog.Row) {
 	}
 	top := place(rows)
 	v.slots = seen
+	// The rows hold their items as worklog.Contains says, the list's head
+	// before them.
+	var mark func(r *worklog.Row, i int)
+	mark = func(r *worklog.Row, i int) {
+		if id := r.Item.GetId(); id != "" {
+			d.top[id] = i
+			if r.Kind == worklog.KindSubagent {
+				for _, c := range d.kids[id] {
+					d.top[c.GetId()] = i
+				}
+			}
+		}
+		for _, e := range r.Entries {
+			d.top[e.GetId()] = i
+		}
+		for _, sub := range r.Rows {
+			mark(sub, i)
+		}
+	}
+	for i, r := range rows {
+		mark(r, i+1)
+	}
 	v.rows.Set(append([]*slot{v.head}, top...))
 }
 
@@ -383,8 +536,12 @@ func (v *view) hover() bool { return v.c.Preferences().Hover() }
 // asks as it lays out.
 func (v *view) stuck(sl *slot) bool {
 	open, ok := v.folds["user:"+sl.key]
-	return sl != v.head && sl.row.Peek().Kind == worklog.KindUser && v.info.Peek().GetParent() == nil && !(ok && open.Peek())
+	return sl != v.head && sl.row.Peek().Kind == worklog.KindUser && v.sticks() && !(ok && open.Peek())
 }
+
+// sticks says the person's messages stick atop their turns: not in a
+// subagent's session, nor in the overlay.
+func (v *view) sticks() bool { return !v.o.inner && v.info.Get().GetParent() == nil }
 
 // top makes a row of the list.
 func (v *view) top(sl *slot, lr ui.ListRow) {
@@ -401,9 +558,11 @@ func (v *view) top(sl *slot, lr ui.ListRow) {
 	// A person's message has pt-2 above it, and sticks on the background
 	// while not opened.
 	open := v.fold("user:"+sl.key, false)
-	isUser := func() bool { return sl.row.Get().Kind == worklog.KindUser && v.info.Get().GetParent() == nil }
+	isUser := func() bool { return sl.row.Get().Kind == worklog.KindUser && v.sticks() }
 	isSticky := func() bool { return isUser() && !open.Get() }
-	ui.Column().Style(rowBox, s.Padding(func() s.Edges { return s.Pad(0, v.lane.Get()) }), s.When(isSticky, sticky)).Children(func() {
+	// The rows after the message being edited fade, as what the edit drops.
+	dimmed := func() bool { e := v.editRow(); return e > 0 && lr.Index() > e }
+	ui.Column().Style(rowBox, s.Padding(func() s.Edges { return s.Pad(0, v.lane.Get()) }), s.When(isSticky, sticky), s.When(dimmed, faded)).Children(func() {
 		ui.Column().Style(column, s.When(isUser, s.PaddingTop(8))).Children(func() { v.row(sl) })
 	})
 }
@@ -411,7 +570,10 @@ func (v *view) top(sl *slot, lr ui.ListRow) {
 // row makes a row of a kind, with the room below it.
 func (v *view) row(sl *slot) {
 	kind := func() worklog.Kind { return sl.row.Get().Kind }
-	ui.Column().Style(s.MinWidth(0), s.PaddingBottom(func() float32 { return below[kind()] })).Children(func() {
+	el := ui.Column().Style(s.MinWidth(0), s.PaddingBottom(func() float32 { return below[kind()] }))
+	v.made(sl, el)
+	el.Children(func() {
+		ui.Show(func() bool { return v.flash.Get() == sl }, flashing)
 		ui.DynamicOn(kind, func(k worklog.Kind) {
 			r := sl.row.Peek()
 			switch k {
@@ -563,18 +725,7 @@ const (
 // streaming says so (nil for a finished document). All of the timeline's
 // Markdown goes through it.
 func (v *view) markdown(src any, streaming func() bool, l look) ui.Element {
-	o := v.md[l]
-	switch src := src.(type) {
-	case string:
-		return markdown.View(src, o)
-	case func() string:
-		return markdown.View(src, o)
-	}
-	text := src.(*ui.Signal[string])
-	if streaming == nil {
-		return markdown.View(text, o)
-	}
-	return markdown.Stream(text, func() bool { return !streaming() }, o)
+	return v.markdownWith(src, streaming, v.md[l])
 }
 
 // pans lets a finger scroll the timeline from text that can be selected. A

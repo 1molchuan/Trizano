@@ -85,7 +85,9 @@ func (v *view) discussionEntry(it *state.Item) {
 				role = r.GetLabel()
 			}
 		}
-		ui.Column().Group().Style(box).Children(func() {
+		// The quote the pointer is on in the dock rings its entry (ring-1
+		// ring-ring/60).
+		ui.Column().Group().Style(box, s.When(func() bool { return v.hovered.Get() == it.ID }, s.Shadow(s.BoxShadow{Spread: 1, Color: s.Palette.Focus.Alpha(0.6)}))).Children(func() {
 			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Margin(0, 0, 10, 0)).Children(func() {
 				ui.Box().Style(ava).Children(func() { icon.Agent(e.GetAgent(), 16) })
 				ui.Row().Style(s.Grow(1), s.Wrap(true), s.Gap(6), s.MinWidth(0)).Children(func() {
@@ -126,7 +128,7 @@ func (v *view) discussionEntry(it *state.Item) {
 				}
 			})
 			v.capsules(e)
-			v.markdown(e.GetText(), nil, lookReply)
+			v.quotable(it.ID, e.GetText(), nil)
 			ui.Row().Style(s.Wrap(true), s.Justify(s.SpaceBetween), s.Gap(8), s.Margin(8, 0, 0, 0)).Children(func() {
 				ui.Row().Style(s.Gap(8), s.Margin(0, 0, 0, -4), hidden, s.When(func() bool { return !v.hover() }, s.Opacity(1))).Children(func() {
 					v.copyButton("复制", func() string { return e.GetText() })
