@@ -140,6 +140,9 @@ func newDisk() disk {
 	for p, text := range sampleFiles() {
 		d.texts[ws(p)] = text
 	}
+	for p, text := range extraFiles {
+		d.texts[ws(p)] = text
+	}
 	return d
 }
 

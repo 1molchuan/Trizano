@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -61,6 +62,9 @@ type Entry struct {
 	Conflict Conflict
 	DiskText *string
 	DiskSha  string
+
+	// SaveError is why the settings document was not saved, "" when it was.
+	SaveError string
 
 	dirty bool
 	// quiet is the buffer's version after the last edit a view made itself,
@@ -156,7 +160,14 @@ func Close(wsKey, path string) {
 	}
 }
 
-func modelKey(wsKey, path string) string { return wsKey + "\x00" + path }
+// modelKey names an open file; the settings document is one buffer for every
+// workspace (modelKey).
+func modelKey(wsKey, path string) string {
+	if path == settings.IDEJSONPath {
+		return path
+	}
+	return wsKey + "\x00" + path
+}
 
 // get returns an open file, marking it used now.
 func (p *Models) get(wsKey, path string) *Entry {
@@ -246,11 +257,21 @@ func (p *Models) DirtyText(wsKey, path string) (string, bool) {
 	return textOf(e.Buffer), true
 }
 
+// Text is the file's text as its buffer holds it, with each line's own
+// ending, and false when it is not open.
+func (p *Models) Text(wsKey, path string) (string, bool) {
+	e := p.entries[modelKey(wsKey, path)]
+	if e == nil {
+		return "", false
+	}
+	return textOf(e.Buffer), true
+}
+
 // DirtyPaths are the workspace's files with unsaved edits.
 func (p *Models) DirtyPaths(wsKey string) []string {
 	var out []string
 	for _, e := range p.entries {
-		if e.WsKey == wsKey && e.dirty {
+		if (e.WsKey == wsKey || e.Path == settings.IDEJSONPath) && e.dirty {
 			out = append(out, e.Path)
 		}
 	}
@@ -292,6 +313,10 @@ func (p *Models) Save(wsKey, path string, done func(error)) {
 }
 
 func (p *Models) save(e *Entry, force bool, done func(error)) {
+	if e.Path == settings.IDEJSONPath {
+		p.saveSettings(e, done)
+		return
+	}
 	text, expected := textOf(e.Buffer), e.Sha
 	if force {
 		expected = ""
@@ -350,4 +375,22 @@ func (p *Models) conflict(e *Entry, c Conflict, disk *string, sha string) {
 		e.DiskText, e.DiskSha = disk, sha
 	}
 	p.emit()
+}
+
+// saveSettings applies the settings document to the device's settings, which
+// is saving it: what is wrong with it is the entry's banner, not an error of
+// the save (saveIdeSettingsJson).
+func (p *Models) saveSettings(e *Entry, done func(error)) {
+	text := textOf(e.Buffer)
+	if err := settings.Use().ApplyIDEJSON(text); err != nil {
+		e.SaveError = err.Error()
+		p.emit()
+		done(nil)
+		return
+	}
+	e.SaveError = ""
+	e.written = &text
+	p.refresh(e)
+	p.emit()
+	done(nil)
 }

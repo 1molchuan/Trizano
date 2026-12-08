@@ -115,7 +115,11 @@ func (pn *pane) runScript(sc *nodev1.ProjectScript, path string) {
 				toast.Show(pn.c, toast.Toast{Title: "无法运行「" + sc.GetName() + "」", Description: toast.Message(err), Tone: toast.Error})
 				return
 			}
-			pn.ps.OpenTerminal(pn.p.Scope, pn.wsKey, res.GetTerminal().GetName())
+			if pn.ide {
+				pn.showTerminal(res.GetTerminal().GetName())
+				return
+			}
+			pn.ps.OpenTerminal(pn.at(), pn.wsKey, res.GetTerminal().GetName())
 		})
 	}
 	if !slices.Contains(pn.ed.DirtyPaths(pn.wsKey), path) {

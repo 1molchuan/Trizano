@@ -3,9 +3,9 @@ package app
 import (
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/ide"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
-	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/palette"
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/session"
@@ -41,6 +41,6 @@ func paletteHooks(c *ui.Context) palette.Hooks {
 		ToggleArea:    func(key state.SessionKey) { ps.ToggleArea(scope(key)) },
 		CloseAllPanes: func(key state.SessionKey) { ps.CloseAll(scope(key)) },
 		ShowContext:   func(key state.SessionKey) { session.ShowContext(c, key) },
-		IDE:           func(nav.Route) []keys.IdeCommand { return nil },
+		IDE:           ide.Commands(c),
 	}
 }

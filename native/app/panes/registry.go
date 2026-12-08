@@ -56,6 +56,20 @@ type Placement struct {
 
 type actions struct{ fn func() }
 
+// Inline is the placement of a pane a window lays out itself, as the IDE's
+// bottom panel: always the pane shown, its actions those Actions makes.
+func Inline() *Placement { return newPlacement(false, nil, func() bool { return true }) }
+
+// Actions makes the actions of the pane placed, in a row of its own that
+// follows them as the pane changes them.
+func (pl *Placement) Actions() {
+	ui.DynamicOn(pl.actions.Get, func(act *actions) {
+		if act != nil {
+			ui.Row().Style(actionsBox).Children(act.fn)
+		}
+	})
+}
+
 func newPlacement(sheet bool, back func(), active func() bool) *Placement {
 	return &Placement{Sheet: sheet, Back: back, Active: active, actions: ui.NewSignal[*actions](nil).OwnedWrite()}
 }

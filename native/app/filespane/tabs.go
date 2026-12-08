@@ -9,6 +9,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
+	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline/worklog"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -130,8 +131,10 @@ func (pn *pane) tab(path string) ui.Element {
 		menuItem(m, nil, "关闭").OnClick(func() { pn.closeTabs([]string{path}) })
 		menuItem(m, nil, "关闭其他").Disabled(len(others) == 0).OnClick(func() { pn.closeTabs(others) })
 		menuItem(m, nil, "关闭右侧").Disabled(len(right) == 0).OnClick(func() { pn.closeTabs(slices.Clone(right)) })
-		separator(m)
-		menuItem(m, nil, "复制相对路径").OnClick(func() { pn.f.copyPath(path, "已复制相对路径") })
+		if path != settings.IDEJSONPath {
+			separator(m)
+			menuItem(m, nil, "复制相对路径").OnClick(func() { pn.f.copyPath(path, "已复制相对路径") })
+		}
 	})
 	return row
 }

@@ -2000,6 +2000,48 @@ export default [
       await n.still();
     },
   },
+
+  // The IDE window (docs/ide.md §16): the welcome page, a project with a file
+  // open, its views, the menu bar, and the status bar's language picker. Wide
+  // alone: phones have no IDE window.
+  ...[
+    { name: "ide-welcome", title: "IDE：欢迎页" },
+    { name: "ide-project", title: "IDE：打开项目后的整体布局", project: "?file=src/main.go" },
+    { name: "ide-scm", title: "IDE：源代码管理视图", project: "?file=src/main.go", then: (d, press) => press("源代码管理") },
+    {
+      name: "ide-search",
+      title: "IDE：搜索视图",
+      project: "?file=src/main.go",
+      then: async (d, press) => {
+        await press("搜索");
+        await d.page.keyboard.type("greeting");
+        await d.see(/个文件中找到/);
+      },
+    },
+    { name: "ide-menu", title: "IDE：菜单栏展开", project: "?file=src/main.go", then: (d) => d.click("查看") },
+    { name: "ide-language", title: "IDE：状态栏的语言选择器", project: "?file=src/main.go", then: (d, press) => press("切换语言模式") },
+  ].map((e) => ({
+    name: e.name,
+    title: e.title,
+    wideOnly: true,
+    web: async (w, o) => {
+      await w.home();
+      await w.page.evaluate((r) => (location.href = r), ideRoute(o, e.project, false));
+      await w.see(e.project ? "资源管理器" : "最近的项目");
+      await w.still();
+      // The web's icon buttons have names, not words.
+      await e.then?.(w, (name) => w.page.getByRole("button", { name, exact: true }).first().click());
+      await w.still();
+    },
+    native: async (n, o) => {
+      await n.home();
+      await n.page.evaluate((r) => (location.hash = r), ideRoute(o, e.project, true));
+      await n.see(e.project ? "资源管理器" : "最近的项目");
+      await n.still();
+      await e.then?.(n, (name) => n.click(name));
+      await n.still();
+    },
+  })),
 ];
 
 // notifyMocks gives the entry, as far as the page can tell, three channels
@@ -2207,4 +2249,11 @@ async function addWorkspaceNative(n, { wide }) {
   await n.see("置顶的会话");
   await n.click("添加工作区");
   await n.see("使用这个目录");
+}
+
+// ideRoute is the address of the IDE window: its welcome page, or the project
+// demo-app with a query; the native client's is a fragment.
+function ideRoute({ node, seed }, project, native) {
+  const path = project === undefined ? "/ide" : `/ide/${node}/${seed.workspaces["demo-app"].replace("workspaces/", "")}${project}`;
+  return native ? `#${path}` : path;
 }

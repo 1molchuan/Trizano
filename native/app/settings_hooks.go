@@ -7,6 +7,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/composer"
+	"github.com/1molchuan/trizano/native/app/ide"
+	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/notify"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/settingsui"
@@ -18,7 +20,8 @@ import (
 // the composer's pickers, and of those still to come, the IDE's
 // settings.json and the sound and the system notification of the
 // notifications' test.
-func settingsHooks(c *ui.Context, act state.Actions) settingsui.Hooks {
+func settingsHooks(c *ui.Context, m *state.App, act state.Actions) settingsui.Hooks {
+	n := nav.Use()
 	// The pickers are in no composer's footer: they keep their words, and
 	// nothing they choose is on its way.
 	free := composer.Footer{Width: func() float32 { return math.MaxFloat32 }, Touch: func() bool { return false }}
@@ -48,7 +51,7 @@ func settingsHooks(c *ui.Context, act state.Actions) settingsui.Hooks {
 				}, idle, free)
 			})
 		},
-		OpenSettingsJSON: func() { migrating(c) },
+		OpenSettingsJSON: func() { ide.OpenSettingsJSON(c, m, n) },
 		Beep:             func() { notify.PlaySound(notify.Completed) },
 		Notify:           func(title, body string, fail func(error)) { notify.Show(c, title, body, fail) },
 	}

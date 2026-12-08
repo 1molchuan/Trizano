@@ -74,6 +74,10 @@ func (pn *pane) breadcrumb() {
 // showInTree shows a folder of the open file's path in the tree: the tree
 // comes up first, showing the open file, if it was away.
 func (pn *pane) showInTree(path string) {
+	if pn.showIn != nil {
+		pn.showIn(path)
+		return
+	}
 	reveal := func() { pn.f.reveal(pn.wsKey, path, path != pn.active.Peek()) }
 	if pn.treeShown() {
 		reveal()
@@ -87,7 +91,10 @@ func (pn *pane) showInTree(path string) {
 // workspace: what it is, and its whole path.
 func (pn *pane) externalPath() {
 	ui.DynamicOn(pn.active.Get, func(path string) {
-		worktree := pn.p.Session.Info.Peek().GetWorktreePath()
+		worktree := ""
+		if se := pn.session(); se != nil {
+			worktree = se.Info.Peek().GetWorktreePath()
+		}
 		kind := "外部文件"
 		if _, in := relativeTo(worktree, path); worktree != "" && in {
 			kind = "Worktree"

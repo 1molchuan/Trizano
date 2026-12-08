@@ -20,6 +20,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/filespane"
 	"github.com/1molchuan/trizano/native/app/gitpane"
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/ide"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/knowledge"
 	"github.com/1molchuan/trizano/native/app/knowledgepane"
@@ -104,9 +105,7 @@ const (
 )
 
 // placeholders are the titles of the pages still to come.
-var placeholders = map[kind]string{
-	idePage: "IDE",
-}
+var placeholders = map[kind]string{}
 
 // page is what a route shows.
 type page struct{ kind kind }
@@ -201,7 +200,10 @@ func View(m *state.App, act state.Actions) {
 		m:      m,
 	}
 	// Going somewhere closes the drawer, as the web's AppSidebar does.
-	ui.Watch(n.Current, func(nav.Route, nav.Route) { sh.drawer.Set(false) })
+	ui.Watch(n.Current, func(r, _ nav.Route) {
+		sh.drawer.Set(false)
+		ide.Remember(r)
+	})
 	knowledge.Keep(m, act)
 	kh := knowledgeHooks(c, m, act, n)
 	knowledgepane.Register(kh)
@@ -237,6 +239,16 @@ func View(m *state.App, act state.Actions) {
 	})
 	// The desktop's shell is still to come (D1).
 	editor.Host(m, act, editor.Hooks{ReloadScripts: func(node, workspace string) { scripts.Of(m).Reload(node, workspace) }, Dirty: func(bool) {}})
+	// What the pages make at once may ask for the scripts, which the host keeps.
+	ps := panes.Use()
+	session.Host(m, act, session.Hooks{
+		// The title's menu shows for the session the route shows, whose
+		// timeline handles the search's command.
+		Search:       func(state.SessionKey) { keys.Run(keys.SessionSearch) },
+		OpenURL:      c.OpenURL,
+		ShowTerminal: ps.OpenTerminal,
+		OpenFile:     func(key state.SessionKey, path string) { sh.files.Open(key, path, 0) },
+	})
 	n.View(func() {
 		ui.Row().Style(window, row).Children(func() {
 			ui.Column().Style(side, s.Width(func() s.Length { return s.Px(live.Get()) })).Hidden(func() bool { return !sh.beside() }).Children(func() {
@@ -266,7 +278,7 @@ func View(m *state.App, act state.Actions) {
 	keys.Handle(keys.NavBack, n.Back)
 	keys.Handle(keys.NavForward, n.Forward)
 	palette.View(m, act, paletteHooks(c))
-	settingsui.View(m, act, settingsHooks(c, act))
+	settingsui.View(m, act, settingsHooks(c, m, act))
 	keys.Handle(keys.FilePicker, func() { pickFile(c, m, n, sh.files) })
 	th := sh.terminalHooks()
 	panes.Register(layout.Terminal, func(p panes.Props) { terminal.Pane(p, th) })
@@ -277,15 +289,6 @@ func View(m *state.App, act state.Actions) {
 	notify.View(m, notify.Hooks{Shown: act.Watching})
 	workspace.Host(m, act)
 	notices.Requests(m, act)
-	ps := panes.Use()
-	session.Host(m, act, session.Hooks{
-		// The title's menu shows for the session the route shows, whose
-		// timeline handles the search's command.
-		Search:       func(state.SessionKey) { keys.Run(keys.SessionSearch) },
-		OpenURL:      c.OpenURL,
-		ShowTerminal: ps.OpenTerminal,
-		OpenFile:     func(key state.SessionKey, path string) { sh.files.Open(key, path, 0) },
-	})
 	knowledgepane.Host(m, act, kh)
 	discussion.Host()
 }
@@ -325,6 +328,8 @@ func (sh *shell) show(m *state.App, act state.Actions, p page) {
 		usage.View(m, act, usage.Hooks{Trigger: sh.trigger, Save: usage.SaveDownload})
 	case machinesPage:
 		machines.View(m, act, machines.Hooks{Trigger: sh.trigger})
+	case idePage:
+		ide.View(sh.m, act, sh.files, sh.ideHooks(m, act))
 	case terminalPage:
 		ui.DynamicOn(func() [2]string { r := sh.nav.Current(); return [2]string{r.Node, r.Terminal} }, func(t [2]string) {
 			terminal.Page(m, act, t[0], "terminals/"+t[1], sh.terminalHooks())
@@ -377,65 +382,81 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 			session.Header(m, act, key, pane, side, trailing)
 		},
 		Timeline: func(key state.SessionKey) { timeline.View(m, act, key, sh.timelineHooks(c, key)) },
-		Composer: func(key state.SessionKey) {
-			open := func(sub composer.Subagent) {
-				if sub.Tool != "" {
-					timeline.Overlay(key).Set(&timeline.Subagent{Tool: sub.Tool, Key: key})
-					return
-				}
-				timeline.Overlay(key).Set(&timeline.Subagent{Key: state.SessionKey{Node: sub.Node, Session: sub.Session}})
-			}
-			slots := composer.Around(m, act, composer.AroundHooks{
-				OpenSubagent: open,
-				Handoff:      func(se *state.Session, agent string) { session.Handoff(c, se.Key, 0, agent, nil) },
-				ShowContext:  func(se *state.Session) { session.ToggleContext(c, se.Key) },
-				Dock:         func(se *state.Session) (func() bool, func()) { return gitpane.Dock(m, act, se) },
-			})
-			// Over the input, in the web's order: what runs and the turn's
-			// steps, then the quotes taken of the conversation, then the knowledge
-			// pinned.
-			docks := slots.Above
-			slots.Above = func(se *state.Session) {
-				docks(se)
-				timeline.Dock(se)
-				knowledgepane.Pinned(m, se)
-			}
-			of := sh.timelineHooks(c, key)
-			hooks := composer.Hooks{
-				// The quotes taken of the conversation go before the words.
-				Extra: func(se *state.Session) bool { return len(annotations.Of(scopeOf(se.Key)).Get()) > 0 },
-				Outgoing: func(se *state.Session, text string) (string, func()) {
-					return annotations.Outgoing(scopeOf(se.Key), text)
-				},
-				SubmitEdit: timeline.Editor(m, act),
-				Markdown:   markdown.Options{OpenFile: of.OpenFile, RunCommand: of.RunCommand},
-				// The overlay's conversation does not tell where it shows.
-				Away:  func() bool { return false },
-				ToEnd: func() {},
-			}
-			// Under the overlay of a subagent, the composer is the subagent's.
-			ui.DynamicOn(timeline.Overlay(key).Get, func(sub *timeline.Subagent) {
-				switch {
-				case sub == nil:
-					end, own := timeline.EndOf(key), hooks
-					own.Away, own.ToEnd = end.Away.Get, func() { end.ToEnd() }
-					session.WithContext(m, act, key, func() { composer.View(m, act, key, slots, own) })
-				case sub.Tool != "":
-					composer.SubagentComposer(m, act, key, composer.Subagent{Tool: sub.Tool}, slots, hooks)
-				default:
-					composer.SubagentComposer(m, act, key, composer.Subagent{Node: sub.Key.Node, Session: sub.Key.Session}, slots, hooks)
-				}
-			})
-		},
+		Composer: func(key state.SessionKey) { sh.composerView(m, act, key) },
 		NewSession: func(hints layout.Hints, pane *stage.Pane, created func(state.SessionKey)) {
 			newsession.View(m, act, hints, pane, created, newsession.Hooks{
-				Sidebar: side,
-				// The IDE is still to come.
-				Discussion: discussion.Hooks{
-					EditMode:   func(string, string, string, int, string) { migrating(c) },
-					AuthorMode: func(string, string, string, string) { migrating(c) },
-				},
+				Sidebar:    side,
+				Discussion: sh.discussionHooks(),
 			})
+		},
+	}
+}
+
+// composerView is a session's composer with everything around it: its docks, its
+// pickers and, under the overlay of a subagent, the subagent's own. The stage
+// and the IDE's agent panel both make it.
+func (sh *shell) composerView(m *state.App, act state.Actions, key state.SessionKey) {
+	c := ui.Current()
+	open := func(sub composer.Subagent) {
+		if sub.Tool != "" {
+			timeline.Overlay(key).Set(&timeline.Subagent{Tool: sub.Tool, Key: key})
+			return
+		}
+		timeline.Overlay(key).Set(&timeline.Subagent{Key: state.SessionKey{Node: sub.Node, Session: sub.Session}})
+	}
+	slots := composer.Around(m, act, composer.AroundHooks{
+		OpenSubagent: open,
+		Handoff:      func(se *state.Session, agent string) { session.Handoff(c, se.Key, 0, agent, nil) },
+		ShowContext:  func(se *state.Session) { session.ToggleContext(c, se.Key) },
+		Dock:         func(se *state.Session) (func() bool, func()) { return gitpane.Dock(m, act, se) },
+	})
+	// Over the input, in the web's order: what runs and the turn's
+	// steps, then the quotes taken of the conversation, then the knowledge
+	// pinned.
+	docks := slots.Above
+	slots.Above = func(se *state.Session) {
+		docks(se)
+		timeline.Dock(se)
+		knowledgepane.Pinned(m, se)
+	}
+	of := sh.timelineHooks(c, key)
+	hooks := composer.Hooks{
+		// The quotes taken of the conversation go before the words.
+		Extra: func(se *state.Session) bool { return len(annotations.Of(scopeOf(se.Key)).Get()) > 0 },
+		Outgoing: func(se *state.Session, text string) (string, func()) {
+			return annotations.Outgoing(scopeOf(se.Key), text)
+		},
+		SubmitEdit: timeline.Editor(m, act),
+		Markdown:   markdown.Options{OpenFile: of.OpenFile, RunCommand: of.RunCommand},
+		// The overlay's conversation does not tell where it shows.
+		Away:  func() bool { return false },
+		ToEnd: func() {},
+	}
+	// Under the overlay of a subagent, the composer is the subagent's.
+	ui.DynamicOn(timeline.Overlay(key).Get, func(sub *timeline.Subagent) {
+		switch {
+		case sub == nil:
+			end, own := timeline.EndOf(key), hooks
+			own.Away, own.ToEnd = end.Away.Get, func() { end.ToEnd() }
+			session.WithContext(m, act, key, func() { composer.View(m, act, key, slots, own) })
+		case sub.Tool != "":
+			composer.SubagentComposer(m, act, key, composer.Subagent{Tool: sub.Tool}, slots, hooks)
+		default:
+			composer.SubagentComposer(m, act, key, composer.Subagent{Node: sub.Key.Node, Session: sub.Key.Session}, slots, hooks)
+		}
+	})
+}
+
+// ideHooks are what the IDE window asks of the window around it.
+func (sh *shell) ideHooks(m *state.App, act state.Actions) ide.Hooks {
+	c := ui.Current()
+	th := sh.terminalHooks()
+	return ide.Hooks{
+		Timeline: func(key state.SessionKey) { timeline.View(m, act, key, sh.timelineHooks(c, key)) },
+		Composer: func(key state.SessionKey) { sh.composerView(m, act, key) },
+		Terminal: func(p panes.Props) { terminal.Pane(p, th) },
+		Graph: func(g *nodev1.DiscussionGraph, title string) {
+			discussion.OpenGraph(c, g, discussion.Target{Title: title})
 		},
 	}
 }
@@ -582,5 +603,15 @@ func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hoo
 			discussion.OpenGraph(c, g, discussion.Target{Node: key.Node, Jump: func(item string) { ps.ShowInTimeline(scopeOf(key), item) }})
 		},
 		OpenPlan: func(ws, plan string) { knowledgepane.Open(sh.m, key, ws, knowledge.Plans, plan) },
+	}
+}
+
+// discussionHooks are the IDE's ways in for the discussion rooms: a mode's
+// file to edit, and the agent that writes a mode.
+func (sh *shell) discussionHooks() discussion.Hooks {
+	st := store.Use()
+	return discussion.Hooks{
+		EditMode:   func(node, ws, file string, line int, mode string) { ide.EditMode(sh.nav, node, ws, file, line, mode) },
+		AuthorMode: func(node, ws, prompt, file string) { ide.AuthorMode(st, sh.nav, node, ws, prompt, file) },
 	}
 }

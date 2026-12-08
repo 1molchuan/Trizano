@@ -89,14 +89,35 @@ type pane struct {
 	dropDir  *ui.Signal[string]
 	// uploadDir is the folder the file chooser's files go to.
 	uploadDir string
+	// ide says the IDE window lays the pane out: files open in the editor
+	// at once, and showIn shows a folder of a path in its explorer.
+	ide    bool
+	showIn func(path string)
+	// session is the session whose agent changes the files, nil with none:
+	// the pane's, or in the IDE the one its agent panel shows now.
+	session func() *state.Session
+	// at is the scope of the session whose composer takes the quotes and
+	// whose panes the files open in, followed in the IDE as its panel changes
+	// sessions.
+	at func() string
+	// showTerminal shows a terminal the pane started, in the IDE's panel.
+	showTerminal func(name string)
+	// onCursor and onEdit tell the IDE where the caret of the file edited is,
+	// and that it was typed in.
+	onCursor func(path string, line, column int)
+	onEdit   func()
 }
 
-// view makes the pane (FilesPane).
-func (f *Files) view(p panes.Props) {
+// newPane makes the state of a pane: what it follows of the workspace's files
+// and the review, and the refreshes it watches. A window that lays the pane out
+// itself, as the IDE's, takes the parts of it (Part).
+func (f *Files) newPane(p panes.Props) *pane {
 	ps := panes.Use()
 	pn := &pane{f: f, p: p, c: ui.Current(), ps: ps, set: settings.Use(), scope: p.Act.Scope(), wsKey: p.WsKey(), node: p.Key.Node, ed: editor.For(p.M),
 		floatingOn: ui.NewSignal(false), width: ui.NewSignal(float32(0)), dragged: ui.NewSignal(float32(0)),
 		dropping: ui.NewSignal(false), dropDir: ui.NewSignal("")}
+	pn.session = func() *state.Session { return p.Session }
+	pn.at = func() string { return p.Scope }
 	files := func() layout.FilesState { return ps.Files(pn.wsKey) }
 	pn.tabs = ui.NewMemoFunc(func() []string { return files().Tabs }, slices.Equal)
 	pn.active = ui.NewMemo(func() string { return files().Active })
@@ -114,6 +135,12 @@ func (f *Files) view(p panes.Props) {
 	pn.watchRefreshes()
 	// A tree and a width that change shape drop the floating tree.
 	ui.Watch(pn.narrow.Get, func(bool, bool) { pn.floatingOn.Set(false) })
+	return pn
+}
+
+// view makes the pane (FilesPane).
+func (f *Files) view(p panes.Props) {
+	pn := f.newPane(p)
 	ui.DynamicOn(func() bool { return len(pn.tabs.Get()) > 0 }, func(any bool) {
 		o := panes.FrameOptions{Toolbar: pn.toolbar}
 		if any {
@@ -168,7 +195,7 @@ func (pn *pane) showTree(on bool) {
 // openFile opens path in the pane's tabs (open), and puts the floating
 // tree away.
 func (pn *pane) openFile(path string, line int) {
-	pn.ps.OpenFile(pn.p.Scope, pn.wsKey, path, line)
+	pn.ps.OpenFile(pn.at(), pn.wsKey, path, line)
 	pn.floatingOn.Set(false)
 }
 
@@ -350,11 +377,12 @@ func (pn *pane) watchReview() {
 // have changed files (useRefreshes).
 func (pn *pane) watchRefreshes() {
 	pn.editing = ui.NewMemo(func() string {
-		se := pn.p.Session
-		if se.Info.Get().GetState() != nodev1.SessionState_SESSION_STATE_RUNNING {
+		se := pn.session()
+		// The IDE's agent panel may show no session.
+		if se == nil || se.Info.Get().GetState() != nodev1.SessionState_SESSION_STATE_RUNNING {
 			return ""
 		}
-		return latestChange(pn.p.M.Timeline(pn.p.Key).Items.Get(), pn.p.Workspace.Get(), se.Info.Get().GetWorktreePath())
+		return latestChange(pn.p.M.Timeline(se.Key).Items.Get(), pn.p.Workspace.Get(), se.Info.Get().GetWorktreePath())
 	})
 	running := ui.NewMemo(func() string {
 		var names []string
