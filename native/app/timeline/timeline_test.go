@@ -1,196 +1,649 @@
 package timeline
 
+// What the timeline does, each tested below:
+//
+//  1. A session opens with its finished turns folded behind "已工作 1 分 23 秒",
+//     the person's message and the closing reply showing (TestShowsTheSession).
+//  2. A click on "已工作 …" opens the turn to its thoughts, groups and steps,
+//     another closes it (TestFoldOpensTheTurn).
+//  3. Tools of one kind make one line, verb and target ("探索了 timeline.go、
+//     1 次搜索"), which opens to a line each (TestGroupOpensToEntries).
+//  4. A command whose output is brief loads its whole as it opens, showing its
+//     start, "… 省略 …，正在加载 …" and its end meanwhile, and then the whole
+//     (TestBriefOutputLoadsWhole).
+//  5. A load that fails shows why and 重试, which loads again
+//     (TestFailedLoadRetries).
+//  6. Files changed open to a card each, of the path, the lines and the diff;
+//     a diff left out of the brief call shows once the whole loads
+//     (TestFileChangesShowTheDiff).
+//  7. A thought opens to its text; turning 显示思考 off takes thoughts away at
+//     once, and on brings them back (TestShowReasoningSetting).
+//  8. With 默认展开工作组 on, groups that show from then on start open
+//     (TestExpandWorkGroupsSetting).
+//  9. The time of a row follows 时间格式 at once (TestTimeFormatSetting).
+// 10. A running turn stays unfolded: the command running says "正在运行 …", and
+//     the turn ends with "正在规划下一步" (TestRunningTurn).
+// 11. A reply streaming makes its own text alone, and the list follows the end
+//     as it grows (TestDeltaMakesOnlyItsText).
+// 12. An item that changes changes its own row alone, making no node
+//     (TestItemChangeMakesNoNode).
+// 13. An approval waiting is a line, "需要批准：…" and "等待批准 · 前往下方确认",
+//     which leads to the prompt; answered on the card below, it becomes the
+//     line of its answer (TestApproval).
+// 14. A finished turn's line shows its cost and tokens on hover, 交接, which
+//     hands off from its turn, and its lines, which show the changes
+//     (TestTurnActions).
+// 15. The closing reply copies itself, saying 已复制 for 2 s, and forks from its
+//     turn (TestReplyFoot).
+// 16. A message longer than 4 lines shows 4 until 展开, back with 收起; its
+//     links show as names, and it copies as words (TestLongUserMessage).
+// 17. Away from the end, a pill goes back to it, saying 需要你的决定 while the
+//     agent waits; at the end it goes (TestBackToBottom).
+// 18. The person's message stays at the top while the rest of its turn scrolls
+//     under it (TestUserMessageSticks).
+// 19. The turns before load above what shows, which stays in place
+//     (TestLoadEarlierKeepsPlace).
+// 20. A fold opened mid-list keeps the line clicked in place
+//     (TestFoldKeepsClickedLine).
+// 21. A subagent shows its title, kind and state; running, the step it takes
+//     and 停止; a click opens it (TestSubagentCard).
+// 22. A turn stopped says "你在 1 分 23 秒后停止了"; a failed one stays open with
+//     its error (TestStoppedAndFailed).
+// 23. A plan of a session at rest in plan mode carries itself out: plan mode
+//     ends and "按这个计划执行" is sent (TestRunPlan).
+// 24. The handoff heads the session and opens to its context; discussions,
+//     a delegated subagent's watch and the compaction show as theirs
+//     (TestShowcase).
+// 25. A finger resting on long text and then moving scrolls rather than
+//     selects, as on a phone (TestFingerScrollsFromText).
+
 import (
+	"context"
+	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"google.golang.org/protobuf/proto"
 
+	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/fixture"
 	"github.com/1molchuan/trizano/native/state"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
 )
 
-// recorder keeps the answers given, and passes them on.
-type recorder struct {
+// TestMain keeps the store the views write in a directory of the tests'.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "timeline-test")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("XDG_CONFIG_HOME", dir)
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+// probe passes the actions on to the fixture's, keeping what views asked;
+// with hold, the calls of scopes wait for release, and with fail the loads
+// of items' wholes fail.
+type probe struct {
 	state.Actions
 	answers []state.Answer
+	sent    []string
+	loads   int
+	hold    bool
+	held    []func()
+	fail    error
 }
 
-func (r *recorder) Answer(key state.SessionKey, item string, a state.Answer) {
-	r.answers = append(r.answers, a)
-	r.Actions.Answer(key, item, a)
+func (p *probe) Answer(key state.SessionKey, item string, a state.Answer) {
+	p.answers = append(p.answers, a)
+	p.Actions.Answer(key, item, a)
 }
 
-// open shows the timeline of a sample session of the node mac-mini in a
-// window h high.
-func open(session string, h float32) (*ui.Tester, *state.Timeline, *recorder) {
-	key := state.SessionKey{Node: "mac-mini", Session: session}
-	var m *state.App
-	rec := &recorder{}
-	tt := ui.NewTester(func() {
+func (p *probe) Send(key state.SessionKey, text string) {
+	p.sent = append(p.sent, text)
+	p.Actions.Send(key, text)
+}
+
+func (p *probe) Scope() state.Scope { return held{p.Actions.Scope(), p} }
+
+// LoadEarlier loads after the frames of a call to the node, as live does.
+func (p *probe) LoadEarlier(key state.SessionKey) {
+	p.held = append(p.held, func() { p.Actions.LoadEarlier(key) })
+}
+
+func (p *probe) release() {
+	h := p.held
+	p.held = nil
+	for _, f := range h {
+		f()
+	}
+}
+
+type held struct {
+	state.Scope
+	p *probe
+}
+
+func (h held) Do(fn func(ctx context.Context) error, done func(err error)) func() {
+	if !h.p.hold {
+		return h.Scope.Do(fn, done)
+	}
+	h.p.held = append(h.p.held, func() { h.Scope.Do(fn, done) })
+	return func() {}
+}
+
+func (p *probe) Node(id string) *state.NodeClients {
+	c := *p.Actions.Node(id)
+	c.Sessions = loads{c.Sessions, p}
+	return &c
+}
+
+type loads struct {
+	nodev1connect.SessionServiceClient
+	p *probe
+}
+
+func (l loads) GetItemDetails(ctx context.Context, req *nodev1.GetItemDetailsRequest) (*nodev1.GetItemDetailsResponse, error) {
+	l.p.loads++
+	if l.p.fail != nil {
+		return nil, l.p.fail
+	}
+	return l.SessionServiceClient.GetItemDetails(ctx, req)
+}
+
+// h is a timeline being tested: its window, model, actions, and the hooks
+// it called, as "name arguments".
+type h struct {
+	tt    *ui.Tester
+	m     *state.App
+	tl    *state.Timeline
+	p     *probe
+	set   *settings.Settings
+	hooks []string
+}
+
+// open shows the timeline of a sample session, "node/session", in a window
+// w by h.
+func open(t *testing.T, session string, w, ht float32) *h {
+	t.Helper()
+	node, id, _ := strings.Cut(session, "/")
+	key := state.SessionKey{Node: node, Session: id}
+	x := &h{p: &probe{}}
+	// Where earlier tests left the sessions is no concern of this one.
+	anchors.keys, anchors.rows = nil, nil
+	log := func(name string) func(args ...any) {
+		return func(args ...any) { x.hooks = append(x.hooks, strings.TrimSpace(name+" "+fmt.Sprint(args...))) }
+	}
+	hooks := Hooks{
+		OpenFile:     func(path string, line int) { log("OpenFile")(path, line) },
+		RunCommand:   func(c string) { log("RunCommand")(c) },
+		OpenSubagent: func(sub Subagent) { log("OpenSubagent")(sub.Tool + sub.Node + sub.Session) },
+		Fork:         func(turn int) { log("Fork")(turn) },
+		Handoff:      func(turn int) { log("Handoff")(turn) },
+		ShowChanges:  func() { log("ShowChanges")() },
+		ShowPrompt:   func(item string) { log("ShowPrompt")(item) },
+		OpenImage:    func(string, *nodev1.Attachment) { log("OpenImage")() },
+		Download:     func(string, *nodev1.Attachment) { log("Download")() },
+		OpenGraph:    func(*nodev1.DiscussionGraph) { log("OpenGraph")() },
+		OpenPlan:     func(string, string) { log("OpenPlan")() },
+	}
+	x.tt = ui.NewTester(func() {
 		theme.Use()
-		m = state.New()
-		rec.Actions = fixture.NewInstant(m)
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { View(m, rec, key) })
-	}, 900, h)
-	tt.SetLocale(theme.Locale)
-	tt.Advance(time.Second)
-	return tt, m.Timeline(key), rec
+		x.set = settings.Use()
+		x.m = state.New()
+		x.p.Actions = fixture.NewInstant(x.m)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { View(x.m, x.p, key, hooks) })
+	}, w, ht)
+	x.tt.SetLocale(theme.Locale)
+	x.tt.Advance(time.Second)
+	x.tl = x.m.Timeline(key)
+	t.Cleanup(x.tt.Close)
+	return x
+}
+
+func (x *h) click(t *testing.T, text string) {
+	t.Helper()
+	if err := x.tt.Click(text); err != nil {
+		t.Fatalf("%v; texts %q", err, x.tt.Texts())
+	}
+	x.tt.Advance(time.Second)
+}
+
+func (x *h) has(t *testing.T, texts ...string) {
+	t.Helper()
+	for _, want := range texts {
+		if !x.tt.HasText(want) {
+			t.Errorf("no %q in %q", want, x.tt.Texts())
+		}
+	}
+}
+
+func (x *h) lacks(t *testing.T, texts ...string) {
+	t.Helper()
+	for _, unwanted := range texts {
+		if x.tt.HasText(unwanted) {
+			t.Errorf("%q shows: %q", unwanted, x.tt.Texts())
+		}
+	}
+}
+
+// item returns the item of the timeline whose value says so.
+func (x *h) item(t *testing.T, is func(*nodev1.Item) bool) *state.Item {
+	t.Helper()
+	for _, it := range x.tl.Items.Peek() {
+		if is(it.Value.Peek()) {
+			return it
+		}
+	}
+	t.Fatal("no such item")
+	return nil
+}
+
+// change gives an item a value changed by fn, as the node sends it whole.
+func change(it *state.Item, fn func(*nodev1.Item)) {
+	v := proto.Clone(it.Value.Peek()).(*nodev1.Item)
+	fn(v)
+	it.Value.Set(v)
+	it.Text.Set(state.StreamedText(v))
+}
+
+func setting[T any](t *testing.T, x *h, of func(*settings.Settings) *settings.Setting[T], v T) {
+	st := of(x.set)
+	def := st.Peek()
+	st.Set(v)
+	x.tt.Advance(time.Second)
+	t.Cleanup(func() { st.Set(def) })
 }
 
 func TestShowsTheSession(t *testing.T) {
-	tt, _, _ := open("s1", 3000)
-	for _, want := range []string{"把时间线换成原生列表", "列表第一项", "native/app/timeline/timeline.go", "跑测试", "允许一次", "始终允许", "拒绝"} {
-		if !tt.HasText(want) {
-			t.Errorf("no %q in %q", want, tt.Texts())
-		}
+	x := open(t, "mac-mini/s1", 900, 3000)
+	x.has(t, "已工作 1 分 23 秒", "把时间线换成原生列表", "列表第一项")
+	// Of the finished turns, only the person's message and the reply show:
+	// three messages, two folds, and the work of the last turn alone.
+	if n := strings.Count(strings.Join(x.tt.Texts(), "\n"), "已工作 1 分 23 秒"); n != 2 {
+		t.Errorf("%d folds", n)
 	}
-	if u := tt.Untracked(); len(u) > 0 {
+	if n := strings.Count(strings.Join(x.tt.Texts(), "\n"), "已思考"); n != 1 {
+		t.Errorf("%d thoughts showing", n)
+	}
+	if u := x.tt.Untracked(); len(u) > 0 {
 		t.Errorf("untracked reads: %v", u)
 	}
 }
 
-func TestAllowOnce(t *testing.T) {
-	tt, _, rec := open("s1", 3000)
-	if err := tt.Click("允许一次"); err != nil {
-		t.Fatal(err)
+func TestFoldOpensTheTurn(t *testing.T) {
+	x := open(t, "mac-mini/s1", 900, 3000)
+	count := func(text string) int { return strings.Count(strings.Join(x.tt.Texts(), "\n"), text) }
+	x.click(t, "已工作 1 分 23 秒")
+	if count("已思考 2 秒") != 2 || count("修改了 2 个文件") != 2 || count("本轮步骤") != 2 {
+		t.Fatalf("opened: %q", x.tt.Texts())
 	}
-	if len(rec.answers) != 1 || rec.answers[0].Option != "allow" {
-		t.Errorf("answers %+v", rec.answers)
-	}
-	if !tt.HasText("已回答：运行命令 · 允许一次") || tt.HasText("始终允许") {
-		t.Errorf("texts %q", tt.Texts())
-	}
-}
-
-func TestDeltaMakesOnlyItsText(t *testing.T) {
-	tt, tl, _ := open("s2", 800)
-	items := tl.Items.Peek()
-	reply := items[len(items)-1]
-	before := tt.Stats()
-	reply.Text.Update(func(s string) string { return s + "\n\n新的一段" })
-	tt.Frame()
-	tt.Advance(time.Second)
-	// A paragraph Markdown appends is 5 nodes, as markdown.Stream alone makes
-	// for this text. The least a row made anew makes is 6: its box, its
-	// column, the Show of its heading, a Dynamic, and a turn end's line and
-	// rule.
-	if made := tt.Stats().Made - before.Made; made > 5 || !tt.HasText("新的一段") {
-		t.Errorf("made %d nodes, texts %q", made, tt.Texts())
+	x.click(t, "已工作 1 分 23 秒")
+	if count("已思考 2 秒") != 1 {
+		t.Errorf("closed: %q", x.tt.Texts())
 	}
 }
 
-func TestLongTimelineIsVirtual(t *testing.T) {
-	tt, tl, _ := open("s2", 800)
-	n := len(tl.Items.Peek())
-	// Made for every row, the items would make at least 6 nodes each, as the
-	// least row, a turn's end, does: fewer nodes than items is less than a
-	// sixth of that.
-	if made := tt.Stats().Made; made >= n {
-		t.Errorf("made %d nodes for %d items", made, n)
+func TestGroupOpensToEntries(t *testing.T) {
+	x := open(t, "mac-mini/s1", 900, 3000)
+	x.has(t, "探索了 timeline.go、1 次搜索")
+	x.lacks(t, "读取了 timeline.go")
+	x.click(t, "探索了 timeline.go、1 次搜索")
+	x.has(t, "读取了 timeline.go", "搜索了 ui.List")
+}
+
+func TestBriefOutputLoadsWhole(t *testing.T) {
+	x := open(t, "mac-mini/s1", 900, 3000)
+	x.p.hold = true
+	x.click(t, "运行了 go test ./...")
+	x.has(t, "$ go test ./...", "--- PASS: TestTimeline", "… 省略 5.9 KB，正在加载 …", "PASS\nok")
+	x.p.release()
+	x.tt.Advance(time.Second)
+	x.has(t, "--- PASS: TestRow")
+	x.lacks(t, "正在加载 …")
+	if x.p.loads != 1 {
+		t.Errorf("%d loads", x.p.loads)
 	}
-	// To the top, where the turns not loaded head the list.
-	for range 200 {
-		tt.Wheel(ui.Point{X: 450, Y: 400}, 0, -2000, true, 0)
-	}
-	if err := tt.Click("显示更早的 3 轮对话"); err != nil {
-		t.Fatal(err)
-	}
-	if got := len(tl.Items.Peek()); got <= n || tl.Earlier.Peek() != 0 {
-		t.Errorf("items %d (were %d), earlier %d", got, n, tl.Earlier.Peek())
-	}
+}
+
+func TestFailedLoadRetries(t *testing.T) {
+	x := open(t, "mac-mini/s1", 900, 3000)
+	x.p.fail = connect.NewError(connect.CodeUnavailable, "节点不在线")
+	x.click(t, "运行了 go test ./...")
+	x.has(t, "节点不在线", "重试")
+	x.p.fail = nil
+	x.click(t, "重试")
+	x.has(t, "--- PASS: TestRow")
+	x.lacks(t, "节点不在线")
 }
 
 func TestFileChangesShowTheDiff(t *testing.T) {
-	tt, _, _ := open("s1", 3000)
-	if err := tt.Click("Edit"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("+2"); err != nil {
-		t.Fatal(err)
-	}
-	// The diff viewer paints its lines, which assistive technology reads.
-	var added, deleted bool
-	for _, a := range tt.AccessAll() {
+	x := open(t, "mac-mini/s1", 900, 3000)
+	x.click(t, "修改了 2 个文件")
+	x.has(t, "native/app/timeline/timeline.go", "native/fixture/fixture.go", "增加 2 行，删除 1 行", "增加 1200 行，删除 30 行")
+	// The diff viewer paints its lines, which assistive technology reads: of
+	// the change sent whole, and of the one loaded whole.
+	var added, loaded bool
+	for _, a := range x.tt.AccessAll() {
 		added = added || a.Role == ui.RoleInsertion && strings.Contains(a.Name, "ui.List(items, key, row).")
-		deleted = deleted || a.Role == ui.RoleDeletion && strings.Contains(a.Name, `ui.Text("timeline")`)
+		loaded = loaded || a.Role == ui.RoleInsertion && strings.Contains(a.Name, "package fixture // whole")
 	}
-	if !added || !deleted {
-		t.Errorf("added %v, deleted %v: %v", added, deleted, tt.AccessAll())
+	if !added || !loaded || x.p.loads != 1 {
+		t.Errorf("added %v, loaded %v, %d loads", added, loaded, x.p.loads)
 	}
 }
 
-// TestFingerScrollsFromText has a finger that rests on a long reply before
-// it moves scroll the timeline, as on a phone, rather than select the text.
+func TestShowReasoningSetting(t *testing.T) {
+	x := open(t, "mac-mini/s1", 900, 3000)
+	x.click(t, "已思考 2 秒")
+	x.has(t, "先看现有的列表实现，再决定怎么换。")
+	setting(t, x, func(s *settings.Settings) *settings.Setting[bool] { return s.ShowReasoning }, false)
+	x.lacks(t, "已思考 2 秒", "先看现有的列表实现")
+	setting(t, x, func(s *settings.Settings) *settings.Setting[bool] { return s.ShowReasoning }, true)
+	x.has(t, "已思考 2 秒")
+}
+
+func TestExpandWorkGroupsSetting(t *testing.T) {
+	x := open(t, "mac-mini/s1", 900, 3000)
+	x.lacks(t, "读取了 timeline.go")
+	setting(t, x, func(s *settings.Settings) *settings.Setting[bool] { return s.ExpandWorkGroups }, true)
+	// The group shown already keeps its state; those of the folded turn
+	// show now, open.
+	x.lacks(t, "读取了 timeline.go")
+	x.click(t, "已工作 1 分 23 秒")
+	x.has(t, "读取了 timeline.go")
+}
+
+func TestTimeFormatSetting(t *testing.T) {
+	x := open(t, "mac-mini/s1", 900, 3000)
+	at := x.tl.Items.Peek()[0].Value.Peek().GetCreateTime().AsTime().Local()
+	x.has(t, at.Format("15:04"))
+	setting(t, x, func(s *settings.Settings) *settings.Setting[settings.TimeFormat] { return s.TimeFormat }, settings.Time12h)
+	half := "上午"
+	if at.Hour() >= 12 {
+		half = "下午"
+	}
+	x.has(t, half+at.Format("3:04"))
+}
+
+func TestRunningTurn(t *testing.T) {
+	x := open(t, "mac-mini/s2", 900, 800)
+	x.has(t, "正在运行 go test -race ./...", "正在规划下一步", "测试还在跑")
+}
+
+func TestDeltaMakesOnlyItsText(t *testing.T) {
+	x := open(t, "mac-mini/s2", 900, 800)
+	items := x.tl.Items.Peek()
+	reply := items[len(items)-1]
+	before := x.tt.Stats()
+	for range 30 {
+		reply.Text.Update(func(s string) string { return s + "\n\n新的一段" })
+		x.tt.Frame()
+	}
+	x.tt.Advance(time.Second)
+	// A paragraph Markdown appends is 5 nodes, as markdown.Stream alone makes
+	// for this text: 30 paragraphs, and nothing else.
+	if made := x.tt.Stats().Made - before.Made; made > 30*5 {
+		t.Errorf("made %d nodes", made)
+	}
+	end, _ := x.tt.Find("正在规划下一步")
+	if end.Y+end.H > 800 || end.Y < 400 {
+		t.Errorf("the end is at %v, the list did not follow it", end)
+	}
+}
+
+func TestItemChangeMakesNoNode(t *testing.T) {
+	x := open(t, "mac-mini/s1", 900, 3000)
+	shell := x.item(t, func(v *nodev1.Item) bool { return v.GetTurn() == "t3" && v.GetTool().GetShell() != nil })
+	before := x.tt.Stats()
+	change(shell, func(v *nodev1.Item) { v.GetTool().Title = "go vet ./..." })
+	x.tt.Advance(time.Second)
+	x.has(t, "运行了 go vet ./...")
+	if made := x.tt.Stats().Made - before.Made; made != 0 {
+		t.Errorf("made %d nodes", made)
+	}
+}
+
+func TestApproval(t *testing.T) {
+	x := open(t, "mac-mini/s1", 900, 3000)
+	x.has(t, "需要批准：运行命令", "等待批准 · 前往下方确认")
+	x.click(t, "需要批准")
+	approval := x.item(t, func(v *nodev1.Item) bool { return v.GetPrompt() != nil })
+	if len(x.hooks) != 1 || x.hooks[0] != "ShowPrompt "+approval.ID {
+		t.Fatalf("hooks %q", x.hooks)
+	}
+	x.click(t, "允许一次")
+	if len(x.p.answers) != 1 || x.p.answers[0].Option != "allow" {
+		t.Errorf("answers %+v", x.p.answers)
+	}
+	x.has(t, "已允许 运行命令")
+	x.lacks(t, "等待批准 · 前往下方确认", "始终允许")
+}
+
+func TestTurnActions(t *testing.T) {
+	x := open(t, "mac-mini/s1", 900, 3000)
+	x.has(t, "$0.01 · 1.2k tokens")
+	x.click(t, "从第 1 轮交接上下文")
+	x.click(t, "在Git 窗格中查看本会话的改动")
+	if strings.Join(x.hooks, ";") != "Handoff 1;ShowChanges" {
+		t.Errorf("hooks %q", x.hooks)
+	}
+}
+
+func TestReplyFoot(t *testing.T) {
+	x := open(t, "mac-mini/s1", 900, 3000)
+	fork, _ := x.tt.Find("从第 1 轮分叉出新会话")
+	x.tt.ClickAt(ui.Point{X: fork.X - 16, Y: fork.Y + fork.H/2})
+	x.tt.Advance(time.Second)
+	if x.tt.Clipboard() != fixture.Reply || !x.tt.HasText("已复制") {
+		t.Fatalf("clipboard %q, texts %q", x.tt.Clipboard(), x.tt.Texts())
+	}
+	x.tt.Advance(copiedFor)
+	x.lacks(t, "已复制")
+	x.click(t, "从第 1 轮分叉出新会话")
+	if strings.Join(x.hooks, ";") != "Fork 1" {
+		t.Errorf("hooks %q", x.hooks)
+	}
+}
+
+func TestLongUserMessage(t *testing.T) {
+	x := open(t, "home/s6", 900, 3000)
+	x.has(t, "Codex", "部署脚本")
+	x.lacks(t, "trizano-delegate", "trizano-session")
+	// The button below the message moves down a line as it opens, and back.
+	below := func(label string) float32 {
+		r, _ := x.tt.Find(label)
+		return r.Y
+	}
+	clamped := below("展开")
+	x.click(t, "展开")
+	// A line of Chinese is 22 or 23 high (the window's text).
+	if open := below("收起"); open < clamped+22 || open > clamped+23 {
+		t.Errorf("open, the button is at %v, was %v", open, clamped)
+	}
+	x.click(t, "收起")
+	if y := below("展开"); y != clamped {
+		t.Errorf("closed, the button is at %v, was %v", y, clamped)
+	}
+	// Its copy button is the one after its words.
+	after := false
+	for _, a := range x.tt.AccessAll() {
+		after = after || strings.HasPrefix(a.Name, "第一行")
+		if after && a.Name == "复制" {
+			x.tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
+			break
+		}
+	}
+	if got := x.tt.Clipboard(); got != words(fixture.Long) || !strings.HasPrefix(got, "第一行：先看一下 #Codex 上次") || !strings.HasSuffix(got, "@部署脚本 的输出") {
+		t.Errorf("copied %q", got)
+	}
+}
+
+func TestBackToBottom(t *testing.T) {
+	x := open(t, "mac-mini/s2", 900, 800)
+	if _, ok := x.tt.Find("回到底部"); ok {
+		t.Fatal("the pill shows at the end")
+	}
+	x.tt.Wheel(ui.Point{X: 450, Y: 400}, 0, -3000, true, 0)
+	x.tt.Advance(time.Second)
+	x.has(t, "回到底部")
+	x.lacks(t, "需要你的决定")
+	se := x.m.Session(x.tl.Key)
+	info := proto.Clone(se.Info.Peek()).(*nodev1.Session)
+	info.Attention = true
+	se.Info.Set(info)
+	x.tt.Advance(time.Second)
+	x.has(t, "需要你的决定")
+	x.click(t, "回到底部")
+	if _, ok := x.tt.Find("回到底部"); ok {
+		t.Error("the pill stays at the end")
+	}
+}
+
+func TestUserMessageSticks(t *testing.T) {
+	x := open(t, "mac-mini/s1", 900, 600)
+	// At the end, inside the last turn, which is taller than the view.
+	// Its image and its words, under pt-2, rather than far above the view.
+	msg, ok := x.tt.Find("把时间线换成原生列表，然后跑一下测试。")
+	if !ok || msg.Y < 0 || msg.Y > 100 {
+		t.Errorf("the message is at %v", msg)
+	}
+}
+
+// top is the place of the topmost element in view whose name starts so.
+func (x *h) top(prefix string) float32 {
+	at := float32(-1)
+	for _, a := range x.tt.AccessAll() {
+		if strings.HasPrefix(a.Name, prefix) && a.Bounds.Y >= 0 && a.Bounds.H > 0 && (at < 0 || a.Bounds.Y < at) {
+			at = a.Bounds.Y
+		}
+	}
+	return at
+}
+
+func TestLoadEarlierKeepsPlace(t *testing.T) {
+	x := open(t, "mac-mini/s2", 900, 800)
+	for range 200 {
+		x.tt.Wheel(ui.Point{X: 450, Y: 400}, 0, -2000, true, 0)
+	}
+	x.tt.Advance(time.Second)
+	n := len(x.tl.Items.Peek())
+	before := x.top("已工作")
+	x.click(t, "显示更早的 3 轮对话")
+	x.has(t, "正在加载更早的对话…")
+	x.p.release()
+	x.tt.Advance(time.Second)
+	if got := len(x.tl.Items.Peek()); got <= n || x.tl.Earlier.Peek() != 0 {
+		t.Fatalf("items %d (were %d), earlier %d", got, n, x.tl.Earlier.Peek())
+	}
+	x.lacks(t, "显示更早")
+	// Held a hair below the top it was at (see headView).
+	if after := x.top("已工作"); after != before && after != before-1 {
+		t.Errorf("the first fold in view moved from %v to %v", before, after)
+	}
+}
+
+func TestFoldKeepsClickedLine(t *testing.T) {
+	x := open(t, "mac-mini/s2", 900, 800)
+	x.tt.Wheel(ui.Point{X: 450, Y: 400}, 0, -1500, true, 0)
+	x.tt.Advance(time.Second)
+	var at ui.Rect
+	for _, a := range x.tt.AccessAll() {
+		if a.Role == ui.RoleButton && strings.HasPrefix(a.Name, "已工作") && a.Bounds.Y > 200 && a.Bounds.Y < 600 {
+			at = a.Bounds
+			break
+		}
+	}
+	if at.H == 0 {
+		t.Fatalf("no fold in view: %q", x.tt.Texts())
+	}
+	thoughts := strings.Count(strings.Join(x.tt.Texts(), "\n"), "已思考")
+	x.tt.ClickAt(ui.Point{X: at.X + 10, Y: at.Y + at.H/2})
+	x.tt.Advance(time.Second)
+	if strings.Count(strings.Join(x.tt.Texts(), "\n"), "已思考") <= thoughts {
+		t.Fatalf("the fold did not open: %q", x.tt.Texts())
+	}
+	for _, a := range x.tt.AccessAll() {
+		if a.Role == ui.RoleButton && strings.HasPrefix(a.Name, "已工作") && a.Bounds == at {
+			return
+		}
+	}
+	t.Errorf("no fold left at %v", at)
+}
+
+func TestSubagentCard(t *testing.T) {
+	x := open(t, "mac-mini/s1", 900, 3000)
+	x.has(t, "调研 MyGo 的虚拟列表", "Explore", "已完成")
+	x.click(t, "调研 MyGo 的虚拟列表")
+	sub := x.item(t, func(v *nodev1.Item) bool { return v.GetTool().GetKind() == nodev1.ToolKind_TOOL_KIND_TASK })
+	if strings.Join(x.hooks, ";") != "OpenSubagent "+sub.ID {
+		t.Errorf("hooks %q", x.hooks)
+	}
+	y := open(t, "mac-mini/s2", 900, 800)
+	y.has(t, "检查滚动锚点", "正在读取 scroll.go", "停止")
+}
+
+func TestStoppedAndFailed(t *testing.T) {
+	x := open(t, "mac-mini/s2", 900, 800)
+	for range 200 {
+		x.tt.Wheel(ui.Point{X: 450, Y: 400}, 0, -2000, true, 0)
+	}
+	x.click(t, "显示更早的 3 轮对话")
+	x.p.release()
+	for range 200 {
+		x.tt.Wheel(ui.Point{X: 450, Y: 400}, 0, -2000, true, 0)
+	}
+	x.tt.Advance(time.Second)
+	x.has(t, "你在 1 分 23 秒后停止了", "上下文快满了，已自动压缩")
+	y := open(t, "mac-mini/s4", 900, 3000)
+	y.has(t, "智能体进程退出：exit status 1", "运行了 go build ./...")
+	y.lacks(t, "已工作")
+}
+
+func TestRunPlan(t *testing.T) {
+	x := open(t, "home/s6", 900, 3000)
+	x.has(t, "计划", "按年份建目录")
+	x.click(t, "按计划执行")
+	if x.m.Session(x.tl.Key).Info.Peek().GetPlan() || len(x.p.sent) != 1 || x.p.sent[0] != "按这个计划执行" {
+		t.Errorf("plan %v, sent %q", x.m.Session(x.tl.Key).Info.Peek().GetPlan(), x.p.sent)
+	}
+	x.lacks(t, "按计划执行")
+}
+
+func TestShowcase(t *testing.T) {
+	x := open(t, "home/s6", 900, 3000)
+	x.has(t, "已交接第 10/12 轮上下文（携带 6 轮，索引省略 4 轮）", "第 1 轮 · 独立盲答", "1/2 完成", "主席总结", "立场", "高置信",
+		"3 个阶段 · 4 条发言", "INDEX.md", "已完成 1 个子代理", "上下文已压缩", "部署脚本跑完了。")
+	x.click(t, "预览上下文")
+	x.has(t, "整理周报的前十轮。")
+	x.click(t, "查看讨论树")
+	if strings.Join(x.hooks, ";") != "OpenGraph" {
+		t.Errorf("hooks %q", x.hooks)
+	}
+}
+
 func TestFingerScrollsFromText(t *testing.T) {
-	key := state.SessionKey{Node: "vps", Session: "s5"}
-	tt := ui.NewTester(func() {
-		theme.Use()
-		m := state.New()
-		act := fixture.NewInstant(m)
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { View(m, act, key) })
-	}, 390, 800)
-	tt.SetLocale(theme.Locale)
-	tt.Advance(time.Second)
-	before, _ := tt.Find("列表第一项")
-	tt.FingerDown(ui.Point{X: 195, Y: 300})
+	x := open(t, "vps/s5", 390, 800)
+	before, _ := x.tt.Find("列表第一项")
+	x.tt.FingerDown(ui.Point{X: 195, Y: 300})
 	// Longer than the delay after which a finger presses what it is on.
-	tt.Advance(250 * time.Millisecond)
+	x.tt.Advance(250 * time.Millisecond)
 	for y := float32(320); y <= 500; y += 20 {
-		tt.FingerMove(ui.Point{X: 195, Y: y})
-		tt.Frame()
+		x.tt.FingerMove(ui.Point{X: 195, Y: y})
+		x.tt.Frame()
 	}
-	tt.FingerUp(ui.Point{X: 195, Y: 500})
-	tt.Advance(time.Second)
-	if after, _ := tt.Find("列表第一项"); after.Y <= before.Y {
+	x.tt.FingerUp(ui.Point{X: 195, Y: 500})
+	x.tt.Advance(time.Second)
+	if after, _ := x.tt.Find("列表第一项"); after.Y <= before.Y {
 		t.Errorf("the reply stayed at y=%v, was %v", after.Y, before.Y)
-	}
-}
-
-// watches counts the watches of each timeline and their releases.
-type watches struct {
-	state.Actions
-	watched, released map[state.SessionKey]int
-}
-
-func (w *watches) Watch(key state.SessionKey) func() {
-	w.watched[key]++
-	release := w.Actions.Watch(key)
-	return func() {
-		w.released[key]++
-		release()
-	}
-}
-
-// TestTwoTimelinesLoadAndTheGoneOneReleasesItsWatch shows two sessions'
-// timelines side by side, as panes will.
-func TestTwoTimelinesLoadAndTheGoneOneReleasesItsWatch(t *testing.T) {
-	a, b := state.SessionKey{Node: "mac-mini", Session: "s1"}, state.SessionKey{Node: "vps", Session: "s5"}
-	second := ui.NewSignal(true)
-	w := &watches{watched: map[state.SessionKey]int{}, released: map[state.SessionKey]int{}}
-	var m *state.App
-	tt := ui.NewTester(func() {
-		theme.Use()
-		m = state.New()
-		w.Actions = fixture.NewInstant(m)
-		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.Basis(0)).Children(func() { View(m, w, a) })
-			ui.Show(second, func() {
-				ui.Column().Style(s.Grow(1), s.Basis(0)).Children(func() { View(m, w, b) })
-			})
-		})
-	}, 1600, 3000)
-	tt.SetLocale(theme.Locale)
-	tt.Advance(time.Second)
-	if !m.Timeline(a).Loaded.Peek() || !m.Timeline(b).Loaded.Peek() || w.watched[a] != 1 || w.watched[b] != 1 || !tt.HasText("允许一次") {
-		t.Fatalf("loaded %v %v, watched %v, texts %q", m.Timeline(a).Loaded.Peek(), m.Timeline(b).Loaded.Peek(), w.watched, tt.Texts())
-	}
-	second.Set(false)
-	tt.Frame()
-	if w.released[b] != 1 || w.released[a] != 0 {
-		t.Errorf("released %v", w.released)
 	}
 }

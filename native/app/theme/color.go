@@ -93,3 +93,18 @@ var Statuses = map[Status]struct {
 	// text-muted-foreground and a dot of it at 70%.
 	ParentHandling: {"主代理审批中", StatusColors{s.Palette.TextMuted, s.Palette.TextMuted.Alpha(0.7)}, true},
 }
+
+// Tailwind's colors the timeline names: links to a delegation (violet-700,
+// violet-400 in dark) and to a session (emerald-700, emerald-400), a
+// discussion's done marks (emerald-500) and stalled ones (amber-500), and
+// the words of its levels (emerald-700 and amber-700, 300 in dark).
+var (
+	DelegateLink = s.LightDark(tw(49.1, 0.27, 292.581), tw(70.2, 0.183, 293.541))
+	SessionLink  = s.LightDark(tw(50.8, 0.118, 165.612), tw(76.5, 0.177, 163.223))
+	Emerald      = tw(69.6, 0.17, 162.48)
+	Amber        = tw(76.9, 0.188, 70.08)
+	EmeraldText  = s.LightDark(tw(50.8, 0.118, 165.612), tw(84.5, 0.143, 164.978))
+	AmberText    = s.LightDark(tw(55.5, 0.163, 48.998), tw(87.9, 0.169, 91.605))
+	// PanelSM is --shadow-panel-sm, below the timeline's floating pill.
+	PanelSM = s.Shadow(s.BoxShadow{Spread: 1, Color: s.Palette.Border}, s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(11, 11, 11, 0.06)}, s.BoxShadow{Y: 2, Blur: 8, Color: ShadowColor})
+)

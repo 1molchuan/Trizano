@@ -33,6 +33,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/usage"
 	"github.com/1molchuan/trizano/native/app/workspace"
 	"github.com/1molchuan/trizano/native/state"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 // sidebarOpenKey is where the web keeps whether the sidebar shows, "true"
@@ -267,7 +268,7 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 			OpenURL: func(panes.Props, string) { migrating(c) },
 		},
 		Header:     func(key state.SessionKey, pane *stage.Pane, trailing func()) { header(m, sh, key, pane, trailing) },
-		Timeline:   func(key state.SessionKey) { timeline.View(m, act, key) },
+		Timeline:   func(key state.SessionKey) { timeline.View(m, act, key, timelineHooks(c)) },
 		Composer:   func(key state.SessionKey) { composer.View(m, act, key) },
 		NewSession: func(_ layout.Hints, pane *stage.Pane, _ func(state.SessionKey)) { sh.newSession(pane) },
 	}
@@ -345,4 +346,23 @@ func stream(m *state.App) {
 			return ""
 		}).Hidden(func() bool { return m.Stream.Get() == state.Live })
 	})
+}
+
+// timelineHooks are what the timeline asks of panes and dialogs still to
+// come: each says so.
+func timelineHooks(c *ui.Context) timeline.Hooks {
+	later := func() { migrating(c) }
+	return timeline.Hooks{
+		OpenFile:     func(string, int) { later() },
+		RunCommand:   func(string) { later() },
+		OpenSubagent: func(timeline.Subagent) { later() },
+		Fork:         func(int) { later() },
+		Handoff:      func(int) { later() },
+		ShowChanges:  later,
+		ShowPrompt:   func(string) { later() },
+		OpenImage:    func(string, *nodev1.Attachment) { later() },
+		Download:     func(string, *nodev1.Attachment) { later() },
+		OpenGraph:    func(*nodev1.DiscussionGraph) { later() },
+		OpenPlan:     func(string, string) { later() },
+	}
 }

@@ -1,8 +1,10 @@
 package worklog
 
 import (
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -253,5 +255,33 @@ func CompactCount(n int64) string {
 		// An exact tie, which JS's toFixed rounds up and Go to even.
 		k = float64(n+50) / 1000
 	}
-	return strings.TrimSuffix(strconv.FormatFloat(k, 'f', 1, 64), ".0")
+	return strings.TrimSuffix(strconv.FormatFloat(k, 'f', 1, 64), ".0") + "k"
+}
+
+// Output is a file a session produced, and when it was last touched.
+type Output struct {
+	Path string
+	Time time.Time
+}
+
+// SessionOutputs are the files a session's edits added or changed and did not
+// delete later, most recently touched first (web/src/lib/sessionOutputs.ts).
+func SessionOutputs(items []*nodev1.Item) []Output {
+	var touched []Output
+	for _, it := range items {
+		t := it.GetTool()
+		if t == nil || t.GetStatus() == nodev1.ToolStatus_TOOL_STATUS_FAILED {
+			continue
+		}
+		for _, c := range t.GetFileChanges().GetChanges() {
+			// Deleting and adding again moves the path to the end, so the list
+			// stays in order of last touch.
+			touched = slices.DeleteFunc(touched, func(o Output) bool { return o.Path == c.GetPath() })
+			if c.GetKind() != nodev1.FileChangeKind_FILE_CHANGE_KIND_DELETE {
+				touched = append(touched, Output{c.GetPath(), it.GetCreateTime().AsTime()})
+			}
+		}
+	}
+	slices.Reverse(touched)
+	return touched
 }
