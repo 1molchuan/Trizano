@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/composer"
+	"github.com/1molchuan/trizano/native/app/notify"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/settingsui"
 	"github.com/1molchuan/trizano/native/state"
@@ -48,7 +49,7 @@ func settingsHooks(c *ui.Context, act state.Actions) settingsui.Hooks {
 			})
 		},
 		OpenSettingsJSON: func() { migrating(c) },
-		Beep:             func() { migrating(c) },
-		Notify:           func(string, string, func(error)) { migrating(c) },
+		Beep:             func() { notify.PlaySound(notify.Completed) },
+		Notify:           func(title, body string, fail func(error)) { notify.Show(c, title, body, fail) },
 	}
 }

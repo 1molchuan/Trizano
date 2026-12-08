@@ -100,12 +100,16 @@ type env struct {
 	n   *nav.Nav
 	set *settings.Settings
 	st  *store.Store
+	act state.Actions
 	log []string
 }
 
 // window opens the sample data at the route, w by h, with the settings and
 // the window's shortcuts and layers, its hooks logging what they are asked.
-func window(t *testing.T, w, h float32, route string) *env {
+func window(t *testing.T, w, h float32, route string) *env { return windowWith(t, w, h, route, nil) }
+
+// windowWith is window with hooks that more changes, unless nil.
+func windowWith(t *testing.T, w, h float32, route string, more func(*Hooks)) *env {
 	e := &env{t: t}
 	e.tt = ui.NewTester(func() {
 		st := store.Use()
@@ -115,8 +119,9 @@ func window(t *testing.T, w, h float32, route string) *env {
 		theme.Use()
 		e.m, e.n, e.set, e.st = state.New(), nav.Use(), settings.Use(), st
 		act := fixture.NewInstant(e.m)
+		e.act = act
 		ui.Text("页面之下")
-		View(e.m, act, Hooks{
+		hooks := Hooks{
 			Pickers: func(n *state.Node, value func() *settings.NewSessionPrefs, choose func(*settings.NewSessionPrefs)) {
 				ui.Text(func() string { return n.ID + " " + value().Agent + " " + value().Mode })
 				ui.Button("换成 Codex").OnClick(func() { choose(&settings.NewSessionPrefs{Agent: "codex", Model: "gpt-5.5", Mode: "full", Plan: true}) })
@@ -124,7 +129,11 @@ func window(t *testing.T, w, h float32, route string) *env {
 			OpenSettingsJSON: func() { e.log = append(e.log, "settings.json") },
 			Beep:             func() { e.log = append(e.log, "beep") },
 			Notify:           func(title, body string, _ func(error)) { e.log = append(e.log, "notify "+title) },
-		})
+		}
+		if more != nil {
+			more(&hooks)
+		}
+		View(e.m, act, hooks)
 		keys.Root()
 		overlay.Root()
 		toast.Viewport()

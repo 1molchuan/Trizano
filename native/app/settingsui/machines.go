@@ -77,7 +77,7 @@ func (p *page) machineRow(n *state.Node) {
 				ui.Box().Style(pick(is(hubv1.NodeState_NODE_STATE_ONLINE), dotOn, dotOff))
 			})
 			ui.Text(func() string { return info().GetTitle() })
-			p.badge(theme.BadgeOutline, func() string { return kindLabel(info()) })
+			p.badge(func() string { return kindLabel(info()) }, theme.BadgeOutline, nil)
 		},
 		desc: func() { p.machineState(n) },
 	}
@@ -143,7 +143,7 @@ func (p *page) removeMachine(n *hubv1.Node) {
 		p.scope.Do(func(ctx context.Context) error {
 			_, err := p.act.Hub().Nodes.RemoveNode(ctx, &hubv1.RemoveNodeRequest{Name: n.GetName()})
 			return err
-		}, p.attempt("无法移除机器", nil))
+		}, p.orToast("无法移除机器", nil))
 	}
 	if !p.set.ConfirmDelete.Peek() {
 		remove()

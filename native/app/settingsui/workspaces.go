@@ -70,7 +70,7 @@ func (p *page) workspaceRow(n *state.Node, name string) {
 		p.scope.Do(func(ctx context.Context) error {
 			_, err := p.act.Node(n.ID).Workspaces.UpdateWorkspace(ctx, &nodev1.UpdateWorkspaceRequest{Name: name, Title: &title})
 			return err
-		}, p.attempt("无法重命名工作区", nil))
+		}, p.orToast("无法重命名工作区", nil))
 	}
 	p.line(line{
 		id: "workspace-" + n.ID + "-" + strings.TrimPrefix(name, "workspaces/"),
@@ -132,7 +132,7 @@ func (p *page) removeWorkspace(n *state.Node, ws *nodev1.Workspace) {
 		p.scope.Do(func(ctx context.Context) error {
 			_, err := p.act.Node(n.ID).Workspaces.DeleteWorkspace(ctx, &nodev1.DeleteWorkspaceRequest{Name: ws.GetName()})
 			return err
-		}, p.attempt("无法删除工作区", nil))
+		}, p.orToast("无法删除工作区", nil))
 	}
 	if !p.set.ConfirmDelete.Peek() {
 		remove()

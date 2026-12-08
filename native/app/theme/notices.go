@@ -11,4 +11,27 @@ var (
 	)
 	BadgeOutline   = s.Of(s.BorderColor(Input), s.Background(fieldFace), s.TextColor(s.Palette.Text))
 	BadgeSecondary = s.Of(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text))
+	// The tinted badges: a tone at 8% (16% in the dark) behind its words.
+	BadgeSuccess = s.Of(s.Background(tint("--success")), s.TextColor(SuccessForeground))
+	BadgeInfo    = s.Of(s.Background(tint("--info")), s.TextColor(InfoForeground))
+	BadgeWarning = s.Of(s.Background(WarningBadge), s.TextColor(WarningForeground))
+	BadgeError   = s.Of(s.Background(tint("--destructive")), s.TextColor(DestructiveForeground))
 )
+
+// An info alert (web/src/components/ui/alert.tsx): rounded-xl, border-info/32,
+// bg-info/4, px-3.5 py-3, gap-2, text-sm; its icon in --info.
+var AlertInfo = s.Of(s.Direction(s.Horizontal), s.Align(s.Start), s.Gap(8), s.Padding(12, 14), s.Radius(RadiusXL), s.BorderWidth(1),
+	s.BorderColor(Info.Alpha(0.32)), s.Background(Info.Alpha(0.04)), TextSM)
+
+// tint is a token of the palette at 8%, or 16% in the dark.
+func tint(name string) s.Color {
+	return dyn(func(v Vars, dark bool) s.Color {
+		if dark {
+			return v.Color(name).Alpha(0.16)
+		}
+		return v.Color(name).Alpha(0.08)
+	})
+}
+
+// White is Tailwind's white, behind a QR code to scan in a dark window too.
+var White = s.Hex("#ffffff")

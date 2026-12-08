@@ -289,8 +289,15 @@ func choices[T comparable](values []T, labels ...string) []choice[T] {
 // into value, its options opening at its end.
 func selectOf[T comparable](p *shell, value *ui.Signal[T], options []choice[T], name string) ui.Element {
 	sel := ui.SelectBase(value)
+	// A value none of the options has shows blank, as the web's select does:
+	// a notification plugin's update may drop the option a channel was saved
+	// with, and the hub passes a plugin's fields on as the plugin gives them.
 	of := func(v T) choice[T] {
-		return options[slices.IndexFunc(options, func(o choice[T]) bool { return o.value == v })]
+		i := slices.IndexFunc(options, func(o choice[T]) bool { return o.value == v })
+		if i < 0 {
+			return choice[T]{}
+		}
+		return options[i]
 	}
 	sel.Trigger.Label(name).FocusRing(false).Style(trigger, pick(p.sm, triggerWide, triggerNarrow)).Children(func() {
 		ui.Row().Style(triggerValue).Children(func() {

@@ -107,17 +107,12 @@ func (p *page) line(l line) ui.Element {
 	return el
 }
 
-// badge is a badge of a variant (Badge), bigger under sm.
-func (p *page) badge(look s.Attr, text any) ui.Element {
-	return ui.Box().Style(theme.Badge, look, pick(p.sm, none, badgeNarrow)).Children(func() { label(text) })
-}
-
 // iconXS is the size of an icon-xs button, bigger under sm.
 func (p *page) iconXS() s.Attr { return pick(p.sm, none, iconXSNarrow) }
 
-// attempt is the done of a call whose failure a toast tells under title,
-// as the web's attempt; then, unless nil, runs once the call succeeded.
-func (p *page) attempt(title string, then func()) func(error) {
+// orToast is the done of a call whose failure a toast tells under title;
+// then, unless nil, runs once the call succeeded.
+func (p *page) orToast(title string, then func()) func(error) {
 	return func(err error) {
 		if err != nil {
 			toast.Show(p.c, toast.Toast{Title: title, Description: toast.Message(err), Tone: toast.Error})
@@ -142,7 +137,7 @@ func (p *page) putSettings(n *state.Node, failure string, patch func(*nodev1.Nod
 		got = res.GetSettings()
 		return err
 	}, func(err error) {
-		p.attempt(failure, func() { n.Settings.Set(got) })(err)
+		p.orToast(failure, func() { n.Settings.Set(got) })(err)
 		if done != nil {
 			done(err)
 		}

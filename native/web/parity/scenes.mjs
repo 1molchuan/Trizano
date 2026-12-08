@@ -1,4 +1,4 @@
-import { cleanup, enrollment, entries, pairing, proxy } from "./requests.mjs";
+import { cleanup, enrollment, entries, mock, pairing, pb, proxy } from "./requests.mjs";
 
 // The scenes shoot.mjs shoots. A scene is a name (of the files), a title (in
 // index.html), and how to bring each client to the same view: web(w) and
@@ -1111,7 +1111,6 @@ export default [
       await n.type("没有这一项");
     },
   },
-  { name: "settings-soon", title: "设置：还在迁移中的页（设备与登录）", ...settingsScene("devices") },
   { name: "settings-machines", title: "设置：机器页", ...settingsScene("machines") },
   {
     name: "settings-add-machine",
@@ -1126,6 +1125,23 @@ export default [
       await settingsScene("machines").native(n, size);
       await n.click("添加机器");
       await n.see("节点主动接入");
+      await n.still();
+    },
+  },
+  { name: "settings-devices", title: "设置：设备与登录页", ...settingsScene("devices") },
+  {
+    name: "settings-entry",
+    title: "设置：添加入口的步骤",
+    web: async (w, size) => {
+      await settingsScene("devices").web(w, size);
+      await w.page.getByRole("button", { name: "添加入口" }).click();
+      await w.see("在另一台机器（比如 VPS）上再部署一个入口，作为备用。");
+      await w.still();
+    },
+    native: async (n, size) => {
+      await settingsScene("devices").native(n, size);
+      await n.click("添加入口");
+      await n.see("在另一台机器（比如 VPS）上再部署一个入口，作为备用。");
       await n.still();
     },
   },
@@ -1379,7 +1395,117 @@ export default [
       await n.page.waitForTimeout(3000);
     },
   },
+  {
+    name: "settings-notify",
+    title: "设置：通知渠道页（渠道和插件是假的）",
+    web: async (w, size) => {
+      await notifyMocks(w.page);
+      await settingsScene("notify").web(w, size);
+      await w.see("构建通知");
+    },
+    native: async (n, size) => {
+      await notifyMocks(n.page);
+      await settingsScene("notify").native(n, size);
+      await n.see("构建通知");
+    },
+  },
+  {
+    name: "settings-notify-dialog",
+    title: "设置：添加 Webhook 渠道的表单",
+    web: async (w, size) => {
+      await notifyMocks(w.page);
+      await settingsScene("notify").web(w, size);
+      await w.page.getByRole("button", { name: "添加渠道" }).click();
+      await w.page.getByRole("dialog").getByRole("button", { name: /Webhook/ }).click();
+      await w.see("添加 Webhook");
+      await w.still();
+    },
+    native: async (n, size) => {
+      await notifyMocks(n.page);
+      await settingsScene("notify").native(n, size);
+      await n.click("添加渠道");
+      await n.click("选择插件 Webhook");
+      await n.see("添加 Webhook");
+      await n.still();
+    },
+  },
+  { name: "settings-about", title: "设置：关于页（开发构建的 Hub 不自己升级）", ...settingsScene("about") },
+  {
+    name: "settings-about-update",
+    title: "设置：关于页，Hub 有新版（更新状态是假的）",
+    web: async (w, size) => {
+      await updateMock(w.page);
+      await settingsScene("about").web(w, size);
+      await w.see("升级 Hub");
+    },
+    native: async (n, size) => {
+      await updateMock(n.page);
+      await settingsScene("about").native(n, size);
+      await n.see("升级 Hub");
+    },
+  },
 ];
+
+// notifyMocks gives the entry, as far as the page can tell, three channels
+// (a Telegram bot not bound, a WeChat bot bound whose window has five hours
+// left by the page's clock, a webhook turned off) and the plugins of each,
+// with one to download and one added by path.
+async function notifyMocks(page) {
+  const expire = (await page.evaluate(() => Date.now())) + 5 * 3600_000;
+  const kinds = { NOTICE_KIND_INPUT: 1, NOTICE_KIND_COMPLETED: 2, NOTICE_KIND_FAILED: 3 };
+  const states = { NOTIFY_CHANNEL_STATE_STOPPED: 1, NOTIFY_CHANNEL_STATE_READY: 3 };
+  const types = { NOTIFY_FIELD_TYPE_STRING: 1, NOTIFY_FIELD_TYPE_SECRET: 2, NOTIFY_FIELD_TYPE_SELECT: 3, NOTIFY_FIELD_TYPE_TEXT: 4 };
+  const channels = [
+    { name: "notifyChannels/c1", title: "Telegram", enabled: true, events: ["NOTICE_KIND_INPUT", "NOTICE_KIND_FAILED"], inputDelaySeconds: 10, allowInbound: true,
+      status: { state: "NOTIFY_CHANNEL_STATE_READY" }, bot: "@trizano_bot", plugin: "telegram", secretsSet: ["token"] },
+    { name: "notifyChannels/c2", title: "微信", enabled: true, events: Object.keys(kinds), inputDelaySeconds: 10, allowInbound: true,
+      binding: { userId: "wx-1", displayName: "我" }, plugin: "weixin",
+      status: { state: "NOTIFY_CHANNEL_STATE_READY", window: { expireTime: new Date(expire).toISOString(), sent: 3, limit: 10 } } },
+    { name: "notifyChannels/c3", title: "构建通知", events: ["NOTICE_KIND_COMPLETED", "NOTICE_KIND_FAILED"], inputDelaySeconds: 10,
+      status: { state: "NOTIFY_CHANNEL_STATE_STOPPED" }, plugin: "webhook", values: { url: "https://hooks.example.com/build", method: "POST" } },
+  ];
+  const channel = (c) =>
+    pb([[1, c.name], [2, c.title], [3, c.enabled], [4, c.events.map((k) => kinds[k])], [5, c.inputDelaySeconds], [6, c.allowInbound],
+      [20, c.binding && pb([[2, c.binding.userId], [3, c.binding.displayName]])],
+      [21, pb([[1, states[c.status.state]], [8, c.status.window && pb([[1, pb([[1, Math.floor(expire / 1000)]])], [2, 3], [3, 10]])]])],
+      [22, c.bot], [23, c.plugin], [24, Object.entries(c.values ?? {}).map(([k, v]) => pb([[1, k], [2, v]]))], [25, c.secretsSet]]);
+  const plugins = [
+    { name: "telegram", title: "Telegram", description: "1. 在 Telegram 里找 **@BotFather** 新建机器人\n2. 把它给的 token 填在下面", official: true, installed: true, version: "0.13.0",
+      capabilities: { receive: true, edit: true },
+      fields: [
+        { key: "token", label: "Bot Token", type: "NOTIFY_FIELD_TYPE_SECRET", placeholder: "123456:ABC…", required: true },
+        { key: "proxy", label: "代理", type: "NOTIFY_FIELD_TYPE_STRING", placeholder: "socks5://127.0.0.1:1080", help: "连不上 Telegram 时经它转发。", advanced: true },
+      ] },
+    { name: "weixin", title: "微信", official: true, installed: true, version: "0.13.0", capabilities: { receive: true, bindQr: true, window: true } },
+    { name: "webhook", title: "Webhook", official: true, installed: true, version: "0.13.0",
+      fields: [
+        { key: "url", label: "地址", type: "NOTIFY_FIELD_TYPE_STRING", placeholder: "https://example.com/hook", required: true },
+        { key: "method", label: "方法", type: "NOTIFY_FIELD_TYPE_SELECT", defaultValue: "POST", options: [{ value: "POST" }, { value: "GET", label: "GET（参数在网址里）" }] },
+        { key: "body", label: "消息体模板", type: "NOTIFY_FIELD_TYPE_TEXT", showIfKey: "method", showIfValues: ["POST"], help: "{{title}} 和 {{body}} 会被替换。" },
+        { key: "secret", label: "签名密钥", type: "NOTIFY_FIELD_TYPE_SECRET", advanced: true },
+      ] },
+    { name: "lark", title: "飞书", description: "飞书自建应用机器人，可在群里按按钮批准。", official: true },
+    { name: "ntfy", title: "ntfy", installed: true, version: "1.2.0", path: "/usr/local/bin/trizano-notify-ntfy",
+      fields: [{ key: "topic", label: "主题", type: "NOTIFY_FIELD_TYPE_STRING", required: true }] },
+  ];
+  const plugin = (p) =>
+    pb([[1, p.name], [2, p.title], [3, p.description], [4, p.official], [5, p.installed], [6, p.path], [7, p.version],
+      [8, (p.fields ?? []).map((f) =>
+        pb([[1, f.key], [2, f.label], [3, types[f.type]], [4, f.placeholder], [5, f.help], [6, (f.options ?? []).map((o) => pb([[1, o.value], [2, o.label]]))],
+          [7, f.defaultValue], [8, f.required], [9, f.advanced], [10, f.showIfKey], [11, f.showIfValues]]))],
+      [9, p.capabilities && pb([[1, p.capabilities.receive], [2, p.capabilities.edit], [3, p.capabilities.bindQr], [4, p.capabilities.window]])]]);
+  await mock(page, "NotifyService/ListChannels", { channels }, pb([[1, channels.map(channel)]]));
+  await mock(page, "NotifyService/ListPlugins", { plugins }, pb([[1, plugins.map(plugin)]]));
+}
+
+// updateMock has the hub, as far as the page can tell, run 0.13.0 with 0.14.0
+// out, checked an hour before the page's clock.
+async function updateMock(page) {
+  const checked = (await page.evaluate(() => Date.now())) - 3600_000;
+  const u = { currentVersion: "0.13.0", availableVersion: "0.14.0", notes: "## 新功能\n\n- 原生界面\n- 设置里的设备、通知渠道和关于页",
+    releaseUrl: "https://github.com/1molchuan/Trizano/releases/tag/v0.14.0", checkedAt: String(checked) };
+  await mock(page, "HubService/GetHubUpdate", { update: u }, pb([[1, pb([[1, u.currentVersion], [2, u.availableVersion], [3, u.notes], [4, u.releaseUrl], [5, checked]])]]));
+}
 
 const BUILD_BOX = { hostname: "build-box", user: "ci", os: "linux", arch: "amd64" };
 

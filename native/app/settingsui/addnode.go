@@ -228,7 +228,7 @@ func (p *page) addNode(done func()) {
 		busy.Set(true)
 		scope.Do(call, func(err error) {
 			busy.Set(false)
-			p.attempt(failure, then)(err)
+			p.orToast(failure, then)(err)
 		})
 	}
 	add := func() {
@@ -430,7 +430,7 @@ func (p *page) enrollmentCard(e *hubv1.NodeEnrollment, code *ui.Signal[string], 
 	small := pick(p.sm, theme.ButtonSM, smNarrow)
 	ui.Column().Style(enrollBox).Label("「" + e.GetTitle() + "」请求接入").Children(func() {
 		ui.Row().Style(enrollHead).Children(func() {
-			p.badge(theme.BadgeSecondary, "节点")
+			p.badge("节点", theme.BadgeSecondary, nil)
 			ui.Text("「"+e.GetTitle()+"」请求接入").Style(theme.TextSM, s.FontWeight(s.Medium), oneLine)
 			ui.Text(pickText(e.GetProven(), "待批准", "等待验证…")).Style(theme.TextXS, warningText, s.Margin(0, 0, 0, s.AutoMargin), s.NoShrink(true))
 		})

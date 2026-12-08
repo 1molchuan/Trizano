@@ -71,6 +71,12 @@ type actions struct {
 	// sh runs the terminals, made as first needed.
 	sh         *Shells
 	shellsOnce sync.Once
+	// devices are the hub's devices (DeviceService), plugins its
+	// notification plugins (NotifyService), and signedOut whether this
+	// device signed out or was removed, which the hub's next answer tells.
+	devices   []*hubv1.Device
+	plugins   []*hubv1.NotifyPlugin
+	signedOut bool
 }
 
 // stored is an attachment uploaded to the fixture's nodes.
@@ -90,7 +96,8 @@ func NewInstant(m *state.App) state.Actions { return fill(m, 0) }
 func fill(m *state.App, tick time.Duration) state.Actions {
 	ctx, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
-	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, prices: slices.Clone(builtinPrices), watched: map[state.SessionKey]int{}, whole: map[string]*nodev1.Item{}, stored: map[string]stored{}, branch: "main", earlier: map[state.SessionKey][]*state.Item{}, disk: newDisk()}
+	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, prices: slices.Clone(builtinPrices), watched: map[state.SessionKey]int{}, whole: map[string]*nodev1.Item{}, stored: map[string]stored{}, branch: "main", earlier: map[state.SessionKey][]*state.Item{}, disk: newDisk(),
+		devices: sampleDevices(time.Now()), plugins: samplePlugins()}
 	// A hub's samples arrive as the stream connects. A watch's apply, which
 	// runs at once, writes them, as a view's body may not.
 	ui.Watch(func() bool { return m.Stream.Get() == state.Connecting }, func(connecting, _ bool) {
@@ -224,10 +231,7 @@ func (a *actions) connect() {
 	vps.RateLimits.Set(vpsLimits(now))
 	m.Nodes.Set(append([]*state.Node{mac, vps, home}, a.machines(mac, vps, home, now)...))
 	m.Me.Set(&hubv1.Device{Name: "devices/d1", Title: "Trizano Native", Kind: hubv1.DeviceKind_DEVICE_KIND_DEVICE_KEY})
-	m.NotifyChannels.Set([]*hubv1.NotifyChannel{{
-		Name: "channels/c1", Title: "Telegram", Enabled: true, Plugin: "telegram", Bot: "@trizano_bot",
-		Events: []hubv1.NoticeKind{hubv1.NoticeKind_NOTICE_KIND_INPUT, hubv1.NoticeKind_NOTICE_KIND_FAILED},
-	}})
+	m.NotifyChannels.Set(sampleChannels(now))
 	m.HubUpdate.Set(&hubv1.HubUpdate{CurrentVersion: "0.13.0"})
 	m.Entries.Set([]*hubv1.Entry{
 		{Name: "entries/mac-mini", Title: "Mac mini", Origin: "https://mac-mini.example.net"},
@@ -545,12 +549,15 @@ func (a *actions) setState(key state.SessionKey, st nodev1.SessionState) {
 	}
 }
 
-// Hub has the UsageService, the decisions of the DeviceService and the
-// NodeService, the OrchestrationService's handoff, and an HTTP client that
-// keeps attachments in memory (see RoundTrip); calling another client
-// panics, as this is a test double.
+// Hub has the UsageService, the DeviceService and the AuthService of the
+// settings (settings.go), the decisions of the NodeService, the
+// NotifyService, the HubService's checks and upgrades, the
+// OrchestrationService's handoff, and an HTTP client that keeps attachments
+// in memory (see RoundTrip); calling another client panics, as this is a
+// test double.
 func (a *actions) Hub() *state.HubClients {
-	return &state.HubClients{URL: HubURL, HTTP: &http.Client{Transport: a}, Usage: usage{a: a, prices: &a.prices}, Devices: devices{a: a}, Nodes: hubNodes{a: a}, Orchestration: orchestration{a: a}}
+	return &state.HubClients{URL: HubURL, HTTP: &http.Client{Transport: a}, Usage: usage{a: a, prices: &a.prices}, Devices: devices{a: a}, Nodes: hubNodes{a: a},
+		Orchestration: orchestration{a: a}, Auth: auth{a: a}, Notify: notifier{a: a}, Hub: hubUpdates{a: a}}
 }
 
 // images answers every request with an image, as an attachment's.
@@ -616,7 +623,8 @@ func (a *actions) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // scope is the Scope of a component: fn runs at once, on the main thread,
-// as the fixture's clients answer from memory, and done right after it.
+// as the fixture's clients answer from memory, and done right after it
+// unless the answer signed the model out.
 type scope struct {
 	a   *actions
 	ctx context.Context
@@ -630,10 +638,14 @@ func (a *actions) Scope() state.Scope {
 
 func (s scope) Do(fn func(ctx context.Context) error, done func(err error)) func() {
 	ctx, cancel := context.WithCancel(s.ctx)
+	epoch := s.a.m.Epoch.Peek()
 	err := fn(ctx)
-	if done != nil {
+	switch {
+	case s.a.m.Epoch.Peek() != epoch:
+		// The answer signed the model out: it goes nowhere.
+	case done != nil:
 		done(err)
-	} else if err != nil {
+	case err != nil:
 		s.a.m.Report(err)
 	}
 	return cancel

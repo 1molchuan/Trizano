@@ -83,6 +83,7 @@ var (
 	ListTree           = lucide("list-tree")
 	LoaderCircle       = lucide("loader-circle")
 	Lock               = lucide("lock")
+	LogOut             = lucide("log-out")
 	Maximize           = lucide("maximize")
 	Maximize2          = lucide("maximize-2")
 	MemoryStick        = lucide("memory-stick")

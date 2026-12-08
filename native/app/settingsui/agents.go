@@ -112,7 +112,7 @@ func (p *page) nodeAgents(n *state.Node, multi bool) {
 			return err
 		}, func(err error) {
 			probing.Set(false)
-			p.attempt("无法重新探测", func() { n.Agents.Set(got) })(err)
+			p.orToast("无法重新探测", func() { n.Agents.Set(got) })(err)
 		})
 	}
 	ids := ui.NewMemoFunc(func() []string {
@@ -206,10 +206,10 @@ func (p *page) agentRow(n *state.Node, id string) {
 		title: func() {
 			icon.Agent(id, 16)
 			ui.Text(func() string { return agent().GetTitle() })
-			p.badge(versionBadge, func() string { return agent().GetVersion() }).Hidden(func() bool { return agent().GetVersion() == "" })
+			p.badge(func() string { return agent().GetVersion() }, versionBadge, nil).Hidden(func() bool { return agent().GetVersion() == "" })
 			// On but not usable: the switch says whether it is wanted, this
 			// whether it can run.
-			p.badge(warnBadge, "不可用").Hidden(func() bool { return agent().GetUnavailableReason() == "" || own().GetDisabled() })
+			p.badge("不可用", warnBadge, nil).Hidden(func() bool { return agent().GetUnavailableReason() == "" || own().GetDisabled() })
 		},
 		desc: func() {
 			ui.Text(func() string {
@@ -400,7 +400,7 @@ func (p *page) customAgents(n *state.Node, title func() string, multi bool) {
 					title: func() {
 						icon.Agent(id, 16)
 						ui.Text(func() string { return c().GetTitle() })
-						p.badge(idBadge, id)
+						p.badge(id, idBadge, nil)
 					},
 					desc: func() {
 						ui.Row().Style(wrapped).Children(func() {
