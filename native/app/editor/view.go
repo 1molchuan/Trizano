@@ -151,10 +151,10 @@ func View(m *state.App, act state.Actions, tab Tab) ui.Element {
 		key: modelKey(tab.WsKey, tab.Path), status: ui.NewSignal(loading), disk: ui.NewSignal(false),
 		busy: ui.NewSignal(false), finding: ui.NewSignal(false), cursor: ui.NewSignal(editor.Pos{}), opts: ui.NewSignal(0), cancel: func() {},
 	}
-	if e := v.p.get(tab.WsKey, tab.Path); e != nil && (!tab.Reviewing() || e.Base != nil) {
+	if e := v.p.get(tab.WsKey, tab.Path); e != nil && (!ui.Untrack(tab.Reviewing) || e.Base != nil) {
 		v.status = ui.NewSignal(ready)
 	}
-	v.reveals = tab.RevealHunk()
+	v.reveals = ui.Untrack(tab.RevealHunk)
 	v.pendingHunk = v.reveals > 0 && !v.entryOrNil().viewSet()
 
 	// The file is read again as the review or its rev changes; what is not

@@ -612,7 +612,8 @@ func TestSourcesOutputsAndCost(t *testing.T) {
 	e.click(t, "记忆文件")
 	e.has(t, "CLAUDE.md", "1,500", "400")
 	e.click(t, "CLAUDE.md")
-	e.has(t, "这个功能还在迁移中")
+	// The file opens in the session's files pane, as a tab.
+	e.has(t, "打开的文件")
 }
 
 func TestTitleChangeMakesNothing(t *testing.T) {

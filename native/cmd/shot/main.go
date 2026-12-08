@@ -3,6 +3,10 @@
 //
 //	go run ./cmd/shot -o /tmp/shot.png -route /s/mac-mini/s1 -w 1200 -h 800
 //
+// -files opens the files pane of the session shown on files of its workspace
+// (src/main.go:12,README.md, the last one shown), and -do then does what it
+// says, steps divided by "|": click, rclick, dclick, wait, each but the last
+// followed by a name, scroll by a name and a number of DIPs.
 // -confirm draws a question over the page, and -toasts a toast of each kind.
 // -editor draws a sample file of the workspace trizano in the editor alone, as
 // no page holds it yet: -review shows it in review, -find with its find bar.
@@ -19,6 +23,8 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -27,8 +33,10 @@ import (
 	"github.com/1molchuan/trizano/native/app/connect"
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/keys"
+	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/overlay"
+	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -61,6 +69,8 @@ func main() {
 	file := flag.String("editor", "", "a file of the sample workspace trizano, as src/server.go, in the editor alone")
 	review := flag.Bool("review", false, "with -editor, the file in review")
 	find := flag.Bool("find", false, "with -editor, the find bar open")
+	opened := flag.String("files", "", "files of the workspace trizano to open in the session's files pane, as src/main.go:12,README.md")
+	steps := flag.String("do", "", "with -files, steps to do: click name|rclick name|dclick name|scroll name n|wait")
 	flag.Parse()
 
 	// The palette is chosen in a store of the shot's own, not the device's.
@@ -78,6 +88,7 @@ func main() {
 	var n *nav.Nav
 	var m *state.App
 	var active *editor.Handle
+	var ps *layout.Panes
 	tt := ui.NewTester(func() {
 		theme.UseIn(st, settings.New(st))
 		if *pairing || *pair {
@@ -94,6 +105,7 @@ func main() {
 			markdownPage(m, fixture.NewInstant(m))
 			return
 		}
+		ps = panes.Use()
 		app.View(m, fixture.NewInstant(m))
 	}, float32(*w), float32(*h))
 	if !*pairing && !*pair && *file == "" {
@@ -116,6 +128,50 @@ func main() {
 	tt.SetLocale(theme.Locale)
 	tt.SetScale(float32(*scale))
 	tt.SetDark(*dark)
+	if *opened != "" {
+		// The page is made by a frame before the panes are asked for files.
+		tt.Advance(time.Second)
+		scope := "mac-mini/sessions/" + strings.TrimPrefix(*route, "/s/mac-mini/")
+		// The panes change inside a frame, as a handler would change them.
+		c.Post(func() {
+			for _, spec := range strings.Split(*opened, ",") {
+				path, line, _ := strings.Cut(spec, ":")
+				at, _ := strconv.Atoi(line)
+				ps.OpenFile(scope, "mac-mini/workspaces/trizano", path, at)
+			}
+		})
+		tt.Advance(time.Second)
+		for _, step := range strings.Split(*steps, "|") {
+			verb, arg, _ := strings.Cut(strings.TrimSpace(step), " ")
+			var err error
+			switch verb {
+			case "click":
+				err = tt.Click(arg)
+			case "rclick":
+				err = tt.RightClick(arg)
+			case "dclick":
+				r, ok := tt.Find(arg)
+				if !ok {
+					err = fmt.Errorf("no %q", arg)
+					break
+				}
+				tt.ClickCount(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 2)
+			case "scroll":
+				name, dy, _ := strings.Cut(arg, " ")
+				r, ok := tt.Find(name)
+				if !ok {
+					err = fmt.Errorf("no %q", name)
+					break
+				}
+				n, _ := strconv.ParseFloat(dy, 32)
+				tt.Scroll(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, float32(n))
+			}
+			if err != nil {
+				log.Fatalf("%s: %v; texts %q", step, err, tt.Texts())
+			}
+			tt.Advance(time.Second)
+		}
+	}
 	if *pair {
 		tt.Type(serveHub())
 		tt.Key(0, ui.KeyEnter)

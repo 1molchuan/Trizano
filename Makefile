@@ -17,7 +17,7 @@ web:
 native-web: web
 	native/web/build.sh
 	mkdir -p server/hub/webui/dist/native/vendor
-	cp -r native/web/dist/index.html native/web/dist/wasm_exec.js native/web/dist/xterm native/web/dist/fonts server/hub/webui/dist/native/
+	cp -r native/web/dist/index.html native/web/dist/wasm_exec.js native/web/dist/xterm native/web/dist/fonts native/web/dist/embed server/hub/webui/dist/native/
 	gzip -9n < native/web/dist/vendor/mermaid.min.js > server/hub/webui/dist/native/vendor/mermaid.min.js.gz
 	gzip -9n < native/web/dist/app.wasm > server/hub/webui/dist/native/app.wasm.gz
 

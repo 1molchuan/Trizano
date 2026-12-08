@@ -231,7 +231,7 @@ func launcher(p Props, hooks Hooks) {
 									active.Set(i())
 								}
 							}).OnClick(func() { openFile(h.path) }).Children(func() {
-							icon.Of(icon.File, 14).Style(s.TextColor(theme.Subtle))
+							icon.Seti(h.path, 14, 14)
 							fileName(h)
 							ui.Text(dirName(h.path)).Style(dirText)
 						})
@@ -308,7 +308,7 @@ func quick(p Props, ps *layout.Panes, hooks Hooks, wsKey string, openFile func(s
 					return recent
 				}, func(path string) string { return path }, func(path string) {
 					ui.Row().Style(chip).Label(path).Tooltip(path).OnClick(func() { openFile(path) }).Children(func() {
-						icon.Of(icon.File, 14).Style(s.TextColor(theme.Subtle))
+						icon.Seti(path, 14, 14)
 						ui.Text(baseName(path)).Style(s.SingleLine(true))
 					})
 				})

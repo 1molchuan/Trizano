@@ -204,7 +204,7 @@ func (ch *changes) header(f *git.DiffFile) {
 				ch.toggle(f.Path)
 			}
 		}).Children(func() {
-			icon.Of(icon.File, 14).Style(subtle, noShrink)
+			icon.Seti(at.shown, 14, 12).Style(noShrink)
 			ui.Row().Style(s.MinWidth(0)).Children(func() {
 				ui.Text(at.shown[:slash+1]).Style(muted, oneLine)
 				ui.Text(at.shown[slash+1:]).Style(noShrink)

@@ -147,7 +147,7 @@ func (v *view) user(sl *slot) {
 				ui.Row().Style(s.When(expanded, chips), s.When(func() bool { return !expanded.Get() }, strip)).Children(func() {
 					for _, a := range files {
 						ui.Row().Style(fileChip).Label(a.GetName()).OnClick(func() { markdown.Download(v.c, v.act, a.GetName(), v.attachment(a)+"?download=1") }).Children(func() {
-							icon.Of(icon.FileText, 14).Style(subtle)
+							icon.Seti(a.GetName(), 14, 12)
 							ui.Text(a.GetName()).Style(oneLine)
 							ui.Text(format.Bytes(a.GetSize())).Style(muted, s.NoShrink(true))
 							icon.Of(icon.Download, 12).Style(muted)

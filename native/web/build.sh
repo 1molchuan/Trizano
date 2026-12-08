@@ -20,6 +20,13 @@ mermaid=../web/node_modules/mermaid/dist/mermaid.min.js
 mkdir -p web/dist/vendor cmd/trizano-native/mermaid/vendor
 cp "$mermaid" web/dist/vendor/
 cp "$mermaid" cmd/trizano-native/mermaid/vendor/
+# The Word document page's libraries, from the same: the desktop program embeds
+# them (web/embed), and the hub serves them beside the browser build.
+docx=$(cd ../web/node_modules/docx-preview && pwd -P)
+mkdir -p web/dist/embed/vendor
+cp "$docx/dist/docx-preview.min.js" "$docx/../jszip/dist/jszip.min.js" web/embed/vendor/
+cp web/embed/docx.html web/dist/embed/
+cp web/embed/vendor/docx-preview.min.js web/embed/vendor/jszip.min.js web/dist/embed/vendor/
 GOOS=js GOARCH=wasm go build -trimpath -tags "$tags" \
 	-ldflags '-s -w -X github.com/egoist/mygo.production=1' -o web/dist/app.wasm ./cmd/trizano-native
 cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/index.html web/dist/

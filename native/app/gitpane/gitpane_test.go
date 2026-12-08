@@ -45,8 +45,8 @@ package gitpane
 // 18. The dock's review bar counts the files awaiting review and lists
 //     them; "全部拒绝" asks first, "全部接受" settles them, and the pill of
 //     the session's changes shows then (TestDockReview).
-// 19. The review bar's "查看" opens the Git pane on 待审阅
-//     (TestDockOpensReview).
+// 19. The review bar's "查看" opens the first file awaiting review in the
+//     files pane (TestDockOpensReview).
 // 20. Without files awaiting review the pill counts the session's changed
 //     files; a press opens the Git pane, and resting on it lists them, each
 //     shown where it last changed (TestDockSessionChanges).
@@ -611,11 +611,10 @@ func TestDockOpensReview(t *testing.T) {
 	r.n.Go(nav.SessionOf(s1))
 	r.settle()
 	r.click("查看")
-	if r.ps.DiffScope(trizanoWs) != "session" || r.ps.CurrentPane(scopeOf(s1)) != layout.Diff {
-		t.Fatalf("scope %q, pane %q", r.ps.DiffScope(trizanoWs), r.ps.CurrentPane(scopeOf(s1)))
+	// The first file awaiting review opens in the files pane, whose editor reviews it.
+	if f := r.ps.Files(trizanoWs); f.Active != "src/feature.go" || r.ps.CurrentPane(scopeOf(s1)) != layout.Files {
+		t.Fatalf("files %+v, pane %q", f, r.ps.CurrentPane(scopeOf(s1)))
 	}
-	r.has("待审阅", true)
-	r.element("src/server.go", func(b ui.Rect) bool { return b.X > 880 })
 }
 
 func TestDockSessionChanges(t *testing.T) {

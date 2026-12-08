@@ -1,4 +1,4 @@
-package terminal
+package embed
 
 import (
 	"fmt"
@@ -10,17 +10,16 @@ import (
 	"github.com/1molchuan/trizano/native/app/overlay"
 )
 
-// embed shows node, an element of the page, in the place of a box of the
+// Element shows node, an element of the page, in the place of a box of the
 // window's, and returns the box, which follows the layout, the scroll
 // containers' clips and the window's size, and removes node as the box
 // goes. As K2 found (findings/k2.md §3), node lies under the window's
 // canvas, which the box paints a hole in: what the window draws over the
 // box, as its menus, dialogs and toasts, shows over node. The canvas lets
 // the pointer through as it moves on the box and nothing of the window's
-// covers the page (overlay.Covered), and takes it back as it leaves node. place tells the size node was given.
-//
-// It is the terminal's own until the browser's other embeds share one.
-func embed(node js.Value, place func(w, h float32)) ui.Element {
+// covers the page (overlay.Covered), and takes it back as it leaves node.
+// place tells the size node was given, as the box's size changes.
+func Element(node js.Value, place func(w, h float32)) ui.Element {
 	doc := js.Global().Get("document")
 	win := doc.Call("querySelector", ".mygo-window")
 	// The window's own, not the canvas of a node already embedded.

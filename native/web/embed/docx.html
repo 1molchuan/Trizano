@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Word 文档</title>
+    <style>
+      /* The files pane's page for a .docx: white pages on a neutral gray, as the web client's DocxPreview. */
+      /* Light and dark as the frame holding the page is, or the page would paint white over it. */
+      :root { color-scheme: light dark; --muted: #f4f4f5; --text: #71717a; }
+      html, body { margin: 0; height: 100%; background: var(--muted); font: 14px/20px system-ui, sans-serif; }
+      #out { box-sizing: border-box; width: 100%; height: 100%; overflow: auto; }
+      #out .docx-wrapper { width: max-content !important; min-width: 100% !important; min-height: 100% !important; background: transparent !important; }
+      #error { display: none; height: 100%; align-items: center; justify-content: center; padding: 24px; text-align: center; color: var(--text); }
+    </style>
+    <script src="vendor/jszip.min.js"></script>
+    <script src="vendor/docx-preview.min.js"></script>
+  </head>
+  <body>
+    <div id="out"></div>
+    <div id="error"></div>
+    <script>
+      // The document is read from the address in ?src=, a path of the node's through the hub.
+      const params = new URLSearchParams(location.search);
+      const src = params.get("src");
+      // Its gray is the program's muted color, ?bg=, which follows its light and dark.
+      document.documentElement.style.setProperty("--muted", params.get("bg") ?? "#f4f4f5");
+      (async () => {
+        const res = await fetch(src);
+        if (!res.ok) throw new Error((await res.text()).trim() || `读取文件失败（${res.status}）`);
+        await docx.renderAsync(await res.arrayBuffer(), document.getElementById("out"));
+      })().catch((err) => {
+        document.getElementById("out").style.display = "none";
+        const box = document.getElementById("error");
+        box.textContent = `无法预览此文件：${err instanceof Error ? err.message : String(err)}`;
+        box.style.display = "flex";
+      });
+
+      // A key the page does not handle goes to the program, as a window's own keys do (K2 findings §3.3):
+      // in a browser the frame is of the program's page, whose keyboard input is a field of the window.
+      addEventListener("keydown", (e) => {
+        if (e.defaultPrevented) return;
+        const sink = parent !== window && parent.document.querySelector(".mygo-window > textarea");
+        if (sink) sink.dispatchEvent(new KeyboardEvent("keydown", e));
+      });
+    </script>
+  </body>
+</html>

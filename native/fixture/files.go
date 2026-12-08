@@ -123,7 +123,7 @@ type Feature struct {
 func newDisk() disk {
 	ws := func(path string) fileKey { return fileKey{"mac-mini", "workspaces/trizano", path} }
 	out := func(path string) fileKey { return fileKey{"mac-mini", "", path} }
-	return disk{
+	d := disk{
 		texts: map[fileKey]string{
 			ws("src/main.go"): mainGo, ws("src/server.go"): serverNow, ws("src/feature.go"): featureGo,
 			ws(".trizano/scripts.json"): scriptsJSON, ws("logo.png"): "\x89PNG",
@@ -137,6 +137,10 @@ func newDisk() disk {
 		bases: map[fileKey]baseline{ws("src/server.go"): {serverBase, true}, ws("src/feature.go"): {}},
 		revs:  map[[2]string]uint64{},
 	}
+	for p, text := range sampleFiles() {
+		d.texts[ws(p)] = text
+	}
+	return d
 }
 
 func shaOf(text string) string {
@@ -169,8 +173,9 @@ func (f files) ReadFile(_ context.Context, req *nodev1.ReadFileRequest) (*nodev1
 	switch {
 	case !ok:
 		return nil, connect.NewError(connect.CodeNotFound, "没有这个文件："+req.GetPath())
-	case strings.HasSuffix(req.GetPath(), ".png"):
-		return &nodev1.ReadFileResponse{MimeType: "image/png", Binary: true}, nil
+	case func() bool { _, binary := mimeOf(req.GetPath()); return binary }():
+		m, _ := mimeOf(req.GetPath())
+		return &nodev1.ReadFileResponse{MimeType: m, Binary: true}, nil
 	case len(text) > readLimit:
 		return &nodev1.ReadFileResponse{MimeType: "text/plain; charset=utf-8", Text: text[:readLimit], Truncated: true}, nil
 	}
