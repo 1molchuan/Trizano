@@ -3,14 +3,21 @@
 package fixture
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/1molchuan/trizano/native/state"
@@ -33,6 +40,9 @@ type actions struct {
 	// Tick is the pause between the chunks of a streamed reply; zero sends
 	// the reply whole, at once, as tests want.
 	tick time.Duration
+	// whole are the items the timelines hold in brief, whole, by id, as
+	// GetItemDetails answers.
+	whole map[string]*nodev1.Item
 }
 
 // New fills m with sample nodes, sessions and timelines, and returns actions
@@ -46,7 +56,7 @@ func NewInstant(m *state.App) state.Actions { return fill(m, 0) }
 func fill(m *state.App, tick time.Duration) state.Actions {
 	ctx, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
-	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick}
+	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, whole: map[string]*nodev1.Item{}}
 	// A hub's samples arrive as the stream connects. A watch's apply, which
 	// runs at once, writes them, as a view's body may not.
 	ui.Watch(func() bool { return m.Stream.Get() == state.Connecting }, func(connecting, _ bool) {
@@ -124,9 +134,14 @@ func (a *actions) connect() {
 	vps.Sessions.Set([]*state.Session{
 		session("vps", "s5", "site", "opencode", "部署脚本", nodev1.SessionState_SESSION_STATE_IDLE, false, 2*time.Hour),
 	})
-	home.Sessions.Set([]*state.Session{
-		session("home", "s6", "photos", "claude", "整理相册", nodev1.SessionState_SESSION_STATE_IDLE, false, 26*time.Hour),
-	})
+	album := session("home", "s6", "photos", "claude", "整理相册", nodev1.SessionState_SESSION_STATE_IDLE, false, 26*time.Hour)
+	// A session handed off from another, at rest in plan mode.
+	album.Info.Peek().Plan = true
+	album.Info.Peek().Handoff = &nodev1.SessionHandoff{
+		SourceNodeId: "mac-mini", SourceSession: "sessions/s3", SourceAgent: "codex", TargetAgent: "claude",
+		SourceTotalTurns: 12, CutoffTurn: 10, IncludedTurns: 6, OmittedTurns: 4, Preview: "## 交接的上下文\n\n整理周报的前十轮。",
+	}
+	home.Sessions.Set([]*state.Session{album})
 	mac.Agents.Set([]*nodev1.Agent{claude, codex, antigravity})
 	vps.Agents.Set([]*nodev1.Agent{claude, opencode})
 	home.Agents.Set([]*nodev1.Agent{claude, codex})
@@ -179,6 +194,9 @@ func (a *actions) load(key state.SessionKey) *state.Timeline {
 	// s2 is long, for scrolling, and still running; its first turns are not
 	// loaded. s1 waits for an approval, s3 for an answer, and s4 failed.
 	turns, end := 1, map[string]string{"s1": "approval", "s2": "running", "s3": "question", "s4": "failed"}[key.Session]
+	if key.Session == "s1" {
+		turns = 3
+	}
 	if key.Session == "s2" {
 		turns = 60
 		t.Earlier.Set(3)
@@ -201,10 +219,68 @@ func (a *actions) load(key state.SessionKey) *state.Timeline {
 			state.NewItem(a.item("long", &nodev1.Item{Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: long + Reply + long}}})),
 		}
 	}
+	if key.Session == "s2" {
+		// The subagent of the running turn runs as a task that can be stopped.
+		sub := items[len(items)-4].Value.Peek()
+		n := a.m.Nodes.Peek()[0]
+		n.Tasks.Set(append(slices.Clip(n.Tasks.Peek()), state.NewNamed(&nodev1.Task{
+			Name: "sessions/s2/tasks/k2", Kind: nodev1.TaskKind_TASK_KIND_AGENT, Title: sub.GetTool().GetTitle(), ToolItem: sub.Id,
+			State: nodev1.TaskState_TASK_STATE_RUNNING, Stoppable: true, Summary: "对照网页的 scrollAnchor.ts",
+		})))
+	}
+	if key.Session == "s6" {
+		items = nil
+		for _, it := range a.showcase() {
+			items = append(items, state.NewItem(it))
+		}
+	}
 	t.Items.Set(items)
 	t.Commands.Set(commands)
 	t.Loaded.Set(true)
 	return t
+}
+
+// Long is a message of the fixture's longer than four lines, with a link to
+// a delegation and one to a session.
+const Long = "第一行：先看一下 [#Codex](trizano-delegate://mac-mini/codex) 上次的结论\n第二行\n第三行\n第四行\n第五行：再对照 [@部署脚本](trizano-session://vps/sessions/s5) 的输出"
+
+// showcase is s6's timeline: a plan, a discussion, a delegated session and
+// its watch, and the context compacted.
+func (a *actions) showcase() []*nodev1.Item {
+	end := func(turn string) *nodev1.Item {
+		return a.item(turn, &nodev1.Item{Body: &nodev1.Item_TurnEnd{TurnEnd: &nodev1.TurnEnd{Outcome: nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED, Duration: durationpb.New(12 * time.Second)}}})
+	}
+	user := func(turn, text string) *nodev1.Item {
+		return a.item(turn, &nodev1.Item{Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: text}}})
+	}
+	return []*nodev1.Item{
+		user("p1", "先出个整理相册的计划。"),
+		a.item("p1", &nodev1.Item{Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Plan: true, Text: "## 整理相册\n\n1. 按年份建目录\n2. 去掉重复的照片\n3. 生成索引页"}}}),
+		end("p1"),
+		user("p2", Long),
+		a.item("p2", &nodev1.Item{Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+			Name: "delegate", Kind: nodev1.ToolKind_TOOL_KIND_TASK, Title: "部署脚本", Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED,
+			Detail: &nodev1.ToolCall_Subagent{Subagent: &nodev1.SubagentDetail{NodeId: "vps", Session: "sessions/s5"}},
+		}}}),
+		a.item("p2", &nodev1.Item{Body: &nodev1.Item_DiscussionProgress{DiscussionProgress: &nodev1.DiscussionProgress{Round: 1, PhaseName: "独立盲答", Participants: []*nodev1.ParticipantProgress{
+			{ParticipantId: "a", ParticipantName: "架构师", Agent: "claude", State: "done"},
+			{ParticipantId: "b", ParticipantName: "审稿人", Agent: "codex", State: "running"},
+		}}}}),
+		a.item("p2", &nodev1.Item{Body: &nodev1.Item_Discussion{Discussion: &nodev1.DiscussionEntry{
+			ParticipantId: "a", ParticipantName: "架构师", Agent: "claude", Kind: nodev1.DiscussionEntryKind_DISCUSSION_ENTRY_KIND_SYNTHESIS,
+			Text: "按年份分目录最稳妥。", Stance: "赞成", Confidence: "high", DurationMs: 8200,
+		}}}),
+		a.item("p2", &nodev1.Item{Body: &nodev1.Item_DiscussionGraph{DiscussionGraph: &nodev1.DiscussionGraph{
+			Stages: []string{"独立盲答", "交叉质询", "主席总结"}, ActiveStage: 1, EntryCount: 4, Artifacts: []string{"/data/photos/INDEX.md"},
+		}}}),
+		end("p2"),
+		a.item("p3", &nodev1.Item{Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: "[trizano watch]", WatchCallbacks: []*nodev1.WatchCallback{{
+			NodeId: "vps", Session: "sessions/s5", Title: "部署脚本", Agent: "opencode", Outcome: nodev1.WatchOutcome_WATCH_OUTCOME_COMPLETED,
+		}}}}}),
+		a.item("p3", &nodev1.Item{Body: &nodev1.Item_Notice{Notice: &nodev1.Notice{Level: nodev1.NoticeLevel_NOTICE_LEVEL_INFO, Text: "上下文已压缩"}}}),
+		a.item("p3", &nodev1.Item{Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: "部署脚本跑完了。"}}}),
+		end("p3"),
+	}
 }
 
 // turn is one turn: a message, thinking, tools and a reply, ended as end
@@ -215,10 +291,14 @@ func (a *actions) turn(turn, end string) []*nodev1.Item {
 	exit, failed := int32(0), int32(1)
 	items := []*nodev1.Item{
 		a.item(turn, &nodev1.Item{Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: "把时间线换成原生列表，然后跑一下测试。"}}}),
-		a.item(turn, &nodev1.Item{Body: &nodev1.Item_Reasoning{Reasoning: &nodev1.Reasoning{Text: "先看现有的列表实现，再决定怎么换。"}}}),
+		a.item(turn, &nodev1.Item{Body: &nodev1.Item_Reasoning{Reasoning: &nodev1.Reasoning{Text: "先看现有的列表实现，再决定怎么换。", Duration: durationpb.New(2400 * time.Millisecond)}}}),
 		a.item(turn, &nodev1.Item{Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
 			Name: "Read", Kind: nodev1.ToolKind_TOOL_KIND_READ, Title: "native/app/timeline/timeline.go",
 			Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED, Output: "package timeline\n\n// ...\n",
+		}}}),
+		a.item(turn, &nodev1.Item{Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+			Name: "Grep", Kind: nodev1.ToolKind_TOOL_KIND_SEARCH, Title: "ui.List", Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED,
+			Output: "native/app/timeline/timeline.go:88: ui.List(shown, key, row)\n",
 		}}}),
 		a.item(turn, &nodev1.Item{Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
 			Name: "Edit", Kind: nodev1.ToolKind_TOOL_KIND_EDIT, Title: "native/app/timeline/timeline.go",
@@ -247,6 +327,17 @@ func (a *actions) turn(turn, end string) []*nodev1.Item {
 		}}}}),
 		a.item(turn, &nodev1.Item{Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: Reply}}}),
 	}
+	// The whole of what the brief items cut.
+	edit, shell := items[4], items[5]
+	whole := proto.Clone(edit).(*nodev1.Item)
+	big := whole.GetTool().GetFileChanges().GetChanges()[1]
+	big.DiffBytes, big.UnifiedDiff = 0, "@@ -1,2 +1,3 @@\n // Package fixture fills a model with sample data.\n-package fixture\n+package fixture // whole\n+\n"
+	a.whole[edit.Id] = whole
+	whole = proto.Clone(shell).(*nodev1.Item)
+	wt := whole.GetTool()
+	wt.Output, wt.OutputTail, wt.OutputTotalBytes = wt.Output+strings.Repeat("=== RUN   TestRow\n--- PASS: TestRow (0.00s)\n", 140)+wt.OutputTail, "", 0
+	a.whole[shell.Id] = whole
+
 	outcome := nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED
 	switch end {
 	case "approval":
@@ -281,7 +372,14 @@ func (a *actions) turn(turn, end string) []*nodev1.Item {
 			}}},
 		}}}))
 	case "running":
-		return append(items,
+		sub := a.item(turn, &nodev1.Item{Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+			Name: "Task", Kind: nodev1.ToolKind_TOOL_KIND_TASK, Title: "检查滚动锚点", Status: nodev1.ToolStatus_TOOL_STATUS_RUNNING,
+			Detail: &nodev1.ToolCall_Subagent{Subagent: &nodev1.SubagentDetail{SubagentType: "Explore"}},
+		}}})
+		return append(items, sub,
+			a.item(turn, &nodev1.Item{ParentToolId: sub.Id, Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+				Name: "Read", Kind: nodev1.ToolKind_TOOL_KIND_READ, Title: "native/app/timeline/scroll.go", Status: nodev1.ToolStatus_TOOL_STATUS_RUNNING,
+			}}}),
 			a.item(turn, &nodev1.Item{Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
 				Name: "Bash", Kind: nodev1.ToolKind_TOOL_KIND_SHELL, Title: "go test -race ./...", Status: nodev1.ToolStatus_TOOL_STATUS_RUNNING,
 				Output: "=== RUN   TestTimeline\n", Detail: &nodev1.ToolCall_Shell{Shell: &nodev1.ShellDetail{Command: "go test -race ./..."}},
@@ -299,7 +397,9 @@ func (a *actions) turn(turn, end string) []*nodev1.Item {
 		items = append(items, a.item(turn, &nodev1.Item{Body: &nodev1.Item_Notice{Notice: &nodev1.Notice{Level: nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, Text: "上下文快满了，已自动压缩"}}}))
 		outcome = nodev1.TurnOutcome_TURN_OUTCOME_INTERRUPTED
 	}
-	return append(items, a.item(turn, &nodev1.Item{Body: &nodev1.Item_TurnEnd{TurnEnd: &nodev1.TurnEnd{Outcome: outcome}}}))
+	return append(items, a.item(turn, &nodev1.Item{Body: &nodev1.Item_TurnEnd{TurnEnd: &nodev1.TurnEnd{
+		Outcome: outcome, Duration: durationpb.New(83 * time.Second), CostUsd: 0.0123, InputTokens: 900, OutputTokens: 300,
+	}}}))
 }
 
 // item gives a body its place in the timeline.
@@ -383,15 +483,33 @@ func (a *actions) setState(key state.SessionKey, st nodev1.SessionState) {
 	}
 }
 
-// Hub has no clients: calling one panics, as this is a test double.
-func (a *actions) Hub() *state.HubClients { return &state.HubClients{} }
+// Hub has no clients but HTTP, which serves the attachments' images:
+// calling one panics, as this is a test double.
+func (a *actions) Hub() *state.HubClients {
+	return &state.HubClients{URL: "http://fixture", HTTP: &http.Client{Transport: images{}}}
+}
+
+// images answers every request with an image, as an attachment's.
+type images struct{}
+
+func (images) RoundTrip(req *http.Request) (*http.Response, error) {
+	img := image.NewRGBA(image.Rect(0, 0, 64, 48))
+	for y := range 48 {
+		for x := range 64 {
+			img.Set(x, y, color.RGBA{R: uint8(x * 4), G: uint8(120 + y), B: 200, A: 255})
+		}
+	}
+	var b bytes.Buffer
+	png.Encode(&b, img)
+	return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(&b), Request: req}, nil
+}
 
 // Node answers the calls views make first of a node's sessions and
 // workspaces from the model, changing it as the node's events would. The
 // other clients, and the other methods of these, panic when called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{Sessions: sessions{a: a, n: n}, Workspaces: workspaces{n: n}}
+	return &state.NodeClients{URL: "http://fixture/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{n: n}}
 }
 
 // scope is the Scope of a component: fn runs at once, on the main thread,
@@ -528,6 +646,23 @@ func (s sessions) GetSessionView(_ context.Context, req *nodev1.GetSessionViewRe
 	}
 	for _, it := range t.Items.Peek() {
 		res.Items = append(res.Items, it.Value.Peek())
+	}
+	return res, nil
+}
+
+// GetItemDetails answers with the whole of the items held in brief, and
+// the others as they are held.
+func (s sessions) GetItemDetails(_ context.Context, req *nodev1.GetItemDetailsRequest) (*nodev1.GetItemDetailsResponse, error) {
+	res := &nodev1.GetItemDetailsResponse{}
+	for _, it := range s.a.m.Timeline(state.KeyOf(s.n.ID, req.GetSession())).Items.Peek() {
+		if !slices.Contains(req.GetItemIds(), it.ID) {
+			continue
+		}
+		whole, ok := s.a.whole[it.ID]
+		if !ok {
+			whole = it.Value.Peek()
+		}
+		res.Items = append(res.Items, whole)
 	}
 	return res, nil
 }

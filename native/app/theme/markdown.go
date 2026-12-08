@@ -55,6 +55,12 @@ var codeText = pair("#24292e", "#adbac7")
 var (
 	Markdown   = &markdown.Options{Theme: mdTheme(15, 21), CodeBlock: codeBlock}
 	MarkdownXS = &markdown.Options{Theme: mdTheme(12, 16), CodeBlock: codeBlock}
+	// MarkdownMuted is it in text-sm in the muted color, as thoughts show.
+	MarkdownMuted = &markdown.Options{Theme: func() *markdown.Theme {
+		th := mdTheme(14, 20)
+		th.Text = s.Palette.TextMuted
+		return th
+	}(), CodeBlock: codeBlock}
 )
 
 // Editor colors the code of editors and diff viewers as Markdown's.

@@ -50,8 +50,8 @@ export default [
     },
     native: async (n) => {
       await n.open("改文件");
-      await n.click(/^Write /);
-      await n.click(/notes\.md/);
+      await n.click(/^已工作/);
+      await n.click(/^修改了/);
     },
   },
   {
@@ -64,7 +64,8 @@ export default [
     },
     native: async (n) => {
       await n.open("长输出");
-      await n.click(/^Bash /);
+      await n.click(/^已工作/);
+      await n.click(/^运行了/);
     },
   },
   {
@@ -82,6 +83,54 @@ export default [
       await n.top();
       await n.see("第一轮：介绍一下这个项目的目录结构。");
     },
+  },
+  {
+    name: "subagent",
+    title: "打开子智能体的会话",
+    web: (w) => w.open("子智能体"),
+    native: (n) => n.open("子智能体"),
+  },
+  {
+    name: "subagent-open",
+    title: "打开子智能体的会话，展开这一轮",
+    web: async (w) => {
+      await w.open("子智能体");
+      await w.click("已工作");
+    },
+    native: async (n) => {
+      await n.open("子智能体");
+      await n.click(/^已工作/);
+    },
+  },
+  {
+    name: "plan",
+    title: "打开计划待确认的会话",
+    web: (w) => w.open("计划待确认"),
+    native: (n) => n.open("计划待确认"),
+  },
+  {
+    name: "ask",
+    title: "打开提问的会话",
+    web: (w) => w.open("提问"),
+    native: (n) => n.open("提问"),
+  },
+  {
+    name: "background",
+    title: "打开后台任务的会话",
+    web: (w) => w.open("后台任务"),
+    native: (n) => n.open("后台任务"),
+  },
+  {
+    name: "codex",
+    title: "打开 Codex 会话",
+    web: (w) => w.open("Codex 会话"),
+    native: (n) => n.open("Codex 会话"),
+  },
+  {
+    name: "long-end",
+    title: "打开长会话（停在末尾）",
+    web: (w) => w.open("长会话：多轮对话"),
+    native: (n) => n.open("长会话：多轮对话"),
   },
   {
     name: "composer",

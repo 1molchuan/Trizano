@@ -25,6 +25,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/timeline"
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 // sidebarOpenKey is where the web keeps whether the sidebar shows, "true"
@@ -214,7 +215,7 @@ func (sh *shell) show(m *state.App, act state.Actions, p page) {
 	switch p.kind {
 	case sessionPage:
 		header(m, sh, p.key)
-		timeline.View(m, act, p.key)
+		timeline.View(m, act, p.key, timelineHooks(ui.Current()))
 		composer.View(m, act, p.key)
 	case choose:
 		// Only to hold the sidebar's button while the sidebar is away.
@@ -289,4 +290,23 @@ func stream(m *state.App) {
 			return ""
 		}).Hidden(func() bool { return m.Stream.Get() == state.Live })
 	})
+}
+
+// timelineHooks are what the timeline asks of panes and dialogs still to
+// come: each says so.
+func timelineHooks(c *ui.Context) timeline.Hooks {
+	later := func() { toast.Show(c, toast.Toast{Title: "这个功能还在迁移中"}) }
+	return timeline.Hooks{
+		OpenFile:     func(string, int) { later() },
+		RunCommand:   func(string) { later() },
+		OpenSubagent: func(timeline.Subagent) { later() },
+		Fork:         func(int) { later() },
+		Handoff:      func(int) { later() },
+		ShowChanges:  later,
+		ShowPrompt:   func(string) { later() },
+		OpenImage:    func(string, *nodev1.Attachment) { later() },
+		Download:     func(string, *nodev1.Attachment) { later() },
+		OpenGraph:    func(*nodev1.DiscussionGraph) { later() },
+		OpenPlan:     func(string, string) { later() },
+	}
 }

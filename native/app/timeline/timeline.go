@@ -1,204 +1,571 @@
-// Package timeline shows the timeline of a session.
+// Package timeline shows the timeline of a session as the web's
+// components/session/timeline do: the rows worklog derives from the items,
+// in a list that makes only the rows in view.
+//
+// A row of the list is a slot: the row of a key (worklog.Key), whose value
+// changes as the items do while the slot, and what the list made of it,
+// stays. Streamed text is no part of the rows, so a delta changes no row;
+// the views of a reply or an output read its item's Text themselves.
 package timeline
 
 import (
-	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"github.com/1molchuan/trizano/native/app/details"
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/timeline/worklog"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
-// estimate is the height of a row not yet measured: a work line with the
-// room below it, the most common row.
-const estimate = 32
+// Hooks are what the timeline asks of the panes and dialogs around it.
+type Hooks struct {
+	// OpenFile opens a file of the session's workspace in the files pane,
+	// at a line, 0 for none.
+	OpenFile func(path string, line int)
+	// RunCommand runs a command in the workspace's terminal.
+	RunCommand func(command string)
+	// OpenSubagent opens a subagent in the overlay over the conversation.
+	OpenSubagent func(Subagent)
+	// Fork forks the session from a turn, Handoff hands its context off
+	// from one; turns count from 1.
+	Fork, Handoff func(turn int)
+	// ShowChanges shows the session's changes in the Git pane.
+	ShowChanges func()
+	// ShowPrompt brings the pending prompt of an item to the composer.
+	ShowPrompt func(item string)
+	// OpenImage shows an attachment's image large; Download saves an
+	// attachment.
+	OpenImage, Download func(node string, a *nodev1.Attachment)
+	// OpenGraph opens a discussion's tree in its dialog.
+	OpenGraph func(*nodev1.DiscussionGraph)
+	// OpenPlan shows a plan of a workspace's knowledge.
+	OpenPlan func(workspace, plan string)
+}
+
+// Subagent names what OpenSubagent opens: the steps under a tool call of
+// the session (Tool), or a delegated session.
+type Subagent struct {
+	Tool          string
+	Node, Session string
+}
+
+const (
+	// estimate is the height of a row not yet measured: a work line with
+	// the room below it, the most common row.
+	estimate = 32
+	// tick is how often relative times are told again, as RelativeTime's
+	// interval.
+	tick = time.Minute
+	// freshFor is how young a message pops in, older ones being history
+	// loaded (UserRow's FRESH_MS).
+	freshFor = 5 * time.Second
+	// listBottom is the room below the last row: the scroller's 16 under
+	// its content.
+	listBottom = 16
+)
 
 var (
 	pane    = s.Of(s.Grow(1), s.MinHeight(0))
 	loading = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.TextColor(s.Palette.TextMuted))
-	// The rows keep to the chat's column, centered in the lane's gutters
-	// (lane), with pt-2 above the first and 16 below the last.
-	list   = s.Of(s.Grow(1), s.Padding(8, 0, 16, 0))
+	// The rows keep to the chat's column, centered in the lane's gutters,
+	// with 16 below the last; the head has pt-2 above it, inside the list,
+	// so that nothing shows above a message stuck at the top.
+	list   = s.Of(s.Grow(1), s.Padding(0, 0, listBottom, 0))
 	rowBox = s.Align(s.Center)
 	column = s.Of(s.Width(s.Fill), s.MaxWidth(theme.ChatMax))
 	// earlier is the button that loads the turns before: a pill of text-xs.
 	earlier = s.Of(s.AlignSelf(s.Center), s.Margin(0, 0, 12, 0), s.Height(26), s.Padding(0, 12), s.Gap(6), s.Radius(999), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Background(s.Transparent), theme.TextXS, s.FontWeight(s.Regular), s.TextColor(s.Palette.TextMuted),
-		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)), s.Pressed(s.Background(s.Palette.SurfaceHover)))
-	muted  = s.TextColor(s.Palette.TextMuted)
-	subtle = s.TextColor(theme.Subtle)
-	danger = s.TextColor(theme.DestructiveForeground)
-	strong = s.FontWeight(s.Medium)
+		s.Background(s.Transparent), theme.TextXS, s.FontWeight(s.Regular), s.TextColor(s.Palette.TextMuted), s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)), s.Pressed(s.Background(s.Palette.SurfaceHover)),
+		s.Disabled(s.Cursor(s.CursorDefault), s.Background(s.Transparent), s.TextColor(s.Palette.TextMuted)))
+	// back is the pill that goes back to the end, centered 14 over the
+	// bottom: size-7, or h-7 px-3 with words while the agent waits.
+	back = s.Of(s.Position(s.Absolute), s.Attach(s.AnchorBottom, s.AnchorBottom), s.Bottom(14), s.Height(28), s.MinWidth(28), s.Gap(6),
+		s.Radius(999), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(theme.Card.Alpha(0.95)), theme.PanelSM,
+		s.TextColor(s.Palette.Text.Alpha(0.8)), theme.TextXS, s.Justify(s.Center), s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(theme.Card), s.TextColor(s.Palette.Text)))
+	backWords = s.Padding(0, 12)
+	muted     = s.TextColor(s.Palette.TextMuted)
+	subtle    = s.TextColor(theme.Subtle)
+	danger    = s.TextColor(theme.DestructiveForeground)
+	strong    = s.FontWeight(s.Medium)
+	sticky    = s.Background(s.Palette.Background)
+	// arrive is animate-user-bubble-enter: from faded, smaller and lower,
+	// over 0.45 s with a little overshoot.
+	arrive = s.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 450 * time.Millisecond, Ease: ui.CubicBezier(0.34, 1.3, 0.64, 1)}, Opacity: true, Pose: true}),
+		s.Enter(s.Opacity(0), s.Scale(0.92), s.Y(6)))
 
-	// The room below each kind of row, as the web's spacing has it.
-	below = map[string]float32{"user": 8, "assistant": 12, "work": 4, "approval": 8, "answered": 4, "todos": 12, "notice": 12, "end": 8}
+	// below is the room under each kind of row (Timeline.tsx's spacing).
+	below = map[worklog.Kind]float32{
+		worklog.KindUser: 8, worklog.KindSubagentsFinished: 8, worklog.KindAssistant: 12, worklog.KindPlan: 12,
+		worklog.KindSubagent: 8, worklog.KindWork: 4, worklog.KindApproval: 8, worklog.KindAnswered: 4,
+		worklog.KindTodos: 12, worklog.KindNotice: 12, worklog.KindDiscussionEntry: 14, worklog.KindDiscussionProg: 12,
+		worklog.KindDiscussionGraph: 12, worklog.KindTurnFold: 8, worklog.KindStopped: 8, worklog.KindWorking: 4,
+	}
 )
 
+// slot is a row of the timeline as the list keeps it. sub are the slots of
+// the rows a fold holds.
+type slot struct {
+	key string
+	row *ui.Signal[*worklog.Row]
+	sub *ui.Signal[[]*slot]
+}
+
+// derived is what rows read of the timeline besides their own, worked out
+// with them as the items change.
+type derived struct {
+	byID     map[string]*state.Item
+	children map[string][]*state.Item
+	tasks    map[string]*nodev1.Task
+	indices  map[string]int
+	stats    map[*nodev1.TurnEnd]worklog.Stat
+	latest   map[string]string
+	runnable string
+}
+
+// view is one timeline being shown.
+type view struct {
+	m    *state.App
+	act  state.Actions
+	key  state.SessionKey
+	t    *state.Timeline
+	h    Hooks
+	c    *ui.Context
+	set  *settings.Settings
+	det  *details.Details
+	info *ui.Memo[*nodev1.Session]
+	// taskList are the session's tasks; running, its delegated sessions
+	// that run, as "node/session".
+	taskList *ui.Memo[[]*nodev1.Task]
+	running  *ui.Memo[map[string]bool]
+	// head heads the list with the handoff and the turns not loaded.
+	head  *slot
+	slots map[string]*slot
+	rows  *ui.Signal[[]*slot]
+	ctx   *ui.Signal[*derived]
+	list  *ui.ListElement[*slot, *slot]
+	// hold is the row kept in place as the turns not loaded come above it.
+	hold *slot
+	// folds are the open states of what opens, by what it is, which outlive
+	// the rows the list makes and drops.
+	folds map[string]*ui.Signal[bool]
+	lane  *ui.Memo[float32]
+	now   *ui.Signal[time.Time]
+	md    map[*markdown.Options]*markdown.Options
+	// scope makes the calls of the timeline's own.
+	scope state.Scope
+	// images are the attachments' images loaded, by URL.
+	images map[string]*ui.Signal[ui.ImageSource]
+}
+
 // View makes the timeline of a session, which it watches while it lasts.
-func View(m *state.App, act state.Actions, key state.SessionKey) {
+func View(m *state.App, act state.Actions, key state.SessionKey, hooks Hooks) {
 	ui.OnCleanup(act.Watch(key))
 	t := m.Timeline(key)
 	ui.Column().Style(pane).Children(func() {
-		ui.Show(t.Loaded, func() { timeline(t, act) }, func() {
+		ui.Show(t.Loaded, func() { show(m, act, t, hooks) }, func() {
 			ui.Column().Style(loading).Children(func() { icon.Spinner(16, "加载中") })
 		})
 	})
 }
 
-// rows makes the rows of one timeline's list.
-type rows struct {
-	t    *state.Timeline
-	act  state.Actions
-	list *ui.ListElement[*state.Item, *state.Item]
-	// first is the item of the row the turns not loaded head. The row after
-	// it keeps its place as they load above it and the heading goes, until
-	// a fold opens or closes, which keeps the place of its own line instead.
-	first *state.Item
-	// lane is the gutter on either side of the column.
-	lane *ui.Memo[float32]
-	// hover is whether the pointer hovers: without, the chevrons of folds
-	// show at all times, as on the web's touch screens.
-	hover func() bool
-}
-
-func timeline(t *state.Timeline, act state.Actions) {
+func show(m *state.App, act state.Actions, t *state.Timeline, hooks Hooks) {
 	c := ui.Current()
 	size := c.Size()
-	// The steps of subagents are left out. An item's parent never changes,
-	// so it is read once, and a delta wakes nothing here.
-	shown := ui.NewMemoFunc(func() []*state.Item {
-		var out []*state.Item
-		for _, it := range t.Items.Get() {
-			if it.Value.Peek().GetParentToolId() == "" {
-				out = append(out, it)
-			}
+	v := &view{
+		m: m, act: act, key: t.Key, t: t, h: hooks, c: c, set: settings.Use(), det: details.For(m, act),
+		head: &slot{key: "head"}, slots: map[string]*slot{},
+		rows: ui.NewSignalFunc[[]*slot](nil, slices.Equal), ctx: ui.NewSignalFunc(&derived{}, nil),
+		folds: map[string]*ui.Signal[bool]{}, now: ui.NewSignal(c.Now()),
+		md: map[*markdown.Options]*markdown.Options{}, images: map[string]*ui.Signal[ui.ImageSource]{}, scope: act.Scope(),
+	}
+	v.info = ui.NewMemo(func() *nodev1.Session {
+		if se := m.Session(t.Key); se != nil {
+			return se.Info.Get()
 		}
-		return out
-	}, slices.Equal)
-	lane := ui.NewMemo(func() float32 {
+		return nil
+	})
+	v.taskList = ui.NewMemoFunc(v.tasks, slices.Equal)
+	v.running = ui.NewMemoFunc(v.runningChildren, maps.Equal)
+	v.lane = ui.NewMemo(func() float32 {
 		if size.Get().Width >= theme.LaneBreak {
 			return theme.LaneWide
 		}
 		return theme.LaneNarrow
 	})
-	r := &rows{t: t, act: act, lane: lane, hover: func() bool { return c.Preferences().Hover() }}
-	r.list = ui.List(shown, func(it *state.Item) *state.Item { return it }, r.row).
-		FollowEnd().EstimatedRowHeight(estimate).Style(list).
-		HoldRow(func() (int, float32, bool) {
-			i := slices.Index(shown.Peek(), r.first)
-			return i + 1, 0, i >= 0 && i+1 < len(shown.Peek())
+	var stop func()
+	var every func()
+	every = func() { stop = c.After(tick, func() { v.now.Set(c.Now()); every() }) }
+	every()
+	ui.OnCleanup(func() { stop() })
+
+	ui.Box().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		v.list = ui.List(v.rows, func(sl *slot) *slot { return sl }, v.top).
+			FollowEnd().EstimatedRowHeight(estimate).Style(list).Label("时间线").Header(v.stuck).
+			HoldRow(func() (int, float32, bool) {
+				i := slices.Index(v.rows.Peek(), v.hold)
+				return i, 0, i >= 0
+			})
+		v.backToBottom()
+	})
+	v.pending()
+
+	ui.WatchFunc(v.derive, v.apply, nil)
+	v.restore()
+}
+
+// derive is the rows of the items as they are, which only their values
+// change: the streamed text is not in them.
+func (v *view) derive() []*worklog.Row {
+	// The turns are numbered after those not loaded.
+	v.t.Earlier.Get()
+	items := v.t.Items.Get()
+	values := make([]*nodev1.Item, len(items))
+	for i, it := range items {
+		values[i] = it.Value.Get()
+	}
+	info := v.info.Get()
+	session := &nodev1.Session{State: info.GetState(), Attention: info.GetAttention(), Agent: info.GetAgent()}
+	return worklog.Derive(values, session, v.taskList.Get(), worklog.Options{
+		NodeID: v.key.Node, RunningDelegated: v.running.Get(), ShowReasoning: v.set.ShowReasoning.Get(),
+	})
+}
+
+// tasks are the session's tasks.
+func (v *view) tasks() []*nodev1.Task {
+	var out []*nodev1.Task
+	for _, n := range v.m.Nodes.Get() {
+		if n.ID != v.key.Node {
+			continue
+		}
+		for _, t := range n.Tasks.Get() {
+			if strings.HasPrefix(t.Name, "sessions/"+v.key.Session+"/tasks/") {
+				out = append(out, t.Info.Get())
+			}
+		}
+	}
+	return out
+}
+
+// runningChildren are the delegated sessions of this one that run, as
+// "node/session".
+func (v *view) runningChildren() map[string]bool {
+	out := map[string]bool{}
+	for _, n := range v.m.Nodes.Get() {
+		for _, se := range n.Sessions.Get() {
+			info := se.Info.Get()
+			p := info.GetParent()
+			if info.GetState() == nodev1.SessionState_SESSION_STATE_RUNNING && p.GetSession() == "sessions/"+v.key.Session && (p.GetNodeId() == v.key.Node || p.GetNodeId() == "" && n.ID == v.key.Node) {
+				out[n.ID+"/"+info.GetName()] = true
+			}
+		}
+	}
+	return out
+}
+
+// same says two rows of a key show the same: a row of the same values,
+// items being replaced, not changed, as they change.
+func same(a, b *worklog.Row) bool {
+	return a.Kind == b.Kind && a.Item == b.Item && a.Final == b.Final && a.Turn == b.Turn && a.FinishedCount == b.FinishedCount &&
+		slices.Equal(a.Callbacks, b.Callbacks) && a.End == b.End && a.ID == b.ID && a.Bucket == b.Bucket &&
+		slices.Equal(a.Entries, b.Entries) && a.Live == b.Live && a.Digest == b.Digest && a.Phase == b.Phase &&
+		slices.EqualFunc(a.Rows, b.Rows, same)
+}
+
+// apply puts the rows in their slots, making those of new keys, and works
+// out what the rows read besides.
+func (v *view) apply(rows, _ []*worklog.Row) {
+	items := v.t.Items.Peek()
+	d := &derived{byID: make(map[string]*state.Item, len(items)), children: map[string][]*state.Item{}, tasks: map[string]*nodev1.Task{}}
+	values := make([]*nodev1.Item, len(items))
+	for i, it := range items {
+		d.byID[it.ID] = it
+		values[i] = it.Value.Peek()
+		if p := values[i].GetParentToolId(); p != "" {
+			d.children[p] = append(d.children[p], it)
+		}
+	}
+	for _, t := range v.taskList.Peek() {
+		if t.GetToolItem() != "" && d.tasks[t.GetToolItem()] == nil {
+			d.tasks[t.GetToolItem()] = t
+		}
+	}
+	d.indices = worklog.TurnIndices(values, v.t.Earlier.Peek())
+	d.stats = worklog.TurnStats(values)
+	d.latest = worklog.LatestNeedsInput(values, v.key.Node)
+	if info := v.info.Peek(); info.GetPlan() && info.GetState() != nodev1.SessionState_SESSION_STATE_RUNNING {
+		for _, it := range values {
+			if it.GetText().GetPlan() {
+				d.runnable = it.GetId()
+			}
+		}
+	}
+	v.ctx.Set(d)
+
+	seen := map[string]*slot{}
+	var place func(rows []*worklog.Row) []*slot
+	place = func(rows []*worklog.Row) []*slot {
+		out := make([]*slot, len(rows))
+		for i, r := range rows {
+			k := worklog.Key(r, i)
+			sl := v.slots[k]
+			if sl == nil {
+				sl = &slot{key: k, row: ui.NewSignalFunc(r, same), sub: ui.NewSignalFunc[[]*slot](nil, slices.Equal)}
+			}
+			sl.row.Set(r)
+			sl.sub.Set(place(r.Rows))
+			seen[k] = sl
+			out[i] = sl
+		}
+		return out
+	}
+	top := place(rows)
+	v.slots = seen
+	v.rows.Set(append([]*slot{v.head}, top...))
+}
+
+// byID is the item of an id, as the rows were last worked out.
+func (v *view) byID(id string) *state.Item { return v.ctx.Peek().byID[id] }
+
+// fold is the open state of what opens, named by key, opening as open says
+// the first time.
+func (v *view) fold(key string, open bool) *ui.Signal[bool] {
+	f, ok := v.folds[key]
+	if !ok {
+		f = ui.NewSignal(open)
+		v.folds[key] = f
+	}
+	return f
+}
+
+// toggled keeps the place of the line clicked, rather than follow the
+// list's end or hold the row the turns not loaded came above, as a fold
+// opens or closes.
+func (v *view) toggled() {
+	v.hold = nil
+	v.list.HoldPlace()
+}
+
+// hover is whether the pointer hovers: without, what shows on hover shows
+// as the web's touch screens show it.
+func (v *view) hover() bool { return v.c.Preferences().Hover() }
+
+// stuck says a row stays at the top while the rows of its turn scroll under
+// it: a person's message, not opened, but in a subagent's session. The list
+// asks as it lays out.
+func (v *view) stuck(sl *slot) bool {
+	open, ok := v.folds["user:"+sl.key]
+	return sl != v.head && sl.row.Peek().Kind == worklog.KindUser && v.info.Peek().GetParent() == nil && !(ok && open.Peek())
+}
+
+// top makes a row of the list.
+func (v *view) top(sl *slot, lr ui.ListRow) {
+	if sl == v.head {
+		ui.Column().Style(rowBox, s.Padding(func() s.Edges { return s.Pad(8, v.lane.Get(), 0, v.lane.Get()) })).Children(func() {
+			ui.Column().Style(column).Children(v.headView)
+		})
+		return
+	}
+	// A person's message just sent pops in (animate-user-bubble-enter).
+	if r := sl.row.Peek(); r.Kind == worklog.KindUser && v.c.Now().Sub(r.Item.GetCreateTime().AsTime()) < freshFor {
+		lr.Element().Style(arrive)
+	}
+	// A person's message has pt-2 above it, and sticks on the background
+	// while not opened.
+	open := v.fold("user:"+sl.key, false)
+	isUser := func() bool { return sl.row.Get().Kind == worklog.KindUser && v.info.Get().GetParent() == nil }
+	isSticky := func() bool { return isUser() && !open.Get() }
+	ui.Column().Style(rowBox, s.Padding(func() s.Edges { return s.Pad(0, v.lane.Get()) }), s.When(isSticky, sticky)).Children(func() {
+		ui.Column().Style(column, s.When(isUser, s.PaddingTop(8))).Children(func() { v.row(sl) })
+	})
+}
+
+// row makes a row of a kind, with the room below it.
+func (v *view) row(sl *slot) {
+	kind := func() worklog.Kind { return sl.row.Get().Kind }
+	ui.Column().Style(s.MinWidth(0), s.PaddingBottom(func() float32 { return below[kind()] })).Children(func() {
+		ui.DynamicOn(kind, func(k worklog.Kind) {
+			r := sl.row.Peek()
+			switch k {
+			case worklog.KindUser:
+				v.user(sl)
+			case worklog.KindSubagentsFinished:
+				v.watchTurn(sl)
+			case worklog.KindAssistant:
+				v.assistant(sl)
+			case worklog.KindPlan:
+				v.planRow(sl)
+			case worklog.KindSubagent:
+				v.subagent(v.byID(r.Item.GetId()))
+			case worklog.KindWork:
+				v.work(sl)
+			case worklog.KindApproval:
+				v.approval(v.byID(r.Item.GetId()))
+			case worklog.KindAnswered:
+				v.answered(v.byID(r.Item.GetId()))
+			case worklog.KindTodos:
+				v.todosCard(v.byID(r.Item.GetId()))
+			case worklog.KindNotice:
+				v.notice(v.byID(r.Item.GetId()))
+			case worklog.KindDiscussionEntry:
+				v.discussionEntry(v.byID(r.Item.GetId()))
+			case worklog.KindDiscussionProg:
+				v.discussionProgress(v.byID(r.Item.GetId()))
+			case worklog.KindDiscussionGraph:
+				v.discussionGraph(v.byID(r.Item.GetId()))
+			case worklog.KindTurnFold:
+				v.turnFold(sl)
+			case worklog.KindStopped:
+				stopped(r.End)
+			case worklog.KindWorking:
+				working(r.Phase)
+			}
+		})
+	})
+}
+
+// rowsOf makes the rows a fold holds.
+func (v *view) rowsOf(sl *slot) {
+	ui.Column().Style(s.PaddingTop(8)).Children(func() {
+		ui.For(sl.sub, func(sl *slot) *slot { return sl }, v.row)
+	})
+}
+
+// headView heads the list: the handoff the session came of, and the button
+// that loads the turns before.
+func (v *view) headView() {
+	ui.Show(func() bool { return v.info.Get().GetHandoff() != nil }, func() { v.handoff() })
+	busy := ui.NewSignal(false)
+	// The load settles as the turns come, or fail to.
+	ui.WatchFunc(func() any { return [2]any{v.t.Earlier.Get(), v.m.Failure.Get()} }, func(any, any) { busy.Set(false) }, nil)
+	ui.Show(func() bool { return v.t.Earlier.Get() > 0 }, func() {
+		ui.Button("").Style(earlier).Disabled(busy).OnClick(func() {
+			// The list holds a row where it is as rows come above it, but
+			// for a view at its very top, which this one is: a hair below,
+			// it holds the row.
+			if rows := v.rows.Peek(); len(rows) > 1 {
+				v.hold = rows[1]
+				v.list.ScrollBy(1)
+			}
+			busy.Set(true)
+			v.act.LoadEarlier(v.key)
+		}).Children(func() {
+			ui.Show(busy, func() {
+				icon.Spinner(12, "加载中")
+				ui.Text("正在加载更早的对话…")
+			}, func() {
+				ui.Textf("显示更早的 %d 轮对话", v.t.Earlier)
+			})
+		})
+	})
+}
+
+// backToBottom is the pill that goes back to the end while the list is
+// away from it, saying so while the agent waits on the person.
+func (v *view) backToBottom() {
+	attention := func() bool { return v.info.Get().GetAttention() }
+	ui.ButtonBase().Style(back, s.When(attention, backWords)).Label("回到底部").Hidden(v.list.AtEnd).
+		OnClick(func() {
+			v.hold = nil
+			v.list.ScrollToEnd()
+		}).
+		Children(func() {
+			ui.Show(attention, func() {
+				ui.Box().Style(theme.Dot, s.Background(theme.Statuses[theme.Waiting].Dot))
+				ui.Text("需要你的决定")
+			})
+			icon.Of(icon.ArrowDown, 14)
 		})
 }
 
-// row makes the row of an item, which the first row heads with the turns
-// not loaded. The kind of an item never changes; what changes within it is
-// bound.
-func (r *rows) row(it *state.Item, lr ui.ListRow) {
-	kind := "work"
-	var col ui.Element
-	ui.Column().Style(rowBox, s.Padding(func() s.Edges { return s.Pad(0, r.lane.Get()) })).Children(func() { col = ui.Column().Style(column) })
-	col.Children(func() {
-		ui.Show(func() bool { return lr.Index() == 0 && r.t.Earlier.Get() > 0 }, func() {
-			r.first = it
-			ui.Button(func() string { return fmt.Sprintf("显示更早的 %d 轮对话", r.t.Earlier.Get()) }).
-				Style(earlier).OnClick(func() { r.act.LoadEarlier(r.t.Key) })
+// anchors are where the reader left each conversation, by the key of the
+// row at the top of the view, the least recently left dropped past 50 (the
+// web's MAX_ANCHORS); one left at its end keeps none.
+var anchors struct {
+	keys []state.SessionKey
+	rows map[state.SessionKey]string
+}
+
+// restore shows the conversation where the reader left it, and keeps where
+// they leave it.
+func (v *view) restore() {
+	if anchors.rows == nil {
+		anchors.rows = map[state.SessionKey]string{}
+	}
+	if at, ok := anchors.rows[v.key]; ok {
+		v.c.Post(func() {
+			if i := slices.IndexFunc(v.rows.Peek(), func(sl *slot) bool { return sl.key == at }); i >= 0 {
+				v.list.ScrollTo(i, s.Start)
+			}
 		})
-		switch it.Value.Peek().GetBody().(type) {
-		case *nodev1.Item_User:
-			kind = "user"
-			user(it)
-		case *nodev1.Item_Text:
-			kind = "assistant"
-			pans(markdown.Stream(it.Text, func() bool { return !it.Value.Get().GetText().GetStreaming() }, theme.Markdown).Element.Style(s.Padding(0, 2)))
-		case *nodev1.Item_Reasoning:
-			r.reasoning(it)
-		case *nodev1.Item_Tool:
-			r.tool(it)
-		case *nodev1.Item_Prompt:
-			kind = "approval"
-			r.prompt(it)
-		case *nodev1.Item_Todos:
-			kind = "todos"
-			todos(it)
-		case *nodev1.Item_Notice:
-			kind = "notice"
-			notice(it)
-		case *nodev1.Item_TurnEnd:
-			kind = "end"
-			turnEnd(it)
-		case *nodev1.Item_Discussion, *nodev1.Item_DiscussionProgress, *nodev1.Item_DiscussionGraph:
-			ui.Text("（讨论条目，原型未实现）").Style(muted)
+	}
+	ui.OnCleanup(func() {
+		anchors.keys = slices.DeleteFunc(anchors.keys, func(k state.SessionKey) bool { return k == v.key })
+		delete(anchors.rows, v.key)
+		first, _ := v.list.Visible()
+		if rows := v.rows.Peek(); v.list.AtEnd() || first >= len(rows) {
+			return
+		}
+		anchors.keys = append(anchors.keys, v.key)
+		anchors.rows[v.key] = v.rows.Peek()[first].key
+		if len(anchors.keys) > maxAnchors {
+			delete(anchors.rows, anchors.keys[0])
+			anchors.keys = anchors.keys[1:]
 		}
 	})
-	col.Style(s.Padding(0, 0, below[kind], 0))
 }
 
-var (
-	// A work line: text-sm on 24, its label's verb lighter than its target,
-	// a chevron after it that shows while the line is hovered or open.
-	line    = s.Of(s.Gap(6), s.Padding(2, 0), s.Radius(theme.RadiusMD), theme.TextSM, s.FixedLineHeight(24), s.Cursor(s.CursorPointer))
-	label   = s.Of(s.Gap(4), s.MinWidth(0))
-	chevron = s.Of(muted, s.Opacity(0), s.GroupHover(s.Opacity(1)))
-	opened  = s.Of(s.Opacity(1), s.Rotate(90))
-	details = s.Of(s.Gap(8), s.Padding(4, 0))
-	oneLine = s.Of(s.SingleLine(true), s.MinWidth(0))
-	// shimmerTime is a sweep of the web's shimmer over a live label, which
-	// the label's fade stands in for.
-	shimmerTime = 3 * time.Second
-)
+// maxAnchors is how many conversations' places are kept, the web's
+// MAX_ANCHORS.
+const maxAnchors = 50
+
+// markdown shows Markdown in the timeline, still coming while streaming
+// says so (nil for a finished document), in the look of opts. All of the
+// timeline's Markdown goes through it, which the Markdown component will
+// take the place of; links open in the browser, or a file of the
+// workspace.
+func (v *view) markdown(src any, streaming func() bool, opts *markdown.Options) ui.Element {
+	o, ok := v.md[opts]
+	if !ok {
+		o = &markdown.Options{Theme: opts.Theme, CodeBlock: opts.CodeBlock}
+		o.OnLink = func(url string) {
+			if strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "mailto:") {
+				v.c.OpenURL(url)
+				return
+			}
+			v.h.OpenFile(strings.TrimPrefix(url, "file://"), 0)
+		}
+		v.md[opts] = o
+	}
+	var el *markdown.ViewElement
+	switch src := src.(type) {
+	case string:
+		el = markdown.View(src, o)
+	case func() string:
+		el = markdown.View(src, o)
+	case *ui.Signal[string]:
+		if streaming == nil {
+			el = markdown.View(src, o)
+		} else {
+			el = markdown.Stream(src, func() bool { return !streaming() }, o)
+		}
+	}
+	return pans(el.Element)
+}
 
 // pans lets a finger scroll the timeline from text that can be selected. A
 // finger that rests on such text before it moves would select instead, where
 // the text is taller than wide: a long message on a phone. Told that it only
 // follows fingers going sideways, the text leaves the others to the list.
 func pans(el ui.Element) ui.Element { return el.DragAxis(s.Horizontal) }
-
-// shimmer fades a label in and out while what it names goes on.
-func shimmer() s.Attr {
-	return ui.LiveOpacity(ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: shimmerTime / 2, Value: 0.45}, {At: shimmerTime, Value: 1}},
-		ui.KeyframeOptions{Repeat: ui.RepeatForever, NonMotion: true}))
-}
-
-// toggled keeps the place of the line clicked, rather than follow the list's
-// end, as a fold opens or closes.
-func (r *rows) toggled() {
-	r.first = nil
-	r.list.HoldPlace()
-}
-
-// fold is a work line of what head makes, with what tail makes at its end,
-// which a click opens to what body makes below it.
-func (r *rows) fold(open *ui.Signal[bool], head, tail, body func()) {
-	co := ui.CollapsibleBase(open)
-	co.Trigger.Group().Style(line).OnChange(r.toggled).Children(func() {
-		ui.Row().Style(label).Children(head)
-		icon.Of(icon.ChevronRight, 14).Style(chevron, s.When(func() bool { return open.Get() || !r.hover() }, s.Opacity(1)), s.When(open, opened))
-		ui.Spacer()
-		tail()
-	})
-	co.Panel(func(p ui.Element) {
-		p.Style(details)
-		body()
-	})
-}
-
-func (r *rows) reasoning(it *state.Item) {
-	r.fold(ui.NewSignal(false), func() {
-		ui.DynamicOn(func() bool { return it.Value.Get().GetReasoning().GetStreaming() }, func(live bool) {
-			if live {
-				ui.Text("正在思考").Style(muted, shimmer())
-				return
-			}
-			ui.Text("已思考").Style(subtle)
-		})
-	}, func() {}, func() {
-		pans(ui.Text(it.Text).Selectable().Style(muted, theme.TextSM))
-	})
-}
