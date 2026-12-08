@@ -286,7 +286,7 @@ func TestTitleMenuListsTheActions(t *testing.T) {
 		"置顶", "归档", "复制会话 ID", "复制工作目录", "在 VS Code 中打开", "在终端打开原版 CLI", "删除会话")
 	e.hasNot(t, "在右侧分屏打开")
 	e.click(t, "会话内搜索")
-	e.has(t, "这个功能还在迁移中")
+	e.has(t, "在当前会话中查找")
 }
 
 func TestRenameInPlace(t *testing.T) {
