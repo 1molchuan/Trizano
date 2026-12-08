@@ -36,8 +36,8 @@ var (
 	shimmerTime = 3 * time.Second
 )
 
-// shimmer fades a label in and out while what it names goes on.
-func shimmer() s.Attr {
+// Shimmer fades a label in and out while what it names goes on.
+func Shimmer() s.Attr {
 	return ui.LiveOpacity(ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: shimmerTime / 2, Value: 0.45}, {At: shimmerTime, Value: 1}},
 		ui.KeyframeOptions{Repeat: ui.RepeatForever, NonMotion: true}))
 }
@@ -59,7 +59,7 @@ func workLabel(l func() worklog.EntryLabel, active bool, failed func() bool) {
 		}
 	}).Style(oneLine)
 	if active {
-		rt.Style(muted, shimmer())
+		rt.Style(muted, Shimmer())
 	}
 }
 

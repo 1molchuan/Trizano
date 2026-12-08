@@ -10,6 +10,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/timeline"
 	"github.com/1molchuan/trizano/native/app/timeline/worklog"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -171,7 +172,7 @@ func (v *pane) step(it *state.Item, children *ui.Memo[[]*state.Item]) {
 				ui.Text(func() string { return lbl().Verb }).Style(s.When(failedCall, danger))
 				ui.Text(func() string { return cond(lbl().Target != "", " "+lbl().Target, "") }).Style(s.When(func() bool { return !active() }, preview))
 			}
-			ui.Show(active, func() { ui.RichText(words).Style(shimmer()) }, func() { ui.RichText(words) })
+			ui.Show(active, func() { ui.RichText(words).Style(timeline.Shimmer()) }, func() { ui.RichText(words) })
 		}, func() {
 			st := func() worklog.Stat { return worklog.SumStats(worklog.ChangesOf(call())) }
 			ui.Show(func() bool { return st().Adds+st().Dels > 0 }, func() {

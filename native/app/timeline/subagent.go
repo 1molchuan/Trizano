@@ -247,7 +247,7 @@ func (v *view) subRow(title, role func() string, st func() subState, status func
 			ui.DynamicOn(func() bool { return st() == subRunning }, func(on bool) {
 				line := ui.Text(status).Style(subLine)
 				if on {
-					line.Style(shimmer())
+					line.Style(Shimmer())
 				}
 			})
 		})

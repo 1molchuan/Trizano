@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -16,6 +15,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/timeline"
 	"github.com/1molchuan/trizano/native/app/timeline/worklog"
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
@@ -43,14 +43,8 @@ var (
 	copyBtn = s.Of(theme.IconButton, s.Background(theme.Code))
 	failed  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), theme.TextXS, muted)
 	ghost   = s.Of(theme.Ghost, theme.ButtonXS)
-	// The to-dos are a card of their own, as the timeline's.
-	todoCard = s.Of(theme.CardBox)
-	todoHead = s.Of(s.Gap(6), s.Padding(8, 12), theme.TextXS, muted, s.Cursor(s.CursorPointer), s.Hover(s.TextColor(s.Palette.Text)))
-	todoBox  = s.Of(s.MaxHeight(256), s.Gap(6), s.Padding(10, 12), s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Divider.Alpha(0.6)))
-	todoRow  = s.Of(s.Direction(s.Horizontal), s.Align(s.Start), s.Gap(8), theme.TextSM)
-	todoMark = s.Margin(3, 0, 0, 0)
-	danger   = s.TextColor(theme.DestructiveForeground)
-	turn     = s.Rotate(90)
+	danger  = s.TextColor(theme.DestructiveForeground)
+	turn    = s.Rotate(90)
 )
 
 // kinds are what a task's kind is called.
@@ -197,7 +191,7 @@ func (v *pane) card(t *state.Task) {
 			})
 			if agent {
 				ui.Show(func() bool { return !open.Get() && running() && live() != nil }, func() {
-					ui.Text(func() string { return live().Text }).Style(activity, shimmer())
+					ui.Text(func() string { return live().Text }).Style(activity, timeline.Shimmer())
 				})
 			}
 		})
@@ -260,57 +254,4 @@ func (v *pane) stopButton(t *state.Task) {
 			}
 		})
 	}).Children(func() { ui.Text("停止此任务") })
-}
-
-// shimmer is the web's shimmer over the label of what is live: faded and
-// back every three seconds.
-func shimmer() s.Attr {
-	return ui.LiveOpacity(ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: 1500 * time.Millisecond, Value: 0.45}, {At: 3 * time.Second, Value: 1}},
-		ui.KeyframeOptions{Repeat: ui.RepeatForever, NonMotion: true}))
-}
-
-// todos is the turn's steps (TodosCard), open until its head closes it.
-func (v *pane) todos(it *state.Item) {
-	open := ui.NewSignal(true)
-	list := func() []*nodev1.Todo { return it.Value.Get().GetTodos().GetTodos() }
-	ui.Column().Style(todoCard).Children(func() {
-		co := ui.CollapsibleBase(open)
-		co.Trigger.Style(todoHead).Label("本轮步骤").Children(func() {
-			icon.Of(icon.ListTodo, 14)
-			ui.Text("本轮步骤")
-			ui.Text(func() string {
-				done := 0
-				for _, t := range list() {
-					if t.GetState() == nodev1.TodoState_TODO_STATE_COMPLETED {
-						done++
-					}
-				}
-				return fmt.Sprintf("%d/%d 已完成", done, len(list()))
-			}).Style(tnum)
-			icon.Of(icon.ChevronRight, 14).Style(s.Margin(0, 0, 0, s.AutoMargin), s.When(open.Get, turn))
-		})
-		co.Panel(func(ui.Element) {
-			ui.ScrollView().Style(todoBox).Children(func() {
-				ui.Column().Style(s.Gap(6)).Children(func() {
-					ui.Dynamic(func() {
-						for _, td := range list() {
-							ui.Row().Style(todoRow).Children(func() {
-								switch td.GetState() {
-								case nodev1.TodoState_TODO_STATE_COMPLETED:
-									icon.Of(icon.CircleCheck, 14).Style(todoMark, muted)
-									ui.Text(td.GetText()).Style(muted, s.Strikethrough(true))
-								case nodev1.TodoState_TODO_STATE_IN_PROGRESS:
-									icon.Spinner(14, "进行中").Style(todoMark, s.TextColor(s.Palette.Text))
-									ui.Text(td.GetText())
-								default:
-									icon.Of(icon.Circle, 14).Style(todoMark, muted)
-									ui.Text(td.GetText())
-								}
-							})
-						}
-					})
-				})
-			})
-		})
-	})
 }
