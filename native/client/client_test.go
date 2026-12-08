@@ -5,6 +5,7 @@ package client_test
 import (
 	"context"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -82,7 +83,7 @@ func TestServeWebProxies(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<p>trizano</p>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	handler, err := client.WebHandler(client.Saved(), dir)
+	handler, err := client.WebHandler(client.Saved(), dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,5 +97,16 @@ func TestServeWebProxies(t *testing.T) {
 	defer res.Body.Close()
 	if body, err := io.ReadAll(res.Body); err != nil || string(body) != "<p>trizano</p>" {
 		t.Errorf("index.html: %q %v", body, err)
+	}
+	// A name pointed at this machine by another site is refused.
+	req, _ := http.NewRequest("GET", web.URL+"/index.html", nil)
+	req.Host = "rebound.example"
+	refused, err := web.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused.Body.Close()
+	if refused.StatusCode != http.StatusForbidden {
+		t.Errorf("a foreign host got %d", refused.StatusCode)
 	}
 }
