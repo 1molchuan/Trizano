@@ -47,7 +47,7 @@ import { PanePlacementContext } from "~/components/panes/PaneFrame";
 import { Hint } from "~/components/ui/hint";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
-import { StatusBarRateLimits } from "~/components/usage/RateLimits";
+import { StatusBarRateLimits } from "~/components/usage/QuotaRing";
 import { useWidth } from "~/hooks/useWidth";
 import { useIdeCommands } from "~/lib/commands";
 import { desktopOpenExternal, desktopStartForward, isDesktop } from "~/lib/desktop";

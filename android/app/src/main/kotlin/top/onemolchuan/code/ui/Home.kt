@@ -331,6 +331,7 @@ private fun HomeScreen(
                     }
                 }
                 val openAppearance = LocalOpenAppearance.current
+                val rateLimitAccounts = remember(state.nodes) { mergeRateLimits(state.nodes, System.currentTimeMillis()) }
                 PillChip(
                     label = "外观",
                     onClick = openAppearance,
@@ -338,12 +339,19 @@ private fun HomeScreen(
                     containerColor = extra.raised,
                     borderColor = extra.ring,
                 )
-                PillChip(
-                    label = "用量",
-                    onClick = { nav.push(Route.Usage()) },
-                    containerColor = extra.raised,
-                    borderColor = extra.ring,
-                )
+                if (rateLimitAccounts.isNotEmpty()) {
+                    QuotaRingButton(
+                        accounts = rateLimitAccounts,
+                        onClick = { nav.push(Route.Usage()) },
+                    )
+                } else {
+                    PillChip(
+                        label = "用量",
+                        onClick = { nav.push(Route.Usage()) },
+                        containerColor = extra.raised,
+                        borderColor = extra.ring,
+                    )
+                }
                 Box {
                     RoundIconBtn(
                         icon = Icons.Filled.Settings,

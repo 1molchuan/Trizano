@@ -27,7 +27,15 @@ func (d *antigravityDriver) ReadRateLimits(ctx context.Context) (*nodev1.AgentRa
 	if err != nil {
 		return nil, fmt.Errorf("%s usage 失败：%w", d.agent.Command, err)
 	}
-	return parseAntigravityUsage(out, time.Now())
+	limits, err := parseAntigravityUsage(out, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if email := readAntigravityIdentity(ctx); email != "" {
+		limits.AccountKey = email
+		limits.AccountLabel = email
+	}
+	return limits, nil
 }
 
 type agyUsageOutput struct {

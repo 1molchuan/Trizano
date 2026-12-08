@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { AlertTriangleIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 
@@ -5,8 +6,7 @@ import { RateLimitStatus, type RateLimitWindow } from "@trizano/proto/node/v1/us
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { Button } from "~/components/ui/button";
-import { Hint } from "~/components/ui/hint";
-import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
+import { Popover, PopoverPopup } from "~/components/ui/popover";
 import { formatRelativeTime } from "~/lib/format";
 import {
   agentLabel,
@@ -14,15 +14,13 @@ import {
   formatResetsIn,
   formatWindowLabel,
   mergeRateLimits,
-  selectBarAccounts,
-  tightestWindow,
   type RateLimitAccount,
 } from "~/lib/rateLimits";
 import { cn } from "~/lib/utils";
 import { useAppStore } from "~/state/store";
 import { refreshRateLimits } from "~/state/sync";
 
-function useRateLimitsState() {
+export function useRateLimitsState() {
   const nodes = useAppStore((s) => s.nodes);
   const nodeOrder = useAppStore((s) => s.nodeOrder);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -34,7 +32,6 @@ function useRateLimitsState() {
   }, []);
 
   const accounts = useMemo(() => mergeRateLimits(nodes, nodeOrder, nowMs), [nodes, nodeOrder, nowMs]);
-  const barAccounts = useMemo(() => selectBarAccounts(accounts), [accounts]);
 
   const refresh = async () => {
     setRefreshing(true);
@@ -46,7 +43,7 @@ function useRateLimitsState() {
     }
   };
 
-  return { accounts, barAccounts, nowMs, tickNow: () => setNowMs(Date.now()), refreshing, refresh };
+  return { accounts, nowMs, tickNow: () => setNowMs(Date.now()), refreshing, refresh };
 }
 
 /** Two-segment pace bar: splits the track with a 2px gap at the elapsed share of the window. */
@@ -130,10 +127,6 @@ export function RateLimitAccountCard({
         </div>
       )}
 
-      {limits.status === RateLimitStatus.USAGE_BILLED && (
-        <div className="text-[11px] text-muted-foreground">按量计费</div>
-      )}
-
       {limits.windows.length > 0 && (
         <div className="flex flex-col gap-2">
           {limits.windows.map((win) => {
@@ -169,33 +162,46 @@ export function RateLimitAccountCard({
   );
 }
 
-function RateLimitsPopover({
+export function RateLimitsPopover({
+  open,
+  onOpenChange,
+  side = "bottom",
   align,
   accounts,
   nowMs,
-  onOpen,
   refreshing,
   onRefresh,
   trigger,
 }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  side?: "top" | "bottom";
   align: "start" | "end";
   accounts: readonly RateLimitAccount[];
   nowMs: number;
-  onOpen: () => void;
   refreshing: boolean;
   onRefresh: () => void;
   trigger: ReactElement;
 }) {
   return (
-    <Popover onOpenChange={(open) => open && onOpen()}>
+    <Popover open={open} onOpenChange={onOpenChange}>
       {trigger}
-      <PopoverPopup side="top" align={align} className="w-76 [&_[data-slot=popover-viewport]]:p-0">
+      <PopoverPopup side={side} align={align} className="w-76 [&_[data-slot=popover-viewport]]:p-0">
         <div className="flex flex-col">
           <div className="flex items-center justify-between border-divider border-b px-3 py-2">
             <span className="font-medium text-foreground text-xs">账号额度</span>
-            <Button variant="ghost" size="icon-xs" aria-label="刷新额度" disabled={refreshing} onClick={onRefresh}>
-              <RefreshCwIcon className={cn("size-3.5", refreshing && "animate-spin")} />
-            </Button>
+            <div className="flex items-center gap-1">
+              <Link
+                to="/usage"
+                onClick={() => onOpenChange(false)}
+                className="rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              >
+                用量统计
+              </Link>
+              <Button variant="ghost" size="icon-xs" aria-label="刷新额度" disabled={refreshing} onClick={onRefresh}>
+                <RefreshCwIcon className={cn("size-3.5", refreshing && "animate-spin")} />
+              </Button>
+            </div>
           </div>
           <div className="pane-scroll flex max-h-96 flex-col gap-2 overflow-y-auto p-2.5">
             {accounts.map((acc) => (
@@ -205,77 +211,6 @@ function RateLimitsPopover({
         </div>
       </PopoverPopup>
     </Popover>
-  );
-}
-
-/** Compact 2-slot pace bar placed above the settings row in the sidebar footer. */
-export function SidebarRateLimits() {
-  const { accounts, barAccounts, nowMs, tickNow, refreshing, refresh } = useRateLimitsState();
-  if (barAccounts.length === 0) return null;
-
-  return (
-    <RateLimitsPopover
-      align="start"
-      accounts={accounts}
-      nowMs={nowMs}
-      onOpen={tickNow}
-      refreshing={refreshing}
-      onRefresh={() => void refresh()}
-      trigger={
-        <PopoverTrigger
-          aria-label="查看账号额度"
-          className="flex h-7 w-full cursor-pointer items-center gap-3 rounded-lg px-(--sidebar-row-content-inset) outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-sidebar-accent"
-        >
-          {barAccounts.map((acc) => {
-            const win = tightestWindow(acc.limits.windows)!;
-            const pct = Math.round(win.usedPercent);
-            return (
-              <Hint key={acc.key} label={`${agentLabel(acc.limits.agent)} ${pct}%`}>
-                <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <AgentIcon agent={acc.limits.agent} className="size-3.5 shrink-0" />
-                  <PaceBar window={win} nowMs={nowMs} height={4} className="flex-1" />
-                </span>
-              </Hint>
-            );
-          })}
-        </PopoverTrigger>
-      }
-    />
-  );
-}
-
-/** Status bar quota segment with percentage for the IDE workbench, opening the same popover. */
-export function StatusBarRateLimits() {
-  const { accounts, barAccounts, nowMs, tickNow, refreshing, refresh } = useRateLimitsState();
-  if (barAccounts.length === 0) return null;
-
-  return (
-    <RateLimitsPopover
-      align="end"
-      accounts={accounts}
-      nowMs={nowMs}
-      onOpen={tickNow}
-      refreshing={refreshing}
-      onRefresh={() => void refresh()}
-      trigger={
-        <PopoverTrigger
-          aria-label="查看账号额度"
-          className="flex h-full cursor-pointer items-center gap-2.5 px-1.5 outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent data-popup-open:text-foreground"
-        >
-          {barAccounts.map((acc) => {
-            const win = tightestWindow(acc.limits.windows)!;
-            const pct = Math.round(win.usedPercent);
-            return (
-              <span key={acc.key} className="flex items-center gap-1.5" title={`${agentLabel(acc.limits.agent)} ${pct}%`}>
-                <AgentIcon agent={acc.limits.agent} className="size-3 shrink-0" />
-                <PaceBar window={win} nowMs={nowMs} height={4} className="w-10" />
-                <span className={cn("tabular-nums", win.usedPercent >= 80 && "text-warning-foreground")}>{pct}%</span>
-              </span>
-            );
-          })}
-        </PopoverTrigger>
-      }
-    />
   );
 }
 

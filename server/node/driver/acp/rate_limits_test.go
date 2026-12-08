@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"encoding/base64"
 	"math"
 	"testing"
 	"time"
@@ -58,5 +59,42 @@ func TestParseAntigravityUsage(t *testing.T) {
 		if gw.ResetTime == nil || !gw.ResetTime.AsTime().Equal(wantTime) {
 			t.Errorf("window[%d].ResetTime = %v, want %v", i, gw.ResetTime, wantTime)
 		}
+	}
+}
+
+func TestParseAntigravityEmail(t *testing.T) {
+	plainJSON := `{"auth_method":"oauth","id_token_email":"alice@example.com","token":{"access_token":"tok"}}`
+	jwtHeader := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256"}`))
+	jwtPayload := base64.RawURLEncoding.EncodeToString([]byte(`{"sub":"123","email":"bob@example.com"}`))
+	jwtOnlyJSON := `{"auth_method":"oauth","id_token":"` + jwtHeader + `.` + jwtPayload + `.sig","token":{"access_token":"tok"}}`
+
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{
+			name: "plain JSON with id_token_email",
+			raw:  plainJSON,
+			want: "alice@example.com",
+		},
+		{
+			name: "go-keyring-base64 prefixed JSON",
+			raw:  "go-keyring-base64:" + base64.StdEncoding.EncodeToString([]byte(plainJSON)),
+			want: "alice@example.com",
+		},
+		{
+			name: "JWT id_token only",
+			raw:  jwtOnlyJSON,
+			want: "bob@example.com",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := parseAntigravityEmail([]byte(tc.raw)); got != tc.want {
+				t.Fatalf("parseAntigravityEmail() = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

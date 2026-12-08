@@ -47,6 +47,7 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import { SidebarTrigger, useSidebar } from "~/components/ui/sidebar";
+import { QuotaRing } from "~/components/usage/QuotaRing";
 import { hasCustomTitleBar, onDesktopDragMouseDown } from "~/lib/desktop";
 import { isDiscussionSession } from "~/lib/discussion";
 import { keysLabel, keysOf } from "~/lib/keybindings";
@@ -97,10 +98,11 @@ export function ChatHeader(props: {
       )}
     >
       {sidebarAway && (
-        <div className="-ms-1 flex shrink-0 items-center">
+        <div className="-ms-1 flex shrink-0 items-center gap-0.5">
           <Hint label={<HintKeys text="展开侧边栏" keys={keysOf("sidebar.toggle")} />} side="bottom">
             <SidebarTrigger className="size-7 text-muted-foreground hover:text-foreground" />
           </Hint>
+          <QuotaRing size={26} side="bottom" align="start" />
           {!isMobile && (
             <Hint label={<HintKeys text="新会话" keys={keysOf("session.new")} />} side="bottom">
               <Button variant="ghost" size="icon-xs" aria-label="新会话" className="size-7 text-muted-foreground hover:text-foreground" onClick={startSession}>

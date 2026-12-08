@@ -11,7 +11,7 @@ import {
   type RateLimitWindow,
 } from "@trizano/proto/node/v1/usage";
 
-import { agentLabel, computePace, formatResetsIn, formatWindowLabel, mergeRateLimits, selectBarAccounts } from "./rateLimits";
+import { agentLabel, computePace, formatResetsIn, formatWindowLabel, mergeRateLimits, selectRingAccounts } from "./rateLimits";
 
 const NOW = Date.UTC(2026, 11, 4, 12, 0, 0);
 const MIN = 60_000;
@@ -85,28 +85,51 @@ describe("mergeRateLimits", () => {
       ["codex", "vps", 40],
     ]);
   });
-});
 
-describe("selectBarAccounts", () => {
-  it("excludes USAGE_BILLED, picks top 2 by tightest main window, and restores fixed agent order", () => {
+  it("drops USAGE_BILLED and windowless entries while retaining ERROR entries that have historical windows", () => {
     const nodes = {
       n1: node("n1", "N1", [
-        limits("claude", { accountKey: "a@x", accountLabel: "a@x", windows: [win(40), win(95, { id: "m", name: "Sonnet" })] }),
-        limits("codex", { accountKey: "b@x", accountLabel: "b@x", windows: [win(75)] }),
+        limits("claude", { accountKey: "api@x", status: RateLimitStatus.USAGE_BILLED, windows: [win(10)] }),
+        limits("codex", { accountKey: "empty@x", status: RateLimitStatus.OK, windows: [] }),
+        limits("antigravity", { accountKey: "err-empty@x", status: RateLimitStatus.ERROR, error: "not logged in", windows: [] }),
       ]),
       n2: node("n2", "N2", [
-        limits("claude", { accountKey: "c@x", accountLabel: "c@x", windows: [win(60)] }),
-        limits("codex", { accountKey: "api@x", accountLabel: "api@x", status: RateLimitStatus.USAGE_BILLED, windows: [] }),
+        limits("claude", { accountKey: "err-hist@x", status: RateLimitStatus.ERROR, error: "timeout", windows: [win(65)] }),
+        limits("codex", { accountKey: "ok@x", status: RateLimitStatus.OK, windows: [win(25)] }),
       ]),
     };
 
     const merged = mergeRateLimits(nodes, ["n1", "n2"], NOW);
-    const picked = selectBarAccounts(merged);
-    // Tightest two are codex b@x (75%) and claude c@x (60%); claude a@x is 40% (named sub-limit 95% ignored).
-    // Fixed order places Claude before Codex despite Codex having the higher percent.
+    expect(merged.map((a) => [a.limits.agent, a.limits.accountKey, a.limits.status])).toEqual([
+      ["claude", "err-hist@x", RateLimitStatus.ERROR],
+      ["codex", "ok@x", RateLimitStatus.OK],
+    ]);
+  });
+});
+
+describe("selectRingAccounts", () => {
+  it("picks at most 3 tightest accounts and restores fixed display order", () => {
+    const nodes = {
+      n1: node("n1", "N1", [
+        limits("claude", { accountKey: "a@x", accountLabel: "a@x", windows: [win(40), win(95, { id: "m", name: "Sonnet" })] }),
+        limits("codex", { accountKey: "b@x", accountLabel: "b@x", windows: [win(75)] }),
+        limits("antigravity", { accountKey: "d@x", accountLabel: "d@x", windows: [win(85, { id: "g", name: "Gemini" })] }),
+      ]),
+      n2: node("n2", "N2", [
+        limits("claude", { accountKey: "c@x", accountLabel: "c@x", windows: [win(60)] }),
+        limits("codex", { accountKey: "e@x", accountLabel: "e@x", windows: [win(20)] }),
+      ]),
+    };
+
+    const merged = mergeRateLimits(nodes, ["n1", "n2"], NOW);
+    const picked = selectRingAccounts(merged);
+    // Tightest three are antigravity d@x (85%), codex b@x (75%), and claude c@x (60%);
+    // claude a@x is 40% (named sub-limit 95% ignored) and codex e@x is 20%.
+    // Fixed order places Claude, then Codex, then Antigravity regardless of usage percent.
     expect(picked.map((a) => [a.limits.agent, a.limits.accountKey])).toEqual([
       ["claude", "c@x"],
       ["codex", "b@x"],
+      ["antigravity", "d@x"],
     ]);
   });
 });

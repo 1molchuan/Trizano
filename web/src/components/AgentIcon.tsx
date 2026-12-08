@@ -135,6 +135,18 @@ const icons: Record<string, ComponentType<{ className?: string }>> = {
   discussion: DiscussionIcon,
 };
 
+const AGENT_BRAND_COLORS: Record<string, string> = {
+  claude: "#d97757",
+  antigravity: "#4f8bff",
+  pi: "#4d9abf",
+  omp: "#f97316",
+};
+
+/** Brand hex color for chromatic agents; undefined for monochrome agents. */
+export function agentBrandColor(agent: string): string | undefined {
+  return AGENT_BRAND_COLORS[agent];
+}
+
 // Fixed palette shared with android/.../ui/AgentBrand.kt (each has >= 4.6:1 contrast against white).
 const BADGE_COLORS = [
   "#2563EB",
