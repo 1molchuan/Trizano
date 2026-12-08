@@ -119,11 +119,20 @@ func Viewport() {
 type Request struct {
 	Title, Description, Action string
 	Destructive                bool
+	// Option is a choice to tick beside the answer, nil for none.
+	Option *Option
+}
+
+// Option is a choice a question offers as a check box under what it
+// explains, Checked as it first shows.
+type Option struct {
+	Label, Description string
+	Checked            bool
 }
 
 type question struct {
 	Request
-	done func(confirmed bool)
+	done func(confirmed, checked bool)
 }
 
 // hosts are the windows' questions, by their contexts.
@@ -133,9 +142,15 @@ var hosts = map[*ui.Context]*ui.Signal[*question]{}
 // the person confirmed. Enter confirms and Escape cancels. A question
 // asked while another shows answers that one false.
 func Confirm(c *ui.Context, r Request, done func(confirmed bool)) {
+	ConfirmWithOption(c, r, func(yes, _ bool) { done(yes) })
+}
+
+// ConfirmWithOption is Confirm for a question with an Option: done is told
+// whether it was ticked too, false unless confirmed.
+func ConfirmWithOption(c *ui.Context, r Request, done func(confirmed, checked bool)) {
 	q := hosts[c]
 	if old := q.Peek(); old != nil {
-		old.done(false)
+		old.done(false, false)
 	}
 	q.Set(&question{r, done})
 }
@@ -159,7 +174,14 @@ var (
 	headSheet = s.Of(s.Padding(24, 24, 16, 24), s.Align(s.Center))
 	heading   = s.Of(s.FontSize(20), s.FixedLineHeight(20), s.FontWeight(s.Semibold))
 	explain   = s.Of(theme.TextSM, s.TextColor(s.Palette.TextMuted))
-	centered  = s.TextAlign(s.Center)
+	// The option: mt-2, a label of its box and words, gap-2.5, rounded-xl,
+	// bordered, bg-muted/45 (70 hovered), px-3 py-2.5, text-xs, its words
+	// at the start whatever the header's.
+	option = s.Of(s.Margin(8, 0, 0, 0), s.Align(s.Start), s.AlignSelf(s.Stretch), s.Gap(10), s.Radius(theme.RadiusXL), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Background(theme.Muted.Alpha(0.45)), s.Hover(s.Background(theme.Muted.Alpha(0.7))), s.Padding(10, 12), theme.TextXS, s.Cursor(s.CursorPointer))
+	optionBox   = s.Of(s.Margin(2, 0, 0, 0), s.NoShrink(true))
+	optionWords = s.Of(s.Gap(2), s.MinWidth(0), s.Grow(1))
+	centered    = s.TextAlign(s.Center)
 	// The footer: border-t bg-muted/72 py-4 px-6, its buttons at the end;
 	// under sm a column from the bottom, buttons min-h-11.
 	foot      = s.Of(s.Gap(8), s.Padding(16, 24), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border), s.Background(theme.Muted.Alpha(0.72)))
@@ -184,18 +206,19 @@ func Host() {
 			return n
 		}
 	}
-	answer := func(yes bool) {
+	answer := func(yes, checked bool) {
 		p := q.Peek()
 		q.Set(nil)
-		p.done(yes)
+		p.done(yes, yes && checked)
 	}
 	ui.DynamicOn(q.Get, func(p *question) {
 		if p == nil {
 			return
 		}
 		overlay.Cover()
+		checked := ui.NewSignal(p.Option != nil && p.Option.Checked)
 		ui.Overlay(func() {
-			ui.Column().Style(backdrop, s.Dynamic(pick(padded, sheetRoom))).Modal().OverlayShortcut(0, ui.KeyEscape, func() { answer(false) }).Children(func() {
+			ui.Column().Style(backdrop, s.Dynamic(pick(padded, sheetRoom))).Modal().OverlayShortcut(0, ui.KeyEscape, func() { answer(false, false) }).Children(func() {
 				ui.Spacer()
 				ui.Column().Style(panel, s.Dynamic(pick(boxed, sheet))).Label(p.Title).Children(func() {
 					ui.Box().Style(grip).Hidden(wide)
@@ -204,14 +227,25 @@ func Host() {
 						if p.Description != "" {
 							ui.Text(p.Description).Style(explain, s.Dynamic(pick(none, centered)))
 						}
+						if o := p.Option; o != nil {
+							ui.Row().Style(option).OnClick(func() { checked.Set(!checked.Peek()) }).Children(func() {
+								ui.Checkbox(checked, "").Label(o.Label).Style(optionBox)
+								ui.Column().Style(optionWords).Children(func() {
+									ui.Text(o.Label).Style(s.FontWeight(s.Medium))
+									if o.Description != "" {
+										ui.Text(o.Description).Style(s.TextColor(s.Palette.TextMuted))
+									}
+								})
+							})
+						}
 					})
 					ui.Row().Style(foot, s.Dynamic(pick(footWide, footSheet))).Children(func() {
-						ui.Button("取消").Style(theme.Ghost, s.Dynamic(pick(none, tall))).OnClick(func() { answer(false) })
+						ui.Button("取消").Style(theme.Ghost, s.Dynamic(pick(none, tall))).OnClick(func() { answer(false, false) })
 						look := theme.Primary
 						if p.Destructive {
 							look = theme.Destructive
 						}
-						ui.Button(p.Action).Style(look, s.Dynamic(pick(none, tall))).AutoFocus().OnClick(func() { answer(true) })
+						ui.Button(p.Action).Style(look, s.Dynamic(pick(none, tall))).AutoFocus().OnClick(func() { answer(true, checked.Peek()) })
 					})
 				})
 				ui.Box().Style(s.Grow(3)).Hidden(func() bool { return !wide() })

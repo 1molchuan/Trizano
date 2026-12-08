@@ -85,7 +85,10 @@ func main() {
 		n.Go(nav.Parse(*route))
 	}
 	if *confirm {
-		toast.Confirm(c, toast.Request{Title: "删除会话“原生界面原型”？", Description: "会话和它的时间线会从这台机器上删除，无法恢复。", Action: "删除", Destructive: true}, func(bool) {})
+		toast.Confirm(c, toast.Request{
+			Title: "删除会话「原生界面原型」？", Description: "对话记录会一起删除，无法恢复。", Action: "删除", Destructive: true,
+			Option: &toast.Option{Label: "同时清理 Git Worktree 目录", Description: "仅在无未提交改动时安全移除（feat/native）"},
+		}, func(bool) {})
 	}
 	if *toasts {
 		toast.Show(c, toast.Toast{Title: "已归档会话", Description: "原生界面原型", Action: "撤销", OnAction: func() {}})

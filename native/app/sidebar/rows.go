@@ -1,6 +1,7 @@
 package sidebar
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strconv"
@@ -630,23 +631,27 @@ func (sb *side) regenerate(node string, info *nodev1.Session) {
 // remove deletes the session once the person confirmed, when the settings
 // ask to.
 func (sb *side) remove(node string, info *nodev1.Session) {
-	del := func() {
+	del := func(removeWorktree bool) {
 		sb.attempt("无法删除会话", func(ctx context.Context) error {
-			_, err := sb.act.Node(node).Sessions.DeleteSession(ctx, &nodev1.DeleteSessionRequest{Name: info.GetName()})
+			_, err := sb.act.Node(node).Sessions.DeleteSession(ctx, &nodev1.DeleteSessionRequest{Name: info.GetName(), RemoveWorktree: removeWorktree})
 			return err
 		}, nil)
 	}
 	if !sb.set.ConfirmDelete.Peek() && info.GetWorktreePath() == "" {
-		del()
+		del(false)
 		return
 	}
 	what, about := "会话", "对话记录会一起删除，无法恢复。"
 	if info.GetAgent() == "discussion" {
 		what, about = "讨论室", "讨论室记录会被删除，参与者的子会话将保留并自动归档。"
 	}
-	toast.Confirm(sb.c, toast.Request{Title: "删除" + what + "「" + info.GetTitle() + "」？", Description: about, Action: "删除", Destructive: true}, func(yes bool) {
+	r := toast.Request{Title: "删除" + what + "「" + info.GetTitle() + "」？", Description: about, Action: "删除", Destructive: true}
+	if info.GetWorktreePath() != "" {
+		r.Option = &toast.Option{Label: "同时清理 Git Worktree 目录", Description: "仅在无未提交改动时安全移除（" + cmp.Or(info.GetWorktreeBranch(), info.GetWorktreePath()) + "）"}
+	}
+	toast.ConfirmWithOption(sb.c, r, func(yes, removeWorktree bool) {
 		if yes {
-			del()
+			del(removeWorktree)
 		}
 	})
 }

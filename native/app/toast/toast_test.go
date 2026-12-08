@@ -61,6 +61,38 @@ func TestConfirmAnswersWithTheButtonOrEscapeAndHoldsTheShortcuts(t *testing.T) {
 	}
 }
 
+func TestConfirmTellsWhetherItsOptionWasTicked(t *testing.T) {
+	var got [][2]bool
+	tt := ui.NewTester(func() {
+		theme.Use()
+		c := ui.Current()
+		ui.Button("删除会话").OnClick(func() {
+			r := Request{Title: "删除这个会话？", Action: "删除", Destructive: true, Option: &Option{Label: "同时清理 Git Worktree 目录", Description: "仅在无未提交改动时安全移除"}}
+			ConfirmWithOption(c, r, func(yes, checked bool) { got = append(got, [2]bool{yes, checked}) })
+		})
+		Host()
+		keys.Root()
+	}, 900, 600)
+	tt.SetLocale(theme.Locale)
+	t.Cleanup(tt.Close)
+	// Unticked as it shows; ticked by a click; and a ticked one canceled is
+	// no choice made.
+	click(t, tt, "删除会话")
+	if !tt.HasText("仅在无未提交改动时安全移除") {
+		t.Fatalf("no option in %q", tt.Texts())
+	}
+	click(t, tt, "删除")
+	click(t, tt, "删除会话")
+	click(t, tt, "同时清理 Git Worktree 目录")
+	click(t, tt, "删除")
+	click(t, tt, "删除会话")
+	click(t, tt, "同时清理 Git Worktree 目录")
+	click(t, tt, "取消")
+	if want := [][2]bool{{true, false}, {true, true}, {false, false}}; len(got) != 3 || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Fatalf("answers %v, want %v", got, want)
+	}
+}
+
 func TestToastActionRunsAndCloses(t *testing.T) {
 	tt, _, undone, _ := window(t)
 	click(t, tt, "归档会话")
