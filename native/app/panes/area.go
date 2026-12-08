@@ -64,6 +64,13 @@ type Hooks struct {
 	Pill func(se *state.Session)
 	// OpenURL opens a URL typed in the launcher in the browser pane.
 	OpenURL func(p Props, url string)
+	// Servers follows the dev servers listening on the session's node, as the
+	// launcher lists them (useListeningPorts, sortListeningPorts); it is
+	// called as the launcher is made, and the list lasts as the launcher
+	// does. OpenServer opens one in the browser pane. Without Servers the
+	// launcher offers none.
+	Servers    func(p Props) func() []Server
+	OpenServer func(p Props, srv Server)
 }
 
 // Place is where the session of the panes shows: its pane of the split

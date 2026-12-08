@@ -29,6 +29,9 @@ type Shells struct {
 	terms map[string]*shell
 	// transport reaches the server of the WebSockets, over pipes.
 	transport http.RoundTripper
+	// browsers are the far end of the browser tabs, whose WebSockets the
+	// same server takes.
+	browsers *Browsers
 }
 
 // shell is a terminal's: all it printed, what was typed, the screen's size
@@ -52,7 +55,7 @@ func (a *actions) shells() *Shells {
 // newShells serves the WebSockets of the terminals until ctx ends, through
 // pipes its transport dials.
 func newShells(ctx context.Context) *Shells {
-	s := &Shells{terms: map[string]*shell{}}
+	s := &Shells{terms: map[string]*shell{}, browsers: newBrowsers()}
 	conns := make(chan net.Conn)
 	s.transport = &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		near, far := net.Pipe()
@@ -88,6 +91,10 @@ func (l listener) Addr() net.Addr { return &net.UnixAddr{Name: "fixture", Net: "
 // serve attaches a WebSocket to the terminal its start names, as the hub's
 // bridge does, and takes what it sends.
 func (s *Shells) serve(w http.ResponseWriter, r *http.Request) {
+	if isTabSocket(r) {
+		s.browsers.serve(w, r)
+		return
+	}
 	ws, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return

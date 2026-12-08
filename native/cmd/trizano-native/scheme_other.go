@@ -12,7 +12,8 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/1molchuan/trizano/native/app/filespane"
+	"github.com/1molchuan/trizano/native/app/browserpane"
+	"github.com/1molchuan/trizano/native/app/embed"
 	"github.com/1molchuan/trizano/native/client"
 	webembed "github.com/1molchuan/trizano/native/web/embed"
 )
@@ -23,8 +24,9 @@ var current atomic.Pointer[client.Hub]
 
 func setHub(h *client.Hub) { current.Store(h) }
 
-// registerScheme serves tzn://localhost/ for the web views of the files pane
-// (a PDF's viewer, a Word document's page): its embedded pages at /embed/,
+// registerScheme serves tzn://localhost/ for the web views of the panes of
+// embedded pages (the files pane's PDF viewer and Word page, the browser
+// pane's forwarded page): its embedded pages at /embed/,
 // and the hub's /nodes/ with the device's sign-in, which the pages never
 // hold: they ask for relative addresses, and the request goes out as the
 // program's own through the hub's client. It must run before the window.
@@ -50,6 +52,8 @@ func registerScheme() {
 	if err := mygo.Protocol.Handle("tzn", mux); err != nil {
 		log.Fatal(err)
 	}
+	// The forward page tells the program what the page it frames tells.
+	mygo.BindAs("Forward", &browserpane.ForwardBridge{})
 }
 
 // signedIn sends requests with the transport of the hub being signed in to,
@@ -60,7 +64,7 @@ func (signedIn) RoundTrip(r *http.Request) (*http.Response, error) {
 	return current.Load().HTTP.(*http.Client).Transport.RoundTrip(r)
 }
 
-// useWindow lets the files pane make web views of the window.
+// useWindow lets the panes of embedded pages make web views of the window.
 func useWindow(w *mygo.Window) {
-	filespane.NewWebView = func() (*mygo.WebView, error) { return w.NewWebView(mygo.WebViewOptions{}) }
+	embed.NewWebView = func() (*mygo.WebView, error) { return w.NewWebView(mygo.WebViewOptions{}) }
 }
