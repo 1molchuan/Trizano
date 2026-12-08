@@ -563,6 +563,126 @@ export default [
     },
   },
   {
+    name: "tasks-empty",
+    title: "后台任务窗格（快捷键），没有任务",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+Shift+B");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+Shift+B");
+      await n.still();
+    },
+  },
+  {
+    name: "tasks",
+    title: "后台任务窗格：一个后台命令",
+    web: async (w) => {
+      await w.open("后台任务");
+      await w.page.keyboard.press("Control+Shift+B");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("后台任务");
+      await n.page.keyboard.press("Control+Shift+B");
+      await n.still();
+    },
+  },
+  {
+    name: "tasks-open",
+    title: "后台任务窗格：展开命令，看它的输出",
+    web: async (w) => {
+      await w.open("后台任务");
+      await w.page.keyboard.press("Control+Shift+B");
+      await w.click("Run the dev server in the background");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("后台任务");
+      await n.page.keyboard.press("Control+Shift+B");
+      await n.click("Run the dev server in the background");
+      await n.still();
+    },
+  },
+  {
+    name: "tasks-agents",
+    title: "后台任务窗格：两个后台子智能体，展开一个",
+    web: async (w) => {
+      await w.open("后台子智能体");
+      await w.page.keyboard.press("Control+Shift+B");
+      await w.click("Scan backend");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("后台子智能体");
+      await n.page.keyboard.press("Control+Shift+B");
+      await n.click("Scan backend");
+      await n.still();
+    },
+  },
+  {
+    name: "sidechat",
+    title: "侧栏对话窗格（快捷键），还没有对话",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+Shift+K");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+Shift+K");
+      await n.still();
+    },
+  },
+  {
+    name: "sidechat-bound",
+    title: "侧栏对话窗格：对话着改文件的会话",
+    web: async (w) => {
+      await w.bindSide("置顶的会话", "改文件");
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+Shift+K");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.bindSide("置顶的会话", "改文件");
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+Shift+K");
+      await n.still();
+    },
+  },
+  {
+    name: "sidechat-prompt",
+    title: "侧栏对话窗格：对话着有提问的会话",
+    web: async (w) => {
+      await w.bindSide("置顶的会话", "提问");
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+Shift+K");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.bindSide("置顶的会话", "提问");
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+Shift+K");
+      await n.still();
+    },
+  },
+  {
+    name: "services",
+    title: "服务窗格（快捷键）：这台机器上监听的端口",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+Shift+V");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+Shift+V");
+      await n.still();
+    },
+  },
+  {
     name: "split",
     title: "向右分屏（快捷键，窄屏只显示一格）",
     web: async (w) => {

@@ -55,6 +55,17 @@ type actions struct {
 	whole map[string]*nodev1.Item
 	// stored are the attachments uploaded, by id.
 	stored map[string]stored
+	// ports are the nodes' listening ports (ports.go), and async whether
+	// calls run off the main thread (Async).
+	ports ports
+	async bool
+	// outputs are what GetTaskOutput answers, and stopped the tasks StopTask
+	// was asked to stop.
+	outputs     map[string]taskOutput
+	stopped     []string
+	stopFailure error
+	// withdrawn is the message an interrupt takes back, if any.
+	withdrawn *nodev1.UserMessage
 }
 
 // stored is an attachment uploaded to the fixture's nodes.
@@ -175,6 +186,31 @@ func (a *actions) connect() {
 		Name: "sessions/s2/tasks/k1", Kind: nodev1.TaskKind_TASK_KIND_SHELL, Title: "go test -race ./...",
 		State: nodev1.TaskState_TASK_STATE_RUNNING, Background: true, Stoppable: true, CreateTime: timestamppb.New(now.Add(-2 * time.Minute)),
 	})})
+	// What s2 ran before: a test that passed, one that failed and a server
+	// stopped by hand, with the output the first one left.
+	mac.Tasks.Set(append(mac.Tasks.Peek(),
+		state.NewNamed(&nodev1.Task{
+			Name: "sessions/s2/tasks/k3", Kind: nodev1.TaskKind_TASK_KIND_SHELL, Title: "go vet ./...", Summary: "没有发现问题",
+			State: nodev1.TaskState_TASK_STATE_COMPLETED, Background: true, CreateTime: timestamppb.New(now.Add(-20 * time.Minute)), EndTime: timestamppb.New(now.Add(-19 * time.Minute)),
+		}),
+		state.NewNamed(&nodev1.Task{
+			Name: "sessions/s2/tasks/k4", Kind: nodev1.TaskKind_TASK_KIND_SHELL, Title: "pnpm build", Summary: "构建失败：退出码 1",
+			State: nodev1.TaskState_TASK_STATE_FAILED, Background: true, CreateTime: timestamppb.New(now.Add(-15 * time.Minute)), EndTime: timestamppb.New(now.Add(-14*time.Minute - 30*time.Second)),
+		}),
+		state.NewNamed(&nodev1.Task{
+			Name: "sessions/s2/tasks/k5", Kind: nodev1.TaskKind_TASK_KIND_SHELL, Title: "vite dev server",
+			State: nodev1.TaskState_TASK_STATE_STOPPED, Background: true, CreateTime: timestamppb.New(now.Add(-40 * time.Minute)), EndTime: timestamppb.New(now.Add(-30 * time.Minute)),
+		})))
+	a.outputs = map[string]taskOutput{
+		"sessions/s2/tasks/k1": {text: "=== RUN   TestSession\n\x1b[32m--- PASS\x1b[0m: TestSession (0.12s)\n=== RUN   TestSync\n"},
+		"sessions/s2/tasks/k3": {text: "ok  \tgithub.com/1molchuan/trizano/server/hub\t0.8s\n"},
+	}
+	// The servers the nodes listen with.
+	a.ports.of("mac-mini").list = []*nodev1.ListeningPort{
+		{Port: 5733, Pid: 4821, Process: "node", Cwd: "/Users/me/trizano/web", Workspace: "workspaces/trizano", Name: "Trizano · Vite"},
+		{Port: 47900, Pid: 4790, Process: "trizano-carbon", Cwd: "/Users/me/trizano", Workspace: "workspaces/trizano", Name: ":47900"},
+		{Port: 8080, Pid: 5110, Process: "python3", Cwd: "/Users/me/projects/alpha/", Name: "alpha"},
+	}
 	mac.RateLimits.Set(macLimits(now))
 	vps.RateLimits.Set(vpsLimits(now))
 	m.Nodes.Set([]*state.Node{mac, vps, home})
@@ -532,7 +568,7 @@ func (images) RoundTrip(req *http.Request) (*http.Response, error) {
 // other methods of these, panic when called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{URL: hubURL + "/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}}
+	return &state.NodeClients{URL: hubURL + "/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}, Ports: a.portsClient(id)}
 }
 
 // RoundTrip is the hub's HTTP for the nodes' attachments: a POST to
@@ -567,7 +603,8 @@ func (a *actions) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // scope is the Scope of a component: fn runs at once, on the main thread,
-// as the fixture's clients answer from memory, and done right after it.
+// as the fixture's clients answer from memory, and done right after it;
+// after Async, off the main thread as a hub's do.
 type scope struct {
 	a   *actions
 	ctx context.Context
@@ -581,6 +618,21 @@ func (a *actions) Scope() state.Scope {
 
 func (s scope) Do(fn func(ctx context.Context) error, done func(err error)) func() {
 	ctx, cancel := context.WithCancel(s.ctx)
+	if s.a.async {
+		go func() {
+			err := fn(ctx)
+			s.a.c.Post(func() {
+				switch {
+				case ctx.Err() != nil:
+				case done != nil:
+					done(err)
+				case err != nil:
+					s.a.m.Report(err)
+				}
+			})
+		}()
+		return cancel
+	}
 	err := fn(ctx)
 	if done != nil {
 		done(err)
@@ -641,6 +693,18 @@ func (s sessions) CreateSession(_ context.Context, req *nodev1.CreateSessionRequ
 		s.a.Send(key, req.GetText())
 	}
 	return &nodev1.CreateSessionResponse{Session: info}, nil
+}
+
+// ForkSession makes a session of the source's workspace and agent, with an
+// empty timeline.
+func (s sessions) ForkSession(_ context.Context, req *nodev1.ForkSessionRequest) (*nodev1.ForkSessionResponse, error) {
+	s.a.next++
+	info := proto.Clone(s.a.m.Session(state.KeyOf(s.n.ID, req.GetSession())).Info.Peek()).(*nodev1.Session)
+	info.Name, info.Title, info.State, info.QueuedMessages = fmt.Sprintf("sessions/n%d", s.a.next), req.GetTitle(), nodev1.SessionState_SESSION_STATE_IDLE, nil
+	info.CreateTime, info.UpdateTime = timestamppb.Now(), timestamppb.Now()
+	s.n.PutSession(info)
+	s.a.m.Timeline(state.KeyOf(s.n.ID, info.Name)).Loaded.Set(true)
+	return &nodev1.ForkSessionResponse{Session: info}, nil
 }
 
 func (s sessions) UpdateSession(_ context.Context, req *nodev1.UpdateSessionRequest) (*nodev1.UpdateSessionResponse, error) {
@@ -753,7 +817,7 @@ func (s sessions) SendMessage(_ context.Context, req *nodev1.SendMessageRequest)
 // Interrupt stops the turn and keeps it.
 func (s sessions) Interrupt(_ context.Context, req *nodev1.InterruptRequest) (*nodev1.InterruptResponse, error) {
 	s.a.Interrupt(state.KeyOf(s.n.ID, req.GetSession()))
-	return &nodev1.InterruptResponse{}, nil
+	return &nodev1.InterruptResponse{WithdrawnMessage: s.a.withdrawn}, nil
 }
 
 // unqueue takes a message out of a session's queue, and returns it and

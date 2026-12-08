@@ -18,7 +18,7 @@ const seed = JSON.parse(readFileSync(`${work}/seed.json`, "utf8"));
 const now = new Date(Date.parse(seed.at) + 2 * 3600_000);
 const sizes = { wide: { width: 1200, height: 800 }, narrow: { width: 390, height: 844 } };
 // 15 s outlasts loading the native client's WebAssembly, the slowest step.
-const timeout = 15_000;
+const timeout = Number(process.env.PARITY_TIMEOUT ?? 15_000);
 mkdirSync(out, { recursive: true });
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? "/usr/bin/chromium", args: ["--no-sandbox"] });
@@ -46,6 +46,12 @@ const both = (page, settle) => ({
       data: { session: `sessions/${seed.sessions[title]}`, text },
     });
     if (!res.ok()) throw new Error(`send: ${res.status()} ${await res.text()}`);
+  },
+  // bindSide makes the side chat of a seeded session talk to another seeded
+  // one, as if it had made it, in the tab's session storage.
+  async bindSide(title, sideTitle) {
+    const key = `trizano:sidechat:${node}/sessions/${seed.sessions[title]}`;
+    await page.addInitScript(([k, v]) => sessionStorage.setItem(k, v), [key, `sessions/${seed.sessions[sideTitle]}`]);
   },
   // top scrolls the open session to its top, with the wheel over its middle.
   async top() {

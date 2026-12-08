@@ -48,6 +48,8 @@
 //	--card                  Card
 //	--popover               Popover
 //	--muted                 Muted
+//	--card-fill             CardFill
+//	--message-surface, --message-foreground  Message, MessageForeground
 //	--border-line           Divider
 //	--input                 Input
 //	--code-background       Code

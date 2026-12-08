@@ -22,11 +22,14 @@ import (
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/seen"
+	"github.com/1molchuan/trizano/native/app/servicespane"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/sidebar"
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
+	"github.com/1molchuan/trizano/native/app/sidechat"
 	"github.com/1molchuan/trizano/native/app/stage"
 	"github.com/1molchuan/trizano/native/app/store"
+	"github.com/1molchuan/trizano/native/app/taskspane"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -248,6 +251,7 @@ func (sh *shell) show(m *state.App, act state.Actions, p page) {
 // still to come says so.
 func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 	c := ui.Current()
+	installPanes(c)
 	return stage.Hooks{
 		Hooks: panes.Hooks{
 			Sidebar: panes.Sidebar{
@@ -347,6 +351,31 @@ func (sh *shell) sidebarHooks(c *ui.Context) sidebar.Hooks {
 		Scripts:        func(string, *nodev1.Workspace) { later() },
 		TerminalWindow: func(string, string) { later() },
 	}
+}
+
+// installPanes gives the side panes what they ask of panes and dialogs still
+// to come: each says so.
+func installPanes(c *ui.Context) {
+	later := func() { migrating(c) }
+	noMedia := func(panes.Props, string, bool) string { return "" }
+	taskspane.Install(taskspane.Hooks{
+		OpenFile:   func(panes.Props, string, int) { later() },
+		RunCommand: func(panes.Props, string, bool) { later() },
+		Media:      noMedia,
+	})
+	sidechat.Install(sidechat.Hooks{
+		OpenFile:   func(panes.Props, string, int) { later() },
+		RunCommand: func(panes.Props, string, bool) { later() },
+		Media:      noMedia,
+		// The panel of what the side agent asks is the composer's, still to come.
+		Prompt: sidechat.Prompt{Pending: func(*state.Session) bool { return false }, Attached: func(*state.Session, string) {}},
+	})
+	servicespane.Install(servicespane.Hooks{
+		OpenInBrowser: func(_ panes.Props, _, _, _ string, done func()) {
+			later()
+			done()
+		},
+	})
 }
 
 // timelineHooks are what the timeline asks of panes and dialogs still to

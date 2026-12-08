@@ -1,0 +1,156 @@
+package sidechat
+
+import (
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/layout"
+	"github.com/1molchuan/trizano/native/app/settings"
+	"github.com/1molchuan/trizano/native/app/theme"
+)
+
+var (
+	// The input sits under a rule, p-2.
+	foot = s.Of(s.NoShrink(true), s.Padding(8), s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.Divider))
+	// The box is rounded-xl border-input bg-card px-2.5 py-1.5, its top
+	// square under a panel.
+	box    = s.Of(s.Direction(s.Horizontal), s.Align(s.End), s.Gap(6), s.Padding(6, 10), s.Radius(theme.RadiusXL), s.BorderWidth(1), s.BorderColor(theme.Input), s.Background(theme.Card))
+	joined = s.Radius(0, 0, theme.RadiusXL, theme.RadiusXL)
+	// The panel is rounded-t-xl, open below, at most half the pane.
+	panel    = s.Of(s.MaxHeight(260), s.Radius(theme.RadiusXL, theme.RadiusXL, 0, 0), s.BorderWidth(1, 1, 0, 1), s.BorderColor(theme.Input), s.Background(theme.Card), s.Padding(0, 0, 8, 0), theme.TextXS)
+	noShadow = s.Shadow([]s.BoxShadow{})
+	// The field grows with its text, one line to five, text-xs leading-relaxed.
+	field = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(28), s.Padding(4, 0), s.BorderWidth(0), s.Background(s.Transparent), noShadow, theme.TextXS, s.FixedLineHeight(19.5),
+		s.PlaceholderColor(theme.Placeholder), s.Hover(), s.Focused(s.BorderWidth(0), noShadow))
+	// The buttons are size-6.
+	send    = s.Of(theme.Primary, theme.ButtonIconXS, s.NoShrink(true), s.Disabled(s.Opacity(0.5), s.Cursor(s.CursorDefault)))
+	stop    = s.Of(theme.Outline, theme.ButtonIconXS, s.NoShrink(true))
+	chip    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.AlignSelf(s.Start), s.Padding(2, 2, 2, 8), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(theme.Card), theme.Text2XS)
+	toggle  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Cursor(s.CursorPointer))
+	listed  = s.Of(s.MaxHeight(160), s.Gap(2), s.Padding(4), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(theme.Card))
+	excerpt = s.Of(s.Grow(1), s.MinWidth(0), s.Padding(4, 6), s.Radius(theme.RadiusSM), theme.Text2XS, s.TextColor(s.Palette.Text.Alpha(0.9)), s.SingleLine(true), s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(s.Palette.SurfaceHover)))
+	small = s.Of(s.Width(20), s.Height(20), s.NoShrink(true), s.Radius(theme.RadiusSM), s.TextColor(s.Palette.TextMuted), s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
+	turned = s.Rotate(180)
+)
+
+// pulsing is animate-pulse, which the stop button does while it stops.
+func pulsing() s.Attr {
+	return ui.LiveOpacity(ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: time.Second, Value: 0.5}, {At: 2 * time.Second, Value: 1}}, ui.KeyframeOptions{Repeat: ui.RepeatForever}))
+}
+
+// excerptOf is an excerpt flattened to a line of at most n characters.
+func excerptOf(quote string, n int) string {
+	flat := strings.Join(strings.Fields(quote), " ")
+	if utf8.RuneCountInString(flat) <= n {
+		return flat
+	}
+	return string([]rune(flat)[:n-1]) + "…"
+}
+
+// footer is what is under the messages: the excerpts to ask about, the panel
+// of what the agent asks, and the input with the button that sends or stops.
+func (k *chat) footer() {
+	scope := k.p.Scope
+	qs := k.quotes.Signal(scope)
+	pending := func() bool { return k.hooks.Prompt.Pending(k.side.Get()) }
+	blank := func() bool { return strings.TrimSpace(k.text.Get()) == "" }
+	ui.Column().Style(foot).Children(func() {
+		ui.Show(func() bool { return len(qs.Get()) > 0 }, k.chips)
+		ui.Show(pending, func() {
+			ui.Box().Style(panel).Children(func() { k.hooks.Prompt.Attached(k.side.Peek(), k.dscope) })
+		})
+		ui.Row().Style(box, s.When(pending, joined)).Children(func() {
+			placeholder := func() string {
+				switch {
+				case pending():
+					return "回答侧栏智能体的提问…"
+				case k.running.Get():
+					return "侧栏智能体正在工作…"
+				case len(qs.Get()) > 0:
+					return "就所选片段提问…"
+				case k.name.Get() != "":
+					return "继续侧栏追问…"
+				}
+				return "输入独立问题，回车发送…"
+			}
+			input := ui.TextArea(k.text).Lines(1, 5).Placeholder(placeholder).OnTextKey(func(ev ui.TextKey) bool {
+				if ev.Key != ui.KeyEnter || ev.Mods&ui.Shift != 0 || settings.Use().SendShortcut.Peek() != settings.SendOnEnter && ev.Mods&ui.Cmd == 0 {
+					return false
+				}
+				k.send()
+				return true
+			}).Label("侧栏输入").Style(field)
+			// Asked for, the pane takes the keyboard.
+			ui.Watch(func() bool { return k.ps.View(scope).Asked == layout.Sidechat }, func(asked, _ bool) {
+				if asked {
+					input.Focus()
+					k.ps.Focused(scope)
+				}
+			})
+			ui.DynamicOn(func() bool { return k.running.Get() && k.name.Get() != "" }, func(stopping bool) {
+				if !stopping {
+					ui.Button("").Label("发送").Style(send).Disabled(func() bool { return blank() || k.busy.Get() }).OnClick(k.send).Children(func() { icon.Of(icon.ArrowUp, 14) })
+					return
+				}
+				ui.DynamicOn(func() bool { return k.stops.Get() > 0 }, func(forcing bool) {
+					say := func() string { return cond(forcing, "正在停止… 再按一次强制结束", "停止侧栏对话") }
+					b := ui.Button("").Label(say).Tooltip(say).Style(stop).OnClick(k.stop).Children(func() { icon.Of(icon.Stop, 12) })
+					if forcing {
+						b.Style(pulsing())
+					}
+				})
+			})
+		})
+	})
+}
+
+func cond(ok bool, yes, no string) string {
+	if ok {
+		return yes
+	}
+	return no
+}
+
+// chips folds the excerpts to ask about into one chip that opens their
+// list; each leads back to where it was said in the conversation.
+func (k *chat) chips() {
+	scope := k.p.Scope
+	qs := k.quotes.Signal(scope)
+	open := ui.NewSignal(false)
+	jump := func(item string) {
+		// A pane over the conversation steps aside so the jump shows.
+		if k.ps.View(scope).Mode != layout.ModeColumns {
+			k.ps.SetAway(scope, true)
+		}
+		k.ps.ShowInTimeline(scope, item)
+	}
+	ui.Column().Style(s.Gap(4), s.Margin(0, 0, 6, 0)).Children(func() {
+		ui.Show(open, func() {
+			ui.ScrollView().Style(listed).Label("已选文本片段").Children(func() {
+				ui.Column().Style(s.Gap(2)).Children(func() {
+					ui.For(qs, func(q Quote) string { return q.ID }, func(q Quote) {
+						ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+							ui.Button("").Label(excerptOf(q.Text, 80)).Tooltip(q.Text).Style(excerpt).OnClick(func() { jump(q.ItemID) }).Children(func() { ui.Text(excerptOf(q.Text, 80)) })
+							ui.Button("").Label("移除片段").Style(small).OnClick(func() { k.quotes.Remove(scope, q.ID) }).Children(func() { icon.Of(icon.X, 12) })
+						})
+					})
+				})
+			})
+		})
+		ui.Row().Style(chip).Children(func() {
+			ui.ButtonBase().Style(toggle).Label("已选文本片段").OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
+				icon.Of(icon.Quote, 12).Style(s.TextColor(s.Palette.TextMuted))
+				ui.Text(func() string { return itoa(len(qs.Get())) + " 个已选文本片段" })
+				icon.Of(icon.ChevronDown, 12).Style(s.TextColor(s.Palette.TextMuted), s.When(open.Get, turned))
+			})
+			ui.Button("").Label("移除全部片段").Style(small).OnClick(func() { k.quotes.Clear(scope) }).Children(func() { icon.Of(icon.X, 12) })
+		})
+	})
+}

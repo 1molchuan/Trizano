@@ -1,0 +1,535 @@
+package sidechat
+
+// The side chat pane, as a user sees it (each test is a line):
+//
+//  1. With no side session the pane says what it is for and offers to fork
+//     one from the session (TestFirstScreen).
+//  2. The fork button waits while the session runs (TestForkWaitsWhileRunning).
+//  3. Forking makes a session "· 侧栏追问" of the session and binds it, and
+//     "在主视图打开" appears (TestForkBinds).
+//  4. A first question makes a session with the session's workspace, agent,
+//     model and mode, titled "· 侧栏", sends the question and empties the
+//     input; the reply shows in the pane (TestFirstQuestionCreatesSession).
+//  5. A second question goes to the same session (TestFollowUp).
+//  6. Enter sends and Shift+Enter breaks the line; with "mod-enter" Enter breaks
+//     the line and Cmd+Enter sends (TestSendKeys).
+//  7. The send button waits for text; while the side agent runs it is a stop
+//     button, which stops it and takes back a message that held nothing but
+//     thinking (TestStopWhileRunning).
+//  8. The messages show in their short forms: the person's in a bubble, the
+//     agent's as Markdown, a tool call a line, a prompt a line saying whether it
+//     waits (TestMessageKinds).
+//  9. The agent at work says it thinks (TestThinking).
+// 10. "在主视图打开" goes to the side session's page (TestOpenInMainView).
+// 11. "新建空白侧栏对话" goes back to the first screen, and the pane forgets the
+//     session (TestNewBlank).
+// 12. The side session is remembered for this window, and what was typed and
+//     not sent stays (TestRemembersSessionAndDraft).
+// 13. A quote asked about folds into a chip that opens their list, each leading
+//     back to where it was said, removed one by one or all; the question
+//     goes with it as quoted text, and the quotes go (TestQuotes).
+// 14. Asking about a quote takes the keyboard (TestAskTakesKeyboard).
+// 15. What the side session says counts as seen (TestSeen).
+// 16. What the side agent asks shows over the input, which joins it
+//     (TestPromptPanel).
+// 17. A message that changes changes its own row, and makes nothing
+//     (TestChangeMakesNothing).
+// 18. On a phone the pane shows alone in a sheet (TestPhoneSheet).
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/1molchuan/trizano/native/app/composer"
+	"github.com/1molchuan/trizano/native/app/keys"
+	"github.com/1molchuan/trizano/native/app/layout"
+	"github.com/1molchuan/trizano/native/app/nav"
+	"github.com/1molchuan/trizano/native/app/overlay"
+	"github.com/1molchuan/trizano/native/app/panes"
+	"github.com/1molchuan/trizano/native/app/seen"
+	"github.com/1molchuan/trizano/native/app/settings"
+	"github.com/1molchuan/trizano/native/app/stage"
+	"github.com/1molchuan/trizano/native/app/store"
+	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/toast"
+	"github.com/1molchuan/trizano/native/fixture"
+	"github.com/1molchuan/trizano/native/state"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+)
+
+// TestMain keeps the store the views write in a directory of the tests'.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "sidechat-test")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("XDG_CONFIG_HOME", dir)
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+const scope1 = "mac-mini/sessions/s1"
+
+var (
+	s1 = state.SessionKey{Node: "mac-mini", Session: "s1"}
+	s2 = state.SessionKey{Node: "mac-mini", Session: "s2"}
+)
+
+type rig struct {
+	t       *testing.T
+	tt      *ui.Tester
+	m       *state.App
+	act     state.Actions
+	ps      *layout.Panes
+	nav     *nav.Nav
+	st      *store.Store
+	pending *ui.Signal[bool]
+	quotes  *Quotes
+	set     *settings.Settings
+	seen    *seen.Seen
+	drafts  *composer.Drafts
+	// panel counts the times the panel of a prompt was made.
+	panel int
+}
+
+// newRig is the stage over the sample data with the pane installed, showing
+// key's session; bound is the side session it remembers, if any.
+func newRig(t *testing.T, key state.SessionKey, w, h float32, bound string) *rig {
+	r := &rig{t: t}
+	r.tt = ui.NewTester(func() {
+		theme.Use()
+		r.st = store.Use()
+		for _, k := range []string{layout.SplitStorageKey, layout.PanesStorageKey} {
+			r.st.Local.Remove(k)
+		}
+		r.st.Session.Remove(sideKey(key.Node + "/sessions/" + key.Session))
+		r.st.Session.Remove("trizano:draft:" + draftScope(key.Node+"/sessions/"+key.Session))
+		if bound != "" {
+			r.st.Session.Set(sideKey(key.Node+"/sessions/"+key.Session), bound)
+		}
+		r.m, r.nav = state.New(), nav.Use()
+		r.act = fixture.NewInstant(r.m)
+		r.ps, r.quotes, r.set, r.seen, r.drafts = panes.Use(), UseQuotes(), settings.Use(), seen.Use(), composer.UseDrafts()
+		r.pending = ui.NewSignal(false)
+		stage.Keep(r.m, r.act)
+		Install(Hooks{
+			OpenFile:   func(panes.Props, string, int) {},
+			RunCommand: func(panes.Props, string, bool) {},
+			Media:      func(panes.Props, string, bool) string { return "" },
+			Prompt: Prompt{
+				Pending:  func(*state.Session) bool { return r.pending.Get() },
+				Attached: func(*state.Session, string) { r.panel++; ui.Text("有问题要回答") },
+			},
+		})
+		hooks := stage.Hooks{
+			Hooks: panes.Hooks{
+				Sidebar: panes.Sidebar{Away: func() bool { return true }, Open: func() bool { return false }, Fold: func(bool) {}, Drawer: func(bool) {}, Trigger: func() {}},
+				Pill:    func(*state.Session) {},
+				OpenURL: func(panes.Props, string) {},
+			},
+			Header:     func(state.SessionKey, *stage.Pane, func()) { ui.Text("头部") },
+			Timeline:   func(state.SessionKey) { ui.Text("时间线").Style(s.Grow(1)) },
+			Composer:   func(state.SessionKey) {},
+			NewSession: func(layout.Hints, *stage.Pane, func(state.SessionKey)) {},
+		}
+		r.nav.View(func() { stage.View(r.m, r.act, hooks) })
+		r.nav.Go(nav.SessionOf(key))
+		keys.Root()
+		overlay.Root()
+		toast.Viewport()
+		toast.Host()
+	}, w, h)
+	r.tt.SetLocale(theme.Locale)
+	// What an earlier test left unsent is gone.
+	r.drafts.Update(draftScope(key.Node+"/sessions/"+key.Session), func(composer.Draft) composer.Draft { return composer.Draft{} })
+	r.quotes.Clear(key.Node + "/sessions/" + key.Session)
+	r.set.SendShortcut.Set(settings.SendOnEnter)
+	t.Cleanup(func() {
+		if u := r.tt.Untracked(); len(u) > 0 {
+			t.Errorf("read once: %v", u)
+		}
+		r.tt.Close()
+	})
+	r.tt.Frame()
+	return r
+}
+
+func (r *rig) show() {
+	r.ps.Open(scope1, layout.Sidechat)
+	r.tt.Frame()
+	r.tt.Frame()
+}
+
+// placeholder checks what the input asks for.
+func (r *rig) placeholder(want string) {
+	r.t.Helper()
+	if a, ok := r.tt.AccessNamed("侧栏输入"); !ok || a.Placeholder != want {
+		r.t.Errorf("the input asks %q, want %q", a.Placeholder, want)
+	}
+}
+
+func (r *rig) has(text string) bool { return r.tt.HasText(text) }
+
+func (r *rig) click(label string) {
+	r.t.Helper()
+	if err := r.tt.Click(label); err != nil {
+		r.t.Fatalf("%v; texts %q", err, r.tt.Texts())
+	}
+	r.tt.Frame()
+}
+
+// ask types a question and sends it with Enter.
+func (r *rig) ask(text string) {
+	r.t.Helper()
+	r.click("侧栏输入")
+	r.tt.Type(text)
+	r.tt.Key(0, ui.KeyEnter)
+	r.tt.Frame()
+}
+
+// side is the session the pane made, with the title ending in suffix.
+func (r *rig) side(suffix string) *state.Session {
+	for _, se := range r.m.Nodes.Peek()[0].Sessions.Peek() {
+		if strings.HasSuffix(se.Info.Peek().GetTitle(), suffix) {
+			return se
+		}
+	}
+	return nil
+}
+
+func TestFirstScreen(t *testing.T) {
+	r := newRig(t, s1, 1400, 800, "")
+	r.show()
+	for _, text := range []string{"不污染主会话上下文的独立追问", "基于当前上下文分叉追问", "在下方直接提问会新建独立会话"} {
+		if !r.has(text) {
+			t.Errorf("no %q in %q", text, r.tt.Texts())
+		}
+	}
+	r.placeholder("输入独立问题，回车发送…")
+	if r.has("在主视图打开") {
+		t.Error("a way to open a session there is none of")
+	}
+}
+
+func TestForkWaitsWhileRunning(t *testing.T) {
+	r := newRig(t, s2, 1400, 800, "")
+	r.ps.Open("mac-mini/sessions/s2", layout.Sidechat)
+	r.tt.Frame()
+	if a, ok := r.tt.AccessNamed("基于当前上下文分叉追问"); !ok || !a.Disabled {
+		t.Errorf("the fork button of a running session: %+v", a)
+	}
+}
+
+func TestForkBinds(t *testing.T) {
+	r := newRig(t, s1, 1400, 800, "")
+	r.show()
+	r.click("基于当前上下文分叉追问")
+	if r.side("· 侧栏追问") == nil {
+		t.Fatal("no session made")
+	}
+	if !r.has("在主视图打开") || r.has("不污染主会话上下文的独立追问") {
+		t.Errorf("after forking: %q", r.tt.Texts())
+	}
+}
+
+func TestFirstQuestionCreatesSession(t *testing.T) {
+	r := newRig(t, s1, 1400, 800, "")
+	r.show()
+	r.ask("这个函数是做什么的？")
+	se := r.side("· 侧栏")
+	if se == nil {
+		t.Fatal("no session made")
+	}
+	info := se.Info.Peek()
+	if info.GetWorkspace() != "workspaces/trizano" || info.GetAgent() != "claude" || info.GetTitle() != "原生界面原型 · 侧栏" {
+		t.Errorf("session %+v", info)
+	}
+	if !r.has("这个函数是做什么的？") || !r.has("收到。下面是一个") {
+		t.Errorf("the question and the reply show: %q", r.tt.Texts())
+	}
+	if r.tt.Focused("侧栏输入") && r.has("这个函数是做什么的？") {
+		a, _ := r.tt.AccessNamed("侧栏输入")
+		if a.Value != "" {
+			t.Errorf("the input keeps %q", a.Value)
+		}
+	}
+}
+
+func TestFollowUp(t *testing.T) {
+	r := newRig(t, s1, 1400, 800, "")
+	r.show()
+	r.ask("第一问")
+	before := len(r.m.Nodes.Peek()[0].Sessions.Peek())
+	r.ask("第二问")
+	if got := len(r.m.Nodes.Peek()[0].Sessions.Peek()); got != before {
+		t.Errorf("a second question made a session: %d sessions, was %d", got, before)
+	}
+	if !r.has("第二问") {
+		t.Errorf("texts %q", r.tt.Texts())
+	}
+	r.placeholder("继续侧栏追问…")
+}
+
+func TestSendKeys(t *testing.T) {
+	r := newRig(t, s1, 1400, 800, "")
+	r.show()
+	r.click("侧栏输入")
+	r.tt.Type("第一行")
+	r.tt.Key(ui.Shift, ui.KeyEnter)
+	r.tt.Type("第二行")
+	if r.side("· 侧栏") != nil {
+		t.Fatal("Shift+Enter sent")
+	}
+	r.set.SendShortcut.Set(settings.SendOnModEnter)
+	r.tt.Key(0, ui.KeyEnter)
+	if r.side("· 侧栏") != nil {
+		t.Fatal("Enter sent with mod-enter")
+	}
+	r.tt.Key(ui.Cmd, ui.KeyEnter)
+	r.tt.Frame()
+	if r.side("· 侧栏") == nil {
+		t.Error("Cmd+Enter did not send")
+	}
+}
+
+func TestStopWhileRunning(t *testing.T) {
+	r := newRig(t, s1, 1400, 800, "s2")
+	r.show()
+	// s2 is running: the button stops it, and its message that held only
+	// thinking comes back to the input.
+	if a, ok := r.tt.AccessNamed("停止侧栏对话"); !ok || a.Disabled {
+		t.Fatalf("no stop button: %q", r.tt.Texts())
+	}
+	fixture.WithdrawOnInterrupt(r.act, "收回来的话")
+	r.click("停止侧栏对话")
+	if a, ok := r.tt.AccessNamed("发送"); !ok || a.Disabled {
+		t.Errorf("after stopping, a send button with text to send: %q", r.tt.Texts())
+	}
+	if a, _ := r.tt.AccessNamed("侧栏输入"); a.Value != "收回来的话" {
+		t.Errorf("the input holds %q", a.Value)
+	}
+}
+
+func TestSendWaitsForText(t *testing.T) {
+	r := newRig(t, s1, 1400, 800, "")
+	r.show()
+	if a, ok := r.tt.AccessNamed("发送"); !ok || !a.Disabled {
+		t.Fatalf("send with nothing to send: %+v", a)
+	}
+	r.click("侧栏输入")
+	r.tt.Type("你好")
+	if a, _ := r.tt.AccessNamed("发送"); a.Disabled {
+		t.Error("send waits with text to send")
+	}
+	r.click("发送")
+	if r.side("· 侧栏") == nil {
+		t.Error("the button did not send")
+	}
+}
+
+func TestMessageKinds(t *testing.T) {
+	// s3 holds a message, tool calls, a reply and a question waiting.
+	r := newRig(t, s1, 1400, 1600, "s3")
+	r.show()
+	for _, text := range []string{"把时间线换成原生列表，然后跑一下测试。", "native/app/timeline/timeline.go", "go test ./...", "等待你的回应：智能体有问题", "示例回复"} {
+		if !r.has(text) {
+			t.Errorf("no %q in %q", text, r.tt.Texts())
+		}
+	}
+	// Reasoning and to-dos have no place in a side chat.
+	if r.has("先看现有的列表实现") || r.has("跑测试") {
+		t.Errorf("what has no place shows: %q", r.tt.Texts())
+	}
+	r.m.Timeline(state.SessionKey{Node: "mac-mini", Session: "s3"}).Items.Peek()[0].Value.Peek()
+	r.act.Answer(state.SessionKey{Node: "mac-mini", Session: "s3"}, lastPrompt(r.m), state.Answer{Option: "skip"})
+	r.tt.Frame()
+	if !r.has("已回应：智能体有问题") {
+		t.Errorf("an answered prompt: %q", r.tt.Texts())
+	}
+}
+
+func lastPrompt(m *state.App) string {
+	id := ""
+	for _, it := range m.Timeline(state.SessionKey{Node: "mac-mini", Session: "s3"}).Items.Peek() {
+		if it.Value.Peek().GetPrompt() != nil {
+			id = it.ID
+		}
+	}
+	return id
+}
+
+func TestThinking(t *testing.T) {
+	r := newRig(t, s1, 1400, 800, "s2")
+	r.show()
+	if !r.has("正在思考…") {
+		t.Fatalf("no thinking line: %q", r.tt.Texts())
+	}
+	r.pending.Set(true)
+	r.tt.Frame()
+	if r.has("正在思考…") {
+		t.Error("it thinks while it asks")
+	}
+}
+
+func TestOpenInMainView(t *testing.T) {
+	r := newRig(t, s1, 1400, 800, "s3")
+	r.show()
+	r.click("在主视图打开")
+	if got := r.nav.Current().String(); got != "/s/mac-mini/s3" {
+		t.Errorf("at %q", got)
+	}
+}
+
+func TestNewBlank(t *testing.T) {
+	r := newRig(t, s1, 1400, 800, "s3")
+	r.show()
+	r.click("新建空白侧栏对话")
+	if !r.has("不污染主会话上下文的独立追问") || r.has("在主视图打开") {
+		t.Errorf("after a blank one: %q", r.tt.Texts())
+	}
+	if _, ok := r.st.Session.Get(sideKey(scope1)); ok {
+		t.Error("the session is still remembered")
+	}
+}
+
+func TestRemembersSessionAndDraft(t *testing.T) {
+	r := newRig(t, s1, 1400, 800, "")
+	r.show()
+	r.ask("记住我")
+	r.click("侧栏输入")
+	r.tt.Type("还没发的话")
+	r.ps.Close(scope1, layout.Sidechat)
+	r.tt.Frame()
+	r.show()
+	if !r.has("记住我") {
+		t.Errorf("the side session is forgotten: %q", r.tt.Texts())
+	}
+	if a, _ := r.tt.AccessNamed("侧栏输入"); a.Value != "还没发的话" {
+		t.Errorf("the draft is %q", a.Value)
+	}
+}
+
+func TestQuotes(t *testing.T) {
+	r := newRig(t, s1, 1400, 800, "")
+	r.show()
+	q := r.quotes
+	q.Ask(r.ps, scope1, "item-1", "第一段引用")
+	q.Ask(r.ps, scope1, "item-2", "第二段\n引用")
+	r.tt.Frame()
+	if !r.has("2 个已选文本片段") {
+		t.Fatalf("the chip: %q", r.tt.Texts())
+	}
+	r.placeholder("就所选片段提问…")
+	r.click("已选文本片段")
+	if !r.has("第二段 引用") {
+		t.Fatalf("the list: %q", r.tt.Texts())
+	}
+	r.click("第一段引用")
+	if j, ok := r.ps.TimelineJump(scope1); !ok || j.ItemID != "item-1" {
+		t.Errorf("jump %+v %v", j, ok)
+	}
+	r.tt.Click("移除片段")
+	r.tt.Frame()
+	if !r.has("1 个已选文本片段") {
+		t.Fatalf("after removing one: %q", r.tt.Texts())
+	}
+	r.ask("它们说了什么？")
+	se := r.side("· 侧栏")
+	if se == nil {
+		t.Fatal("no session made")
+	}
+	var sent string
+	for _, it := range r.m.Timeline(se.Key).Items.Peek() {
+		if u := it.Value.Peek().GetUser(); u != nil {
+			sent = u.GetText()
+		}
+	}
+	if sent != "[引用]\n> 第二段\n> 引用\n\n它们说了什么？" {
+		t.Errorf("sent %q", sent)
+	}
+	if r.has("个已选文本片段") {
+		t.Error("the quotes stay after the question went")
+	}
+	q.Ask(r.ps, scope1, "item-3", "又一段")
+	r.tt.Frame()
+	r.click("移除全部片段")
+	if r.has("个已选文本片段") {
+		t.Error("removing all leaves some")
+	}
+}
+
+func TestAskTakesKeyboard(t *testing.T) {
+	r := newRig(t, s1, 1400, 800, "")
+	r.show()
+	r.ps.Close(scope1, layout.Sidechat)
+	r.quotes.Ask(r.ps, scope1, "item-1", "引用")
+	r.tt.Frame()
+	r.tt.Frame()
+	if !r.tt.Focused("侧栏输入") {
+		t.Error("the input has no keyboard")
+	}
+	if r.ps.View(scope1).Asked != "" {
+		t.Error("the pane asked for stays asked for")
+	}
+}
+
+func TestSeen(t *testing.T) {
+	r := newRig(t, s1, 1400, 800, "s3")
+	se := r.m.Session(state.SessionKey{Node: "mac-mini", Session: "s3"})
+	r.tt.Frame()
+	r.seen.Mark(se.Key, 0)
+	r.show()
+	if r.seen.Unseen(se) {
+		t.Error("what shows in the side chat is unseen")
+	}
+}
+
+func TestPromptPanel(t *testing.T) {
+	r := newRig(t, s1, 1400, 800, "s3")
+	r.show()
+	if r.has("有问题要回答") {
+		t.Fatal("a panel with nothing asked")
+	}
+	r.pending.Set(true)
+	r.tt.Frame()
+	if !r.has("有问题要回答") {
+		t.Errorf("the panel: %q", r.tt.Texts())
+	}
+	r.placeholder("回答侧栏智能体的提问…")
+}
+
+func TestChangeMakesNothing(t *testing.T) {
+	r := newRig(t, s1, 1400, 1600, "s3")
+	r.show()
+	var call *state.Item
+	for _, it := range r.m.Timeline(state.SessionKey{Node: "mac-mini", Session: "s3"}).Items.Peek() {
+		if it.Value.Peek().GetTool().GetName() == "Grep" {
+			call = it
+		}
+	}
+	before := r.tt.Stats()
+	changed := proto.Clone(call.Value.Peek()).(*nodev1.Item)
+	changed.GetTool().Title = "换了名字的搜索"
+	call.Value.Set(changed)
+	r.tt.Frame()
+	if !r.has("换了名字的搜索") {
+		t.Fatalf("the line did not change: %q", r.tt.Texts())
+	}
+	if made := r.tt.Stats().Made - before.Made; made != 0 {
+		t.Errorf("a line changed and %d nodes were made", made)
+	}
+}
+
+func TestPhoneSheet(t *testing.T) {
+	r := newRig(t, s1, 390, 800, "")
+	r.show()
+	if !r.has("返回") || !r.has("基于当前上下文分叉追问") {
+		t.Errorf("the sheet: %q", r.tt.Texts())
+	}
+}
