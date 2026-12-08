@@ -36,6 +36,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/app/stage"
 	"github.com/1molchuan/trizano/native/app/store"
+	"github.com/1molchuan/trizano/native/app/terminal"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -94,7 +95,7 @@ const (
 
 // placeholders are the titles of the pages still to come.
 var placeholders = map[kind]string{
-	terminalPage: "终端", idePage: "IDE",
+	idePage: "IDE",
 }
 
 // page is what a route shows.
@@ -118,6 +119,8 @@ type shell struct {
 	// phone's drawer of it is open.
 	open, drawer *ui.Signal[bool]
 	st           *store.Store
+	// m is the model, whose knowledge a workspace's menu shows.
+	m *state.App
 }
 
 // banner offers the other entries while this one cannot be reached: in the
@@ -183,6 +186,7 @@ func View(m *state.App, act state.Actions) {
 		open:   ui.NewSignal(open != "false"),
 		drawer: ui.NewSignal(false),
 		st:     st,
+		m:      m,
 	}
 	// Going somewhere closes the drawer, as the web's AppSidebar does.
 	ui.Watch(n.Current, func(nav.Route, nav.Route) { sh.drawer.Set(false) })
@@ -241,6 +245,8 @@ func View(m *state.App, act state.Actions) {
 	palette.View(m, act, paletteHooks(c))
 	settingsui.View(m, act, settingsHooks(c, act))
 	keys.Handle(keys.FilePicker, func() { pickFile(c, m, n) })
+	th := sh.terminalHooks()
+	panes.Register(layout.Terminal, func(p panes.Props) { terminal.Pane(p, th) })
 	keys.Root()
 	overlay.Root()
 	toast.Viewport()
@@ -288,6 +294,10 @@ func (sh *shell) show(m *state.App, act state.Actions, p page) {
 		usage.View(m, act, usage.Hooks{Trigger: sh.trigger, Save: usage.SaveDownload})
 	case machinesPage:
 		machines.View(m, act, machines.Hooks{Trigger: sh.trigger})
+	case terminalPage:
+		ui.DynamicOn(func() [2]string { r := sh.nav.Current(); return [2]string{r.Node, r.Terminal} }, func(t [2]string) {
+			terminal.Page(m, act, t[0], "terminals/"+t[1], sh.terminalHooks())
+		})
 	case notFound:
 		pageBar(sh, "")
 		ui.Column().Style(notice).Children(func() {
@@ -382,6 +392,17 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 // "<node>/sessions/<id>".
 func scopeOf(key state.SessionKey) string { return key.Node + "/sessions/" + key.Session }
 
+// terminalHooks are what the terminals ask of the window's other views;
+// what is still to come says so.
+func (sh *shell) terminalHooks() terminal.Hooks {
+	c := ui.Current()
+	return terminal.Hooks{
+		Trigger:  sh.trigger,
+		OpenFile: func(panes.Props, string, int) { migrating(c) },
+		PopOut:   func(string, string) { migrating(c) },
+	}
+}
+
 // migrating says that what was asked for is still to come.
 func migrating(c *ui.Context) { toast.Show(c, toast.Toast{Title: "这个功能还在迁移中"}) }
 
@@ -457,7 +478,7 @@ func (sh *shell) sidebarHooks(c *ui.Context) sidebar.Hooks {
 func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hooks {
 	later := func() { migrating(c) }
 	show := func(made state.SessionKey) { sh.nav.Go(nav.SessionOf(made)) }
-	drafts := composer.UseDrafts()
+	drafts, ps := composer.UseDrafts(), panes.Use()
 	return timeline.Hooks{
 		// A message edited opens in the composer, which shows the turn.
 		Edit: func(key state.SessionKey, item string, turn int, msg *nodev1.UserMessage) {
@@ -469,9 +490,17 @@ func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hoo
 			}
 			return ""
 		},
-		AskSide:     func(string, string) { later() },
-		OpenFile:    func(string, int) { later() },
-		RunCommand:  func(string, bool) { later() },
+		AskSide:  func(string, string) { later() },
+		OpenFile: func(string, int) { later() },
+		// A command goes to the terminal of the session's workspace, run
+		// there or put there unrun.
+		RunCommand: func(command string, insert bool) {
+			mode := layout.CommandRun
+			if insert {
+				mode = layout.CommandInsert
+			}
+			ps.RunTerminalCommand(scopeOf(key), layout.WsKey(key.Node, sh.m.Session(key).Info.Peek().GetWorkspace()), command, mode)
+		},
 		Fork:        func(turn int) { session.Fork(c, key, int32(turn), show) },
 		Handoff:     func(turn int) { session.Handoff(c, key, int32(turn), "", nil) },
 		ShowChanges: later,

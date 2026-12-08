@@ -25,6 +25,9 @@ var (
 	InlineCode            = prop("--inline-code")
 	ClayEmphasized        = prop("--clay-emphasized")
 	Clay                  = prop("--clay")
+	ClayForeground        = prop("--clay-foreground")
+	MessageAction         = prop("--message-action")
+	MessageActionText     = prop("--message-action-foreground")
 	Info                  = prop("--info")
 	InfoForeground        = prop("--info-foreground")
 	InfoSurface           = prop("--info-surface")
@@ -34,7 +37,6 @@ var (
 	WarningSurface        = prop("--warning-surface")
 	DiffAdd               = prop("--diff-addition-foreground")
 	DiffDel               = prop("--diff-deletion-foreground")
-	ClayForeground        = prop("--clay-foreground")
 	// codeFg is --code-foreground.
 	codeFg = prop("--code-foreground")
 	// ShadowXS is Tailwind's shadow-xs; ShadowColor is --shadow-color, the

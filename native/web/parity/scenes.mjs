@@ -1270,6 +1270,61 @@ export default [
       await n.see("权限");
     },
   },
+  {
+    name: "terminal-pane",
+    title: "打开终端窗格（种好的两个终端，第二个在前）",
+    web: (w) => terminalPane(w),
+    native: (n) => terminalPane(n, true),
+  },
+  {
+    name: "terminal-menu",
+    title: "终端窗格的“更多终端操作”菜单",
+    web: async (w) => {
+      await terminalPane(w);
+      await w.page.getByRole("button", { name: "更多终端操作" }).click();
+      await w.see("关闭其他终端");
+    },
+    native: async (n) => {
+      await terminalPane(n, true);
+      await n.click("更多终端操作");
+      await n.see("关闭其他终端");
+    },
+  },
+  {
+    name: "terminal-find",
+    title: "终端里查找 abc（从“更多终端操作”打开）",
+    web: async (w) => {
+      await terminalPane(w);
+      await w.page.getByRole("button", { name: "更多终端操作" }).click();
+      await w.click("在终端中查找…");
+      await w.page.getByRole("textbox", { name: "在终端中查找" }).waitFor();
+      await w.page.keyboard.type("abc");
+      await w.page.waitForTimeout(800);
+    },
+    native: async (n) => {
+      await terminalPane(n, true);
+      await n.click("更多终端操作");
+      await n.click("在终端中查找…");
+      await n.see("在终端中查找");
+      await n.page.keyboard.type("abc");
+      await n.still();
+    },
+  },
+  {
+    name: "terminal-page",
+    title: "终端页（种好的第一个终端）",
+    web: async (w) => {
+      await w.terminal(0);
+      await w.page.getByRole("button", { name: "关闭终端" }).waitFor();
+      await w.page.waitForTimeout(1500);
+    },
+    native: async (n) => {
+      await n.terminal(0);
+      await n.see("关闭终端");
+      // The screen opens once its fonts loaded, then attaches.
+      await n.page.waitForTimeout(3000);
+    },
+  },
 ];
 
 const BUILD_BOX = { hostname: "build-box", user: "ci", os: "linux", arch: "amd64" };
@@ -1371,6 +1426,18 @@ async function writeConflict(d, { hub, node, seed }, text) {
     data: { workspace: seed.workspaces["demo-app"], path: "scratch/conflict.txt", text, force: true },
   });
   if (!res.ok()) throw new Error(`write: ${res.status()} ${await res.text()}`);
+}
+
+// terminalPane opens the terminal pane of a session of demo-docs, where two
+// terminals were seeded, with its shortcut, and waits for the shell's lines.
+// The native client's canvas takes keys once it has the focus: its composer
+// takes it.
+async function terminalPane(d, native) {
+  await d.open("置顶的会话");
+  if (native) await d.click("消息");
+  await d.page.keyboard.press("Control+`");
+  await d.see("终端 2");
+  await d.page.waitForTimeout(1500);
 }
 
 // addWorkspace opens the web client's add-workspace dialog; narrow, the

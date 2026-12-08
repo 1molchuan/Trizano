@@ -4,7 +4,6 @@ package fixture
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -68,6 +68,9 @@ type actions struct {
 	// earlier are the turns of the timelines not loaded yet, which
 	// LoadEarlier loads and SearchItems searches.
 	earlier map[state.SessionKey][]*state.Item
+	// sh runs the terminals, made as first needed.
+	sh         *Shells
+	shellsOnce sync.Once
 }
 
 // stored is an attachment uploaded to the fixture's nodes.
@@ -205,6 +208,10 @@ func (a *actions) connect() {
 	mac.Terminals.Set([]*state.Terminal{state.NewNamed(&nodev1.Terminal{
 		Name: "terminals/t1", Workspace: "workspaces/trizano", Title: "zsh", Shell: "zsh",
 		State: nodev1.TerminalState_TERMINAL_STATE_RUNNING, CreateTime: timestamppb.New(now.Add(-time.Hour)),
+	}), state.NewNamed(&nodev1.Terminal{
+		// The terminal pane's, docked beside the chat.
+		Name: "terminals/t2", Workspace: "workspaces/trizano", Title: "zsh", Shell: "zsh", Docked: true,
+		State: nodev1.TerminalState_TERMINAL_STATE_RUNNING, CreateTime: timestamppb.New(now.Add(-30 * time.Minute)),
 	})})
 	// s2's test run, in the background.
 	mac.Tasks.Set([]*state.Task{state.NewNamed(&nodev1.Task{
@@ -577,6 +584,12 @@ func (a *actions) Node(id string) *state.NodeClients {
 // as those of the sample timelines, answers an image. A file whose name
 // starts with "fail" is refused, for the views' failed uploads.
 func (a *actions) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Header.Get("Upgrade") == "websocket" {
+		// The pipes carry no TLS, whatever the hub's address says.
+		plain := req.Clone(req.Context())
+		plain.URL.Scheme = "http"
+		return a.shells().transport.RoundTrip(plain)
+	}
 	answer := func(status int, body []byte) (*http.Response, error) {
 		return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(bytes.NewReader(body)), Header: http.Header{}, Request: req}, nil
 	}
@@ -873,42 +886,6 @@ func (w workspaces) DeleteWorkspace(_ context.Context, req *nodev1.DeleteWorkspa
 	}
 	w.n.Workspaces.Set(slices.DeleteFunc(slices.Clone(w.n.Workspaces.Peek()), func(ws *nodev1.Workspace) bool { return ws.GetName() == req.GetName() }))
 	return &nodev1.DeleteWorkspaceResponse{}, nil
-}
-
-// terminals is the TerminalService of a node of the fixture's.
-type terminals struct {
-	nodev1connect.TerminalServiceClient
-	a *actions
-	n *state.Node
-}
-
-func (t terminals) CreateTerminal(_ context.Context, req *nodev1.CreateTerminalRequest) (*nodev1.CreateTerminalResponse, error) {
-	t.a.next++
-	info := &nodev1.Terminal{
-		Name: fmt.Sprintf("terminals/n%d", t.a.next), Workspace: req.GetWorkspace(), Agent: req.GetAgent(), Title: cmp.Or(req.GetAgent(), "zsh"),
-		Shell: "zsh", Script: req.GetScript(), Docked: req.GetDocked(),
-		State: nodev1.TerminalState_TERMINAL_STATE_RUNNING, CreateTime: timestamppb.Now(),
-	}
-	t.n.Terminals.Set(append(slices.Clip(t.n.Terminals.Peek()), state.NewNamed(info)))
-	return &nodev1.CreateTerminalResponse{Terminal: info}, nil
-}
-
-func (t terminals) UpdateTerminal(_ context.Context, req *nodev1.UpdateTerminalRequest) (*nodev1.UpdateTerminalResponse, error) {
-	for _, term := range t.n.Terminals.Peek() {
-		if term.Name == req.GetName() {
-			info := proto.Clone(term.Info.Peek()).(*nodev1.Terminal)
-			info.Title = req.GetTitle()
-			term.Info.Set(info)
-			return &nodev1.UpdateTerminalResponse{Terminal: info}, nil
-		}
-	}
-	return nil, connect.NewError(connect.CodeNotFound, "没有这个终端")
-}
-
-// KillTerminal ends the terminal, which goes from the list.
-func (t terminals) KillTerminal(_ context.Context, req *nodev1.KillTerminalRequest) (*nodev1.KillTerminalResponse, error) {
-	t.n.Terminals.Set(slices.DeleteFunc(slices.Clone(t.n.Terminals.Peek()), func(term *state.Terminal) bool { return term.Name == req.GetName() }))
-	return &nodev1.KillTerminalResponse{}, nil
 }
 
 // Sidebar adds to the samples what else the sidebar shows: a child that s1

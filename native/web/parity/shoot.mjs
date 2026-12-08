@@ -76,6 +76,8 @@ const web = (page) => {
     },
     see: (text) => shown(text).waitFor(),
     click: (text) => shown(text).click(),
+    // terminal opens the page of the i-th terminal seeded.
+    terminal: (i) => page.goto(`${hub}/t/${node}/${seed.terminals[i]}`),
     // still waits for the fonts, and for React to draw what the last step changed.
     async still() {
       await page.evaluate(() => document.fonts.ready);
@@ -136,6 +138,11 @@ const native = (page) => {
         await page.waitForFunction(() => typeof trizanoAutomation === "function", null, { timeout });
       }
       await find("消息");
+      await settle();
+    },
+    async terminal(i) {
+      await page.goto(`${hub}/native/#/t/${node}/${seed.terminals[i]}`);
+      await page.waitForFunction(() => typeof trizanoAutomation === "function", null, { timeout });
       await settle();
     },
     // see waits for an element, in sight or not, as Playwright's visible.
