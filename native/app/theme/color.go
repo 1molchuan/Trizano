@@ -23,6 +23,7 @@ var (
 	InlineCode            = prop("--inline-code")
 	ClayEmphasized        = prop("--clay-emphasized")
 	Clay                  = prop("--clay")
+	Info                  = prop("--info")
 	InfoForeground        = prop("--info-foreground")
 	DestructiveForeground = prop("--destructive-foreground")
 	WarningForeground     = prop("--warning-foreground")
@@ -36,6 +37,8 @@ var (
 	// shadows below a raised surface.
 	ShadowXS    = s.RGBA(0, 0, 0, 0.05)
 	ShadowColor = prop("--shadow-color")
+	// ShadowLG is shadow-lg/5, below popovers, toasts and dialogs.
+	ShadowLG = s.Shadow(s.BoxShadow{Y: 10, Blur: 15, Spread: -3, Color: s.RGBA(0, 0, 0, 0.05)}, s.BoxShadow{Y: 4, Blur: 6, Spread: -4, Color: s.RGBA(0, 0, 0, 0.05)})
 )
 
 // tw is a color of Tailwind v4's palette, which it gives in oklch: l in

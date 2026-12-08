@@ -64,6 +64,12 @@ var (
 		s.Hover(s.Background(outlineHover)),
 		s.Pressed(s.Background(outlineHover)),
 	)
+	Destructive = s.Of(button,
+		s.Background(s.Palette.Danger), s.BorderColor(s.Palette.Danger), s.TextColor(s.Hex("#ffffff")),
+		s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.Palette.Danger.Alpha(0.24)}, s.BoxShadow{Y: 1, Color: s.RGBA(255, 255, 255, 0.16), Inset: true}),
+		s.Hover(s.Background(s.Palette.Danger.Alpha(0.9))),
+		s.Pressed(s.Background(s.Palette.Danger.Alpha(0.9))),
+	)
 	Ghost = s.Of(button,
 		s.Background(s.Transparent), s.BorderColor(s.Transparent), s.TextColor(s.Palette.Text),
 		s.Hover(s.Background(s.Palette.SurfaceHover)),

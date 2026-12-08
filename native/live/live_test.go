@@ -337,7 +337,7 @@ func TestFollowsHub(t *testing.T) {
 	if m.Stream.Peek() != state.Live || len(m.Nodes.Peek()) != 1 || len(m.Nodes.Peek()[0].Workspaces.Peek()) != 1 {
 		t.Fatalf("stream %d, nodes %v", m.Stream.Peek(), m.Nodes.Peek())
 	}
-	act.Open(key)
+	act.Watch(key)
 	tl := m.Timeline(key)
 	until(t, tt, tl.Loaded.Peek)
 	if len(tl.Items.Peek()) != 2 {
@@ -359,7 +359,7 @@ func TestFollowsHub(t *testing.T) {
 
 func TestGapReloadsSession(t *testing.T) {
 	h, tt, m, act := start(t)
-	act.Open(key)
+	act.Watch(key)
 	tl := m.Timeline(key)
 	until(t, tt, tl.Loaded.Peek)
 	want := []*nodev1.Item{
@@ -524,7 +524,7 @@ func TestDoReportsAndCompletes(t *testing.T) {
 func TestUnauthenticatedSignsOut(t *testing.T) {
 	var sc state.Scope
 	_, tt, m, act := start(t, func(act state.Actions) { sc = act.Scope() })
-	act.Open(key)
+	act.Watch(key)
 	tl := m.Timeline(key)
 	until(t, tt, tl.Loaded.Peek)
 	sc.Do(func(ctx context.Context) error {
@@ -533,9 +533,9 @@ func TestUnauthenticatedSignsOut(t *testing.T) {
 	}, nil)
 	until(t, tt, func() bool { return !m.SignedIn.Peek() })
 	if len(m.Nodes.Peek()) != 0 || m.Me.Peek() != nil || len(m.Pairings.Peek()) != 0 || m.HubUpdate.Peek() != nil ||
-		m.Open.Peek() != (state.SessionKey{}) || tl.Loaded.Peek() || len(tl.Items.Peek()) != 0 || m.Stream.Peek() != state.Connecting || m.Epoch.Peek() != 1 {
-		t.Errorf("nodes %v, me %v, pairings %v, update %v, open %v, timeline loaded %v, stream %d, epoch %d",
-			m.Nodes.Peek(), m.Me.Peek(), m.Pairings.Peek(), m.HubUpdate.Peek(), m.Open.Peek(), tl.Loaded.Peek(), m.Stream.Peek(), m.Epoch.Peek())
+		tl.Loaded.Peek() || len(tl.Items.Peek()) != 0 || m.Stream.Peek() != state.Connecting || m.Epoch.Peek() != 1 {
+		t.Errorf("nodes %v, me %v, pairings %v, update %v, timeline loaded %v, stream %d, epoch %d",
+			m.Nodes.Peek(), m.Me.Peek(), m.Pairings.Peek(), m.HubUpdate.Peek(), tl.Loaded.Peek(), m.Stream.Peek(), m.Epoch.Peek())
 	}
 }
 

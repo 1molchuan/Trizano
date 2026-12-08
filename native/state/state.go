@@ -63,9 +63,6 @@ type App struct {
 	Stream *ui.Signal[StreamState]
 	// Nodes in display order.
 	Nodes *ui.Signal[[]*Node]
-	// Open is the session the window shows. Views change it through
-	// Actions.Open, which also loads the timeline.
-	Open *ui.Signal[SessionKey]
 	// Failure is the last error of an action or of the stream, for the shell to
 	// show. Every Report wakes its readers, the same error twice too.
 	Failure *ui.Signal[error]
@@ -201,9 +198,6 @@ type Actions interface {
 	// loaded, so that going back to one loads nothing; a timeline watched
 	// stays loaded whatever else is opened.
 	Watch(key SessionKey) (release func())
-	// Open shows a session in the window: it watches the session's timeline,
-	// releases the one opened before, and sets App.Open.
-	Open(key SessionKey)
 	// LoadEarlier loads the turns before the timeline's first item.
 	LoadEarlier(key SessionKey)
 	// Send sends a user message; the node queues it while a turn runs.
@@ -305,7 +299,6 @@ func New() *App {
 	return &App{
 		Stream:          ui.NewSignal(Connecting),
 		Nodes:           ui.NewSignalFunc[[]*Node](nil, nil),
-		Open:            ui.NewSignal(SessionKey{}),
 		Failure:         ui.NewSignalFunc[error](nil, nil),
 		Epoch:           ui.NewSignal(0),
 		SignedIn:        ui.NewSignal(true),
@@ -366,7 +359,6 @@ func (a *App) Report(err error) { a.Failure.Set(err) }
 func (a *App) Reset() {
 	a.Stream.Set(Connecting)
 	a.Nodes.Set(nil)
-	a.Open.Set(SessionKey{})
 	a.SignedIn.Set(true)
 	a.Me.Set(nil)
 	a.Pairings.Set(nil)

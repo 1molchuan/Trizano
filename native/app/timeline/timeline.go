@@ -1,4 +1,4 @@
-// Package timeline shows the timeline of the open session.
+// Package timeline shows the timeline of a session.
 package timeline
 
 import (
@@ -41,18 +41,13 @@ var (
 	below = map[string]float32{"user": 8, "assistant": 12, "work": 4, "approval": 8, "answered": 4, "todos": 12, "notice": 12, "end": 8}
 )
 
-// View makes the timeline of the open session, anew as another opens, and
-// nothing while none is.
-func View(m *state.App, act state.Actions) {
-	ui.DynamicOn(m.Open.Get, func(key state.SessionKey) {
-		if key == (state.SessionKey{}) {
-			return
-		}
-		t := m.Timeline(key)
-		ui.Column().Style(pane).Children(func() {
-			ui.Show(t.Loaded, func() { timeline(t, act) }, func() {
-				ui.Column().Style(loading).Children(func() { icon.Spinner(16, "加载中") })
-			})
+// View makes the timeline of a session, which it watches while it lasts.
+func View(m *state.App, act state.Actions, key state.SessionKey) {
+	ui.OnCleanup(act.Watch(key))
+	t := m.Timeline(key)
+	ui.Column().Style(pane).Children(func() {
+		ui.Show(t.Loaded, func() { timeline(t, act) }, func() {
+			ui.Column().Style(loading).Children(func() { icon.Spinner(16, "加载中") })
 		})
 	})
 }

@@ -1,4 +1,4 @@
-// Package composer is where the user writes to the open session.
+// Package composer is where the user writes to a session.
 package composer
 
 import (
@@ -45,12 +45,19 @@ var (
 	stop = s.Of(round, s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText), s.Hover(s.Background(s.Palette.Accent.Alpha(0.9))))
 )
 
-// View makes the composer of the open session.
-func View(m *state.App, act state.Actions) {
+// drafts are the unsent texts, one per session of each model's window,
+// kept while the window lives.
+var drafts = map[draftOf]*ui.Signal[string]{}
+
+type draftOf struct {
+	m   *state.App
+	key state.SessionKey
+}
+
+// View makes the composer of a session.
+func View(m *state.App, act state.Actions, key state.SessionKey) {
 	c := ui.Current()
 	size := c.Size()
-	// drafts are the unsent texts, one per session, kept while the window lives.
-	drafts := map[state.SessionKey]*ui.Signal[string]{}
 	touch := ui.NewSignal(false)
 	// narrow says that Enter breaks the line: a narrow window, or a finger used last.
 	narrow := func() bool { return size.Peek().Width < screen.WideMin || touch.Peek() }
@@ -60,15 +67,17 @@ func View(m *state.App, act state.Actions) {
 		}
 		return s.Pad(0, theme.LaneNarrow, 10, theme.LaneNarrow)
 	}
-	session := ui.NewMemo(func() *state.Session { return m.Session(m.Open.Get()) })
+	draft, ok := drafts[draftOf{m, key}]
+	if !ok {
+		draft = ui.NewSignal("")
+		drafts[draftOf{m, key}] = draft
+	}
+	// The session may be gone while its key is shown, deleted from another
+	// client, or not have arrived yet.
+	session := ui.NewMemo(func() *state.Session { return m.Session(key) })
 	ui.DynamicOn(session.Get, func(se *state.Session) {
 		if se == nil {
 			return
-		}
-		draft, ok := drafts[se.Key]
-		if !ok {
-			draft = ui.NewSignal("")
-			drafts[se.Key] = draft
 		}
 		ui.Column().Style(lane, s.Padding(gutter)).Children(func() {
 			panelFor(se, draft, narrow, act).ObserveInput(func(ev ui.InputEvent) {

@@ -26,12 +26,15 @@ func TestSendAppendsTheReply(t *testing.T) {
 	tt := ui.NewTester(func() {
 		m = state.New()
 		act = NewInstant(m)
-		act.Open(key)
-		ui.Text(func() string {
-			items := m.Timeline(key).Items.Get()
-			return items[len(items)-2].Text.Get()
+		act.Watch(key)
+		ui.Show(m.Timeline(key).Loaded, func() {
+			ui.Text(func() string {
+				items := m.Timeline(key).Items.Get()
+				return items[len(items)-2].Text.Get()
+			})
 		})
 	}, 400, 300)
+	tt.Frame()
 	before := len(m.Timeline(key).Items.Peek())
 	act.Send(key, "hi")
 	tt.Frame()

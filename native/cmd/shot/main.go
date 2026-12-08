@@ -1,8 +1,9 @@
 // Shot draws the window with the sample data into a PNG, without a window or
 // a display, to look at a view while working on it.
 //
-//	go run ./cmd/shot -o /tmp/shot.png -open mac-mini/s1 -w 1200 -h 800
+//	go run ./cmd/shot -o /tmp/shot.png -route /s/mac-mini/s1 -w 1200 -h 800
 //
+// -confirm draws a question over the page, and -toasts a toast of each kind.
 // -connect draws the pairing screen instead, and -pair that screen with the
 // code of a pairing with a hub it runs for the purpose.
 package main
@@ -15,16 +16,17 @@ import (
 	"os"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app"
 	"github.com/1molchuan/trizano/native/app/connect"
+	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/client"
 	"github.com/1molchuan/trizano/native/fixture"
 	"github.com/1molchuan/trizano/native/state"
@@ -35,7 +37,10 @@ const pairWait = 10 * time.Second
 
 func main() {
 	out := flag.String("o", "shot.png", "the PNG to write")
-	open := flag.String("open", "", "the session to open, as node/session")
+	route := flag.String("route", "/", "the route to show, as /s/mac-mini/s1")
+	open := flag.String("open", "", "the session to show, as node/session: -route /s/node/session")
+	confirm := flag.Bool("confirm", false, "a question over the page")
+	toasts := flag.Bool("toasts", false, "a toast of each kind")
 	w := flag.Float64("w", 1200, "width in DIPs")
 	h := flag.Float64("h", 800, "height in DIPs")
 	scale := flag.Float64("scale", 1, "device pixels per DIP")
@@ -55,19 +60,32 @@ func main() {
 	if *bg != "" || *accent != "" {
 		st.Local.Set("trizano:custom-colors", fmt.Sprintf(`{"background":%q,"accent":%q}`, *bg, *accent))
 	}
+	if *open != "" {
+		*route = "/s/" + *open
+	}
+	var c *ui.Context
+	var n *nav.Nav
 	tt := ui.NewTester(func() {
 		theme.UseIn(st, settings.New(st))
 		if *pairing || *pair {
 			connect.View(func(*client.Hub) {})
 			return
 		}
+		c, n = ui.Current(), nav.Use()
 		m := state.New()
-		act := fixture.NewInstant(m)
-		if node, session, ok := strings.Cut(*open, "/"); ok {
-			act.Open(state.SessionKey{Node: node, Session: session})
-		}
-		app.View(m, act)
+		app.View(m, fixture.NewInstant(m))
 	}, float32(*w), float32(*h))
+	if !*pairing && !*pair {
+		n.Go(nav.Parse(*route))
+	}
+	if *confirm {
+		toast.Confirm(c, toast.Request{Title: "删除会话“原生界面原型”？", Description: "会话和它的时间线会从这台机器上删除，无法恢复。", Action: "删除", Destructive: true}, func(bool) {})
+	}
+	if *toasts {
+		toast.Show(c, toast.Toast{Title: "已归档会话", Description: "原生界面原型", Action: "撤销", OnAction: func() {}})
+		toast.Show(c, toast.Toast{Title: "已创建提交", Description: "3f2a9c1 · feat(native): add the navigation", Tone: toast.Success})
+		toast.Show(c, toast.Toast{Title: "无法打开会话", Description: "节点不可达", Tone: toast.Error})
+	}
 	tt.SetLocale(theme.Locale)
 	tt.SetScale(float32(*scale))
 	tt.SetDark(*dark)

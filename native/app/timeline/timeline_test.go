@@ -34,8 +34,7 @@ func open(session string, h float32) (*ui.Tester, *state.Timeline, *recorder) {
 		theme.Use()
 		m = state.New()
 		rec.Actions = fixture.NewInstant(m)
-		rec.Actions.Open(key)
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { View(m, rec) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { View(m, rec, key) })
 	}, 900, h)
 	tt.SetLocale(theme.Locale)
 	tt.Advance(time.Second)
@@ -132,8 +131,7 @@ func TestFingerScrollsFromText(t *testing.T) {
 		theme.Use()
 		m := state.New()
 		act := fixture.NewInstant(m)
-		act.Open(key)
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { View(m, act) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { View(m, act, key) })
 	}, 390, 800)
 	tt.SetLocale(theme.Locale)
 	tt.Advance(time.Second)
@@ -149,5 +147,50 @@ func TestFingerScrollsFromText(t *testing.T) {
 	tt.Advance(time.Second)
 	if after, _ := tt.Find("列表第一项"); after.Y <= before.Y {
 		t.Errorf("the reply stayed at y=%v, was %v", after.Y, before.Y)
+	}
+}
+
+// watches counts the watches of each timeline and their releases.
+type watches struct {
+	state.Actions
+	watched, released map[state.SessionKey]int
+}
+
+func (w *watches) Watch(key state.SessionKey) func() {
+	w.watched[key]++
+	release := w.Actions.Watch(key)
+	return func() {
+		w.released[key]++
+		release()
+	}
+}
+
+// TestTwoTimelinesLoadAndTheGoneOneReleasesItsWatch shows two sessions'
+// timelines side by side, as panes will.
+func TestTwoTimelinesLoadAndTheGoneOneReleasesItsWatch(t *testing.T) {
+	a, b := state.SessionKey{Node: "mac-mini", Session: "s1"}, state.SessionKey{Node: "vps", Session: "s5"}
+	second := ui.NewSignal(true)
+	w := &watches{watched: map[state.SessionKey]int{}, released: map[state.SessionKey]int{}}
+	var m *state.App
+	tt := ui.NewTester(func() {
+		theme.Use()
+		m = state.New()
+		w.Actions = fixture.NewInstant(m)
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Basis(0)).Children(func() { View(m, w, a) })
+			ui.Show(second, func() {
+				ui.Column().Style(s.Grow(1), s.Basis(0)).Children(func() { View(m, w, b) })
+			})
+		})
+	}, 1600, 3000)
+	tt.SetLocale(theme.Locale)
+	tt.Advance(time.Second)
+	if !m.Timeline(a).Loaded.Peek() || !m.Timeline(b).Loaded.Peek() || w.watched[a] != 1 || w.watched[b] != 1 || !tt.HasText("允许一次") {
+		t.Fatalf("loaded %v %v, watched %v, texts %q", m.Timeline(a).Loaded.Peek(), m.Timeline(b).Loaded.Peek(), w.watched, tt.Texts())
+	}
+	second.Set(false)
+	tt.Frame()
+	if w.released[b] != 1 || w.released[a] != 0 {
+		t.Errorf("released %v", w.released)
 	}
 }
