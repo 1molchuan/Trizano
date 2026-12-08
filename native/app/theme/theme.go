@@ -60,6 +60,7 @@
 //	--info-surface          InfoSurface
 //	--destructive-foreground DestructiveForeground
 //	--warning-foreground    WarningForeground
+//	--success-foreground    SuccessForeground
 //	--error-surface         ErrorSurface
 //	--warning-surface       WarningSurface
 //	--diff-addition-foreground, --diff-deletion-foreground  DiffAdd, DiffDel
