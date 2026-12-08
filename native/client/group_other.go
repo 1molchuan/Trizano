@@ -121,9 +121,13 @@ func open(v Vault, signedIn bool) (*Hub, error) {
 }
 
 // SetEntries has the hub's group follow the roster: the entries it is told
-// of replace the group's other entries, in the vault.
+// of replace the group's other entries, in the vault. A hub that was not
+// opened with a vault has no group to follow the roster.
 func (h *Hub) SetEntries(entries []*hubv1.Entry) error {
-	return h.HTTP.(*http.Client).Transport.(*group).vault.SetEntries(entries)
+	if g, ok := h.HTTP.(*http.Client).Transport.(*group); ok {
+		return g.vault.SetEntries(entries)
+	}
+	return nil
 }
 
 func (g *group) route() (route, error) {

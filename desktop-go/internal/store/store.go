@@ -268,6 +268,17 @@ func (s *HubStore) SetNotifyMode(mode NotifyMode) error {
 	return s.persistLocked()
 }
 
+// TakeNotifyMode returns the notification mode this file kept before the
+// settings were the native client's own, "" when there is none, and forgets
+// it, so that it seeds those settings once.
+func (s *HubStore) TakeNotifyMode() (NotifyMode, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	mode := s.cfg.Notifications
+	s.cfg.Notifications = ""
+	return mode, s.persistLocked()
+}
+
 func (s *HubStore) StandaloneConfig() StandaloneConfig {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

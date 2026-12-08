@@ -31,8 +31,12 @@ var (
 	alert = s.Of(s.Padding(12, 14), s.Radius(theme.RadiusXL), s.BorderWidth(1), s.BorderColor(s.Palette.Warning.Alpha(0.32)), s.Background(s.Palette.Warning.Alpha(0.04)), theme.TextXS, muted)
 )
 
-// pairHere pairs this device, in the default vault, under the name of this
-// machine.
+// Pair pairs this device with the hub at the address, showing the code the
+// owner compares through code, and returns the hub signed in. By default it
+// pairs in the default vault under the name of this machine; a desktop app
+// that keeps the hubs itself sets its own.
+var Pair = pairHere
+
 func pairHere(ctx context.Context, addr string, code func(string)) (*client.Hub, error) {
 	host, err := os.Hostname()
 	if err != nil {
@@ -59,7 +63,7 @@ func View(done func(*client.Hub)) {
 		code.Set("")
 		failure.Set("")
 		go func() {
-			h, err := pairHere(ctx, addr.Peek(), func(got string) {
+			h, err := Pair(ctx, addr.Peek(), func(got string) {
 				c.Post(func() { code.Set(got) })
 			})
 			c.Post(func() {

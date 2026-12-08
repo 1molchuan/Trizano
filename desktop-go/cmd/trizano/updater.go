@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -10,13 +9,23 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
 
-	"github.com/1molchuan/trizano/desktop-go/internal/desktop"
 	"github.com/1molchuan/trizano/desktop-go/internal/store"
 )
 
+// waitPoll is how often a restart that waits for the tasks looks at how many
+// are left; they end in seconds to hours, and the count is a local call.
+const waitPoll = 2 * time.Second
+
 type shellUpdater struct {
 	shell *shell
-	hubs  *store.HubStore
+	// local says the app runs its own endpoint, whose tasks the restart may
+	// wait for; turns counts them, looked at every poll; relaunch restarts
+	// the app; changed is told when what the menus say changes.
+	local    func() bool
+	turns    func() int
+	poll     time.Duration
+	relaunch func()
+	changed  func()
 
 	mu                sync.Mutex
 	installed         bool
@@ -29,10 +38,19 @@ type shellUpdater struct {
 	offInstalled      func()
 }
 
-var _ desktop.Updater = (*shellUpdater)(nil)
-
-func newShellUpdater(s *shell, hubs *store.HubStore) *shellUpdater {
-	u := &shellUpdater{shell: s, hubs: hubs}
+func newShellUpdater(s *shell) *shellUpdater {
+	u := &shellUpdater{
+		shell: s,
+		local: func() bool { return s.hubs.Mode() == store.ModeStandalone },
+		turns: func() int {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			return s.standalone.RunningTurns(ctx)
+		},
+		poll:     waitPoll,
+		relaunch: func() { mygo.App.Relaunch() },
+	}
+	u.changed = u.syncMenus
 	u.offChange = updater.OnChange(u.syncMenus)
 	u.offInstalled = updater.OnInstalled(u.onInstalled)
 	return u
@@ -49,91 +67,20 @@ func (u *shellUpdater) onInstalled() {
 	u.installed = true
 	u.installedVersion = updater.AvailableVersion()
 	u.mu.Unlock()
-	u.syncMenus()
+	u.changed()
 }
 
-func (u *shellUpdater) State() desktop.UpdateState {
+// pending says a restart waits for the tasks, and waitingFor how many are left.
+func (u *shellUpdater) pending() bool {
 	u.mu.Lock()
-	installed := u.installed
-	installedVer := u.installedVersion
-	pending := u.waitCancel != nil
-	u.mu.Unlock()
-
-	st := desktop.UpdateState{
-		CurrentVersion:     appVersion(),
-		AutomaticChecks:    updater.AutomaticChecks(),
-		AutomaticDownloads: updater.AutomaticDownloads(),
-		PendingRestart:     pending,
-	}
-	if last := updater.LastCheck(); !last.IsZero() {
-		st.LastCheck = last.UTC().Format(time.RFC3339)
-	}
-	if !mygo.Updater.Enabled() {
-		st.Status = desktop.UpdateStatusUnsupported
-		return st
-	}
-	if installed {
-		st.Status = desktop.UpdateStatusReady
-		st.AvailableVersion = installedVer
-		return st
-	}
-	if avail := updater.AvailableVersion(); avail != "" {
-		st.Status = desktop.UpdateStatusAvailable
-		st.AvailableVersion = avail
-		return st
-	}
-	st.Status = desktop.UpdateStatusIdle
-	return st
+	defer u.mu.Unlock()
+	return u.waitCancel != nil
 }
 
-func (u *shellUpdater) Check() {
-	updater.CheckForUpdates()
-}
-
-func (u *shellUpdater) SetSettings(s desktop.UpdateSettings) {
-	if s.AutomaticChecks != nil {
-		updater.SetAutomaticChecks(*s.AutomaticChecks)
-	}
-	if s.AutomaticDownloads != nil {
-		updater.SetAutomaticDownloads(*s.AutomaticDownloads)
-	}
-}
-
-func (u *shellUpdater) Relaunch(action desktop.RelaunchAction) error {
-	switch action {
-	case desktop.RelaunchCancel:
-		u.cancelPendingRestart()
-		return nil
-	case desktop.RelaunchNow:
-		u.mu.Lock()
-		installed := u.installed
-		u.mu.Unlock()
-		if !installed {
-			return errors.New("当前没有已下载完成的更新")
-		}
-		u.forceRelaunch()
-		return nil
-	case desktop.RelaunchWait:
-		u.mu.Lock()
-		installed := u.installed
-		u.mu.Unlock()
-		if !installed {
-			return errors.New("当前没有已下载完成的更新")
-		}
-		if u.hubs.Mode() != store.ModeStandalone {
-			u.forceRelaunch()
-			return nil
-		}
-		n := u.standaloneRunningTurns()
-		if n == 0 {
-			u.forceRelaunch()
-			return nil
-		}
-		u.startWaitRestart(n)
-		return nil
-	default:
-		return errors.New("无效的重启操作")
-	}
+func (u *shellUpdater) waitingFor() int {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.waitTasks
 }
 
 func (u *shellUpdater) handleMenuClick() {
@@ -154,8 +101,8 @@ func (u *shellUpdater) handleMenuClick() {
 }
 
 func (u *shellUpdater) requestRelaunchWithPrompt() {
-	if u.hubs.Mode() == store.ModeStandalone {
-		if n := u.standaloneRunningTurns(); n > 0 {
+	if u.local() {
+		if n := u.turns(); n > 0 {
 			u.showRelaunchDialog(n)
 			return
 		}
@@ -164,13 +111,13 @@ func (u *shellUpdater) requestRelaunchWithPrompt() {
 }
 
 // interceptQuit guards against relaunching from MyGo's native update window
-// while standalone local node sessions are still running.
+// while local node sessions are still running.
 func (u *shellUpdater) interceptQuit(e *mygo.QuitEvent) bool {
 	if e.SessionEnding || u.shell.explicitQuit.Load() {
 		return false
 	}
 	u.mu.Lock()
-	if !u.installed || u.relaunchConfirmed || u.hubs.Mode() != store.ModeStandalone {
+	if !u.installed || u.relaunchConfirmed || !u.local() {
 		u.mu.Unlock()
 		return false
 	}
@@ -181,7 +128,7 @@ func (u *shellUpdater) interceptQuit(e *mygo.QuitEvent) bool {
 	}
 	u.mu.Unlock()
 
-	n := u.standaloneRunningTurns()
+	n := u.turns()
 	if n == 0 {
 		return false
 	}
@@ -229,9 +176,11 @@ func (u *shellUpdater) forceRelaunch() {
 	u.mu.Lock()
 	u.relaunchConfirmed = true
 	u.mu.Unlock()
-	mygo.App.Relaunch()
+	u.relaunch()
 }
 
+// startWaitRestart restarts as the last of the tasks, of which there are
+// initial now, ends, telling the menus how many are left.
 func (u *shellUpdater) startWaitRestart(initial int) {
 	u.mu.Lock()
 	if u.waitCancel != nil {
@@ -241,13 +190,16 @@ func (u *shellUpdater) startWaitRestart(initial int) {
 	u.waitCancel = cancel
 	u.waitTasks = initial
 	u.mu.Unlock()
-	u.syncMenus()
+	u.changed()
 
 	go func() {
-		ticker := time.NewTicker(2 * time.Second)
+		ticker := time.NewTicker(u.poll)
 		defer ticker.Stop()
 		for {
-			n := u.standaloneRunningTurns()
+			n := u.turns()
+			if ctx.Err() != nil {
+				return
+			}
 			if n == 0 {
 				u.forceRelaunch()
 				return
@@ -257,7 +209,7 @@ func (u *shellUpdater) startWaitRestart(initial int) {
 			u.waitTasks = n
 			u.mu.Unlock()
 			if changed {
-				u.syncMenus()
+				u.changed()
 			}
 			select {
 			case <-ctx.Done():
@@ -276,14 +228,8 @@ func (u *shellUpdater) cancelPendingRestart() {
 	u.mu.Unlock()
 	if cancel != nil {
 		cancel()
-		u.syncMenus()
+		u.changed()
 	}
-}
-
-func (u *shellUpdater) standaloneRunningTurns() int {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	return u.shell.standalone.RunningTurns(ctx)
 }
 
 func (u *shellUpdater) syncMenus() {

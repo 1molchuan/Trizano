@@ -1,0 +1,289 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"sync"
+	"sync/atomic"
+
+	"github.com/coder/websocket"
+	"github.com/egoist/mygo"
+
+	"github.com/1molchuan/trizano/desktop-go/internal/forward"
+	"github.com/1molchuan/trizano/desktop-go/internal/standalone"
+	"github.com/1molchuan/trizano/desktop-go/internal/store"
+	"github.com/1molchuan/trizano/native/client"
+	"github.com/1molchuan/trizano/native/desktop"
+	"github.com/1molchuan/trizano/native/state"
+)
+
+// settingsKey is where the client keeps its device settings, and the key of
+// the notification mode among them.
+const (
+	settingsKey      = "trizano:settings:v1"
+	notificationsKey = "notifications"
+)
+
+// window is what the shell asks of the client's window, once its view is
+// made (*desktop.Handle).
+type window interface {
+	SetHub(*client.Hub)
+	Status(string)
+	OpenSession(state.SessionKey)
+}
+
+type shell struct {
+	hubs        *store.HubStore
+	key         *store.DeviceKey
+	standalone  *standalone.Manager
+	forwards    *forward.Manager
+	updater     *shellUpdater
+	deviceTitle string
+	plan        startPlan
+
+	win           atomic.Pointer[mygo.Window]
+	tray          *mygo.Tray
+	appUpdateItem *mygo.MenuItem
+	// show brings the main window to the front; tests replace it.
+	show func()
+
+	mu sync.Mutex
+	// window drives the client's view, from the moment it is made.
+	window window
+	// pending is the session a notification that launched the app names,
+	// until the view is made.
+	pending       *state.SessionKey
+	summary       desktop.Summary
+	webURL        string
+	updateLabel   string
+	updateEnabled bool
+
+	explicitQuit atomic.Bool
+	// quitting is read and written on the main thread only (OnBeforeQuit, OnClose).
+	quitting     bool
+	shutdownOnce sync.Once
+}
+
+type startKind int
+
+const (
+	// connectPage: no hub to enter, the page that pairs with one shows.
+	connectPage startKind = iota
+	// localMode: the shell starts its own endpoint and enters it.
+	localMode
+	// remoteMode: the shell enters the hub it entered last.
+	remoteMode
+)
+
+// startPlan is where the app goes on launch.
+type startPlan struct {
+	kind  startKind
+	hubID string
+}
+
+// planOf reads hubs.json: the mode the app was last in, and for a remote hub
+// whether this device is signed in to it. A hub with no ticket, one that was
+// left, or one never paired is the connect page's.
+func planOf(hubs *store.HubStore) startPlan {
+	switch hubs.Mode() {
+	case store.ModeStandalone:
+		return startPlan{kind: localMode}
+	case store.ModeRemote:
+		if route, ok := hubs.ActiveRoute(); ok && route.Token != "" {
+			return startPlan{kind: remoteMode, hubID: route.HubID}
+		}
+	}
+	return startPlan{kind: connectPage}
+}
+
+// saved is the hub the window opens with: the last remote one. The local
+// endpoint's has to be started first.
+func (s *shell) saved() *client.Hub {
+	if s.plan.kind != remoteMode {
+		return nil
+	}
+	hub, err := client.Open(store.NewVault(s.hubs, s.key, s.plan.hubID))
+	if err != nil {
+		panic(err)
+	}
+	return hub
+}
+
+// opened is called as the client's view is made: the local mode's endpoint
+// starts.
+func (s *shell) opened(w *desktop.Handle) {
+	s.attach(w)
+	if s.plan.kind == localMode {
+		go s.enterLocal()
+	}
+}
+
+// attach has the shell drive the window from now on, taking it to the session
+// a notification named before.
+func (s *shell) attach(w window) {
+	s.mu.Lock()
+	s.window = w
+	pending := s.pending
+	s.pending = nil
+	s.mu.Unlock()
+	if pending != nil {
+		w.OpenSession(*pending)
+	}
+}
+
+// signedOut is called as the hub refuses this device: what signed it in is
+// forgotten, and the local endpoint, which has no one to ask, lets it in again.
+func (s *shell) signedOut() {
+	mode := s.hubs.Mode()
+	if err := s.hubs.ClearHubToken(""); err != nil {
+		s.report("无法清除登录信息", err)
+	}
+	if mode == store.ModeStandalone {
+		go s.enterLocal()
+	}
+}
+
+// enterLocal starts the local endpoint and signs the window in to it.
+func (s *shell) enterLocal() {
+	s.mu.Lock()
+	w := s.window
+	s.mu.Unlock()
+	w.Status("正在启动本机端点…")
+	hub, err := s.connectLocal(context.Background())
+	w.Status("")
+	if err != nil {
+		s.report("无法启动本机端点", err)
+		return
+	}
+	w.SetHub(hub)
+}
+
+// connectLocal starts the endpoint on the port it was last on, and returns
+// the hub signed in: with the ticket it kept, or paired, the owner being this
+// app, which approves the pairing itself.
+func (s *shell) connectLocal(ctx context.Context) (*client.Hub, error) {
+	cfg := s.hubs.StandaloneConfig()
+	port, err := s.standalone.Start(ctx, cfg.Port, cfg.ListenAll)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.hubs.UpdateStandaloneSettings(port, cfg.ListenAll); err != nil {
+		return nil, err
+	}
+	s.setWebURL(fmt.Sprintf("http://localhost:%d", port))
+	vault := store.NewVault(s.hubs, s.key, store.StandaloneHubID)
+	ticket, _, err := vault.Ticket()
+	if err != nil {
+		return nil, err
+	}
+	if ticket != "" {
+		return client.Open(vault)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var approval error
+	hub, err := client.Pair(ctx, vault, fmt.Sprintf("http://127.0.0.1:%d", port), s.deviceTitle, func(code string) {
+		// The hub waits for the owner to approve, who is this app.
+		if approval = s.standalone.AutoApprove(ctx, code); approval != nil {
+			cancel()
+		}
+	})
+	return hub, errors.Join(approval, err)
+}
+
+// pairRemote pairs with the hub at addr, which becomes the one the app enters
+// on launch: the connect page's pairing.
+func (s *shell) pairRemote(ctx context.Context, addr string, code func(string)) (*client.Hub, error) {
+	if err := s.hubs.SaveHub("", "", addr); err != nil {
+		return nil, err
+	}
+	route, _ := s.hubs.ActiveRoute()
+	return client.Pair(ctx, store.NewVault(s.hubs, s.key, route.HubID), route.Entries[0].Origin, s.deviceTitle, code)
+}
+
+// onNotificationClick takes the window to the session a notification names,
+// whether the notification is of this run or of the one the click launched.
+func (s *shell) onNotificationClick(id string) {
+	if key, ok := desktop.SessionOfTag(id); ok {
+		s.openSession(key)
+	}
+}
+
+// openSession brings the window to the front, at the session.
+func (s *shell) openSession(key state.SessionKey) {
+	s.mu.Lock()
+	w := s.window
+	if w == nil {
+		s.pending = &key
+	}
+	s.mu.Unlock()
+	s.show()
+	if w != nil {
+		w.OpenSession(key)
+	}
+}
+
+// startForward makes 127.0.0.1:port reach the same port of the node, through
+// the hub the window is signed in to.
+func (s *shell) startForward(act state.Actions, node string, port int) error {
+	hub := act.Hub()
+	h := &client.Hub{BaseURL: hub.URL, HTTP: hub.HTTP}
+	_, err := s.forwards.Start(node, uint16(port), func(ctx context.Context, node string) (*websocket.Conn, error) {
+		return h.DialWS(ctx, "/nodes/"+node+"/trizano.node.v1.PreviewService/Dial")
+	})
+	return err
+}
+
+func (s *shell) stopForward(port int) { s.forwards.Stop(uint16(port)) }
+
+// report tells the person what went wrong; the dialog waits for them, so it
+// has a goroutine of its own.
+func (s *shell) report(what string, err error) {
+	log.Printf("%s：%v", what, err)
+	go mygo.Dialog.Error(what, err.Error())
+}
+
+// seedNotifications gives the client's settings, in the file at path, the
+// notification mode hubs.json kept before the settings were its own, unless
+// they have one: the person chose it in the old window and would find it
+// changed. It does so once.
+func seedNotifications(path string, hubs *store.HubStore) error {
+	mode, err := hubs.TakeNotifyMode()
+	if err != nil || mode == "" {
+		return err
+	}
+	values := map[string]string{}
+	switch data, err := os.ReadFile(path); {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return err
+	default:
+		if err := json.Unmarshal(data, &values); err != nil {
+			return err
+		}
+	}
+	settings := map[string]json.RawMessage{}
+	if raw, ok := values[settingsKey]; ok {
+		if err := json.Unmarshal([]byte(raw), &settings); err != nil {
+			return err
+		}
+	}
+	if _, ok := settings[notificationsKey]; ok {
+		return nil
+	}
+	settings[notificationsKey], _ = json.Marshal(mode)
+	raw, err := json.Marshal(settings)
+	if err != nil {
+		return err
+	}
+	values[settingsKey] = string(raw)
+	data, err := json.Marshal(values)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
+}

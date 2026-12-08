@@ -176,6 +176,7 @@ func (f *follower) apply(ctx context.Context, ev *hubv1.Event) error {
 		if err != nil {
 			return err
 		}
+		f.keepEntries(res.GetEntries())
 		f.post(func() {
 			m.Entries.Set(res.GetEntries())
 			m.RosterRev.Set(m.RosterRev.Peek() + 1)
@@ -183,6 +184,14 @@ func (f *follower) apply(ctx context.Context, ev *hubv1.Event) error {
 	}
 	f.entry.seq = ev.GetSeq()
 	return nil
+}
+
+// keepEntries has the entries the roster lists replace those of the group the
+// hub reaches its entries by, which is how it finds another as one fails.
+func (f *follower) keepEntries(entries []*hubv1.Entry) {
+	if err := f.l.hub.SetEntries(entries); err != nil {
+		f.post(func() { f.l.m.Report(err) })
+	}
 }
 
 // entryHello loads the roster's entries, as at every hello of the entry,
@@ -223,6 +232,7 @@ func (f *follower) entryHello(ctx context.Context, resumed bool) error {
 		return err
 	}
 	m := f.l.m
+	f.keepEntries(entries.GetEntries())
 	f.post(func() { m.Entries.Set(entries.GetEntries()) })
 	if resumed {
 		return nil

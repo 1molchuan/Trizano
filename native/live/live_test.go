@@ -45,6 +45,8 @@ type fakeHub struct {
 	pairings []*hubv1.Pairing
 	channels []*hubv1.NotifyChannel
 	update   *hubv1.HubUpdate
+	// entries are the roster's.
+	entries []*hubv1.Entry
 }
 
 func (h *fakeHub) send(evs ...*hubv1.Event) {
@@ -129,8 +131,10 @@ func (d hubDevices) ListPairings(context.Context, *hubv1.ListPairingsRequest) (*
 	return &hubv1.ListPairingsResponse{Pairings: d.h.pairings}, nil
 }
 
-func (hubDevices) ListEntries(context.Context, *hubv1.ListEntriesRequest) (*hubv1.ListEntriesResponse, error) {
-	return &hubv1.ListEntriesResponse{}, nil
+func (d hubDevices) ListEntries(context.Context, *hubv1.ListEntriesRequest) (*hubv1.ListEntriesResponse, error) {
+	d.h.mu.Lock()
+	defer d.h.mu.Unlock()
+	return &hubv1.ListEntriesResponse{Entries: d.h.entries}, nil
 }
 
 // ListDevices refuses this device, as after a revoke.
@@ -275,6 +279,12 @@ func sessionChanged(seq uint64, title string, updated int64) *hubv1.Event {
 // start follows a fake hub that has said hello, until the model has its
 // session. view runs in the window, after Start.
 func start(t *testing.T, view ...func(state.Actions)) (*fakeHub, *ui.Tester, *state.App, state.Actions) {
+	return startWith(t, func(url string, c *http.Client) *client.Hub { return &client.Hub{BaseURL: url, HTTP: c} }, view...)
+}
+
+// startWith is start with the hub the window follows made by open, of the
+// fake hub's address and a client for it.
+func startWith(t *testing.T, open func(string, *http.Client) *client.Hub, view ...func(state.Actions)) (*fakeHub, *ui.Tester, *state.App, state.Actions) {
 	h := &fakeHub{
 		watches: make(chan *hubv1.WatchRequest, 4), events: make(chan *hubv1.Event, 16), views: map[string]int{},
 		pairings: []*hubv1.Pairing{{Pairing: "p0"}}, channels: []*hubv1.NotifyChannel{{Name: "channels/c0"}},
@@ -287,7 +297,7 @@ func start(t *testing.T, view ...func(state.Actions)) (*fakeHub, *ui.Tester, *st
 	var act state.Actions
 	tt := ui.NewTester(func() {
 		m = state.New()
-		act = Start(m, &client.Hub{BaseURL: srv.URL, HTTP: srv.Client()})
+		act = Start(m, open(srv.URL, srv.Client()))
 		for _, v := range view {
 			v(act)
 		}
