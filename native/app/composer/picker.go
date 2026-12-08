@@ -11,6 +11,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/agentoptions"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -135,8 +136,8 @@ func ModelPicker(act state.Actions, node *state.Node, value func() Choice, chang
 		}
 		if a != nil {
 			name = a.GetTitle()
-			if m := modelOf(a, v.Model); m != nil {
-				model = shortModelTitle(m)
+			if m := agentoptions.ModelOf(a, v.Model); m != nil {
+				model = agentoptions.ShortModelTitle(m)
 			}
 		}
 		return name + " · " + model
@@ -203,16 +204,16 @@ func wordsOf(a *nodev1.Agent, v Choice) chipWords {
 	if a == nil {
 		return w
 	}
-	if m := modelOf(a, v.Model); m != nil {
-		w.model = shortModelTitle(m)
+	if m := agentoptions.ModelOf(a, v.Model); m != nil {
+		w.model = agentoptions.ShortModelTitle(m)
 	}
-	l := layoutOf(optionsOf(a, v.Model))
-	if l.reasoning != nil && !isBoolean(l.reasoning) {
-		w.effort = choiceTitle(l.reasoning, valueOf(l.reasoning, v.Options))
+	l := agentoptions.LayoutOf(agentoptions.OptionsOf(a, v.Model))
+	if l.Reasoning != nil && !agentoptions.IsBoolean(l.Reasoning) {
+		w.effort = agentoptions.ChoiceTitle(l.Reasoning, agentoptions.ValueOf(l.Reasoning, v.Options))
 	}
-	w.fast = l.speed != nil && isFast(l.speed, valueOf(l.speed, v.Options))
-	w.toggled = slices.ContainsFunc(l.toggles, func(o *nodev1.AgentOption) bool {
-		return valueOf(o, v.Options) == "true" && o.GetDefaultValue() != "true"
+	w.fast = l.Speed != nil && agentoptions.IsFast(l.Speed, agentoptions.ValueOf(l.Speed, v.Options))
+	w.toggled = slices.ContainsFunc(l.Toggles, func(o *nodev1.AgentOption) bool {
+		return agentoptions.ValueOf(o, v.Options) == "true" && o.GetDefaultValue() != "true"
 	})
 	return w
 }
@@ -361,7 +362,7 @@ func (b *body) view() {
 		return nil
 	})
 	start := b.agent.Peek()
-	b.showHidden = ui.NewSignal(start != nil && modelOf(start, opened.Model).GetHidden())
+	b.showHidden = ui.NewSignal(start != nil && agentoptions.ModelOf(start, opened.Model).GetHidden())
 	b.rows = ui.NewMemoFunc(func() []row {
 		return listRows(b.agent.Get(), b.usable.Get(), b.query.Get(), b.showHidden.Get())
 	}, slices.Equal)
@@ -578,7 +579,7 @@ func (b *body) listRow(r row) {
 			ui.Text(words).Style(oneLine)
 		})
 	default:
-		title := shortModelTitle(r.model)
+		title := agentoptions.ShortModelTitle(r.model)
 		selected := func() bool { return r.key == b.selectedKey() }
 		el.Role(ui.RoleOption).Label(title).Checked(selected).Tooltip(r.model.GetDescription()).Children(func() {
 			icon.Agent(r.agent.GetId(), 16)
@@ -638,9 +639,9 @@ func (b *body) searchKey(k ui.TextKey) bool {
 // focusColumn focuses the column's level checked, or its first row.
 func (b *body) focusColumn() {
 	v := b.target.Peek()
-	l := layoutOf(optionsOf(b.targetAgent.Peek(), v.Model))
+	l := agentoptions.LayoutOf(agentoptions.OptionsOf(b.targetAgent.Peek(), v.Model))
 	for i, el := range b.levels {
-		if l.reasoning != nil && i < len(levelsOf(l.reasoning)) && levelsOf(l.reasoning)[i].GetId() == valueOf(l.reasoning, v.Options) {
+		if l.Reasoning != nil && i < len(levelsOf(l.Reasoning)) && levelsOf(l.Reasoning)[i].GetId() == agentoptions.ValueOf(l.Reasoning, v.Options) {
 			el.Focus()
 			return
 		}
@@ -672,7 +673,7 @@ func (b *body) columnKey(k ui.KeyEvent) bool {
 
 // levelsOf is the choices of an option, on and off of a switch.
 func levelsOf(o *nodev1.AgentOption) []*nodev1.OptionChoice {
-	if isBoolean(o) {
+	if agentoptions.IsBoolean(o) {
 		return []*nodev1.OptionChoice{{Id: "true", Title: "开启"}, {Id: "false", Title: "关闭"}}
 	}
 	return o.GetChoices()
@@ -691,27 +692,27 @@ func (b *body) shown() shown { return shown{b.targetAgent.Get(), b.target.Get().
 // a row each that opens the choices beside the column.
 func (b *body) column() {
 	ui.DynamicOn(b.shown, func(sh shown) {
-		l := layoutOf(optionsOf(sh.agent, sh.model))
+		l := agentoptions.LayoutOf(agentoptions.OptionsOf(sh.agent, sh.model))
 		values := func() map[string]string { return b.target.Get().Options }
 		b.levels = nil
 		ui.Row().Style(columnHead).Children(func() {
 			head := "思考力度"
 			switch {
-			case l.reasoning != nil:
-				head = l.reasoning.GetTitle()
-			case len(l.menus) > 0:
+			case l.Reasoning != nil:
+				head = l.Reasoning.GetTitle()
+			case len(l.Menus) > 0:
 				head = "选项"
 			}
 			ui.Text(head).Style(muted, s.NoWrap(true), s.NoShrink(true))
-			if m := modelOf(sh.agent, sh.model); m != nil {
-				ui.Text(shortModelTitle(m)).Style(s.Margin(0, 0, 0, s.AutoMargin), oneLine, theme.TextXS, muted)
+			if m := agentoptions.ModelOf(sh.agent, sh.model); m != nil {
+				ui.Text(agentoptions.ShortModelTitle(m)).Style(s.Margin(0, 0, 0, s.AutoMargin), oneLine, theme.TextXS, muted)
 			}
 		})
 		ui.ScrollView().Style(columnBody).Children(func() {
-			if o := l.reasoning; o != nil {
+			if o := l.Reasoning; o != nil {
 				ui.Column().Style(s.Gap(2)).Role(ui.RoleRadioGroup).Label(o.GetTitle()).Children(func() {
 					for _, ch := range levelsOf(o) {
-						on := func() bool { return valueOf(o, values()) == ch.GetId() }
+						on := func() bool { return agentoptions.ValueOf(o, values()) == ch.GetId() }
 						lvl := ui.Button("").Role(ui.RoleRadio).Label(ch.GetTitle()).Checked(on).Tooltip(ch.GetDescription()).Style(levelRow).
 							OnClick(func() { b.setOption(o.GetId(), ch.GetId()) })
 						lvl.Children(func() {
@@ -724,16 +725,16 @@ func (b *body) column() {
 						b.levels = append(b.levels, lvl)
 					}
 				})
-			} else if len(l.menus) == 0 {
+			} else if len(l.Menus) == 0 {
 				ui.Text("这个模型没有力度档位").Style(s.Height(32), s.Padding(6, 8), theme.TextSM, muted)
 			}
-			if len(l.menus) > 0 {
+			if len(l.Menus) > 0 {
 				box := ui.Column().Style(s.Gap(2))
-				if l.reasoning != nil {
+				if l.Reasoning != nil {
 					box.Style(menus)
 				}
 				box.Children(func() {
-					for _, o := range l.menus {
+					for _, o := range l.Menus {
 						b.levels = append(b.levels, b.menuRow(o, values))
 					}
 				})
@@ -755,7 +756,7 @@ func (b *body) menuRow(o *nodev1.AgentOption, values func() map[string]string) u
 		return true
 	}).PopoverMenuButton(func(m *ui.Menu) {
 		m.MaxWidth(288)
-		v := valueOf(o, values())
+		v := agentoptions.ValueOf(o, values())
 		for _, ch := range o.GetChoices() {
 			it := m.Item(ch.GetTitle()).Radio(ch.GetId() == v).Subtitle(ch.GetDescription()).OnClick(func() { b.setOption(o.GetId(), ch.GetId()) })
 			if ch.GetId() == o.GetDefaultValue() {
@@ -765,7 +766,7 @@ func (b *body) menuRow(o *nodev1.AgentOption, values func() map[string]string) u
 	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Side: ui.SideRight, Align: s.Start, Offset: 6}, Open: open}).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(0)).Children(func() {
 			ui.Text(o.GetTitle()).Style(oneLine, theme.TextXS, muted)
-			ui.Text(func() string { return choiceTitle(o, valueOf(o, values())) }).Style(oneLine)
+			ui.Text(func() string { return agentoptions.ChoiceTitle(o, agentoptions.ValueOf(o, values())) }).Style(oneLine)
 		})
 		icon.Of(icon.ChevronRight, 14).Style(muted, s.Margin(0, -4, 0, 0))
 	})
@@ -776,31 +777,31 @@ func (b *body) menuRow(o *nodev1.AgentOption, values func() map[string]string) u
 // each one click away; with none, nothing.
 func (b *body) footer() {
 	ui.DynamicOn(b.shown, func(sh shown) {
-		l := layoutOf(optionsOf(sh.agent, sh.model))
+		l := agentoptions.LayoutOf(agentoptions.OptionsOf(sh.agent, sh.model))
 		warn := sh.agent.GetWarning()
 		// The action is the chosen agent's, not the model highlighted.
 		chosen := b.agent.Peek()
 		action := b.o.NativeCLI != nil && chosen.GetUnavailableReason() == ""
-		if l.speed == nil && len(l.toggles) == 0 && len(l.switches) == 0 && warn == "" && !action {
+		if l.Speed == nil && len(l.Toggles) == 0 && len(l.Switches) == 0 && warn == "" && !action {
 			return
 		}
 		values := func() map[string]string { return b.target.Get().Options }
 		ui.Box().Style(pickerFoot).Children(func() {
-			if o := l.speed; o != nil {
+			if o := l.Speed; o != nil {
 				choices := o.GetChoices()
-				if isBoolean(o) {
+				if agentoptions.IsBoolean(o) {
 					choices = []*nodev1.OptionChoice{{Id: "false", Title: "Standard"}, {Id: "true", Title: "Fast", Description: o.GetDescription()}}
 				}
-				segmented(o.GetTitle(), choices, func() string { return valueOf(o, values()) }, func(v string) { b.setOption(o.GetId(), v) }, func(ch *nodev1.OptionChoice) {
-					if isFast(o, ch.GetId()) {
+				segmented(o.GetTitle(), choices, func() string { return agentoptions.ValueOf(o, values()) }, func(v string) { b.setOption(o.GetId(), v) }, func(ch *nodev1.OptionChoice) {
+					if agentoptions.IsFast(o, ch.GetId()) {
 						icon.Of(icon.ZapFill, 12)
 					}
 					ui.Text(ch.GetTitle())
 				})
 			}
-			for _, o := range l.toggles {
+			for _, o := range l.Toggles {
 				on := ui.NewSignal(false)
-				ui.Watch(func() bool { return valueOf(o, values()) == "true" }, func(v, _ bool) { on.Set(v) })
+				ui.Watch(func() bool { return agentoptions.ValueOf(o, values()) == "true" }, func(v, _ bool) { on.Set(v) })
 				ui.Box().Style(segGroup).Children(func() {
 					ui.ToggleBase(on).Label(o.GetTitle()).Tooltip(o.GetDescription()).Style(segItem).
 						OnChange(func() { b.setOption(o.GetId(), strconv.FormatBool(on.Peek())) }).
@@ -810,12 +811,12 @@ func (b *body) footer() {
 						})
 				})
 			}
-			for _, o := range l.switches {
+			for _, o := range l.Switches {
 				tip := o.GetDescription()
 				if o.GetRestarts() {
 					tip = "切换后下次发送会重启智能体"
 				}
-				toggleSwitch(o.GetTitle(), tip, func() bool { return valueOf(o, values()) == "true" }, func(on bool) { b.setOption(o.GetId(), strconv.FormatBool(on)) })
+				toggleSwitch(o.GetTitle(), tip, func() bool { return agentoptions.ValueOf(o, values()) == "true" }, func(on bool) { b.setOption(o.GetId(), strconv.FormatBool(on)) })
 			}
 			if warn != "" {
 				ui.Row().Style(warning).Children(func() {

@@ -3,11 +3,11 @@ package settings
 import (
 	"encoding/json"
 	"reflect"
-	"slices"
 	"strconv"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/agentoptions"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
@@ -110,7 +110,7 @@ func Resolve(p *NewSessionPrefs, agents []*nodev1.Agent) *NewSessionPrefs {
 	if kept == nil {
 		return out
 	}
-	if modelOf(agent, kept.Model) != nil || (agent.GetCustomModels() && kept.Model != "") {
+	if agentoptions.ModelOf(agent, kept.Model) != nil || (agent.GetCustomModels() && kept.Model != "") {
 		out.Model = kept.Model
 	}
 	for _, m := range agent.GetModes() {
@@ -119,43 +119,6 @@ func Resolve(p *NewSessionPrefs, agents []*nodev1.Agent) *NewSessionPrefs {
 		}
 	}
 	out.Plan = kept.Plan && agent.GetSupportsPlan()
-	out.Options = pruneOptions(agent, out.Model, kept.Options)
+	out.Options = agentoptions.Prune(agent, out.Model, kept.Options)
 	return out
-}
-
-func modelOf(a *nodev1.Agent, id string) *nodev1.AgentModel {
-	for _, m := range a.GetModels() {
-		if m.GetId() == id {
-			return m
-		}
-	}
-	return nil
-}
-
-// pruneOptions keeps the values the model still offers: those of its options
-// and the agent's, a switch taking "true" or "false" and the others one of
-// their choices.
-func pruneOptions(a *nodev1.Agent, model string, values map[string]string) map[string]string {
-	options := append(slices.Clone(modelOf(a, model).GetOptions()), a.GetOptions()...)
-	kept := map[string]string{}
-	for id, v := range values {
-		for _, o := range options {
-			if o.GetId() == id && accepts(o, v) {
-				kept[id] = v
-			}
-		}
-	}
-	return kept
-}
-
-func accepts(o *nodev1.AgentOption, v string) bool {
-	if len(o.GetChoices()) == 0 {
-		return v == "true" || v == "false"
-	}
-	for _, c := range o.GetChoices() {
-		if c.GetId() == v {
-			return true
-		}
-	}
-	return false
 }

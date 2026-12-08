@@ -11,6 +11,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/agentoptions"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline/worklog"
@@ -115,7 +116,7 @@ func sessionModel(m *state.App, act state.Actions, se *state.Session, f Footer, 
 		return Choice{Agent: i.GetAgent(), Model: i.GetModel(), Options: i.GetOptions()}
 	}, func(next Choice, done func()) {
 		i := se.Info.Peek()
-		req := &nodev1.UpdateSessionRequest{Options: optionChanges(i.GetOptions(), next.Options)}
+		req := &nodev1.UpdateSessionRequest{Options: agentoptions.Changes(i.GetOptions(), next.Options)}
 		if next.Model != i.GetModel() {
 			req.Model = &next.Model
 		}

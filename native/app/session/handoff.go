@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/agentoptions"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -60,15 +60,6 @@ var (
 // available are a node's agents that can start a session.
 func available(n *state.Node) []*nodev1.Agent {
 	return slices.DeleteFunc(slices.Clone(n.Agents.Get()), func(a *nodev1.Agent) bool { return a.GetUnavailableReason() != "" })
-}
-
-// shortModelTitle is a model's title without "Claude ".
-func shortModelTitle(m *nodev1.AgentModel) string {
-	t := m.GetTitle()
-	if t == "" {
-		t = m.GetId()
-	}
-	return strings.TrimPrefix(t, "Claude ")
 }
 
 func handoffDialog(h *host, r *handoffRequest) {
@@ -204,8 +195,8 @@ func handoffDialog(h *host, r *handoffRequest) {
 								}
 								return id == md.GetId()
 							}
-							ui.Button("").Label(shortModelTitle(md)).Style(modelRow, s.When(on, modelOn)).OnClick(func() { targetModel.Set(md.GetId()) }).Children(func() {
-								ui.Text(shortModelTitle(md)).Style(s.Grow(1), oneLine)
+							ui.Button("").Label(agentoptions.ShortModelTitle(md)).Style(modelRow, s.When(on, modelOn)).OnClick(func() { targetModel.Set(md.GetId()) }).Children(func() {
+								ui.Text(agentoptions.ShortModelTitle(md)).Style(s.Grow(1), oneLine)
 								ui.Text("默认").Style(tag).Hidden(func() bool { return md.GetId() != chosen.Get().GetDefaultModel() })
 								icon.Of(icon.Check, 14).Style(s.TextColor(s.Palette.Accent)).Hidden(func() bool { return !on() })
 							})
