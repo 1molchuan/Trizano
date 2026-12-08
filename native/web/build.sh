@@ -3,9 +3,16 @@
 # index.html, Go's loader and the program as WebAssembly. The flags and tags
 # are those of `mygo build -platform web`, which leave out what a production
 # build in a browser has no use for.
+#
+# With --parity it builds for the parity bench (web/parity) instead: with
+# MyGo's automation, which the inspector's tag would leave out.
 set -eu
 cd "$(dirname "$0")/.."
+tags=mygo_nodownload,mygo_noinspector
+if [ "${1-}" = --parity ]; then
+	tags=mygo_nodownload,parity
+fi
 mkdir -p web/dist
-GOOS=js GOARCH=wasm go build -trimpath -tags mygo_nodownload,mygo_noinspector \
+GOOS=js GOARCH=wasm go build -trimpath -tags "$tags" \
 	-ldflags '-s -w -X github.com/egoist/mygo.production=1' -o web/dist/app.wasm ./cmd/trizano-native
 cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/index.html web/dist/
