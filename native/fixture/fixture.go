@@ -98,6 +98,14 @@ func (a *actions) Open(key state.SessionKey) {
 			items = append(items, state.NewItem(it))
 		}
 	}
+	if key.Session == "s5" {
+		// Texts taller than a phone is wide, which a finger must still scroll.
+		long := strings.Repeat("这一段很长，用来在手机上试滑动：手指按在大段文字上往上推，应该是滚动而不是选字。\n\n", 12)
+		items = []*state.Item{
+			state.NewItem(a.item("long", &nodev1.Item{Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: long}}})),
+			state.NewItem(a.item("long", &nodev1.Item{Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: long + Reply + long}}})),
+		}
+	}
 	t.Items.Set(items)
 	t.Loaded.Set(true)
 }

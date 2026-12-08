@@ -40,7 +40,7 @@ func (r *rows) tool(it *state.Item) {
 			// The kind of detail a call has never changes.
 			switch it.Value.Peek().GetTool().GetDetail().(type) {
 			case *nodev1.ToolCall_Shell:
-				ui.Text(func() string { return "$ " + tool().GetShell().GetCommand() }).Selectable().Style(mono)
+				pans(ui.Text(func() string { return "$ " + tool().GetShell().GetCommand() }).Selectable().Style(mono))
 				ui.Show(func() bool { return tool().GetShell().ExitCode != nil }, func() {
 					ui.Text(func() string { return fmt.Sprintf("退出码 %d", tool().GetShell().GetExitCode()) }).Style(muted)
 				})
@@ -48,7 +48,7 @@ func (r *rows) tool(it *state.Item) {
 			case *nodev1.ToolCall_FileChanges:
 				r.files(tool)
 			default:
-				ui.Text(func() string { return tool().GetTitle() }).Selectable()
+				pans(ui.Text(func() string { return tool().GetTitle() }).Selectable())
 				output(it, tool)
 			}
 		})
@@ -58,15 +58,15 @@ func (r *rows) tool(it *state.Item) {
 // output is what a call printed: whole, still coming, or, of a brief item,
 // its start and its end around how much was left out.
 func output(it *state.Item, tool func() *nodev1.ToolCall) {
-	ui.Text(func() string { return strings.TrimRight(it.Text.Get(), "\n") }).Selectable().Style(mono).
-		Hidden(func() bool { return it.Text.Get() == "" })
+	pans(ui.Text(func() string { return strings.TrimRight(it.Text.Get(), "\n") }).Selectable().Style(mono).
+		Hidden(func() bool { return it.Text.Get() == "" }))
 	ui.Show(func() bool { return tool().GetOutputTotalBytes() > 0 }, func() {
 		ui.Text(func() string {
 			tc := tool()
 			left := tc.GetOutputTotalBytes() - int64(len(tc.GetOutput())+len(tc.GetOutputTail()))
 			return fmt.Sprintf("… 省略 %d KB …", (left+1023)/1024)
 		}).Style(muted)
-		ui.Text(func() string { return strings.TrimRight(tool().GetOutputTail(), "\n") }).Selectable().Style(mono)
+		pans(ui.Text(func() string { return strings.TrimRight(tool().GetOutputTail(), "\n") }).Selectable().Style(mono))
 	})
 }
 
@@ -99,5 +99,5 @@ func diff(fc *nodev1.FileChange) {
 	lang := editor.LanguageFor(fc.GetPath())
 	d.Old.SetLanguage(lang)
 	d.New.SetLanguage(lang)
-	editor.DiffView(d).Style(s.Width(s.Fill))
+	pans(editor.DiffView(d).Style(s.Width(s.Fill)))
 }

@@ -96,7 +96,7 @@ func (r *rows) row(it *state.Item, lr ui.ListRow) {
 		case *nodev1.Item_User:
 			user(it)
 		case *nodev1.Item_Text:
-			markdown.Stream(it.Text, func() bool { return !it.Value.Get().GetText().GetStreaming() }, &md)
+			pans(markdown.Stream(it.Text, func() bool { return !it.Value.Get().GetText().GetStreaming() }, &md).Element)
 		case *nodev1.Item_Reasoning:
 			r.reasoning(it)
 		case *nodev1.Item_Tool:
@@ -119,6 +119,12 @@ var (
 	trigger = s.Of(s.Align(s.Baseline), s.Gap(8), s.Padding(4, 8), s.Radius(6), s.Hover(s.Background(s.Palette.SurfaceHover)))
 	panel   = s.Of(s.Gap(8), s.Padding(4, 8, 8, 24))
 )
+
+// pans lets a finger scroll the timeline from text that can be selected. A
+// finger that rests on such text before it moves would select instead, where
+// the text is taller than wide: a long message on a phone. Told that it only
+// follows fingers going sideways, the text leaves the others to the list.
+func pans(el ui.Element) ui.Element { return el.DragAxis(s.Horizontal) }
 
 // fold is a line that shows what body makes below it while open, which a
 // click on the line toggles. The list holds its place as it does, rather
@@ -148,6 +154,6 @@ func (r *rows) reasoning(it *state.Item) {
 		ui.Text("思考").Style(muted)
 		ui.Show(func() bool { return it.Value.Get().GetReasoning().GetStreaming() }, func() { ui.Spinner().Label("思考中") })
 	}, func() {
-		ui.Text(it.Text).Selectable().Style(muted)
+		pans(ui.Text(it.Text).Selectable().Style(muted))
 	})
 }

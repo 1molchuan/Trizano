@@ -51,7 +51,7 @@ func user(it *state.Item) {
 		u := it.Value.Get().GetUser()
 		ui.Column().Style(mine).Children(func() {
 			if u.GetText() != "" {
-				ui.Text(u.GetText()).Selectable().Style(bubble)
+				pans(ui.Text(u.GetText()).Selectable().Style(bubble))
 			}
 			var notes []string
 			if n := len(u.GetAttachments()); n > 0 {
@@ -104,7 +104,7 @@ func todos(it *state.Item) {
 func notice(it *state.Item) {
 	ui.Dynamic(func() {
 		n := it.Value.Get().GetNotice()
-		ui.Text(n.GetText()).Selectable().Style(noticeLine, noticeColors[n.GetLevel()])
+		pans(ui.Text(n.GetText()).Selectable().Style(noticeLine, noticeColors[n.GetLevel()]))
 	})
 }
 
@@ -134,7 +134,7 @@ func (r *rows) prompt(it *state.Item) {
 		ui.Column().Style(promptCard).Children(func() {
 			ui.Text(p.GetTitle()).Style(strong)
 			if p.GetBody() != "" {
-				markdown.View(p.GetBody(), &md)
+				pans(markdown.View(p.GetBody(), &md).Element)
 			}
 			qs := p.GetQuestions()
 			switch {

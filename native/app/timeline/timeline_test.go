@@ -120,3 +120,29 @@ func TestFileChangesShowTheDiff(t *testing.T) {
 		t.Errorf("added %v, deleted %v: %v", added, deleted, tt.AccessAll())
 	}
 }
+
+// TestFingerScrollsFromText has a finger that rests on a long reply before
+// it moves scroll the timeline, as on a phone, rather than select the text.
+func TestFingerScrollsFromText(t *testing.T) {
+	key := state.SessionKey{Node: "vps", Session: "s5"}
+	tt := ui.NewTester(func() {
+		m := state.New()
+		act := fixture.NewInstant(m)
+		act.Open(key)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { View(m, act) })
+	}, 390, 800)
+	tt.Advance(time.Second)
+	before, _ := tt.Find("列表第一项")
+	tt.FingerDown(ui.Point{X: 195, Y: 300})
+	// Longer than the delay after which a finger presses what it is on.
+	tt.Advance(250 * time.Millisecond)
+	for y := float32(320); y <= 500; y += 20 {
+		tt.FingerMove(ui.Point{X: 195, Y: y})
+		tt.Frame()
+	}
+	tt.FingerUp(ui.Point{X: 195, Y: 500})
+	tt.Advance(time.Second)
+	if after, _ := tt.Find("列表第一项"); after.Y <= before.Y {
+		t.Errorf("the reply stayed at y=%v, was %v", after.Y, before.Y)
+	}
+}
