@@ -239,7 +239,7 @@ func View(m *state.App, act state.Actions) {
 	keys.Handle(keys.NavBack, n.Back)
 	keys.Handle(keys.NavForward, n.Forward)
 	palette.View(m, act, paletteHooks(c))
-	settingsui.View(m, act, settingsHooks(c))
+	settingsui.View(m, act, settingsHooks(c, act))
 	keys.Handle(keys.FilePicker, func() { pickFile(c, m, n) })
 	keys.Root()
 	overlay.Root()

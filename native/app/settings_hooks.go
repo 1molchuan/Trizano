@@ -1,21 +1,51 @@
 package app
 
 import (
+	"math"
+	"slices"
+
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/settingsui"
-	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
-// settingsHooks are what the settings ask of the parts of the client still
-// to come: the composer's pickers, the IDE's settings.json, and the sound
-// and the system notification of the notifications' test.
-func settingsHooks(c *ui.Context) settingsui.Hooks {
+// settingsHooks are what the settings ask of the other parts of the client:
+// the composer's pickers, and of those still to come, the IDE's
+// settings.json and the sound and the system notification of the
+// notifications' test.
+func settingsHooks(c *ui.Context, act state.Actions) settingsui.Hooks {
+	// The pickers are in no composer's footer: they keep their words, and
+	// nothing they choose is on its way.
+	free := composer.Footer{Width: func() float32 { return math.MaxFloat32 }, Touch: func() bool { return false }}
+	idle := func() bool { return false }
 	return settingsui.Hooks{
-		Pickers: func(*state.Node, func() *settings.NewSessionPrefs, func(*settings.NewSessionPrefs)) {
-			ui.Button("选择智能体与模型").Style(theme.Ghost, theme.ButtonXS).OnClick(func() { migrating(c) })
+		Pickers: func(n *state.Node, value func() *settings.NewSessionPrefs, choose func(*settings.NewSessionPrefs)) {
+			composer.ModelPicker(act, n, func() composer.Choice {
+				v := value()
+				return composer.Choice{Agent: v.Agent, Model: v.Model, Options: v.Options}
+			}, func(next composer.Choice) {
+				v := *value()
+				v.Agent, v.Model, v.Options = next.Agent, next.Model, next.Options
+				choose(&v)
+			}, composer.PickerOptions{Busy: idle, Footer: free})
+			ui.DynamicOn(func() string { return value().Agent }, func(id string) {
+				agents := n.Agents.Peek()
+				a := agents[slices.IndexFunc(agents, func(a *nodev1.Agent) bool { return a.GetId() == id })]
+				composer.ModeMenu(a, func() string { return value().Mode }, func(mode string) {
+					v := *value()
+					v.Mode = mode
+					choose(&v)
+				}, idle, free)
+				composer.PlanToggle(a, func() bool { return value().Plan }, func(plan bool) {
+					v := *value()
+					v.Plan = plan
+					choose(&v)
+				}, idle, free)
+			})
 		},
 		OpenSettingsJSON: func() { migrating(c) },
 		Beep:             func() { migrating(c) },
