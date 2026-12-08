@@ -41,13 +41,15 @@ func NewInstant(m *state.App) state.Actions { return fill(m, 0) }
 
 func fill(m *state.App, tick time.Duration) state.Actions {
 	a := &actions{m: m, c: ui.Current(), tick: tick}
-	mac := state.NewNode("mac-mini", &hubv1.Node{Name: "nodes/mac-mini", Title: "Mac mini"})
-	vps := state.NewNode("vps", &hubv1.Node{Name: "nodes/vps", Title: "VPS"})
+	mac := state.NewNode("mac-mini", &hubv1.Node{Name: "nodes/mac-mini", Title: "Mac mini", State: hubv1.NodeState_NODE_STATE_ONLINE})
+	vps := state.NewNode("vps", &hubv1.Node{Name: "nodes/vps", Title: "VPS", State: hubv1.NodeState_NODE_STATE_ONLINE})
 	mac.Workspaces.Set([]*nodev1.Workspace{
 		{Name: "workspaces/trizano", Title: "trizano", Path: "/Users/me/trizano"},
 		{Name: "workspaces/notes", Title: "notes", Path: "/Users/me/notes"},
 	})
 	vps.Workspaces.Set([]*nodev1.Workspace{{Name: "workspaces/site", Title: "site", Path: "/srv/site"}})
+	home := state.NewNode("home", &hubv1.Node{Name: "nodes/home", Title: "家里电脑", State: hubv1.NodeState_NODE_STATE_OFFLINE})
+	home.Workspaces.Set([]*nodev1.Workspace{{Name: "workspaces/photos", Title: "photos", Path: "/data/photos"}})
 	now := time.Now()
 	session := func(node, id, workspace, agent, title string, st nodev1.SessionState, attention bool, age time.Duration) *state.Session {
 		return state.NewSession(state.SessionKey{Node: node, Session: id}, &nodev1.Session{
@@ -65,7 +67,10 @@ func fill(m *state.App, tick time.Duration) state.Actions {
 	vps.Sessions.Set([]*state.Session{
 		session("vps", "s5", "site", "opencode", "部署脚本", nodev1.SessionState_SESSION_STATE_IDLE, false, 2*time.Hour),
 	})
-	m.Nodes.Set([]*state.Node{mac, vps})
+	home.Sessions.Set([]*state.Session{
+		session("home", "s6", "photos", "claude", "整理相册", nodev1.SessionState_SESSION_STATE_IDLE, false, 26*time.Hour),
+	})
+	m.Nodes.Set([]*state.Node{mac, vps, home})
 	m.Stream.Set(state.Live)
 	return a
 }
