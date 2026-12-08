@@ -68,6 +68,8 @@ type actions struct {
 	// earlier are the turns of the timelines not loaded yet, which
 	// LoadEarlier loads and SearchItems searches.
 	earlier map[state.SessionKey][]*state.Item
+	// lores are the nodes' project knowledge (knowledge.go).
+	lores map[string]*lore
 }
 
 // stored is an attachment uploaded to the fixture's nodes.
@@ -199,6 +201,9 @@ func (a *actions) connect() {
 	s1, s2 := mac.Sessions.Peek()[0].Info.Peek(), mac.Sessions.Peek()[1]
 	s1.Model, s1.Mode, s1.Options, s1.Context = "opus", "ask", map[string]string{"effort": "high"}, Context
 	s2.Info.Peek().TurnStartTime = timestamppb.New(now.Add(-134 * time.Second))
+	// s1 has a note and a plan of its workspace pinned, and a note since
+	// deleted, which shows nowhere.
+	mac.Sessions.Peek()[0].Info.Peek().KnowledgePins = []string{trizn + "/notes/n1", trizn + "/plans/native-ui", trizn + "/notes/gone"}
 	mac.Agents.Set([]*nodev1.Agent{claude, codex, antigravity})
 	vps.Agents.Set([]*nodev1.Agent{claude, opencode})
 	home.Agents.Set([]*nodev1.Agent{claude, codex})
@@ -561,14 +566,14 @@ func (images) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(&b), Request: req}, nil
 }
 
-// Node answers the calls views make of a node's sessions, workspaces and
-// files from the model, changing it as the node's events would, those of
+// Node answers the calls views make of a node's sessions, workspaces,
+// files and knowledge from the model, changing it as the node's events would, those of
 // its usage service that tell its agents' limits, and the update of its
 // settings. The other clients, and the other methods of these, panic when
 // called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{URL: HubURL + "/nodes/" + id, Agents: agents{n: n}, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{a: a, n: n}, Review: review{a: a, n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}, Git: gitService{branch: &a.branch}, System: system{SystemServiceClient: a.systems[id].client, n: n}}
+	return &state.NodeClients{URL: HubURL + "/nodes/" + id, Agents: agents{n: n}, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{a: a, n: n}, Knowledge: knowledge{a: a, n: n}, Review: review{a: a, n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}, Git: gitService{branch: &a.branch}, System: system{SystemServiceClient: a.systems[id].client, n: n}}
 }
 
 // RoundTrip is the hub's HTTP for the nodes' attachments: a POST to
@@ -738,6 +743,9 @@ func (s sessions) UpdateSession(_ context.Context, req *nodev1.UpdateSessionRequ
 	}
 	if req.Pinned != nil {
 		info.Pinned = req.GetPinned()
+	}
+	if req.KnowledgePins != nil {
+		info.KnowledgePins = req.GetKnowledgePins().GetNames()
 	}
 	if req.Archived != nil {
 		info.ArchiveTime = nil

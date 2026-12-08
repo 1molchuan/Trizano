@@ -122,10 +122,16 @@ type Feature struct {
 
 func newDisk() disk {
 	ws := func(path string) fileKey { return fileKey{"mac-mini", "workspaces/trizano", path} }
+	out := func(path string) fileKey { return fileKey{"mac-mini", "", path} }
 	return disk{
 		texts: map[fileKey]string{
 			ws("src/main.go"): mainGo, ws("src/server.go"): serverNow, ws("src/feature.go"): featureGo,
 			ws(".trizano/scripts.json"): scriptsJSON, ws("logo.png"): "\x89PNG",
+			// The agents' files: those in the workspace by their absolute
+			// paths, the others outside any workspace.
+			ws("/Users/me/trizano/CLAUDE.md"): "# CLAUDE.md\n\n不写防御性代码。\n", ws("/Users/me/trizano/.claude/rules/ui.md"): "界面文案用中文。\n",
+			out("/Users/me/.claude/CLAUDE.md"): "# 全局约定\n\n始终用中文回答。\n", out("/Users/me/.codex/AGENTS.md"): "# 全局 Codex 约定\n",
+			out("/Users/me/.claude/projects/-Users-me-trizano/memory/MEMORY.md"): "- 主工作区常有别的会话在改\n",
 			ws("logs/huge.log"): strings.Repeat("2026-12-08T10:00:00Z info a line of the log, again and again\n", readLimit/60+100),
 		},
 		bases: map[fileKey]baseline{ws("src/server.go"): {serverBase, true}, ws("src/feature.go"): {}},
@@ -184,7 +190,30 @@ func (f files) WriteFile(_ context.Context, req *nodev1.WriteFileRequest) (*node
 	}
 	f.a.disk.texts[k] = req.GetText()
 	f.a.disk.changed(k)
+	f.touched(req.GetPath(), req.GetText())
 	return &nodev1.WriteFileResponse{Sha256: shaOf(req.GetText())}, nil
+}
+
+// ReadExternalFile reads a file outside the workspaces, the agents' own.
+func (f files) ReadExternalFile(_ context.Context, req *nodev1.ReadExternalFileRequest) (*nodev1.ReadExternalFileResponse, error) {
+	text, ok := f.a.disk.texts[f.key("", req.GetPath())]
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, "没有这个文件："+req.GetPath())
+	}
+	return &nodev1.ReadExternalFileResponse{MimeType: "text/plain; charset=utf-8", Text: text, Sha256: shaOf(text)}, nil
+}
+
+// WriteExternalFile refuses, as WriteFile does, to write over a file changed
+// since it was read.
+func (f files) WriteExternalFile(_ context.Context, req *nodev1.WriteExternalFileRequest) (*nodev1.WriteExternalFileResponse, error) {
+	k := f.key("", req.GetPath())
+	held, ok := f.a.disk.texts[k]
+	if ok && req.GetExpectedSha256() != shaOf(held) || !ok && req.GetExpectedSha256() != "" {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "文件已被修改")
+	}
+	f.a.disk.texts[k] = req.GetText()
+	f.touched(req.GetPath(), req.GetText())
+	return &nodev1.WriteExternalFileResponse{Sha256: shaOf(req.GetText())}, nil
 }
 
 // review is the ReviewService of a node of the fixture's.

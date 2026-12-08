@@ -17,6 +17,8 @@ import (
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
+	"github.com/1molchuan/trizano/native/app/knowledge"
+	"github.com/1molchuan/trizano/native/app/knowledgepane"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/machines"
 	"github.com/1molchuan/trizano/native/app/markdown"
@@ -118,6 +120,8 @@ type shell struct {
 	// phone's drawer of it is open.
 	open, drawer *ui.Signal[bool]
 	st           *store.Store
+	// m is the model, whose knowledge a workspace's menu shows.
+	m *state.App
 }
 
 // banner offers the other entries while this one cannot be reached: in the
@@ -183,9 +187,13 @@ func View(m *state.App, act state.Actions) {
 		open:   ui.NewSignal(open != "false"),
 		drawer: ui.NewSignal(false),
 		st:     st,
+		m:      m,
 	}
 	// Going somewhere closes the drawer, as the web's AppSidebar does.
 	ui.Watch(n.Current, func(nav.Route, nav.Route) { sh.drawer.Set(false) })
+	knowledge.Keep(m, act)
+	kh := knowledgeHooks(c, n)
+	knowledgepane.Register(kh)
 
 	ui.WatchFunc(m.Failure.Get, func(err, _ error) {
 		if err != nil {
@@ -259,6 +267,7 @@ func View(m *state.App, act state.Actions) {
 	})
 	// The desktop's shell is still to come (D1).
 	editor.Host(m, act, editor.Hooks{ReloadScripts: scripts.Of(m).Reload, Dirty: func(bool) {}})
+	knowledgepane.Host(m, act, kh)
 }
 
 // pickFile opens the file picker over the workspace of the session or of the
@@ -341,11 +350,13 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 				ShowContext:  func(se *state.Session) { session.ToggleContext(c, se.Key) },
 			})
 			// Over the input, in the web's order: what runs and the turn's
-			// steps, then the quotes taken of the conversation.
+			// steps, then the quotes taken of the conversation, then the knowledge
+			// pinned.
 			docks := slots.Above
 			slots.Above = func(se *state.Session) {
 				docks(se)
 				timeline.Dock(se)
+				knowledgepane.Pinned(m, se)
 			}
 			of := sh.timelineHooks(c, key)
 			hooks := composer.Hooks{
@@ -443,7 +454,7 @@ func (sh *shell) sidebarHooks(c *ui.Context) sidebar.Hooks {
 			return sh.drawer.Get()
 		},
 		OpenIn:    func(node, path string) { session.OpenPath(c, node, path) },
-		Knowledge: func(string, *nodev1.Workspace) { later() },
+		Knowledge: func(node string, ws *nodev1.Workspace) { openKnowledge(sh.m, sh.nav, node, ws) },
 		Import: func(node string, ws *nodev1.Workspace) {
 			session.ImportNative(c, node, ws.GetName(), ws.GetTitle(), nil)
 		},
@@ -477,6 +488,6 @@ func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hoo
 		ShowChanges: later,
 		ShowPrompt:  func(item string) { composer.ShowPrompt(key, item) },
 		OpenGraph:   func(*nodev1.DiscussionGraph) { later() },
-		OpenPlan:    func(string, string) { later() },
+		OpenPlan:    func(ws, plan string) { knowledgepane.Open(sh.m, key, ws, knowledge.Plans, plan) },
 	}
 }

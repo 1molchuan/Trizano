@@ -155,6 +155,9 @@ const sessions = [
   { title: "置顶的会话", ws: "demo-docs", text: "hello", pinned: true },
   // The one the notice scenes make finish a turn, idle as they find it.
   { title: "通知用的会话", ws: "demo-docs", text: "hello" },
+  // The one whose panes show demo-app's knowledge, with a note and a plan
+  // pinned.
+  { title: "项目知识", ws: "demo-app", text: "hello" },
 ];
 
 const seeded = {};
@@ -190,6 +193,33 @@ for (const s of sessions) {
   writeFileSync(`${dir}/src/feature.go`, "package server\n\n// Feature is a feature behind a flag.\ntype Feature struct {\n\tName    string\n\tEnabled bool\n}\n");
   writeFileSync(`${dir}/scratch/conflict.txt`, "第一行\n第二行\n");
 }
+// demo-app's knowledge: notes, todos (one done, one waiting on another),
+// two plans, and a note and a plan pinned to the knowledge's session.
+const know = (method, body) => call(`KnowledgeService/${method}`, body);
+const app = workspaces["demo-app"];
+const native = (
+  await know("CreatePlan", {
+    workspace: app,
+    title: "原生界面迁移",
+    body: "把网页的界面逐块搬到 MyGo 原生绘制，按网页 1:1。\n\n## Steps\n- [x] 原型验证\n- [x] 外壳与侧栏\n- [ ] 时间线\n- [ ] 输入框\n- [ ] 面板",
+  })
+).plan.name;
+await know("CreatePlan", { workspace: app, title: "发版清单", body: "## Steps\n- [x] 改版本号\n- [x] 打标签\n- [x] 写更新说明" });
+const note = (body, extra = {}) => know("CreateNote", { workspace: app, body, source: "NOTE_SOURCE_MANUAL", ...extra });
+await note("发版前跑一遍 make test");
+await note("WebKit 的 :has() 很慢\n大列表里避免使用。", {
+  source: "NOTE_SOURCE_SELECTION",
+  originSession: `sessions/${seeded["项目知识"]}`,
+});
+const locks = (await note("# Windows 锁文件方案\n进程退出前释放文件锁，否则升级时替换会失败。\n\n用作业对象管理子进程。")).note.name;
+await know("UpdateNote", { name: locks, plan: native });
+const todo = async (text, plan = "") => (await know("CreateTodo", { workspace: app, text, plan })).todo.name;
+const first = await todo("补齐知识面板的对拍场景", native);
+await know("UpdateTodo", { name: await todo("接上新建会话的钩子", native), dependsOn: { names: [first] } });
+await todo("更新 wiki 截图");
+await know("UpdateTodo", { name: await todo("修复侧栏滚动抖动"), done: true });
+await call("SessionService/UpdateSession", { name: `sessions/${seeded["项目知识"]}`, knowledgePins: { names: [locks, native] } });
+
 // at is when the seeding ended, after every session's last change.
 writeFileSync(`${state}/../seed.json`, JSON.stringify({ at: new Date().toISOString(), sessions: seeded, workspaces }, null, 2));
 client.close();
