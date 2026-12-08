@@ -71,6 +71,9 @@ const (
 	Working
 	Failed
 	Completed
+	// ParentHandling is a session waiting on a running parent that answers
+	// for it.
+	ParentHandling
 )
 
 // Statuses are the states' words and colors.
@@ -87,4 +90,6 @@ var Statuses = map[Status]struct {
 	Working:   {"工作中", sky, true},
 	Failed:    {"失败", red, false},
 	Completed: {"已完成", emerald, false},
+	// text-muted-foreground and a dot of it at 70%.
+	ParentHandling: {"主代理审批中", StatusColors{s.Palette.TextMuted, s.Palette.TextMuted.Alpha(0.7)}, true},
 }

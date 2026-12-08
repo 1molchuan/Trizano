@@ -98,4 +98,113 @@ export default [
       await n.type("第一行\n第二行，稍微长一点的一行文字\n第三行");
     },
   },
+  // The command palette: both clients open it with Ctrl+K, over a session or
+  // over the list, and the field is found by its label (the web draws its
+  // placeholder in CSS, not as text).
+  {
+    name: "palette",
+    title: "命令面板，在会话页打开，未输入",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+k");
+      await w.page.getByRole("combobox").waitFor();
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+k");
+      await n.see("搜索会话、操作和设置");
+    },
+  },
+  {
+    name: "palette-home",
+    title: "命令面板，在会话列表页打开，未输入",
+    web: async (w) => {
+      await w.home();
+      await w.page.waitForTimeout(1500);
+      // The new session's field has the focus on Home and keeps the keys of its formats.
+      await w.page.mouse.click(w.page.viewportSize().width / 2, 24);
+      await w.page.keyboard.press("Control+k");
+      await w.page.getByRole("combobox").waitFor();
+    },
+    native: async (n) => {
+      await n.home();
+      await n.see("置顶的会话");
+      // The new session's field has the focus on Home and keeps the keys of its formats.
+      await n.page.mouse.click(n.page.viewportSize().width / 2, 24);
+      await n.page.keyboard.press("Control+k");
+      await n.see("搜索会话、操作和设置");
+    },
+  },
+  {
+    name: "palette-query",
+    title: "命令面板，输入“设置”：操作和设置两组",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+k");
+      await w.page.getByRole("combobox").waitFor();
+      await w.type("设置");
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+k");
+      await n.see("搜索会话、操作和设置");
+      await n.type("设置");
+    },
+  },
+  {
+    name: "palette-sessions",
+    title: "命令面板，输入“会话”：会话、操作、工作区三组，向下移一行",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+k");
+      await w.page.getByRole("combobox").waitFor();
+      await w.type("会话");
+      await w.page.keyboard.press("ArrowDown");
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+k");
+      await n.see("搜索会话、操作和设置");
+      await n.type("会话");
+      await n.page.keyboard.press("ArrowDown");
+    },
+  },
+  {
+    name: "palette-panes",
+    title: "命令面板，输入“窗格”：会话页多出的窗格行",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+k");
+      await w.page.getByRole("combobox").waitFor();
+      await w.type("窗格");
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+k");
+      await n.see("搜索会话、操作和设置");
+      await n.type("窗格");
+    },
+  },
+  {
+    name: "palette-nomatch",
+    title: "命令面板，输入找不到的字",
+    web: async (w) => {
+      await w.home();
+      await w.page.waitForTimeout(1500);
+      // The new session's field has the focus on Home and keeps the keys of its formats.
+      await w.page.mouse.click(w.page.viewportSize().width / 2, 24);
+      await w.page.keyboard.press("Control+k");
+      await w.page.getByRole("combobox").waitFor();
+      await w.type("zzqqxx");
+    },
+    native: async (n) => {
+      await n.home();
+      await n.see("置顶的会话");
+      // The new session's field has the focus on Home and keeps the keys of its formats.
+      await n.page.mouse.click(n.page.viewportSize().width / 2, 24);
+      await n.page.keyboard.press("Control+k");
+      await n.see("搜索会话、操作和设置");
+      await n.type("zzqqxx");
+    },
+  },
 ];
