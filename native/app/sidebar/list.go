@@ -11,6 +11,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/nav"
+	"github.com/1molchuan/trizano/native/app/notices"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -318,10 +319,8 @@ func (sb *side) nodeHead(r row) {
 				return 0.6
 			}))
 			chevron(r.folded)
-			ui.Show(func() bool { return online(n) && info().GetPendingBuild() != "" }, func() {
-				hint(ui.Text("待更新").Style(badge), func() string {
-					return fmt.Sprintf("节点有新版本（%s），当前对话结束后自动更新", info().GetPendingBuild())
-				})
+			ui.Show(func() bool { return notices.PendingUpdate(info()) != "" }, func() {
+				hint(ui.Text("待更新").Style(badge), func() string { return notices.PendingUpdate(info()) })
 			})
 			ui.Spacer()
 			ui.Show(func() bool { return info().GetState() == hubv1.NodeState_NODE_STATE_CONNECTING }, func() { icon.Spinner(12, "连接中") })

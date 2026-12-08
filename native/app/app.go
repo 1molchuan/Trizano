@@ -16,6 +16,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
+	"github.com/1molchuan/trizano/native/app/notices"
 	"github.com/1molchuan/trizano/native/app/notify"
 	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/app/palette"
@@ -102,6 +103,14 @@ type shell struct {
 	st           *store.Store
 }
 
+// banner offers the other entries while this one cannot be reached: in the
+// browser alone, as the web's, where the desktop app changes entries itself.
+func (sh *shell) banner(m *state.App) {
+	if notices.InBrowser {
+		notices.Banner(m, notices.Origin())
+	}
+}
+
 // beside reports whether the sidebar shows beside the page.
 func (sh *shell) beside() bool {
 	return sh.wide.Get() && sh.open.Get() && sh.page.Get().kind != idePage
@@ -178,6 +187,7 @@ func View(m *state.App, act state.Actions) {
 				sidebar.View(m, act, sh.sidebarHooks(c))
 			})
 			ui.Column().Style(main).Children(func() {
+				sh.banner(m)
 				ui.DynamicOn(sh.page.Get, func(p page) { sh.show(m, act, p) })
 			})
 		})
@@ -202,6 +212,7 @@ func View(m *state.App, act state.Actions) {
 	toast.Host()
 	notify.View(m, notify.Hooks{Shown: act.Watching})
 	workspace.Host(m, act)
+	notices.Requests(m, act)
 }
 
 // pickFile opens the file picker over the workspace of the session or of the
