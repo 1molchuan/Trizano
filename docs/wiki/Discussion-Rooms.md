@@ -2,7 +2,7 @@
 
 > 🌐 **English** · [简体中文](Discussion-Rooms-zh.md)
 
-This page covers Trizano's multi-agent Discussion Rooms: how they differ from standard Delegation, the underlying engine and Approval proxy architecture, the five built-in modes, three-tier configuration overrides and Starlark scripting primitives, CLI/MCP entry points, and the Web UI workflow for creating and editing custom modes.
+This page covers Trizano's multi-agent Discussion Rooms: how they differ from standard Delegation, the underlying engine and Approval proxy architecture, the five built-in modes, three-tier configuration overrides, CLI/MCP entry points, and the Web UI workflow for creating and editing custom modes. Looking to write your own custom discussion flow from scratch? Jump straight to [Writing Discussion Modes](Discussion-Modes-Guide.md).
 
 ## What Is a Discussion Room?
 
@@ -60,7 +60,7 @@ Five built-in modes are embedded via `go:embed` from `server/node/session/discus
 |---|---|---|---|---|
 | `committee` | Roundtable (`圆桌会诊`) | `member` (2–6) | 3 rounds / 1800s | Everyone answers blindly with no shared context first, followed by incremental cross-examination rounds until no pending steers remain and everyone sets `STATUS=PASS` or `STANCE` converges; the chair then synthesizes consensus, disagreements, and recommendations. |
 | `oxford` | Oxford Debate (`正反辩论`) | `pro` (1–2), `con` (1–2), `judge` (1, chair) | 3 rounds / 1800s | Pro and Con present independent opening arguments, then cross-examine over multiple rounds until everyone passes; the neutral judge delivers a verdict grounded in the full exchange. |
-| `review` | Proposal Review (`方案评审`) | `author` (1, chair), `reviewer` (1–4) | 4 rounds / 1800s | The author presents the proposal first, reviewers conduct parallel blind reviews (hidden from each other), then author and reviewers iterate until all pass or stances converge, ending with a review checklist (all read-only). |
+| `review` | Proposal Review (`方案评审`) | `author` (1, chair), `reviewer` (1–4) | 4 rounds / 1800s | The author presents the proposal first, reviewers conduct parallel blind reviews (hidden from each other), then author and reviewers iterate until all pass or stances converge, ending with a review checklist. |
 | `knockout` | Tournament (`方案淘汰赛`) | `contender` (2–8), `judge` (1, chair) | 16 rounds / 3600s | Contenders face off in pairs (odd contender gets a bye); the judge picks `WINNER` each match, marking `winner`/`eliminated` and drawing `advance` edges. If the judge fails to pick a valid winner, `ask_user` lets you break the tie; the judge concludes with champion commentary. |
 | `moderated` | Host-Moderated (`主持人点名`) | `host` (1, chair), `member` (2–6) | 12 rounds / 1800s | Each round the host narrows the focus and names the next speaker via `NEXT` (defaulting to whoever has spoken least if omitted); that member responds incrementally until the host returns `DONE: true` (or names the same speaker consecutively), followed by the host's summary. |
 
@@ -80,59 +80,16 @@ Entries sharing the same `id` override from lowest to highest priority: **Built-
 
 Notes: Manifests use JSONC (comments and trailing commas allowed, standardized with `hujson.Standardize` and validated strictly with `protojson`; top-level keys are limited to `$schema` and `modes`). Each mode validates independently—an error in one mode attaches the raw error to that card without breaking other modes. Modes optionally support `"writable": true` (marking the mode as writable so room creation opens an isolated `discussion/<id>` worktree and scripts may pass `ask(..., write=True)` on selected steps; legacy role-level `canEdit: true` remains supported, implying a writable mode and defaulting `write=True` for that role when omitted, though new modes should use `writable` + `ask(write=True)`). When a room is created, its manifest metadata and script source are frozen into `DiscussionConfig.mode_snapshot`, so later edits never affect existing rooms.
 
-### Starlark Primitives and Standard Helper Library
+### Starlark Script Model Overview
 
-The Starlark dialect enables `while`, recursion, `set`, and global reassignment (no `try/except`, `class`, or f-strings—use `"%s" % x`). Every script must define top-level `def run(room):` and may optionally define `def finale(room):`:
+Mode scripts run on embedded Starlark (a Python-like, IO-free subset with `while`, recursion, `set`, and global reassignment enabled). Every script must define a top-level `def run(room):` and may optionally define `def finale(room):`. All interaction happens through the `room` object routed to the single-owner engine loop:
 
-- **Read-only fields**: `room.topic`, `room.participants`, `room.chair`, `room.by_role(id)`, `room.entries`, `room.rounds`, `room.cost`, `room.elapsed`, `room.budget` (`max_rounds`, `max_wall_seconds`, `max_cost_usd`), `room.steers`, `room.dir` (private room directory `<node-root>/discussions/<date>-<session-id>`, absolute path outside the repo, created lazily on first write), and `room.human` (whether human checkpoints are enabled, matching `DiscussionConfig.human_checkpoints`). `Participant` exposes `id`/`name`/`role`/`agent`/`model`; `Entry` exposes `id`/`participant`/`stage`/`text`/`fields` (missing fields return `None`).
-- **Blocking actions**:
-  - `room.ask(who, prompt, see="new", outputs={}, parallel=True, group="", write=False) -> list[Entry]`: `see` accepts `"none"`, `"new"` (incremental), `"all"`, `list[Entry]`, or a filter function `fn(participant)`. `outputs` declares trailing `<!-- discussion-meta -->` structured fields (`"text"`, `"number"`, `"bool"`, or an enum list), parsed fault-tolerantly by the engine. `write=True` grants file-edit and command permissions in the discussion worktree branch for that step alone before reverting to read-only (only allowed in writable modes; errors in read-only rooms; legacy `canEdit` roles default to `True` when omitted; `parallel=False` is recommended when multiple speakers edit the shared worktree).
-  - `room.ask_user(question, options=[], multi_select=False) -> struct(choice, choices, text)`: Emits a question card in the room and pauses the wall-clock budget while waiting for your response. With `multi_select=True`, you can select multiple options and enter free text at the same time: matched options populate `choices` (`choice` holds the first), and remaining free text goes into `text`.
-  - `room.read(path) -> str | None`: Reads a relative file inside the room's workspace (or its bound worktree); returns `None` if missing, and errors if the file exceeds 256 KB or escapes the workspace (always returns `None` during dry runs).
-  - `room.write(path, text) -> str`: Writes a file under the private Node directory `room.dir` (outside the Git repository; `path` is relative to `room.dir` or an absolute path prefixed with `room.dir`; escaping `room.dir` errors), creates parent directories on demand, overwrites the file, returns its absolute path, and records it in `DiscussionGraph.artifacts` (previewed read-only in clients via `ReadExternalFile` and deleted with the room; dry runs record the path in memory without touching disk).
-  - `room.diff() -> str`: Returns the unified diff of the discussion worktree branch against its base (including uncommitted and untracked files, truncated with a notice beyond 256 KB); returns `""` for rooms without a worktree and during dry runs.
-  - `room.say(text)`: Posts a moderator notice in the timeline.
-- **Display primitives**: `room.stage(name)` switches stages; `room.link(a, b, label="", kind="link")` adds cross edges (`"link"` or `"advance"`); `room.mark(entry, state)` marks an entry `"winner"`, `"eliminated"`, or `"highlight"`.
-- **Built-in function and helper module**: Global builtin `parse_mentions(text, participants) -> list[Participant]` resolves `@name` / `@id` mentions in text. `load` is restricted to `@trizano//discussion.star`, which exports `all_pass(entries)`, `converged(entries, key="STANCE")`, `majority(entries, key)`, `count(entries, key, value)`, `can_stop(room)`, and `checkpoint(room, question="本轮结束，接下来？")`. When `room.human` is false, `checkpoint` returns `True` immediately; when true, it pauses to let you continue to the next round, follow up with specific participants (multi-select plus prompt), or summarize now (returning `False`), and also accepts direct free-text follow-ups to all participants or `@member` targeted follow-ups before returning to the checkpoint (skipping acts as continuing).
+- **Read-only state**: topic (`room.topic`), participants (`room.participants` / `room.by_role` / `room.chair`), transcript (`room.entries`), budgets & steers (`room.rounds` / `room.cost` / `room.elapsed` / `room.budget` / `room.steers`), private directory (`room.dir`), and human-checkpoint flag (`room.human`).
+- **Action & display primitives**: `room.ask` (with `see` visibility controls, structured `outputs`, and per-step `write=True`), `room.ask_user`, file and diff helpers (`room.read` / `room.write` / `room.diff`), moderator notices (`room.say`), and graph shaping (`room.stage` / `room.link` / `room.mark`).
+- **Built-in function & helper module**: global `parse_mentions`, plus the sole allowed `load` module `@trizano//discussion.star` (`all_pass`, `converged`, `majority`, `count`, `can_stop`, `checkpoint`).
 
-Minimal repository-level manifest and script example:
-
-```jsonc
-// <workspace>/.trizano/discussion-modes.json
-{
-  "modes": [
-    {
-      "id": "quick-pair",
-      "title": "Pair Review",
-      "description": "Independent analysis first, one cross-review round, then chair wrap-up.",
-      "script": "modes/quick_pair.star",
-      "roles": [
-        { "id": "member", "label": "Member", "minCount": 2, "maxCount": 4, "prompt": "Focus on code evidence and concrete risks." }
-      ],
-      "defaults": { "maxRounds": 2, "maxWallSeconds": 900 }
-    }
-  ]
-}
-```
-
-```python
-# <workspace>/.trizano/modes/quick_pair.star
-load("@trizano//discussion.star", "all_pass", "can_stop")
-
-META = {"STANCE": "text", "STATUS": ["CONTINUE", "PASS"]}
-
-def run(room):
-    room.stage("Blind Draft")
-    room.ask(room.participants, "Independently propose an approach and list key risks.", see = "none", outputs = META)
-    room.stage("Cross Review")
-    res = room.ask(room.participants, "Challenge or supplement the other proposals; set STATUS to PASS if you have no objections.", outputs = META)
-    if can_stop(room) and all_pass(res):
-        return
-
-def finale(room):
-    room.stage("Synthesis")
-    room.ask(room.chair, "Synthesize both perspectives into a concrete action plan.", see = "all")
-```
+> [!TIP]
+> For a step-by-step tutorial with copy-paste examples (blind review, hidden-information audits, human decision gates, writable branch implementation & review), dry-run troubleshooting, and the full primitive cheat sheet, see **[Writing Discussion Modes](Discussion-Modes-Guide.md)**. You can also run `trizano-h3 discuss modes --guide` in any shell to print the bundled authoring guide.
 
 ## CLI and MCP Entry Points
 
@@ -193,7 +150,7 @@ trizano-h3 discuss modes --dry-run my-mode --participants claude,codex,opencode 
 The Web client places discovery and launch on the New Session screen and editing/live validation inside the built-in IDE (currently editing repository-level `.trizano/` only; existing rooms are unaffected because their snapshot is frozen):
 
 1. **Mode grid and card menu** (`web/src/components/DiscussionSetup.tsx`):
-   - Switching to **Discussion Room** (「讨论室」) calls `ListDiscussionModes`, displays source badges (**Built-in** 「内置」 / **User** 「用户」 / **Repo** 「仓库」 / **Customized** 「已自定义」 when overriding a built-in) and mode write badges (**All read-only** 「全员只读」 / **Writable (isolated branch)** 「可写（独立分支）」), and renders a schematic flow graph via `PreviewDiscussion` (400 ms debounce). You can also click **Start discussion** (「发起讨论」) on a card in the Git pane's Worktrees tab to jump to the New Session page with its `worktree_path` pre-bound so the room runs in that worktree.
+   - Switching to **Discussion Room** (「讨论室」) calls `ListDiscussionModes`, displays source badges (**Built-in** 「内置」 / **User** 「用户」 / **Repo** 「仓库」 / **Customized** 「已自定义」 when overriding a built-in) and a read/write badge on each mode card (**Read-only** 「只读」 / **Writable (isolated branch)** 「可写（独立分支）」), and renders a schematic flow graph via `PreviewDiscussion` (400 ms debounce). You can also click **Start discussion** (「发起讨论」) on a card in the Git pane's Worktrees tab to jump to the New Session page with its `worktree_path` pre-bound so the room runs in that worktree.
    - The setup form includes a **Let me decide after each round** (「每轮结束后由我决定」) toggle (`DiscussionConfig.human_checkpoints` → `room.human`): enabling it raises max rounds to the slider ceiling and passes it into `PreviewDiscussion` (so checkpoint nodes appear in the preview graph), while disabling it restores the mode default.
    - Opening the **⋯** menu on any valid card offers:
      - Built-in modes: **Customize this mode** (「自定义此模式」, calls `CreateDiscussionMode(override=true)` to create a same-ID override in `.trizano/` and opens the IDE) and **New mode based on this** (「基于此新建模式」).

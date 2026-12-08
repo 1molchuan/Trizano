@@ -2,7 +2,7 @@
 
 > 🌐 [English](Discussion-Rooms.md) · **简体中文**
 
-本文介绍 Trizano 的多智能体讨论室：它与普通委派的区别、底层架构与批准代理机制、五种内置模式、三层配置覆盖与 Starlark 脚本原语、CLI/MCP 入口以及 Web 端新建与编辑模式的完整工作流，适合想深度使用或定制多智能体协作的开发者与用户阅读。
+本文介绍 Trizano 的多智能体讨论室：它与普通委派的区别、底层架构与批准代理机制、五种内置模式、三层配置覆盖机制、CLI/MCP 入口以及 Web 端新建与编辑模式的完整工作流，适合想了解讨论室架构与用法的用户阅读。如果想从零动手编写自定义讨论模式，请直接阅读 [讨论模式编写教程](Discussion-Modes-Guide-zh.md)。
 
 ## 什么是讨论室，与普通委派有何区别
 
@@ -60,7 +60,7 @@ flowchart TB
 |---|---|---|---|---|
 | `committee` | 圆桌会诊 | `member`（2–6） | 3 轮 / 1800 秒 | 全员先无可见上下文独立盲答，随后多轮增量交叉质询，直到无待处理插话且全员 `STATUS=PASS` 或 `STANCE` 收敛，最后由主席综合共识、分歧与建议。 |
 | `oxford` | 正反辩论 | `pro`（1–2）、`con`（1–2）、`judge`（1，主席） | 3 轮 / 1800 秒 | 正反方先独立立论，再多轮交锋质询直至全员 `PASS`，最后由中立裁判依据完整交锋证据裁决。 |
-| `review` | 方案评审 | `author`（1，主席）、`reviewer`（1–4） | 4 轮 / 1800 秒 | 主讲人先单独陈述方案，多位评审者并行独立盲审（互不可见），再由主讲人与评审者共同答辩复审至全员 `PASS` 或立场收敛，最后输出评审结论清单（全员只读）。 |
+| `review` | 方案评审 | `author`（1，主席）、`reviewer`（1–4） | 4 轮 / 1800 秒 | 主讲人先单独陈述方案，多位评审者并行独立盲审（互不可见），再由主讲人与评审者共同答辩复审至全员 `PASS` 或立场收敛，最后输出评审结论清单。 |
 | `knockout` | 方案淘汰赛 | `contender`（2–8）、`judge`（1，主席） | 16 轮 / 3600 秒 | 选手两两分组对决（奇数轮空直接晋级），裁判逐场评出 `WINNER` 并标注 `winner`/`eliminated` 与 `advance` 晋级边；若裁判未给出有效胜者则调用 `ask_user` 请用户裁定，最后由裁判作冠军点评。 |
 | `moderated` | 主持人点名 | `host`（1，主席）、`member`（2–6） | 12 轮 / 1800 秒 | 主持人每轮拆解焦点并在 `NEXT` 中点名下一位发言成员（缺失时自动选发言最少者），被点名成员增量回应，直到主持人给出 `DONE: true`（或连续点同一人），最后由主持人总结。 |
 
@@ -80,59 +80,16 @@ flowchart TB
 
 说明：清单采用 JSONC（允许注释与尾逗号，经 `hujson.Standardize` 标准化后由 `protojson` 严格校验，顶层仅允许 `$schema` 与 `modes`）；每个模式条目独立校验，单个模式出错只在该条目附上错误原文，不影响其他模式。模式支持可选字段 `"writable": true`（声明为可写模式，建房开独立 worktree `discussion/<id>` 并允许脚本经 `ask(..., write=True)` 按步放权；旧角色字段 `canEdit: true` 仍兼容，等同模式可写且该角色未传 `write` 时默认可写，新模式推荐统一用 `writable` + `ask(write=True)`）。创建讨论室时，清单元数据与脚本源码会冻结进 `DiscussionConfig.mode_snapshot`，后续修改脚本不影响已创建的房间。
 
-### Starlark 脚本原语与内置辅助库
+### Starlark 脚本模型概览
 
-脚本方言开启 `while`、递归、`set` 与全局重赋值（无 `try/except`、`class` 和 f-string，请用 `"%s" % x`）。每个脚本必须定义顶层 `def run(room):`，可选定义 `def finale(room):`：
+讨论模式脚本使用内嵌的 Starlark（Python 风格无 IO 子集，开启 `while`、递归、`set` 与全局重赋值），必须定义顶层 `def run(room):`，可选定义 `def finale(room):`。所有交互都通过 `room` 对象经由单一 owner 循环执行：
 
-- **只读成员**：`room.topic`、`room.participants`、`room.chair`、`room.by_role(id)`、`room.entries`、`room.rounds`、`room.cost`、`room.elapsed`、`room.budget`（`max_rounds`、`max_wall_seconds`、`max_cost_usd`）、`room.steers`、`room.dir`（节点私有目录 `<node-root>/discussions/<日期>-<会话 id>`，绝对路径，仓库外，首次写入时创建）、`room.human`（是否开启人工关口，对应 `DiscussionConfig.human_checkpoints`）。其中 `Participant` 含 `id`/`name`/`role`/`agent`/`model`，`Entry` 含 `id`/`participant`/`stage`/`text`/`fields`（缺失字段为 `None`）。
-- **阻塞动作**：
-  - `room.ask(who, prompt, see="new", outputs={}, parallel=True, group="", write=False) -> list[Entry]`：`see` 支持 `"none"`、`"new"`（增量）、`"all"`、`list[Entry]` 或动态筛选函数 `fn(participant)`；`outputs` 声明末尾 `<!-- discussion-meta -->` 结构化字段（`"text"`、`"number"`、`"bool"` 或枚举列表），引擎自动容错解析；`write=True` 仅允许本步被问成员在讨论 worktree 分支改文件与运行命令，其余步骤自动切回只读（仅可写模式可用，只读房间报错；旧 `canEdit` 角色未传 `write` 时默认 `True`；多人写共享 worktree 通常建议 `parallel=False`）。
-  - `room.ask_user(question, options=[], multi_select=False) -> struct(choice, choices, text)`：向讨论室发提问卡片等待用户选择或输入，等待期间暂停墙钟预算。`multi_select=True` 时支持勾选多项并同时输入自由文本：命中 `options` 的项放入 `choices`（`choice` 取第一项），其余自由文本拼入 `text`。
-  - `room.read(path) -> str | None`：读取房间工作区内（有 worktree 时即该 worktree）的相对路径文件；不存在返回 `None`，超过 256KB 或越出工作区报错（dry-run 一律返回 `None`）。
-  - `room.write(path, text) -> str`：写入节点私有目录 `room.dir` 内的文件（不在仓库内；`path` 相对 `room.dir`，也接受以 `room.dir` 开头的绝对路径，越界报错）；按需创建目录并覆盖写，返回绝对路径并去重登记到 `DiscussionGraph.artifacts`（客户端经 `ReadExternalFile` 只读预览，删讨论室时清理；dry-run 仅登记不落盘）。
-  - `room.diff() -> str`：返回可写房间（或指定 worktree 房间）讨论分支相对基线的 unified diff（含未提交改动与未跟踪文件，超过 256KB 截断并注明）；无 worktree 的房间和 dry-run 返回 `""`。
-  - `room.say(text)`：主持人在时间线发一条提示消息。
-- **显示原语**：`room.stage(name)` 切换阶段；`room.link(a, b, label="", kind="link")` 添加交叉边（`kind` 支持 `"link"` 或 `"advance"`）；`room.mark(entry, state)` 标注 `"winner"` / `"eliminated"` / `"highlight"`。
-- **内置函数与辅助库**：提供全局内置函数 `parse_mentions(text, participants) -> list[Participant]` 解析 `@名称` / `@id`。`load` 仅允许加载 `@trizano//discussion.star`，导出 `all_pass(entries)`、`converged(entries, key="STANCE")`、`majority(entries, key)`、`count(entries, key, value)`、`can_stop(room)` 与 `checkpoint(room, question="本轮结束，接下来？")`。`checkpoint` 在 `room.human` 为假时直接返回 `True`；为真时暂停询问用户选择「继续下一轮」「追问指定成员」（多选成员并输入问题）或「现在总结」（返回 `False`），也可直接输入问题追问全员或用 `@成员` 单独追问，追问后回到关口（跳过等同继续）。
+- **只读状态**：议题 `room.topic`、参与者 `room.participants` / `room.by_role` / `room.chair`、历史发言 `room.entries`、预算与插话 `room.rounds` / `room.cost` / `room.elapsed` / `room.budget` / `room.steers`、私有目录 `room.dir` 与人工关口开关 `room.human`。
+- **阻塞与显示原语**：提问 `room.ask`（支持 `see` 可见性隔离、`outputs` 结构化回执与步级 `write=True`）、人工提问 `room.ask_user`、文件与分支改动 `room.read` / `room.write` / `room.diff`、主持人提示 `room.say`，以及讨论树原语 `room.stage` / `room.link` / `room.mark`。
+- **内置函数与辅助库**：全局函数 `parse_mentions`，以及唯一可加载模块 `@trizano//discussion.star`（提供 `all_pass`、`converged`、`majority`、`count`、`can_stop`、`checkpoint`）。
 
-最小清单与脚本示例（以仓库级 `.trizano/` 为例）：
-
-```jsonc
-// <工作区>/.trizano/discussion-modes.json
-{
-  "modes": [
-    {
-      "id": "quick-pair",
-      "title": "双人互审",
-      "description": "先独立分析，再互审一轮后由主席定稿。",
-      "script": "modes/quick_pair.star",
-      "roles": [
-        { "id": "member", "label": "成员", "minCount": 2, "maxCount": 4, "prompt": "聚焦代码证据与风险。" }
-      ],
-      "defaults": { "maxRounds": 2, "maxWallSeconds": 900 }
-    }
-  ]
-}
-```
-
-```python
-# <工作区>/.trizano/modes/quick_pair.star
-load("@trizano//discussion.star", "all_pass", "can_stop")
-
-META = {"STANCE": "text", "STATUS": ["CONTINUE", "PASS"]}
-
-def run(room):
-    room.stage("盲答")
-    room.ask(room.participants, "独立给出方案与关键风险。", see = "none", outputs = META)
-    room.stage("互审")
-    res = room.ask(room.participants, "针对他人方案给出反证或补充；无异议设 STATUS 为 PASS。", outputs = META)
-    if can_stop(room) and all_pass(res):
-        return
-
-def finale(room):
-    room.stage("定稿")
-    room.ask(room.chair, "综合双方观点给出最终行动方案。", see = "all")
-```
+> [!TIP]
+> 完整的清单字段说明、由浅入深的编写教程（含盲答、暗信息、人工关口、可写分支评审等可直接复制运行的示例）、本地试跑排错和全量原语速查表，见 **[讨论模式编写教程](Discussion-Modes-Guide-zh.md)**；也可以在终端随时运行 `trizano-h3 discuss modes --guide` 查看随二进制打包的编写指南。
 
 ## CLI 与 MCP 入口
 
@@ -190,7 +147,7 @@ trizano-h3 discuss modes --dry-run my-mode --participants claude,codex,opencode 
 Web 端把「发现与启动」放在新建会话页，把「编辑与实时验证」放在内置 IDE 中（目前仅编辑仓库级 `.trizano/`；已开房间因快照冻结不受修改影响）：
 
 1. **建房页模式网格与卡片菜单**（`web/src/components/DiscussionSetup.tsx`）：
-   - 切换至「讨论室」后经 `ListDiscussionModes` 加载全部模式，标出来源角标（`内置` / `用户` / `仓库` / 覆盖内置时的 `已自定义`）及模式读写标签（`全员只读` / `可写（独立分支）`），并经 `PreviewDiscussion`（400ms 防抖）展示流程示意树。在 Git 窗格的 Worktrees 卡片中也可点「发起讨论」，带着对应 `worktree_path` 跳转建房页并沿用该 worktree。
+   - 切换至「讨论室」后经 `ListDiscussionModes` 加载全部模式，标出来源角标（`内置` / `用户` / `仓库` / 覆盖内置时的 `已自定义`）及每张模式卡片上的读写标签（`只读` / `可写（独立分支）`），并经 `PreviewDiscussion`（400ms 防抖）展示流程示意树。在 Git 窗格的 Worktrees 卡片中也可点「发起讨论」，带着对应 `worktree_path` 跳转建房页并沿用该 worktree。
    - 建房页提供「每轮结束后由我决定」开关（写入 `DiscussionConfig.human_checkpoints` → `room.human`）：打开时自动将最多轮数调至上限并带入流程预览（预览树会显示人工关口节点），关闭时恢复模式默认值。
    - 点击每张有效卡片右上角「⋯」：内置模式提供「自定义此模式」（调用 `CreateDiscussionMode(override=true)` 在 `.trizano/` 生成同 ID 覆盖副本并跳到 IDE）与「基于此新建模式」；仓库模式提供「在 IDE 中编辑」「基于此新建模式」及「恢复默认」/「删除模式」（`DeleteDiscussionMode`）；用户级模式提供「复制到当前仓库以编辑」。
    - 损坏的仓库模式卡片会置灰显示错误原文，并提供「在 IDE 中修复」直接跳到出错的清单或脚本行。

@@ -496,7 +496,7 @@ export function NewSession({
                     <UsersIcon className="size-3" />
                     <span>
                       {selectedMode.title} · {discussionDraft.participants.length} 位 ·{" "}
-                      {modeIsWritable(selectedMode) ? "可写（独立分支）" : "全员只读"} · 最多 {discussionDraft.maxRounds} 轮
+                      {modeIsWritable(selectedMode) ? "可写（独立分支）" : "只读"} · 最多 {discussionDraft.maxRounds} 轮
                     </span>
                   </span>
                 )
