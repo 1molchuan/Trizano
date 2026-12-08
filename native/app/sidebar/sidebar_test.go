@@ -8,8 +8,8 @@ package sidebar
 //     command palette's command.
 //  2. Clicking the grouping's name folds the whole list away, keeping its
 //     room; clicking it again brings it back.
-//  3. The filter menu groups by status and sorts by creation, a setting
-//     each, and stays open as it does.
+//  3. The filter menu sorts by creation and groups by status, a setting
+//     each, and stays open as it does; the idle group starts folded.
 //  4. Hiding a status narrows the list, and the menu's reset shows it all
 //     again.
 //  5. Folding every folder keeps the session shown on its own line, and
@@ -252,27 +252,7 @@ func TestGroupNameFoldsTheWholeList(t *testing.T) {
 	}
 }
 
-func TestFilterMenuRegroupsAndSorts(t *testing.T) {
-	b := open(t, false, nil)
-	b.click("筛选与分组")
-	b.click("分组")
-	b.click("状态")
-	if g := b.set.SidebarGroup.Peek(); g != settings.GroupStatus {
-		t.Fatalf("grouped by %q", g)
-	}
-	// The menu stays open, its entry naming the grouping.
-	b.want("工作区", "需要处理", "工作中")
-	b.tt.Key(0, ui.KeyEscape)
-	b.tt.Key(0, ui.KeyEscape)
-	b.tt.Frame()
-	// Idle is folded at first.
-	b.want("空闲")
-	b.wantNo("部署脚本")
-	b.click("空闲")
-	b.want("部署脚本")
-}
-
-func TestSortByCreationReorders(t *testing.T) {
+func TestFilterMenuSortsAndRegroups(t *testing.T) {
 	b := open(t, true, nil)
 	// s5, made long ago, changed last of the site's.
 	if b.y("部署脚本") > b.y("旧会话 1") {
@@ -284,10 +264,21 @@ func TestSortByCreationReorders(t *testing.T) {
 	if b.set.SessionSort.Peek() != settings.SortCreated {
 		t.Fatal("not sorted by creation")
 	}
+	b.click("分组")
+	b.click("状态")
+	if g := b.set.SidebarGroup.Peek(); g != settings.GroupStatus {
+		t.Fatalf("grouped by %q", g)
+	}
+	// The menu stays open, on the groupings.
+	b.want("工作区")
 	b.tt.Key(0, ui.KeyEscape)
 	b.tt.Key(0, ui.KeyEscape)
 	b.tt.Frame()
-	// Last of seven, it is past the first six.
+	b.want("需要处理", "工作中", "空闲")
+	// Idle is folded at first.
+	b.wantNo("旧会话 1")
+	b.click("空闲")
+	// s5 is the last of nine made, past the first six.
 	b.want("旧会话 5")
 	b.wantNo("部署脚本")
 }
