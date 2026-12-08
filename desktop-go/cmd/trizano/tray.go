@@ -8,7 +8,7 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/1molchuan/trizano/desktop-go/internal/notify"
+	"github.com/1molchuan/trizano/native/desktop"
 )
 
 //go:embed tray_icon.png
@@ -39,7 +39,7 @@ func (s *shell) initTray() {
 
 	switch runtime.GOOS {
 	case "darwin":
-		tray.OnClick(func() { s.openWindow("") })
+		tray.OnClick(s.showWindow)
 		tray.OnRightClick(func() {
 			menu := s.buildTrayMenu()
 			tray.SetMenu(menu)
@@ -47,45 +47,41 @@ func (s *shell) initTray() {
 			tray.SetMenu(nil)
 		})
 	case "windows":
-		tray.OnClick(func() { s.openWindow("") })
+		tray.OnClick(s.showWindow)
 	}
 }
 
 func (s *shell) buildTrayMenu() *mygo.Menu {
 	s.mu.Lock()
-	waiting := s.waiting
-	running := s.running
-	waitingItems := append([]notify.WaitingItem(nil), s.waitingItems...)
+	sum := s.summary
 	webURL := s.webURL
 	updateLabel := s.updateLabel
 	updateEnabled := s.updateEnabled
 	s.mu.Unlock()
 
 	items := []*mygo.MenuItem{
-		{ID: "show", Label: "打开 Trizano", Click: func(*mygo.MenuItem, *mygo.Window) { s.openWindow("") }},
-		{ID: "status", Label: formatTrayStatus(waiting, running), Disabled: true},
+		{ID: "show", Label: "打开 Trizano", Click: func(*mygo.MenuItem, *mygo.Window) { s.showWindow() }},
+		{ID: "status", Label: formatTrayStatus(sum.Waiting, sum.Running), Disabled: true},
 	}
 
-	if len(waitingItems) > 0 {
+	if len(sum.Items) > 0 {
 		items = append(items,
 			mygo.Separator(),
 			&mygo.MenuItem{ID: "waiting_header", Label: "等你处理", Disabled: true},
 		)
-		shown := min(len(waitingItems), maxTrayWaitingItems)
-		for i := range shown {
-			it := waitingItems[i]
-			route := sessionRoute(it.NodeID, it.SessionName)
+		shown, extra := trayWaiting(sum.Items)
+		for i, it := range shown {
 			items = append(items, &mygo.MenuItem{
 				ID:    fmt.Sprintf("waiting_%d", i),
 				Label: formatWaitingMenuItem(it),
-				Click: func(*mygo.MenuItem, *mygo.Window) { s.openWindow(route) },
+				Click: func(*mygo.MenuItem, *mygo.Window) { s.openSession(it.Key) },
 			})
 		}
-		if extra := len(waitingItems) - shown; extra > 0 {
+		if extra > 0 {
 			items = append(items, &mygo.MenuItem{
 				ID:    "waiting_more",
 				Label: fmt.Sprintf("还有 %d 个待处理会话…", extra),
-				Click: func(*mygo.MenuItem, *mygo.Window) { s.openWindow("") },
+				Click: func(*mygo.MenuItem, *mygo.Window) { s.showWindow() },
 			})
 		}
 	}
@@ -108,16 +104,6 @@ func (s *shell) buildTrayMenu() *mygo.Menu {
 			Disabled: !updateEnabled,
 			Click:    func(*mygo.MenuItem, *mygo.Window) { s.updater.handleMenuClick() },
 		},
-		&mygo.MenuItem{
-			ID:       "reload",
-			Label:    "重新加载界面",
-			Disabled: s.win.Load() == nil,
-			Click: func(*mygo.MenuItem, *mygo.Window) {
-				if w := s.win.Load(); w != nil {
-					w.Page().Reload()
-				}
-			},
-		},
 		mygo.Separator(),
 		&mygo.MenuItem{
 			ID:    "quit",
@@ -131,15 +117,18 @@ func (s *shell) buildTrayMenu() *mygo.Menu {
 	return mygo.NewMenu(items)
 }
 
+// trayWaiting is the sessions the tray lists, the first few of those that
+// wait, and how many more wait.
+func trayWaiting(waiting []desktop.Waiting) (shown []desktop.Waiting, extra int) {
+	shown = waiting[:min(len(waiting), maxTrayWaitingItems)]
+	return shown, len(waiting) - len(shown)
+}
+
 func (s *shell) refreshTrayMenu() {
 	if s.tray == nil || runtime.GOOS == "darwin" {
 		return
 	}
-	mygo.RunOnMain(func() {
-		if s.tray != nil {
-			s.tray.SetMenu(s.buildTrayMenu())
-		}
-	})
+	mygo.RunOnMain(func() { s.tray.SetMenu(s.buildTrayMenu()) })
 }
 
 func (s *shell) openTrayWebURL() {
@@ -151,20 +140,19 @@ func (s *shell) openTrayWebURL() {
 	}
 }
 
-func (s *shell) updateTrayState(waiting, running uint32, items []notify.WaitingItem) {
+// updateTrayState is the model's sessions that wait and run, as they change.
+func (s *shell) updateTrayState(sum desktop.Summary) {
 	s.mu.Lock()
-	s.waiting = waiting
-	s.running = running
-	s.waitingItems = append([]notify.WaitingItem(nil), items...)
+	s.summary = sum
 	s.mu.Unlock()
 	if s.tray == nil {
 		return
 	}
-	s.tray.SetToolTip(formatTrayToolTip(waiting, running))
+	s.tray.SetToolTip(formatTrayToolTip(sum.Waiting, sum.Running))
 	s.refreshTrayMenu()
 }
 
-func (s *shell) setTrayWebURL(webURL string) {
+func (s *shell) setWebURL(webURL string) {
 	s.mu.Lock()
 	changed := s.webURL != webURL
 	s.webURL = webURL
@@ -182,7 +170,7 @@ func (s *shell) setTrayUpdateMenu(label string, enabled bool) {
 	s.refreshTrayMenu()
 }
 
-func formatTrayStatus(waiting, running uint32) string {
+func formatTrayStatus(waiting, running int) string {
 	switch {
 	case waiting == 0 && running == 0:
 		return "状态：空闲"
@@ -195,7 +183,7 @@ func formatTrayStatus(waiting, running uint32) string {
 	}
 }
 
-func formatTrayToolTip(waiting, running uint32) string {
+func formatTrayToolTip(waiting, running int) string {
 	switch {
 	case waiting > 0:
 		return fmt.Sprintf("Trizano（%d 个待确认）", waiting)
@@ -206,10 +194,10 @@ func formatTrayToolTip(waiting, running uint32) string {
 	}
 }
 
-func formatWaitingMenuItem(it notify.WaitingItem) string {
+func formatWaitingMenuItem(it desktop.Waiting) string {
 	title := it.Title
 	if title == "" {
-		title = it.SessionName
+		title = it.Key.Session
 	}
 	runes := []rune(title)
 	if len(runes) > maxTrayTitleRunes {

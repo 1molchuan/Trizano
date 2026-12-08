@@ -67,7 +67,11 @@ func (v *Vault) PinKey(origin, key string) error { return v.hubs.PinKey(v.hubID,
 func (v *Vault) SetCurrent(origin string) error { return v.hubs.SetCurrent(v.hubID, origin) }
 
 // SetEntries keeps the roster's entries as DeviceService.ListEntries lists them.
+// The standalone endpoint has only itself to reach, whatever it lists.
 func (v *Vault) SetEntries(entries []*hubv1.Entry) error {
+	if v.hubID == StandaloneHubID {
+		return nil
+	}
 	refs := make([]EntryRef, len(entries))
 	for i, e := range entries {
 		refs[i] = EntryRef{

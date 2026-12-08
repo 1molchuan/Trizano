@@ -1,5 +1,5 @@
 // Package webembed holds the pages the client shows in frames: the desktop
-// program serves them from its own scheme (cmd/trizano-native), and the hub
+// program serves them from its own scheme (package desktop), and the hub
 // beside the browser build (web/build.sh puts them in dist/embed). The
 // libraries in vendor/ are copied from the web client's node_modules by
 // web/build.sh.

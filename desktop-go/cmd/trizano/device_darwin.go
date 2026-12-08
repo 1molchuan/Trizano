@@ -7,8 +7,6 @@ import (
 	"strings"
 )
 
-func desktopPlatform() string { return "macos" }
-
 func detectDeviceNames() (string, string) {
 	host := rawHostname()
 	friendly := host

@@ -38,8 +38,19 @@ var (
 
 // startForward makes 127.0.0.1:<port> here reach the same port of the node,
 // annotation enabled (desktopStartForward). It fails if another process or
-// another node holds the port.
-func startForward(act state.Actions, node string, port int) error {
+// another node holds the port. A desktop app that keeps the forwards itself
+// sets its own with UseForwarder.
+var startForward = ownStartForward
+
+// stopForward closes the listener of a port and ends its connections.
+var stopForward = ownStopForward
+
+// UseForwarder has the pane start and stop its forwards with the program's.
+func UseForwarder(start func(act state.Actions, node string, port int) error, stop func(port int)) {
+	startForward, stopForward = start, stop
+}
+
+func ownStartForward(act state.Actions, node string, port int) error {
 	forwardsMu.Lock()
 	defer forwardsMu.Unlock()
 	if f, ok := active[port]; ok {
@@ -68,8 +79,7 @@ func startForward(act state.Actions, node string, port int) error {
 	return nil
 }
 
-// stopForward closes the listener of a port and ends its connections.
-func stopForward(port int) {
+func ownStopForward(port int) {
 	forwardsMu.Lock()
 	f, ok := active[port]
 	delete(active, port)

@@ -10,6 +10,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// SystemPermission is what the system says of the notifications this program
+// may show, "granted", "denied" or "default" (it has not been asked), and
+// RequestSystemPermission asks it, without waiting for the answer, which
+// done gets from any goroutine. A program whose system keeps the permission,
+// as macOS, sets them from outside: the other systems ask nothing.
+var (
+	SystemPermission        = func() string { return "granted" }
+	RequestSystemPermission = func(done func(permission string)) { done("granted") }
+)
+
 // SystemSupported reports whether this device can show system
 // notifications: a desktop always can, as the web's supportsSystemNotifications
 // says of the desktop client.
@@ -19,17 +29,18 @@ func SystemSupported() bool { return true }
 func focused(c *ui.Context) bool { return c.WindowActive().Peek() }
 
 func platformEnv(c *ui.Context) env {
-	// denied is that macOS refused a notification; it asks on the first.
-	// The query it has for it is not used (differences list): a refusal is
-	// learned from the notification that met it.
+	// denied is that the system refused a notification, which is learned
+	// from the notification that met it where it cannot be asked first. A
+	// permission not asked for yet is granted: the first notification asks.
 	var denied atomic.Bool
 	return env{
 		permission: func() string {
-			if denied.Load() {
+			if denied.Load() || SystemPermission() == "denied" {
 				return "denied"
 			}
 			return "granted"
 		},
+		request: RequestSystemPermission,
 		notify: func(id, title, body string, click func(), fail func(error)) func() {
 			// Silent: the sound is the app's own beep, which the mode may ask
 			// for with or without the notification.
