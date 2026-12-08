@@ -4,6 +4,11 @@ package client_test
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -44,7 +49,7 @@ func startHub(t *testing.T) (string, hubv1connect.DeviceServiceClient) {
 
 // pair pairs with the hub at url, approving as its owner once the code shows.
 func pair(t *testing.T, url string, admin hubv1connect.DeviceServiceClient) *client.Hub {
-	h, err := client.Pair(t.Context(), url, func(code string) {
+	h, err := client.Pair(t.Context(), client.DefaultVault(), url, "Trizano Native test", func(code string) {
 		if _, err := admin.DecidePairing(t.Context(), &hubv1.DecidePairingRequest{Pairing: code, Approve: true}); err != nil {
 			t.Error(err)
 		}
@@ -71,6 +76,62 @@ func TestPairAndSignIn(t *testing.T) {
 	device := me(t, pair(t, url, admin))
 	if again := me(t, client.Saved()); again.Name != device.Name {
 		t.Errorf("signed in as %s after pairing as %s", again.Name, device.Name)
+	}
+}
+
+// keyedVault is a vault whose device key comes from outside, as the desktop
+// app's does from its device_key.pem.
+type keyedVault struct {
+	*client.FileVault
+	key *ecdsa.PrivateKey
+}
+
+func (v keyedVault) PublicKeySPKIDER() []byte {
+	der, _ := x509.MarshalPKIXPublicKey(&v.key.PublicKey)
+	return der
+}
+
+func (v keyedVault) SignASN1DER(message []byte) ([]byte, error) {
+	digest := sha256.Sum256(message)
+	return ecdsa.SignASN1(rand.Reader, v.key, digest[:])
+}
+
+// TestPairWithGivenKey pairs under a title with a key the vault was given,
+// and signs in again with that key once the ticket is no good.
+func TestPairWithGivenKey(t *testing.T) {
+	url, admin := startHub(t)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := client.OpenFileVault(filepath.Join(t.TempDir(), "hub.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := keyedVault{file, key}
+	h, err := client.Pair(t.Context(), v, url, "Trizano 桌面端", func(code string) {
+		if _, err := admin.DecidePairing(t.Context(), &hubv1.DecidePairingRequest{Pairing: code, Approve: true}); err != nil {
+			t.Error(err)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if device := me(t, h); device.Title != "Trizano 桌面端" {
+		t.Fatalf("paired as %q", device.Title)
+	}
+	if err := v.SetTicket("tt1.expired"); err != nil {
+		t.Fatal(err)
+	}
+	again, err := client.Open(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if device := me(t, again); device.Title != "Trizano 桌面端" {
+		t.Fatalf("signed in again as %q", device.Title)
+	}
+	if ticket, _, _ := v.Ticket(); ticket == "tt1.expired" {
+		t.Fatal("the new ticket was not kept")
 	}
 }
 

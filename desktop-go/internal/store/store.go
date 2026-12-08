@@ -300,14 +300,7 @@ func (s *HubStore) ActiveRoute() (Route, bool) {
 	case ModeUnset:
 		return Route{}, false
 	case ModeStandalone:
-		return Route{
-			HubID: StandaloneHubID,
-			Entries: []Entry{{
-				Origin: fmt.Sprintf("http://127.0.0.1:%d", s.cfg.Standalone.Port),
-			}},
-			Current: 0,
-			Token:   s.cfg.Standalone.Token,
-		}, true
+		return s.standaloneRoute(), true
 	case ModeRemote:
 		for i := range s.cfg.Hubs {
 			if s.cfg.Hubs[i].ID == s.cfg.ActiveID {
@@ -318,6 +311,33 @@ func (s *HubStore) ActiveRoute() (Route, bool) {
 	default:
 		return Route{}, false
 	}
+}
+
+// standaloneRoute is the route of the standalone endpoint, whatever the mode.
+func (s *HubStore) standaloneRoute() Route {
+	return Route{
+		HubID: StandaloneHubID,
+		Entries: []Entry{{
+			Origin: fmt.Sprintf("http://127.0.0.1:%d", s.cfg.Standalone.Port),
+		}},
+		Current: 0,
+		Token:   s.cfg.Standalone.Token,
+	}
+}
+
+// HubAuth returns the token of a hub or of the standalone endpoint, and the
+// name of the device it was issued to.
+func (s *HubStore) HubAuth(hubID string) (token, device string, err error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if hubID == StandaloneHubID {
+		return s.cfg.Standalone.Token, s.cfg.Standalone.DeviceName, nil
+	}
+	hub, err := findHub(s.cfg.Hubs, hubID)
+	if err != nil {
+		return "", "", err
+	}
+	return hub.Token, hub.DeviceName, nil
 }
 
 // HubRoute returns the route of a remote hub, active or not.
