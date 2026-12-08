@@ -11,6 +11,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/agentoptions"
+	"github.com/1molchuan/trizano/native/app/dialog"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -264,7 +266,7 @@ func (p *page) agentAdvanced(command *ui.Signal[string], agent func() *nodev1.Ag
 		}
 		ui.DynamicOn(func() key { a := agent(); return key{a, cmp.Or(own().GetDelegationModel(), a.GetDefaultModel())} }, func(k key) {
 			a := k.a
-			options := optionsOf(a, k.model)
+			options := agentoptions.OptionsOf(a, k.model)
 			if len(a.GetModels())+len(a.GetModes())+len(options) == 0 {
 				return
 			}
@@ -283,7 +285,7 @@ func (p *page) agentAdvanced(command *ui.Signal[string], agent func() *nodev1.Ag
 					pickOne("被委派时默认模型", func() string { return own().GetDelegationModel() }, func(v string, done func(error)) {
 						save(func(as *nodev1.AgentSettings) {
 							as.DelegationModel = v
-							as.DelegationOptions = pruneOptions(a, cmp.Or(v, a.GetDefaultModel()), as.GetDelegationOptions())
+							as.DelegationOptions = agentoptions.Prune(a, cmp.Or(v, a.GetDefaultModel()), as.GetDelegationOptions())
 						}, done)
 					}, opts)
 				}
@@ -297,8 +299,8 @@ func (p *page) agentAdvanced(command *ui.Signal[string], agent func() *nodev1.Ag
 					}, opts)
 				}
 				for _, o := range options {
-					opts := []choice[string]{{value: "", label: "跟随智能体默认（" + valueTitle(o, o.GetDefaultValue()) + "）"}}
-					if len(o.GetChoices()) == 0 {
+					opts := []choice[string]{{value: "", label: "跟随智能体默认（" + agentoptions.ValueTitle(o, o.GetDefaultValue()) + "）"}}
+					if agentoptions.IsBoolean(o) {
 						opts = append(opts, choice[string]{value: "true", label: "开"}, choice[string]{value: "false", label: "关"})
 					}
 					for _, c := range o.GetChoices() {
@@ -321,44 +323,6 @@ func (p *page) agentAdvanced(command *ui.Signal[string], agent func() *nodev1.Ag
 			})
 		})
 	})
-}
-
-// optionsOf are the options of the agent's model, then the agent's own.
-func optionsOf(a *nodev1.Agent, model string) []*nodev1.AgentOption {
-	var out []*nodev1.AgentOption
-	for _, m := range a.GetModels() {
-		if m.GetId() == model {
-			out = append(out, m.GetOptions()...)
-		}
-	}
-	return append(out, a.GetOptions()...)
-}
-
-// pruneOptions keeps the values the model still offers, as the node does
-// when the model changes: a switch's "true" or "false", another's choice.
-func pruneOptions(a *nodev1.Agent, model string, values map[string]string) map[string]string {
-	kept := map[string]string{}
-	for _, o := range optionsOf(a, model) {
-		v, ok := values[o.GetId()]
-		if ok && (len(o.GetChoices()) == 0 && (v == "true" || v == "false") || slices.ContainsFunc(o.GetChoices(), func(c *nodev1.OptionChoice) bool { return c.GetId() == v })) {
-			kept[o.GetId()] = v
-		}
-	}
-	return kept
-}
-
-// valueTitle is a value as shown: 开 or 关 for a switch, the choice's
-// title for another.
-func valueTitle(o *nodev1.AgentOption, v string) string {
-	if len(o.GetChoices()) == 0 {
-		return pickText(v == "true", "开", "关")
-	}
-	for _, c := range o.GetChoices() {
-		if c.GetId() == v {
-			return c.GetTitle()
-		}
-	}
-	return v
 }
 
 // customAgents are the machine's own ACP agents, added, edited and
@@ -495,9 +459,9 @@ func (p *page) customDialog(n *state.Node, c *nodev1.CustomAgent, adding bool, c
 		})
 	}
 	heading := pickText(adding, "添加自定义 ACP 智能体", "编辑自定义 ACP 智能体")
-	p.dialog(heading, close, func() {
-		p.dialogHeader(heading, "填写可执行文件与启动参数，保存后节点会通过 ACP 协议探测模型和模式。")
-		dialogPanel(formBox, func() {
+	dialog.Frame(p.c, dialog.Options{Label: heading, MaxWidth: 512, Close: close}, func(wide func() bool) {
+		dialog.Header(wide, nil, heading, "填写可执行文件与启动参数，保存后节点会通过 ACP 协议探测模型和模式。")
+		dialog.Panel(formBox, func() {
 			labeledField("ID", func() {
 				ui.TextInput(id).Placeholder("my-agent").OnSubmit(submit).Label("ID").Disabled(!adding).Style(field, mono, big)
 			}, "仅支持小写字母、数字和短横线（-），也用于 #委派 标识。")
@@ -514,7 +478,7 @@ func (p *page) customDialog(n *state.Node, c *nodev1.CustomAgent, adding bool, c
 				ui.TextArea(env).Placeholder("API_KEY=xxx\nFOO=bar").Label("环境变量").Style(areaField)
 			}, "每行一项，格式为 KEY=VALUE。")
 		})
-		p.dialogFooter(func(tall s.Attr) {
+		dialog.Footer(wide, nil, func(tall s.Attr) {
 			ui.Button("取消").Style(theme.Outline, big, tall).Disabled(saving.Get).OnClick(close)
 			ui.Button(func() string { return pickText(saving.Get(), "保存中…", "保存") }).Label("保存").Style(theme.Primary, big, tall).Disabled(saving.Get).OnClick(submit)
 		})

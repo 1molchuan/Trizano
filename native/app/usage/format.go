@@ -3,42 +3,23 @@ package usage
 import (
 	"fmt"
 	"math"
-	"math/big"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/1molchuan/trizano/native/app/format"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 )
-
-// ToFixed writes x with digits decimals as JavaScript's toFixed does: the
-// exact value of the double rounded half up, which Go's own formatting does
-// half to even (1.25 is "1.3" here, "1.2" there). x is not negative.
-func ToFixed(x float64, digits int) string {
-	scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(digits)), nil)
-	r := new(big.Rat).SetFloat64(x)
-	r.Mul(r, new(big.Rat).SetInt(scale))
-	r.Add(r, big.NewRat(1, 2))
-	n := new(big.Int).Div(r.Num(), r.Denom()).String()
-	if digits == 0 {
-		return n
-	}
-	n = strings.Repeat("0", max(0, digits+1-len(n))) + n
-	return n[:len(n)-digits] + "." + n[len(n)-digits:]
-}
-
-// Round is JavaScript's Math.round: halves go up.
-func Round(x float64) int { return int(math.Floor(x + 0.5)) }
 
 // FormatTokens abbreviates a count of tokens: "415", "3.5k", "1.20M".
 func FormatTokens(n int64) string {
 	v := float64(n)
 	switch {
 	case v >= 1_000_000:
-		return ToFixed(v/1_000_000, 2) + "M"
+		return format.ToFixed(v/1_000_000, 2) + "M"
 	case v >= 1_000:
-		return ToFixed(v/1_000, 1) + "k"
+		return format.ToFixed(v/1_000, 1) + "k"
 	}
 	return strconv.FormatInt(n, 10)
 }
@@ -49,43 +30,16 @@ func FormatUSD(v float64) string {
 	case v == 0:
 		return "$0.00"
 	case v < 0.01:
-		return "$" + ToFixed(v, 4)
+		return "$" + format.ToFixed(v, 4)
 	}
-	return "$" + ToFixed(v, 2)
-}
-
-// FormatRelativeTime is a time as reply footers show it, "刚刚", "3 分钟前",
-// "2 小时前", "4 天前", then the date (web/src/lib/format.ts).
-func FormatRelativeTime(t, now time.Time) string {
-	sec := int(now.Sub(t).Seconds())
-	if sec < 60 {
-		return "刚刚"
-	}
-	mins := sec / 60
-	if mins < 60 {
-		return fmt.Sprintf("%d 分钟前", mins)
-	}
-	hours := mins / 60
-	if hours < 24 {
-		return fmt.Sprintf("%d 小时前", hours)
-	}
-	days := hours / 24
-	if days < 30 {
-		return fmt.Sprintf("%d 天前", days)
-	}
-	t, now = t.In(time.Local), now.In(time.Local)
-	year := ""
-	if t.Year() != now.Year() {
-		year = fmt.Sprintf("%d年", t.Year())
-	}
-	return fmt.Sprintf("%s%d月%d日", year, int(t.Month()), t.Day())
+	return "$" + format.ToFixed(v, 2)
 }
 
 // BarPercent is a bar's length in percent of the largest: none for no
 // activity, otherwise at least floor so that it stays visible.
 func BarPercent(value, largest, floor float64) int {
 	if value > 0 {
-		return max(int(floor), Round(value/largest*100))
+		return max(int(floor), format.Round(value/largest*100))
 	}
 	return 0
 }
@@ -142,11 +96,11 @@ func UsageCSV(sum *hubv1.GetUsageSummaryResponse) string {
 	}{{"agent", sum.ByAgent}, {"model", sum.ByModel}, {"node", sum.ByNode}} {
 		for _, b := range dim.buckets {
 			lines = append(lines, line(dim.name, b.Key, b.Label, i64(b.Turns), i64(b.InputTokens), i64(b.OutputTokens),
-				i64(b.CacheReadTokens), i64(b.CacheWriteTokens), ToFixed(b.AvgTokensPerSec, 1), ToFixed(b.CostUsd, 6)))
+				i64(b.CacheReadTokens), i64(b.CacheWriteTokens), format.ToFixed(b.AvgTokensPerSec, 1), format.ToFixed(b.CostUsd, 6)))
 		}
 	}
 	for _, d := range sum.ByDay {
-		lines = append(lines, line("day", d.Date, d.Date, i64(d.Turns), i64(d.InputTokens), i64(d.OutputTokens), i64(d.CacheReadTokens), "0", "", ToFixed(d.CostUsd, 6)))
+		lines = append(lines, line("day", d.Date, d.Date, i64(d.Turns), i64(d.InputTokens), i64(d.OutputTokens), i64(d.CacheReadTokens), "0", "", format.ToFixed(d.CostUsd, 6)))
 	}
 	return strings.Join(lines, "\n")
 }

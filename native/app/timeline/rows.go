@@ -81,7 +81,7 @@ var (
 	plain        = s.Of(theme.TextSM, s.FixedLineHeight(24), s.Padding(2, 0))
 	// The handoff a session came of: a card, max-w-2xl, mb-5.
 	handoffBox = s.Of(s.Width(s.Fill), s.MaxWidth(672), s.AlignSelf(s.Center), s.Margin(0, 0, 20, 0), s.Padding(10, 16), s.Radius(theme.RadiusCard), s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border), s.Background(theme.Card), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, 0.04)}), theme.TextXS)
+		s.BorderColor(s.Palette.Border), s.Background(theme.Card), theme.ShadowCard, theme.TextXS)
 	handoffLink = s.Of(s.Gap(4), s.Padding(2, 6), s.Radius(theme.RadiusSM), pointer, s.Hover(s.Background(s.Palette.SurfaceHover)))
 	preview     = s.Of(s.Margin(10, 0, 0, 0), s.MaxHeight(256), s.Padding(10), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(theme.Divider),
 		s.Background(s.Palette.Background.Alpha(0.8)), s.FontSize(11), s.LineHeight(1.625), codeFont, muted)
@@ -370,7 +370,7 @@ func (v *view) assistant(sl *slot) {
 						OnClick(func() { v.h.Fork(turn()) }).Children(func() { icon.Of(icon.GitFork, 12) })
 				}
 				if ts := it.Value.Peek().GetCreateTime(); ts != nil {
-					ui.Text(func() string { return relative(ts.AsTime(), v.now.Get()) }).Style(ago)
+					ui.Text(func() string { return format.RelativeTime(ts.AsTime(), v.now.Get()) }).Style(ago)
 				}
 			})
 		})
@@ -452,13 +452,37 @@ func (v *view) planCard(text func() string, run func(done func())) {
 	})
 }
 
-// todosCard is the turn's steps (TodosCard), open until its head closes it.
+// todosCard is the turn's steps, its fold kept with the others.
 func (v *view) todosCard(it *state.Item) {
-	open := v.fold("todos:"+it.ID, true)
+	TodosCard(it, TodosOptions{Open: v.fold("todos:"+it.ID, true), OnChange: v.toggled})
+}
+
+// TodosOptions says how a TodosCard folds.
+type TodosOptions struct {
+	// Open is whether the list shows.
+	Open *ui.Signal[bool]
+	// OnChange, unless nil, is called as the head opens or closes the list.
+	OnChange func()
+	// Label, unless "", names the head for assistive tools, which else read
+	// the words in it.
+	Label string
+}
+
+// TodosCard is the turn's steps (TodosCard): a card whose head opens and
+// closes the list.
+func TodosCard(it *state.Item, o TodosOptions) {
+	open := o.Open
 	list := func() []*nodev1.Todo { return it.Value.Get().GetTodos().GetTodos() }
 	ui.Column().Style(theme.CardBox).Children(func() {
 		co := ui.CollapsibleBase(open)
-		co.Trigger.Style(todoHead).OnChange(v.toggled).Children(func() {
+		co.Trigger.Style(todoHead)
+		if o.OnChange != nil {
+			co.Trigger.OnChange(o.OnChange)
+		}
+		if o.Label != "" {
+			co.Trigger.Label(o.Label)
+		}
+		co.Trigger.Children(func() {
 			icon.Of(icon.ListTodo, 14)
 			ui.Text("本轮步骤")
 			ui.Text(func() string {
@@ -470,7 +494,7 @@ func (v *view) todosCard(it *state.Item) {
 				}
 				return fmt.Sprintf("%d/%d 已完成", done, len(list()))
 			}).Style(s.FontFeatures("tnum"))
-			v.chevron(open.Get, false).Style(s.Margin(0, 0, 0, s.AutoMargin))
+			icon.Of(icon.ChevronRight, 14).Style(s.When(open.Get, turned), s.Margin(0, 0, 0, s.AutoMargin))
 		})
 		co.Panel(func(ui.Element) {
 			ui.ScrollView().Style(todoBox).Children(func() { todoList(list) })
@@ -540,7 +564,7 @@ var workingWords = map[worklog.Phase]string{
 
 // working is the shimmering line at the bottom of a running turn.
 func working(p worklog.Phase) {
-	ui.Text(workingWords[p]).Style(plain, muted, shimmer()).Role(ui.RoleStatus)
+	ui.Text(workingWords[p]).Style(plain, muted, Shimmer()).Role(ui.RoleStatus)
 }
 
 // stopped is the line of a turn the person stopped.

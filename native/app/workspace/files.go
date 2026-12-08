@@ -50,9 +50,8 @@ type hit struct {
 var (
 	// The picker sits top-[14dvh], w-[min(560px,92vw)], on bg-black/16 (/32
 	// dark): rounded-2xl bg-popover shadow-panel, clipped.
-	pickScrim = s.LightDark(s.RGBA(0, 0, 0, 0.16), s.RGBA(0, 0, 0, 0.32))
-	pickBack  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(pickScrim), s.Align(s.Center))
-	pickBox   = s.Of(s.Width(s.Percent(92)), s.MaxWidth(560), s.Radius(theme.Radius2XL), s.Background(theme.Popover), s.BorderWidth(1), s.BorderColor(s.Palette.Border), theme.ShadowLG, s.Overflow(s.Clip))
+	pickBack = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.CommandScrim), s.Align(s.Center))
+	pickBox  = s.Of(s.Width(s.Percent(92)), s.MaxWidth(560), s.Radius(theme.Radius2XL), s.Background(theme.Popover), s.BorderWidth(1), s.BorderColor(s.Palette.Border), theme.ShadowLG, s.Overflow(s.Clip))
 	// The search: h-12, a divider below, px-4, text-[15px], gap-2.5.
 	search   = s.Of(s.Height(48), s.NoShrink(true), s.Gap(10), s.Padding(0, 16), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider), s.FontSize(15))
 	searchIn = s.Of(s.Grow(1), s.MinWidth(0), s.FontSize(15), s.PlaceholderColor(s.Palette.TextMuted))
@@ -104,7 +103,6 @@ func fileDialog(c *ui.Context, h *host, r *fileRequest) {
 		}
 		return nil
 	})
-	wide := wideFn(c)
 	overlay.Cover()
 	ui.Overlay(func() {
 		ui.Column().Style(pickBack, s.Dynamic(func() s.Attr { return s.Padding(float32(c.Size().Get().Height)*0.14, 16, 0, 16) })).Modal().OverlayShortcut(0, ui.KeyEscape, close).Children(func() {
@@ -127,7 +125,6 @@ func fileDialog(c *ui.Context, h *host, r *fileRequest) {
 			})
 		})
 	})
-	_ = wide
 }
 
 // searcher is the search box and the files it finds.

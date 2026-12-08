@@ -9,6 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/dialog"
 	"github.com/1molchuan/trizano/native/app/theme"
 )
 
@@ -89,9 +90,9 @@ func SwitchToHub(open *ui.Signal[bool], hubs func() []Hub, busy func() bool, onS
 	}
 	close := func() { open.Set(false) }
 	ui.Show(open.Get, func() {
-		dialog(c, "切换到网址", close, never, func(wide func() bool) {
-			dialogHeader(wide, "切换到网址", "改为连接已经发布的 Hub，比如 Mac mini 的 Tailscale 地址。会先确认能连上它，再停止本机独立端点和它的节点，上面正在运行的会话会中断；以后可以在这里切回本机。")
-			dialogPanel(s.Of(), func() {
+		dialog.Frame(c, dialog.Options{Label: "切换到网址", MaxWidth: 512, Close: close}, func(wide func() bool) {
+			dialog.Header(wide, nil, "切换到网址", "改为连接已经发布的 Hub，比如 Mac mini 的 Tailscale 地址。会先确认能连上它，再停止本机独立端点和它的节点，上面正在运行的会话会中断；以后可以在这里切回本机。")
+			dialog.Panel(s.Of(), func() {
 				sel := bridge(choice, picked.Set)
 				ui.DynamicOn(func() string {
 					var ids []string
@@ -117,7 +118,7 @@ func SwitchToHub(open *ui.Signal[bool], hubs func() []Hub, busy func() bool, onS
 					})
 				})
 			})
-			dialogFooter(wide, func(tall s.Attr) {
+			dialog.Footer(wide, nil, func(tall s.Attr) {
 				ui.Button("取消").Style(theme.Ghost, tall).OnClick(close)
 				ui.Button("切换并停止本机端点").Style(theme.Primary, tall).
 					Disabled(func() bool { return busy() || choice() == NewHub && !IsHubURL(address.Get()) }).

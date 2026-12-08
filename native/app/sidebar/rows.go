@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/dnd"
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/session"
@@ -129,19 +130,6 @@ func (sb *side) status(se *state.Session) theme.Status {
 		return theme.Completed
 	}
 	return 0
-}
-
-// elapsed is how long a turn has run, as the web's formatLiveDuration.
-func elapsed(d time.Duration) string {
-	sec := max(0, int(d.Seconds()))
-	m, h := sec/60, sec/3600
-	switch {
-	case h > 0:
-		return fmt.Sprintf("%dh %02dm", h, m%60)
-	case m > 0:
-		return fmt.Sprintf("%dm %02ds", m, sec%60)
-	}
-	return fmt.Sprintf("%ds", sec)
 }
 
 // What ends a session's row.
@@ -360,7 +348,7 @@ func (sb *side) sessionLine(r row, depth int) {
 						sb.second.use()
 						ui.Text(func() string {
 							if start := info().GetTurnStartTime(); start != nil {
-								return elapsed(sb.second.now().Sub(start.AsTime()))
+								return format.LiveDuration(sb.second.now().Sub(start.AsTime()))
 							}
 							return ""
 						}).Style(tailText)
@@ -426,7 +414,7 @@ func (sb *side) sessionHint(r row, status *ui.Memo[theme.Status]) {
 			st := status.Get()
 			text := theme.Statuses[st].Label
 			if start := info().GetTurnStartTime(); start != nil && online(n) && st == theme.Working {
-				text += " " + elapsed(sb.c.Now().Sub(start.AsTime()))
+				text += " " + format.LiveDuration(sb.c.Now().Sub(start.AsTime()))
 			}
 			return text
 		}).Style(s.TextColor(func() s.Color { return theme.Statuses[status.Get()].Text }))

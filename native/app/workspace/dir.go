@@ -10,6 +10,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/dialog"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -152,8 +153,8 @@ func pressOf(k ui.KeyEvent, mods ui.Modifiers) keyPress {
 func directoryDialog(c *ui.Context, h *host, r *dirRequest) {
 	close := func() { h.dir.Set(nil) }
 	title := nodeOf(h.m, r.node).Info.Peek().GetTitle()
-	frame(c, "添加工作区", 512, close, func(wide func() bool) {
-		header(wide, "添加工作区", func() string { return "选择 " + title + " 上的一个目录，智能体会在这里工作。" })
+	dialog.Frame(c, dialog.Options{Label: "添加工作区", MaxWidth: 512, Close: close}, func(wide func() bool) {
+		dialog.Header(wide, nil, "添加工作区", func() string { return "选择 " + title + " 上的一个目录，智能体会在这里工作。" })
 		browser(c, h, r, wide, close)
 	})
 }
@@ -528,13 +529,12 @@ func browser(c *ui.Context, h *host, r *dirRequest, wide func() bool, close func
 				})
 			})
 		})
-		footer(wide, func() {
+		dialog.Footer(wide, func() {
 			kbd(`\`)
 			ui.Text("上一级 ")
 			kbd("/")
 			ui.Text("进入 · 在列表里输入字母定位")
-		}, func() {
-			look := s.Dynamic(pick(wide, plain, tall))
+		}, func(look s.Attr) {
 			ui.Button("取消").Style(theme.Ghost, look).OnClick(close)
 			ui.Button(func() string {
 				if existing.Get() != nil {

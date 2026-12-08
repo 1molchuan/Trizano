@@ -17,6 +17,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/timeline"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -213,7 +214,9 @@ func view(p panes.Props, hooks Hooks) {
 			ui.List(rows, func(e entry) entry { return e }, func(e entry, _ ui.ListRow) {
 				switch e.kind {
 				case todos:
-					ui.Box().Style(spaceAfter).Children(func() { v.todos(todo.Peek()) })
+					ui.Box().Style(spaceAfter).Children(func() {
+						timeline.TodosCard(todo.Peek(), timeline.TodosOptions{Open: ui.NewSignal(true), Label: "本轮步骤"})
+					})
 				case head:
 					v.group(e.group, cond(e.group == "run", runOpen, doneOpen))
 				case task:

@@ -9,6 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/limits"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -133,7 +134,7 @@ func AccountCard(a limits.Account, now *ui.Signal[time.Time], look s.Attr) {
 				ui.Text(limits.Label(l.Agent)+" · "+a.NodeTitle).Style(s.FontSize(11), muted, oneLine)
 			})
 			if !a.UpdatedAt.IsZero() {
-				ui.Text(func() string { return FormatRelativeTime(a.UpdatedAt, now.Get()) }).Style(small)
+				ui.Text(func() string { return format.RelativeTime(a.UpdatedAt, now.Get()) }).Style(small)
 			}
 		})
 		if l.Status == nodev1.RateLimitStatus_RATE_LIMIT_STATUS_ERROR {
@@ -173,7 +174,7 @@ func window(w *nodev1.RateLimitWindow, now *ui.Signal[time.Time]) {
 	ui.Column().Style(s.Gap(4)).Children(func() {
 		ui.Row().Style(winLine).Children(func() {
 			ui.Text(label).Style(winLabel).Tooltip(label)
-			ui.Text(fmt.Sprintf("%d%%", Round(w.UsedPercent))).Style(winPct, s.TextColor(usedColor(w.UsedPercent)))
+			ui.Text(fmt.Sprintf("%d%%", format.Round(w.UsedPercent))).Style(winPct, s.TextColor(usedColor(w.UsedPercent)))
 			ui.Text(reset).Style(small).Hidden(func() bool { return reset() == "" })
 		})
 		PaceBar(w, now, 5)

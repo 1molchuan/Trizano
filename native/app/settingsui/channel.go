@@ -10,6 +10,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/dialog"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -183,12 +184,12 @@ func (h *notifyHost) channelDialog(editing *hubv1.NotifyChannel, close func()) {
 		}
 		return 2
 	}
-	dialog(p.c, "通知渠道", close, busy, func(wide func() bool) {
+	dialog.Frame(p.c, dialog.Options{Label: "通知渠道", MaxWidth: 512, Close: closeUnless(busy, close)}, func(wide func() bool) {
 		ui.DynamicOn(stage, func(at int) {
 			switch at {
 			case 0:
-				dialogHeader(wide, "选择通知插件", "选择一个通知渠道插件；官方插件可按需下载。")
-				dialogPanel(s.Of(), func() {
+				dialog.Header(wide, nil, "选择通知插件", "选择一个通知渠道插件；官方插件可按需下载。")
+				dialog.Panel(s.Of(), func() {
 					ui.Show(func() bool { return h.loading.Get() && len(h.plugins.Get()) == 0 }, loading, func() {
 						ui.Show(func() bool { return len(h.plugins.Get()) == 0 }, func() {
 							ui.Text("暂无可用插件").Style(noneWords, s.PaddingY(32))
@@ -201,12 +202,12 @@ func (h *notifyHost) channelDialog(editing *hubv1.NotifyChannel, close func()) {
 						})
 					})
 				})
-				dialogFooter(wide, func(tall s.Attr) {
+				dialog.Footer(wide, nil, func(tall s.Attr) {
 					ui.Button("取消").Style(theme.Outline, tall).Disabled(func() bool { return downloading.Get() != "" }).OnClick(close)
 				})
 			case 1:
-				dialogHeader(wide, pickText(editing != nil, "编辑通知渠道", "添加通知渠道"), "")
-				dialogPanel(s.Of(), func() {
+				dialog.Header(wide, nil, pickText(editing != nil, "编辑通知渠道", "添加通知渠道"), "")
+				dialog.Panel(s.Of(), func() {
 					ui.Dynamic(func() {
 						pl := chosen()
 						switch {
@@ -222,7 +223,7 @@ func (h *notifyHost) channelDialog(editing *hubv1.NotifyChannel, close func()) {
 						}
 					})
 				})
-				dialogFooter(wide, func(tall s.Attr) {
+				dialog.Footer(wide, nil, func(tall s.Attr) {
 					off := func() bool { return downloading.Get() != "" }
 					if editing == nil {
 						button(s.Of(theme.Ghost, tall, footStart), "更换插件", icon.ArrowLeft).Disabled(off).OnClick(func() { selected.Set("") })
@@ -339,9 +340,9 @@ func (h *notifyHost) channelForm(plugin *hubv1.NotifyPlugin, editing *hubv1.Noti
 			}
 		})
 	}
-	dialogHeader(wide, pickText(editing != nil, "编辑通知渠道", "添加 "+pluginTitle(plugin)),
+	dialog.Header(wide, nil, pickText(editing != nil, "编辑通知渠道", "添加 "+pluginTitle(plugin)),
 		pickText(caps.GetBindQr(), "保存后点击「扫码绑定」完成绑定。", "保存时会校验配置；密钥字段留空表示不修改。"))
-	dialogPanel(formBox, func() {
+	dialog.Panel(formBox, func() {
 		if plugin.GetDescription() != "" {
 			ui.Column().Style(formNotes).Children(func() {
 				markdown.View(plugin.GetDescription(), &markdown.Options{Size: 12, LineHeight: 16, Color: s.Palette.TextMuted, App: p.m, Act: p.act}).DragAxis(s.Horizontal)
@@ -433,7 +434,7 @@ func (h *notifyHost) channelForm(plugin *hubv1.NotifyPlugin, editing *hubv1.Noti
 			})
 		}
 	})
-	dialogFooter(wide, func(tall s.Attr) {
+	dialog.Footer(wide, nil, func(tall s.Attr) {
 		off := saving.Get
 		if editing == nil {
 			button(s.Of(theme.Ghost, tall, footStart), "更换插件", icon.ArrowLeft).Disabled(off).OnClick(change)

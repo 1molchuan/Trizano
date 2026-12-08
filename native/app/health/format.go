@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/1molchuan/trizano/native/app/usage"
+	"github.com/1molchuan/trizano/native/app/format"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -15,7 +15,7 @@ import (
 
 // PercentOf is used of total in whole percent, 0 to 100.
 func PercentOf(used, total uint64) int {
-	return min(100, max(0, usage.Round(ExactPercentOf(used, total))))
+	return min(100, max(0, format.Round(ExactPercentOf(used, total))))
 }
 
 // ExactPercentOf is used of total in percent, 0 to 100.
@@ -70,13 +70,13 @@ func FormatBinaryBytes(n float64) string {
 		unit++
 	}
 	if unit == 0 {
-		return strconv.Itoa(usage.Round(n)) + " B"
+		return strconv.Itoa(format.Round(n)) + " B"
 	}
 	if n >= 100 {
-		return strconv.Itoa(usage.Round(n)) + " " + binUnits[unit]
+		return strconv.Itoa(format.Round(n)) + " " + binUnits[unit]
 	}
 	// +v.toFixed(1): one decimal, but none for a whole number.
-	return strings.TrimSuffix(usage.ToFixed(n, 1), ".0") + " " + binUnits[unit]
+	return strings.TrimSuffix(format.ToFixed(n, 1), ".0") + " " + binUnits[unit]
 }
 
 // FormatBinaryRate is a throughput in IEC units: "88.2 KiB/s".
@@ -93,5 +93,5 @@ func LoadNote(node *hubv1.Node, h *nodev1.NodeHealth) string {
 	if node.GetInfo().GetOs() == "windows" {
 		return ""
 	}
-	return " · 负载 " + usage.ToFixed(h.Load_1M, 2)
+	return " · 负载 " + format.ToFixed(h.Load_1M, 2)
 }

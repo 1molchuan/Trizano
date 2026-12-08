@@ -5,17 +5,17 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/agentoptions"
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline/worklog"
 	"github.com/1molchuan/trizano/native/app/toast"
-	"github.com/1molchuan/trizano/native/app/usage"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -115,7 +115,7 @@ func sessionModel(m *state.App, act state.Actions, se *state.Session, f Footer, 
 		return Choice{Agent: i.GetAgent(), Model: i.GetModel(), Options: i.GetOptions()}
 	}, func(next Choice, done func()) {
 		i := se.Info.Peek()
-		req := &nodev1.UpdateSessionRequest{Options: optionChanges(i.GetOptions(), next.Options)}
+		req := &nodev1.UpdateSessionRequest{Options: agentoptions.Changes(i.GetOptions(), next.Options)}
 		if next.Model != i.GetModel() {
 			req.Model = &next.Model
 		}
@@ -358,7 +358,7 @@ func Ring(se *state.Session, open func()) {
 			if ctx.GetWindowTokens() <= 0 {
 				return "上下文"
 			}
-			return fmt.Sprintf("上下文 %s / %s（%s%%）", formatTokens(ctx.GetUsedTokens()), formatTokens(ctx.GetWindowTokens()), usage.ToFixed(share()*100, 1))
+			return fmt.Sprintf("上下文 %s / %s（%s%%）", format.Tokens(ctx.GetUsedTokens()), format.Tokens(ctx.GetWindowTokens()), format.ToFixed(share()*100, 1))
 		}).
 		Children(func() {
 			dial = ui.Box().Style(s.Width(16), s.Height(16)).Draw(func(p *ui.Painter, r ui.Rect) {
@@ -404,48 +404,22 @@ func shareOf(ctx *nodev1.ContextUsage) float64 {
 	return math.Min(1, float64(ctx.GetUsedTokens())/float64(ctx.GetWindowTokens()))
 }
 
-// formatTokens is a count of tokens as the web's formatTokens writes it:
-// "9,876", "1.2万".
-func formatTokens(n int64) string {
-	if n < 10_000 {
-		digits := strconv.FormatInt(n, 10)
-		for i := len(digits) - 3; i > 0; i -= 3 {
-			digits = digits[:i] + "," + digits[i:]
-		}
-		return digits
-	}
-	return strings.TrimSuffix(usage.ToFixed(float64(n)/10_000, 1), ".0") + "万"
-}
-
 // telemetryParts are what the telemetry bar says of a session's context
 // (formatTelemetry): how full it is, the cache's hit rate, the speed of the
 // last turn and the cost, each as it is known.
 func telemetryParts(ctx *nodev1.ContextUsage) []string {
 	var out []string
 	if ctx.GetWindowTokens() > 0 && ctx.GetUsedTokens() > 0 {
-		out = append(out, fmt.Sprintf("上下文 %d%%", min(100, usage.Round(float64(ctx.GetUsedTokens())/float64(ctx.GetWindowTokens())*100))))
+		out = append(out, fmt.Sprintf("上下文 %d%%", min(100, format.Round(float64(ctx.GetUsedTokens())/float64(ctx.GetWindowTokens())*100))))
 	}
-	if total, read := ctx.GetTotalInputTokens(), ctx.GetCacheReadTokens(); total > 0 && read > 0 {
-		// Totals told before they counted the cached tokens are the
-		// uncached ones alone.
-		if cached := read + ctx.GetCacheWriteTokens(); cached > total {
-			total += cached
-		}
-		out = append(out, fmt.Sprintf("CH %d%%", min(100, usage.Round(float64(read)/float64(total)*100))))
+	if hit, ok := format.CacheHit(ctx); ok {
+		out = append(out, fmt.Sprintf("CH %d%%", hit))
 	}
 	if tps := ctx.GetLastTokensPerSec(); tps > 0 {
-		v := usage.ToFixed(tps, 1)
-		if tps >= 100 {
-			v = strconv.Itoa(usage.Round(tps))
-		}
-		out = append(out, v+" tok/s")
+		out = append(out, format.TPS(tps))
 	}
 	if cost := ctx.GetCostUsd(); cost > 0 {
-		digits := 2
-		if cost < 0.01 {
-			digits = 4
-		}
-		out = append(out, "$"+usage.ToFixed(cost, digits))
+		out = append(out, format.USD(cost))
 	}
 	return out
 }

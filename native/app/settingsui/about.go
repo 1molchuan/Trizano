@@ -16,7 +16,6 @@ import (
 	"github.com/1molchuan/trizano/native/app/notices"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
-	"github.com/1molchuan/trizano/native/app/usage"
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 )
@@ -168,7 +167,7 @@ func (p *page) hubSection() {
 	}
 	checked := func() string {
 		if at := update().GetCheckedAt(); at > 0 {
-			return "上次检查：" + usage.FormatRelativeTime(time.UnixMilli(at), p.c.Now())
+			return "上次检查：" + format.RelativeTime(time.UnixMilli(at), p.c.Now())
 		}
 		return ""
 	}

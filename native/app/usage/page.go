@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/limits"
 	"github.com/1molchuan/trizano/native/app/nav"
@@ -354,11 +355,11 @@ func (p *page) content() {
 				func() string {
 					return fmt.Sprintf("入 %s · 出 %s", FormatTokens(sum().GetTotalInputTokens()), FormatTokens(sum().GetTotalOutputTokens()))
 				})
-			kpi("平均缓存命中", func() string { return fmt.Sprintf("%d%%", Round(sum().GetCacheHitRate()*100)) },
+			kpi("平均缓存命中", func() string { return fmt.Sprintf("%d%%", format.Round(sum().GetCacheHitRate()*100)) },
 				func() string { return "命中 " + FormatTokens(sum().GetTotalCacheReadTokens()) })
 			kpi("平均生成速度", func() string {
 				if v := sum().GetAvgTokensPerSec(); v > 0 {
-					return ToFixed(v, 1) + " tok/s"
+					return format.ToFixed(v, 1) + " tok/s"
 				}
 				return "—"
 			}, func() string { return "纯输出阶段吞吐" })

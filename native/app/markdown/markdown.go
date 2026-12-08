@@ -15,7 +15,6 @@ package markdown
 
 import (
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -264,19 +263,11 @@ func themeText(o *Options) s.Color {
 	return s.Palette.Text
 }
 
-// The subagent mark: size-3 with gap-1 before the link's words; the dots
-// of a running subagent each fade (animate-pulse, 2 s) 200 ms after the
-// one before.
+// The subagent mark: size-3 with gap-1 before the link's words.
 const (
-	markSize  = 12
-	markGap   = 4
-	pulseTime = 2 * time.Second
-	pulseStep = 200 * time.Millisecond
-	dotR      = 1.05
+	markSize = 12
+	markGap  = 4
 )
-
-// dots are where the running mark's dots are, in its 12 by 12 box.
-var dots = [6][2]float32{{4, 2.5}, {8, 2.5}, {8, 6}, {8, 9.5}, {4, 9.5}, {4, 6}}
 
 // linkIcon puts a subagent's mark before a link to it: the dots that pulse
 // while it runs, else a triangle.
@@ -297,23 +288,9 @@ func (v *view) linkIcon(dest string, size float32) (markdown.InlineObject, bool)
 				p.Icon(icon.SubagentDone, box, theme.InfoForeground)
 				return
 			}
-			now := p.Now()
-			for i, d := range dots {
-				phase := float64(now.Add(-time.Duration(i)*pulseStep).UnixNano()%int64(pulseTime)) / float64(pulseTime)
-				// Opacity 1, 0.5 halfway, 1 again.
-				a := float32(1 - 0.5*(1-abs(2*phase-1)))
-				p.Fill(ui.Rect{X: box.X + d[0] - dotR, Y: box.Y + d[1] - dotR, W: 2 * dotR, H: 2 * dotR}, theme.InfoForeground.Alpha(a), dotR)
-			}
-			p.AnimationFrame()
+			icon.PaintSubagentSpinner(p, box, theme.InfoForeground)
 		},
 	}, true
-}
-
-func abs(f float64) float64 {
-	if f < 0 {
-		return -f
-	}
-	return f
 }
 
 // tipLook is MyGo's own look of a tip, which a tip the view fills takes.

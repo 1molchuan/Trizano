@@ -10,6 +10,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/limits"
@@ -119,49 +120,6 @@ func breakdown(u *nodev1.ContextUsage) (used, buffer, counted []category) {
 		}
 	}
 	return used, buffer, counted
-}
-
-// formatTokens is a count of tokens: grouped by thousands under 10,000, in
-// 万 from there (formatTokens).
-func formatTokens(n int64) string {
-	if n < 10_000 {
-		text := strconv.FormatInt(n, 10)
-		for i := len(text) - 3; i > 0; i -= 3 {
-			text = text[:i] + "," + text[i:]
-		}
-		return text
-	}
-	return strings.TrimSuffix(usage.ToFixed(float64(n)/10_000, 1), ".0") + "万"
-}
-
-// formatUSD is a cost, to four places under a cent (formatUsd).
-func formatUSD(v float64) string {
-	if v < 0.01 {
-		return "$" + usage.ToFixed(v, 4)
-	}
-	return "$" + usage.ToFixed(v, 2)
-}
-
-// cacheHit is the share of the input read from the cache, in percent, and
-// whether any was (cacheHitPercent).
-func cacheHit(u *nodev1.ContextUsage) (int, bool) {
-	if u.GetTotalInputTokens() <= 0 || u.GetCacheReadTokens() <= 0 {
-		return 0, false
-	}
-	cached := u.GetCacheReadTokens() + u.GetCacheWriteTokens()
-	total := u.GetTotalInputTokens()
-	if cached > total {
-		total += cached
-	}
-	return min(100, int(math.Round(float64(u.GetCacheReadTokens())/float64(total)*100))), true
-}
-
-// formatTPS is a rate of output, "42.5 tok/s".
-func formatTPS(tps float64) string {
-	if tps >= 100 {
-		return strconv.Itoa(int(math.Round(tps))) + " tok/s"
-	}
-	return usage.ToFixed(tps, 1) + " tok/s"
 }
 
 // baseName is the last segment of a path.
@@ -328,7 +286,7 @@ func contextSection(a at) {
 		ui.Text(func() string {
 			size, used := u().GetWindowTokens(), u().GetUsedTokens()
 			pct := min(100, int(math.Round(float64(used)/float64(size)*100)))
-			return fmt.Sprintf("已使用 %d%% · %s / %s", pct, formatTokens(used), formatTokens(size))
+			return fmt.Sprintf("已使用 %d%% · %s / %s", pct, format.Tokens(used), format.Tokens(size))
 		}).Style(s.TextColor(s.Palette.Text))
 	}, func() {
 		ui.DynamicOn(func() *nodev1.ContextUsage { return u() }, func(usage *nodev1.ContextUsage) {
@@ -354,22 +312,22 @@ func contextSection(a at) {
 							if row.hint != "" {
 								name.Style(s.Underline(true)).Tooltip(row.hint)
 							}
-							ui.Text(formatTokens(row.tokens)).Style(s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
+							ui.Text(format.Tokens(row.tokens)).Style(s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
 						})
 					}
 				})
 			}
 		})
 		ui.Row().Style(s.Gap(8), s.Margin(8, 0, 0, 0), s.Padding(0, 8), theme.TextXS, s.TextColor(s.Palette.TextMuted)).Hidden(func() bool {
-			_, hit := cacheHit(u())
+			_, hit := format.CacheHit(u())
 			return !hit && u().GetLastTokensPerSec() <= 0 && !canCompact()
 		}).Children(func() {
-			ui.Row().Style(s.Gap(4)).Hidden(func() bool { _, hit := cacheHit(u()); return !hit }).Children(func() {
+			ui.Row().Style(s.Gap(4)).Hidden(func() bool { _, hit := format.CacheHit(u()); return !hit }).Children(func() {
 				ui.Text("缓存命中")
-				ui.Text(func() string { p, _ := cacheHit(u()); return strconv.Itoa(p) + "%" }).Style(s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+				ui.Text(func() string { p, _ := format.CacheHit(u()); return strconv.Itoa(p) + "%" }).Style(s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
 			})
-			ui.Text("·").Hidden(func() bool { _, hit := cacheHit(u()); return !hit || u().GetLastTokensPerSec() <= 0 })
-			ui.Text(func() string { return formatTPS(u().GetLastTokensPerSec()) }).Style(s.FontWeight(s.Medium), s.TextColor(s.Palette.Text)).
+			ui.Text("·").Hidden(func() bool { _, hit := format.CacheHit(u()); return !hit || u().GetLastTokensPerSec() <= 0 })
+			ui.Text(func() string { return format.TPS(u().GetLastTokensPerSec()) }).Style(s.FontWeight(s.Medium), s.TextColor(s.Palette.Text)).
 				Hidden(func() bool { return u().GetLastTokensPerSec() <= 0 })
 			ui.Show(canCompact, func() {
 				ui.Button("压缩上下文").Style(compact).Disabled(func() bool { return a.info().GetState() == nodev1.SessionState_SESSION_STATE_RUNNING }).OnClick(func() {
@@ -417,16 +375,16 @@ func costSection(a at) {
 	section("费用", func() bool { return total() > 0 }, func() {
 		ui.Text(func() string {
 			if cost.Get()[1] > 0 {
-				return "合计 " + formatUSD(total())
+				return "合计 " + format.USD(total())
 			}
-			return formatUSD(total())
+			return format.USD(total())
 		}).Style(s.FontWeight(s.Medium), s.TextColor(s.Palette.Text))
 	}, func() {
 		ui.Column().Style(s.Gap(2), s.Margin(2, 0, 0, 0), s.Padding(0, 8), theme.TextXS).Hidden(func() bool { return cost.Get()[1] <= 0 }).Children(func() {
 			line := func(name func() string, v func() float64) {
 				ui.Row().Style(s.Justify(s.SpaceBetween), s.TextColor(s.Palette.Text.Alpha(0.85))).Children(func() {
 					ui.Text(name).Style(s.TextColor(s.Palette.TextMuted))
-					ui.Text(func() string { return formatUSD(v()) })
+					ui.Text(func() string { return format.USD(v()) })
 				})
 			}
 			line(func() string { return "本会话" }, func() float64 { return cost.Get()[0] })
@@ -590,7 +548,7 @@ func countedRow(a at, row category) {
 				a.close()
 			}).Children(func() {
 				ui.Text(baseName(f.GetPath())).Style(oneLine)
-				ui.Text(formatTokens(f.GetTokens())).Style(subtle, s.Margin(0, 0, 0, s.AutoMargin))
+				ui.Text(format.Tokens(f.GetTokens())).Style(subtle, s.Margin(0, 0, 0, s.AutoMargin))
 			})
 		}
 	})

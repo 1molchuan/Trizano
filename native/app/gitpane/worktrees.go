@@ -9,6 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/git"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
@@ -17,7 +18,6 @@ import (
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/sidebar"
 	"github.com/1molchuan/trizano/native/app/theme"
-	"github.com/1molchuan/trizano/native/app/usage"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -308,7 +308,7 @@ func worktreeCard(p panes.Props, wt *nodev1.Worktree, o worktreeCardOf) {
 				}
 				ui.Text(cmp.Or(wt.GetHeadSubject(), "（无提交说明）")).Style(oneLine, s.Grow(1), s.TextColor(s.Palette.Text.Alpha(0.85)))
 				if t := wt.GetHeadTime(); t != nil {
-					ui.Text(usage.FormatRelativeTime(t.AsTime(), c.Now())).Style(s.FontSize(11), tnum, noShrink).
+					ui.Text(format.RelativeTime(t.AsTime(), c.Now())).Style(s.FontSize(11), tnum, noShrink).
 						Tooltip(t.AsTime().Local().Format("2006/1/2 15:04:05"))
 				}
 			})
@@ -375,8 +375,7 @@ func sessionCapsule(p panes.Props, se *nodev1.Session, active bool) {
 var (
 	// The question (AlertDialog): on bg-white/48 (bg-black/28 dark), p-4,
 	// max-w-lg rounded-2xl; under sm it sticks to the bottom.
-	scrim      = s.LightDark(s.RGBA(255, 255, 255, 0.48), s.RGBA(0, 0, 0, 0.28))
-	backdrop   = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(scrim), s.Align(s.Center), s.Padding(16))
+	backdrop   = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.DialogScrim), s.Align(s.Center), s.Padding(16))
 	dialogBox  = s.Of(s.Width(s.Fill), s.MaxWidth(512), s.Radius(theme.Radius2XL), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(theme.Popover), theme.ShadowLG, s.Overflow(s.Clip))
 	dialogHead = s.Of(s.Gap(8), s.Padding(24))
 	heading    = s.Of(s.FontSize(20), s.FixedLineHeight(20), s.FontWeight(s.Semibold))

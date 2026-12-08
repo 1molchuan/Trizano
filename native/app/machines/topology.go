@@ -10,10 +10,10 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/health"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/theme"
-	"github.com/1molchuan/trizano/native/app/usage"
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -500,7 +500,7 @@ func (p *page) machineCard(n *state.Node, pl placed) {
 func meters(cur func() *nodev1.NodeHealth, compact bool) {
 	ui.Column().Style(s.Gap(6)).Children(func() {
 		ui.Box().Style(meterGrid).Children(func() {
-			miniMeter("CPU", func() int { return min(100, max(0, usage.Round(cur().GetCpuPercent()))) })
+			miniMeter("CPU", func() int { return min(100, max(0, format.Round(cur().GetCpuPercent()))) })
 			miniMeter("内存", func() int { return health.PercentOf(cur().GetMemUsedBytes(), cur().GetMemTotalBytes()) })
 			miniMeter("磁盘", func() int { return health.PercentOf(cur().GetDiskUsedBytes(), cur().GetDiskTotalBytes()) })
 		})

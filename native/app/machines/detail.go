@@ -15,7 +15,6 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
-	"github.com/1molchuan/trizano/native/app/usage"
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -231,15 +230,15 @@ func (p *page) telemetry(n *state.Node, e *health.Entry, current func() *nodev1.
 				ui.Text(func() string { return info().GetOsName() }).Style(small).Hidden(func() bool { return info().GetOsName() == "" })
 			})
 			ui.Column().Style(s.Gap(10), s.Margin(16, 0, 0, 0), theme.TextXS).Children(func() {
-				overview("处理器", func() int { return usage.Round(cpuPct()) }, func() string {
+				overview("处理器", func() int { return format.Round(cpuPct()) }, func() string {
 					if cores := cmp.Or(int(info().GetCpuCores()), len(current().CpuCorePercents)); cores > 0 {
 						return fmt.Sprintf("%d 核", cores)
 					}
 					return "—"
 				})
-				overview("内存", func() int { return usage.Round(memPct()) }, func() string { return health.FormatBinaryBytes(float64(current().MemUsedBytes)) })
+				overview("内存", func() int { return format.Round(memPct()) }, func() string { return health.FormatBinaryBytes(float64(current().MemUsedBytes)) })
 				overview("交换", func() int {
-					return usage.Round(health.ExactPercentOf(current().SwapUsedBytes, current().SwapTotalBytes))
+					return format.Round(health.ExactPercentOf(current().SwapUsedBytes, current().SwapTotalBytes))
 				},
 					func() string { return health.FormatBinaryBytes(float64(current().SwapUsedBytes)) }).Hidden(func() bool { return current().SwapTotalBytes == 0 })
 			})
@@ -248,7 +247,7 @@ func (p *page) telemetry(n *state.Node, e *health.Entry, current func() *nodev1.
 					ui.Text("负载 ").PreserveSpaces()
 					ui.Text(func() string {
 						h := current()
-						return usage.ToFixed(h.Load_1M, 2) + " / " + usage.ToFixed(h.Load_5M, 2) + " / " + usage.ToFixed(h.Load_15M, 2)
+						return format.ToFixed(h.Load_1M, 2) + " / " + format.ToFixed(h.Load_5M, 2) + " / " + format.ToFixed(h.Load_15M, 2)
 					}).Style(fg)
 				})
 				ui.Row().Hidden(func() bool { return current().ProcessCount == 0 }).Children(func() {
@@ -269,7 +268,7 @@ func (p *page) telemetry(n *state.Node, e *health.Entry, current func() *nodev1.
 						ui.Text(func() string { return info().GetCpuModel() }).Tooltip(func() string { return info().GetCpuModel() }).
 							Style(small, oneLine, s.Margin(2, 0, 0, 0)).Hidden(func() bool { return info().GetCpuModel() == "" })
 					})
-					ui.Text(func() string { return usage.ToFixed(cpuPct(), 1) + "%" }).Style(h3, s.NoShrink(true))
+					ui.Text(func() string { return format.ToFixed(cpuPct(), 1) + "%" }).Style(h3, s.NoShrink(true))
 				})
 				ui.Box().Style(s.Margin(16, 0, 0, 0)).Children(func() {
 					sparkChart(cpuSeries, hundred, theme.ChartUsage, cpuChart, false, "处理器占用折线图")
@@ -286,7 +285,7 @@ func (p *page) telemetry(n *state.Node, e *health.Entry, current func() *nodev1.
 							return health.FormatBinaryBytes(float64(current().MemUsedBytes)) + " / " + health.FormatBinaryBytes(float64(current().MemTotalBytes))
 						}).Style(small, s.Margin(2, 0, 0, 0))
 					})
-					ui.Text(func() string { return usage.ToFixed(memPct(), 1) + "%" }).Style(h3, s.NoShrink(true))
+					ui.Text(func() string { return format.ToFixed(memPct(), 1) + "%" }).Style(h3, s.NoShrink(true))
 				})
 				ui.Box().Style(s.Margin(16, 0, 0, 0)).Children(func() {
 					sparkChart(memSeries, hundred, theme.ChartUsage, cpuChart, true, "内存占用面积图")
@@ -387,7 +386,7 @@ func (p *page) telemetry(n *state.Node, e *health.Entry, current func() *nodev1.
 			ui.Text("占用最高的程序").Style(h3)
 			ui.Box().Style(s.Gap(20), s.Margin(12, 0, 0, 0), columns(p.md, 1, 2)).Children(func() {
 				processes("处理器", func() []*nodev1.ProcessUsage { return e.Detail.Get().GetTopCpu() }, func(u *nodev1.ProcessUsage) string {
-					return usage.ToFixed(u.GetCpuPercent(), 1) + "%"
+					return format.ToFixed(u.GetCpuPercent(), 1) + "%"
 				})
 				processes("内存", func() []*nodev1.ProcessUsage { return e.Detail.Get().GetTopMem() }, func(u *nodev1.ProcessUsage) string {
 					return health.FormatBinaryBytes(float64(u.GetRssBytes()))
@@ -441,7 +440,7 @@ func (p *page) cores(current func() *nodev1.NodeHealth) {
 		ui.DynamicOn(indices.Get, func(n int) {
 			for i := range n {
 				pct := func() float64 { return min(100, max(0, current().CpuCorePercents[i])) }
-				ui.Column().Label(fmt.Sprintf("CPU %d", i)).Tooltip(func() string { return fmt.Sprintf("CPU %d: %s%%", i, usage.ToFixed(pct(), 1)) }).Style(coreCell).Children(func() {
+				ui.Column().Label(fmt.Sprintf("CPU %d", i)).Tooltip(func() string { return fmt.Sprintf("CPU %d: %s%%", i, format.ToFixed(pct(), 1)) }).Style(coreCell).Children(func() {
 					ui.Box().Style(s.Width(s.Fill), s.Opacity(0.85), s.Height(func() s.Length {
 						if v := pct(); v > 0 {
 							return s.Percent(float32(max(8, v)))
@@ -449,7 +448,7 @@ func (p *page) cores(current func() *nodev1.NodeHealth) {
 						return s.Px(0)
 					}), s.Background(func() s.Color { return toneOf(pct()) }), barMove)
 					ui.Box().Style(coreText).Children(func() {
-						ui.Text(func() string { return strconv.Itoa(usage.Round(pct())) })
+						ui.Text(func() string { return strconv.Itoa(format.Round(pct())) })
 					})
 				})
 			}

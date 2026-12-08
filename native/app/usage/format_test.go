@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/1molchuan/trizano/native/app/format"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 )
 
@@ -89,27 +90,13 @@ func TestCustomPricesRejectNegativeOrMalformed(t *testing.T) {
 func TestNumbersAreWrittenAsTheWebWritesThem(t *testing.T) {
 	got := []string{
 		FormatTokens(415), FormatTokens(999), FormatTokens(1000), FormatTokens(1250), FormatTokens(3500), FormatTokens(1_005_000), FormatTokens(2_420_000),
-		FormatUSD(0), FormatUSD(0.004), FormatUSD(0.00005), FormatUSD(0.125), FormatUSD(13.4249), ToFixed(79.65, 1), ToFixed(0.5, 0),
+		FormatUSD(0), FormatUSD(0.004), FormatUSD(0.00005), FormatUSD(0.125), FormatUSD(13.4249), format.ToFixed(79.65, 1), format.ToFixed(0.5, 0),
 	}
 	want := []string{"415", "999", "1.0k", "1.3k", "3.5k", "1.00M", "2.42M", "$0.00", "$0.0040", "$0.0001", "$0.13", "$13.42", "79.7", "1"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if Round(2.5) != 3 || Round(0.49) != 0 {
-		t.Errorf("Round(2.5) = %d", Round(2.5))
-	}
-}
-
-func TestRelativeTimeReadsAsTheWebReadsIt(t *testing.T) {
-	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.Local)
-	for ago, want := range map[time.Duration]string{
-		30 * time.Second: "刚刚", 5 * time.Minute: "5 分钟前", 3 * time.Hour: "3 小时前", 4 * 24 * time.Hour: "4 天前", 40 * 24 * time.Hour: "10月29日",
-	} {
-		if got := FormatRelativeTime(now.Add(-ago), now); got != want {
-			t.Errorf("%v ago: got %q, want %q", ago, got, want)
-		}
-	}
-	if got := FormatRelativeTime(time.Date(2025, 3, 2, 0, 0, 0, 0, time.Local), now); got != "2025年3月2日" {
-		t.Errorf("another year: %q", got)
+	if format.Round(2.5) != 3 || format.Round(0.49) != 0 {
+		t.Errorf("Round(2.5) = %d", format.Round(2.5))
 	}
 }

@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/dialog"
 	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/nav"
@@ -113,13 +114,13 @@ func importDialog(h *host, r *importRequest) {
 		})
 	}
 
-	frame(h.c, "发现并导入本机 CLI 会话", 576, close, func(wide func() bool) {
-		dialogHeader(wide, func() { icon.Of(icon.SquareTerminal, 16).Style(s.TextColor(theme.Clay)) }, "发现并导入本机 CLI 会话",
+	dialog.Frame(h.c, dialog.Options{Label: "发现并导入本机 CLI 会话", MaxWidth: 576, Close: close}, func(wide func() bool) {
+		dialog.Header(wide, func() { icon.Of(icon.SquareTerminal, 16).Style(s.TextColor(theme.Clay)) }, "发现并导入本机 CLI 会话",
 			func() string {
 				return "扫描工作区「" + r.title + "」的本机原生会话，导入后可直接续聊。"
 			})
 		// The list scrolls itself, which a list in a scroll view would not.
-		ui.Column().Style(panelBox, s.Gap(12), s.MinHeight(0), s.Shrink(1)).Children(func() {
+		ui.Column().Style(dialog.PanelPadding, s.Gap(12), s.MinHeight(0), s.Shrink(1)).Children(func() {
 			ui.Row().Style(countRow).Children(func() {
 				ui.Text(func() string { return fmt.Sprintf("共发现 %d 个本机原生会话", len(list.Get())) })
 				ui.Button("").Label("重新扫描").Style(theme.Ghost, theme.ButtonXS).Disabled(loading.Get).OnClick(scan).Children(func() {
@@ -142,8 +143,8 @@ func importDialog(h *host, r *importRequest) {
 				})
 			})
 		})
-		dialogFooter(wide, func(tall func() s.Attr) {
-			ui.Button("关闭").Style(theme.Outline, s.Dynamic(tall)).OnClick(close)
+		dialog.Footer(wide, nil, func(tall s.Attr) {
+			ui.Button("关闭").Style(theme.Outline, tall).OnClick(close)
 		})
 	})
 }

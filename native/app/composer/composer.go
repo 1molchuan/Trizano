@@ -127,8 +127,8 @@ var (
 		s.Hover(s.Background(theme.Clay.Alpha(0.1)), s.TextColor(theme.Clay)))
 	// The send and stop buttons are round, size-8.
 	round = s.Of(s.Width(32), s.Height(32), s.Radius(16), s.Padding(0), s.BorderWidth(0), s.NoShrink(true), s.Cursor(s.CursorPointer))
-	send  = s.Of(round, s.Background(theme.ClayEmphasized), s.TextColor(s.Hex("#ffffff")), s.Hover(s.Background(theme.Clay)), s.Pressed(s.Background(theme.Clay)),
-		s.Disabled(s.Background(s.LightDark(theme.ClayEmphasized.Alpha(0.4), s.Palette.Text.Alpha(0.1))), s.TextColor(s.LightDark(s.Hex("#ffffff"), s.Palette.Text.Alpha(0.4))), s.Cursor(s.CursorDefault)))
+	send  = s.Of(round, s.Background(theme.ClayEmphasized), s.TextColor(theme.White), s.Hover(s.Background(theme.Clay)), s.Pressed(s.Background(theme.Clay)),
+		s.Disabled(s.Background(s.LightDark(theme.ClayEmphasized.Alpha(0.4), s.Palette.Text.Alpha(0.1))), s.TextColor(s.LightDark(theme.White, s.Palette.Text.Alpha(0.4))), s.Cursor(s.CursorDefault)))
 	stop = s.Of(round, s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText), s.Hover(s.Background(s.Palette.Accent.Alpha(0.9))))
 	// hint is the pill over the composer while a second Escape stops the
 	// turn.

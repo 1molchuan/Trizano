@@ -7,6 +7,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/dialog"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/session/scripts"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -100,9 +101,9 @@ func scriptDialog(h *host, r *scriptRequest) {
 	repo, node := of(nodev1.ScriptSource_SCRIPT_SOURCE_REPOSITORY), of(nodev1.ScriptSource_SCRIPT_SOURCE_NODE)
 	listed := func() bool { return entry().Error != "" || len(repo()) > 0 || len(node()) > 0 }
 
-	frame(h.c, "项目脚本", 672, close, func(wide func() bool) {
-		dialogHeader(wide, nil, "项目脚本", func() string { return r.workspace.GetTitle() + " 的常用命令，在终端窗格里一键运行。" })
-		dialogPanel(s.Gap(8), func() {
+	dialog.Frame(h.c, dialog.Options{Label: "项目脚本", MaxWidth: 672, Close: close}, func(wide func() bool) {
+		dialog.Header(wide, nil, "项目脚本", func() string { return r.workspace.GetTitle() + " 的常用命令，在终端窗格里一键运行。" })
+		dialog.Panel(s.Gap(8), func() {
 			ui.For(rows.Get, func(row *scriptRow) *scriptRow { return row }, func(row *scriptRow) {
 				ui.Row().Style(s.Gap(8)).Children(func() {
 					ui.Button("").Label("图标").Style(iconPick).PopoverMenuButton(func(m *ui.Menu) {
@@ -158,9 +159,9 @@ func scriptDialog(h *host, r *scriptRequest) {
 				ui.Text("也可以在工作区 .trizano/scripts.json 或节点根目录 scripts.json 中定义只读脚本。").Style(manifestHint)
 			})
 		})
-		dialogFooter(wide, func(tall func() s.Attr) {
-			ui.Button("取消").Style(theme.Ghost, s.Dynamic(tall)).OnClick(close)
-			ui.Button("保存").Style(theme.Primary, s.Dynamic(tall)).Disabled(func() bool { return !complete() }).OnClick(save)
+		dialog.Footer(wide, nil, func(tall s.Attr) {
+			ui.Button("取消").Style(theme.Ghost, tall).OnClick(close)
+			ui.Button("保存").Style(theme.Primary, tall).Disabled(func() bool { return !complete() }).OnClick(save)
 		})
 	})
 }

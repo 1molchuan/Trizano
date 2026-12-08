@@ -7,6 +7,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/theme"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
@@ -150,7 +151,7 @@ func (p *page) share() {
 		for _, b := range sum().GetByAgent() {
 			cache := 0
 			if b.InputTokens > 0 {
-				cache = min(100, Round(float64(b.CacheReadTokens)/float64(b.InputTokens)*100))
+				cache = min(100, format.Round(float64(b.CacheReadTokens)/float64(b.InputTokens)*100))
 			}
 			out = append(out, shareRow{b.Key, b.Label, b.Turns, b.InputTokens + b.OutputTokens, cache, b.AvgTokensPerSec, b.CostUsd, BarPercent(basis(b), largest, floorShare)})
 		}
@@ -173,7 +174,7 @@ func (p *page) share() {
 								ui.Text(fmt.Sprintf("缓存 %d%%", r.cachePct)).Style(muted)
 							}
 							if r.tps > 0 {
-								ui.Text(ToFixed(r.tps, 1) + " tok/s").Style(muted)
+								ui.Text(format.ToFixed(r.tps, 1) + " tok/s").Style(muted)
 							}
 							ui.Text(FormatUSD(r.cost)).Style(strong, s.Margin(0, 0, 0, s.AutoMargin))
 						})

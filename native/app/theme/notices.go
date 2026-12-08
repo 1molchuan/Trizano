@@ -13,9 +13,9 @@ var (
 	BadgeSecondary = s.Of(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text))
 	// The tinted badges: a tone at 8% (16% in the dark) behind its words.
 	BadgeSuccess = s.Of(s.Background(tint("--success")), s.TextColor(SuccessForeground))
-	BadgeInfo    = s.Of(s.Background(tint("--info")), s.TextColor(InfoForeground))
+	BadgeInfo    = s.Of(s.Background(InfoBadge), s.TextColor(InfoForeground))
 	BadgeWarning = s.Of(s.Background(WarningBadge), s.TextColor(WarningForeground))
-	BadgeError   = s.Of(s.Background(tint("--destructive")), s.TextColor(DestructiveForeground))
+	BadgeError   = s.Of(s.Background(ErrorBadge), s.TextColor(DestructiveForeground))
 )
 
 // An info alert (web/src/components/ui/alert.tsx): rounded-xl, border-info/32,
@@ -33,5 +33,6 @@ func tint(name string) s.Color {
 	})
 }
 
-// White is Tailwind's white, behind a QR code to scan in a dark window too.
+// White is Tailwind's white: behind a QR code to scan in a dark window too,
+// and the letter on a colored face.
 var White = s.Hex("#ffffff")

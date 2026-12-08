@@ -4,11 +4,11 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/notify"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline/worklog"
@@ -130,14 +130,7 @@ var (
 	subStop  = s.Of(s.Margin(2, 0, 0, 0), s.Padding(2, 10), s.Radius(999), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(0.8)),
 		s.Background(s.Palette.SurfaceHover.Alpha(0.8)), theme.TextXS, s.TextColor(s.Palette.Text), pointer, s.NoShrink(true), hidden,
 		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Disabled(s.Opacity(0.5)))
-	// dots are where the six dots of a running subagent's mark are, in a
-	// box of 12 (SubagentSpinner).
-	dots = [6][2]float32{{4, 2.5}, {8, 2.5}, {8, 6}, {8, 9.5}, {4, 9.5}, {4, 6}}
 )
-
-// pulse is one beat of animate-pulse, which the dots take in turn 200 ms
-// apart.
-const pulse, pulseStep = 2 * time.Second, 200 * time.Millisecond
 
 // subagent is a subagent of the session's, or a session it delegated to.
 func (v *view) subagent(it *state.Item) {
@@ -238,7 +231,7 @@ func (v *view) subRow(title, role func() string, st func() subState, status func
 				ui.Box().Style(subMark).Children(func() {
 					ui.DynamicOn(st, func(st subState) {
 						if st == subRunning {
-							subSpinner()
+							icon.SubagentSpinner(14, s.Palette.TextMuted)
 							return
 						}
 						face := s.Palette.TextMuted.Alpha(0.6)
@@ -254,7 +247,7 @@ func (v *view) subRow(title, role func() string, st func() subState, status func
 			ui.DynamicOn(func() bool { return st() == subRunning }, func(on bool) {
 				line := ui.Text(status).Style(subLine)
 				if on {
-					line.Style(shimmer())
+					line.Style(Shimmer())
 				}
 			})
 		})
@@ -264,17 +257,5 @@ func (v *view) subRow(title, role func() string, st func() subState, status func
 				stop(func() { stopping.Set(false) })
 			})
 		})
-	})
-}
-
-// subSpinner is the mark of a running subagent: six dots pulsing in turn.
-func subSpinner() {
-	ui.Box().Style(s.Width(14), s.Height(14), muted).Label("子代理运行中").Children(func() {
-		for i, d := range dots {
-			beat := ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: pulse / 2, Value: 0.5}, {At: pulse, Value: 1}},
-				ui.KeyframeOptions{Repeat: ui.RepeatForever, Delay: time.Duration(i) * pulseStep, NonMotion: true})
-			ui.Box().Style(s.Position(s.Absolute), s.Left((d[0]-1.05)*14/12), s.Top((d[1]-1.05)*14/12), s.Width(2.45), s.Height(2.45), s.Radius(1.25),
-				s.Background(s.Palette.TextMuted), ui.LiveOpacity(beat))
-		}
 	})
 }

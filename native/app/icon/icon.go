@@ -8,11 +8,14 @@ import (
 	"bytes"
 	"embed"
 	"hash/fnv"
+	"math"
 	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/1molchuan/trizano/native/app/theme"
 )
 
 //go:embed logo.svg lucide/*.svg web/*.svg brand/*.svg brand/antigravity.png
@@ -55,11 +58,16 @@ func Of(icon *ui.SVG, size float32) ui.Element {
 // spinTime is a turn of a spinner: Tailwind's animate-spin.
 const spinTime = time.Second
 
+// Spinning is an icon turning, size DIPs square (animate-spin).
+func Spinning(icon *ui.SVG, size float32) ui.Element {
+	turn := ui.Keyframes([]ui.Keyframe{{Value: 0}, {At: spinTime, Value: 360}}, ui.KeyframeOptions{Repeat: ui.RepeatForever})
+	return Of(icon, size).Style(ui.LivePose(ui.AnimatedPose{Rotate: turn}))
+}
+
 // Spinner is the web's: Loader2 turning, size DIPs square, named label for
 // assistive technology.
 func Spinner(size float32, label string) ui.Element {
-	turn := ui.Keyframes([]ui.Keyframe{{Value: 0}, {At: spinTime, Value: 360}}, ui.KeyframeOptions{Repeat: ui.RepeatForever})
-	return Of(LoaderCircle, size).Style(ui.LivePose(ui.AnimatedPose{Rotate: turn})).Label(label)
+	return Spinning(LoaderCircle, size).Label(label)
 }
 
 // subagentDots are where the six dots of SubagentSpinner are, in its box of
@@ -67,6 +75,21 @@ func Spinner(size float32, label string) ui.Element {
 var subagentDots = [6][2]float32{{4, 2.5}, {8, 2.5}, {8, 6}, {8, 9.5}, {4, 9.5}, {4, 6}}
 
 const subagentPulse, subagentStep = 2 * time.Second, 200 * time.Millisecond
+
+// PaintSubagentSpinner draws the six dots of a subagent running into box, as
+// SubagentSpinner shows them, where only a painter reaches, as in a line of
+// text; it asks for the next frame.
+func PaintSubagentSpinner(p *ui.Painter, box ui.Rect, color s.Color) {
+	now := p.Now()
+	for i, d := range subagentDots {
+		phase := float64(now.Add(-time.Duration(i)*subagentStep).UnixNano()%int64(subagentPulse)) / float64(subagentPulse)
+		// Opacity 1, 0.5 halfway, 1 again.
+		a := float32(1 - 0.5*(1-math.Abs(2*phase-1)))
+		const r = 1.05
+		p.Fill(ui.Rect{X: box.X + d[0] - r, Y: box.Y + d[1] - r, W: 2 * r, H: 2 * r}, color.Alpha(a), r)
+	}
+	p.AnimationFrame()
+}
 
 // SubagentSpinner is the six dots of a subagent running
 // (web/src/components/SubagentMarks.tsx), size DIPs square, in color.
@@ -144,7 +167,7 @@ func PaintAgent(p *ui.Painter, agent string, r ui.Rect, current s.Color) {
 	h.Write([]byte(agent))
 	p.Fill(r, badges[h.Sum32()%uint32(len(badges))], r.W/4)
 	l := p.ShapeText(string([]rune(strings.ToUpper(agent))[:1]), s.Of(s.FontSize(r.W*13.5/24), s.FontWeight(s.Semibold)), 0)
-	p.Text(l, r.X+(r.W-l.Width)/2, r.Y+(r.H-l.Height)/2, s.Hex("#ffffff"))
+	p.Text(l, r.X+(r.W-l.Width)/2, r.Y+(r.H-l.Height)/2, theme.White)
 }
 
 // Agent shows the mark of an agent, size DIPs square: its own colors, the
@@ -165,6 +188,6 @@ func Agent(agent string, size float32) ui.Element {
 	letter := string([]rune(strings.ToUpper(agent))[:1])
 	return ui.Box().Style(box, s.Radius(size/4), s.Background(badges[h.Sum32()%uint32(len(badges))]), s.Align(s.Center), s.Justify(s.Center)).
 		Children(func() {
-			ui.Text(letter).Style(s.FontSize(size*13.5/24), s.FontWeight(s.Semibold), s.TextColor(s.Hex("#ffffff")), s.FixedLineHeight(size))
+			ui.Text(letter).Style(s.FontSize(size*13.5/24), s.FontWeight(s.Semibold), s.TextColor(theme.White), s.FixedLineHeight(size))
 		})
 }

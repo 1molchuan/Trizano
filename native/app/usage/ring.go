@@ -10,6 +10,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/limits"
 	"github.com/1molchuan/trizano/native/app/nav"
@@ -256,7 +257,7 @@ func tipRows(all []limits.Account, now time.Time) []tipRow {
 			case used >= 80:
 				tone = theme.WarningForeground
 			}
-			out = append(out, tipRow{ringColor(a.Limits.Agent), label, fmt.Sprintf("%d%%", Round(g.Window.UsedPercent)), limits.ResetsIn(g.Window.ResetTime, now), tone})
+			out = append(out, tipRow{ringColor(a.Limits.Agent), label, fmt.Sprintf("%d%%", format.Round(g.Window.UsedPercent)), limits.ResetsIn(g.Window.ResetTime, now), tone})
 		}
 	}
 	return out

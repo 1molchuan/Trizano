@@ -119,6 +119,9 @@ var (
 // xs is the size of an xs button, which grows under sm.
 func (sh *shell) xs() s.Attr { return pick(sh.sm, theme.ButtonXS, xsNarrow) }
 
+// none is the style that changes nothing.
+var none = s.Of()
+
 // pick is the style yes while on holds and no while it does not.
 func pick(on func() bool, yes, no s.Attr) s.Attr {
 	return s.Dynamic(func() s.Attr {
