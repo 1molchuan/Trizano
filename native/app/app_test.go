@@ -91,7 +91,8 @@ func TestInfoChangeUpdatesOneRow(t *testing.T) {
 	tt, m, _ := win(t, 1200, 800, func() {})
 	se := m.Nodes.Peek()[0].Sessions.Peek()[2]
 	info := proto.Clone(se.Info.Peek()).(*nodev1.Session)
-	info.Title, info.State = "整理月报", nodev1.SessionState_SESSION_STATE_FAILED
+	// Running is no notice; a failure would toast, which is new nodes.
+	info.Title, info.State = "整理月报", nodev1.SessionState_SESSION_STATE_RUNNING
 	before := tt.Stats()
 	se.Info.Set(info)
 	tt.Frame()

@@ -14,6 +14,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/nav"
+	"github.com/1molchuan/trizano/native/app/notify"
 	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/seen"
@@ -207,6 +208,9 @@ func View(m *state.App, act state.Actions) {
 	overlay.Root()
 	toast.Viewport()
 	toast.Host()
+	// No view shows a session beside the page yet: the split and the side
+	// chat are still to come.
+	notify.View(m, notify.Hooks{Shown: func(state.SessionKey) bool { return false }})
 }
 
 // show makes a page.

@@ -98,4 +98,33 @@ export default [
       await n.type("第一行\n第二行，稍微长一点的一行文字\n第三行");
     },
   },
+  {
+    name: "notice",
+    title: "看着另一个会话，通知用的会话结束了一轮：弹出提示，标题带待处理数",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.send("通知用的会话", "hello");
+      await w.see("通知用的会话 已完成");
+      await w.page.waitForFunction(() => document.title === "(3) Trizano");
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.send("通知用的会话", "hello");
+      await n.see("通知用的会话 已完成");
+      await n.page.waitForFunction(() => document.title === "(3) Trizano");
+    },
+  },
+  {
+    name: "notice-offer",
+    title: "没有通知权限：提示开启系统通知",
+    ungranted: true,
+    web: async (w) => {
+      await w.home();
+      await w.see("开启浏览器系统通知");
+    },
+    native: async (n) => {
+      await n.home();
+      await n.see("开启浏览器系统通知");
+    },
+  },
 ];
