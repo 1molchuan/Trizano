@@ -6,33 +6,36 @@ import s "github.com/egoist/mygo/style"
 func pair(light, dark string) s.Color { return s.LightDark(s.Hex(light), s.Hex(dark)) }
 
 // The tokens of index.css that the window theme's palette has no place for.
+// They follow the palette in use (preset and custom colors), as pairs written
+// by apply, whose first values are the codex palette's.
 var (
-	Subtle                = pair("#434956", "#a8aebc")
-	Placeholder           = pair("#8890a0", "#686f80")
-	Sidebar               = pair("#f6f7f9", "#0e0f12")
-	SidebarSelected       = pair("#0f172a12", "#ffffff15")
-	SidebarBorder         = pair("#0f172a12", "#ffffff0f")
-	Card                  = pair("#ffffff", "#1b1d22")
-	Popover               = pair("#ffffff", "#202329")
-	Muted                 = pair("#f1f3f7", "#ffffff10")
-	Divider               = pair("#0f172a16", "#ffffff14")
-	Input                 = pair("#0f172a1f", "#ffffff1b")
-	Code                  = pair("#f6f7f9", "#0d0e11")
-	InlineCode            = pair("#0f172a0f", "#ffffff14")
-	ClayEmphasized        = pair("#2563eb", "#4a7de8")
-	Clay                  = pair("#3b82f6", "#5b8ef4")
-	InfoForeground        = pair("#1d4ed8", "#7eaaff")
-	DestructiveForeground = pair("#b91c1c", "#f87171")
-	WarningForeground     = pair("#92400e", "#fbbf24")
-	ErrorSurface          = pair("#dc262617", "#ef444424")
-	WarningSurface        = pair("#d977061a", "#f59e0b1f")
-	DiffAdd               = pair("#15803d", "#4ade80")
-	DiffDel               = pair("#b91c1c", "#f87171")
-	// codeFg is --code-foreground, the foreground.
-	codeFg = pair("#111318", "#eceef2")
-	// The shadows below a raised surface: shadow-xs, and --shadow-color.
+	Subtle                = prop("--text-secondary")
+	Placeholder           = prop("--placeholder")
+	Sidebar               = prop("--sidebar")
+	SidebarSelected       = prop("--sidebar-selected")
+	SidebarBorder         = prop("--sidebar-border")
+	Card                  = prop("--card")
+	Popover               = prop("--popover")
+	Muted                 = prop("--muted")
+	Divider               = prop("--border-line")
+	Input                 = prop("--input")
+	Code                  = prop("--code-background")
+	InlineCode            = prop("--inline-code")
+	ClayEmphasized        = prop("--clay-emphasized")
+	Clay                  = prop("--clay")
+	InfoForeground        = prop("--info-foreground")
+	DestructiveForeground = prop("--destructive-foreground")
+	WarningForeground     = prop("--warning-foreground")
+	ErrorSurface          = prop("--error-surface")
+	WarningSurface        = prop("--warning-surface")
+	DiffAdd               = prop("--diff-addition-foreground")
+	DiffDel               = prop("--diff-deletion-foreground")
+	// codeFg is --code-foreground.
+	codeFg = prop("--code-foreground")
+	// ShadowXS is Tailwind's shadow-xs; ShadowColor is --shadow-color, the
+	// shadows below a raised surface.
 	ShadowXS    = s.RGBA(0, 0, 0, 0.05)
-	ShadowColor = s.LightDark(s.RGBA(11, 11, 11, 0.08), s.RGBA(0, 0, 0, 0.32))
+	ShadowColor = prop("--shadow-color")
 )
 
 // tw is a color of Tailwind v4's palette, which it gives in oklch: l in

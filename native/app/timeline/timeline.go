@@ -27,7 +27,7 @@ var (
 	// (lane), with pt-2 above the first and 16 below the last.
 	list   = s.Of(s.Grow(1), s.Padding(8, 0, 16, 0))
 	rowBox = s.Align(s.Center)
-	column = s.Of(s.Width(s.Fill), s.MaxWidth(theme.ChatWidth))
+	column = s.Of(s.Width(s.Fill), s.MaxWidth(theme.ChatMax))
 	// earlier is the button that loads the turns before: a pill of text-xs.
 	earlier = s.Of(s.AlignSelf(s.Center), s.Margin(0, 0, 12, 0), s.Height(26), s.Padding(0, 12), s.Gap(6), s.Radius(999), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(s.Transparent), theme.TextXS, s.FontWeight(s.Regular), s.TextColor(s.Palette.TextMuted),
