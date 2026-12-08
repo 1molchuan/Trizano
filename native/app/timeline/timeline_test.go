@@ -1,0 +1,122 @@
+package timeline
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/1molchuan/trizano/native/fixture"
+	"github.com/1molchuan/trizano/native/state"
+)
+
+// recorder keeps the answers given, and passes them on.
+type recorder struct {
+	state.Actions
+	answers []state.Answer
+}
+
+func (r *recorder) Answer(key state.SessionKey, item string, a state.Answer) {
+	r.answers = append(r.answers, a)
+	r.Actions.Answer(key, item, a)
+}
+
+// open shows the timeline of a sample session of the node mac-mini in a
+// window h high.
+func open(session string, h float32) (*ui.Tester, *state.Timeline, *recorder) {
+	key := state.SessionKey{Node: "mac-mini", Session: session}
+	var m *state.App
+	rec := &recorder{}
+	tt := ui.NewTester(func() {
+		m = state.New()
+		rec.Actions = fixture.NewInstant(m)
+		rec.Actions.Open(key)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { View(m, rec) })
+	}, 900, h)
+	tt.Advance(time.Second)
+	return tt, m.Timeline(key), rec
+}
+
+func TestShowsTheSession(t *testing.T) {
+	tt, _, _ := open("s1", 3000)
+	for _, want := range []string{"把时间线换成原生列表", "列表第一项", "native/app/timeline/timeline.go", "跑测试", "允许一次", "始终允许", "拒绝"} {
+		if !tt.HasText(want) {
+			t.Errorf("no %q in %q", want, tt.Texts())
+		}
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked reads: %v", u)
+	}
+}
+
+func TestAllowOnce(t *testing.T) {
+	tt, _, rec := open("s1", 3000)
+	if err := tt.Click("允许一次"); err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.answers) != 1 || rec.answers[0].Option != "allow" {
+		t.Errorf("answers %+v", rec.answers)
+	}
+	if !tt.HasText("已回答：运行命令 · 允许一次") || tt.HasText("始终允许") {
+		t.Errorf("texts %q", tt.Texts())
+	}
+}
+
+func TestDeltaMakesOnlyItsText(t *testing.T) {
+	tt, tl, _ := open("s2", 800)
+	items := tl.Items.Peek()
+	reply := items[len(items)-1]
+	before := tt.Stats()
+	reply.Text.Update(func(s string) string { return s + "\n\n新的一段" })
+	tt.Frame()
+	tt.Advance(time.Second)
+	// A paragraph Markdown appends is 5 nodes, as markdown.Stream alone makes
+	// for this text. The least a row made anew makes is 6: its box, its
+	// column, the Show of its heading, a Dynamic, and a turn end's line and
+	// rule.
+	if made := tt.Stats().Made - before.Made; made > 5 || !tt.HasText("新的一段") {
+		t.Errorf("made %d nodes, texts %q", made, tt.Texts())
+	}
+}
+
+func TestLongTimelineIsVirtual(t *testing.T) {
+	tt, tl, _ := open("s2", 800)
+	n := len(tl.Items.Peek())
+	// Made for every row, the items would make at least 6 nodes each, as the
+	// least row, a turn's end, does: fewer nodes than items is less than a
+	// sixth of that.
+	if made := tt.Stats().Made; made >= n {
+		t.Errorf("made %d nodes for %d items", made, n)
+	}
+	// To the top, where the turns not loaded head the list.
+	for range 200 {
+		tt.Wheel(ui.Point{X: 450, Y: 400}, 0, -2000, true, 0)
+	}
+	if err := tt.Click("加载更早的 3 轮"); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(tl.Items.Peek()); got <= n || tl.Earlier.Peek() != 0 {
+		t.Errorf("items %d (were %d), earlier %d", got, n, tl.Earlier.Peek())
+	}
+}
+
+func TestFileChangesShowTheDiff(t *testing.T) {
+	tt, _, _ := open("s1", 3000)
+	if err := tt.Click("Edit"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("+2"); err != nil {
+		t.Fatal(err)
+	}
+	// The diff viewer paints its lines, which assistive technology reads.
+	var added, deleted bool
+	for _, a := range tt.AccessAll() {
+		added = added || a.Role == ui.RoleInsertion && strings.Contains(a.Name, "ui.List(items, key, row).")
+		deleted = deleted || a.Role == ui.RoleDeletion && strings.Contains(a.Name, `ui.Text("timeline")`)
+	}
+	if !added || !deleted {
+		t.Errorf("added %v, deleted %v: %v", added, deleted, tt.AccessAll())
+	}
+}
