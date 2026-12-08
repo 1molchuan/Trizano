@@ -1,6 +1,7 @@
 package fixture
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -55,16 +56,17 @@ func natives(now time.Time) []*nodev1.NativeSession {
 }
 
 // ForkSession makes a session of the same workspace and agent, forked from
-// the one named.
+// the one named, with an empty timeline and the title asked for.
 func (s sessions) ForkSession(_ context.Context, req *nodev1.ForkSessionRequest) (*nodev1.ForkSessionResponse, error) {
 	src := s.a.m.Session(state.KeyOf(s.n.ID, req.GetSession())).Info.Peek()
 	s.a.next++
 	now := timestamppb.Now()
 	info := &nodev1.Session{
-		Name: fmt.Sprintf("sessions/n%d", s.a.next), Workspace: src.GetWorkspace(), Agent: src.GetAgent(), Title: src.GetTitle() + "（分叉）",
+		Name: fmt.Sprintf("sessions/n%d", s.a.next), Workspace: src.GetWorkspace(), Agent: src.GetAgent(), Title: cmp.Or(req.GetTitle(), src.GetTitle()+"（分叉）"),
 		ForkedFrom: src.GetName(), ForkedAtTurn: req.GetCutoffTurn(), State: nodev1.SessionState_SESSION_STATE_IDLE, CreateTime: now, UpdateTime: now,
 	}
 	s.n.PutSession(info)
+	s.a.m.Timeline(state.KeyOf(s.n.ID, info.Name)).Loaded.Set(true)
 	return &nodev1.ForkSessionResponse{Session: info}, nil
 }
 

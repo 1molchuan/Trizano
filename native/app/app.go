@@ -30,14 +30,17 @@ import (
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/seen"
+	"github.com/1molchuan/trizano/native/app/servicespane"
 	"github.com/1molchuan/trizano/native/app/session"
 	"github.com/1molchuan/trizano/native/app/session/scripts"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/settingsui"
 	"github.com/1molchuan/trizano/native/app/sidebar"
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
+	"github.com/1molchuan/trizano/native/app/sidechat"
 	"github.com/1molchuan/trizano/native/app/stage"
 	"github.com/1molchuan/trizano/native/app/store"
+	"github.com/1molchuan/trizano/native/app/taskspane"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -320,6 +323,7 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 		Away: func() bool { return !sh.beside() }, Open: sh.open.Get, Fold: sh.open.Set,
 		Trigger: sh.trigger, Drawer: sh.drawer.Set,
 	}
+	installPanes(c)
 	return stage.Hooks{
 		Hooks: panes.Hooks{
 			Sidebar: side,
@@ -463,12 +467,37 @@ func (sh *shell) sidebarHooks(c *ui.Context) sidebar.Hooks {
 	}
 }
 
+// installPanes gives the side panes what they ask of panes and dialogs still
+// to come: each says so.
+func installPanes(c *ui.Context) {
+	later := func() { migrating(c) }
+	noMedia := func(panes.Props, string, bool) string { return "" }
+	taskspane.Install(taskspane.Hooks{
+		OpenFile:   func(panes.Props, string, int) { later() },
+		RunCommand: func(panes.Props, string, bool) { later() },
+		Media:      noMedia,
+	})
+	sidechat.Install(sidechat.Hooks{
+		OpenFile:   func(panes.Props, string, int) { later() },
+		RunCommand: func(panes.Props, string, bool) { later() },
+		Media:      noMedia,
+		// The panel of what the side agent asks is the composer's, still to come.
+		Prompt: sidechat.Prompt{Pending: func(*state.Session) bool { return false }, Attached: func(*state.Session, string) {}},
+	})
+	servicespane.Install(servicespane.Hooks{
+		OpenInBrowser: func(_ panes.Props, _, _, _ string, done func()) {
+			later()
+			done()
+		},
+	})
+}
+
 // timelineHooks are what a session's timeline asks of the window's other
 // parts; those still to come say so.
 func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hooks {
 	later := func() { migrating(c) }
 	show := func(made state.SessionKey) { sh.nav.Go(nav.SessionOf(made)) }
-	drafts := composer.UseDrafts()
+	drafts, ps := composer.UseDrafts(), panes.Use()
 	return timeline.Hooks{
 		// A message edited opens in the composer, which shows the turn.
 		Edit: func(key state.SessionKey, item string, turn int, msg *nodev1.UserMessage) {
@@ -480,7 +509,7 @@ func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hoo
 			}
 			return ""
 		},
-		AskSide:     func(string, string) { later() },
+		AskSide:     func(item, quote string) { sidechat.Ask(ps, scopeOf(key), item, quote) },
 		OpenFile:    func(string, int) { later() },
 		RunCommand:  func(string, bool) { later() },
 		Fork:        func(turn int) { session.Fork(c, key, int32(turn), show) },
