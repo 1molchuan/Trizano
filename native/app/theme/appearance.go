@@ -60,6 +60,8 @@ type Appearance struct {
 	// CodeFont is the font of code: the setting's families, then the page's
 	// (useSettingsEffects monoFontStack).
 	CodeFont *ui.Memo[string]
+	// Terminal is the colors of terminals in the palette the window shows.
+	Terminal *ui.Memo[TerminalColors]
 }
 
 // current is the appearance of the last window Use was called in. A style
@@ -107,6 +109,12 @@ func UseIn(st *store.Store, set *settings.Settings) *ui.Signal[Mode] {
 		return ChatWidth
 	})
 	a.CodeFont = ui.NewMemo(func() string { return CodeFontStack(set.CodeFontFamily.Get()) })
+	// A custom background is light or dark whatever the mode, and its
+	// palette the same either way: the window's darkness picks the side.
+	a.Terminal = ui.NewMemo(func() TerminalColors {
+		v, _ := Derive(a.Variant.Get(), a.Custom.Get(), a.Dark.Get())
+		return terminalOf(v)
+	})
 	current.Store(a)
 
 	// What another page of the same origin changed is read again.

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -53,6 +54,9 @@ type actions struct {
 	whole map[string]*nodev1.Item
 	// stored are the attachments uploaded, by id.
 	stored map[string]stored
+	// sh runs the terminals, made as first needed.
+	sh         *Shells
+	shellsOnce sync.Once
 }
 
 // stored is an attachment uploaded to the fixture's nodes.
@@ -167,6 +171,10 @@ func (a *actions) connect() {
 	mac.Terminals.Set([]*state.Terminal{state.NewNamed(&nodev1.Terminal{
 		Name: "terminals/t1", Workspace: "workspaces/trizano", Title: "zsh", Shell: "zsh",
 		State: nodev1.TerminalState_TERMINAL_STATE_RUNNING, CreateTime: timestamppb.New(now.Add(-time.Hour)),
+	}), state.NewNamed(&nodev1.Terminal{
+		// The terminal pane's, docked beside the chat.
+		Name: "terminals/t2", Workspace: "workspaces/trizano", Title: "zsh", Shell: "zsh", Docked: true,
+		State: nodev1.TerminalState_TERMINAL_STATE_RUNNING, CreateTime: timestamppb.New(now.Add(-30 * time.Minute)),
 	})})
 	// s2's test run, in the background.
 	mac.Tasks.Set([]*state.Task{state.NewNamed(&nodev1.Task{
@@ -530,7 +538,8 @@ func (images) RoundTrip(req *http.Request) (*http.Response, error) {
 // other methods of these, panic when called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{URL: hubURL + "/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}}
+	return &state.NodeClients{URL: hubURL + "/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n},
+		Terminals: terminals{a: a, n: n}}
 }
 
 // RoundTrip is the hub's HTTP for the nodes' attachments: a POST to
@@ -539,6 +548,9 @@ func (a *actions) Node(id string) *state.NodeClients {
 // as those of the sample timelines, answers an image. A file whose name
 // starts with "fail" is refused, for the views' failed uploads.
 func (a *actions) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Header.Get("Upgrade") == "websocket" {
+		return a.shells().transport.RoundTrip(req)
+	}
 	answer := func(status int, body []byte) (*http.Response, error) {
 		return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(bytes.NewReader(body)), Header: http.Header{}, Request: req}, nil
 	}

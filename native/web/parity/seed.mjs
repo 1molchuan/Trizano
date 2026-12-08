@@ -3,7 +3,7 @@
 // thing the fake agents do (server/hub/testdata/fakeclaude: a message
 // containing "run" asks to approve a command, "edit" writes a file, "ask"
 // asks questions, ...), with a long one, a long title, an archived and a
-// pinned one.
+// pinned one; and two terminals.
 //
 //   node seed.mjs <state dir of up.sh>
 //
@@ -135,6 +135,19 @@ for (const s of sessions) {
   seeded[s.title] = session.name.replace("sessions/", "");
   console.log("seeded:", s.title);
 }
+// Two terminals docked beside the sessions of demo-docs, which the terminal
+// scenes show: each runs a command printing the same lines, CJK and the
+// icons of prompts among them, once its shell prompts.
+const terminals = [];
+for (let i = 0; i < 2; i++) {
+  const { terminal } = await call("TerminalService/CreateTerminal", {
+    workspace: workspaces["demo-docs"],
+    docked: true,
+    command: "clear; printf '\\033[1;32m对拍终端\\033[0m \\uf015 \\ue0b0 abc\\nsrc/app.go:12 abc\\n'",
+  });
+  terminals.push(terminal.name.replace("terminals/", ""));
+}
+await sleep(2000);
 // at is when the seeding ended, after every session's last change.
-writeFileSync(`${state}/../seed.json`, JSON.stringify({ at: new Date().toISOString(), sessions: seeded }, null, 2));
+writeFileSync(`${state}/../seed.json`, JSON.stringify({ at: new Date().toISOString(), sessions: seeded, terminals }, null, 2));
 client.close();

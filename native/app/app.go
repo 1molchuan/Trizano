@@ -27,6 +27,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/app/stage"
 	"github.com/1molchuan/trizano/native/app/store"
+	"github.com/1molchuan/trizano/native/app/terminal"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -73,7 +74,7 @@ const (
 
 // placeholders are the titles of the pages still to come.
 var placeholders = map[kind]string{
-	terminalPage: "终端", idePage: "IDE", machinesPage: "机器", settingsPage: "设置",
+	idePage: "IDE", machinesPage: "机器", settingsPage: "设置",
 }
 
 // page is what a route shows.
@@ -200,6 +201,8 @@ func View(m *state.App, act state.Actions) {
 	keys.Handle(keys.NavForward, n.Forward)
 	palette.View(m, act, paletteHooks(c))
 	keys.Handle(keys.FilePicker, func() { pickFile(c, m, n) })
+	th := sh.terminalHooks()
+	panes.Register(layout.Terminal, func(p panes.Props) { terminal.Pane(p, th) })
 	keys.Root()
 	overlay.Root()
 	toast.Viewport()
@@ -233,6 +236,10 @@ func (sh *shell) show(m *state.App, act state.Actions, p page) {
 		stage.View(m, act, sh.stageHooks(m, act))
 	case usagePage:
 		usage.View(m, act, usage.Hooks{Trigger: sh.trigger, Save: usage.SaveDownload})
+	case terminalPage:
+		ui.DynamicOn(func() [2]string { r := sh.nav.Current(); return [2]string{r.Node, r.Terminal} }, func(t [2]string) {
+			terminal.Page(m, act, t[0], "terminals/"+t[1], sh.terminalHooks())
+		})
 	case notFound:
 		pageBar(sh, "")
 		ui.Column().Style(notice).Children(func() {
@@ -275,6 +282,17 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 			})
 		},
 		NewSession: func(_ layout.Hints, pane *stage.Pane, _ func(state.SessionKey)) { sh.newSession(pane) },
+	}
+}
+
+// terminalHooks are what the terminals ask of the window's other views;
+// what is still to come says so.
+func (sh *shell) terminalHooks() terminal.Hooks {
+	c := ui.Current()
+	return terminal.Hooks{
+		Trigger:  sh.trigger,
+		OpenFile: func(panes.Props, string, int) { migrating(c) },
+		PopOut:   func(string, string) { migrating(c) },
 	}
 }
 

@@ -17,7 +17,7 @@ web:
 native-web: web
 	native/web/build.sh
 	mkdir -p server/hub/webui/dist/native
-	cp native/web/dist/index.html native/web/dist/wasm_exec.js server/hub/webui/dist/native/
+	cp -r native/web/dist/index.html native/web/dist/wasm_exec.js native/web/dist/xterm native/web/dist/fonts server/hub/webui/dist/native/
 	gzip -9n < native/web/dist/app.wasm > server/hub/webui/dist/native/app.wasm.gz
 
 VERSION ?= $(shell \

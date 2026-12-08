@@ -7,6 +7,7 @@ replace github.com/1molchuan/trizano/server => ../server
 require (
 	connectrpc.com/connect/v2 v2.0.2
 	github.com/1molchuan/trizano/server v0.0.0-00010101000000-000000000000
+	github.com/coder/websocket v1.8.15
 	github.com/egoist/mygo v1.0.0-beta.6
 	google.golang.org/protobuf v1.36.12
 )
@@ -14,7 +15,6 @@ require (
 require (
 	filippo.io/age v1.4.0 // indirect
 	filippo.io/hpke v0.4.0 // indirect
-	github.com/coder/websocket v1.8.15 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/ebitengine/purego v0.11.1 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.4 // indirect
