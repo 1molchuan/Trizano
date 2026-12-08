@@ -233,8 +233,9 @@ func storeCustom(st *store.Store, old, cur Custom) {
 }
 
 // CodeFontStack is the font of code for a setting of comma-separated
-// families: each, unquoted, ahead of the built-in font (useSettingsEffects
-// monoFontStack, whose quoting is CSS's).
+// families: each, unquoted, ahead of the page's monospaced stack, whose
+// symbols font draws the icons of prompts in commands' output
+// (useSettingsEffects monoFontStack, whose quoting is CSS's).
 func CodeFontStack(setting string) string {
 	var out []string
 	for _, f := range strings.Split(setting, ",") {
@@ -246,5 +247,5 @@ func CodeFontStack(setting string) string {
 			out = append(out, f)
 		}
 	}
-	return strings.Join(append(out, Font), ", ")
+	return strings.Join(append(out, MonoStack), ", ")
 }
