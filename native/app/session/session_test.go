@@ -421,12 +421,12 @@ func TestOpenInEditor(t *testing.T) {
 
 func TestGitChipAndIDE(t *testing.T) {
 	e := open(t, 1200, 800, s1)
-	e.has(t, "+12", "−3", "↑1")
+	e.has(t, "+13", "−5", "↑2")
 	e.click(t, "IDE")
 	e.at(t, "/ide/mac-mini/trizano?session=s1")
 	e.n.Back()
 	e.tt.Frame()
-	e.click(t, "查看变更（2 个变更文件 · 领先上游 1 个提交）")
+	e.click(t, "查看变更（6 个变更文件 · 领先上游 2 个提交）")
 	if !e.ps.IsShown(scope1, layout.Diff) {
 		t.Fatal("the Git pane is not shown")
 	}
@@ -436,7 +436,7 @@ func TestPhoneLeavesOutTheEditor(t *testing.T) {
 	e := open(t, 390, 800, s1)
 	e.tt.SetPreferences(ui.Preferences{Pointer: ui.PointerCoarse})
 	e.tt.Frame()
-	for _, label := range []string{"在 VS Code 中打开工作区", "IDE", "+12"} {
+	for _, label := range []string{"在 VS Code 中打开工作区", "IDE", "+13"} {
 		if b, ok := e.tt.Find(label); ok && b.W > 0 {
 			t.Errorf("%q shows on a phone", label)
 		}
@@ -584,15 +584,15 @@ func TestContextWindow(t *testing.T) {
 func TestBranchMenu(t *testing.T) {
 	e := open(t, 1200, 800, s1)
 	e.context(t)
-	e.has(t, "main")
+	e.has(t, "feat/native")
 	e.click(t, "分支")
-	e.has(t, "feat/native-ui", "origin/main", "新建分支…", "查看更改")
-	e.click(t, "feat/native-ui")
-	e.has(t, "切换到分支 feat/native-ui？")
+	e.has(t, "feat/review", "origin/main", "新建分支…", "查看更改")
+	e.click(t, "feat/review")
+	e.has(t, "切换到分支 feat/review？")
 	e.click(t, "切换")
 	e.hasNot(t, "缓存命中")
 	e.context(t)
-	e.has(t, "feat/native-ui")
+	e.has(t, "feat/review")
 	e.click(t, "分支")
 	e.click(t, "新建分支…")
 	e.tt.Type("fix/header")

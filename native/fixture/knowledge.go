@@ -33,7 +33,6 @@ type lore struct {
 }
 
 const (
-	repo  = "/Users/me/trizano"
 	trizn = "workspaces/trizano"
 )
 
@@ -47,7 +46,7 @@ func sampleLore(now time.Time) *lore {
 	ago := func(d time.Duration) *timestamppb.Timestamp { return timestamppb.New(now.Add(-d)) }
 	plan := func(id, title string, done, total int32, session string, age time.Duration) *nodev1.Plan {
 		return &nodev1.Plan{
-			Name: trizn + "/plans/" + id, Title: title, Path: repo + "/.trizano/plans/" + id + ".md",
+			Name: trizn + "/plans/" + id, Title: title, Path: repoRoot + "/.trizano/plans/" + id + ".md",
 			Progress: &nodev1.PlanProgress{Done: done, Total: total}, Session: session, CreateTime: ago(age + time.Hour), UpdateTime: ago(age),
 		}
 	}
@@ -84,16 +83,16 @@ func sampleLore(now time.Time) *lore {
 			plan("release", "发版清单", 3, 3, "", 72*time.Hour),
 		}},
 		texts: map[string]string{
-			repo + "/.trizano/plans/native-ui.md": nativePlan,
-			repo + "/.trizano/plans/release.md":   releasePlan,
+			repoRoot + "/.trizano/plans/native-ui.md": nativePlan,
+			repoRoot + "/.trizano/plans/release.md":   releasePlan,
 		},
 		memory: map[string][]*nodev1.AgentMemoryFile{trizn: {
 			mem("claude", global, instr, "/Users/me/.claude/CLAUDE.md", true),
-			mem("claude", project, instr, repo+"/CLAUDE.md", true),
-			mem("claude", project, rule, repo+"/.claude/rules/ui.md", true),
+			mem("claude", project, instr, repoRoot+"/CLAUDE.md", true),
+			mem("claude", project, rule, repoRoot+"/.claude/rules/ui.md", true),
 			mem("claude", project, memo, "/Users/me/.claude/projects/-Users-me-trizano/memory/MEMORY.md", true),
 			mem("codex", global, instr, "/Users/me/.codex/AGENTS.md", true),
-			mem("codex", project, instr, repo+"/AGENTS.md", false),
+			mem("codex", project, instr, repoRoot+"/AGENTS.md", false),
 		}},
 	}
 }
@@ -292,7 +291,7 @@ func (k knowledge) ClearDoneTodos(_ context.Context, req *nodev1.ClearDoneTodosR
 func (k knowledge) CreatePlan(_ context.Context, req *nodev1.CreatePlanRequest) (*nodev1.CreatePlanResponse, error) {
 	ws, now := req.GetWorkspace(), timestamppb.Now()
 	name := k.id("plans", ws)
-	p := &nodev1.Plan{Name: name, Path: repo + "/.trizano/plans/" + name[strings.LastIndex(name, "/")+1:] + ".md", CreateTime: now}
+	p := &nodev1.Plan{Name: name, Path: repoRoot + "/.trizano/plans/" + name[strings.LastIndex(name, "/")+1:] + ".md", CreateTime: now}
 	text := "# " + req.GetTitle() + "\n"
 	if req.GetBody() != "" {
 		text += "\n" + req.GetBody() + "\n"

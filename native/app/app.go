@@ -7,6 +7,7 @@ package app
 import (
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -15,6 +16,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/editor"
+	"github.com/1molchuan/trizano/native/app/gitpane"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/knowledge"
@@ -324,6 +326,14 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 		Trigger: sh.trigger, Drawer: sh.drawer.Set,
 	}
 	installPanes(c)
+	gitpane.Register(gitpane.Hooks{
+		Annotate: func(p panes.Props, id, snippet, note string) {
+			annotations.Add(p.Scope, id, snippet, note, nil)
+			at, _, _ := strings.Cut(snippet, "\n")
+			toast.Show(c, toast.Toast{Title: "已加入批注栏", Description: at, Tone: toast.Success, Duration: 2 * time.Second})
+		},
+		OpenIn: func(string, string, int) { migrating(c) },
+	})
 	return stage.Hooks{
 		Hooks: panes.Hooks{
 			Sidebar: side,
@@ -352,6 +362,7 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 				OpenSubagent: open,
 				Handoff:      func(se *state.Session, agent string) { session.Handoff(c, se.Key, 0, agent, nil) },
 				ShowContext:  func(se *state.Session) { session.ToggleContext(c, se.Key) },
+				Dock:         func(se *state.Session) (func() bool, func()) { return gitpane.Dock(m, act, se) },
 			})
 			// Over the input, in the web's order: what runs and the turn's
 			// steps, then the quotes taken of the conversation, then the knowledge
@@ -514,7 +525,7 @@ func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hoo
 		RunCommand:  func(string, bool) { later() },
 		Fork:        func(turn int) { session.Fork(c, key, int32(turn), show) },
 		Handoff:     func(turn int) { session.Handoff(c, key, int32(turn), "", nil) },
-		ShowChanges: later,
+		ShowChanges: func() { ps.Open(scopeOf(key), layout.Diff) },
 		ShowPrompt:  func(item string) { composer.ShowPrompt(key, item) },
 		OpenGraph:   func(*nodev1.DiscussionGraph) { later() },
 		OpenPlan:    func(ws, plan string) { knowledgepane.Open(sh.m, key, ws, knowledge.Plans, plan) },

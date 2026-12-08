@@ -53,8 +53,6 @@ type actions struct {
 	reloads []*func(string, bool)
 	// watched counts the views that watch each timeline.
 	watched map[state.SessionKey]int
-	// branch is the branch every work tree has checked out.
-	branch string
 	// systems are the nodes' SystemServices, by node id (machines.go).
 	systems map[string]*System
 	// Tick is the pause between the chunks of a streamed reply; zero sends
@@ -81,6 +79,9 @@ type actions struct {
 	stopFailure error
 	// withdrawn is the message an interrupt takes back, if any.
 	withdrawn *nodev1.UserMessage
+	// repo is Mac mini's trizano repository, made as it is first asked
+	// (git.go).
+	repo *repo
 }
 
 // stored is an attachment uploaded to the fixture's nodes.
@@ -100,7 +101,7 @@ func NewInstant(m *state.App) state.Actions { return fill(m, 0) }
 func fill(m *state.App, tick time.Duration) state.Actions {
 	ctx, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
-	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, prices: slices.Clone(builtinPrices), watched: map[state.SessionKey]int{}, whole: map[string]*nodev1.Item{}, stored: map[string]stored{}, branch: "main", earlier: map[state.SessionKey][]*state.Item{}, disk: newDisk()}
+	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, prices: slices.Clone(builtinPrices), watched: map[state.SessionKey]int{}, whole: map[string]*nodev1.Item{}, stored: map[string]stored{}, earlier: map[state.SessionKey][]*state.Item{}, disk: newDisk()}
 	// A hub's samples arrive as the stream connects. A watch's apply, which
 	// runs at once, writes them, as a view's body may not.
 	ui.Watch(func() bool { return m.Stream.Get() == state.Connecting }, func(connecting, _ bool) {
@@ -609,7 +610,7 @@ func (images) RoundTrip(req *http.Request) (*http.Response, error) {
 // called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{URL: HubURL + "/nodes/" + id, Agents: agents{n: n}, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{a: a, n: n}, Knowledge: knowledge{a: a, n: n}, Review: review{a: a, n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}, Ports: a.portsClient(id), Git: gitService{branch: &a.branch}, System: system{SystemServiceClient: a.systems[id].client, n: n}}
+	return &state.NodeClients{URL: HubURL + "/nodes/" + id, Agents: agents{n: n}, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{a: a, n: n}, Knowledge: knowledge{a: a, n: n}, Review: review{a: a, n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}, Ports: a.portsClient(id), Git: gitService{a: a}, System: system{SystemServiceClient: a.systems[id].client, n: n}}
 }
 
 // RoundTrip is the hub's HTTP for the nodes' attachments: a POST to

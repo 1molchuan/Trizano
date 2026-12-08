@@ -35,6 +35,10 @@ type AroundHooks struct {
 	Handoff func(se *state.Session, agent string)
 	// ShowContext opens the context popover of the session's ring.
 	ShowContext func(se *state.Session)
+	// Dock makes a dock that goes after the others in their row, the
+	// changes' (ChangesDock): whether it has anything to show, and how it
+	// is drawn. Nil for none.
+	Dock func(se *state.Session) (shown func() bool, view func())
 }
 
 // Subagent names a subagent a dock opens: the steps under a tool call of
@@ -47,7 +51,7 @@ type Subagent struct {
 // Around is the slots this package fills.
 func Around(m *state.App, act state.Actions, h AroundHooks) Slots {
 	return Slots{
-		Above: func(se *state.Session) { Docks(m, se, h.OpenSubagent) },
+		Above: func(se *state.Session) { Docks(m, se, h.OpenSubagent, h.Dock) },
 		Model: func(se *state.Session, f Footer) {
 			sessionModel(m, act, se, f, func(agent string) { h.Handoff(se, agent) })
 		},
@@ -182,16 +186,21 @@ var (
 		s.FontSize(11), s.FixedLineHeight(16), s.TextColor(s.Palette.TextMuted.Alpha(0.8)), s.FontFeatures("tnum"))
 )
 
-// Docks are the subagents running and the turn's steps, over the composer:
-// nothing while neither is.
-func Docks(m *state.App, se *state.Session, open func(Subagent)) {
+// Docks are the subagents running, the turn's steps and the extra dock
+// (changes), over the composer, in one row: nothing while none has anything.
+func Docks(m *state.App, se *state.Session, open func(Subagent), extra func(*state.Session) (shown func() bool, view func())) {
 	running := runningOf(m, se)
 	todos := ui.NewMemoFunc(func() *worklog.ActiveTodos { return activeTodos(m.Timeline(se.Key)) }, func(a, b *worklog.ActiveTodos) bool {
 		return a == b || a != nil && b != nil && a.Label == b.Label && slices.Equal(a.Todos, b.Todos)
 	})
-	ui.Row().Style(docks).Hidden(func() bool { return len(running.Get()) == 0 && todos.Get() == nil }).Children(func() {
+	shown, view := func() bool { return false }, func() {}
+	if extra != nil {
+		shown, view = extra(se)
+	}
+	ui.Row().Style(docks).Hidden(func() bool { return len(running.Get()) == 0 && todos.Get() == nil && !shown() }).Children(func() {
 		subagentsDock(running, open)
 		todosDock(todos)
+		view()
 	})
 }
 

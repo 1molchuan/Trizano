@@ -284,8 +284,21 @@ func (r review) GetReviewFile(_ context.Context, req *nodev1.GetReviewFileReques
 	return res, nil
 }
 
+// paths are the files a request names, those awaiting review when it names
+// none.
+func (r review) paths(workspace string, named []string) []string {
+	if len(named) > 0 {
+		return named
+	}
+	var all []string
+	for _, f := range r.review(workspace).GetFiles() {
+		all = append(all, f.GetPath())
+	}
+	return all
+}
+
 func (r review) AcceptFiles(_ context.Context, req *nodev1.AcceptFilesRequest) (*nodev1.AcceptFilesResponse, error) {
-	for _, p := range req.GetPaths() {
+	for _, p := range r.paths(req.GetWorkspace(), req.GetPaths()) {
 		k := fileKey{r.n.ID, req.GetWorkspace(), p}
 		delete(r.a.disk.bases, k)
 		r.a.disk.changed(k)
@@ -296,7 +309,7 @@ func (r review) AcceptFiles(_ context.Context, req *nodev1.AcceptFilesRequest) (
 // RejectFiles puts the baselines back on disk, deleting the files the review
 // adds.
 func (r review) RejectFiles(_ context.Context, req *nodev1.RejectFilesRequest) (*nodev1.RejectFilesResponse, error) {
-	for _, p := range req.GetPaths() {
+	for _, p := range r.paths(req.GetWorkspace(), req.GetPaths()) {
 		k := fileKey{r.n.ID, req.GetWorkspace(), p}
 		if b := r.a.disk.bases[k]; b.exists {
 			r.a.disk.texts[k] = b.text

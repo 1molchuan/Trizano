@@ -1484,6 +1484,77 @@ export default [
       await n.see("权限");
     },
   },
+  // The Git pane over the session that edited notes.md in demo-app, opened
+  // with its shortcut.
+  ...[
+    { name: "git", title: "Git 窗格：变更（快捷键）" },
+    { name: "git-max", title: "Git 窗格最大化：变更和文件树", keys: ["Control+Alt+E"] },
+    { name: "git-worktrees", title: "Git 窗格：Worktrees", tab: "Worktrees", see: "共 1 个 Worktree" },
+    // The web's commit row is "init"'s, whose subject the sessions' chips
+    // squeeze out; the native one is a button named by it.
+    { name: "git-graph", title: "Git 窗格：提交图", tab: "提交图", see: "main", nativeSee: "init" },
+  ].map((g) => ({
+    name: g.name,
+    title: g.title,
+    web: async (w) => {
+      await w.open("改文件");
+      await w.page.keyboard.press("Control+Shift+G");
+      for (const k of g.keys ?? []) await w.page.keyboard.press(k);
+      await w.page.getByRole("button", { name: "折叠 notes.md" }).first().waitFor();
+      if (g.tab) {
+        await w.page.getByRole("tab", { name: g.tab }).click();
+        await w.see(g.see);
+      }
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("改文件");
+      await n.page.keyboard.press("Control+Shift+G");
+      for (const k of g.keys ?? []) await n.page.keyboard.press(k);
+      await n.see("折叠 notes.md");
+      if (g.tab) {
+        await n.click(g.tab);
+        await n.see(g.nativeSee ?? g.see);
+      }
+      await n.still();
+    },
+  })),
+  {
+    name: "git-staged",
+    title: "Git 窗格：已暂存，没有改动",
+    web: async (w) => {
+      await w.open("改文件");
+      await w.page.keyboard.press("Control+Shift+G");
+      await w.page.getByRole("combobox", { name: "差异范围" }).click();
+      await w.page.getByRole("option", { name: "已暂存" }).click();
+      await w.see("没有已暂存的改动");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("改文件");
+      await n.page.keyboard.press("Control+Shift+G");
+      await n.click("差异范围");
+      await n.click("已暂存");
+      await n.see("没有已暂存的改动");
+      await n.still();
+    },
+  },
+  {
+    name: "git-dock",
+    title: "输入框上方的待审阅栏，展开文件",
+    web: async (w) => {
+      await w.open("改文件");
+      await w.click(/个文件待审阅/);
+      await w.page.getByRole("list", { name: "待审阅文件" }).waitFor();
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("改文件");
+      await n.click(/个文件待审阅/);
+      await n.see("待审阅文件");
+      await n.still();
+    },
+  },
 ];
 
 const BUILD_BOX = { hostname: "build-box", user: "ci", os: "linux", arch: "amd64" };

@@ -1,6 +1,7 @@
 package fixture
 
 import (
+	"os"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -9,6 +10,18 @@ import (
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
 )
+
+// TestMain keeps the store the views write in a directory of the tests'.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "fixture-test")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("XDG_CONFIG_HOME", dir)
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
 
 func TestOpensWithoutOwnedWrites(t *testing.T) {
 	tt := ui.NewTester(func() {
