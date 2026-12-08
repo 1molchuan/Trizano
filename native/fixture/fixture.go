@@ -952,8 +952,14 @@ type system struct {
 	n *state.Node
 }
 
-// UpdateSettings takes the node's settings whole, as SettingsChanged tells.
+// UpdateSettings takes the node's settings whole, as SettingsChanged tells,
+// refusing a custom agent's id as the node does.
 func (s system) UpdateSettings(_ context.Context, req *nodev1.UpdateSettingsRequest) (*nodev1.UpdateSettingsResponse, error) {
+	for _, c := range req.GetSettings().GetCustomAgents() {
+		if !customAgentID.MatchString(c.GetId()) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Sprintf("自定义智能体 ID %q 格式无效，只能包含小写字母、数字和 -", c.GetId()))
+		}
+	}
 	s.n.Settings.Set(req.GetSettings())
 	return &nodev1.UpdateSettingsResponse{Settings: req.GetSettings()}, nil
 }

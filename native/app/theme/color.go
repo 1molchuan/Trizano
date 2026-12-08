@@ -30,6 +30,7 @@ var (
 	InfoSurface           = prop("--info-surface")
 	DestructiveForeground = prop("--destructive-foreground")
 	WarningForeground     = prop("--warning-foreground")
+	SuccessForeground     = prop("--success-foreground")
 	ErrorSurface          = prop("--error-surface")
 	WarningSurface        = prop("--warning-surface")
 	DiffAdd               = prop("--diff-addition-foreground")

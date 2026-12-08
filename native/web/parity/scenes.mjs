@@ -1111,7 +1111,61 @@ export default [
       await n.type("没有这一项");
     },
   },
-  { name: "settings-soon", title: "设置：还在迁移中的页（机器）", ...settingsScene("machines") },
+  { name: "settings-soon", title: "设置：还在迁移中的页（设备与登录）", ...settingsScene("devices") },
+  { name: "settings-machines", title: "设置：机器页", ...settingsScene("machines") },
+  {
+    name: "settings-add-machine",
+    title: "设置：添加机器，节点主动接入的一键命令",
+    web: async (w, size) => {
+      await settingsScene("machines").web(w, size);
+      await w.page.getByRole("button", { name: "添加机器" }).click();
+      await w.see("节点主动接入");
+      await w.still();
+    },
+    native: async (n, size) => {
+      await settingsScene("machines").native(n, size);
+      await n.click("添加机器");
+      await n.see("节点主动接入");
+      await n.still();
+    },
+  },
+  {
+    name: "settings-add-ssh",
+    title: "设置：添加机器，通过 SSH 连接",
+    web: async (w, size) => {
+      await settingsScene("machines").web(w, size);
+      await w.page.getByRole("button", { name: "添加机器" }).click();
+      await w.click("通过 SSH 连接");
+      await w.see("WSL 分发（可选）");
+      await w.still();
+    },
+    native: async (n, size) => {
+      await settingsScene("machines").native(n, size);
+      await n.click("添加机器");
+      await n.click("通过 SSH 连接");
+      await n.see("WSL 分发（可选）");
+      await n.still();
+    },
+  },
+  { name: "settings-agents", title: "设置：智能体页，探测结果、进程合用与自定义 ACP 智能体", ...settingsScene("agents") },
+  {
+    name: "settings-agent-advanced",
+    title: "设置：智能体页，展开第一个智能体的“高级”",
+    web: async (w, size) => {
+      await settingsScene("agents").web(w, size);
+      await w.page.getByRole("button", { name: "高级" }).first().click();
+      await w.see("可执行文件");
+      await w.still();
+    },
+    native: async (n, size) => {
+      await settingsScene("agents").native(n, size);
+      await n.click("高级");
+      await n.see("可执行文件");
+      await n.still();
+    },
+  },
+  { name: "settings-workspaces", title: "设置：工作区页", ...settingsScene("workspaces") },
+  { name: "settings-archived", title: "设置：归档页", ...settingsScene("archived") },
   {
     name: "search",
     title: "长会话里按 Ctrl+F 搜索",

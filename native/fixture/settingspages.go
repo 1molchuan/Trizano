@@ -1,0 +1,103 @@
+package fixture
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/1molchuan/trizano/native/state"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+)
+
+// Probed adds to the samples what the settings' page of agents tells of
+// the Mac mini's: its agents as probed, with their paths, Antigravity not
+// installed, Codex not signed in, and a custom ACP agent its settings add,
+// which pool every session. Call it as the samples arrived, outside a
+// view's body.
+func Probed(m *state.App) {
+	mac := m.Nodes.Peek()[0]
+	probed := func(a *nodev1.Agent, path string, change func(*nodev1.Agent)) *nodev1.Agent {
+		a = proto.CloneOf(a)
+		a.Path = path
+		change(a)
+		return a
+	}
+	custom := &nodev1.CustomAgent{Id: "my-agent", Title: "我的智能体", Command: "my-acp", Args: []string{"acp", "--stdio"}, Env: []string{"API_KEY=xxx"}}
+	mac.Agents.Set([]*nodev1.Agent{
+		probed(claude, "/usr/local/bin/claude", func(*nodev1.Agent) {}),
+		probed(codex, "/usr/local/bin/codex", func(a *nodev1.Agent) { a.Warning = "Codex 未登录" }),
+		probed(antigravity, "", func(a *nodev1.Agent) { a.Version, a.UnavailableReason, a.Models = "", "未安装 agy", nil }),
+		probed(agent(custom.Id, custom.Title, models("default")), "/usr/local/bin/my-acp", func(*nodev1.Agent) {}),
+	})
+	settings := proto.CloneOf(mac.Settings.Peek())
+	settings.CustomAgents, settings.AgentPoolScope = []*nodev1.CustomAgent{custom}, nodev1.AgentPoolScope_AGENT_POOL_SCOPE_ALL
+	mac.Settings.Set(settings)
+}
+
+// Archived adds n sessions archived on the Mac mini, one an hour from an
+// hour before now, the last of a workspace since removed. Call it as the
+// samples arrived, outside a view's body.
+func Archived(m *state.App, now time.Time, n int) {
+	mac := m.Nodes.Peek()[0]
+	for i := range n {
+		ws := "workspaces/trizano"
+		if i == n-1 {
+			ws = "workspaces/gone"
+		}
+		at := now.Add(-time.Duration(i+1) * time.Hour)
+		mac.PutSession(&nodev1.Session{
+			Name: fmt.Sprintf("sessions/a%d", i+1), Workspace: ws, Agent: "codex", Title: fmt.Sprintf("归档的会话 %d", i+1),
+			State: nodev1.SessionState_SESSION_STATE_IDLE, CreateTime: timestamppb.New(at.Add(-time.Hour)), UpdateTime: timestamppb.New(at), ArchiveTime: timestamppb.New(at),
+		})
+	}
+}
+
+// SSHHosts are the hosts the sample hub's ssh config names.
+var SSHHosts = []*hubv1.SshHost{
+	{Alias: "vps-hk", Hostname: "203.0.113.20", User: "root", Port: "2222"},
+	{Alias: "build-box", Hostname: "build-box.lan"},
+}
+
+func (n hubNodes) ListSshHosts(context.Context, *hubv1.ListSshHostsRequest) (*hubv1.ListSshHostsResponse, error) {
+	return &hubv1.ListSshHostsResponse{Hosts: SSHHosts}, nil
+}
+
+// AddNode adds a machine that starts connecting, titled as the hub titles
+// one; a destination starting with "fail" cannot be reached.
+func (n hubNodes) AddNode(_ context.Context, req *hubv1.AddNodeRequest) (*hubv1.AddNodeResponse, error) {
+	if strings.HasPrefix(req.GetSshHost(), "fail") {
+		return nil, connect.NewError(connect.CodeUnavailable, "ssh: Could not resolve hostname "+req.GetSshHost())
+	}
+	id := req.GetSshHost()
+	if req.GetWslDistro() != "" {
+		id = strings.Trim(id+"-"+strings.ToLower(req.GetWslDistro()), "-")
+	}
+	title := req.GetTitle()
+	if title == "" {
+		title = req.GetSshHost()
+		if req.GetWslDistro() != "" {
+			title = strings.TrimPrefix(title+" · WSL "+req.GetWslDistro(), " · ")
+		}
+	}
+	info := &hubv1.Node{Name: "nodes/" + id, Title: title, State: hubv1.NodeState_NODE_STATE_CONNECTING, Phase: "正在安装节点程序",
+		Kind: hubv1.NodeKind_NODE_KIND_SSH, SshHost: req.GetSshHost(), WslDistro: req.GetWslDistro()}
+	n.a.m.Nodes.Set(append(slices.Clip(n.a.m.Nodes.Peek()), state.NewNode(id, info)))
+	return &hubv1.AddNodeResponse{Node: info}, nil
+}
+
+// RemoveNode takes the machine out, as the hub's event does.
+func (n hubNodes) RemoveNode(_ context.Context, req *hubv1.RemoveNodeRequest) (*hubv1.RemoveNodeResponse, error) {
+	n.a.m.Nodes.Set(slices.DeleteFunc(slices.Clone(n.a.m.Nodes.Peek()), func(x *state.Node) bool { return x.Info.Peek().GetName() == req.GetName() }))
+	return &hubv1.RemoveNodeResponse{}, nil
+}
+
+// customAgentID is what a node takes as a custom agent's id.
+var customAgentID = regexp.MustCompile(`^[a-z0-9-]+$`)

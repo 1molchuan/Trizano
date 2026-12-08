@@ -50,6 +50,7 @@ type Hooks struct {
 var pages = map[string]func(*page){
 	"general": general, "appearance": appearance, "chat": chat, "terminal": terminal, "diffs": diffs,
 	"keybindings": keybindings, "new-session": newSession, "ide": ide, "editor": editor,
+	"machines": machines, "agents": agents, "workspaces": workspaces, "archived": archived,
 }
 
 // Tailwind's breakpoints, which the web measures on the window: sm, from

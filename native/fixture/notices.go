@@ -45,7 +45,8 @@ func (d devices) DecidePairing(_ context.Context, req *hubv1.DecidePairingReques
 	return &hubv1.DecidePairingResponse{}, nil
 }
 
-// hubNodes is the NodeService of the sample hub, which decides enrollments.
+// hubNodes is the NodeService of the sample hub, which decides enrollments
+// and adds and removes machines (machines.go).
 type hubNodes struct {
 	hubv1connect.NodeServiceClient
 	a *actions
@@ -57,6 +58,13 @@ func (n hubNodes) DecideNodeEnrollment(_ context.Context, req *hubv1.DecideNodeE
 	if req.GetApprove() && req.GetCode() != list[i].GetCode() {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "验证码不正确")
 	}
+	e := list[i]
 	n.a.m.NodeEnrollments.Set(slices.Delete(slices.Clone(list), i, i+1))
-	return &hubv1.DecideNodeEnrollmentResponse{}, nil
+	if !req.GetApprove() {
+		return &hubv1.DecideNodeEnrollmentResponse{}, nil
+	}
+	// The node approved is known, offline until it connects back.
+	info := &hubv1.Node{Name: "nodes/" + e.GetTitle(), Title: e.GetTitle(), State: hubv1.NodeState_NODE_STATE_OFFLINE, Kind: hubv1.NodeKind_NODE_KIND_REVERSE, KeyFingerprint: e.GetKeyFingerprint()}
+	n.a.m.Nodes.Set(append(slices.Clip(n.a.m.Nodes.Peek()), state.NewNode(e.GetTitle(), info)))
+	return &hubv1.DecideNodeEnrollmentResponse{Node: info}, nil
 }
