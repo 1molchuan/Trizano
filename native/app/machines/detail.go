@@ -6,11 +6,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/health"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/settings"
@@ -74,23 +74,6 @@ func columns(on func() bool, n, wider int) s.Attr {
 		}
 		return s.Columns(s.Repeat(n, s.Fr(1)))
 	})
-}
-
-// clock is a time of day as the device's setting writes it, its date before
-// it when not today (formatClock).
-func clock(t, now time.Time, format settings.TimeFormat) string {
-	day := ""
-	if y, m, d := t.Date(); y != now.Year() || m != now.Month() || d != now.Day() {
-		day = fmt.Sprintf("%d月%d日 ", m, d)
-	}
-	if format != settings.Time12h {
-		return day + t.Format("15:04")
-	}
-	half := "上午"
-	if t.Hour() >= 12 {
-		half = "下午"
-	}
-	return day + half + strconv.Itoa((t.Hour()+11)%12+1) + t.Format(":04")
 }
 
 // detail is the telemetry of a machine: what it is and its figures while
@@ -171,7 +154,7 @@ func (p *page) awayCard(n *state.Node) {
 				case info().Error != "":
 					return info().Error
 				case info().LastSeenTime != nil:
-					return "离线 · 上次在线于 " + clock(info().LastSeenTime.AsTime().Local(), c.Now(), set.TimeFormat.Get())
+					return "离线 · 上次在线于 " + format.Clock(info().LastSeenTime.AsTime().Local(), c.Now(), set.TimeFormat.Get())
 				}
 				return "节点当前离线"
 			}).Style(small, s.Margin(2, 0, 0, 0))

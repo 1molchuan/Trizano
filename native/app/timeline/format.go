@@ -3,27 +3,7 @@ package timeline
 import (
 	"fmt"
 	"time"
-
-	"github.com/1molchuan/trizano/native/app/settings"
 )
-
-// clock is the time of a row as the setting has it, with its day when it
-// is not today (formatClock).
-func clock(t, now time.Time, f settings.TimeFormat) string {
-	t, now = t.Local(), now.Local()
-	at := t.Format("15:04")
-	if f == settings.Time12h {
-		half := "上午"
-		if t.Hour() >= 12 {
-			half = "下午"
-		}
-		at = half + t.Format("3:04")
-	}
-	if y, m, d := t.Date(); y == now.Year() && m == now.Month() && d == now.Day() {
-		return at
-	}
-	return fmt.Sprintf("%d月%d日 %s", t.Month(), t.Day(), at)
-}
 
 // relative is how long ago a reply came: "刚刚", "3 分钟前", "2 小时前",
 // "4 天前", then its day (formatRelativeTime).

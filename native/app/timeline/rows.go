@@ -347,7 +347,7 @@ func (v *view) rowTime(ts *timestamppb.Timestamp, always bool) {
 	if ts == nil {
 		return
 	}
-	el := ui.Text(func() string { return clock(ts.AsTime(), v.now.Get(), v.set.TimeFormat.Get()) }).Style(clockText)
+	el := ui.Text(func() string { return format.Clock(ts.AsTime(), v.now.Get(), v.set.TimeFormat.Get()) }).Style(clockText)
 	if !always {
 		el.Style(hidden, s.When(func() bool { return !v.hover() }, s.Opacity(1)))
 	}

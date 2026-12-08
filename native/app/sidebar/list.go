@@ -5,7 +5,6 @@ import (
 	"math"
 	"slices"
 	"strconv"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -364,7 +363,7 @@ func (sb *side) nodeNote(n *state.Node) {
 		case i.GetError() != "":
 			return i.GetError()
 		case i.GetLastSeenTime() != nil:
-			return "离线 · 上次在线于 " + formatClock(i.GetLastSeenTime().AsTime(), sb.c.Now(), sb.set.TimeFormat.Get())
+			return "离线 · 上次在线于 " + format.Clock(i.GetLastSeenTime().AsTime(), sb.c.Now(), sb.set.TimeFormat.Get())
 		}
 		return "离线"
 	}).Style(noteBox, s.TextColor(func() s.Color {
@@ -373,25 +372,6 @@ func (sb *side) nodeNote(n *state.Node) {
 		}
 		return s.Palette.TextMuted
 	}))
-}
-
-// formatClock is the time of day as the settings say, with the day before
-// it when it is not today, as the web's formatClock. The system's format is
-// the 24 hours of a Chinese locale.
-func formatClock(t, now time.Time, f settings.TimeFormat) string {
-	t, now = t.Local(), now.Local()
-	hm := t.Format("15:04")
-	if f == settings.Time12h {
-		half := "上午"
-		if t.Hour() >= 12 {
-			half = "下午"
-		}
-		hm = fmt.Sprintf("%s%d:%02d", half, (t.Hour()+11)%12+1, t.Minute())
-	}
-	if y, m, d := t.Date(); y == now.Year() && m == now.Month() && d == now.Day() {
-		return hm
-	}
-	return fmt.Sprintf("%d月%d日 %s", t.Month(), t.Day(), hm)
 }
 
 // aggregates are the dots of a folded head: its state and what it says.
