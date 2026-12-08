@@ -15,6 +15,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/overlay"
+	"github.com/1molchuan/trizano/native/app/palette"
 	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/seen"
 	"github.com/1molchuan/trizano/native/app/settings"
@@ -203,6 +204,7 @@ func View(m *state.App, act state.Actions) {
 	keys.Handle(keys.SessionNext, func() { step(m, n, 1) })
 	keys.Handle(keys.NavBack, n.Back)
 	keys.Handle(keys.NavForward, n.Forward)
+	palette.View(m, act, paletteHooks(c))
 	keys.Root()
 	overlay.Root()
 	toast.Viewport()
