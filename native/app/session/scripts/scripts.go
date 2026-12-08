@@ -208,6 +208,10 @@ func (s *Scripts) reload(k key) {
 	}
 }
 
+// Reload fetches a workspace's scripts again, as its .trizano/scripts.json
+// was saved.
+func (s *Scripts) Reload(node, workspace string) { s.reload(key{node, workspace}) }
+
 // forget drops what was fetched of the workspaces drop names.
 func (s *Scripts) forget(drop func(key) bool) {
 	for k, e := range s.entries {

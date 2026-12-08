@@ -28,6 +28,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/seen"
 	"github.com/1molchuan/trizano/native/app/session"
+	"github.com/1molchuan/trizano/native/app/session/scripts"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/settingsui"
 	"github.com/1molchuan/trizano/native/app/sidebar"
@@ -255,8 +256,8 @@ func View(m *state.App, act state.Actions) {
 		ShowTerminal: ps.OpenTerminal,
 		OpenFile:     func(state.SessionKey, string) { migrating(c) },
 	})
-	// The scripts and the desktop's shell are still to come (D1).
-	editor.Host(m, act, editor.Hooks{ReloadScripts: func(string, string) { migrating(c) }, Dirty: func(bool) {}})
+	// The desktop's shell is still to come (D1).
+	editor.Host(m, act, editor.Hooks{ReloadScripts: scripts.Of(m).Reload, Dirty: func(bool) {}})
 }
 
 // pickFile opens the file picker over the workspace of the session or of the

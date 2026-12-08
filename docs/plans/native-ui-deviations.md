@@ -65,7 +65,7 @@
 | 划词后“在侧栏对话中提问”提示“还在迁移中” | P6a 接 `timeline.Hooks.AskSide` |
 | 手机上的触屏划词、写批注时的输入法没试 | 真机清单 |
 | 机器页上左右滑动打开侧栏、自绘标题栏的拖动区没有搬；连接方式一律由 hub 地址算出，没有“本机”（standalone） | D1 换外壳时接：standalone 模式下本设备到 hub 的连线显示“本机” |
-| 编辑器：保存 `.trizano/scripts.json` 后重载脚本提示“还在迁移中”；“有未保存改动”还没通知桌面外壳；`settings.json` 的编辑与校验没做；节点重连后补拉失败的审阅没做 | 脚本重载接 `session/scripts`，脏状态 D1 接，`settings.json` 属于 I1 |
+| 编辑器：“有未保存改动”还没通知桌面外壳；`settings.json` 的编辑与校验没做；节点重连后补拉失败的审阅没做 | 脏状态 D1 接，`settings.json` 属于 I1 |
 | 编辑器没有小地图、粘性滚动、彩虹括号、括号对引导线、概览标尺、易混淆字符提示；20 种语言没有高亮（perl、elixir、clojure、julia、haskell、groovy、astro、dotenv、powershell、bat、awk、cmake、just、nginx、viml、systemd、git-commit、git-rebase、ssh-config、codeowners） | MyGo 的编辑器没有这些；要不要自己补等使用者试用后定 |
 | 审阅和对比模式下没有“添加到对话”，行定位只滚动不移光标，光标位置要等点击或按键后才更新 | MyGo 的对比视图拿不到选区、不能设光标 |
 
