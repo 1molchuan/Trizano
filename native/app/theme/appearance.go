@@ -7,7 +7,6 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/store"
@@ -153,24 +152,8 @@ func UseIn(st *store.Store, set *settings.Settings) *ui.Signal[Mode] {
 		}
 	})
 	ui.Watch(set.UIFontSize.Get, func(n, _ int) { c.SetZoom(float32(n) / baseFontSize) })
-	ui.Watch(func() codeLook { return codeLook{set.CodeFontSize.Get(), set.CodeWrap.Get(), a.CodeFont.Get()} }, func(l, _ codeLook) {
-		// The Markdown views made from now on take them: their options are
-		// read as a view is made.
-		for _, o := range []*markdown.Options{Markdown, MarkdownXS} {
-			o.Theme.CodeFont = l.font
-			o.Theme.CodeSize = float32(l.size) / o.Theme.FontSize
-			o.WrapCode = l.wrap
-		}
-	})
 	bindWindowButtons(a.Dark)
 	return a.Mode
-}
-
-// codeLook is what the code settings do to code.
-type codeLook struct {
-	size int
-	wrap bool
-	font string
 }
 
 // SetCustom sets the custom colors from text as a person types it: a color

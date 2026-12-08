@@ -164,7 +164,7 @@ func (v *view) thoughtsBody(segments func() []*state.Item) {
 		ui.Dynamic(func() {
 			for i, it := range segments() {
 				ui.Column().Style(s.When(i > 0, segment)).Children(func() {
-					v.markdown(it.Text, nil, theme.MarkdownMuted)
+					v.markdown(it.Text, nil, lookMuted)
 				})
 			}
 		})

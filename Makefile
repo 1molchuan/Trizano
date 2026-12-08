@@ -16,8 +16,9 @@ web:
 # gzipped only: the hub sends it so, or unzips it for a client taking no gzip.
 native-web: web
 	native/web/build.sh
-	mkdir -p server/hub/webui/dist/native
+	mkdir -p server/hub/webui/dist/native/vendor
 	cp native/web/dist/index.html native/web/dist/wasm_exec.js server/hub/webui/dist/native/
+	gzip -9n < native/web/dist/vendor/mermaid.min.js > server/hub/webui/dist/native/vendor/mermaid.min.js.gz
 	gzip -9n < native/web/dist/app.wasm > server/hub/webui/dist/native/app.wasm.gz
 
 VERSION ?= $(shell \

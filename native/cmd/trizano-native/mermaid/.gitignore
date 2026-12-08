@@ -1,0 +1,2 @@
+# mermaid.min.js, which web/build.sh copies from the web client's node_modules.
+vendor/

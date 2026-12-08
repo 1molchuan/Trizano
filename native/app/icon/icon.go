@@ -25,6 +25,10 @@ func svg(path string) *ui.SVG {
 
 func lucide(name string) *ui.SVG { return svg("lucide/" + name + ".svg") }
 
+// SubagentDone is the triangle a link to a subagent shows once it ended
+// (web/src/components/SubagentMarks.tsx).
+var SubagentDone = svg("web/subagent-done.svg")
+
 // The send button's arrow and the stop button's square, which
 // web/src/components/session/composer/SendButton.tsx draws.
 var (

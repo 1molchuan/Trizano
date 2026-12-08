@@ -78,7 +78,7 @@ func (v *view) prompt(it *state.Item) {
 				ui.Text(p.GetTitle()).Style(theme.TextSM, muted)
 			})
 			if p.GetBody() != "" {
-				ui.Column().Style(promptBody).Children(func() { v.markdown(p.GetBody(), nil, theme.MarkdownXS) })
+				ui.Column().Style(promptBody).Children(func() { v.markdown(p.GetBody(), nil, lookXS) })
 			}
 			qs := p.GetQuestions()
 			switch {

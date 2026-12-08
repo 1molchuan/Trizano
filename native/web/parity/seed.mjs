@@ -10,7 +10,7 @@
 // The sessions are made one after the other, each once the one before has
 // settled, so that the lists sort them the same every time.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import http2 from "node:http2";
 import net from "node:net";
 
@@ -107,6 +107,11 @@ const sessions = [
     text: "run the tests",
     queue: ["跑完测试后请 [#Claude Code](trizano-delegate://local-self/claude) 审一遍改动", "再补一段说明文档"],
   },
+  // Every kind of element of Markdown, which the replies echo, in the parts
+  // of the page cmd/shot -markdown draws.
+  ...readFileSync(new URL("../../cmd/shot/markdown.md", import.meta.url), "utf8")
+    .split("\n<!-- part -->\n")
+    .map((text, i) => ({ title: `Markdown 示例${"一二三"[i]}`, ws: "demo-app", text: text.trim() })),
   { title: "置顶的会话", ws: "demo-docs", text: "hello", pinned: true },
   // The one the notice scenes make finish a turn, idle as they find it.
   { title: "通知用的会话", ws: "demo-docs", text: "hello" },

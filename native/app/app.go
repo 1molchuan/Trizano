@@ -358,7 +358,7 @@ func timelineHooks(c *ui.Context) timeline.Hooks {
 	later := func() { migrating(c) }
 	return timeline.Hooks{
 		OpenFile:     func(string, int) { later() },
-		RunCommand:   func(string) { later() },
+		RunCommand:   func(string, bool) { later() },
 		OpenSubagent: func(timeline.Subagent) { later() },
 		Fork:         func(int) { later() },
 		Handoff:      func(int) { later() },

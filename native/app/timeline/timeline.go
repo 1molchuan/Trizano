@@ -16,10 +16,10 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/1molchuan/trizano/native/app/details"
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline/worklog"
@@ -32,8 +32,16 @@ type Hooks struct {
 	// OpenFile opens a file of the session's workspace in the files pane,
 	// at a line, 0 for none.
 	OpenFile func(path string, line int)
-	// RunCommand runs a command in the workspace's terminal.
-	RunCommand func(command string)
+	// RunCommand runs a command in the workspace's terminal, or puts it
+	// there unrun when insert.
+	RunCommand func(command string, insert bool)
+	// OpenURL shows a loopback address, a server of the node's, where the
+	// session previews them; nil opens them in the system's browser as any
+	// other.
+	OpenURL func(url string)
+	// Media is the address an image the text names by path loads from, its
+	// download's when download (resolveMediaUrl); nil shows none.
+	Media func(path string, download bool) string
 	// OpenSubagent opens a subagent in the overlay over the conversation.
 	OpenSubagent func(Subagent)
 	// Fork forks the session from a turn, Handoff hands its context off
@@ -162,7 +170,7 @@ type view struct {
 	folds map[string]*ui.Signal[bool]
 	lane  *ui.Memo[float32]
 	now   *ui.Signal[time.Time]
-	md    map[*markdown.Options]*markdown.Options
+	md    map[look]*markdown.Options
 	// scope makes the calls of the timeline's own.
 	scope state.Scope
 	// images are the attachments' images loaded, by URL.
@@ -188,8 +196,17 @@ func show(m *state.App, act state.Actions, t *state.Timeline, hooks Hooks) {
 		head: &slot{key: "head"}, slots: map[string]*slot{},
 		rows: ui.NewSignalFunc[[]*slot](nil, slices.Equal), ctx: ui.NewSignalFunc(&derived{}, nil),
 		folds: map[string]*ui.Signal[bool]{}, now: ui.NewSignal(c.Now()),
-		md: map[*markdown.Options]*markdown.Options{}, images: map[string]*ui.Signal[ui.ImageSource]{}, scope: act.Scope(),
+		images: map[string]*ui.Signal[ui.ImageSource]{}, scope: act.Scope(),
 	}
+	// The timeline's Markdown opens what it names through the hooks.
+	md := markdown.Options{
+		OpenFile: hooks.OpenFile, RunCommand: hooks.RunCommand, OpenURL: hooks.OpenURL, Media: hooks.Media, App: m, Act: act,
+		OpenSubagent: func(key state.SessionKey) { hooks.OpenSubagent(Subagent{Node: key.Node, Session: key.Session}) },
+	}
+	xs, muted := md, md
+	xs.Size, xs.LineHeight = 12, 16
+	muted.Size, muted.LineHeight, muted.Color = 14, 20, s.Palette.TextMuted
+	v.md = map[look]*markdown.Options{lookReply: &md, lookXS: &xs, lookMuted: &muted}
 	v.info = ui.NewMemo(func() *nodev1.Session {
 		if se := m.Session(t.Key); se != nil {
 			return se.Info.Get()
@@ -530,38 +547,34 @@ func (v *view) restore() {
 // MAX_ANCHORS.
 const maxAnchors = 50
 
-// markdown shows Markdown in the timeline, still coming while streaming
-// says so (nil for a finished document), in the look of opts. All of the
-// timeline's Markdown goes through it, which the Markdown component will
-// take the place of; links open in the browser, or a file of the
-// workspace.
-func (v *view) markdown(src any, streaming func() bool, opts *markdown.Options) ui.Element {
-	o, ok := v.md[opts]
-	if !ok {
-		o = &markdown.Options{Theme: opts.Theme, CodeBlock: opts.CodeBlock}
-		o.OnLink = func(url string) {
-			if strings.HasPrefix(url, "http://") || strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "mailto:") {
-				v.c.OpenURL(url)
-				return
-			}
-			v.h.OpenFile(strings.TrimPrefix(url, "file://"), 0)
-		}
-		v.md[opts] = o
-	}
-	var el *markdown.ViewElement
+// look is how a view of Markdown in the timeline looks.
+type look uint8
+
+const (
+	// lookReply is .chat-markdown, 0.9375rem on 1.3125rem; lookXS is
+	// text-xs, as a prompt's body; lookMuted is text-sm in the muted color,
+	// as a thought.
+	lookReply look = iota
+	lookXS
+	lookMuted
+)
+
+// markdown shows Markdown, finished or, of a signal, streaming while
+// streaming says so (nil for a finished document). All of the timeline's
+// Markdown goes through it.
+func (v *view) markdown(src any, streaming func() bool, l look) ui.Element {
+	o := v.md[l]
 	switch src := src.(type) {
 	case string:
-		el = markdown.View(src, o)
+		return markdown.View(src, o)
 	case func() string:
-		el = markdown.View(src, o)
-	case *ui.Signal[string]:
-		if streaming == nil {
-			el = markdown.View(src, o)
-		} else {
-			el = markdown.Stream(src, func() bool { return !streaming() }, o)
-		}
+		return markdown.View(src, o)
 	}
-	return pans(el.Element)
+	text := src.(*ui.Signal[string])
+	if streaming == nil {
+		return markdown.View(text, o)
+	}
+	return markdown.Stream(text, func() bool { return !streaming() }, o)
 }
 
 // pans lets a finger scroll the timeline from text that can be selected. A

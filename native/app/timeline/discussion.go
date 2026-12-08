@@ -126,7 +126,7 @@ func (v *view) discussionEntry(it *state.Item) {
 				}
 			})
 			v.capsules(e)
-			v.markdown(e.GetText(), nil, theme.Markdown)
+			v.markdown(e.GetText(), nil, lookReply)
 			ui.Row().Style(s.Wrap(true), s.Justify(s.SpaceBetween), s.Gap(8), s.Margin(8, 0, 0, 0)).Children(func() {
 				ui.Row().Style(s.Gap(8), s.Margin(0, 0, 0, -4), hidden, s.When(func() bool { return !v.hover() }, s.Opacity(1))).Children(func() {
 					v.copyButton("复制", func() string { return e.GetText() })

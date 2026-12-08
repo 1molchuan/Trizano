@@ -335,7 +335,7 @@ func (v *view) assistant(sl *slot) {
 	it := v.byID(sl.row.Peek().Item.GetId())
 	streaming := func() bool { return it.Value.Get().GetText().GetStreaming() }
 	ui.Column().Style(s.Padding(0, 2), s.MinWidth(0)).Children(func() {
-		v.markdown(it.Text, streaming, theme.Markdown)
+		v.markdown(it.Text, streaming, lookReply)
 		ui.Show(func() bool { return sl.row.Get().Final && !streaming() }, func() {
 			ui.Row().Style(foot).Children(func() {
 				v.copyButton("复制", it.Text.Peek)
@@ -402,7 +402,7 @@ func (v *view) planCard(text func() string, run func(done func())) {
 			v.copyButton("复制计划", text)
 		})
 		ui.Box().Style(s.Margin(12, 0, 0, 0), s.When(collapsed, s.MaxHeight(416), s.Overflow(s.Clip))).Children(func() {
-			v.markdown(text, nil, theme.Markdown)
+			v.markdown(text, nil, lookReply)
 			ui.Box().Style(planFade).Hidden(func() bool { return !collapsed() })
 		})
 		ui.Row().Style(s.Margin(12, 0, 0, 0), s.Justify(s.SpaceBetween), s.Gap(8)).Hidden(func() bool { return !isLong() && run == nil }).Children(func() {

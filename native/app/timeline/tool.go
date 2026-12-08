@@ -151,7 +151,7 @@ func (v *view) shell(h *details.Handle, call func() *nodev1.ToolCall, output fun
 						})
 					})
 				}
-				m.Item("在终端运行").OnClick(func() { v.h.RunCommand(command()) })
+				m.Item("在终端运行").OnClick(func() { v.h.RunCommand(command(), false) })
 			}).Children(func() {
 				ui.Show(copying, func() { icon.Spinner(14, "加载中") }, func() { icon.Of(icon.Ellipsis, 14) })
 			})

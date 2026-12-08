@@ -85,6 +85,35 @@ export default [
       await n.see("第一轮：介绍一下这个项目的目录结构。");
     },
   },
+  // The replies echoing the parts of native/cmd/shot/markdown.md, which the
+  // page `go run ./cmd/shot -markdown` draws too.
+  ...["一", "二", "三"].map((part, i) => ({
+    name: `markdown-${i + 1}`,
+    title: `Markdown 示例${part}的回复`,
+    web: async (w) => {
+      await w.open(`Markdown 示例${part}`);
+      // The web loads mermaid as the diagram first shows.
+      if (part === "三") await w.page.locator(`.chat-markdown-codeblock svg[id^="mmd-"]`).first().waitFor();
+    },
+    native: async (n) => {
+      await n.open(`Markdown 示例${part}`);
+      // So does the native client, whose window waits for nothing meanwhile.
+      if (part === "三") await n.page.waitForTimeout(4000);
+    },
+  })),
+  {
+    name: "markdown-image",
+    title: "Markdown 示例三：点开图片的灯箱",
+    web: async (w) => {
+      await w.open("Markdown 示例三");
+      await w.page.getByRole("img", { name: "示例图片" }).last().click();
+      await w.page.getByRole("button", { name: "关闭预览" }).waitFor();
+    },
+    native: async (n) => {
+      await n.open("Markdown 示例三");
+      await n.click("示例图片");
+    },
+  },
   {
     name: "subagent",
     title: "打开子智能体的会话",

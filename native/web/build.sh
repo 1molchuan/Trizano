@@ -12,7 +12,14 @@ tags=mygo_nodownload,mygo_noinspector
 if [ "${1-}" = --parity ]; then
 	tags=mygo_nodownload,parity
 fi
-mkdir -p web/dist
+# mermaid's build, from the web client's node_modules: the page loads it as
+# the first diagram asks for it (app/markdown/mermaid_js.go), and desktop
+# builds embed it for the child that renders diagrams
+# (cmd/trizano-native/mermaid_other.go).
+mermaid=../web/node_modules/mermaid/dist/mermaid.min.js
+mkdir -p web/dist/vendor cmd/trizano-native/mermaid/vendor
+cp "$mermaid" web/dist/vendor/
+cp "$mermaid" cmd/trizano-native/mermaid/vendor/
 GOOS=js GOARCH=wasm go build -trimpath -tags "$tags" \
 	-ldflags '-s -w -X github.com/egoist/mygo.production=1' -o web/dist/app.wasm ./cmd/trizano-native
 cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/index.html web/dist/

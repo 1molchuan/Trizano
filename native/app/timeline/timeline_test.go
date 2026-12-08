@@ -185,7 +185,7 @@ func open(t *testing.T, session string, w, ht float32) *h {
 	}
 	hooks := Hooks{
 		OpenFile:     func(path string, line int) { log("OpenFile")(path, line) },
-		RunCommand:   func(c string) { log("RunCommand")(c) },
+		RunCommand:   func(c string, _ bool) { log("RunCommand")(c) },
 		OpenSubagent: func(sub Subagent) { log("OpenSubagent")(sub.Tool + sub.Node + sub.Session) },
 		Fork:         func(turn int) { log("Fork")(turn) },
 		Handoff:      func(turn int) { log("Handoff")(turn) },
@@ -390,9 +390,9 @@ func TestDeltaMakesOnlyItsText(t *testing.T) {
 		x.tt.Frame()
 	}
 	x.tt.Advance(time.Second)
-	// A paragraph Markdown appends is 5 nodes, as markdown.Stream alone makes
-	// for this text: 30 paragraphs, and nothing else.
-	if made := x.tt.Stats().Made - before.Made; made > 30*5 {
+	// A paragraph Markdown appends is 7 nodes, as the Markdown component
+	// alone makes for this text: 30 paragraphs, and nothing else.
+	if made := x.tt.Stats().Made - before.Made; made > 30*7 {
 		t.Errorf("made %d nodes", made)
 	}
 	end, _ := x.tt.Find("正在规划下一步")
