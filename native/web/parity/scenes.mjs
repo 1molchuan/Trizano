@@ -1,7 +1,9 @@
+import { cleanup, enrollment, entries, pairing, proxy } from "./requests.mjs";
+
 // The scenes shoot.mjs shoots. A scene is a name (of the files), a title (in
 // index.html), and how to bring each client to the same view: web(w) and
 // native(n), given the driver of the client (see shoot.mjs) and the size
-// ({ size: "wide" | "narrow", wide }). Each starts in a new browser context, signed
+// ({ size: "wide" | "narrow", wide, hub: the hub's URL }). Each starts in a new browser context, signed
 // in unless signedOut, at no page: begin with home() or open(title).
 //
 // The sessions are those seed.mjs makes, opened by their titles. A scene must
@@ -437,7 +439,96 @@ export default [
       await n.see("notes.md");
     },
   },
+  {
+    name: "pairing-cards",
+    title: "两台设备请求配对：一台已验证，一台还在等对方验证",
+    cleanup,
+    // The web side makes the requests, which the native side finds waiting.
+    web: async (w, { hub }) => {
+      await pairing(hub, { title: "Pixel 8", proven: true });
+      await pairing(hub, { title: "Trizano 桌面端", proven: false });
+      await w.home();
+      await w.see("「Pixel 8」请求登录");
+    },
+    native: async (n) => {
+      await n.home();
+      await n.see("「Pixel 8」请求登录");
+    },
+  },
+  {
+    name: "enrollment-node",
+    title: "节点请求接入：已验证，验证码填到一半",
+    cleanup,
+    web: async (w, { hub }) => {
+      await enrollment(hub, { title: "build-box", metadata: BUILD_BOX, proven: true });
+      await w.home();
+      await w.page.getByLabel("节点 6 位验证码").fill("2468");
+    },
+    native: async (n) => {
+      await n.home();
+      await n.click("节点 6 位验证码");
+      await n.type("2468");
+    },
+  },
+  {
+    name: "enrollment-entry",
+    title: "另一个入口请求加入",
+    cleanup,
+    // The hub lists an enrollment once its key is proven, so none waits for the proof,
+    // and it takes ten of them from an address in a while: so one enrollment here, and a
+    // hub up.sh starts anew for each run of the enrollment scenes.
+    web: async (w, { hub }) => {
+      await enrollment(hub, { title: "备用入口", metadata: { hostname: "backup", os: "linux", arch: "arm64" }, role: "ENROLLMENT_ROLE_ENTRY", proven: true });
+      await w.home();
+      await w.see("「备用入口」请求作为入口加入");
+    },
+    native: async (n) => {
+      await n.home();
+      await n.see("「备用入口」请求作为入口加入");
+    },
+  },
+  {
+    name: "fallback-banner",
+    title: "入口连不上十秒后：提示改用名册里的其他入口（名册有四个别的入口，只列三个）",
+    web: async (w, { hub }) => {
+      const p = await outage(w, hub);
+      await w.page.goto(`${p.url}/`);
+      // Narrow, the list is behind a button: the stream has said hello after a moment.
+      await w.page.waitForTimeout(3000);
+      p.cut();
+      await w.see("当前入口暂时连不上");
+    },
+    native: async (n, { hub }) => {
+      const p = await outage(n, hub);
+      await n.page.goto(`${p.url}/native/`);
+      await n.page.waitForFunction(() => typeof trizanoAutomation === "function", null, { timeout: 15_000 });
+      await n.see("置顶的会话");
+      p.cut();
+      // The banner comes ten seconds after the stream is seen to be down.
+      await n.page.waitForTimeout(10_000);
+      await n.see(/^当前入口暂时连不上/);
+    },
+  },
 ];
+
+const BUILD_BOX = { hostname: "build-box", user: "ci", os: "linux", arch: "amd64" };
+
+// outage puts the page behind a proxy of the hub, which the scene cuts, and
+// gives it a roster of five entries, the first of them the page's own.
+async function outage(d, hub) {
+  const p = await proxy(hub);
+  d.page.context().on("close", p.close);
+  // The banner waits ten seconds of the page's clock, which shoot.mjs fixes: let it run on from where it stands.
+  await d.page.clock.setSystemTime(await d.page.evaluate(() => Date.now()));
+  await entries(d.page, [
+    { name: "entries/a", title: "本机", origin: p.url },
+    { name: "entries/b", title: "备用入口", origin: "https://backup.example.net" },
+    { name: "entries/c", title: "VPS", origin: "https://vps.example.net:8443" },
+    { name: "entries/d", title: "家里电脑", origin: "https://home.example.net" },
+    { name: "entries/e", title: "第四个入口", origin: "https://spare.example.net" },
+  ]);
+  return p;
+}
 
 // addWorkspace opens the web client's add-workspace dialog; narrow, the
 // sidebar with its button is behind a button.

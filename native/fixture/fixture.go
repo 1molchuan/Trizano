@@ -149,7 +149,7 @@ func (a *actions) connect() {
 	m.Nodes.Set([]*state.Node{mac, vps, home})
 	m.Me.Set(&hubv1.Device{Name: "devices/d1", Title: "Trizano Native", Kind: hubv1.DeviceKind_DEVICE_KIND_DEVICE_KEY})
 	m.Pairings.Set([]*hubv1.Pairing{{
-		Pairing: "p1", Title: "Safari · iPad", Kind: hubv1.DeviceKind_DEVICE_KIND_PASSKEY, Code: "482913", Proven: true,
+		Pairing: "p1", Title: "Safari · iPad", Kind: hubv1.DeviceKind_DEVICE_KIND_PASSKEY, Code: "482913", RemoteAddr: "192.0.2.14:49822", Proven: true,
 		ExpireTime: timestamppb.New(now.Add(5 * time.Minute)),
 	}})
 	m.NotifyChannels.Set([]*hubv1.NotifyChannel{{
@@ -157,6 +157,7 @@ func (a *actions) connect() {
 		Events: []hubv1.NoticeKind{hubv1.NoticeKind_NOTICE_KIND_INPUT, hubv1.NoticeKind_NOTICE_KIND_FAILED},
 	}})
 	m.HubUpdate.Set(&hubv1.HubUpdate{CurrentVersion: "0.13.0"})
+	a.requests(now)
 	m.Stream.Set(state.Live)
 }
 
@@ -381,10 +382,10 @@ func (a *actions) setState(key state.SessionKey, st nodev1.SessionState) {
 	}
 }
 
-// Hub has the UsageService alone: calling another client panics, as this is a
-// test double.
+// Hub has the UsageService, and the decisions of the DeviceService and the
+// NodeService: calling another client panics, as this is a test double.
 func (a *actions) Hub() *state.HubClients {
-	return &state.HubClients{Usage: usage{a: a, prices: &a.prices}}
+	return &state.HubClients{Usage: usage{a: a, prices: &a.prices}, Devices: devices{a: a}, Nodes: hubNodes{a: a}}
 }
 
 // Node answers the calls views make first of a node's sessions and

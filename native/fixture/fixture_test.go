@@ -6,11 +6,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app"
+	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
 )
 
 func TestOpensWithoutOwnedWrites(t *testing.T) {
 	tt := ui.NewTester(func() {
+		theme.Use()
 		m := state.New()
 		app.View(m, NewInstant(m))
 	}, 1200, 800)

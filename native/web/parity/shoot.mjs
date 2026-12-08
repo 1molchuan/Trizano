@@ -160,13 +160,20 @@ async function shoot(scene, side, size, scheme) {
   await page.clock.setFixedTime(now);
   page.setDefaultTimeout(timeout);
   const driver = side === "web" ? web(page) : native(page);
-  await scene[side](driver, { size, wide: size === "wide" });
+  await scene[side](driver, { size, wide: size === "wide", hub });
   // The pointer leaves what it hovers, and the scroll bars it shows, for a
   // corner both clients leave empty.
   await page.mouse.move(sizes[size].width - 1, 0);
   await driver.still();
   const png = await page.screenshot({ animations: "disabled", caret: "hide" });
   await context.close();
+  // A scene that makes what waits at the hub, as a request to pair, has it made
+  // once for both sides and refused after the second.
+  if (scene.cleanup && side === "native") {
+    const owner = await browser.newContext({ storageState: `${work}/signin.json` });
+    await scene.cleanup(owner.request, hub);
+    await owner.close();
+  }
   return png;
 }
 
