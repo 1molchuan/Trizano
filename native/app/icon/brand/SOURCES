@@ -9,3 +9,7 @@ kimi.svg, grok.svg, hermes.svg,         lobehub/lobe-icons, packages/static-svg/
 zcode.svg                               (MIT License)
 pi.svg                                  https://pi.dev/logo.svg, badlogic/pi-mono (MIT License)
 omp.svg                                 can1357/oh-my-pi, assets/icon.svg (MIT License)
+
+The editor marks are copied from web/src/lib/openIn.tsx, which has them from
+t3code, apps/web/src/components/Icons.tsx (MIT License, see web/LICENSE-t3code):
+vscode.svg, vscode-insiders.svg, cursor.svg, zed.svg.

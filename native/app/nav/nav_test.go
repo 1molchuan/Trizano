@@ -13,6 +13,7 @@ func TestParseAndStringRoundTrip(t *testing.T) {
 		{"/?settings=general", Route{Settings: "general"}},
 		{"/s/mac-mini/s1", Route{Page: Session, Node: "mac-mini", Session: "s1"}},
 		{"/s/mac-mini/s1?settings=keybindings", Route{Page: Session, Node: "mac-mini", Session: "s1", Settings: "keybindings"}},
+		{"/s/mac-mini/s1?row=theme&settings=appearance", Route{Page: Session, Node: "mac-mini", Session: "s1", Settings: "appearance", Row: "theme"}},
 		{"/t/mac-mini/t1", Route{Page: Terminal, Node: "mac-mini", Terminal: "t1"}},
 		{"/ide", Route{Page: IDE}},
 		{"/ide/mac-mini/trizano?file=native%2Fapp%2Fapp.go&line=12&mode=review&session=s1",

@@ -127,7 +127,7 @@ func agent(id, title string, models []string, options ...*nodev1.AgentOption) *n
 func (a *actions) connect() {
 	m := a.m
 	mac := state.NewNode("mac-mini", &hubv1.Node{Name: "nodes/mac-mini", Title: "Mac mini", State: hubv1.NodeState_NODE_STATE_ONLINE})
-	vps := state.NewNode("vps", &hubv1.Node{Name: "nodes/vps", Title: "VPS", State: hubv1.NodeState_NODE_STATE_ONLINE})
+	vps := state.NewNode("vps", &hubv1.Node{Name: "nodes/vps", Title: "VPS", State: hubv1.NodeState_NODE_STATE_ONLINE, Kind: hubv1.NodeKind_NODE_KIND_SSH, SshHost: "vps"})
 	mac.Workspaces.Set([]*nodev1.Workspace{
 		{Name: "workspaces/trizano", Title: "trizano", Path: "/Users/me/trizano"},
 		{Name: "workspaces/notes", Title: "notes", Path: "/Users/me/notes"},
@@ -175,6 +175,8 @@ func (a *actions) connect() {
 		Name: "sessions/s2/tasks/k1", Kind: nodev1.TaskKind_TASK_KIND_SHELL, Title: "go test -race ./...",
 		State: nodev1.TaskState_TASK_STATE_RUNNING, Background: true, Stoppable: true, CreateTime: timestamppb.New(now.Add(-2 * time.Minute)),
 	})})
+	mac.Settings.Set(&nodev1.NodeSettings{TitleInstructions: "用简洁中文，以动词开头"})
+	vps.Settings.Set(&nodev1.NodeSettings{DisableAutoTitle: true})
 	mac.RateLimits.Set(macLimits(now))
 	vps.RateLimits.Set(vpsLimits(now))
 	m.Nodes.Set([]*state.Node{mac, vps, home})
@@ -527,12 +529,13 @@ func (images) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // Node answers the calls views make of a node's sessions, workspaces and
-// files from the model, changing it as the node's events would, and those of
-// its usage service that tell its agents' limits. The other clients, and the
-// other methods of these, panic when called.
+// files from the model, changing it as the node's events would, those of
+// its usage service that tell its agents' limits, and the update of its
+// settings. The other clients, and the other methods of these, panic when
+// called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{URL: hubURL + "/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}}
+	return &state.NodeClients{URL: hubURL + "/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}, System: system{n: n}}
 }
 
 // RoundTrip is the hub's HTTP for the nodes' attachments: a POST to
@@ -864,4 +867,16 @@ func Sidebar(m *state.App, now time.Time) {
 	seen := proto.Clone(home.Info.Peek()).(*hubv1.Node)
 	seen.LastSeenTime = timestamppb.New(time.Date(now.Year(), now.Month(), now.Day(), 9, 5, 0, 0, time.Local))
 	home.Info.Set(seen)
+}
+
+// system is the SystemService of a node of the fixture's.
+type system struct {
+	nodev1connect.SystemServiceClient
+	n *state.Node
+}
+
+// UpdateSettings takes the node's settings whole, as SettingsChanged tells.
+func (s system) UpdateSettings(_ context.Context, req *nodev1.UpdateSettingsRequest) (*nodev1.UpdateSettingsResponse, error) {
+	s.n.Settings.Set(req.GetSettings())
+	return &nodev1.UpdateSettingsResponse{Settings: req.GetSettings()}, nil
 }

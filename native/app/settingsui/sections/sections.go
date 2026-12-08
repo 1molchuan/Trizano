@@ -1,36 +1,99 @@
-package palette
+// Package sections is the pages of the settings and every row on them, for
+// the settings' navigation, its search and the command palette
+// (web/src/components/settings/settingsIndex.ts), and how settings open over
+// the page (navigation.ts).
+package sections
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/nav"
 )
 
-// section is a page of the settings: web/src/components/settings/settingsIndex.ts.
-type section struct {
-	id, title string
-	icon      *ui.SVG
+// Section is a page of the settings.
+type Section struct {
+	ID, Title string
+	Icon      *ui.SVG
 }
 
-// sections are the pages of the settings, in the navigation's order.
-var sections = []section{
-	{"general", "通用", icon.Settings2}, {"appearance", "外观", icon.Palette}, {"chat", "聊天", icon.MessageSquareText},
-	{"terminal", "终端", icon.SquareTerminal}, {"diffs", "差异", icon.FileDiff}, {"keybindings", "快捷键", icon.Keyboard},
-	{"agents", "智能体", icon.Bot}, {"new-session", "新会话", icon.MessagesSquare},
-	{"ide", "IDE", icon.AppWindow}, {"workspaces", "工作区", icon.FolderTree}, {"editor", "编辑器", icon.CodeXml},
-	{"machines", "机器", icon.Server}, {"devices", "设备与登录", icon.ShieldCheck}, {"notify", "通知渠道", icon.Bell},
-	{"archived", "归档", icon.Archive}, {"about", "关于", icon.Info},
+// Group is a group of the navigation's pages; the first and the last show
+// no title.
+type Group struct {
+	Title    string
+	Sections []Section
 }
 
-// entry is a row of a settings page, which the palette finds by its title,
-// its page and its keywords. id is the row's, which the page carries.
-type entry struct {
-	id, title, section string
-	keywords           []string
+// Groups are the navigation's groups in order (SECTION_GROUPS).
+var Groups = []Group{
+	{Sections: []Section{
+		{"general", "通用", icon.Settings2}, {"appearance", "外观", icon.Palette}, {"chat", "聊天", icon.MessageSquareText},
+		{"terminal", "终端", icon.SquareTerminal}, {"diffs", "差异", icon.FileDiff}, {"keybindings", "快捷键", icon.Keyboard},
+	}},
+	{Title: "智能体", Sections: []Section{{"agents", "智能体", icon.Bot}, {"new-session", "新会话", icon.MessagesSquare}}},
+	{Title: "代码", Sections: []Section{{"ide", "IDE", icon.AppWindow}, {"workspaces", "工作区", icon.FolderTree}, {"editor", "编辑器", icon.CodeXml}}},
+	{Title: "连接", Sections: []Section{{"machines", "机器", icon.Server}, {"devices", "设备与登录", icon.ShieldCheck}, {"notify", "通知渠道", icon.Bell}}},
+	{Sections: []Section{{"archived", "归档", icon.Archive}, {"about", "关于", icon.Info}}},
 }
 
-// entries are the rows of the settings pages (SETTINGS_INDEX).
-var entries = []entry{
+// All are the pages in the navigation's order.
+var All = func() []Section {
+	var out []Section
+	for _, g := range Groups {
+		out = append(out, g.Sections...)
+	}
+	return out
+}()
+
+// Of returns the page of an id, false for none.
+func Of(id string) (Section, bool) {
+	i := slices.IndexFunc(All, func(s Section) bool { return s.ID == id })
+	if i < 0 {
+		return Section{}, false
+	}
+	return All[i], true
+}
+
+// Entry is a row of a settings page. ID is the row's, which the page
+// carries; a page without fixed rows carries its own.
+type Entry struct {
+	ID, Title, Section string
+	Keywords           []string
+}
+
+// Search returns the entries whose title, page or keywords hold query,
+// ignoring case (searchSettings).
+func Search(query string) []Entry {
+	needle := strings.ToLower(strings.TrimSpace(query))
+	var out []Entry
+	for _, e := range Entries {
+		sec, _ := Of(e.Section)
+		if slices.ContainsFunc(append([]string{e.Title, sec.Title}, e.Keywords...), func(s string) bool { return strings.Contains(strings.ToLower(s), needle) }) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// Open shows settings over the page, at a page and, unless row is empty, at
+// one of its rows (useOpenSettings): in an entry of the history of their
+// own, or in place of the settings shown.
+func Open(n *nav.Nav, section, row string) {
+	r := n.Current()
+	shown := r.Settings != ""
+	r.Settings, r.Row = section, row
+	if shown {
+		n.Replace(r)
+		return
+	}
+	n.Go(r)
+}
+
+// Entries are the rows of the settings pages (SETTINGS_INDEX).
+var Entries = []Entry{
 	{"notifications", "会话通知", "general", []string{"通知", "系统通知", "提示音", "声音"}},
 	{"in-app-notifications", "应用内通知", "general", []string{"通知", "提示", "toast"}},
 	{"sidebar-group", "侧栏分组", "general", []string{"侧栏", "分组", "机器", "工作区", "时间", "状态"}},

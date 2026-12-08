@@ -10,10 +10,9 @@
 // commands), it asks through Hooks, which the window fills.
 //
 // Differences from the web: the session whose actions show is the one the
-// route shows, where the web's is the focused pane of the split; the
-// settings are opened to their page, not to a row of it, as Route has no
-// row; and a command nothing handles yet does nothing, as in the web it
-// would with its handler gone.
+// route shows, where the web's is the focused pane of the split; and a
+// command nothing handles yet does nothing, as in the web it would with its
+// handler gone.
 package palette
 
 import (

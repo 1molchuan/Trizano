@@ -14,6 +14,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
+	"github.com/1molchuan/trizano/native/app/settingsui/sections"
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
@@ -200,34 +201,20 @@ func (p *palette) workspaceItems(nodes []model.NodeData) []*item {
 
 // settingItems are the rows of the settings pages (useSettingItems).
 func (p *palette) settingItems() []*item {
-	out := make([]*item, len(entries))
-	for i, e := range entries {
-		sec := sections[slices.IndexFunc(sections, func(x section) bool { return x.id == e.section })]
-		title := sec.title + " · " + e.title
-		if sec.title == e.title {
-			title = e.title
+	out := make([]*item, len(sections.Entries))
+	for i, e := range sections.Entries {
+		sec, _ := sections.Of(e.Section)
+		title := sec.Title + " · " + e.Title
+		if sec.Title == e.Title {
+			title = e.Title
 		}
 		out[i] = &item{
-			id: "setting:" + e.id, title: title,
+			id: "setting:" + e.ID, title: title,
 			// Typing 设置 finds the settings rows too, not only the action that opens them.
-			keywords: append(slices.Clone(e.keywords), "设置"), icon: svg(sec.icon), run: func() { p.openSettings(e.section) },
+			keywords: append(slices.Clone(e.Keywords), "设置"), icon: svg(sec.Icon), run: func() { sections.Open(p.n, e.Section, e.ID) },
 		}
 	}
 	return out
-}
-
-// openSettings shows the settings over the page: in a new entry of the
-// history, or in place of the settings already shown, which Back skips as
-// the web's does.
-func (p *palette) openSettings(section string) {
-	r := p.n.Current()
-	shown := r.Settings != ""
-	r.Settings = section
-	if shown {
-		p.n.Replace(r)
-	} else {
-		p.n.Go(r)
-	}
 }
 
 // ideItems are the commands of the IDE's menus that work now.

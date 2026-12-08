@@ -12,6 +12,7 @@
 //	/usage, /machines                                    Route{Page: Usage}, Route{Page: Machines}
 //	/settings, /settings/$section                        Route{Page: Home, Settings: "general" or the section}
 //	?settings= on any of them                            Route.Settings
+//	#row with settings shown, as ?row=                   Route.Row
 //	anything else                                        Route{Page: NotFound, Path}
 //
 // The router's pages do not hold the views: the whole window is one layout
@@ -64,6 +65,10 @@ type Route struct {
 	Line int
 	// Settings is the section of the settings shown over the page, "" for none.
 	Settings string
+	// Row is the row of the settings section to bring into view, "" for
+	// none. The web writes it as the URL's fragment, which MyGo's router
+	// does not keep, so it is the query's row here.
+	Row string
 	// Path is what a NotFound route was asked for, whole.
 	Path string
 }
@@ -100,7 +105,7 @@ func Parse(s string) Route {
 		}
 	}
 	q := u.Query()
-	r := Route{Settings: q.Get("settings")}
+	r := Route{Settings: q.Get("settings"), Row: q.Get("row")}
 	switch {
 	case len(parts) == 0:
 		r.Node, r.Workspace, r.Worktree, r.Mode = q.Get("node"), q.Get("workspace"), q.Get("worktree"), q.Get("mode")
@@ -173,6 +178,7 @@ func (r Route) String() string {
 		return r.Path
 	}
 	put("settings", r.Settings)
+	put("row", r.Row)
 	if len(q) == 0 {
 		return p
 	}

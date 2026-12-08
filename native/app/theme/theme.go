@@ -45,6 +45,8 @@
 //	--sidebar               Sidebar
 //	--sidebar-selected      SidebarSelected
 //	--sidebar-border        SidebarBorder
+//	--sidebar-foreground    SidebarForeground
+//	--sidebar-accent        SidebarAccent
 //	--card                  Card
 //	--popover               Popover
 //	--muted                 Muted
