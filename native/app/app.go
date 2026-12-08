@@ -15,6 +15,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
+	"github.com/1molchuan/trizano/native/app/machines"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/notify"
 	"github.com/1molchuan/trizano/native/app/overlay"
@@ -72,7 +73,7 @@ const (
 
 // placeholders are the titles of the pages still to come.
 var placeholders = map[kind]string{
-	terminalPage: "终端", idePage: "IDE", machinesPage: "机器", settingsPage: "设置",
+	terminalPage: "终端", idePage: "IDE", settingsPage: "设置",
 }
 
 // page is what a route shows.
@@ -232,6 +233,8 @@ func (sh *shell) show(m *state.App, act state.Actions, p page) {
 		stage.View(m, act, sh.stageHooks(m, act))
 	case usagePage:
 		usage.View(m, act, usage.Hooks{Trigger: sh.trigger, Save: usage.SaveDownload})
+	case machinesPage:
+		machines.View(m, act, machines.Hooks{Trigger: sh.trigger})
 	case notFound:
 		pageBar(sh, "")
 		ui.Column().Style(notice).Children(func() {

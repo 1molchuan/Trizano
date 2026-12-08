@@ -320,6 +320,48 @@ export default [
     },
   },
 
+  // The machines page: the hub's own node alone, chosen, its telemetry live
+  // (the figures are the machine's own, and move between the two shots).
+  {
+    name: "machines",
+    title: "机器页：拓扑和本机遥测",
+    web: async (w) => {
+      await w.home();
+      await w.page.evaluate(() => (location.href = "/machines"));
+      await w.see("实时");
+    },
+    native: async (n) => {
+      await n.home();
+      await n.page.evaluate(() => (location.hash = "#/machines"));
+      await n.see("实时");
+    },
+  },
+  {
+    name: "machines-bottom",
+    title: "机器页，滚到底：网络、磁盘和占用最高的程序",
+    web: async (w) => {
+      await w.home();
+      await w.page.evaluate(() => (location.href = "/machines"));
+      await w.see("实时");
+      // Over the page, narrow too.
+      await w.page.mouse.move(w.page.viewportSize().width / 2, 400);
+      for (let i = 0; i < 5; i++) {
+        await w.page.mouse.wheel(0, 1000);
+        await w.page.waitForTimeout(300);
+      }
+    },
+    native: async (n) => {
+      await n.home();
+      await n.page.evaluate(() => (location.hash = "#/machines"));
+      await n.see("实时");
+      await n.page.mouse.move(n.page.viewportSize().width / 2, 400);
+      for (let i = 0; i < 5; i++) {
+        await n.page.mouse.wheel(0, 1000);
+        await n.page.waitForTimeout(300);
+      }
+    },
+  },
+
   // The add-workspace dialog opens from the sidebar's button; the native
   // client's sidebar has none yet, so it opens it by trizanoWorkspace
   // (native/app/workspace/parity.go). With one machine online, both go

@@ -108,7 +108,7 @@ func TestInfoChangeUpdatesOneRow(t *testing.T) {
 func TestPagesToComeShowAPlaceholderAndGoBack(t *testing.T) {
 	tt, _, n := win(t, 1200, 800, func() {})
 	for route, title := range map[string]string{
-		"/t/mac-mini/t1": "终端", "/ide": "IDE", "/ide/mac-mini/trizano?session=s1": "IDE", "/machines": "机器",
+		"/t/mac-mini/t1": "终端", "/ide": "IDE", "/ide/mac-mini/trizano?session=s1": "IDE",
 		"/s/mac-mini/s2?settings=general": "设置", "/?node=vps&workspace=workspaces%2Fsite": "新建会话",
 	} {
 		n.Go(nav.SessionOf(state.SessionKey{Node: "mac-mini", Session: "s1"}))

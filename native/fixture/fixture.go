@@ -37,6 +37,8 @@ type actions struct {
 	fs filesystem
 	// watched counts the views that watch each timeline.
 	watched map[state.SessionKey]int
+	// systems are the nodes' SystemServices, by node id (machines.go).
+	systems map[string]*System
 	// Tick is the pause between the chunks of a streamed reply; zero sends
 	// the reply whole, at once, as tests want.
 	tick time.Duration
@@ -148,7 +150,7 @@ func (a *actions) connect() {
 	})})
 	mac.RateLimits.Set(macLimits(now))
 	vps.RateLimits.Set(vpsLimits(now))
-	m.Nodes.Set([]*state.Node{mac, vps, home})
+	m.Nodes.Set(append([]*state.Node{mac, vps, home}, a.machines(mac, vps, home, now)...))
 	m.Me.Set(&hubv1.Device{Name: "devices/d1", Title: "Trizano Native", Kind: hubv1.DeviceKind_DEVICE_KIND_DEVICE_KEY})
 	m.Pairings.Set([]*hubv1.Pairing{{
 		Pairing: "p1", Title: "Safari · iPad", Kind: hubv1.DeviceKind_DEVICE_KIND_PASSKEY, Code: "482913", Proven: true,
@@ -389,16 +391,19 @@ func (a *actions) setState(key state.SessionKey, st nodev1.SessionState) {
 // Hub has the UsageService alone: calling another client panics, as this is a
 // test double.
 func (a *actions) Hub() *state.HubClients {
-	return &state.HubClients{Usage: usage{a: a, prices: &a.prices}}
+	return &state.HubClients{URL: HubURL, Usage: usage{a: a, prices: &a.prices}}
 }
 
 // Node answers the calls views make first of a node's sessions and
-// workspaces from the model, changing it as the node's events would, and
-// those of its usage service that tell its agents' limits. The other clients,
-// and the other methods of these, panic when called.
+// workspaces from the model, changing it as the node's events would, those
+// of its usage service that tell its agents' limits, and its health
+// (machines.go). The other clients, and the other methods of these, panic
+// when called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}}
+	return &state.NodeClients{
+		Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}, System: a.systems[id].client,
+	}
 }
 
 // scope is the Scope of a component: fn runs at once, on the main thread,
