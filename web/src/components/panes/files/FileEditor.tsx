@@ -3,7 +3,7 @@
 // what goes with it (closing and saving tabs, the agent's latest change).
 
 import { Code, ConnectError } from "@connectrpc/connect";
-import { CodeIcon, EyeIcon } from "lucide-react";
+import { CodeIcon, EyeIcon, PencilIcon } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
 
 import type { Item } from "@trizano/proto/node/v1/item";
@@ -32,7 +32,7 @@ import { isIdeSettingsPath } from "~/lib/ideSettings";
 import { isExternalPath } from "~/lib/paths";
 import { changesOf } from "~/lib/workLog";
 import { annotationsStore } from "~/state/annotations";
-import { panes, useMarkdownMode, wsKey, type FilesState } from "~/state/panes";
+import { panes, useFileEditMode, useMarkdownMode, wsKey, type FilesState } from "~/state/panes";
 import type { ReviewEntry } from "~/state/review";
 import { useAppStore } from "~/state/store";
 import { toast } from "~/state/toast";
@@ -116,9 +116,34 @@ export function saveFile(key: string, path: string) {
   });
 }
 
+export interface FileEditDecision {
+  path: string | null;
+  mobile: boolean;
+  /** Session files pane opens files in read-only preview first; IDE mode edits directly. */
+  previewFirst: boolean;
+  editing: boolean;
+  reviewing: boolean;
+  dirty: boolean;
+}
+
+/** Whether path opens in the Monaco editor rather than the lightweight preview. */
+export function shouldEditFile({ path, mobile, previewFirst, editing, reviewing, dirty }: FileEditDecision): boolean {
+  if (mobile || path === null || isExternalPath(path) || isPdf(path) || isDocx(path)) return false;
+  if (!previewFirst) return true;
+  return editing || reviewing || dirty;
+}
+
 /** Whether the open file shows in the editor rather than the preview: on a computer, for a file of the workspace. */
 export function useEditsFile(path: string | null): boolean {
   return !useIsMobile() && path !== null && !isExternalPath(path);
+}
+
+/** Whether the active file renders in the Monaco editor. */
+export function useFileInEditor(wsKey: string, path: string | null, reviewing: boolean, previewFirst = false): boolean {
+  const mobile = useIsMobile();
+  const editing = useFileEditMode(wsKey, path);
+  const dirty = editorModels.useDirty(wsKey, path ?? "");
+  return shouldEditFile({ path, mobile, previewFirst, editing, reviewing, dirty });
 }
 
 function formatRejectedHunkQuote(h: RejectedHunk): string {
@@ -155,6 +180,7 @@ export function OpenFile(props: {
   files: FilesState & { active: string };
   scope: string | undefined;
   review: ReviewEntry | undefined;
+  previewFirst?: boolean;
   onOpen: (path: string, line?: number) => void;
   onUserEdit?: () => void;
   onCursor?: (line: number, column: number) => void;
@@ -173,6 +199,8 @@ export function OpenFile(props: {
   const mode = useMarkdownMode(key, path);
   const showSource = mode === "source" || (mode === undefined && reviewing);
   const dirty = editorModels.useDirty(key, path);
+  const mobile = useIsMobile();
+  const editing = useFileEditMode(key, path);
 
   useEffect(() => {
     if (md && reviewing && mode === undefined) panes.setMarkdownMode(key, path, "source");
@@ -200,8 +228,8 @@ export function OpenFile(props: {
       onOpenLink={openLink}
     />
   );
-  const edits = useEditsFile(path);
-  if (!edits || (md && !showSource) || isPdf(path) || isDocx(path)) return preview;
+  const edits = shouldEditFile({ path, mobile, previewFirst: props.previewFirst ?? false, editing, reviewing, dirty });
+  if (!edits || (md && !showSource)) return preview;
   return (
     <div ref={box} className="contents">
       <EditorTab
@@ -244,6 +272,9 @@ export function OpenFile(props: {
   );
 }
 
+const tabActionClass =
+  "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-muted-foreground text-xs outline-none transition-colors hover:bg-accent/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
+
 /** Toggles a Markdown tab between rendered preview and source. */
 export function MarkdownModeButton({ wsKey, path }: { wsKey: string; path: string }) {
   const source = useMarkdownMode(wsKey, path) === "source";
@@ -253,10 +284,22 @@ export function MarkdownModeButton({ wsKey, path }: { wsKey: string; path: strin
       <button
         type="button"
         onClick={() => panes.setMarkdownMode(wsKey, path, source ? "render" : "source")}
-        className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-muted-foreground text-xs outline-none transition-colors hover:bg-accent/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        className={tabActionClass}
       >
         {source ? <EyeIcon className="size-3.5" /> : <CodeIcon className="size-3.5" />}
         <span>{source ? "预览" : "源码"}</span>
+      </button>
+    </Hint>
+  );
+}
+
+/** Switches a previewed workspace file into the Monaco editor. */
+export function EditFileButton({ wsKey, path }: { wsKey: string; path: string }) {
+  return (
+    <Hint label="在编辑器中编辑" side="bottom">
+      <button type="button" onClick={() => panes.setFileEditMode(wsKey, path, true)} className={tabActionClass}>
+        <PencilIcon className="size-3.5" />
+        <span>编辑</span>
       </button>
     </Hint>
   );

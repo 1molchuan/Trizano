@@ -137,7 +137,7 @@ func (m *Manager) reattachTmux(rec store.StoredTerminal) error {
 		proc:         proc,
 		spoke:        make(chan struct{}),
 		done:         make(chan struct{}),
-		viewers:      make(map[chan []byte]struct{}),
+		viewers:      make(map[*viewer]struct{}),
 		output:       initial,
 		osc:          newOSCScanner(),
 		onStatus:     m.publishTerminal,
@@ -158,6 +158,13 @@ func (m *Manager) resizeTmuxWindow(session string, ws size) {
 	// coalesce timer on back-to-back resizes; wait past that timer so subsequent
 	// writes immediately observe the new dimensions.
 	time.Sleep(120 * time.Millisecond)
+}
+
+// viewer is one attached client's output queue. dropped closes if the client
+// falls behind viewerBacklog chunks and is evicted.
+type viewer struct {
+	ch      chan []byte
+	dropped chan struct{}
 }
 
 // Terminal is a shell on a pseudo-terminal.
@@ -184,7 +191,7 @@ type Terminal struct {
 	mu              sync.Mutex
 	title           string
 	output          []byte
-	viewers         map[chan []byte]struct{}
+	viewers         map[*viewer]struct{}
 	exited          bool
 	exitCode        int32
 	attention       bool
@@ -338,7 +345,7 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 		proc:         proc,
 		spoke:        make(chan struct{}),
 		done:         make(chan struct{}),
-		viewers:      make(map[chan []byte]struct{}),
+		viewers:      make(map[*viewer]struct{}),
 		lastCols:     ws.Cols,
 		lastRows:     ws.Rows,
 		osc:          newOSCScanner(),
@@ -458,8 +465,9 @@ func (m *Manager) run(t *Terminal) {
 	t.mu.Lock()
 	t.exited, t.exitCode = true, exitCode
 	t.busy = false
+	t.output = nil
 	for v := range t.viewers {
-		close(v)
+		close(v.ch)
 	}
 	clear(t.viewers)
 	tmux := t.tmuxSession
@@ -502,9 +510,10 @@ func (t *Terminal) emit(chunk []byte) {
 	}
 	for v := range t.viewers {
 		select {
-		case v <- chunk:
+		case v.ch <- chunk:
 		default:
-			close(v)
+			close(v.dropped)
+			close(v.ch)
 			delete(t.viewers, v)
 		}
 	}
@@ -514,24 +523,27 @@ func (t *Terminal) emit(chunk []byte) {
 	}
 }
 
-// Attach returns the recent output and a channel of what follows. The
-// channel closes when the shell exits, or early when the caller falls too
-// far behind; Exited tells which.
-func (t *Terminal) Attach() (snapshot []byte, out <-chan []byte, detach func()) {
+// Attach returns the recent output, a channel of what follows, and a channel
+// that closes if the caller falls too far behind and is evicted. Out closes
+// when the shell exits or on eviction; Exited and dropped tell which.
+func (t *Terminal) Attach() (snapshot []byte, out <-chan []byte, dropped <-chan struct{}, detach func()) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	v := make(chan []byte, viewerBacklog)
+	v := &viewer{
+		ch:      make(chan []byte, viewerBacklog),
+		dropped: make(chan struct{}),
+	}
 	if t.exited {
-		close(v)
+		close(v.ch)
 	} else {
 		t.viewers[v] = struct{}{}
 	}
-	return bytes.Clone(t.output), v, func() {
+	return bytes.Clone(t.output), v.ch, v.dropped, func() {
 		t.mu.Lock()
 		defer t.mu.Unlock()
 		if _, ok := t.viewers[v]; ok {
 			delete(t.viewers, v)
-			close(v)
+			close(v.ch)
 		}
 	}
 }

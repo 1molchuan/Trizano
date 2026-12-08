@@ -390,3 +390,104 @@ func TestMigrateTerminalShell(t *testing.T) {
 		t.Fatalf("terminals = %+v", terms)
 	}
 }
+
+func TestItemDetails(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "node.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	brief1 := &nodev1.Item{Id: "t1", Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+		Name: "Bash", Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED, Output: "head1", OutputTail: "tail1", OutputTotalBytes: 10000,
+	}}}
+	full1 := &nodev1.Item{Id: "t1", Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+		Name: "Bash", Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED, Output: strings.Repeat("a", 10000),
+	}}}
+	plain2 := &nodev1.Item{Id: "t2", Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+		Name: "Bash", Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED, Output: "short",
+	}}}
+	legacy3 := &nodev1.Item{Id: "t3", Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+		Name: "Bash", Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED, Output: strings.Repeat("z", 5000),
+	}}}
+	brief3 := &nodev1.Item{Id: "t3", Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+		Name: "Bash", Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED, Output: "head3", OutputTail: "tail3", OutputTotalBytes: 5000,
+	}}}
+
+	if err := cmp.Or(
+		st.PutItemWithDetail("s1", brief1, full1),
+		st.PutItem("s1", plain2),
+		st.PutItem("s1", legacy3),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SplitItems("s1", []ItemDetail{{Brief: brief3, Full: legacy3}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Brief rows live in items; full rows live in item_details; FullItems / ScanFullItems merge both.
+	items, err := st.Items("s1")
+	if err != nil || len(items) != 3 || !proto.Equal(items[0], brief1) || !proto.Equal(items[1], plain2) || !proto.Equal(items[2], brief3) {
+		t.Fatalf("Items = %v, err = %v", items, err)
+	}
+	details, err := st.ItemDetails("s1", []string{"t1", "t2", "t3"})
+	if err != nil || len(details) != 2 || !proto.Equal(details["t1"], full1) || !proto.Equal(details["t3"], legacy3) {
+		t.Fatalf("ItemDetails = %v, err = %v", details, err)
+	}
+	fulls, err := st.FullItems("s1", []string{"t1", "t2", "t3"})
+	if err != nil || len(fulls) != 3 || !proto.Equal(fulls["t1"], full1) || !proto.Equal(fulls["t2"], plain2) || !proto.Equal(fulls["t3"], legacy3) {
+		t.Fatalf("FullItems = %v, err = %v", fulls, err)
+	}
+	var scanned []*nodev1.Item
+	if err := st.ScanFullItems("s1", func(it *nodev1.Item) error {
+		scanned = append(scanned, it)
+		return nil
+	}); err != nil || len(scanned) != 3 || !proto.Equal(scanned[0], full1) || !proto.Equal(scanned[1], plain2) || !proto.Equal(scanned[2], legacy3) {
+		t.Fatalf("ScanFullItems = %v, err = %v", scanned, err)
+	}
+
+	// CopyItems for fork: all items (nil) and a subset.
+	if err := st.CopyItems("s1", "s2", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.Items("s2"); err != nil || len(got) != 3 || !proto.Equal(got[0], brief1) {
+		t.Fatalf("s2 Items = %v, err = %v", got, err)
+	}
+	if got, err := st.ItemDetails("s2", []string{"t1", "t3"}); err != nil || !proto.Equal(got["t1"], full1) || !proto.Equal(got["t3"], legacy3) {
+		t.Fatalf("s2 ItemDetails = %v, err = %v", got, err)
+	}
+	if err := st.CopyItems("s1", "s3", []string{"t1", "t2"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.Items("s3"); err != nil || len(got) != 2 || got[0].Id != "t1" || got[1].Id != "t2" {
+		t.Fatalf("s3 Items = %v, err = %v", got, err)
+	}
+	if got, err := st.ItemDetails("s3", []string{"t1", "t3"}); err != nil || len(got) != 1 || !proto.Equal(got["t1"], full1) {
+		t.Fatalf("s3 ItemDetails = %v, err = %v", got, err)
+	}
+
+	// DeleteItems clears both tables.
+	if err := st.DeleteItems("s1", []string{"t1"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.Items("s1"); err != nil || len(got) != 2 {
+		t.Fatalf("s1 Items after DeleteItems = %v, err = %v", got, err)
+	}
+	if got, err := st.ItemDetails("s1", []string{"t1", "t3"}); err != nil || len(got) != 1 || got["t1"] != nil {
+		t.Fatalf("s1 ItemDetails after DeleteItems = %v, err = %v", got, err)
+	}
+
+	// DeleteSession clears both tables without affecting other sessions.
+	if err := st.DeleteSession("s2"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.Items("s2"); err != nil || len(got) != 0 {
+		t.Fatalf("s2 Items after DeleteSession = %v, err = %v", got, err)
+	}
+	if got, err := st.ItemDetails("s2", []string{"t1", "t3"}); err != nil || len(got) != 0 {
+		t.Fatalf("s2 ItemDetails after DeleteSession = %v, err = %v", got, err)
+	}
+	if got, err := st.ItemDetails("s3", []string{"t1"}); err != nil || !proto.Equal(got["t1"], full1) {
+		t.Fatalf("s3 ItemDetails after deleting s2 = %v, err = %v", got, err)
+	}
+}

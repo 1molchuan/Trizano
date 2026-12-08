@@ -102,6 +102,34 @@ func TestStatusBinaryNumstat(t *testing.T) {
 	}
 }
 
+func TestStatusLargeUntracked(t *testing.T) {
+	dir := repo(t)
+	commit(t, dir, "first", map[string]string{"a.txt": "1\n"})
+	write(t, dir, "big.log", "")
+	if err := os.Truncate(filepath.Join(dir, "big.log"), maxCountedBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "small.txt", "1\n2\n3\n")
+
+	st, err := Status(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := byPath(st.Files)
+	want := map[string]*nodev1.GitFile{
+		"big.log":   {Path: "big.log", Unstaged: untracked},
+		"small.txt": {Path: "small.txt", Unstaged: untracked, Insertions: 3},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("files %v", st.Files)
+	}
+	for p, w := range want {
+		if !proto.Equal(got[p], w) {
+			t.Errorf("%s: %v, want %v", p, got[p], w)
+		}
+	}
+}
+
 func TestStatusConflict(t *testing.T) {
 	dir := repo(t)
 	commit(t, dir, "first", map[string]string{"x.txt": "base\n"})

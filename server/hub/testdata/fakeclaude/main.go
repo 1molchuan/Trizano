@@ -465,6 +465,11 @@ func reply(in *bufio.Scanner, turn int, text string) {
 	if strings.Contains(text, "edit") {
 		edit(msgID, turn)
 	}
+	if strings.Contains(text, "longtool") {
+		toolID := fmt.Sprintf("toolu_long_%d_%d", run, turn)
+		assistant(msgID, map[string]any{"type": "tool_use", "id": toolID, "name": "Bash", "input": map[string]any{"command": "cat big.log"}})
+		toolResult(toolID, "LONG-HEAD-"+strings.Repeat("0123456789abcdef", 400)+"-LONG-TAIL")
+	}
 	emit(map[string]any{
 		"type": "rate_limit_event",
 		"rate_limit_info": map[string]any{

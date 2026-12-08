@@ -17,6 +17,7 @@ import {
   type RateLimitAccount,
 } from "~/lib/rateLimits";
 import { cn } from "~/lib/utils";
+import { visibleInterval } from "~/lib/visibility";
 import { useAppStore } from "~/state/store";
 import { refreshRateLimits } from "~/state/sync";
 
@@ -26,10 +27,7 @@ export function useRateLimitsState() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => {
-    const id = setInterval(() => setNowMs(Date.now()), 60_000);
-    return () => clearInterval(id);
-  }, []);
+  useEffect(() => visibleInterval(() => setNowMs(Date.now()), 60_000), []);
 
   const accounts = useMemo(() => mergeRateLimits(nodes, nodeOrder, nowMs), [nodes, nodeOrder, nowMs]);
 

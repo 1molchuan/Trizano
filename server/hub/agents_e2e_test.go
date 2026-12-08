@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -96,6 +97,44 @@ func TestACPThroughHub(t *testing.T) {
 	// The probe sets each model; the session sets effort, then mode.
 	if n := len(sets); n < 2 || sets[n-2] != "effort=high" || sets[n-1] != "mode=plan" {
 		t.Errorf("set_config_option %v", sets)
+	}
+}
+
+// TestAntigravityPoolThroughHub sets the node's pool scope to ALL and verifies
+// two Antigravity sessions in separate workspaces share one agent process.
+func TestAntigravityPoolThroughHub(t *testing.T) {
+	bin := tools(t)
+	build(t, filepath.Join(bin, "agy"), "./testdata/fakeacp")
+	th := startHub(t, bin, hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	probedAgent(t, th, "antigravity", 11)
+
+	api := th.client("/nodes/" + th.local)
+	system := nodev1connect.NewSystemServiceClient(api)
+	if _, err := system.UpdateSettings(th.ctx, &nodev1.UpdateSettingsRequest{
+		Settings: &nodev1.NodeSettings{AgentPoolScope: nodev1.AgentPoolScope_AGENT_POOL_SCOPE_ALL},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	view1 := runSession(t, th, &nodev1.CreateSessionRequest{Agent: "antigravity", Text: "report-pid first"})
+	assertTurnEnd(t, view1)
+	view2 := runSession(t, th, &nodev1.CreateSessionRequest{Agent: "antigravity", Text: "report-pid second"})
+	assertTurnEnd(t, view2)
+
+	pidRe := regexp.MustCompile(`\[pid:(\d+)\]`)
+	pidOf := func(view *nodev1.GetSessionViewResponse) string {
+		for _, it := range view.Items {
+			if m := pidRe.FindStringSubmatch(it.GetText().GetText()); len(m) == 2 {
+				return m[1]
+			}
+		}
+		t.Fatalf("missing pid in view %v", view.Items)
+		return ""
+	}
+	pid1, pid2 := pidOf(view1), pidOf(view2)
+	if pid1 != pid2 {
+		t.Fatalf("antigravity sessions used different processes: pid %s vs %s", pid1, pid2)
 	}
 }
 

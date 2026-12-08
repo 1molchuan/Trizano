@@ -122,7 +122,19 @@ echo 'fs.inotify.max_user_instances=1024' | sudo tee /etc/sysctl.d/99-trizano-in
 sudo sysctl --system
 ```
 
-After raising the limit, click **Re-probe** (「重新探测」) under **Settings → Agents** (「设置 → 智能体」). Note also that once a Session sits idle for 30 minutes (no running Turns, background tasks, or activity), the Node automatically shuts down its idle agent subprocess to reclaim memory and inotify instances, resuming transparently on the next message.
+After raising the limit, click **Re-probe** (「重新探测」) under **Settings → Agents** (「设置 → 智能体」). Note also that once a resumable Session sits idle for 10 minutes (30 minutes for non-resumable connections, 30 seconds for delegated child Sessions; no running Turns, background tasks, pending prompts, or watches), the Node automatically shuts down its idle agent subprocess to reclaim memory and inotify instances, resuming transparently on the next message.
+
+### What does the "Agent process pooling" (「智能体进程合用」) setting do, and does it affect sandbox isolation?
+
+It lets multiple **Antigravity** or **Codex** sessions on the same machine share one background CLI process instead of spawning a separate process per session, saving substantial RAM (measured on Linux with real messages: `agy` 1.5.25 uses ~340 MB per dedicated process vs. **308 MB** for 4 sessions in 1 process; `codex` 0.172.0 uses **269 MB** PSS for 4 shared sessions vs. **473–720 MB** PSS across 4 separate processes). Claude Code, Pi, and other/custom ACP agents still run one process per session.
+
+- **Where to change it**: Web or Desktop **Settings → Agents** (「设置 → 智能体」), inside each machine's section (not configurable on Android). Three options: **None** (「不合用」), **Same repository (default)** (「同一个仓库（默认）」, grouping a Git repo with its worktrees), and **All** (「全部」). Changes apply to newly started processes. Shared processes exit 30 seconds after their last session closes and rotate after 16 sessions so retained memory stays bounded.
+- **Sandbox isolation**: **Antigravity's sandbox is process-level**—two Antigravity sessions sharing one process can read and write each other's directories (read-only sessions are still kept in a separate pool from writable ones). **Codex's sandbox is per-conversation**, so write boundaries remain isolated even when sharing a process. If you want strict sandbox isolation between Antigravity sessions, set pooling to **None** (「不合用」).
+
+### Why do edit diff cards only show a few lines around each change, and why do long tool outputs load on demand?
+
+- **Focused diff cards**: Edit cards render standard unified diffs with 3 lines of context around each change and real line numbers instead of embedding the entire file, keeping timelines readable and fast (and ensuring edits deep inside large files stay visible on Android). Click the file path on the card whenever you want to inspect the whole file.
+- **On-demand long outputs**: Very long tool outputs and oversized diffs are stored on the Node rather than kept in full in every live timeline event, which cuts Node memory and network traffic roughly in half. Short outputs show immediately; expanding a long output displays its start and end right away while fetching the full text automatically (with a retry button if the fetch fails).
 
 ---
 

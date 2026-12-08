@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -25,11 +27,15 @@ import (
 type Driver struct {
 	// Bin is the codex executable.
 	Bin string
+
+	mu    sync.Mutex
+	hosts map[poolKey]*host
 }
 
 // New runs command, or codex when it is empty.
 func New(command string) *Driver { return &Driver{Bin: cmp.Or(command, "codex")} }
 
+func (d *Driver) Shares() bool        { return true }
 func (d *Driver) Interactive() []string { return []string{d.Bin} }
 
 func (d *Driver) Agent(ctx context.Context) *nodev1.Agent {
@@ -46,7 +52,10 @@ func (d *Driver) Agent(ctx context.Context) *nodev1.Agent {
 }
 
 func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, error) {
-	p, err := proc.StartWithEnv(spec.Cwd, spec.Env, d.Bin, "app-server")
+	if spec.Pool != "" {
+		return d.startPooled(spec)
+	}
+	p, err := proc.StartWithEnv(spec.Cwd, slices.Concat(spec.Env, spec.SessionEnv), d.Bin, "app-server")
 	if err != nil {
 		return nil, err
 	}
@@ -67,14 +76,21 @@ type process interface {
 }
 
 type conn struct {
-	connID string
-	p      process
-	peer   *rpc.Peer
-	spec   driver.Spec
-	events chan driver.Event
-	err    error
+	connID   string
+	host     *host
+	peer     *rpc.Peer
+	spec     driver.Spec
+	events   chan driver.Event
+	inbox    *inbox
+	ctx      context.Context
+	cancel   context.CancelFunc
+	dropEmit chan struct{}
+	dropOnce sync.Once
+	closeOnce sync.Once
+	started  bool
+	err      error
 
-	// emitters counts the goroutines besides run that may emit; run closes
+	// emitters counts the goroutines besides serve that may emit; serve closes
 	// events only after they are done.
 	emitters sync.WaitGroup
 	emitMu   sync.Mutex
@@ -88,6 +104,7 @@ type conn struct {
 	summary     string
 
 	mu         sync.Mutex
+	exitErr    error
 	settings   driver.Settings
 	pending    map[string]pending // prompt item id → request
 	turnID     string
@@ -96,7 +113,7 @@ type conn struct {
 	tasks      map[string]*nodev1.Task // by the agent's id, see tasks.go
 	outputs    map[string]*tail        // command item id → output, of running commands and tasks
 
-	// Owned by the run goroutine.
+	// Owned by the serve goroutine.
 	items            map[string]*nodev1.Item
 	reasoningSummary map[string]bool // reasoning item ids that received summaryTextDelta
 	usage            tokenUsage      // of the last model call in this turn
@@ -114,13 +131,18 @@ type pending struct {
 	reply    func(prompt *nodev1.Prompt, option string) (any, error)
 }
 
-func newConn(p process, spec driver.Spec) *conn {
+func newConnForHost(h *host, spec driver.Spec) *conn {
+	ctx, cancel := context.WithCancel(context.Background())
 	return &conn{
 		connID:   ids.New()[:8],
-		p:        p,
-		peer:     rpc.New(p, p.Exited(), ""),
+		host:     h,
+		peer:     h.peer,
 		spec:     spec,
 		events:   make(chan driver.Event, 256),
+		inbox:    newInbox(),
+		ctx:      ctx,
+		cancel:   cancel,
+		dropEmit: make(chan struct{}),
 		ready:    make(chan struct{}),
 		settings: spec.Settings,
 		pending:  make(map[string]pending),
@@ -130,32 +152,80 @@ func newConn(p process, spec driver.Spec) *conn {
 	}
 }
 
+func newConn(p process, spec driver.Spec) *conn {
+	return newHost(p, nil, poolKey{}, false).openLocked(spec)
+}
+
 func start(p process, spec driver.Spec) *conn {
-	c := newConn(p, spec)
-	go c.run()
-	c.goEmit(c.handshake)
+	h := newHost(p, nil, poolKey{}, false)
+	c := h.openLocked(spec)
+	h.start()
+	c.start()
 	return c
+}
+
+func (c *conn) start() {
+	c.started = true
+	go c.serve()
+	c.goEmit(c.handshake)
 }
 
 func (c *conn) Events() <-chan driver.Event { return c.events }
 func (c *conn) Err() error                  { return c.err }
 
-func (c *conn) run() {
-	readErr := c.p.ReadLines(c.handle)
-	if readErr != nil {
-		c.p.Close()
+func (c *conn) serve() {
+	for {
+		msg, ok := c.inbox.pop()
+		if !ok || c.isDropping() {
+			break
+		}
+		if msg.id != nil {
+			if err := c.Request(msg.id, msg.method, msg.params); err != nil {
+				slog.Debug("codex request error", "method", msg.method, "err", err)
+			}
+		} else {
+			if err := c.Notification(msg.method, msg.params); err != nil {
+				slog.Debug("codex notification error", "method", msg.method, "err", err)
+			}
+		}
 	}
-	waitErr := c.p.Wait()
 	c.emitMu.Lock()
 	c.emitDone = true
 	c.emitMu.Unlock()
 	c.emitters.Wait()
-	c.err = errors.Join(c.readyErr, readErr, waitErr)
+	c.mu.Lock()
+	exitErr := c.exitErr
+	c.mu.Unlock()
+	c.err = errors.Join(c.readyErr, exitErr)
 	close(c.events)
 }
 
+func (c *conn) hostExited(err error) {
+	c.cancel()
+	c.mu.Lock()
+	if c.exitErr == nil {
+		c.exitErr = err
+	}
+	c.mu.Unlock()
+	c.inbox.close()
+}
+
+func (c *conn) stopEmit() {
+	c.dropOnce.Do(func() { close(c.dropEmit) })
+	c.inbox.close()
+}
+
+func (c *conn) isDropping() bool {
+	select {
+	case <-c.dropEmit:
+		return true
+	default:
+		return false
+	}
+}
+
 // goEmit runs f on its own goroutine, which may emit until f returns. Once
-// run stopped waiting for emitters there is no one to tell, and f does not run.
+// serve stopped waiting for emitters there is no one to tell, and f does not run.
 func (c *conn) goEmit(f func()) {
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()
@@ -170,13 +240,12 @@ func (c *conn) goEmit(f func()) {
 }
 
 func (c *conn) handshake() {
-	ctx, cancel := context.WithTimeout(context.Background(), handshakeTimeout)
-	defer cancel()
-	res, err := c.startThread(ctx)
+	res, err := c.startThread()
 	if err != nil {
 		c.readyErr = err
 		close(c.ready)
-		c.p.Close()
+		c.host.detach(c)
+		c.inbox.close()
 		return
 	}
 	close(c.ready)
@@ -185,10 +254,17 @@ func (c *conn) handshake() {
 	c.loadSkills()
 }
 
-func (c *conn) startThread(ctx context.Context) (*threadResponse, error) {
-	if err := initialize(ctx, c.peer); err != nil {
-		return nil, err
+func (c *conn) startThread() (*threadResponse, error) {
+	select {
+	case <-c.host.initReady:
+		if c.host.initErr != nil {
+			return nil, c.host.initErr
+		}
+	case <-c.ctx.Done():
+		return nil, c.ctx.Err()
 	}
+	ctx, cancel := context.WithTimeout(c.ctx, handshakeTimeout)
+	defer cancel()
 	var cfg configReadResponse
 	if err := callInto(ctx, c.peer, "config/read", configReadParams{Cwd: c.spec.Cwd}, &cfg); err != nil {
 		return nil, err
@@ -196,12 +272,14 @@ func (c *conn) startThread(ctx context.Context) (*threadResponse, error) {
 	method := "thread/start"
 	if c.spec.Resume != "" {
 		method = "thread/resume"
+		c.host.registerThread(c.spec.Resume, c)
 	}
 	var res threadResponse
-	if err := callInto(ctx, c.peer, method, threadParams(c.spec.Cwd, c.spec.Resume, c.spec.Settings), &res); err != nil {
+	if err := callInto(ctx, c.peer, method, threadParams(c.spec), &res); err != nil {
 		return nil, err
 	}
 	c.threadID, c.threadModel = res.Thread.ID, res.Model
+	c.host.registerThread(c.threadID, c)
 	c.summary = "auto"
 	if cfg.Config.ModelReasoningSummary != nil {
 		c.summary = *cfg.Config.ModelReasoningSummary
@@ -246,8 +324,8 @@ func (c *conn) Send(in driver.Input) error {
 		s := c.settings
 		c.mu.Unlock()
 		method, params := c.turnRequest(in, s)
-		raw, err := c.peer.Call(method, params)
-		if errors.Is(err, rpc.ErrExited) {
+		raw, err := c.peer.CallContext(c.ctx, method, params)
+		if errors.Is(err, rpc.ErrExited) || errors.Is(err, context.Canceled) {
 			// The session ends the turn of an agent that exited, and tells why.
 			return
 		}
@@ -265,10 +343,10 @@ func (c *conn) Send(in driver.Input) error {
 	return nil
 }
 
-// Interrupt stops the turn, or the process while the thread is not open yet.
+// Interrupt stops the turn, or this conversation while its thread is not open yet.
 func (c *conn) Interrupt() error {
 	if !c.handshaken() {
-		return c.p.Close()
+		return c.Close()
 	}
 	c.mu.Lock()
 	turnID := ""
@@ -277,7 +355,7 @@ func (c *conn) Interrupt() error {
 	}
 	c.mu.Unlock()
 	c.goEmit(func() {
-		if _, err := c.peer.Call("turn/interrupt", turnInterruptParams{ThreadID: c.threadID, TurnID: turnID}); err != nil {
+		if _, err := c.peer.CallContext(c.ctx, "turn/interrupt", turnInterruptParams{ThreadID: c.threadID, TurnID: turnID}); err != nil && !errors.Is(err, context.Canceled) {
 			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_ERROR, "中断失败："+err.Error()))
 		}
 	})
@@ -385,7 +463,7 @@ func (c *conn) Apply(s driver.Settings) <-chan error {
 		c.mu.Lock()
 		threadModel := c.threadModel
 		c.mu.Unlock()
-		if _, err := c.peer.Call("thread/settings/update", settingsParams(c.threadID, s, threadModel)); err != nil {
+		if _, err := c.peer.CallContext(c.ctx, "thread/settings/update", settingsParams(c.threadID, s, threadModel)); err != nil {
 			var rpcErr *rpc.Error
 			if errors.As(err, &rpcErr) && rpcErr.Code == rpc.MethodNotFound {
 				c.keep(s)
@@ -407,7 +485,27 @@ func (c *conn) keep(s driver.Settings) {
 	c.mu.Unlock()
 }
 
-func (c *conn) Close() error { return c.p.Close() }
+func (c *conn) Resumable() bool { return true }
+
+func (c *conn) Close() error {
+	c.closeOnce.Do(func() {
+		if c.host.shared && c.handshaken() {
+			c.mu.Lock()
+			active, turnID := c.turnActive, c.turnID
+			c.mu.Unlock()
+			ctx, cancel := context.WithTimeout(context.Background(), closeRPCTimeout)
+			if active {
+				_, _ = c.peer.CallContext(ctx, "turn/interrupt", turnInterruptParams{ThreadID: c.threadID, TurnID: turnID})
+			}
+			_, _ = c.peer.CallContext(ctx, "thread/unsubscribe", threadRef{ThreadID: c.threadID})
+			cancel()
+		}
+		c.cancel()
+		c.host.detach(c)
+		c.stopEmit()
+	})
+	return nil
+}
 
 func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	c.mu.Lock()
@@ -423,6 +521,7 @@ func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	c.mu.Lock()
 	delete(c.pending, prompt.Id)
 	c.mu.Unlock()
+	c.host.clearRequest(req.request)
 	return c.peer.Reply(req.request, res)
 }
 
@@ -439,13 +538,23 @@ func (c *conn) endTurn() {
 	c.mu.Unlock()
 }
 
-func (c *conn) emit(ev driver.Event) { c.events <- ev }
+func (c *conn) emit(ev driver.Event) {
+	select {
+	case c.events <- ev:
+	case <-c.dropEmit:
+	}
+}
 
 func (c *conn) emitItem(it *nodev1.Item) {
 	c.emit(driver.Upsert{Item: proto.Clone(it).(*nodev1.Item)})
 }
 
-func (c *conn) handle(line []byte) error { return c.peer.Dispatch(line, c) }
+func (c *conn) handle(line []byte) error {
+	if c.started {
+		return c.host.handle(line)
+	}
+	return c.peer.Dispatch(line, c)
+}
 
 // Notification handles what Codex reports about the thread. Subagents run
 // in threads of their own, whose turns only tell how their tasks fare.
@@ -477,6 +586,7 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 			return err
 		}
 		c.endTurn()
+		c.pruneItems()
 		turnUsage := c.finishTurnUsage()
 		c.emit(driver.TurnEnded{Err: turnErr(n.Turn, c.failure), Usage: turnUsage})
 		c.usage, c.failure = tokenUsage{}, ""
@@ -671,6 +781,9 @@ func (c *conn) agentNotification(threadID, method string, params json.RawMessage
 			return err
 		}
 		c.agentTurn(threadID, n.Turn.Status)
+		if method == "turn/completed" {
+			c.pruneItems()
+		}
 		return nil
 	case "item/started", "item/completed":
 		t := c.task(threadID)
@@ -743,6 +856,35 @@ func (c *conn) agentNotification(threadID, method string, params json.RawMessage
 func (c *conn) delta(itemID, text string) {
 	if _, ok := c.items[itemID]; ok {
 		c.emit(driver.Delta{Item: itemID, Text: text})
+	}
+}
+
+// pruneItems drops finished items once a turn ends, keeping running tools,
+// subagent parent tools, still-streaming items, and pending prompts.
+func (c *conn) pruneItems() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id, it := range c.items {
+		switch b := it.Body.(type) {
+		case *nodev1.Item_Tool:
+			if b.Tool.Status != nodev1.ToolStatus_TOOL_STATUS_RUNNING && b.Tool.Kind != nodev1.ToolKind_TOOL_KIND_TASK {
+				delete(c.items, id)
+			}
+		case *nodev1.Item_Text:
+			if !b.Text.Streaming {
+				delete(c.items, id)
+			}
+		case *nodev1.Item_Reasoning:
+			if !b.Reasoning.Streaming {
+				delete(c.items, id)
+			}
+		case *nodev1.Item_Prompt:
+			if _, ok := c.pending[id]; !ok {
+				delete(c.items, id)
+			}
+		default:
+			delete(c.items, id)
+		}
 	}
 }
 

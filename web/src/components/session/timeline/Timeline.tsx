@@ -77,6 +77,8 @@ export function followsEnd(was: boolean, top: number, lastTop: number, gap: numb
 export function Timeline(props: {
   nodeId: string;
   session: Session;
+  /** Real session resource name when session.name is synthetic (native subagent overlay). */
+  detailSessionName?: string;
   agent: Agent | undefined;
   items: Item[] | undefined;
   /** Turns before the items that were not loaded. */
@@ -106,6 +108,7 @@ export function Timeline(props: {
   const {
     nodeId,
     session,
+    detailSessionName = session.name,
     items,
     earlier,
     onLoadEarlier,
@@ -258,6 +261,7 @@ export function Timeline(props: {
     () => ({
       nodeId,
       session,
+      detailSessionName,
       onAnswer,
       onHandoff,
       onFork,
@@ -276,6 +280,7 @@ export function Timeline(props: {
     [
       nodeId,
       session,
+      detailSessionName,
       onAnswer,
       onHandoff,
       onFork,

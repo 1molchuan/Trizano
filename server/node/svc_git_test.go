@@ -52,6 +52,7 @@ func (c *holdingConn) Apply(driver.Settings) <-chan error {
 	return ch
 }
 func (c *holdingConn) Interrupt() error { return c.Close() }
+func (c *holdingConn) Resumable() bool  { return true }
 func (c *holdingConn) Close() error     { c.once.Do(func() { close(c.events) }); return nil }
 
 func openGitTestNode(t *testing.T) *Node {

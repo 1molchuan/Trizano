@@ -54,6 +54,7 @@ func (c *steerFakeConn) Apply(driver.Settings) <-chan error {
 	ch <- nil
 	return ch
 }
+func (c *steerFakeConn) Resumable() bool { return true }
 func (c *steerFakeConn) Close() error {
 	c.closeOnce.Do(func() { close(c.events) })
 	return nil

@@ -13,6 +13,7 @@ import { SessionState, type Session } from "@trizano/proto/node/v1/session";
 import { formatLiveDuration } from "~/lib/format";
 import { useUnseenCompletion } from "~/lib/seen";
 import { cn } from "~/lib/utils";
+import { visibleInterval } from "~/lib/visibility";
 import { timelineKey, useAppStore } from "~/state/store";
 
 export type SessionStatus = "waiting" | "approval" | "question" | "plan" | "parentHandling" | "working" | "failed" | "completed";
@@ -87,13 +88,13 @@ export function AggregateDot({ kind, className }: { kind: keyof typeof AGGREGATE
 // One 1-second clock shared by every running session row and header.
 const secondClock = new Set<() => void>();
 let secondNow = Date.now();
-let secondTimer: ReturnType<typeof setInterval> | undefined;
+let stopSecond: (() => void) | undefined;
 
 function subscribeSecond(listener: () => void) {
   secondClock.add(listener);
-  if (!secondTimer) {
+  if (!stopSecond) {
     secondNow = Date.now();
-    secondTimer = setInterval(() => {
+    stopSecond = visibleInterval(() => {
       secondNow = Date.now();
       for (const l of secondClock) l();
     }, 1_000);
@@ -101,8 +102,8 @@ function subscribeSecond(listener: () => void) {
   return () => {
     secondClock.delete(listener);
     if (secondClock.size > 0) return;
-    clearInterval(secondTimer);
-    secondTimer = undefined;
+    stopSecond?.();
+    stopSecond = undefined;
   };
 }
 

@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -23,6 +25,7 @@ import (
 	"github.com/1molchuan/trizano/server/internal/pricing"
 	"github.com/1molchuan/trizano/server/node/driver"
 	"github.com/1molchuan/trizano/server/node/session/discussion"
+	"github.com/1molchuan/trizano/server/node/store"
 )
 
 var errStopped = connect.NewError(connect.CodeNotFound, "session was deleted")
@@ -42,19 +45,32 @@ type command struct {
 }
 
 // timelineIdle is how long a session without an agent process keeps its
-// timeline in memory after it was last asked for anything.
-var timelineIdle = 5 * time.Minute
+// timeline in memory after it was last asked for anything. Two minutes covers
+// quick tab switches and follow-up reads while dropping megabyte-scale
+// histories promptly once the user moves on.
+var timelineIdle = 2 * time.Minute
 
-// agentIdle is how long a session out of a turn, with no task running, keeps
-// its agent process after the agent last reported or the session was last
-// asked for anything. The next message starts the agent again from its handle.
-var agentIdle = 30 * time.Minute
+// agentIdle is how long a resumable agent process stays alive after its last
+// activity: measured ~290 MB per claude and ~580 MB per agy process, so 10m
+// reclaims memory promptly while keeping back-to-back turns warm.
+var agentIdle = 10 * time.Minute
+
+// nonResumableAgentIdle preserves the legacy 30m idle window for connections
+// that cannot resume without losing conversation context.
+var nonResumableAgentIdle = 30 * time.Minute
+
+// childAgentIdle is the grace window after a delegated child session's turn
+// ends and its watch callback is delivered to the parent, leaving room for an
+// immediate follow-up before releasing the agent process.
+var childAgentIdle = 30 * time.Second
 
 // Session is one conversation. Its fields after mgr are owned by the run
 // goroutine; every other goroutine goes through do.
 type Session struct {
 	mgr      *Manager
 	id       string
+	agent    string
+	running  atomic.Bool
 	cmds     chan command
 	quit     chan struct{}
 	stopped  chan struct{}
@@ -83,9 +99,12 @@ type Session struct {
 	idle *time.Timer
 	// agentIdle fires once the agent process was left alone for agentIdle.
 	agentIdle        *time.Timer
+	childGrace       bool
+	sessionAllows    map[string]bool
 	driverToSession  map[string]string
 	sessionToDriver  map[string]string
 	conn             driver.Conn
+	sessionCLI       string
 	turn             string
 	turnReadOnly     bool
 	turnIDBySeq      map[int64]string
@@ -106,6 +125,9 @@ type Session struct {
 	// is to be. See delta.
 	streamed []*streamedText
 	flushDue *time.Timer
+	// cappedTools holds head+rolling-tail buffers for tool items whose streamed
+	// output exceeded maxToolOutputBytes and stopped emitting ItemDelta events.
+	cappedTools map[string]*cappedToolStream
 
 	// T3code-style automatic title generation state (owned by run goroutine).
 	titleLocked      bool
@@ -120,6 +142,7 @@ func newSession(m *Manager, data *nodev1.Session, handle, pendingContext string,
 	s := &Session{
 		mgr:            m,
 		id:             idOf(data.Name),
+		agent:          data.Agent,
 		cmds:           make(chan command),
 		quit:           make(chan struct{}),
 		stopped:        make(chan struct{}),
@@ -128,8 +151,10 @@ func newSession(m *Manager, data *nodev1.Session, handle, pendingContext string,
 		pendingContext: pendingContext,
 		tasks:          make(map[string]*nodev1.Task, len(tasks)),
 		idle:           time.NewTimer(timelineIdle),
-		agentIdle:      time.NewTimer(agentIdle),
+		agentIdle:      time.NewTimer(nonResumableAgentIdle),
+		sessionAllows:  make(map[string]bool),
 	}
+	s.running.Store(data.State == nodev1.SessionState_SESSION_STATE_RUNNING)
 	for _, t := range tasks {
 		s.tasks[taskID(t.Name)] = t
 	}
@@ -137,12 +162,26 @@ func newSession(m *Manager, data *nodev1.Session, handle, pendingContext string,
 }
 
 // wake reads the timeline from the store unless the session holds it, and
-// puts off forgetting it.
+// puts off forgetting it. Legacy full tool items are split into items +
+// item_details in one transaction so awake memory holds only brief items.
 func (s *Session) wake() error {
 	if s.index == nil {
 		items, err := s.mgr.store.Items(s.id)
 		if err != nil {
 			return err
+		}
+		var splits []store.ItemDetail
+		for i, it := range items {
+			fillDiffStats(it)
+			if brief, ok := abbreviateItem(it); ok {
+				splits = append(splits, store.ItemDetail{Brief: brief, Full: it})
+				items[i] = brief
+			}
+		}
+		if len(splits) > 0 {
+			if err := s.mgr.store.SplitItems(s.id, splits); err != nil {
+				return err
+			}
 		}
 		s.items, s.index = items, make(map[string]int, len(items))
 		for i, it := range items {
@@ -150,7 +189,9 @@ func (s *Session) wake() error {
 		}
 	}
 	s.idle.Reset(timelineIdle)
-	s.agentIdle.Reset(agentIdle)
+	if s.conn != nil {
+		s.agentIdle.Reset(s.agentIdleDuration())
+	}
 	return nil
 }
 
@@ -169,6 +210,7 @@ func (s *Session) save() {
 
 // sleep forgets the timeline, which the store holds.
 func (s *Session) sleep() {
+	s.flushCappedTools()
 	s.save()
 	s.items, s.index = nil, nil
 }
@@ -296,9 +338,11 @@ func (s *Session) run() {
 		case <-idle:
 			s.sleep()
 		case <-agentIdled:
-			if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING && !s.taskRunning() {
+			if !s.agentCloseBlocked() {
 				s.closeConn()
 				s.sleep()
+			} else {
+				s.agentIdle.Reset(s.agentIdleDuration())
 			}
 		case <-s.quit:
 			if s.pendingEdit != nil {
@@ -311,6 +355,7 @@ func (s *Session) run() {
 			// What an agent streamed into a turn that ends here is stored
 			// like that of a turn that ended.
 			s.flushStreamed()
+			s.flushCappedTools()
 			s.save()
 			return
 		}
@@ -320,7 +365,6 @@ func (s *Session) run() {
 // onEvent takes what the agent reported; ok is false once its process exited.
 func (s *Session) onEvent(ev driver.Event, ok bool) {
 	s.idle.Reset(timelineIdle)
-	s.agentIdle.Reset(agentIdle)
 	if !ok {
 		s.flushStreamed()
 		s.connExited()
@@ -330,6 +374,9 @@ func (s *Session) onEvent(ev driver.Event, ok bool) {
 		s.flushStreamed()
 	}
 	s.apply(ev)
+	if s.conn != nil {
+		s.agentIdle.Reset(s.agentIdleDuration())
+	}
 }
 
 // drainEvents takes what the agent already reported before a command runs,
@@ -450,16 +497,27 @@ func (s *Session) pendingQuestionSummariesLocked() []*nodev1.PendingQuestionSumm
 	return out
 }
 
-// View returns the session and its whole timeline at one revision.
-// View is the session's timeline: all of it, or with lastTurns > 0 the last
-// that many turns, from the first item of the earliest on, without the
-// items of earlier turns that came later (their subagents' steps).
+// View returns the session's timeline with full (unabbreviated) tool items.
 func (s *Session) View(ctx context.Context, lastTurns int) (*nodev1.GetSessionViewResponse, error) {
+	return s.GetView(ctx, lastTurns, false)
+}
+
+// GetView is the session's timeline: all of it, or with lastTurns > 0 the last
+// that many turns, from the first item of the earliest on, without the items of
+// earlier turns that came later (their subagents' steps). When briefTools is
+// false, abbreviated tool items are hydrated from item_details.
+func (s *Session) GetView(ctx context.Context, lastTurns int, briefTools bool) (*nodev1.GetSessionViewResponse, error) {
 	var view *nodev1.GetSessionViewResponse
-	err := s.do(ctx, func() error {
+	err := s.look(ctx, func() error {
 		view = &nodev1.GetSessionViewResponse{
 			Session:  proto.Clone(s.data).(*nodev1.Session),
 			Commands: cloneCommands(s.commands),
+		}
+		if lastTurns > 0 && s.index == nil && s.conn == nil {
+			return s.viewTailFromStore(lastTurns, briefTools, view)
+		}
+		if err := s.wake(); err != nil {
+			return err
 		}
 		// The view leaves out the items of earlier turns: those before the
 		// first of the last turns, and their subagents' later steps.
@@ -494,28 +552,183 @@ func (s *Session) View(ctx context.Context, lastTurns int) (*nodev1.GetSessionVi
 		if view.EarlierTurns > 0 {
 			view.EarlierChanges = changeTotals(left)
 		}
+		if !briefTools {
+			return s.hydrateItems(view.Items)
+		}
 		return nil
 	})
 	return view, err
+}
+
+// viewTailFromStore fills view with the last lastTurns turns by streaming
+// stored items through a bounded window so sleeping sessions stay asleep.
+func (s *Session) viewTailFromStore(lastTurns int, briefTools bool, view *nodev1.GetSessionViewResponse) error {
+	type turnStart struct {
+		id    string
+		start int
+	}
+	var (
+		window  []*nodev1.Item
+		active  []turnStart
+		seen    = map[string]bool{}
+		earlier = map[string]bool{}
+		totals  = &nodev1.FileChangeTotals{}
+	)
+	err := s.mgr.store.ScanItems(s.id, func(it *nodev1.Item) error {
+		fillDiffStats(it)
+		if briefTools {
+			it, _ = abbreviateItem(it)
+		}
+		if t, ok := turnOf(it); ok && !seen[t] {
+			seen[t] = true
+			active = append(active, turnStart{id: t, start: len(window)})
+			if len(active) > lastTurns {
+				earlier[active[0].id] = true
+				shift := active[1].start
+				for _, old := range window[:shift] {
+					addChangeTotals(totals, old)
+				}
+				rem := len(window) - shift
+				copy(window, window[shift:])
+				clear(window[rem:])
+				window = window[:rem]
+				copy(active, active[1:])
+				active = active[:len(active)-1]
+				for i := range active {
+					active[i].start -= shift
+				}
+			}
+		}
+		window = append(window, it)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if len(earlier) > 0 {
+		view.EarlierTurns = int32(len(earlier))
+		for _, it := range window {
+			if earlier[it.Turn] {
+				addChangeTotals(totals, it)
+			} else {
+				view.Items = append(view.Items, it)
+			}
+		}
+		view.EarlierChanges = totals
+	} else {
+		view.Items = window
+	}
+	if !briefTools {
+		return s.hydrateItems(view.Items)
+	}
+	return nil
+}
+
+// hydrateItems replaces abbreviated items in slice with their full rows from
+// item_details.
+func (s *Session) hydrateItems(items []*nodev1.Item) error {
+	var briefIDs []string
+	for _, it := range items {
+		if IsBriefItem(it) {
+			briefIDs = append(briefIDs, it.Id)
+		}
+	}
+	if len(briefIDs) == 0 {
+		return nil
+	}
+	details, err := s.mgr.store.ItemDetails(s.id, briefIDs)
+	if err != nil {
+		return err
+	}
+	for i, it := range items {
+		if full, ok := details[it.Id]; ok {
+			fillDiffStats(full)
+			items[i] = full
+		}
+	}
+	return nil
+}
+
+// ItemDetails returns the full (unabbreviated) items for itemIDs without
+// waking a sleeping session.
+func (s *Session) ItemDetails(ctx context.Context, itemIDs []string) ([]*nodev1.Item, error) {
+	if len(itemIDs) == 0 {
+		return nil, nil
+	}
+	var out []*nodev1.Item
+	err := s.look(ctx, func() error {
+		if s.index != nil {
+			details, err := s.mgr.store.ItemDetails(s.id, itemIDs)
+			if err != nil {
+				return err
+			}
+			for _, id := range itemIDs {
+				if full, ok := details[id]; ok {
+					fillDiffStats(full)
+					out = append(out, full)
+				} else if i, ok := s.index[id]; ok {
+					out = append(out, proto.Clone(s.items[i]).(*nodev1.Item))
+				}
+			}
+			return nil
+		}
+		fulls, err := s.mgr.store.FullItems(s.id, itemIDs)
+		if err != nil {
+			return err
+		}
+		for _, id := range itemIDs {
+			if full, ok := fulls[id]; ok {
+				fillDiffStats(full)
+				out = append(out, full)
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// SearchItems searches the entire session timeline (including full tool outputs
+// and earlier turns) in timeline order without waking a sleeping session.
+func (s *Session) SearchItems(ctx context.Context, query string, reasoning bool) ([]string, error) {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return nil, nil
+	}
+	var ids []string
+	err := s.look(ctx, func() error {
+		return s.mgr.store.ScanFullItems(s.id, func(it *nodev1.Item) error {
+			if s.unsaved[it.Id] {
+				if i, ok := s.index[it.Id]; ok {
+					it = s.items[i]
+				}
+			}
+			if !reasoning && it.ParentToolId == "" && it.GetReasoning() != nil {
+				return nil
+			}
+			if itemMatchesQuery(it, q) {
+				ids = append(ids, it.Id)
+			}
+			return nil
+		})
+	})
+	return ids, err
 }
 
 // changeTotals sums the file changes of the items' tool calls.
 func changeTotals(items []*nodev1.Item) *nodev1.FileChangeTotals {
 	t := &nodev1.FileChangeTotals{}
 	for _, it := range items {
-		for _, c := range it.GetTool().GetFileChanges().GetChanges() {
-			t.Paths = append(slices.DeleteFunc(t.Paths, func(p string) bool { return p == c.Path }), c.Path)
-			for line := range strings.SplitSeq(c.UnifiedDiff, "\n") {
-				switch {
-				case strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++"):
-					t.Additions++
-				case strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---"):
-					t.Deletions++
-				}
-			}
-		}
+		addChangeTotals(t, it)
 	}
 	return t
+}
+
+func addChangeTotals(t *nodev1.FileChangeTotals, it *nodev1.Item) {
+	for _, c := range it.GetTool().GetFileChanges().GetChanges() {
+		t.Paths = append(slices.DeleteFunc(t.Paths, func(p string) bool { return p == c.Path }), c.Path)
+		t.Additions += c.Additions
+		t.Deletions += c.Deletions
+	}
 }
 
 func (s *Session) Send(ctx context.Context, text string, attachmentIDs []string) error {
@@ -574,7 +787,7 @@ func (s *Session) SendWatchNotice(ctx context.Context, callbacks []*nodev1.Watch
 			busy = true
 			return nil
 		}
-		return s.beginTurnLocked(ctx, FormatWatchNotice(filtered), nil, filtered, false)
+		return s.beginTurnLocked(ctx, "", nil, filtered, false)
 	})
 	return busy, err
 }
@@ -728,7 +941,7 @@ func (s *Session) steerLocked(text string, resolved []driver.Attachment) error {
 	}
 	promptText := text
 	if s.data.Agent != DiscussionAgentID {
-		promptText = RewriteDelegationMentions(text, s.mgr.KnownAgents(), s.mgr.RegisteredAgents())
+		promptText = RewriteDelegationMentions(text, s.mgr.KnownAgents(), s.mgr.RegisteredAgents(), s.sessionCLI)
 	}
 	if pinBlock != "" {
 		if promptText != "" {
@@ -822,12 +1035,18 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 		s.closeConn()
 	}
 	s.restart = false
+	s.childGrace = false
 	if s.conn == nil {
 		if err := s.startConn(ctx); err != nil {
 			s.data.LastTurnOutcome = nodev1.TurnOutcome_TURN_OUTCOME_FAILED
 			s.setState(nodev1.SessionState_SESSION_STATE_FAILED, err.Error())
 			return connect.NewError(connect.CodeFailedPrecondition, err.Error())
 		}
+	} else {
+		s.agentIdle.Reset(s.agentIdleDuration())
+	}
+	if len(callbacks) > 0 && text == "" {
+		text = FormatWatchNotice(callbacks, s.sessionCLI)
 	}
 	s.openTurnLocked(ctx)
 	var pbAttachments []*nodev1.Attachment
@@ -851,17 +1070,18 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 
 	promptText := text
 	if len(callbacks) == 0 && s.data.Agent != DiscussionAgentID && !skipMentionRewrite {
-		promptText = RewriteDelegationMentions(promptText, s.mgr.KnownAgents(), s.mgr.RegisteredAgents())
+		promptText = RewriteDelegationMentions(promptText, s.mgr.KnownAgents(), s.mgr.RegisteredAgents(), s.sessionCLI)
 	}
 	// Lazily prepend handoff context on the first non-slash user message;
 	// UserMessage above keeps only the clean user text for UI replay.
 	// Only clear pendingContext after Send succeeds so a failed turn never loses it.
 	consumePending := s.pendingContext != "" && !strings.HasPrefix(strings.TrimSpace(text), "/")
 	if consumePending {
+		ctxBlock := rewriteHandoffCLI(s.pendingContext, s.sessionCLI)
 		if promptText != "" {
-			promptText = s.pendingContext + "\n\n" + promptText
+			promptText = ctxBlock + "\n\n" + promptText
 		} else {
-			promptText = s.pendingContext
+			promptText = ctxBlock
 		}
 	}
 	if pinBlock != "" {
@@ -1028,7 +1248,9 @@ func (s *Session) startConn(ctx context.Context) error {
 		}
 		s.driverToSession = nil
 		s.sessionToDriver = nil
+		s.childGrace = false
 		s.conn = conn
+		s.agentIdle.Reset(s.agentIdleDuration())
 		return nil
 	}
 	cwd := s.data.WorktreePath
@@ -1043,21 +1265,42 @@ func (s *Session) startConn(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	conn, err := s.mgr.driver(s.data.Agent).Start(ctx, driver.Spec{
-		Cwd:      cwd,
-		Resume:   cmp.Or(s.handle, s.forkFrom),
-		Fork:     s.handle == "" && s.forkFrom != "",
-		ResumeAt: s.resumeAt,
-		ReadOnly: s.data.ReadOnly,
-		Settings: effective(agent, settings(s.data)),
-		Env:      s.mgr.sessionEnv(s.data.Name, int(s.data.GetParent().GetHopCount())),
+	d := s.mgr.driver(s.data.Agent)
+	env, sessionEnv := s.mgr.sessionEnv(s.data.Name, int(s.data.GetParent().GetHopCount()))
+	pool := s.mgr.poolKey(ctx, d, cwd)
+	var sessionCLI string
+	if pool != "" && len(env) > 0 && s.mgr.NodeRoot() != "" {
+		var err error
+		sessionCLI, err = writeSessionCLI(filepath.Join(s.mgr.NodeRoot(), "orch", "s", s.id), slices.Concat(env, sessionEnv))
+		if err != nil {
+			return err
+		}
+	}
+	conn, err := d.Start(ctx, driver.Spec{
+		Cwd:           cwd,
+		Resume:        cmp.Or(s.handle, s.forkFrom),
+		Fork:          s.handle == "" && s.forkFrom != "",
+		ResumeAt:      s.resumeAt,
+		ReadOnly:      s.data.ReadOnly,
+		Settings:      effective(agent, settings(s.data)),
+		Env:           env,
+		SessionEnv:    sessionEnv,
+		Pool:          pool,
+		SessionCLI:    sessionCLI,
+		SessionAllows: s.sessionAllows,
 	})
 	if err != nil {
+		if sessionCLI != "" {
+			_ = os.RemoveAll(filepath.Dir(sessionCLI))
+		}
 		return err
 	}
 	s.driverToSession = nil
 	s.sessionToDriver = nil
+	s.childGrace = false
+	s.sessionCLI = sessionCLI
 	s.conn = conn
+	s.agentIdle.Reset(s.agentIdleDuration())
 	return nil
 }
 
@@ -1067,7 +1310,68 @@ func (s *Session) closeConn() {
 	for range s.conn.Events() {
 	}
 	s.conn = nil
+	s.clearSessionCLI()
+	s.childGrace = false
 	s.endTasks()
+}
+
+func (s *Session) clearSessionCLI() {
+	if s.sessionCLI == "" {
+		return
+	}
+	_ = os.RemoveAll(filepath.Dir(s.sessionCLI))
+	s.sessionCLI = ""
+}
+
+func (s *Session) resumable() bool {
+	return s.conn != nil && s.handle != "" && s.conn.Resumable()
+}
+
+func (s *Session) agentIdleDuration() time.Duration {
+	if !s.resumable() {
+		return nonResumableAgentIdle
+	}
+	if s.childGrace {
+		return childAgentIdle
+	}
+	return agentIdle
+}
+
+func (s *Session) agentCloseBlocked() bool {
+	return s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING ||
+		s.taskRunning() ||
+		s.pendingPrompt() ||
+		len(s.data.QueuedMessages) > 0 || s.pendingSteer != nil || s.pendingEdit != nil ||
+		(s.mgr.watches != nil && s.mgr.watches.isWatching(s.data.Name)) ||
+		s.inRunningDiscussion()
+}
+
+func (s *Session) inRunningDiscussion() bool {
+	p := s.data.GetParent()
+	if p == nil || p.Session == "" || !sameTargetNode(p.NodeId, "", s.mgr.LocalNodeID()) {
+		return false
+	}
+	parent, err := s.mgr.Get(p.Session)
+	return err == nil && parent.agent == DiscussionAgentID && parent.running.Load()
+}
+
+// onWatchDelivered starts the short post-delivery grace window on a delegated
+// child session once its terminal watch callback reaches its parent.
+func (s *Session) onWatchDelivered(notifyNodeID, notifySession string) {
+	ctx, cancel := context.WithTimeout(context.Background(), watchViewTimeout)
+	defer cancel()
+	_ = s.look(ctx, func() error {
+		p := s.data.GetParent()
+		if p == nil || p.Session != notifySession || !sameTargetNode(p.NodeId, notifyNodeID, s.mgr.LocalNodeID()) {
+			return nil
+		}
+		if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING || !s.resumable() {
+			return nil
+		}
+		s.childGrace = true
+		s.agentIdle.Reset(childAgentIdle)
+		return nil
+	})
 }
 
 func settings(d *nodev1.Session) driver.Settings {
@@ -1527,6 +1831,7 @@ func (s *Session) usage() *nodev1.ContextUsage {
 // turnEnded closes the turn with a TurnEnd item. A failed turn also gets a
 // notice that carries the error.
 func (s *Session) turnEnded(err error, usage driver.Usage, unconsumedSteers []string) {
+	s.flushCappedTools()
 	s.save()
 	s.cancelPrompts()
 	s.driverToSession = nil
@@ -1719,6 +2024,8 @@ func (s *Session) taskRunning() bool {
 func (s *Session) connExited() {
 	err := s.conn.Err()
 	s.conn = nil
+	s.clearSessionCLI()
+	s.childGrace = false
 	s.endTasks()
 	if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {
 		if err != nil {
@@ -1864,6 +2171,8 @@ func (s *Session) upsertFromDriver(it *nodev1.Item) {
 			cur.Duration = durationpb.New(s.mgr.now().Sub(s.items[i].CreateTime.AsTime()))
 		}
 	}
+	delete(s.cappedTools, it.Id)
+	capToolItem(it)
 	s.upsert(it)
 	if t := it.GetTool(); t != nil && t.Status == nodev1.ToolStatus_TOOL_STATUS_COMPLETED && len(t.GetFileChanges().GetChanges()) > 0 {
 		if r, dir := s.reviewTarget(); r != nil {
@@ -1977,12 +2286,13 @@ func (s *Session) RecordDelegation(ctx context.Context, childNodeID, childSessio
 }
 
 // upsert puts the item into the timeline, keeping its place and creation
-// time when it replaces one, and publishes the change.
+// time when it replaces one, and publishes the change. Terminal tool items
+// past the brief thresholds are stored full in item_details while items,
+// memory, and events hold their brief form.
 func (s *Session) upsert(it *nodev1.Item) {
 	i, exists := s.index[it.Id]
 	if exists {
 		it.Turn, it.CreateTime = s.items[i].Turn, s.items[i].CreateTime
-		s.items[i] = it
 	} else {
 		turn := s.turn
 		if it.ParentToolId != "" {
@@ -1991,23 +2301,31 @@ func (s *Session) upsert(it *nodev1.Item) {
 			}
 		}
 		it.Turn, it.CreateTime = turn, timestamppb.New(s.mgr.now())
-		i = len(s.items)
-		s.index[it.Id] = i
-		s.items = append(s.items, it)
 	}
-	s.mgr.persistItem(s.id, it)
-	delete(s.unsaved, it.Id)
+	brief, abbreviated := abbreviateItem(it)
+	if exists {
+		s.items[i] = brief
+	} else {
+		s.index[brief.Id] = len(s.items)
+		s.items = append(s.items, brief)
+	}
+	if abbreviated {
+		s.mgr.persistItemWithDetail(s.id, brief, it)
+	} else {
+		s.mgr.persistItem(s.id, brief)
+	}
+	delete(s.unsaved, brief.Id)
 	s.data.Rev++
 	s.mgr.publish(&nodev1.Event{Kind: &nodev1.Event_Items{Items: &nodev1.ItemsChanged{
 		Session: s.data.Name,
 		Rev:     s.data.Rev,
-		Upsert:  []*nodev1.Item{proto.Clone(it).(*nodev1.Item)},
+		Upsert:  []*nodev1.Item{proto.Clone(brief).(*nodev1.Item)},
 	}}})
 	if attention := s.pendingPrompt(); attention != s.data.Attention {
 		s.data.Attention = attention
 		s.changed()
 	}
-	if p := it.GetPrompt(); p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING && s.mgr.watches != nil {
+	if p := brief.GetPrompt(); p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING && s.mgr.watches != nil {
 		s.mgr.watches.OnQuestionPending()
 	}
 }
@@ -2026,11 +2344,35 @@ type streamedText struct {
 // event per item; until then neither the item nor the rev shows it, so a
 // view taken meanwhile and the events after it agree.
 func (s *Session) delta(itemID, text string) {
-	if _, ok := s.index[itemID]; !ok {
+	i, ok := s.index[itemID]
+	if !ok {
 		slog.Error("driver streamed into an unknown item", "session", s.id, "item", itemID)
 		return
 	}
 	s.lastProgress = s.mgr.now()
+	if tool := s.items[i].GetTool(); tool != nil {
+		if cs := s.cappedTools[itemID]; cs != nil {
+			cs.write(text)
+			return
+		}
+		pendingIdx, pendingText := -1, ""
+		for idx, st := range s.streamed {
+			if st.item == itemID {
+				pendingIdx, pendingText = idx, st.text
+				break
+			}
+		}
+		if len(tool.Output)+len(pendingText)+len(text) > maxToolOutputBytes {
+			if s.cappedTools == nil {
+				s.cappedTools = make(map[string]*cappedToolStream)
+			}
+			s.cappedTools[itemID] = newCappedToolStream(tool.Output + pendingText + text)
+			if pendingIdx >= 0 {
+				s.streamed = slices.Delete(s.streamed, pendingIdx, pendingIdx+1)
+			}
+			return
+		}
+	}
 	if s.flushDue == nil {
 		s.flushDue = time.NewTimer(streamWindow)
 	}
@@ -2041,6 +2383,23 @@ func (s *Session) delta(itemID, text string) {
 		}
 	}
 	s.streamed = append(s.streamed, &streamedText{item: itemID, text: text})
+}
+
+func (s *Session) flushCappedTools() {
+	if len(s.cappedTools) == 0 {
+		return
+	}
+	capped := s.cappedTools
+	s.cappedTools = nil
+	for _, it := range s.items {
+		cs, ok := capped[it.Id]
+		if !ok {
+			continue
+		}
+		cp := proto.Clone(it).(*nodev1.Item)
+		cp.GetTool().Output = cs.format()
+		s.upsert(cp)
+	}
 }
 
 // flushStreamed applies the text streamed since the last flush and
@@ -2086,6 +2445,7 @@ func (s *Session) pendingPrompt() bool {
 
 func (s *Session) setState(state nodev1.SessionState, errMsg string) {
 	s.data.State, s.data.Error = state, errMsg
+	s.running.Store(state == nodev1.SessionState_SESSION_STATE_RUNNING)
 	if state == nodev1.SessionState_SESSION_STATE_RUNNING {
 		s.data.TurnStartTime = timestamppb.New(s.turnStart)
 	} else {

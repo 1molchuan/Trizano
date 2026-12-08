@@ -52,7 +52,7 @@
 三类进程：
 
 - **hub（`trizano-carbon`）**：只在 Mac mini 上运行。负责授权、对外 API、Web UI 静态资源、节点注册与连接、事件聚合，以及跨节点的委派转发和用量汇总。它不直接跑智能体。
-- **node（`trizano-h3`）**：每台机器一个，Mac mini 自己也有一个。负责智能体进程、PTY、文件、git，以及会话的显示模型。它不对外开端口，只监听两个本机 unix socket：属主通道 `~/.trizano/node/run/node.sock`（0600，供 `attach` 和 `admin` 应急 CLI 使用，`SystemService.Shutdown` 仅认此通道）和智能体编排通道 `~/.trizano/node/orch/s.sock`（0600，同目录下放 `trizano-h3` CLI 副本，仅开放 `/internal/orch/*`，沙箱只挂载 `orch/`）。macOS 的 socket 路径最长 103 字节（Linux、Windows 是 107），root 太深放不下时（如桌面端本机模式在 `~/Library/Application Support/…` 下的数据目录），两个 socket 改放到 `~/.trizano/run/<目录哈希>/`，各占一个目录（`internal/sockpath`）。
+- **node（`trizano-h3`）**：每台机器一个，Mac mini 自己也有一个。负责智能体进程、PTY、文件、git，以及会话的显示模型。它不对外开端口，只监听两个本机 unix socket：属主通道 `~/.trizano/node/run/node.sock`（0600，供 `attach` 和 `admin` 应急 CLI 使用，`SystemService.Shutdown` 仅认此通道）和智能体编排通道 `~/.trizano/node/orch/s.sock`（0600，同目录下放 `trizano-h3` CLI 副本，仅开放 `/internal/orch/*`，沙箱只挂载 `orch/`；合用智能体进程的会话还在 `orch/s/<会话 id>/` 下放置临时包装脚本，连接关闭时删除、节点启动时清空 `orch/s/`）。macOS 的 socket 路径最长 103 字节（Linux、Windows 是 107），root 太深放不下时（如桌面端本机模式在 `~/Library/Application Support/…` 下的数据目录），两个 socket 改放到 `~/.trizano/run/<目录哈希>/`，各占一个目录（`internal/sockpath`）。
 - **客户端**：浏览器里的 Web、MyGo 桌面端（内嵌同一份 Web 前端）和 Android。它们只连 hub。
 
 ## 3. 关键决策
@@ -157,7 +157,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 
 | 模块 | 职责 |
 |---|---|
-| `hub`（`hub.go`） | 组装各服务；把 `/nodes/{node}/` 反向代理到节点；为每个客户端的 `Watch` 按节点转发各节点的事件流（`events.go`），回放缓冲用 `internal/eventlog`（字节数加时间窗上限：hub 只装入口自己的事件，4 MiB、1 小时；节点 16 MiB、1 小时）。入口或某个节点续不上时，对应的 `hello` 的 `resumed` 为 false，客户端只重拉那一部分（即下文的 resync）。`roster.go` 持有入口的名册：升级时从旧的 `devices`、`nodes` 表生成第 1 纪元，之后配对、节点注册和移除都签条写进名册，并经节点的 `SyncRoster` 双向补齐（[decentralization-spec.md](decentralization-spec.md) S8） |
+| `hub`（`hub.go`） | 组装各服务；把 `/nodes/{node}/` 反向代理到节点；为每个客户端的 `Watch` 按节点转发各节点的事件流（`events.go`，透传 `brief_tools`），回放缓冲用 `internal/eventlog`（字节数加时间窗上限：hub 只装入口自己的事件，4 MiB、1 小时；节点 4 MiB、1 小时）。入口或某个节点续不上时，对应的 `hello` 的 `resumed` 为 false，客户端只重拉那一部分（即下文的 resync）。`roster.go` 持有入口的名册：升级时从旧的 `devices`、`nodes` 表生成第 1 纪元，之后配对、节点注册和移除都签条写进名册，并经节点的 `SyncRoster` 双向补齐（[decentralization-spec.md](decentralization-spec.md) S8） |
 | `hub/auth` | 身份密钥，hello 签名，配对，passkey（`go-webauthn/webauthn`），设备密钥登录，会话票据的签发、校验、续期与注销，吊销 |
 | `hub/nodes` | 节点注册表（来源是 `~/.ssh/config`、手动添加与节点主动注册）与连接监督；`Dialer`：`LocalDialer`（本机）、`RemoteDialer`（ssh、本机 WSL 分发、经 ssh 到 Windows 的 WSL 分发，§6）和 `ReverseDialer`（节点经 WebSocket 出站接入，§6.1）；安装与构建替换；终端与预览隧道 WebSocket 桥；控制桥（§5.5） |
 | `hub/sshx` | 用系统 OpenSSH 执行命令，ControlMaster 复用连接，ControlPath 是 `<data>/ssh/<主机名哈希>`，路径太长时改放 `~/.trizano/run/<目录哈希>/`（`internal/sockpath`）。hub 在 Windows 上时不复用：Win32-OpenSSH 不支持 ControlMaster |
@@ -166,7 +166,7 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 | `hub/selfupdate` | 检查 GitHub 最新 Release 并在用户确认后下载校验归档、原子互换安装目录、触发原地重启（`HubService`） |
 | `hub/notify`、`notify.go`、`server/notify` | IM 通知渠道（`NotifyService`，计划书 [plans/notify-channels.md](plans/notify-channels.md)）。核心在 hub：`notify.go` 的 watcher 和 `Watch` 共用 follower，常驻跟随每个在线节点，维护会话快照，按 Web 同样的规则算出“等你确认 / 已完成 / 失败”（hub 启动只建基线，节点 `hello.resumed=false` 时和旧快照对比补推，等你确认先等渠道设定的秒数）；`Manager` 管路由表（判重、引用回复、序号回复、提示在别处处理后改成“已处理”）、`/bind` 码、兜底渠道。各渠道是**插件**：每个渠道一个插件进程，经 stdin/stdout 跑 JSON-RPC，开发包在 `server/notify/plugin`（插件调 `Serve`，hub 调 `Start`）。官方插件 telegram、lark、webhook、weixin（`server/notify/<name>`、`server/cmd/trizano-notify-<name>`）随 Release 发布，hub 按自己的版本按需下载到 `<data>/plugins/<版本>/`、用 SHA256SUMS 校验，自升级前预取；开发时用 `--notify-plugins` 指定目录。插件的状态（如微信的回复窗口）经 `Host.SaveState` 存进 hub。渠道配置只存本入口 |
 | `orch.go`、`usage.go` | 跨节点交接（`OrchestrationService`）和委派转发；汇总各节点的用量与费用（`UsageService`） |
-| 管理 socket | `<data>/admin.sock`，数据目录是 0700，所以只有 hub 所在的用户能连。挂载 `DeviceService` 与 `NodeService`，`trizano-carbon pairings / approve / deny / devices / revoke` 走它，同时支持审批设备配对和节点注册，不需要另外的管理令牌 |
+| 管理 socket | `<data>/admin.sock`，数据目录是 0700，所以只有 hub 所在的用户能连。挂载 `DeviceService`、`NodeService` 与 `/debug/pprof/*`，`trizano-carbon pairings / approve / deny / devices / revoke` 和性能采样走它，同时支持审批设备配对和节点注册，不需要另外的管理令牌 |
 
 端口选 47900，避开 ccd bridge 在同一台 Mac mini 上已占用的 47800/47809。
 
@@ -175,15 +175,15 @@ Mac mini 上的 hub 仍由 launchd 托管，不依赖桌面端。细节见 §4.6
 | 模块 | 职责 |
 |---|---|
 | `node`（`daemon.go`、`node.go`、`join.go`、`connect.go`、`admin_cli.go`、`health*.go`、`svc_*.go`） | `serve`（守护进程，监听属主通道 `run/node.sock` 与智能体通道 `orch/s.sock`，复制 CLI 到 `orch/trizano-h3`，按 `entries.json` 和名册向每个带地址的入口各维护一条出站反向 WebSocket，`--connect` 已废弃）、`join`（交互式注册到 hub）、`attach`（stdio 桥）、`stop`（让守护进程停掉智能体后退出）和 `admin`（直连 `run/node.sock`、不经 hub 的属主应急 CLI：`sessions`、`show`、`prompts`、`answer`、`send`、`cancel`，只输出给人看的文本；关闭守护进程用 `stop`）；各 Connect 服务的实现（`Shutdown` 仅允许属主通道）；控制桥（`bridge.go`）和独立于主路由的委派端点 `/internal/orch/*`（`orch_http.go`）；节点设置与单 owner 主机探针采样器（`healthSampler`：按需运行，2 秒采样、150 点/5 分钟环形缓冲、最后一个订阅者离开后宽限 30 秒停采，Linux/darwin/Windows 全无 CGO 手写采集，仅 `detail=true` 订阅时采集磁盘/网卡/Top 进程明细） |
-| `node/session` | 每个会话一个 actor goroutine，是该会话状态的唯一所有者；维护显示模型（items 和 rev），持久化 native handle。时间线只在用到时留在内存里：节点启动时只读会话行，有请求要用时间线才从库里载入；没有智能体进程的会话闲置 5 分钟后把它放掉（列出会话、置顶、归档、改名不会载入）。智能体进程在会话不在轮次中、也没有运行中的后台任务时，闲置 30 分钟（期间既无智能体输出也无对会话的请求）就关掉，下次发消息再从 native handle 拉起，免得委派出去的子会话长期占着进程、内存和 inotify 实例。会话管理器负责智能体探测（结果按 CLI 版本缓存）、排队与插话、fork、编辑与撤回、交接、watch、原生会话导入（Claude Code、Codex 读 transcript，ACP 智能体经 `driver.Importer`，§5.3）、标题生成和用量回填（§5.4） |
-| `node/driver/*` | 智能体驱动，见 §5 |
+| `node/session` | 每个会话一个 actor goroutine，是该会话状态的唯一所有者；维护显示模型（items 和 rev），持久化 native handle。时间线只在用到时留在内存里：节点启动时只读会话行，有请求要用时间线才从库里载入；没有智能体进程的会话闲置 2 分钟后把它放掉（列出会话、置顶、归档、改名不会载入）。条目进入会话时经 `capToolItem`（`tool_output.go`）把单条输出封顶在 256 KiB、补算 `FileChange` 的增删行数，并在编辑类条目已有改动明细或命令类条目已有 `shell.command` 时去掉冗余的 `input`；醒着的会话内存与事件中只持有工具摘要形态（终态输出 > 2 KiB 只留头尾各 1 KiB、任务类工具除外，单文件 diff > 16 KiB 拿掉，运行中工具不做摘要），完整条目存节点库 `item_details` 表，旧行在唤醒时单事务拆成两张表，`Fork` 直接在 SQLite 内复制两张表。可续上的智能体进程（已拿到 native handle 且 `Conn.Resumable()` 为真，ACP 按 `initialize` 声明的 `session/resume` 或 `loadSession` 能力判定）在空闲 10 分钟后关闭并让时间线休眠，不可续上的连接保持 30 分钟；委派子会话在一轮结束且 watch 回调投递给父会话后，宽限 30 秒关闭进程。会话在运行中、有后台任务、有待回答的批准或提问、有排队消息/待处理插话或编辑、正在 watch 其他会话、或作为进行中讨论室参与者时不关闭；下次发消息从 native handle 重新拉起，节点侧维护的会话级放行规则（如 ACP 的 `sessionAllows`）随会话保留并经 `Spec.SessionAllows` 带回新连接。对实现 `driver.Sharer` 的驱动，按 `NodeSettings.agent_pool_scope` 计算合用分组键并生成每会话包装脚本 `orch/s/<会话 id>/`。会话管理器负责智能体探测（结果按 CLI 版本缓存）、排队与插话、fork、编辑与撤回、交接、watch、原生会话导入（Claude Code、Codex、Pi 读 transcript，ACP 智能体经 `driver.Importer`，§5.3）、标题生成和用量回填（§5.4） |
+| `node/driver/*` | 智能体驱动（含 `driver/diff` 多 hunk unified diff 生成与 ACP/Codex 智能体进程合用），见 §5 |
 | `node/terminal` | PTY（`creack/pty`）上的登录 shell 和智能体原生界面；有 tmux 时持久化（将来可加 zellij、herdr，接口参考 Moshi 的 mux drivers） |
 | `node/ports` | 按需发现节点本机监听的开发服务器（Linux 读 `/proc/net/tcp{,6}` 与 `/proc/*/fd`，macOS 用 `lsof`，Windows 用 `netstat -ano` 加进程表），排除节点自身与托管 Chromium，仅保留归属工作区或 `GET /` 返回 `text/html` 的端口（探测结果按 `(port, pid)` 缓存），按 `<title>` / 工作区+框架 / 入口脚本起名；支持发 SIGTERM 停止进程 |
 | `node/browser` | 单一所有者 actor goroutine 管理节点浏览器状态：按需探测系统 Chromium/Chrome/Edge（不自动下载）并以 `--headless=new` 拉起（`sysproc` 托管进程树，0 标签 60 秒或无观察者 10 分钟关闭以省资源，休眠保留标签 URL）；自写基于 `coder/websocket` 的轻量 CDP 客户端（单连接 `flatten` 多路复用），支持 `Page.startScreencast` 2 帧背压串流、输入合批、自动应答 JS 弹窗、`window.open` 接管为新标签，以及 `go:embed` 嵌入的页内批注脚本（穿透 open Shadow DOM、Moshi 优先级源码定位、区域元素摘要、CDP 裁剪截图复用 `/attachments`） |
 | `node/files` | 浏览目录、读文件、写文件（含工作区外智能体目录 `WriteExternalFile`）、模糊搜索、上传附件；所有路径经 `os.Root` 限制在允许目录内，符号链接也越不出去。附件随会话走：消息发出或排队时在库里记下它属于哪个会话（fork 共享源会话的），删会话时删掉只有它有的附件；上传后一天还没随消息发出的，节点启动时清掉 |
 | `node/knowledge` | 按工作区管理项目笔记、项目待办（同计划依赖防环校验）、工作区 `.trizano/plans/<slug>-<id>.md` 计划文件（按修改时间缓存 `# ` 标题与 `## Steps` 勾选进度），以及各已探测智能体的原生指令/规则/记忆文件列表；每次变更发 `KnowledgeChanged` |
 | `node/git` | 经 git CLI 读写：status、diff、log、分支、暂存、提交、推送、worktree |
-| `node/store` | SQLite：工作区、会话（含挂接状态 `pinned_state`）、items、任务、智能体目录、设置、watch、用量记录、终端、附件归属、项目知识（笔记/待办/计划索引）。行里存 protobuf 编码的消息，表结构不随字段变。时间线每条 item 单独提交，所以用 WAL 加 `synchronous=NORMAL`：提交不等落盘，断电可能丢最后几条，节点进程崩溃不会 |
+| `node/store` | SQLite：工作区、会话（含挂接状态 `pinned_state`）、`items`（时间线与摘要形态）、`item_details`（被摘要外置的完整工具条目）、任务、智能体目录、设置、watch、用量记录、终端、附件归属、项目知识（笔记/待办/计划索引）。行里存 protobuf 编码的消息，表结构不随字段变。时间线每条 item 单独提交，所以用 WAL 加 `synchronous=NORMAL`：提交不等落盘，断电可能丢最后几条，节点进程崩溃不会 |
 
 ### 4.3 契约（`proto/`）
 
@@ -204,7 +204,7 @@ hub 自己的服务（`trizano.hub.v1`）：
 - **OrchestrationService**：`HandoffSession`（跨节点交接，§5.5）
 - **UsageService**：`GetUsageSummary`（汇总各节点）、`GetPricing`、`SetPricing`（自定义模型价格）
 - **HubService**：`GetHubUpdate`、`CheckHubUpdate`（立即查 GitHub 最新 Release）、`UpgradeHub`（校验前提后后台下载、校验、原子替换并原地重启，进度与结果经 `HubUpdateChanged` 推送）
-- **EventService**：`Watch{entry, nodes}` server-stream，带入口事件的游标和每个节点的游标（§7）。事件有 `hello{resumed, boot}`、`node`、`node_removed`、`node_event`（包着节点事件）、`pairings`、`node_enrollments`、`roster`、`hub_update`、`heartbeat`
+- **EventService**：`Watch{entry, nodes, brief_tools}` server-stream，带入口事件的游标、每个节点的游标以及透传给节点的 `brief_tools` 开关（§7）。事件有 `hello{resumed, boot}`、`node`、`node_removed`、`node_event`（包着节点事件）、`pairings`、`node_enrollments`、`roster`、`hub_update`、`heartbeat`
 
 **路径约定**：节点给出的绝对路径一律用正斜杠，Windows 上写作 `C:/Users/me/app`（工作区、家目录、浏览目录、worktree、原生会话、技能、智能体程序路径，以及智能体报来的文件改动和命令目录，都在节点出口转换）；节点收的路径两种分隔符都认。旧版本存下的 `C:\…` 工作区和 worktree 路径在加载时转换。客户端把 `/`、`~/` 和 `C:/` 开头的路径当作绝对路径，智能体正文里写的 `C:\…` 先转成正斜杠再打开（Web 的 `lib/paths.ts`）。
 
@@ -212,15 +212,15 @@ hub 自己的服务（`trizano.hub.v1`）：
 
 - **WorkspaceService**：`ListWorkspaces`、`CreateWorkspace`（已有目录，可带显示名；路径已是工作区时原样返回，不改名）、`UpdateWorkspace`、`DeleteWorkspace`、`BrowseDirectory`（路径可写成 `~` 或 `~/…`；每个条目带绝对路径 `path`；Windows 上 `"/"` 列出各盘符，盘符根的上一级就是它）、`CreateDirectory`（在已有目录里新建一级子目录，名字照原样使用；重名返回 `ALREADY_EXISTS`；Windows 上拒绝以点或空格结尾的名字，因为系统会悄悄去掉它们）、`ListScripts`（列出工作区配置与自动探测的脚本）
 - **SessionService**：
-  - 基本：`ListSessions`、`CreateSession`（传入 `discussion` 配置即可创建 `agent = "discussion"` 的多智能体讨论室，§5.6；可传 `worktree_branch` 新建隔离 worktree 或互斥的 `worktree_path` 绑定该工作区仓库下已有非 prunable worktree）、`GetSessionView`（可以只取最后几轮，并告知前面省略了几轮）、`SendMessage`（立即发送、排队或插话；讨论室支持 `/summarize` 立即总结）、`Interrupt`（可带 `withdraw_if_only_thinking` 停止即撤回；已在中断中再调用会强制结束智能体进程，§5.4）、`AnswerPrompt`（批准、提问、计划卡片以及讨论室冒泡的代理批准回应）、`UpdateSession`（标题、模型、模式、选项、置顶、归档、`knowledge_pins` 会话挂接；归档不在运行的会话会关掉其智能体进程并放掉时间线，归档讨论室连带归档参与者；讨论室拒绝修改模型/模式/计划/选项）、`DeleteSession`（删除讨论室时默认归档参与者子会话）
+  - 基本：`ListSessions`、`CreateSession`（传入 `discussion` 配置即可创建 `agent = "discussion"` 的多智能体讨论室，§5.6；可传 `worktree_branch` 新建隔离 worktree 或互斥的 `worktree_path` 绑定该工作区仓库下已有非 prunable worktree）、`GetSessionView`（可以只取最后几轮，并告知前面省略了几轮；`brief_tools=true` 返回工具摘要形态，为 false 时从 `item_details` 补全完整条目）、`GetItemDetails`（按条目 id 批量取回完整未摘要的条目，不唤醒休眠会话）、`SearchItems`（流式扫描整条会话的完整内容含 `item_details` 与早期轮次，按时间线顺序返回命中 id，不唤醒休眠会话，支持 `reasoning` 过滤）、`SendMessage`（立即发送、排队或插话；讨论室支持 `/summarize` 立即总结）、`Interrupt`（可带 `withdraw_if_only_thinking` 停止即撤回；已在中断中再调用会强制结束智能体进程，§5.4）、`AnswerPrompt`（批准、提问、计划卡片以及讨论室冒泡的代理批准回应）、`UpdateSession`（标题、模型、模式、选项、置顶、归档、`knowledge_pins` 会话挂接；归档不在运行的会话会关掉其智能体进程并放掉时间线，归档讨论室连带归档参与者；讨论室拒绝修改模型/模式/计划/选项）、`DeleteSession`（删除讨论室时默认归档参与者子会话）
   - 排队消息：`UpdateQueuedMessage`、`DeleteQueuedMessage`
   - 后台任务：`ListTasks`、`StopTask`、`GetTaskOutput`
   - 历史：`ForkSession`、`PreviewEdit`、`EditMessage`（编辑或撤回某轮的第一条用户消息，§5.4；`RewindSession` 已废弃，转调同一套截断）、`DiscoverNativeSessions`、`ImportNativeSession`
   - 编排：`BuildHandoffContext`、`HandoffSession`、`ReadSessionSummary`、`WatchSession`、`UnwatchSession`、`ListWatches`、`DeliverWatchNotice`
   - 其他：`ListSkills`、`ListDiscussionModes`（列出内置、用户级、仓库级讨论模式，坏模式带错误原文，§5.6）、`PreviewDiscussion`、`CreateDiscussionMode`、`DeleteDiscussionMode`、`RegenerateSessionTitle`
-  - 显示模型（`item.proto`）：思考带 `duration`（节点在思考由流式转为结束时按创建时间补上，导入或回放的没有）；`ToolKind` 有 `SKILL`；`SubagentDetail` 的 `node_id` / `session` 指向委派出的子会话，此类工具项只是指针，状态以子会话自身为准；`Task.stoppable` 由驱动声明能否单独停止（Claude 全部可以，Codex 只有后台 shell，ACP 不支持）。除消息、思考、工具、提示卡片、用量外，新增 `DiscussionEntry`（群聊发言、阶段名、立场、置信度、投票状态与模式自定义的输出字段）和 `DiscussionProgress`（本批就地刷新的参与者进度卡）
+  - 显示模型（`item.proto`）：思考带 `duration`（节点在思考由流式转为结束时按创建时间补上，导入或回放的没有）；`ToolKind` 有 `SKILL`；`ToolCall` 带 `output_tail` 与 `output_total_bytes`（`output_total_bytes > 0` 表示摘要形态：`output` 存开头、`output_tail` 存结尾，完整内容经 `GetItemDetails` 拉取；为 0 表示 `output` 已完整）；`FileChange` 带 `additions`、`deletions` 与 `diff_bytes`（`diff_bytes > 0` 表示 `unified_diff` 已外置，原长度为 `diff_bytes` 字节，经 `GetItemDetails` 取回）；`SubagentDetail` 的 `node_id` / `session` 指向委派出的子会话，此类工具项只是指针，状态以子会话自身为准；`Task.stoppable` 由驱动声明能否单独停止（Claude 全部可以，Codex 只有后台 shell，ACP 不支持）。除消息、思考、工具、提示卡片、用量外，还有 `DiscussionEntry`（群聊发言、阶段名、立场、置信度、投票状态与模式自定义的输出字段）和 `DiscussionProgress`（本批就地刷新的参与者进度卡）
 - **AgentService**：`ListAgents`（节点上可用的智能体及其探测到的模型、模式和选项）。守护进程启动时与 `refresh` 重新探测时读取整个登录环境并合并进自身环境（Unix 通过交互式登录 shell 调用隐藏子命令 `dump-env`，Windows 用 `CreateEnvironmentBlock` 取当前用户新开程序会得到的环境：注册表里系统和用户的变量（安装程序和 `setx` 写在这里）加上会话变量）：登录环境优先，`PATH` 沿用原有合并规则（WSL 下 Windows 路径置后）且永不删除；跳过进程专属变量（`PWD`、`OLDPWD`、`SHLVL`、`_`、`TERM`、`COLUMNS`、`LINES`、`PS1`、`PS2`、`TMUX`、`TMUX_PANE` 及 `SSH_*`、`TRIZANO_*`）；上次采纳后从登录环境消失的变量会被删除（启动继承但从未采纳的不动）；已在运行的会话不受影响，新拉起的子进程使用更新后的环境
-- **TerminalService**：`ListShells`（实时探测节点上可用的交互式 shell）、`CreateTerminal`（可选 shell、智能体原生界面或脚本）、`ListTerminals`、`UpdateTerminal`、`KillTerminal`、`AttachTerminal`（双向流；浏览器经 hub 走 WS）。终端是 node 守护进程里的 PTY，保留最近 256KB 输出；进程环境补齐 `TERM=xterm-256color`、`COLORTERM=truecolor` 及（Unix 未配置显式 locale 时的）UTF-8 `LANG`。新接入的客户端先收到这段输出作为快照（Web 端回放快照期间过滤 xterm.js 产生的查询应答，避免重复 DA/DSR 字节落入 shell；已知边界：多客户端同时在线时，实时输出中的终端查询仍可能被多个客户端各自应答一次）；跟不上输出的客户端会被断开，重连后从快照重新开始。多个客户端可以同时接入，尺寸以最后一次 resize 为准（注：OpenCode 等自适应 TUI 的侧边栏需要约 ≥120 列才会显示，实测 resize 后 tmux 内层 pane 与 xterm 尺寸一致，侧栏窗格较窄时可最大化窗格或打开全屏终端页）。有 tmux 时以 `-u` 启动并幂等配置 `escape-time 10`、24-bit Truecolor 与探测得到的 `default-terminal`，终端在守护进程升级替换后仍在，没有时随之结束
+- **TerminalService**：`ListShells`（实时探测节点上可用的交互式 shell）、`CreateTerminal`（可选 shell、智能体原生界面或脚本）、`ListTerminals`、`UpdateTerminal`、`KillTerminal`、`AttachTerminal`（双向流；浏览器经 hub 走 WS）。终端是 node 守护进程里的 PTY，保留最近 256KB 输出；进程环境补齐 `TERM=xterm-256color`、`COLORTERM=truecolor` 及（Unix 未配置显式 locale 时的）UTF-8 `LANG`。新接入的客户端先收到这段输出作为快照（Web 端回放快照期间过滤 xterm.js 产生的查询应答，避免重复 DA/DSR 字节落入 shell；已知边界：多客户端同时在线时，实时输出中的终端查询仍可能被多个客户端各自应答一次）；启用按字节确认流控（`flow_control=true`）的客户端写完回调按 64 KiB 批次及空闲零头回报累计 `acked`，节点在未确认达到 1 MiB 窗口时暂停拉取，期间观看者缓冲溢出则在窗口恢复后带内重新 Attach 并下发 `resync` 替换整屏（沿用回放过滤），未启用流控的客户端跟不上时仍断开重连。多个客户端可以同时接入，尺寸以最后一次 resize 为准（注：OpenCode 等自适应 TUI 的侧边栏需要约 ≥120 列才会显示，实测 resize 后 tmux 内层 pane 与 xterm 尺寸一致，侧栏窗格较窄时可最大化窗格或打开全屏终端页）。有 tmux 时以 `-u` 启动并幂等配置 `escape-time 10`、24-bit Truecolor 与探测得到的 `default-terminal`，终端在守护进程升级替换后仍在，没有时随之结束
 - **PreviewService**：`Dial`（双向流；桌面端和安卓经 hub 走 WS）。用途：把远端节点 `127.0.0.1:<port>` 上的开发服务器通过字节隧道映射到客户端本机同号端口 `127.0.0.1:<port>`，让桌面端（本地 WebView / iframe 或系统浏览器）与安卓（本地 WebView）原生渲染与调试，节点不开端口、客户端只连 hub。桌面端与安卓接入约定：
   - **连接映射**：客户端在本地监听 `127.0.0.1:<port>`，每个 accepted 本地 TCP 连接独立打开一条到 `/nodes/{node}/trizano.node.v1.PreviewService/Dial` 的 WebSocket（沿用已登录设备鉴权与 Origin 校验），每条二进制帧是一条 protobuf 编码的 `DialRequest` 或 `DialResponse`。
   - **首帧与半关闭**：客户端建连后的第一帧必须是 `DialRequest{open: {port, annotate}}`（`port` 范围 `1–65535`，节点只拨自身 `127.0.0.1:<port>`，调用方不能指定主机）；之后双方收发 `data` 字节块。任意一方写完（TCP FIN）发送 `close_write` 做半关闭，另一方仍可继续读取，直到双方均关闭才正常结束（HTTP keep-alive 复用与 WebSocket 升级均原样工作）。
@@ -233,9 +233,9 @@ hub 自己的服务（`trizano.hub.v1`）：
   - **会话挂接机制**：通过 `UpdateSession.knowledge_pins` 将本工作区的笔记或计划挂到单个会话（持久化在 `Session.knowledge_pins`）。发送消息（含排队消息真正发出及原生 steer）时，节点解析当前挂接项及正文并计算摘要，若与该会话上次附上的摘要（持久化在 `sessions.pinned_state`）不同，则在发给智能体的文本前插入 `<trizano-pinned>` 块（含 `<note>`、`<plan title="..." path="...">` 以及取消挂接时的 `No longer attached: ... (stop relying on them)`），同时时间线里的 `UserMessage.text` 只存用户原文、`UserMessage.pinned` 记录本次附上的条目及 `attached=false` 的取消条目；内容未变则不再重复附带。
 - **ReviewService**（docs/ide.md §5、§6）：`GetReview`、`GetReviewFile`、`AcceptFiles`、`RejectFiles`、`SetReviewBase`、`ResetReview`。按工作区目录跟踪“磁盘相对审阅基线”的改动，与是谁改的（编辑工具、shell、别的编辑器）无关。基线在一轮开始且没有待审阅改动时推进，多轮累积到用户接受；接受只动基线，不碰 git 暂存区；拒绝把基线写回磁盘。git 目录的基线是“提交号 + 建基线时已脏文件的覆盖表”（取内容用 `git cat-file --filters`），非 git 目录或没装 git 时用 Go 遍历快照，超过上限返回 `TOO_LARGE`。每个目录一个 owner goroutine（`server/node/review`），状态在 SQLite 和 `<root>/review/blobs/`。同一个 owner 还给每个会话的每一轮拍开始、结束两个检查点（`turn_checkpoints`，表示法同基线；worktree 会话也拍，但不发主工作区的 `ReviewChanged`；单文件超过 10 MiB 不进检查点），供 `EditMessage` 回退文件用。blob 用标记清除回收：引用集合是基线和检查点用到的 blob，节点启动时和之后每 6 小时各清一次，宽限 10 分钟。
 - **GitService**：`GetGitStatus`、`GetGitDiff`（含 `GIT_DIFF_SCOPE_BRANCH`：`merge-base base_ref HEAD` 到工作树及未跟踪文件）、`GetGitDiffSummary`（与 `GetGitDiff` 分段同序的文件清单与行数，不受 4 MiB 限制）、`ListCommits`（带 `parents`、`all_refs` 全分支拓扑图及 `skip`/`has_more` 分页）、`ListBranches`、`SwitchBranch`（运行中会话护栏精确到目标 worktree）、`StageFiles`、`UnstageFiles`、`DiscardFiles`、`CommitChanges`、`PushBranch`、`ListWorktrees`（主树在前、其余按路径排序，附轻量状态、最长前缀归属的 `workspaces` 与 `default_base_ref`）、`RemoveWorktree`（支持 `force`、`delete_branch` 和 prunable prune，拒绝主树、锁定或存在运行中/未归档会话的 worktree）。单树请求均带可选 `worktree`：空字符串为工作区自身，非空须在入口精确命中该工作区仓库 `git worktree list --porcelain -z` 中的非 prunable 路径，否则返回 `INVALID_ARGUMENT`
-- **SystemService**：`GetInfo`（含静态主机信息 `kernel`、`os_name`、`cpu_model`、`cpu_cores`、节点公钥 `public_key` 与最新健康快照）、`Shutdown`（构建替换用）、`GetSettings`、`UpdateSettings`、`GetHealth`、`WatchHealth`（server-stream，首帧回放 5 分钟环形缓冲历史，之后每 2 秒推送；`detail=true` 时附带网卡速率、各挂载点磁盘、Top CPU/内存聚合进程）、`OpenControlBridge`（hub 与节点之间的双向控制流，§5.5）、`SyncRoster`（与入口双向补齐名册条：节点收下自己没有的条，返回自己持有的全部条；根由属主通道首次设定，反向连接只能设定 `entries.json` 钉住的根，之后根不同返回 `PermissionDenied`；有新条时发 `RosterChanged` 事件，节点从名册里公钥等于自己的成员得知自己的 ID，被名册移除时停止全部反向连接器。见 [decentralization-spec.md](decentralization-spec.md) S7、S8.6）、`InstallBuild`（客户端流，入口在反向节点空闲时推送新构建，节点校验落盘后原地重启，§14）
+- **SystemService**：`GetInfo`（含静态主机信息 `kernel`、`os_name`、`cpu_model`、`cpu_cores`、节点公钥 `public_key` 与最新健康快照）、`Shutdown`（构建替换用）、`GetSettings`、`UpdateSettings`（含各智能体开关/路径/委派默认值、自动标题设置、自定义 ACP 智能体 `custom_agents` 与智能体进程合用范围 `agent_pool_scope`）、`GetHealth`、`WatchHealth`（server-stream，首帧回放 5 分钟环形缓冲历史，之后每 2 秒推送；`detail=true` 时附带网卡速率、各挂载点磁盘、Top CPU/内存聚合进程）、`OpenControlBridge`（hub 与节点之间的双向控制流，§5.5）、`SyncRoster`（与入口双向补齐名册条：节点收下自己没有的条，返回自己持有的全部条；根由属主通道首次设定，反向连接只能设定 `entries.json` 钉住的根，之后根不同返回 `PermissionDenied`；有新条时发 `RosterChanged` 事件，节点从名册里公钥等于自己的成员得知自己的 ID，被名册移除时停止全部反向连接器。见 [decentralization-spec.md](decentralization-spec.md) S7、S8.6）、`InstallBuild`（客户端流，入口在反向节点空闲时推送新构建，节点校验落盘后原地重启，§14）
 - **UsageService**：`QueryUsage`（按轮次记录的 token 和费用）、`GetRateLimits`（各智能体账号的订阅额度窗口：用量百分比、窗口长度、重置时间，`refresh` 时先重新问一遍；API 计费账号为 `USAGE_BILLED`；只有能经 CLI 报额度的驱动出现在结果里）
-- **EventService**：`Watch{since, boot}` server-stream，事件见 D4
+- **EventService**：`Watch{since, boot, brief_tools}` server-stream，事件见 D4；`brief_tools` 为 false 时发送前从 `item_details` 补全被摘要的工具条目
 
 ### 4.4 Web（`web/`，fork 自 t3code）
 
@@ -255,7 +255,7 @@ hub 自己的服务（`trizano.hub.v1`）：
   - 桌面端标题栏：MyGo 在 Windows/Linux 用 `TitleBarHidden`（按钮区高 36px），网页按 `--mygo-titlebar-inset-left/right` 给贴窗口边缘的顶栏留白并挂拖动区，`/_desktop/window-theme` 让系统窗口按钮随应用深浅色
 - **视觉**：沿用 t3code 的 `index.css` token 结构、布局变量（topbar 高度、`--chat-content-max-width`）和组件密度。t3code 的 `TRADEMARK.md`（2026-11-23）主张名称、logo 和 visual trade dress，所以要换品牌名、logo、主色，字体也自选，不照抄 T3 标识（现状见 D9）。
 - **状态同步**：全局只有一条 `EventService.Watch` 流，所有视图从 store 派生。store 每次变化都会立即通知普通订阅者（如通知），而 React 视图每个任务只收到一次通知，一批事件只渲染一次。断线后带入口和各节点的游标重连；`resync` 时只重拉正在显示的时间线，其他打开过的时间线直接丢掉，等再次显示时加载。节点断线又续上后，补拉正在显示却没加载成功的时间线。
-- **时间线加载**：打开会话只拉最后 2 轮，顶部点「显示更早的 N 轮对话」可加载更早轮次；时间线搜索与上下文弹窗里的产出文件需要全部轮次，用到时补拉（Git 面板的“待审阅”范围读 `ReviewService`，不触发补拉）；输入框上方的改动汇总用节点随视图返回的省略轮次改动合计（`earlier_changes`），不必补拉。轮次按节点编号，前面省略的轮数作为偏移，编辑、分叉用的轮次编号不受影响。store 里已有的时间线由事件流保持最新，再次打开同一个会话时不重新拉取。
+- **时间线加载**：打开会话只拉最后 2 轮，顶部点「显示更早的 N 轮对话」可加载更早轮次；工具条目以摘要形态进 store（§7），展开很长的输出或超大 diff 时先显示头尾，再经 `GetItemDetails` 取全文，全文放在 store 之外的缓存里（每个会话最多 32 条、4 MiB）；时间线搜索在已加载条目里本地匹配，并合并节点 `SearchItems` 的命中（长输出中段、未加载的更早轮次），跳到更早轮次的命中时才加载那些轮次；上下文弹窗里的产出文件需要全部轮次，用到时补拉（Git 面板的“待审阅”范围读 `ReviewService`，不触发补拉）；输入框上方的改动汇总用节点随视图返回的省略轮次改动合计（`earlier_changes`），不必补拉。轮次按节点编号，前面省略的轮数作为偏移，编辑、分叉用的轮次编号不受影响。store 里已有的时间线由事件流保持最新，再次打开同一个会话时不重新拉取。
 - **IDE 窗口**（docs/ide.md）：独立全窗口路由 `/ide`（欢迎页）与 `/ide/$node/$workspace`（无应用侧栏，经顶栏「IDE ↗」进入，不设 `⌘E` 快捷键），按 VS Code 工作台布局组织：一侧活动栏与主侧栏（文件树、搜索、源代码管理、审阅、扩展），中间是编辑区（懒加载的 Monaco，单独分包，Shiki 出颜色）叠在底部终端面板之上，另一侧是智能体对话栏，底部为状态栏；待审阅文件支持单栏红绿视图、逐块接受/拒绝与审阅条。Markdown 文件默认渲染预览并在标签栏一键切换源码（待审阅、带行号跳转、跟随智能体与新建文件直进源码），PDF 通过浏览器内置查看器内嵌预览。智能体改文件时编辑器跟随；输入框上方的摘要条显示待审阅文件数和“查看 / 全部接受 / 全部拒绝”；Git 面板「变更」视图的“待审阅”范围读 `ReviewService`。手机不加载 Monaco。
 - **通知**：会话等你回应、一轮完成或出错时，在页面内提示，并按设置发系统通知（浏览器用 Notification API，桌面端走 §4.6 的原生通知）。
 
@@ -273,7 +273,7 @@ hub 自己的服务（`trizano.hub.v1`）：
   - 设备密钥配对，签名前要过指纹或锁屏；token 失效后用设备密钥在当前入口重新登录。
   - 所有连得上的入口都拒绝票据时才退回"需要登录"，因为某个入口可能还没同步到这台设备的加入条。
   - 签名和存储都是接口：`DeviceKey`（Keystore，BiometricPrompt）和 `SecureStore`（Keystore AES-GCM 加密的 SharedPreferences）是手机上的实现。
-- 同步（`state/Store`）：Web 端 `sync.ts` 和 `timeline.ts` 的直接移植。登录后由 `ConnectionService` 前台服务在前后台持续保持事件流，按入口和每个节点的游标续传（§7），按 `rev` 合并时间线，有缺口就重载。和 Web 一样，打开会话只拉最后 2 轮，顶部可以显示更早的轮次。节点事件流里的串流浏览器事件（`browser_tab`、`browser_tab_removed`）安卓端直接忽略。
+- 同步（`state/Store`）：Web 端 `sync.ts` 和 `timeline.ts` 的直接移植。登录后由 `ConnectionService` 前台服务在前后台持续保持事件流，按入口和每个节点的游标续传（§7），按 `rev` 合并时间线，有缺口就重载。和 Web 一样，打开会话只拉最后 2 轮，顶部可以显示更早的轮次；安卓在 `Watch` 和 `GetSessionView` 上均携带 `brief_tools=true`，工具行增删行数直接读 `FileChange.additions`/`deletions`，打开工具详情弹层（`ToolDetailSheet`）时短输出与行内 diff 直接展示，长输出先显示头尾并自动调 `GetItemDetails` 取全文（大 diff 同理，失败可重试；运行中已展开且完整收到 ≤ 256 KiB 输出的工具在结束时直接保留已收文本）。节点事件流里的串流浏览器事件（`browser_tab`、`browser_tab_removed`）安卓端直接忽略。
   - 换入口：当前入口连续两次失败，或者拒绝票据、Hello 对不上，就按列表顺序换下一个（纯函数 `state/Failover`）。状态和游标都不动，事件流经新入口续上；全程不签名，不弹指纹。
 - 界面：
   - 首页：机器、工作区、会话，以及待批准的配对卡片。
@@ -300,12 +300,12 @@ ccd 补丁要解决的是：Claude Desktop 的前端被锁在 Electron 里。本
 - **数据目录（`internal/store/paths.go`）**：应用标识固定为 `top.onemolchuan.code.desktop`（沿用早先 Tauri 版桌面端，已有 `device_key.pem`、`hubs.json`、`standalone-hub/` 和 `standalone-node/` 可以直接读）。
 - **本地代理（`internal/proxy/proxy.go`、`upstream.go`）**：在固定的 loopback 端口 47801 上起一个本地 HTTP 服务，窗口加载它。端口固定是因为 WebView 按 origin 保存 Web 端的本机设置和布局；被占用时退回随机端口。代理会给转发的请求加上票据，所以只接受窗口自己的页面发来的请求：`Host` 不是它自己的（DNS rebinding）或 `Origin` 是别的站点的一律 403。它做三件事：
   - 提供复用 `server/hub/webui`（`-tags embedweb`）内嵌的 Web 构建产物（`server/hub/webui/dist`）。
-  - 提供 `/_desktop/*` 控制 API：模式与 hub 列表、standalone 启停与自动审批、设备密钥签名、系统通知及其权限、角标、打开外部链接、本机打开或定位文件（`POST /_desktop/open-path`、`POST /_desktop/open-copy`）、窗口聚焦、标题栏按钮主题、窗口拖动，以及本机端口转发（`GET /_desktop/forwards`、`POST /_desktop/forwards/start`、`POST /_desktop/forwards/stop`）。请求要带每次启动随机生成的 secret（经 `PreloadScript` 注入 `window.__TRIZANO_DESKTOP_INFO__`，请求头 `X-Trizano-Desktop-Secret`），Web 侧的封装在 `web/src/lib/desktop.ts`。
+  - 提供 `/_desktop/*` 控制 API：模式与 hub 列表、standalone 启停与自动审批、设备密钥签名、系统通知权限与测试、通知偏好同步（`POST /_desktop/notify/settings`）、编辑器脏状态上报（`POST /_desktop/dirty`）、打开外部链接、本机打开或定位文件（`POST /_desktop/open-path`、`POST /_desktop/open-copy`）、窗口聚焦、标题栏按钮主题、窗口拖动，以及本机端口转发（`GET /_desktop/forwards`、`POST /_desktop/forwards/start`、`POST /_desktop/forwards/stop`）。请求要带每次启动随机生成的 secret（经 `PreloadScript` 注入 `window.__TRIZANO_DESKTOP_INFO__`，请求头 `X-Trizano-Desktop-Secret`），Web 侧的封装在 `web/src/lib/desktop.ts`。
   - **本机端口转发（`internal/forward/forward.go`）**：桌面端打开开发服务器或 loopback URL（`http://127.0.0.1:<port>` / `localhost:<port>`）时走转发而非串流。转发器固定监听同号 `127.0.0.1:<port>`（端口被占用直接返回 409 报错，不换随机端口，保证 Host/CORS/OAuth 回调一致），每个本地 TCP 连接经当前入口打开一条带票据的 `PreviewService.Dial` WebSocket（首帧 `annotate=true`，直接使用 `server/gen` 的 `nodev1.DialRequest`/`DialResponse` 编解码，支持 `close_write` 半关闭与中文 502 错误页），持续到关闭标签或退出应用。浏览器窗格以客户端本地内存标签用 iframe 渲染，复用批注覆盖层（经转发桥 `postMessage` 命中/框选，仅发文本不附截图），并提供一键在系统浏览器打开；非 loopback 的外部 URL 在桌面端仍走节点串流。
   - 把 `/trizano.*` 和 `/nodes/*`（含三条 WebSocket）反向代理到当前的 hub，注入保存的票据，并把 `Origin` 换成上游入口的。远端 hub 是一组入口：用户填的地址排第一，名册里的其他入口排在后面，当前入口连不上就按顺序换下一个（建连或故障恢复时错开 250 ms 竞速 `Hello`）；本进程第一次把票据发给某个入口之前先验它的 Hello，公钥要等于配对时钉住的或名册列出的；入口续期的 `X-Trizano-Token` 由代理保存，不转给页面。入口列表在登录后、每次验过新入口后，以及 Watch 流里出现 `RosterChanged` 时，经 `ListEntries` 刷新（[decentralization-spec.md](decentralization-spec.md) S11.2）。
 - **登录**：用设备密钥。P-256 密钥存在应用数据目录的 `device_key.pem`（`internal/store/crypto.go`），签名格式与安卓相同（§8）。standalone 模式下，配对码由桌面端直接经进程内 `h.AdminHandler()` 调用 `DecidePairing` 批准，不需要外部子进程。
 - **standalone（`internal/standalone/standalone.go`）**：`Manager` 选端口（默认 47910，被占用时向上顺延探测最多 25 个），直接在应用进程内调用 `hub.New` 起 hub 并拉起随包的本机 `trizano-h3`，数据放在应用数据目录下各自的子目录（`standalone-hub/`、`standalone-node/`）。默认只监听 127.0.0.1，可选监听 0.0.0.0 供局域网访问。停止 standalone 时先停进程内 hub，再经 `node.Stop` 停掉它拉起的节点守护进程（守护进程本来会比 hub 活得久）；应用退出和改设置重启时只停 hub。hub 运行时持有数据目录里的 `hub.lock`，并把进程号写进 `hub.pid`；启动 standalone 前发现锁被占着（上次崩溃或被强杀留下的进程），就按 `hub.pid` 结束那个进程，等锁释放后再启动。Windows 上节点守护进程用 `CREATE_NO_WINDOW` 启动，拥有一个没有窗口的控制台，它拉起的智能体及其子进程共用这个控制台，不会弹出黑框。
-- **外壳、托盘与通知（`cmd/trizano/`）**：应用通过 `mygo.App.RequestSingleInstanceLock()` 保证单实例，窗口关到托盘后再次打开只会唤出已有的窗口。托盘显示待确认和运行中的会话数，有待确认时设应用角标；系统通知通过 `mygo.NewNotification` 发送（macOS 通过 `purego/objc` 调用 `UNUserNotificationCenter` 管理通知权限），点击通知聚焦窗口。预载脚本注入 CSS 把 `[data-drag-region]` 映射为 `--app-region: drag` 实现自定义标题栏拖动。
+- **外壳、按需窗口、托盘与通知（`cmd/trizano/`、`internal/notify/`）**：应用通过 `mygo.App.RequestSingleInstanceLock()` 保证单实例，并注册 `mygo.App.OnWindowAllClosed` 在无窗口时常驻托盘。关窗先 `Hide()`，隐藏满 3 分钟且网页经 `POST /_desktop/dirty` 报告无未保存编辑器改动时调用 `win.Destroy()` 释放 WebView 进程树；点击托盘图标、托盘菜单或通知时，若窗口已销毁则按 `Hidden: true` + `OnReadyToShow` + `StateKey` 重建并恢复位置大小，直达目标会话路由。系统通知与角标由 Go 外壳独占：经 `internal/proxy` 上游路由跑一条轻量 `EventService.Watch`，仅保留节点/工作区/会话元数据并按需在 `attention` 跳变时单次查询 `GetSessionView(lastTurns=1)` 取待处理提示标题，通知偏好由网页经 `POST /_desktop/notify/settings` 同步落盘至 `internal/store`，提示音直接使用系统通知自带声音（不再使用 Web Audio，也不再关闭 `BackgroundThrottling`）。托盘菜单动态列出「等你处理」的会话（最多 5 条）供点击直达，同时显示待确认/运行中计数并同步应用角标；macOS 通过 `purego/objc` 调用 `UNUserNotificationCenter` 管理通知权限。预载脚本注入 CSS 把 `[data-drag-region]` 映射为 `--app-region: drag` 实现自定义标题栏拖动。
 - **构建**：推 `v*` 标签时，CI（`.github/workflows/desktop.yml` 调用 `.github/workflows/desktop-go.yml`）为 macOS arm64、Windows x64、Linux x64 构建安装包，通过 `desktop-go/scripts/stage-resources.sh` 随包附带本机 `trizano-h3` 和全部 6 平台节点程序（`dist/trizano-h3_{linux,darwin,windows}_{amd64,arm64}`，Windows 带 `.exe`，`-s -w` 控制体积），供 standalone 的 hub 安装远端节点。
 
 托管在 Mac mini 上的 hub 只绑 127.0.0.1，对外暴露由用户自选的隧道或反代完成，推荐 Cloudflare Tunnel 或 Tailscale Serve，因为它们自带 HTTPS。ccd 的经验照用：静态资源设 `private`，避免被 CDN 边缘缓存后绕过登录；事件流设心跳和断线回放；单 host 连接数要控制，所以事件只走一条流。
@@ -331,6 +331,7 @@ type Conn interface {
     Interrupt() error
     Answer(prompt *nodev1.Item, option string, text string) error // 回应批准、提问、计划
     Apply(s Settings) <-chan error // 模型、模式、计划、选项；只能换进程生效时返回 ErrRestart
+    Resumable() bool               // 关掉进程后能否靠 handle 无损续上（ACP 看 initialize 能力）
     Close() error
 }
 
@@ -344,9 +345,14 @@ type Importer interface {
 type RateLimitReader interface {
     ReadRateLimits(ctx context.Context) (*nodev1.AgentRateLimits, error)
 }
+
+// 可选：支持一个智能体进程托管多个会话的驱动实现（§5.2）
+type Sharer interface {
+    Shares() bool
+}
 ```
 
-会话层和节点层用类型断言检测可选能力接口：`Driver` 可选实现 `Importer`、`RateLimitReader`；`Conn` 可选实现 `Tasks`（停止后台任务、读输出）、`Steerer`（轮次中插话，如 Codex `turn/steer`、Claude `priority="now"`、讨论室插话与 `/summarize`）、`WatchReceiver`（直接接收 `watchManager` 投递的监控事件，供讨论室驱动参与者轮次）、`Forker`（如 Codex `thread/fork`）、`Rollbacker`（如 Codex `thread/revert`）。
+会话层和节点层用类型断言检测可选能力接口：`Driver` 可选实现 `Importer`、`RateLimitReader`、`Truncator`、`Sharer`；`Conn` 可选实现 `Tasks`（停止后台任务、读输出）、`Steerer`（轮次中插话，如 Codex `turn/steer`、Claude `priority="now"`、讨论室插话与 `/summarize`）、`WatchReceiver`（直接接收 `watchManager` 投递的监控事件，供讨论室驱动参与者轮次）、`Forker`（如 Codex `thread/fork`）、`Rollbacker`（如 Codex `thread/revert`）。`Spec` 拆出进程级环境 `Env` 与每会话身份环境 `SessionEnv`，并携带进程合用分组键 `Pool` 和每会话包装脚本路径 `SessionCLI`。
 
 ### 5.2 内置驱动
 
@@ -378,6 +384,15 @@ type RateLimitReader interface {
 
 其余任意支持标准 ACP 的 CLI（如 Qwen Code `qwen --acp`，或 Claude/Codex 的 ACP 适配器）均可直接在节点设置中作为自定义 ACP 智能体添加，无需改代码。
 
+**diff 生成（`server/node/driver/diff`）**：`Unified(path, before, after)` 先裁掉前后相同的行，两段相同时直接返回空串；中间部分用带编辑距离上限 `myersMaxD = 1000` 的 Myers O(ND) 差异算法（最坏 `int32` 回溯数组约 4 MiB，超出上限则退化为只替换裁后的中间段），输出标准 unified diff：每处改动上下保留 3 行上下文，相隔较远的改动拆成多个 hunk，hunk 头带真实行号（整文件输入如 Antigravity 与 Codex 新增/删除文件对应文件行号，片段输入如 Claude 对应片段内行号）。
+
+**智能体进程合用（`acp/pool.go`、`codex/host.go`）**：
+
+- **合用开关与支持范围**：由节点设置 `NodeSettings.agent_pool_scope` 控制三档：`AGENT_POOL_SCOPE_NONE`（不合用）、`AGENT_POOL_SCOPE_REPO`（默认；同一 git 仓库的主工作区与全部 worktree 归一组，经 `git.CommonDir` 判定；非 git 目录按规范化目录路径分组）、`AGENT_POOL_SCOPE_ALL`（整台机器合用）。网页端在「设置 → 智能体」每台机器的区块里修改，安卓端暂无该设置项。驱动通过 `driver.Sharer` 声明能否合用：目前 ACP 中仅 Antigravity 打开（`Agent.Shares = true`），Codex 打开；Claude Code 与 Pi 的协议不支持单进程多会话；其余内置及自定义 ACP 智能体因未实测默认关闭。
+- **分组与分发**：同一驱动内，智能体、启动模式（ACP `launchMode`）、只读与否（`readOnly`）、合用范围给出的 `Spec.Pool` 及进程级环境都相同的会话进同一个进程宿主（`host`）；合用进程工作目录取 `orch` 目录（`TRIZANO_SOCKET` 所在目录；单测未传时 ACP 退用 `os.TempDir()`、Codex 退用 `spec.Cwd`）。每个宿主仅一条 stdout 读取协程，按 `sessionId`（ACP）或 `threadId`（Codex）把通知与反向请求分发到各会话独立的不设上限队列，避免慢会话堵住兄弟会话；不带会话/线程 id 的取消或已决通知（`$/cancel_request`、`serverRequest/resolved`）按 `requestId` 找归属。
+- **生命周期与上限**：关闭单个会话只结束该会话（ACP 若在轮次中先发 `session/cancel` 再发 `session/close`；Codex 若有活跃轮次先发 `turn/interrupt` 再发 `thread/unsubscribe`）。因为两种智能体关会话都不退内存，最后一个会话离开后宿主宽限 30 秒（`pooledIdleGrace`）无新会话即退出；单个宿主累计接满 16 个会话（`maxPooledSessions`）后退休、不再接新会话，并在最后一个会话离开后立刻退出。宿主进程意外退出时，其上所有会话同时收到退出事件。
+- **沙箱边界与实测内存**：Antigravity 的沙箱是进程级的，合用同一进程的会话之间**不隔离**（实测同进程另一会话可读写前一个会话的工作目录与附加目录）；Codex 的沙箱按对话生效，写权限严格按各对话目录隔离。实测（Linux，真实消息）：agy 1.5.25 独占每会话约 340 MB，单进程 4 个跑过消息的会话共 308 MB（RSS）；codex 0.172.0 4 个跑过消息的会话合用 269 MB（PSS），4 个独立进程合计 473 MB（空对话）至 ~620–720 MB（跑过消息，PSS）。
+
 ### 5.3 原生会话发现与导入
 
 当前没有实时旁观面板外会话的 `observe` 模式，实现的是发现与导入（`DiscoverNativeSessions` / `ImportNativeSession`），把在面板外启动的原生会话导入成面板里可续聊的会话：
@@ -407,8 +422,8 @@ ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenC
 
 会话里的智能体可以把子任务委派给本机或其他机器上的智能体：
 
-- **注入**：节点给每个智能体进程注入 `TRIZANO_CLI`（`<root>/orch/trizano-h3` 副本）、`TRIZANO_SOCKET`（`<root>/orch/s.sock`）、`TRIZANO_SESSION`、`TRIZANO_SESSION_TOKEN`，接入 hub 后还有 `TRIZANO_NODE`。token 是绑定会话和跳数的 HMAC。节点还会把托管的 `trizano-delegation` 技能写进 `~/.claude/skills`、`~/.agents/skills`，并在 Hermes 目录已存在时写进 Hermes 的 `skills` 目录（`$HERMES_HOME/skills` 或 `~/.hermes` 对应 profile），用户改过的不覆盖。
-- **入口**：智能体调用 `trizano-h3 nodes|delegate|thread ...`，或经 `trizano-h3 mcp`（stdio 上的 MCP server）调用同样的命令，可以查看机器与智能体、派生子会话、读取子会话的轮次和结果、跟进消息、回答子会话的批准和提问、等待、取消、归档（`thread archive` / `trizano_thread_archive`：只能归档自己派生且不在运行的子会话，跨节点由 hub 凭桥接来源节点核对 `parent`；`thread list` 默认不列已归档）。这些请求只发到智能体通道 `<root>/orch/s.sock` 上的 `POST /internal/orch/{method}`（`node/orch_http.go`，主通道和反向连接均不再挂载该路由），方法和消息定义在 `internal/orch`。ACP 沙箱仅挂载 `<root>/orch/`，`unsafeSubcommands` 把 `trizano-h3` 的 `serve|attach|stop|join|admin` 排除在会话级自动泛化之外。hub 的反向代理对外拒绝 `/nodes/{node}/internal/*`、`SystemService/Shutdown`、`SystemService/OpenControlBridge`、`SystemService/SyncRoster` 和 `SystemService/InstallBuild`（403）。
+- **注入**：独占进程时，节点给每个智能体进程注入 `TRIZANO_CLI`（`<root>/orch/trizano-h3` 副本）、`TRIZANO_SOCKET`（`<root>/orch/s.sock`）、`TRIZANO_SESSION`、`TRIZANO_SESSION_TOKEN`，接入 hub 后还有 `TRIZANO_NODE`。合用进程时，`TRIZANO_SESSION` 与 `TRIZANO_SESSION_TOKEN` 不进入进程环境（启动时显式剥离）：Codex 在 `thread/start` 和 `thread/resume` 时经 `config.shell_environment_policy.set` 按对话注入全部变量；同时会话层会为合用会话在 `<root>/orch/s/<会话 id>/` 下写入权限 `0700` 的包装脚本（Unix 为 `trizano-h3` shell 脚本，Windows 为 `trizano-h3.cmd`），导出该会话环境变量后转发执行 `"$TRIZANO_CLI"`，节点生成的 watch 通知、`#agent` 委派改写与交接 `read_more` 均改用该路径；Antigravity 将脚本目录加入沙箱附加目录并在开会话时追加系统提示要求改跑该路径（且禁止读取或打印脚本与令牌）。脚本目录在连接关闭或退出时删除，节点启动时整体清空 `<root>/orch/s/`。token 是绑定会话和跳数的 HMAC。节点还会把托管的 `trizano-delegation` 技能写进 `~/.claude/skills`、`~/.agents/skills`，并在 Hermes 目录已存在时写进 Hermes 的 `skills` 目录（`$HERMES_HOME/skills` 或 `~/.hermes` 对应 profile），用户改过的不覆盖。
+- **入口**：智能体调用 `trizano-h3 nodes|delegate|thread ...`，或经 `trizano-h3 mcp`（stdio 上的 MCP server）调用同样的命令，可以查看机器与智能体、派生子会话、读取子会话的轮次和结果、跟进消息、回答子会话的批准和提问、等待、取消、归档（`thread archive` / `trizano_thread_archive`：只能归档自己派生且不在运行的子会话，跨节点由 hub 凭桥接来源节点核对 `parent`；`thread list` 默认不列已归档）。这些请求只发到智能体通道 `<root>/orch/s.sock` 上的 `POST /internal/orch/{method}`（`node/orch_http.go`，主通道和反向连接均不再挂载该路由），方法和消息定义在 `internal/orch`。ACP 沙箱仅挂载 `<root>/orch/`，`unsafeSubcommands` 把 `trizano-h3` 的 `serve|attach|stop|join|admin` 排除在会话级自动泛化之外。hub 的反向代理对外拒绝 `/nodes/{node}/internal/*`、`/nodes/{node}/debug/*`、`SystemService/Shutdown`、`SystemService/OpenControlBridge`、`SystemService/SyncRoster` 和 `SystemService/InstallBuild`（403）。
 - **跨节点**：节点连上 hub 后，hub 打开一条 `SystemService.OpenControlBridge` 双向流。目标是其他节点的调用经这条流交给 hub，再由 hub 调用目标节点；目标节点暂时不在注册表时返回可重试的 `Unavailable`（不误判为永久消失）。节点按入口各保留一条控制桥（以 hello 的 `entry_id` 区分，同一入口重开只替换自己那条），出站调用按 hello 从新到旧依次尝试，某个入口返回 `Unavailable` 就换下一个。跨节点最多一跳（`MaxCrossNodeHops`），防止委派成环。
 - **权限与隔离**：子会话的权限模式由 `ResolveDelegationMode`（`node/session/policy.go`）在目标节点上按优先级决定：显式 `--mode` > 节点设置里该智能体的委派默认模式 > 目标智能体的 `PostureAuto` / `PostureAutoEdit`（不会静默升级到 `PostureFullAuto`）> 目标默认模式，不再按父会话模式映射；节点设置里也可以指定委派时的默认模型与默认选项（`delegation_model`、`delegation_options`，如思考力度、Fast 模式和 ACP 探测出的选项），并按「显式 `--option` > 节点委托默认（按最终模型筛选）> 智能体自身默认」合并。多个子会话并行改同一仓库时，可以各开一个 git worktree（`<repo>.worktrees/<branch>`）。
 - **watch**：委派或跟进时带 `--watch`（先 `SendMessage` 拿到单调 `turn_seq`，再按 `armed_turn` 订阅），节点以按状态对账（level-triggered reconcile）的方式持续跟踪该轮直到结束（含自动排队的后续轮次），并支持 `thread unwatch` / `UnwatchSession` 主动退订。中途的批准/提问（`needs_input`，回调详情里直接带问题与选项 ID）和 15 分钟无进展（`stalled`，按会话进展时间判断，不再按墙钟硬超时）都只是中间通知，不消耗订阅，回答后无需重挂；仅在终态（`completed`/`failed`/`interrupted`）送达后删除订阅。watch 存在节点库里，超过 6 小时投递窗口或遇永久错误时标为 `undeliverable` 保留最近 50 条。
@@ -509,7 +524,7 @@ hub 发布包和桌面安装包内附带 `trizano-h3` 的 linux-amd64、linux-ar
 ## 7. 事件与同步
 
 - **游标**：一个事件日志里的位置，`{boot, seq}`。`boot` 是进程每次启动随机生成的标识，`seq` 是最后应用的事件的序号。`boot` 对不上（进程重启过）或者 `seq` 之后的事件已经出了回放窗口，就续不上。`seq` 起点取进程启动时的微秒时间戳（ccd 的做法，hub 和 node 都这样）。
-- **node**：每个会话由 actor 产生事件，带会话内 `rev`，流式文本按 50 ms 合批（见 D4）。node 级别还有一个 `node_seq`，配一个本地回放窗口（1 小时、16 MiB）。`Watch{since, boot}` 的第一条是 `hello{resumed, boot}`，它的 `seq` 和 `boot` 就是调用方之后的游标。
+- **node**：每个会话由 actor 产生事件，带会话内 `rev`，流式文本按 50 ms 合批（见 D4）。node 级别还有一个 `node_seq`，配一个本地回放窗口（1 小时、4 MiB）。`Watch{since, boot, brief_tools}` 的第一条是 `hello{resumed, boot}`，它的 `seq` 和 `boot` 就是调用方之后的游标；`brief_tools` 为 false 时节点发送事件前会从 `item_details` 补全被摘要的工具条目。
 - **hub（入口）**：
   - 回放缓冲只装入口自己的事件：节点状态和移除（`node`、`node_removed`）、配对、注册请求，窗口 1 小时、4 MiB。节点事件不进这个缓冲，hub 也不给它们分配 `seq`。
   - hub 对每个节点开一条常驻的 `Watch`（从当前开始），只用来判断在线和在 turn 结束时触发构建替换，不转发。
@@ -518,7 +533,7 @@ hub 发布包和桌面安装包内附带 `trizano-h3` 的 linux-amd64、linux-ar
 - **客户端**（Web 的 `state/sync.ts`、安卓的 `state/Store`）：在内存里记入口游标和每个节点的游标，重连时原样带上，随本地状态一起清空。每应用一个事件就把对应的游标往前挪，心跳不挪。入口续不上时只重拉入口状态（节点列表、配对、注册请求）；某个节点续不上，或者上次重拉它失败了，就重拉这个节点，重拉只取正在显示的时间线的最后几轮；节点续上了就只补拉正在显示却缺了的时间线。所以 hub 重启或换一个入口后，节点事件照样续上，只有入口状态重拉；浏览器或手机休眠一小时以内回来，只要节点的事件没超过它的回放窗口，也能续上。
 - **任意端操作，全端同步**：消息发送、排队消息、权限应答都以 node 上的状态为准，经事件流广播。一个设备上的批准会让其他设备上的同一张卡片消失。
 - **审阅**：节点在带 `FileChange` 的工具条目完成后（同一目录 300 毫秒内合并）、一轮结束、`WriteFile`、接受/拒绝/设基线/重建基线、节点自己执行的 git 操作之后检查工作区目录，待审阅列表变了就发 `ReviewChanged`（只带计数和 `rev`）；客户端只为正在显示的工作区用 `GetReview` 取完整列表。安卓端忽略这个事件。
-- **大负载**：附件和图片不进事件，经节点的 `/attachments`、`/raw`、`/media` 端点另行拉取。长工具输出目前仍完整放在 item 里，按引用拉取还没做；长会话靠只加载最后几轮来减轻首次打开的负担（§4.4）。
+- **大负载与工具摘要形态**：附件和图片不进事件，经节点的 `/attachments`、`/raw`、`/media` 端点另行拉取。单条工具输出在会话入口（`capToolItem`）统一封顶在 256 KiB（保留开头 32 KiB、省略标记与末尾 224 KiB，流式超限后停发 delta 并在下次整条更新或轮次结束时整条替换）。终态工具输出超过 2 KiB 时（`TOOL_KIND_TASK` 不截），条目的摘要形态只保留 UTF-8 边界的开头与结尾各 1 KiB（写入 `output`、`output_tail` 与 `output_total_bytes`）；单个文件改动 diff 超过 16 KiB 时拿掉正文并记录 `diff_bytes`（增删行数仍留在 `additions`/`deletions`）；运行中的工具不做摘要。完整条目存于节点库 `item_details` 表，醒着的会话内存与事件日志只持摘要形态，驱动自己按 id 存完整工具条目的表在每轮结束时清掉已到终态的条目（只留运行中的工具和子智能体的父工具），旧行在唤醒时懒拆成两张表，`Fork` 在 SQLite 内直接复制两张表。客户端在 `GetSessionView` 和 `Watch` 上带 `brief_tools=true`（hub 透传给各节点）即可接收摘要形态，展开时经 `SessionService.GetItemDetails` 按需取全文，全文搜索走 `SessionService.SearchItems`；Web 和安卓都已带上这个开关；不带 `brief_tools` 的旧版客户端仍拿到由节点从 `item_details` 补全的完整条目。实测真实节点库（313 个会话）唤醒 40 个会话时，节点堆由约 107 MB 降至 51.5 MB，40 个会话最近 2 轮的 `GetSessionView` 响应体积总和由 55.3 MiB 降至 14.8 MiB；长会话同时靠只加载最后几轮减轻首次打开负担（§4.4）。
 
 ## 8. 授权
 

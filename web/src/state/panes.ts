@@ -7,7 +7,9 @@
 
 import { create } from "zustand";
 
+import { editorModels } from "~/components/editor/models";
 import { isMarkdown } from "~/lib/fileIcon";
+import { isIdeSettingsPath } from "~/lib/ideSettings";
 import { isRecord, readJSON, writeJSON } from "~/lib/safeStorage";
 
 export type PaneKind = "tasks" | "terminal" | "diff" | "files" | "knowledge" | "sidechat" | "services" | "browser";
@@ -253,6 +255,21 @@ function dropMarkdownModes(wsKey: string, paths: readonly string[]) {
   useMarkdownModes.setState((s) => ({ [wsKey]: Object.fromEntries(Object.entries(s[wsKey] ?? {}).filter(([p]) => !paths.includes(p))) }));
 }
 
+/** By wsKey -> path, for this page only: files switched to the editor in the session files pane. */
+const useFileEditing = create<Record<string, Record<string, true>>>(() => ({}));
+
+export function useFileEditMode(wsKey: string, path: string | null): boolean {
+  return useFileEditing((s) => path !== null && s[wsKey]?.[path] === true);
+}
+
+export function isFileEditMode(wsKey: string, path: string): boolean {
+  return useFileEditing.getState()[wsKey]?.[path] === true;
+}
+
+function dropFileEditModes(wsKey: string, paths: readonly string[]) {
+  useFileEditing.setState((s) => ({ [wsKey]: Object.fromEntries(Object.entries(s[wsKey] ?? {}).filter(([p]) => !paths.includes(p))) }));
+}
+
 export function useTasksClearedAt(scope: string): number {
   return usePanes((s) => s.tasksClearedAt[scope] ?? 0);
 }
@@ -495,13 +512,13 @@ export const panes = {
   },
   /** Opens path in the workspace's single preview tab (italic), replacing any previous unpinned preview tab. */
   previewFile(wsKey: string, path: string) {
-    const prev = usePanes.getState().files[wsKey];
-    if (prev?.preview !== undefined && !prev.tabs.includes(path)) dropMarkdownModes(wsKey, [prev.preview]);
+    let replaced: string | undefined;
     usePanes.setState((s) => {
       const f = s.files[wsKey] ?? DEFAULT_FILES;
       const switched = f.active !== null && f.active !== path;
       const existing = f.tabs.includes(path);
       const replaceAt = !existing && f.preview !== undefined ? f.tabs.indexOf(f.preview) : -1;
+      if (replaceAt !== -1) replaced = f.preview;
       const tabs = existing
         ? f.tabs
         : replaceAt !== -1
@@ -522,6 +539,14 @@ export const panes = {
         ...pausedFollow(s, wsKey, switched),
       };
     });
+    if (replaced !== undefined) {
+      dropMarkdownModes(wsKey, [replaced]);
+      const files = usePanes.getState().files;
+      const stillOpen = isIdeSettingsPath(replaced)
+        ? Object.values(files).some((f) => f.tabs.includes(replaced!))
+        : files[wsKey]!.tabs.includes(replaced);
+      if (!stillOpen) editorModels.close(wsKey, replaced);
+    }
   },
   /** Pins the preview tab if it currently holds path. */
   pinFile(wsKey: string, path: string) {
@@ -582,6 +607,7 @@ export const panes = {
   },
   closeFiles(wsKey: string, paths: readonly string[]) {
     dropMarkdownModes(wsKey, paths);
+    dropFileEditModes(wsKey, paths);
     const drop = new Set(paths);
     setFilesOf(wsKey, (f) => {
       const tabs = f.tabs.filter((t) => !drop.has(t));
@@ -606,6 +632,15 @@ export const panes = {
     if (mode === "render" && f?.active === path && f.line !== undefined) {
       setFilesOf(wsKey, () => ({ line: undefined }));
     }
+  },
+  setFileEditMode(wsKey: string, path: string, editing: boolean) {
+    if (!editing) {
+      dropFileEditModes(wsKey, [path]);
+      return;
+    }
+    useFileEditing.setState((s) => ({ [wsKey]: { ...s[wsKey], [path]: true } }));
+    panes.pinFile(wsKey, path);
+    if (isMarkdown(path)) panes.setMarkdownMode(wsKey, path, "source");
   },
   openTerminal(scope: string, wsKey: string, name: string) {
     panes.open(scope, "terminal");

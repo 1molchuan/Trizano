@@ -35,6 +35,7 @@ import {
 import { formatBytes, formatRelativeTime } from "~/lib/format";
 import { MANUAL_UPGRADE_COMMAND, deriveHubUpdate } from "~/lib/hubUpdate";
 import { cn } from "~/lib/utils";
+import { visibleInterval } from "~/lib/visibility";
 import { useAppStore } from "~/state/store";
 import { checkHubUpdate, upgradeHub } from "~/state/sync";
 import { attempt } from "~/state/toast";
@@ -115,7 +116,6 @@ function DesktopAppSection() {
           setLoadError(err instanceof Error ? err.message : String(err));
         });
     };
-    refresh();
     if (!desktopState) {
       void getDesktopState()
         .then((st) => {
@@ -123,11 +123,11 @@ function DesktopAppSection() {
         })
         .catch(() => {});
     }
-    const timer = window.setInterval(refresh, 3000);
+    const stop = visibleInterval(refresh, 3000, { immediate: true });
     window.addEventListener("focus", refresh);
     return () => {
       active = false;
-      window.clearInterval(timer);
+      stop();
       window.removeEventListener("focus", refresh);
     };
   }, [desktopState]);

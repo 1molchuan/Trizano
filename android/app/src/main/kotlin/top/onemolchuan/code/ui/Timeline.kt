@@ -1,5 +1,7 @@
 package top.onemolchuan.code.ui
 
+import android.graphics.Bitmap
+import android.util.LruCache
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -67,6 +69,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,22 +82,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.connectrpc.getOrThrow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import trizano.hub.v1.Node
 import trizano.node.v1.Attachment
 import trizano.node.v1.DiscussionEntry
 import trizano.node.v1.DiscussionMode
+import trizano.node.v1.FileChange
 import trizano.node.v1.FileChangeKind
 import trizano.node.v1.Item
 import trizano.node.v1.NoticeLevel
@@ -114,6 +123,7 @@ import trizano.node.v1.TurnOutcome
 import trizano.node.v1.UserMessage
 import trizano.node.v1.WatchCallback
 import trizano.node.v1.WatchOutcome
+import trizano.node.v1.getItemDetailsRequest
 import top.onemolchuan.code.net.Hub
 import top.onemolchuan.code.state.SubagentActivityKind
 import top.onemolchuan.code.state.SubagentVisualState
@@ -180,7 +190,7 @@ fun TimelineItem(
     onOpenFile: ((String) -> Unit)? = null,
     onSaveSynthesisAsPlan: (suspend (DiscussionEntry) -> Unit)? = null,
     onJumpToItem: ((String) -> Unit)? = null,
-    onInspectTool: ((ToolCall) -> Unit)? = null,
+    onInspectTool: ((Item) -> Unit)? = null,
     onOpenSubagent: ((Item) -> Unit)? = null,
     onEditUser: ((Item) -> Unit)? = null,
     answer: (Item, PromptOption, List<List<String>>, String) -> Unit,
@@ -215,7 +225,7 @@ fun TimelineItem(
                 onClick = { onOpenSubagent?.invoke(item) },
             )
         } else {
-            ToolGroupCard(listOf(item.tool), onInspect = onInspectTool ?: {})
+            ToolGroupCard(listOf(item), onInspect = onInspectTool ?: {})
         }
         Item.BodyCase.PROMPT -> PromptCard(item.prompt) { option, answers, feedback -> answer(item, option, answers, feedback) }
         Item.BodyCase.TODOS -> {
@@ -456,12 +466,13 @@ fun SubagentCard(
  * and opens a full bottom-sheet detail inspector on tap.
  */
 @Composable
-fun ToolGroupCard(tools: List<ToolCall>, onInspect: (ToolCall) -> Unit) {
-    if (tools.isEmpty()) return
-    if (tools.size == 1) {
-        SingleToolRow(tools.first(), onClick = { onInspect(tools.first()) })
+fun ToolGroupCard(items: List<Item>, onInspect: (Item) -> Unit) {
+    if (items.isEmpty()) return
+    if (items.size == 1) {
+        SingleToolRow(items.first().tool, onClick = { onInspect(items.first()) })
         return
     }
+    val tools = remember(items) { items.map { it.tool } }
     val hasRunning = tools.any { it.status == ToolStatus.TOOL_STATUS_RUNNING }
     val hasFailed = tools.any { it.status == ToolStatus.TOOL_STATUS_FAILED }
     var open by rememberSaveable(tools.first().name, tools.size) { mutableStateOf(hasRunning) }
@@ -512,8 +523,8 @@ fun ToolGroupCard(tools: List<ToolCall>, onInspect: (ToolCall) -> Unit) {
         if (open) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Column(Modifier.padding(vertical = 4.dp)) {
-                for (tool in tools) {
-                    CompactToolRow(tool, onClick = { onInspect(tool) })
+                for (item in items) {
+                    CompactToolRow(item.tool, onClick = { onInspect(item) })
                 }
             }
         }
@@ -579,30 +590,162 @@ private fun DiffStatBadge(adds: Int, dels: Int) {
     }
 }
 
-private fun sumToolDiffStats(tools: List<ToolCall>): Pair<Int, Int> {
+internal fun sumToolDiffStats(tools: List<ToolCall>): Pair<Int, Int> {
     var adds = 0
     var dels = 0
     for (tool in tools) {
         for (change in tool.fileChanges.changesList) {
-            for (line in change.unifiedDiff.lineSequence()) {
-                when {
-                    line.startsWith("+") && !line.startsWith("+++") -> adds++
-                    line.startsWith("-") && !line.startsWith("---") -> dels++
-                }
-            }
+            adds += change.additions
+            dels += change.deletions
         }
     }
     return adds to dels
+}
+
+/** Matches the existing sheet output tail cap so Compose Text layout stays responsive. */
+internal const val DETAIL_OUTPUT_MAX_CHARS = 12_000
+
+/** Matches the node's maxToolOutputBytes; past this threshold the node stops pushing ItemDelta. */
+internal const val MAX_STREAMED_TOOL_OUTPUT_BYTES = 256L * 1024L
+
+internal sealed interface ToolDetailLoad {
+    data object Idle : ToolDetailLoad
+    data object Loading : ToolDetailLoad
+    data class Loaded(val tool: ToolCall) : ToolDetailLoad
+    data class Failed(val error: String) : ToolDetailLoad
+}
+
+internal sealed interface ToolOutputView {
+    data object Empty : ToolOutputView
+    data class Full(val text: String) : ToolOutputView
+    data class Brief(
+        val head: String,
+        val tail: String,
+        val omittedBytes: Long,
+        val loading: Boolean,
+        val error: String? = null,
+    ) : ToolOutputView
+}
+
+internal sealed interface ToolDiffView {
+    data object Empty : ToolDiffView
+    data class Full(val unifiedDiff: String) : ToolDiffView
+    data class Pending(
+        val diffBytes: Long,
+        val loading: Boolean,
+        val error: String? = null,
+    ) : ToolDiffView
+}
+
+internal data class ToolDetailView(
+    val output: ToolOutputView,
+    val diffs: List<Pair<FileChange, ToolDiffView>>,
+)
+
+internal fun hasBriefDiff(tool: ToolCall): Boolean =
+    tool.fileChanges.changesList.any { it.diffBytes > 0L }
+
+internal fun canKeepStreamedOutput(streamed: String?, tool: ToolCall): Boolean =
+    streamed != null &&
+        tool.outputTotalBytes > 0L &&
+        tool.outputTotalBytes <= MAX_STREAMED_TOOL_OUTPUT_BYTES &&
+        streamed.toByteArray().size.toLong() == tool.outputTotalBytes
+
+internal fun resolveToolDetailView(
+    tool: ToolCall,
+    load: ToolDetailLoad,
+    retainedOutput: String? = null,
+): ToolDetailView {
+    val active = if (load is ToolDetailLoad.Loaded) load.tool else tool
+    val error = (load as? ToolDetailLoad.Failed)?.error
+    val loading = error == null
+
+    val output = when {
+        active.outputTotalBytes > 0L && retainedOutput != null ->
+            ToolOutputView.Full(retainedOutput.takeLast(DETAIL_OUTPUT_MAX_CHARS))
+        active.outputTotalBytes > 0L -> {
+            val headBytes = active.output.toByteArray().size.toLong()
+            val tailBytes = active.outputTail.toByteArray().size.toLong()
+            ToolOutputView.Brief(
+                head = active.output,
+                tail = active.outputTail,
+                omittedBytes = (active.outputTotalBytes - headBytes - tailBytes).coerceAtLeast(0L),
+                loading = loading,
+                error = error,
+            )
+        }
+        active.output.isNotEmpty() ->
+            ToolOutputView.Full(active.output.takeLast(DETAIL_OUTPUT_MAX_CHARS))
+        else -> ToolOutputView.Empty
+    }
+
+    val diffs = active.fileChanges.changesList.map { change ->
+        val view = when {
+            change.diffBytes > 0L -> ToolDiffView.Pending(
+                diffBytes = change.diffBytes,
+                loading = loading,
+                error = error,
+            )
+            change.unifiedDiff.isNotBlank() -> ToolDiffView.Full(change.unifiedDiff)
+            else -> ToolDiffView.Empty
+        }
+        change to view
+    }
+
+    return ToolDetailView(output = output, diffs = diffs)
 }
 
 /** Lazy bottom sheet showing full shell command, colored diffs, input, and output for a tool call. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ToolDetailSheet(
-    tool: ToolCall,
+    hub: Hub,
+    nodeId: String,
+    node: Node?,
+    sessionName: String,
+    item: Item,
     onPreviewFile: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
+    val tool = item.tool
+    val liveOutputRef = remember(item.id) { arrayOfNulls<String>(1) }
+    if (tool.status == ToolStatus.TOOL_STATUS_RUNNING && tool.outputTotalBytes == 0L) {
+        liveOutputRef[0] = tool.output
+    }
+    val keptOutput = if (canKeepStreamedOutput(liveOutputRef[0], tool)) liveOutputRef[0] else null
+    val needsFetch = (tool.outputTotalBytes > 0L && keptOutput == null) || hasBriefDiff(tool)
+
+    var load by remember(item.id) {
+        mutableStateOf<ToolDetailLoad>(if (needsFetch) ToolDetailLoad.Loading else ToolDetailLoad.Idle)
+    }
+    var retryNonce by remember(item.id) { mutableIntStateOf(0) }
+
+    LaunchedEffect(item.id, needsFetch, retryNonce) {
+        if (!needsFetch || load is ToolDetailLoad.Loaded) return@LaunchedEffect
+        load = ToolDetailLoad.Loading
+        try {
+            val res = hub.node(nodeId).sessions.getItemDetails(getItemDetailsRequest {
+                this.session = sessionName
+                itemIds += item.id
+            }).getOrThrow()
+            val full = res.itemsList.firstOrNull { it.id == item.id }?.takeIf { it.bodyCase == Item.BodyCase.TOOL }?.tool
+            load = if (full != null) {
+                ToolDetailLoad.Loaded(full)
+            } else {
+                ToolDetailLoad.Failed("节点未返回完整内容")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            load = ToolDetailLoad.Failed(reason(e, node))
+        }
+    }
+
+    val retry: () -> Unit = {
+        load = ToolDetailLoad.Loading
+        retryNonce++
+    }
+    val detailView = remember(tool, load, keptOutput) { resolveToolDetailView(tool, load, keptOutput) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -625,7 +768,7 @@ fun ToolDetailSheet(
             if (tool.hasShell() && tool.shell.command.isNotBlank()) {
                 CodeBlockCard(language = "bash", code = tool.shell.command, wrap = true)
             }
-            for (change in tool.fileChanges.changesList) {
+            for ((change, diffView) in detailView.diffs) {
                 val label = when (change.kind) {
                     FileChangeKind.FILE_CHANGE_KIND_ADD -> "新增"
                     FileChangeKind.FILE_CHANGE_KIND_DELETE -> "删除"
@@ -638,8 +781,10 @@ fun ToolDetailSheet(
                             PillChip(label = "预览文件", onClick = { onPreviewFile(change.path) })
                         }
                     }
-                    if (change.unifiedDiff.isNotBlank()) {
-                        UnifiedDiffView(change.unifiedDiff)
+                    when (diffView) {
+                        ToolDiffView.Empty -> {}
+                        is ToolDiffView.Full -> UnifiedDiffView(diffView.unifiedDiff, modifier = Modifier.heightIn(max = SHEET_DIFF_MAX_HEIGHT))
+                        is ToolDiffView.Pending -> BriefDiffPlaceholder(diffView, onRetry = retry)
                     }
                 }
             }
@@ -656,11 +801,124 @@ fun ToolDetailSheet(
                 }
                 CodeBlockCard(language = "input", code = inputText.take(6_000), wrap = true)
             }
-            if (tool.output.isNotEmpty()) {
-                Text("输出", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                CodeBlockCard(language = "output", code = tool.output.takeLast(12_000))
+            when (val outputView = detailView.output) {
+                ToolOutputView.Empty -> {}
+                is ToolOutputView.Full -> {
+                    Text("输出", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    CodeBlockCard(language = "output", code = outputView.text)
+                }
+                is ToolOutputView.Brief -> {
+                    Text("输出", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    BriefOutputCard(outputView, onRetry = retry)
+                }
             }
             Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun BriefOutputCard(view: ToolOutputView.Brief, onRetry: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .border(1.dp, cs.outlineVariant, shape)
+            .background(cs.surfaceContainer),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(cs.surfaceContainerHigh)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("output", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+        }
+        if (view.head.isNotEmpty()) {
+            Text(
+                text = view.head,
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp),
+                style = Mono,
+                color = cs.onSurface,
+            )
+        }
+        BriefStatusRow(
+            loading = view.loading,
+            loadingText = "… 省略 ${formatBytes(view.omittedBytes)}，正在加载 …",
+            error = view.error,
+            onRetry = onRetry,
+        )
+        if (view.tail.isNotEmpty()) {
+            Text(
+                text = view.tail,
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp),
+                style = Mono,
+                color = cs.onSurface,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BriefDiffPlaceholder(view: ToolDiffView.Pending, onRetry: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .border(1.dp, cs.outlineVariant, shape)
+            .background(cs.surfaceContainer),
+    ) {
+        BriefStatusRow(
+            loading = view.loading,
+            loadingText = "正在加载（共 ${formatBytes(view.diffBytes)}）…",
+            error = view.error,
+            onRetry = onRetry,
+        )
+    }
+}
+
+@Composable
+private fun BriefStatusRow(
+    loading: Boolean,
+    loadingText: String,
+    error: String?,
+    onRetry: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val bg = if (error != null) cs.error.copy(alpha = 0.12f) else cs.surfaceContainerHigh
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(bg)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (error != null) {
+            Text(
+                text = error,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.error,
+            )
+            TextButton(
+                onClick = onRetry,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            ) {
+                Text("重试", style = MaterialTheme.typography.labelSmall)
+            }
+        } else if (loading) {
+            CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 1.6.dp)
+            Text(
+                text = loadingText,
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.onSurfaceVariant,
+            )
         }
     }
 }
@@ -950,19 +1208,62 @@ private fun AttachmentChip(att: Attachment, onLongClick: (() -> Unit)? = null) {
     }
 }
 
+// 16 MiB holds ~20-40 timeline thumbnails at display density without pressuring the app heap.
+private const val ATTACHMENT_THUMB_CACHE_BYTES = 16 * 1024 * 1024
+// Matches AttachmentImage's maxWidth (220dp) so thumbnails decode at ~1:1 screen pixel density.
+private val ATTACHMENT_THUMB_MAX_DP = 220.dp
+// Fullscreen preview ceiling matching ImageViewer.kt so pinch-zoom stays crisp without holding raw 12MP photos.
+private const val ATTACHMENT_FULL_MAX_DIM = 2048
+// Bounds embedded diff height inside the scrollable bottom sheet (~half a phone screen) so LazyColumn gets finite constraints.
+private val SHEET_DIFF_MAX_HEIGHT = 420.dp
+
+private class CachedThumb(val image: ImageBitmap, val byteCount: Int)
+
+private object AttachmentThumbCache {
+    private val cache = object : LruCache<String, CachedThumb>(ATTACHMENT_THUMB_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: CachedThumb): Int = value.byteCount
+    }
+
+    fun get(key: String): ImageBitmap? = cache.get(key)?.image
+
+    fun put(key: String, bitmap: Bitmap): ImageBitmap {
+        val img = bitmap.asImageBitmap()
+        cache.put(key, CachedThumb(img, bitmap.allocationByteCount))
+        return img
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AttachmentImage(hub: Hub, nodeId: String, att: Attachment, onLongClick: (() -> Unit)? = null) {
-    var bitmap by remember(nodeId, att.id) { mutableStateOf<ImageBitmap?>(null) }
-    var failed by remember(nodeId, att.id) { mutableStateOf(false) }
+    val thumbMaxPx = with(LocalDensity.current) { ATTACHMENT_THUMB_MAX_DP.roundToPx() }
+    val cacheKey = "$nodeId:${att.id}:$thumbMaxPx"
+    var bitmap by remember(cacheKey) { mutableStateOf(AttachmentThumbCache.get(cacheKey)) }
+    var failed by remember(cacheKey) { mutableStateOf(false) }
     var preview by remember { mutableStateOf(false) }
+    var fullBitmap by remember(nodeId, att.id) { mutableStateOf<ImageBitmap?>(null) }
 
-    LaunchedEffect(nodeId, att.id) {
+    LaunchedEffect(cacheKey) {
+        if (bitmap != null) return@LaunchedEffect
         val decoded = runCatching {
             val bytes = hub.fetchAttachmentBytes(nodeId, att.id)
-            withContext(Dispatchers.Default) { decodeSampledBitmap(bytes, 1600) }
+            withContext(Dispatchers.Default) {
+                decodeSampledAndroidBitmap(bytes, thumbMaxPx)?.let { AttachmentThumbCache.put(cacheKey, it) }
+            }
         }.getOrNull()
         if (decoded != null) bitmap = decoded else failed = true
+    }
+
+    LaunchedEffect(preview, nodeId, att.id) {
+        if (!preview) {
+            fullBitmap = null
+            return@LaunchedEffect
+        }
+        val decoded = runCatching {
+            val bytes = hub.fetchAttachmentBytes(nodeId, att.id)
+            withContext(Dispatchers.Default) { decodeSampledBitmap(bytes, ATTACHMENT_FULL_MAX_DIM) }
+        }.getOrNull()
+        if (decoded != null) fullBitmap = decoded
     }
 
     if (failed) {
@@ -981,7 +1282,7 @@ private fun AttachmentImage(hub: Hub, nodeId: String, att: Attachment, onLongCli
             contentDescription = att.name,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .sizeIn(maxWidth = 220.dp, maxHeight = 180.dp)
+                .sizeIn(maxWidth = ATTACHMENT_THUMB_MAX_DP, maxHeight = 180.dp)
                 .clip(shape)
                 .border(1.dp, MaterialTheme.colorScheme.outline, shape)
                 .combinedClickable(onClick = { preview = true }, onLongClick = onLongClick),
@@ -990,7 +1291,7 @@ private fun AttachmentImage(hub: Hub, nodeId: String, att: Attachment, onLongCli
     if (preview && bitmap != null) {
         FullscreenImageDialog(
             title = att.name,
-            bitmap = bitmap!!,
+            bitmap = fullBitmap ?: bitmap!!,
             onDismiss = { preview = false },
         )
     }

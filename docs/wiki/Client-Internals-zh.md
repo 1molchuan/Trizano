@@ -33,7 +33,7 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 | `web/src/components/panes/` | 右侧标签化工作台（终端、文件、Diff、后台任务、服务列表、托管浏览器与批注、侧栏对话） |
 | `web/src/components/ide/` | 独立全窗口 IDE 界面（`IdeWindow.tsx`、`Workbench.tsx`、`EditorArea.tsx`、`ScmView.tsx`、`IdeAgentPanel.tsx`） |
 | `web/src/components/editor/` | 懒加载 Monaco 封装（`index.tsx`、`monaco-core.ts`、`monaco.ts`、`EditorView.tsx`、审阅 hunk 视图） |
-| `web/src/components/machines/`、`usage/`、`settings/`、`terminal/`、`sidebar/` | 机器拓扑与实时探针页、用量统计页、设置弹窗、全屏终端页、主侧栏 |
+| `web/src/components/machines/`、`usage/`、`settings/`、`terminal/`、`sidebar/` | 机器拓扑与实时探针页、用量统计页、设置弹窗（含 `AgentSettings.tsx` 中按机器配置的 `AgentPoolScope`，经 `settings/nodes.ts` 的 `patchNodeSettings` 在保存其他设置时保留）、全屏终端页、主侧栏 |
 
 ### Monaco IDE 与分屏实现
 
@@ -41,6 +41,7 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 
 - **独立 IDE 窗口与懒加载 Monaco**：路由 `/ide` 与 `/ide/$node/$workspace` 渲染全窗口的 `IdeWindow`（隐藏应用左侧栏，手机端直接提示在电脑使用，不加载编辑器）。`Workbench.tsx` 采用类 VS Code 布局：活动栏 + 主侧栏（资源管理器、搜索、源码管理、审阅、扩展）、中央编辑器区 + 底部终端面板、另一侧的智能体对话栏和底部状态栏。编辑器入口 `web/src/components/editor/index.tsx` 用 `React.lazy` 延迟加载 `EditorView.tsx`，`vite.config.ts` 通过 `rolldownOptions.output.codeSplitting` 将 Monaco 单独拆进 `monaco` chunk；`monaco-core.ts` 按需导入编辑功能并跳过内置 Monarch 语法，改由 `monaco.ts` 接入共享 Shiki 实例（`@shikijs/monaco`）完成语法着色，同时仅按需加载 JSON worker 与各语言的 `LanguageConfiguration`。
 - **二叉分屏树（`web/src/state/split.ts`）**：Agents 窗口由 `SplitStage` 渲染，路由 `/` 与 `/s/$node/$session` 挂在同一个无路径布局路由 `_stage` 下（`web/src/main.tsx`），切换聚焦分屏时不会卸载整棵树，地址栏只镜像当前聚焦叶子。分屏树最多 `MAX_PANES = 4` 个叶子（会话或内嵌新建页），分支比例限制在 `[0.15, 0.85]` 且保证每个叶子不小于 `320×260` px，布局持久化到 `localStorage`（键 `trizano:split:v1`）。支持从侧栏拖入会话按落点分屏或替换，快捷键为 `mod+alt+d`（向右分屏）、`mod+alt+shift+d`（向下分屏）、`mod+alt+x`（关闭当前面板）；同一会话在树里不重复打开，窗口宽度小于 `SPLIT_MIN_STAGE_WIDTH = 900` px 或手机端自动退化为仅展示聚焦块。
+- **时间线工具条目与搜索**：Web 端在 `Watch` 和 `GetSessionView`（`state/sync.ts`）上带 `brief_tools = true`，store 里的工具条目是摘要形态，Diff 卡片的增删行数直接读 `FileChange.additions`/`deletions`。展开被摘要的工具时先显示头尾，再由 `state/itemDetails.ts` 经 `SessionService.GetItemDetails` 取全文；全文不进 store，放在每个会话一份的缓存里（最多 32 条、4 MiB，超出时淘汰最早取到的）。`TimelineSearchBar.tsx` 在已加载条目里本地匹配，同时防抖 200 毫秒调 `SessionService.SearchItems`，把节点返回的命中（长输出中段、还没加载的更早轮次）并进同一份结果和计数；打开搜索不再拉全量轮次，跳到更早轮次的命中时才加载。
 
 ## 安卓客户端（`android/`）
 
@@ -64,6 +65,7 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 - **应用级 Store 与无 GMS 前台服务**：由于很多安卓手机（例如不带 Google 服务的机型）没有 GMS，应用不依赖 FCM 或 passkey（登录改用 Android Keystore P-256 设备密钥 + `BiometricPrompt`）。`TrizanoApp.kt` 持有与当前登录绑定的全局 `Store`，登录后 `MainActivity.kt` 启动 `ConnectionService` 前台服务（`notify/ConnectionService.kt`，类型 `FOREGROUND_SERVICE_TYPE_DATA_SYNC`，常驻低优先级通知频道 `connection`），由它持续运行 `store.sync()` 并监听状态变化。App 切到后台（`!app.foreground.value`）时：
   - 非委派子会话的 `session.attention` 变为 `true` 时，拉取待决 `Prompt` 并发高优先级通知（`waiting` 频道）；工具批准和计划卡片直接在通知栏提供「允许 / 拒绝」按钮（由 `PromptActionReceiver` 调 `AnswerPrompt`，其中允许选项设置 `setAuthenticationRequired(true)` 要求手机已解锁），提问类则点通知进入会话作答。
   - 会话从运行态结束或失败时发 `done` 频道通知；任意一端处理完待批准项后，原提醒通知自动撤销。
+- **工具摘要形态与按需拉取（`state/Store.kt`、`notify/ConnectionService.kt`、`ui/Timeline.kt`）**：安卓端在 `EventService.Watch` 和 `SessionService.GetSessionView` 上均传 `brief_tools = true`，增删行数直接读取 `FileChange.additions` 与 `deletions`（`sumToolDiffStats`）。打开 `ToolDetailSheet` 时，短输出和行内 diff 直接展示；摘要输出（`output_total_bytes > 0`）先显示头尾与省略字节数并自动调 `SessionService.GetItemDetails` 拉全文（失败可重试；渲染仍保留末尾 `DETAIL_OUTPUT_MAX_CHARS = 12_000` 字符上限以保证 Compose 排版流畅），被外置的大 diff（`diff_bytes > 0`）同样自动拉取；若工具运行中已打开详情弹层且完整收到 ≤ 256 KiB 的流式输出、结束时总字节数与 `output_total_bytes` 一致，`canKeepStreamedOutput` 会直接保留已有文本不重复请求。安卓端暂无 `NodeSettings.agent_pool_scope` 的设置界面。
 
 ### 预览端口转发（`net/PreviewForwarder.kt`）
 
@@ -122,8 +124,8 @@ flowchart LR
 
 ### 原生外壳与预览转发
 
-- **单实例与托盘（`cmd/trizano/main.go`、`tray.go`）**：通过 `mygo.App.RequestSingleInstanceLock()` 保证单实例，二次启动触发 `OnSecondInstance` 聚焦已有窗口。点击窗口关闭按钮时拦截关闭并隐藏到托盘（`OnClose`），真正退出时依次停止所有预览转发、standalone hub 与本地代理。托盘菜单提供「打开 Trizano」、实时待确认/运行中状态（由 `/_desktop/badge` 同步更新系统角标与托盘提示）、standalone 下的「打开本地 Web 端」、「检查更新…」（发现新版或待重启时动态提示）、「重新加载界面」与「退出 Trizano」。
+- **单实例、按需窗口与托盘（`cmd/trizano/main.go`、`reaper.go`、`tray.go`）**：通过 `mygo.App.RequestSingleInstanceLock()` 保证单实例，二次启动触发 `OnSecondInstance` 唤起窗口；注册 `OnWindowAllClosed` 保证无窗口时继续常驻托盘。点击关闭按钮先 `Hide()` 到托盘，隐藏满 3 分钟且网页未通过 `/_desktop/dirty` 报告未保存编辑器改动时销毁 WebView 窗口以释放渲染/GPU 内存；点击托盘、动态列出的「等你处理」会话或系统通知时按需重建窗口（`StateKey` 恢复位置大小）并直达目标会话路由。真正退出时依次停止观察器、所有预览转发、standalone hub 与本地代理。
 - **自动更新（`cmd/trizano/updater.go`、`desktop-go/mygo.json`）**：接入 MyGo `plugins/updater`（沿用内置 `zh-Hans` 窗口文案、默认开启后台自动检查、以 `updates.publicKey` 做 Ed25519 签名校验、更新说明取自根目录 `CHANGELOG.md`），并在 macOS 应用菜单与托盘菜单提供检查与重启入口；同时通过 `GET /_desktop/update`、`POST /_desktop/update/check`、`POST /_desktop/update/settings` 与 `POST /_desktop/update/relaunch` 驱动 Web 设置 → 关于里的「桌面应用」区块。本机独立模式下若本机节点仍有运行中轮次，触发重启前会弹出确认（「仍要重启」「等任务结束后重启」「取消」），本机任务在后台继续执行，界面短暂重连；连远程 hub 时不提示直接重启。
-- **系统通知（`cmd/trizano/hooks.go`、`notify_darwin.go`、`notify_other.go`）**：前端传入的 `tag` 映射到通知 ID 以去重替换，点击通知通过 `OnNotificationClick` 聚焦窗口；macOS 通过 `purego/objc` 直接调用 `UNUserNotificationCenter` 查询和申请通知权限，Windows 与 Linux 直接返回 `granted`。
+- **系统通知与角标（`internal/notify/`、`cmd/trizano/hooks.go`、`notify_darwin.go`、`notify_other.go`）**：Go 外壳是桌面端系统通知、提示音与角标的唯一 owner——复用本地代理的上游路由跑一条轻量 `EventService.Watch`（按需在 `attention` 跳变时查一次 `GetSessionView(lastTurns=1)` 取待处理提示标题），网页通过 `/_desktop/notify/settings` 同步通知偏好并仅保留前台应用内提示；提示音由系统通知自带声音发出，点击通知经 `OnNotificationClick` 唤起/重建窗口并直达会话。macOS 通过 `purego/objc` 直接调用 `UNUserNotificationCenter` 查询和申请通知权限，Windows 与 Linux 直接返回 `granted`。
 - **预览端口转发（`internal/forward/forward.go`、`/_desktop/forwards/*`）**：`GET /_desktop/forwards`、`POST /_desktop/forwards/start`、`POST /_desktop/forwards/stop` 管理本地 `127.0.0.1:<port>` TCP 监听（同号端口、冲突返回 409 不换随机端口），每条连接经代理拨通当前 hub 的 `PreviewService.Dial` WebSocket，直接使用 `server/gen` 的 `nodev1.DialRequest`/`DialResponse` 编解码（首帧 `annotate = true`，完整支持 `close_write` 半关闭与中文 502 错误页）。
 - **自定义标题栏**：macOS 使用 `mygo.TitleBarHiddenInset`，Windows/Linux 使用 `mygo.TitleBarHidden`（`TitleBarHeight: 36`）。预载脚本向页面注入 CSS 把 `[data-drag-region]` 设为 `--app-region: drag`、交互元素设为 `no-drag`（因此 `/_desktop/drag` 在 MyGo 下仅返回 200）；网页用 `--mygo-titlebar-inset-left/right` 给贴边顶栏留白，并调用 `/_desktop/window-theme` 经 `win.SetWindowButtonsTheme` 让系统窗口按钮跟随应用深浅色。

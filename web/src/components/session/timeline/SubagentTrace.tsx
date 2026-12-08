@@ -244,7 +244,7 @@ function SubagentStepRow({
             {failed && <XIcon className="size-3 shrink-0 text-destructive-foreground" />}
           </>
         }
-        details={<ToolDetail call={call} />}
+        details={<ToolDetail itemId={item.id} call={call} />}
       />
     );
   }

@@ -165,7 +165,6 @@ import trizano.node.v1.SessionState
 import trizano.node.v1.Skill
 import trizano.node.v1.SlashCommand
 import trizano.node.v1.TaskState
-import trizano.node.v1.ToolCall
 import trizano.node.v1.ToolStatus
 import trizano.node.v1.Workspace
 import trizano.node.v1.answerPromptRequest
@@ -340,30 +339,20 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     var confirmDelete by remember { mutableStateOf(false) }
     var showHandoff by remember { mutableStateOf(false) }
     var showPreviewPicker by remember { mutableStateOf(false) }
-    var inspectingTool by remember { mutableStateOf<ToolCall?>(null) }
+    var inspectingToolId by remember(nodeId, sessionName) { mutableStateOf<String?>(null) }
     var skills by remember(nodeId, session.workspace) { mutableStateOf<List<Skill>>(emptyList()) }
 
     // Clawd animation state: tracks composer focus/typing warm-up, idle nap time & active turn elapsed time
-    var composing by remember(nodeId, sessionName) { mutableStateOf(false) }
-    var lastTouchedMs by remember(nodeId, sessionName) { mutableLongStateOf(System.currentTimeMillis()) }
-    var warmUpAtMs by remember(nodeId, sessionName) { mutableLongStateOf(0L) }
-    var runStartMs by remember(nodeId, sessionName) { mutableLongStateOf(if (running) System.currentTimeMillis() else 0L) }
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val activity = remember(nodeId, sessionName) { ClawdActivityState(running) }
 
     LaunchedEffect(running) {
+        val now = System.currentTimeMillis()
         if (running) {
-            if (runStartMs == 0L) runStartMs = System.currentTimeMillis()
-            lastTouchedMs = System.currentTimeMillis()
+            if (activity.runStartMs == 0L) activity.runStartMs = now
+            activity.lastTouchedMs = now
         } else {
-            runStartMs = 0L
-            lastTouchedMs = System.currentTimeMillis()
-        }
-    }
-    LaunchedEffect(running, session.attention, composing, isClaude) {
-        // Lightweight 1s heartbeat for elapsed timer and Clawd's warm-up -> stand -> snooze transitions.
-        while (true) {
-            delay(1_000L)
-            nowMs = System.currentTimeMillis()
+            activity.runStartMs = 0L
+            activity.lastTouchedMs = now
         }
     }
 
@@ -428,7 +417,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
         if (pending.isNotEmpty()) {
             store.clearWebAnnotations(nodeId, session.name, pending.map { it.id }.toSet())
         }
-        lastTouchedMs = System.currentTimeMillis()
+        activity.lastTouchedMs = System.currentTimeMillis()
         true
     } catch (e: CancellationException) {
         throw e
@@ -454,7 +443,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             }).getOrThrow()
             store.putSession(nodeId, res.session)
             store.updateDraft(nodeId, sessionName) { it.exitEdit() }
-            lastTouchedMs = System.currentTimeMillis()
+            activity.lastTouchedMs = System.currentTimeMillis()
             snackbar.showSnackbar(
                 when {
                     withdraw -> "已撤回消息"
@@ -734,8 +723,8 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                                 Box(if (dimmed) Modifier.fillMaxWidth().alpha(0.4f) else Modifier.fillMaxWidth()) {
                                     when (entry) {
                                         is TimelineEntry.Tools -> ToolGroupCard(
-                                            tools = entry.items.map { it.tool },
-                                            onInspect = { inspectingTool = it },
+                                            items = entry.items,
+                                            onInspect = { inspectingToolId = it.id },
                                         )
                                         is TimelineEntry.Single -> {
                                             val turnIdx = editableTurns[entry.item.id]
@@ -752,7 +741,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                                                 onOpenFile = { path -> openWorkspaceTools(WorkspaceToolTab.FILES, path) },
                                                 onSaveSynthesisAsPlan = saveSynthesisAsPlan,
                                                 onJumpToItem = locateInTimeline,
-                                                onInspectTool = { inspectingTool = it },
+                                                onInspectTool = { inspectingToolId = it.id },
                                                 onOpenSubagent = openSubagentDetail,
                                                 onEditUser = turnIdx?.let { ti ->
                                                     { target ->
@@ -955,23 +944,13 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             }
 
             // Clawd animated crab strip (for Claude) or Brand working strip (for Antigravity / Codex / Gemini / etc.)
-            val warming = composing && warmUpAtMs > 0L && (nowMs - warmUpAtMs) < CLAWD_WARM_UP_MS
-            val idleMs = (nowMs - lastTouchedMs).coerceAtLeast(0L)
-            val elapsedSec = if (running) {
-                (if (session.hasTurnStartTime()) elapsedTurnSeconds(session.turnStartTime, nowMs) else null)
-                    ?: if (runStartMs > 0L) ((nowMs - runStartMs) / 1000L).coerceAtLeast(0L) else 0L
-            } else {
-                0L
-            }
             AgentActivityStrip(
                 session = session,
                 agent = agent,
                 items = timeline?.items.orEmpty(),
                 online = live,
                 running = running,
-                warming = warming,
-                idleMs = idleMs,
-                elapsedSec = elapsedSec,
+                activity = activity,
             )
 
             val hasCustomAccent = LocalAppearanceConfig.current.customAccentHex != null
@@ -1033,17 +1012,17 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                 nodeId = nodeId,
                 onTypingActivity = { focused, typed ->
                     val t = System.currentTimeMillis()
-                    if (focused && !composing) {
-                        composing = true
-                        warmUpAtMs = t
-                        lastTouchedMs = t
+                    if (focused && !activity.composing) {
+                        activity.composing = true
+                        activity.warmUpAtMs = t
+                        activity.lastTouchedMs = t
                     } else if (!focused) {
-                        composing = false
-                        lastTouchedMs = t
+                        activity.composing = false
+                        activity.lastTouchedMs = t
                     }
                     if (typed) {
-                        if (t - lastTouchedMs >= CLAWD_NAP_AFTER_MS) warmUpAtMs = t
-                        lastTouchedMs = t
+                        if (t - activity.lastTouchedMs >= CLAWD_NAP_AFTER_MS) activity.warmUpAtMs = t
+                        activity.lastTouchedMs = t
                     }
                 },
                 onSend = { text, attachments ->
@@ -1176,7 +1155,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                                 sendWithMode("/compact", emptyList(), if (running) SendMode.SEND_MODE_QUEUE else SendMode.SEND_MODE_UNSPECIFIED)
                             }
                         },
-                        onInspectTool = { inspectingTool = it },
+                        onInspectTool = { inspectingToolId = it.id },
                         onOpenSession = pushSession,
                         onAnswerPrompt = answerPromptAction,
                         onLocateInTimeline = locateInTimeline,
@@ -1223,7 +1202,7 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
                         sendWithMode("/compact", emptyList(), if (running) SendMode.SEND_MODE_QUEUE else SendMode.SEND_MODE_UNSPECIFIED)
                     }
                 },
-                onInspectTool = { inspectingTool = it },
+                onInspectTool = { inspectingToolId = it.id },
                 onOpenSession = pushSession,
                 onAnswerPrompt = answerPromptAction,
                 onLocateInTimeline = locateInTimeline,
@@ -1363,14 +1342,21 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
         )
     }
 
-    inspectingTool?.let { tool ->
+    val inspectingItem = inspectingToolId?.let { id ->
+        timeline?.items?.firstOrNull { it.id == id && it.bodyCase == Item.BodyCase.TOOL }
+    }
+    inspectingItem?.let { item ->
         ToolDetailSheet(
-            tool = tool,
+            hub = hub,
+            nodeId = nodeId,
+            node = node.node,
+            sessionName = session.name,
+            item = item,
             onPreviewFile = { relPath ->
-                inspectingTool = null
+                inspectingToolId = null
                 openWorkspaceTools(WorkspaceToolTab.FILES, relPath)
             },
-            onDismiss = { inspectingTool = null },
+            onDismiss = { inspectingToolId = null },
         )
     }
 
@@ -1453,6 +1439,13 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
     }
 }
 
+private class ClawdActivityState(initialRunning: Boolean) {
+    var composing by mutableStateOf(false)
+    var lastTouchedMs by mutableLongStateOf(System.currentTimeMillis())
+    var warmUpAtMs by mutableLongStateOf(0L)
+    var runStartMs by mutableLongStateOf(if (initialRunning) System.currentTimeMillis() else 0L)
+}
+
 /**
  * Animated activity bar directly above the Composer:
  * - For Claude sessions: renders the animated pixel Clawd crab (laptop / walk / stretch / snooze / stand)
@@ -1467,9 +1460,7 @@ private fun AgentActivityStrip(
     items: List<Item>,
     online: Boolean,
     running: Boolean,
-    warming: Boolean,
-    idleMs: Long,
-    elapsedSec: Long,
+    activity: ClawdActivityState,
 ) {
     val extra = LocalExtra.current
     val isClaude = isClaudeAgent(session.agent)
@@ -1482,6 +1473,30 @@ private fun AgentActivityStrip(
     val telemetry = remember(session.context) { if (session.hasContext()) formatTelemetryShort(session.context) else "" }
 
     if (!isClaude && !running && !session.attention && telemetry.isBlank()) return
+
+    // Wake only on Clawd's warm-up (5.9s) and nap (20s) deadlines while idle instead of polling every second.
+    val needClawdTimer = isClaude && online && !running && !session.attention
+    val composing = if (needClawdTimer) activity.composing else false
+    val warmUpAtMs = if (needClawdTimer) activity.warmUpAtMs else 0L
+    val lastTouchedMs = if (needClawdTimer) activity.lastTouchedMs else 0L
+    var clawdNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(needClawdTimer, composing, warmUpAtMs, lastTouchedMs) {
+        if (!needClawdTimer) return@LaunchedEffect
+        clawdNowMs = System.currentTimeMillis()
+        while (true) {
+            val warmEnd = if (composing && warmUpAtMs > 0L) warmUpAtMs + CLAWD_WARM_UP_MS else Long.MAX_VALUE
+            val napAt = lastTouchedMs + CLAWD_NAP_AFTER_MS
+            val next = minOf(
+                if (warmEnd > clawdNowMs) warmEnd else Long.MAX_VALUE,
+                if (napAt > clawdNowMs) napAt else Long.MAX_VALUE,
+            )
+            if (next == Long.MAX_VALUE) break
+            delay((next - clawdNowMs).coerceAtLeast(1L))
+            clawdNowMs = System.currentTimeMillis()
+        }
+    }
+    val warming = needClawdTimer && composing && warmUpAtMs > 0L && (clawdNowMs - warmUpAtMs) < CLAWD_WARM_UP_MS
+    val idleMs = if (needClawdTimer) (clawdNowMs - lastTouchedMs).coerceAtLeast(0L) else 0L
 
     val statusText = when {
         !online -> "已离线 · 重连中"
@@ -1559,11 +1574,10 @@ private fun AgentActivityStrip(
                     .weight(1f, fill = false)
                     .shimmer(extra.shimmerInk, extra.shimmerPeak, on = activeShimmer),
             )
-            if (running && elapsedSec > 0L) {
-                Text(
-                    text = formatLiveDuration(elapsedSec),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (running) {
+                ElapsedTurnText(
+                    turnStartTime = if (session.hasTurnStartTime()) session.turnStartTime else null,
+                    runStartMs = { activity.runStartMs },
                 )
             }
         }
@@ -1577,6 +1591,30 @@ private fun AgentActivityStrip(
                 modifier = Modifier.padding(bottom = 3.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun ElapsedTurnText(
+    turnStartTime: com.google.protobuf.Timestamp?,
+    runStartMs: () -> Long,
+) {
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val startMs = runStartMs()
+    val elapsedSec = turnStartTime?.let { elapsedTurnSeconds(it, nowMs) }
+        ?: if (startMs > 0L) ((nowMs - startMs) / 1000L).coerceAtLeast(0L) else 0L
+    if (elapsedSec > 0L) {
+        Text(
+            text = formatLiveDuration(elapsedSec),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

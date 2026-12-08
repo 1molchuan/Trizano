@@ -54,6 +54,9 @@ func customDriver(layout Layout, c *nodev1.CustomAgent, command string) driver.D
 }
 
 func validateSettings(builtin map[string]factory, next *nodev1.NodeSettings) (map[string]*nodev1.CustomAgent, error) {
+	if _, ok := nodev1.AgentPoolScope_name[int32(next.AgentPoolScope)]; !ok {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "无效的进程合用范围 %d", next.AgentPoolScope)
+	}
 	customByID := make(map[string]*nodev1.CustomAgent, len(next.CustomAgents))
 	for _, c := range next.CustomAgents {
 		if !customAgentIDRe.MatchString(c.Id) {

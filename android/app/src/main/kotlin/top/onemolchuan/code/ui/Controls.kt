@@ -63,9 +63,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -160,6 +166,95 @@ fun SurfaceGroup(
             content = content,
         )
     }
+}
+
+/** Single item in a lazy grouped list, matching [SurfaceGroup]'s rounded outer ring without inner double borders. */
+@Composable
+fun LazyGroupItem(
+    index: Int,
+    count: Int,
+    modifier: Modifier = Modifier,
+    color: Color = LocalExtra.current.raised,
+    dividerInset: Dp = 16.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val extra = LocalExtra.current
+    val isFirst = index == 0
+    val isLast = index == count - 1
+    CompositionLocalProvider(LocalContentColor provides contrastForeground(color)) {
+        Column(
+            modifier
+                .fillMaxWidth()
+                .groupedCardRow(
+                    isFirst = isFirst,
+                    isLast = isLast,
+                    radius = 18.dp,
+                    color = color,
+                    borderColor = extra.ring,
+                ),
+        ) {
+            if (!isFirst) GroupDivider(dividerInset)
+            content()
+        }
+    }
+}
+
+private fun Modifier.groupedCardRow(
+    isFirst: Boolean,
+    isLast: Boolean,
+    radius: Dp,
+    color: Color,
+    borderColor: Color,
+): Modifier {
+    val shape = when {
+        isFirst && isLast -> RoundedCornerShape(radius)
+        isFirst -> RoundedCornerShape(topStart = radius, topEnd = radius)
+        isLast -> RoundedCornerShape(bottomStart = radius, bottomEnd = radius)
+        else -> RectangleShape
+    }
+    if (isFirst && isLast) {
+        return this.clip(shape).background(color).border(1.dp, borderColor, shape)
+    }
+    return this
+        .clip(shape)
+        .background(color)
+        .drawWithContent {
+            drawContent()
+            val stroke = 1.dp.toPx()
+            val half = stroke / 2f
+            val w = size.width
+            val h = size.height
+            val cr = (minOf(radius.toPx(), w / 2f, h) - half).coerceAtLeast(0f)
+            val d = cr * 2f
+            when {
+                isFirst -> {
+                    val path = Path().apply {
+                        moveTo(half, h)
+                        lineTo(half, half + cr)
+                        arcTo(Rect(half, half, half + d, half + d), 180f, 90f, false)
+                        lineTo(w - half - cr, half)
+                        arcTo(Rect(w - half - d, half, w - half, half + d), 270f, 90f, false)
+                        lineTo(w - half, h)
+                    }
+                    drawPath(path, borderColor, style = Stroke(width = stroke))
+                }
+                isLast -> {
+                    val path = Path().apply {
+                        moveTo(w - half, 0f)
+                        lineTo(w - half, h - half - cr)
+                        arcTo(Rect(w - half - d, h - half - d, w - half, h - half), 0f, 90f, false)
+                        lineTo(half + cr, h - half)
+                        arcTo(Rect(half, h - half - d, half + d, h - half), 90f, 90f, false)
+                        lineTo(half, 0f)
+                    }
+                    drawPath(path, borderColor, style = Stroke(width = stroke))
+                }
+                else -> {
+                    drawLine(borderColor, Offset(half, 0f), Offset(half, h), stroke)
+                    drawLine(borderColor, Offset(w - half, 0f), Offset(w - half, h), stroke)
+                }
+            }
+        }
 }
 
 /** Hairline divider inside a [SurfaceGroup]. */

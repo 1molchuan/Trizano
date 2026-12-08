@@ -401,3 +401,64 @@ func TestAgyUpdateStepsTodos(t *testing.T) {
 	default:
 	}
 }
+
+type endTurnWriter struct{ c *conn }
+
+func (w *endTurnWriter) WriteJSON(v any) error {
+	line, _ := json.Marshal(v)
+	var m struct {
+		ID json.RawMessage `json:"id"`
+	}
+	json.Unmarshal(line, &m)
+	reply, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{"stopReason": "end_turn"}})
+	return w.c.peer.Dispatch(reply, w.c)
+}
+
+func TestPruneToolsAfterTurn(t *testing.T) {
+	w := &endTurnWriter{}
+	c := newConn(w, nil, driver.Spec{})
+	w.c = c
+	c.sessionID = "s1"
+	close(c.ready)
+
+	dispatch := func(update map[string]any) {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"sessionId": "s1", "update": update})
+		if err := c.Notification("session/update", raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	dispatch(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "done_1", "title": "cat big.log", "kind": "read", "status": "in_progress"})
+	dispatch(map[string]any{
+		"sessionUpdate": "tool_call_update", "toolCallId": "done_1", "status": "completed",
+		"content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "text", "text": strings.Repeat("a", 100<<10)}}},
+	})
+	dispatch(map[string]any{"sessionUpdate": "tool_call", "toolCallId": "bg_1", "title": "tail -f app.log", "kind": "execute", "status": "in_progress"})
+
+	if err := c.Send(driver.Input{Text: "turn 1"}); err != nil {
+		t.Fatal(err)
+	}
+	for ev := range c.Events() {
+		if _, ok := ev.(driver.TurnEnded); ok {
+			break
+		}
+	}
+
+	if _, ok := c.tools["done_1"]; ok {
+		t.Fatalf("finished tool done_1 still retained in c.tools")
+	}
+	if _, ok := c.tools["bg_1"]; !ok {
+		t.Fatalf("running tool bg_1 was pruned from c.tools")
+	}
+
+	// Next turn update carries only id/status/content; original title and kind must survive.
+	dispatch(map[string]any{
+		"sessionUpdate": "tool_call_update", "toolCallId": "bg_1", "status": "completed",
+		"content": []any{map[string]any{"type": "content", "content": map[string]any{"type": "text", "text": "bg done"}}},
+	})
+	up := (<-c.events).(driver.Upsert).Item.GetTool()
+	if up.Title != "tail -f app.log" || up.Kind != nodev1.ToolKind_TOOL_KIND_SHELL || up.Status != nodev1.ToolStatus_TOOL_STATUS_COMPLETED || up.Output != "bg done" {
+		t.Fatalf("bg_1 after next-turn update = %+v", up)
+	}
+}

@@ -42,6 +42,7 @@ import { parseLoopbackPort } from "~/components/panes/browser/url";
 import { latestFileChange, useEditingPath, useRefreshes } from "~/components/panes/files/FileEditor";
 import { filesView } from "~/components/panes/files/files";
 import { ResizeHandle } from "~/components/panes/ResizeHandle";
+import { useRetainedPool } from "~/components/panes/retain";
 import { TerminalsPane } from "~/components/panes/terminal/TerminalsPane";
 import { PanePlacementContext } from "~/components/panes/PaneFrame";
 import { Hint } from "~/components/ui/hint";
@@ -68,6 +69,7 @@ const AUX = { min: 340, max: 900 };
 const EDITOR_MIN = 280;
 const ACTIVITY_BAR_WIDTH = 44;
 const PANEL_MIN = 100;
+const PANEL_KEYS = ["panel"] as const;
 
 function clamp(v: number, min: number, max: number): number {
   return Math.round(Math.max(min, Math.min(max, v)));
@@ -183,9 +185,10 @@ export function Workbench({ place, workspace, picker }: { place: IdePlace; works
   const running = session?.state === SessionState.RUNNING;
   const editingPath = useEditingPath(items, workspace, session?.worktreePath ?? "", running);
 
-  // Once shown, the terminals stay mounted while the panel is folded, as their connections do.
-  const [panelMounted, setPanelMounted] = useState(layout.panel);
-  if (layout.panel && !panelMounted) setPanelMounted(true);
+  // Once shown, the terminals stay mounted while folded until RETAIN_UNMOUNT_MS elapses.
+  const panelActive = layout.panel ? "panel" : null;
+  const panelPool = useRetainedPool(panelActive, PANEL_KEYS);
+  const panelMounted = panelPool.isMounted("panel", panelActive);
 
   const newTerminal = () => {
     const had = Object.values(useAppStore.getState().nodes[nodeId]?.terminals ?? {}).some(

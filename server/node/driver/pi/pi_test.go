@@ -419,3 +419,59 @@ func TestImporter(t *testing.T) {
 		t.Fatalf("unexpected imported items: %+v", items)
 	}
 }
+
+func TestPruneToolsAfterTurn(t *testing.T) {
+	c := newConn(nil, driver.Spec{}, modeDefault)
+	longOut, _ := json.Marshal(strings.Repeat("a", 100<<10))
+	feed := func(lines ...string) []driver.Event {
+		t.Helper()
+		for _, line := range lines {
+			if err := c.handle([]byte(line)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var out []driver.Event
+		for {
+			select {
+			case ev := <-c.events:
+				out = append(out, ev)
+			default:
+				return out
+			}
+		}
+	}
+
+	c.beginTurn()
+	feed(
+		`{"type":"tool_execution_start","toolCallId":"done_1","toolName":"read","args":{"path":"big.log"}}`,
+		`{"type":"tool_execution_end","toolCallId":"done_1","toolName":"read","result":{"content":[{"type":"text","text":`+string(longOut)+`}]},"isError":false}`,
+		`{"type":"tool_execution_start","toolCallId":"bg_1","toolName":"bash","args":{"command":"tail -f app.log"}}`,
+		`{"type":"agent_settled","aborted":false}`,
+	)
+
+	if _, ok := c.tools["done_1"]; ok {
+		t.Fatalf("finished tool done_1 still retained in c.tools")
+	}
+	if _, ok := c.tools["bg_1"]; !ok {
+		t.Fatalf("running tool bg_1 was pruned from c.tools")
+	}
+
+	c.beginTurn()
+	events := feed(
+		`{"type":"tool_execution_update","toolCallId":"bg_1","toolName":"bash","partialResult":{"content":[{"type":"text","text":"bg line\n"}]}}`,
+		`{"type":"tool_execution_end","toolCallId":"bg_1","toolName":"bash","result":{"content":[{"type":"text","text":"bg done"}]},"isError":false}`,
+	)
+	if len(events) != 2 {
+		t.Fatalf("events = %#v, want 2 upserts", events)
+	}
+	for i, ev := range events {
+		call := ev.(driver.Upsert).Item.GetTool()
+		if call.Title != "tail -f app.log" || call.Kind != nodev1.ToolKind_TOOL_KIND_SHELL {
+			t.Fatalf("event %d bg_1 = %+v, want original title and kind", i, call)
+		}
+	}
+	final := events[1].(driver.Upsert).Item.GetTool()
+	if final.Status != nodev1.ToolStatus_TOOL_STATUS_COMPLETED || final.Output != "bg done" {
+		t.Fatalf("final bg_1 = %+v", final)
+	}
+}

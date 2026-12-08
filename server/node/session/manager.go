@@ -120,6 +120,7 @@ type Manager struct {
 	disableAutoTitle  bool
 	titleInstructions string
 	titleGen          TitleGenerator
+	poolScope         nodev1.AgentPoolScope
 
 	// Clock shared by sessions and watchManager; overridable in tests.
 	clock func() time.Time
@@ -170,6 +171,7 @@ func NewManager(ctx context.Context, st *store.Store, publish func(*nodev1.Event
 		catalogs:           catalogs,
 		disableAutoTitle:   settings.GetDisableAutoTitle(),
 		titleInstructions:  settings.GetTitleInstructions(),
+		poolScope:          settings.GetAgentPoolScope(),
 		clock:              time.Now,
 	}
 	m.titleGen = newCLITitleGenerator(m)
@@ -495,6 +497,7 @@ func (m *Manager) ApplySettings(settings *nodev1.NodeSettings) {
 	m.delegationDefaults = delegationDefaultsOf(settings)
 	m.disableAutoTitle = settings.GetDisableAutoTitle()
 	m.titleInstructions = settings.GetTitleInstructions()
+	m.poolScope = settings.GetAgentPoolScope()
 	for _, id := range m.order {
 		m.offer(id, false)
 	}
@@ -629,23 +632,62 @@ func (m *Manager) deliverRemoteWatch(ctx context.Context, nodeID, sessionName st
 	return fn(ctx, nodeID, sessionName, callbacks)
 }
 
-func (m *Manager) sessionEnv(sessionName string, hopCount int) []string {
+// poolKeyAll is the fixed Spec.Pool value when AGENT_POOL_SCOPE_ALL shares one
+// process across every working directory.
+const poolKeyAll = "all"
+
+func (m *Manager) sessionEnv(sessionName string, hopCount int) (env, sessionEnv []string) {
 	m.mu.Lock()
 	cliPath, socketPath, localID := m.cliPath, m.socketPath, m.localNodeID
 	m.mu.Unlock()
 	if cliPath == "" || socketPath == "" {
-		return nil
+		return nil, nil
 	}
-	env := []string{
+	env = []string{
 		"TRIZANO_CLI=" + cliPath,
 		"TRIZANO_SOCKET=" + socketPath,
-		"TRIZANO_SESSION=" + sessionName,
-		"TRIZANO_SESSION_TOKEN=" + m.tokens.Issue(sessionName, hopCount),
 	}
 	if localID != "" {
 		env = append(env, "TRIZANO_NODE="+localID)
 	}
-	return env
+	sessionEnv = []string{
+		"TRIZANO_SESSION=" + sessionName,
+		"TRIZANO_SESSION_TOKEN=" + m.tokens.Issue(sessionName, hopCount),
+	}
+	return env, sessionEnv
+}
+
+func (m *Manager) poolKey(ctx context.Context, d driver.Driver, cwd string) string {
+	sharer, ok := d.(driver.Sharer)
+	if !ok || !sharer.Shares() {
+		return ""
+	}
+	m.mu.Lock()
+	scope := m.poolScope
+	m.mu.Unlock()
+	switch scope {
+	case nodev1.AgentPoolScope_AGENT_POOL_SCOPE_NONE:
+		return ""
+	case nodev1.AgentPoolScope_AGENT_POOL_SCOPE_ALL:
+		return poolKeyAll
+	default:
+		if dir, err := git.CommonDir(ctx, cwd); err == nil && dir != "" {
+			return dir
+		}
+		if real, err := filepath.EvalSymlinks(cwd); err == nil {
+			cwd = real
+		}
+		return filepath.ToSlash(filepath.Clean(cwd))
+	}
+}
+
+// cliRef returns the quoted CLI command to embed in agent-facing prompts:
+// the per-session wrapper path when pooled, or "$TRIZANO_CLI" otherwise.
+func cliRef(sessionCLI string) string {
+	if sessionCLI != "" {
+		return `"` + sessionCLI + `"`
+	}
+	return `"$TRIZANO_CLI"`
 }
 
 // IssueToken mints a session-scoped orchestration token.
@@ -1066,7 +1108,7 @@ func (m *Manager) BuildHandoffContext(ctx context.Context, req *nodev1.BuildHand
 	if err != nil {
 		return nil, err
 	}
-	view, err := s.View(ctx, 0)
+	view, err := s.GetView(ctx, 0, true)
 	if err != nil {
 		return nil, err
 	}
@@ -1278,6 +1320,12 @@ func (m *Manager) Close() {
 func (m *Manager) persistItem(sessionID string, it *nodev1.Item) {
 	if err := m.store.PutItem(sessionID, it); err != nil {
 		slog.Error("persist item", "session", sessionID, "item", it.Id, "err", err)
+	}
+}
+
+func (m *Manager) persistItemWithDetail(sessionID string, brief, full *nodev1.Item) {
+	if err := m.store.PutItemWithDetail(sessionID, brief, full); err != nil {
+		slog.Error("persist item with detail", "session", sessionID, "item", brief.Id, "err", err)
 	}
 }
 

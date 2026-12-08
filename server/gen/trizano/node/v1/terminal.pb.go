@@ -849,6 +849,7 @@ type AttachTerminalRequest struct {
 	//	*AttachTerminalRequest_Start
 	//	*AttachTerminalRequest_Input
 	//	*AttachTerminalRequest_Resize
+	//	*AttachTerminalRequest_Acked
 	Kind          isAttachTerminalRequest_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -918,6 +919,15 @@ func (x *AttachTerminalRequest) GetResize() *TerminalSize {
 	return nil
 }
 
+func (x *AttachTerminalRequest) GetAcked() uint64 {
+	if x != nil {
+		if x, ok := x.Kind.(*AttachTerminalRequest_Acked); ok {
+			return x.Acked
+		}
+	}
+	return 0
+}
+
 type isAttachTerminalRequest_Kind interface {
 	isAttachTerminalRequest_Kind()
 }
@@ -936,16 +946,26 @@ type AttachTerminalRequest_Resize struct {
 	Resize *TerminalSize `protobuf:"bytes,3,opt,name=resize,proto3,oneof"`
 }
 
+type AttachTerminalRequest_Acked struct {
+	// Cumulative snapshot/output/resync bytes the client has finished writing.
+	Acked uint64 `protobuf:"varint,4,opt,name=acked,proto3,oneof"`
+}
+
 func (*AttachTerminalRequest_Start) isAttachTerminalRequest_Kind() {}
 
 func (*AttachTerminalRequest_Input) isAttachTerminalRequest_Kind() {}
 
 func (*AttachTerminalRequest_Resize) isAttachTerminalRequest_Kind() {}
 
+func (*AttachTerminalRequest_Acked) isAttachTerminalRequest_Kind() {}
+
 type AttachTerminalStart struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Size          *TerminalSize          `protobuf:"bytes,2,opt,name=size,proto3" json:"size,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Size  *TerminalSize          `protobuf:"bytes,2,opt,name=size,proto3" json:"size,omitempty"`
+	// When true, the client reports acked byte counts and the node pauses
+	// delivery past its unacked window, resyncing in-band on backlog overflow.
+	FlowControl   bool `protobuf:"varint,3,opt,name=flow_control,json=flowControl,proto3" json:"flow_control,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -994,6 +1014,13 @@ func (x *AttachTerminalStart) GetSize() *TerminalSize {
 	return nil
 }
 
+func (x *AttachTerminalStart) GetFlowControl() bool {
+	if x != nil {
+		return x.FlowControl
+	}
+	return false
+}
+
 type AttachTerminalResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Kind:
@@ -1001,6 +1028,7 @@ type AttachTerminalResponse struct {
 	//	*AttachTerminalResponse_Snapshot
 	//	*AttachTerminalResponse_Output
 	//	*AttachTerminalResponse_Exited
+	//	*AttachTerminalResponse_Resync
 	Kind          isAttachTerminalResponse_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1070,6 +1098,15 @@ func (x *AttachTerminalResponse) GetExited() *TerminalExited {
 	return nil
 }
 
+func (x *AttachTerminalResponse) GetResync() []byte {
+	if x != nil {
+		if x, ok := x.Kind.(*AttachTerminalResponse_Resync); ok {
+			return x.Resync
+		}
+	}
+	return nil
+}
+
 type isAttachTerminalResponse_Kind interface {
 	isAttachTerminalResponse_Kind()
 }
@@ -1089,11 +1126,18 @@ type AttachTerminalResponse_Exited struct {
 	Exited *TerminalExited `protobuf:"bytes,3,opt,name=exited,proto3,oneof"`
 }
 
+type AttachTerminalResponse_Resync struct {
+	// Recent output replacing the screen after the client fell behind and missed output.
+	Resync []byte `protobuf:"bytes,4,opt,name=resync,proto3,oneof"`
+}
+
 func (*AttachTerminalResponse_Snapshot) isAttachTerminalResponse_Kind() {}
 
 func (*AttachTerminalResponse_Output) isAttachTerminalResponse_Kind() {}
 
 func (*AttachTerminalResponse_Exited) isAttachTerminalResponse_Kind() {}
+
+func (*AttachTerminalResponse_Resync) isAttachTerminalResponse_Kind() {}
 
 type TerminalExited struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1196,19 +1240,22 @@ const file_trizano_node_v1_terminal_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\"O\n" +
 	"\x16UpdateTerminalResponse\x125\n" +
-	"\bterminal\x18\x01 \x01(\v2\x19.trizano.node.v1.TerminalR\bterminal\"\xae\x01\n" +
+	"\bterminal\x18\x01 \x01(\v2\x19.trizano.node.v1.TerminalR\bterminal\"\xc6\x01\n" +
 	"\x15AttachTerminalRequest\x12<\n" +
 	"\x05start\x18\x01 \x01(\v2$.trizano.node.v1.AttachTerminalStartH\x00R\x05start\x12\x16\n" +
 	"\x05input\x18\x02 \x01(\fH\x00R\x05input\x127\n" +
-	"\x06resize\x18\x03 \x01(\v2\x1d.trizano.node.v1.TerminalSizeH\x00R\x06resizeB\x06\n" +
-	"\x04kind\"\\\n" +
+	"\x06resize\x18\x03 \x01(\v2\x1d.trizano.node.v1.TerminalSizeH\x00R\x06resize\x12\x16\n" +
+	"\x05acked\x18\x04 \x01(\x04H\x00R\x05ackedB\x06\n" +
+	"\x04kind\"\x7f\n" +
 	"\x13AttachTerminalStart\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x121\n" +
-	"\x04size\x18\x02 \x01(\v2\x1d.trizano.node.v1.TerminalSizeR\x04size\"\x93\x01\n" +
+	"\x04size\x18\x02 \x01(\v2\x1d.trizano.node.v1.TerminalSizeR\x04size\x12!\n" +
+	"\fflow_control\x18\x03 \x01(\bR\vflowControl\"\xad\x01\n" +
 	"\x16AttachTerminalResponse\x12\x1c\n" +
 	"\bsnapshot\x18\x01 \x01(\fH\x00R\bsnapshot\x12\x18\n" +
 	"\x06output\x18\x02 \x01(\fH\x00R\x06output\x129\n" +
-	"\x06exited\x18\x03 \x01(\v2\x1f.trizano.node.v1.TerminalExitedH\x00R\x06exitedB\x06\n" +
+	"\x06exited\x18\x03 \x01(\v2\x1f.trizano.node.v1.TerminalExitedH\x00R\x06exited\x12\x18\n" +
+	"\x06resync\x18\x04 \x01(\fH\x00R\x06resyncB\x06\n" +
 	"\x04kind\"-\n" +
 	"\x0eTerminalExited\x12\x1b\n" +
 	"\texit_code\x18\x01 \x01(\x05R\bexitCode*f\n" +
@@ -1301,11 +1348,13 @@ func file_trizano_node_v1_terminal_proto_init() {
 		(*AttachTerminalRequest_Start)(nil),
 		(*AttachTerminalRequest_Input)(nil),
 		(*AttachTerminalRequest_Resize)(nil),
+		(*AttachTerminalRequest_Acked)(nil),
 	}
 	file_trizano_node_v1_terminal_proto_msgTypes[15].OneofWrappers = []any{
 		(*AttachTerminalResponse_Snapshot)(nil),
 		(*AttachTerminalResponse_Output)(nil),
 		(*AttachTerminalResponse_Exited)(nil),
+		(*AttachTerminalResponse_Resync)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

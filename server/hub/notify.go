@@ -86,7 +86,7 @@ func (w *notifyWatcher) run() {
 			w.cancelInput(k)
 		}
 	}()
-	fs := newFollowers(w.ctx, w.nodes, nil)
+	fs := newFollowers(w.ctx, w.nodes, nil, true)
 	for _, n := range w.nodes.List() {
 		w.nodeTitles[n.Name] = n.Title
 	}

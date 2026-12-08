@@ -27,6 +27,7 @@ import { ContextMenu, ContextMenuPopup, ContextMenuTrigger } from "~/components/
 import { Hint } from "~/components/ui/hint";
 import { useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
+import { visibleInterval } from "~/lib/visibility";
 import { useFocusedContent } from "~/state/split";
 import { sessionIdOf, useAppStore, useNode } from "~/state/store";
 
@@ -537,13 +538,13 @@ function ago(ms: number): string {
 // One clock for every row, ticking each minute while any row shows a time.
 const clock = new Set<() => void>();
 let minute = Date.now();
-let timer: ReturnType<typeof setInterval> | undefined;
+let stopClock: (() => void) | undefined;
 
 function subscribeMinute(listener: () => void) {
   clock.add(listener);
-  if (!timer) {
+  if (!stopClock) {
     minute = Date.now();
-    timer = setInterval(() => {
+    stopClock = visibleInterval(() => {
       minute = Date.now();
       for (const l of clock) l();
     }, 60_000);
@@ -551,8 +552,8 @@ function subscribeMinute(listener: () => void) {
   return () => {
     clock.delete(listener);
     if (clock.size > 0) return;
-    clearInterval(timer);
-    timer = undefined;
+    stopClock?.();
+    stopClock = undefined;
   };
 }
 

@@ -75,7 +75,7 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 	if err != nil {
 		return nil, err
 	}
-	p, err := proc.StartWithEnv(spec.Cwd, spec.Env, d.Bin, args(spec, session)...)
+	p, err := proc.StartWithEnv(spec.Cwd, slices.Concat(spec.Env, spec.SessionEnv), d.Bin, args(spec, session)...)
 	if err != nil {
 		return nil, err
 	}
@@ -438,8 +438,20 @@ func (c *conn) finishTurn(gen uint64) {
 	c.mu.Unlock()
 
 	c.todoItem = ""
+	c.pruneTools()
 	c.emit(driver.TurnEnded{Err: err, Usage: usage})
 	c.askContext()
+}
+
+// pruneTools drops finished non-task tool entries once a turn ends; running
+// tools and subagent parent tools stay so later updates and child steps resolve them.
+func (c *conn) pruneTools() {
+	for id, it := range c.tools {
+		call := it.GetTool()
+		if call == nil || (call.Status != nodev1.ToolStatus_TOOL_STATUS_RUNNING && call.Kind != nodev1.ToolKind_TOOL_KIND_TASK) {
+			delete(c.tools, id)
+		}
+	}
 }
 
 func (c *conn) Send(in driver.Input) error {
@@ -573,7 +585,8 @@ func (c *conn) Interrupt() error {
 	})
 }
 
-func (c *conn) Close() error { return c.p.Close() }
+func (c *conn) Resumable() bool { return true }
+func (c *conn) Close() error    { return c.p.Close() }
 
 func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	requestID := strings.TrimPrefix(prompt.Id, "perm-")
@@ -883,6 +896,7 @@ func (c *conn) result(m *message) {
 		if c.costInitialized && m.TotalCostUSD > c.cost {
 			c.cost = m.TotalCostUSD
 		}
+		c.pruneTools()
 		return
 	}
 	if root, ok := c.streams[""]; ok {
@@ -954,6 +968,7 @@ func (c *conn) result(m *message) {
 		c.stopRunningBgAgents()
 	}
 	c.todoItem = ""
+	c.pruneTools()
 	c.emit(driver.TurnEnded{Err: turnErr, Usage: usage})
 	c.askContext()
 }

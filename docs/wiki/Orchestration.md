@@ -24,15 +24,20 @@ For Node dual-socket isolation and Hub proxy restrictions, see [Security](Securi
 
 When the Node spawns any agent subprocess, it injects the orchestration runtime context and writes a managed `trizano-delegation` skill into standard agent skill directories so agents can discover and invoke delegation commands out of the box.
 
-### Injected Environment Variables (`server/node/session/manager.go`)
+### Injected Environment Variables and Pooled Session Identity (`server/node/session/manager.go`, `session.go`)
 
 | Variable | Value / Source | Purpose |
 |---|---|---|
 | `TRIZANO_CLI` | `<node-root>/orch/trizano-h3` (`.exe` on Windows) | Standalone copy of the CLI staged at daemon startup so sandboxes only need to mount `orch/` |
 | `TRIZANO_SOCKET` | `<node-root>/orch/s.sock` | Mode-`0600` orchestration Unix socket exposing only `/internal/orch/*` |
-| `TRIZANO_SESSION` | `sessions/<id>` | Resource name of the current Session |
-| `TRIZANO_SESSION_TOKEN` | `mc_<payload>.<mac>` | HMAC-SHA256 token bound to the current Session and hop count (must never be printed) |
+| `TRIZANO_SESSION` | `sessions/<id>` | Resource name of the current Session (in process env when dedicated; delivered per session when pooled) |
+| `TRIZANO_SESSION_TOKEN` | `mc_<payload>.<mac>` | HMAC-SHA256 token bound to the current Session and hop count (must never be printed; in process env when dedicated, delivered per session when pooled) |
 | `TRIZANO_NODE` | Current Node's ID on the Hub | Injected once the Node has connected to a Hub and learned its Node ID |
+
+When a Session shares an agent process (Antigravity or Codex under `NodeSettings.agent_pool_scope`), `TRIZANO_SESSION` and `TRIZANO_SESSION_TOKEN` are explicitly stripped from the shared process environment:
+
+- **Codex**: Receives `TRIZANO_SESSION`, `TRIZANO_SESSION_TOKEN`, `TRIZANO_CLI`, `TRIZANO_SOCKET`, and `TRIZANO_NODE` per conversation through `config.shell_environment_policy.set` on `thread/start` and `thread/resume`, so `"$TRIZANO_CLI"` works per thread without touching disk.
+- **Per-session CLI wrapper (`<node-root>/orch/s/<session-id>/`)**: For every pooled Session, the Session layer writes a mode-`0700` wrapper script (`trizano-h3` POSIX shell script on Unix, `trizano-h3.cmd` on Windows) that exports the Session's env vars and execs `"$TRIZANO_CLI" "$@"`. Node-generated watch notices (`FormatWatchNotice`), `#agent` delegation rewrites (`RewriteDelegationMentions`), and handoff `read_more` commands (`rewriteHandoffCLI`) substitute that wrapper path for `"$TRIZANO_CLI"`. Antigravity mounts the wrapper directory into its sandbox via `additionalDirectories` and appends a system prompt instructing the agent to invoke the wrapper path instead of `"$TRIZANO_CLI"` and never read or print the script or token. (Invoking the shared `$TRIZANO_CLI` directly without `TRIZANO_SESSION_TOKEN` in a pooled process prints a reminder to use the session's wrapper path.) The Session removes its `<session-id>` directory on connection close/exit, and the Node wipes `<node-root>/orch/s/` on startup.
 
 ### Managed Skill (`server/node/skills.go`)
 
@@ -44,7 +49,7 @@ On startup, `ensureDelegationSkills()` atomically writes the embedded `trizano-d
 
 A sibling `.trizano-sha256` file records the hash of the last written content. After a Node upgrade, the file is updated only if the existing `SKILL.md` still matches `.trizano-sha256`; manual user edits are never overwritten.
 
-Additionally, typing `#claude`, `#vps-1/codex`, or inserting Session chips in the composer triggers `RewriteDelegationMentions()` (`server/node/session/policy.go`) before dispatch, rewriting them into explicit `$TRIZANO_CLI` delegation instructions.
+Additionally, typing `#claude`, `#vps-1/codex`, or inserting Session chips in the composer triggers `RewriteDelegationMentions()` (`server/node/session/policy.go`) before dispatch, rewriting them into explicit delegation instructions using `"$TRIZANO_CLI"` (or the per-session wrapper path when pooled).
 
 ## Orchestration CLI: `trizano-h3 nodes|delegate|thread`
 
@@ -184,7 +189,7 @@ When multiple Subagent sessions need to edit the same Git repository concurrentl
 Cross-Node handoff transfers an existing Session's context to another agent on the same or a different Node, orchestrated by `OrchestrationService.HandoffSession` (`server/hub/orch.go`) and packaged by `server/node/session/handoff.go`:
 
 1. **Deterministic zero-LLM packaging**: The source Node runs `BuildHandoffContext` (`BuildHandoff`) to extract Turns up to `cutoff_turn` (`0` = latest completed Turn) into `<handoff_context>`, strictly capped at `16,000` UTF-8 bytes (table of contents, plan summaries, recent Q&A, file-edit/command activity, and Discussion Room `DiscussionEntry` items).
-2. **Back-reference command**: The header includes `read_more: "$TRIZANO_CLI" thread read <ref> --messages --from <n> --to <m>` so the receiving agent can fetch earlier Turn details on demand.
+2. **Back-reference command**: The header includes `read_more: "$TRIZANO_CLI" thread read <ref> --messages --from <n> --to <m>` (automatically rewritten to the per-session wrapper path when the target Session runs in a pooled process) so the receiving agent can fetch earlier Turn details on demand.
 3. **Target Session creation**: The Hub calls `CreateSession` on the target Node (auto-selecting the sole Workspace if `target_workspace` is omitted and only one exists; otherwise requiring an explicit target), stores `<handoff_context>` in `PendingContext` with `SessionHandoff` metadata, and attaches it automatically on the new Session's first message.
 
 ## Write Interception for Read-Only Sessions

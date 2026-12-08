@@ -1490,6 +1490,11 @@ type ToolCall struct {
 	Status ToolStatus       `protobuf:"varint,4,opt,name=status,proto3,enum=trizano.node.v1.ToolStatus" json:"status,omitempty"`
 	Input  *structpb.Struct `protobuf:"bytes,5,opt,name=input,proto3" json:"input,omitempty"`
 	Output string           `protobuf:"bytes,6,opt,name=output,proto3" json:"output,omitempty"`
+	// When output_total_bytes > 0, this item is abbreviated: output holds the head and
+	// output_tail holds the tail of an output_total_bytes-byte output; fetch the full
+	// item via SessionService.GetItemDetails. When 0, output is complete.
+	OutputTail       string `protobuf:"bytes,7,opt,name=output_tail,json=outputTail,proto3" json:"output_tail,omitempty"`
+	OutputTotalBytes int64  `protobuf:"varint,8,opt,name=output_total_bytes,json=outputTotalBytes,proto3" json:"output_total_bytes,omitempty"`
 	// Types that are valid to be assigned to Detail:
 	//
 	//	*ToolCall_Shell
@@ -1570,6 +1575,20 @@ func (x *ToolCall) GetOutput() string {
 		return x.Output
 	}
 	return ""
+}
+
+func (x *ToolCall) GetOutputTail() string {
+	if x != nil {
+		return x.OutputTail
+	}
+	return ""
+}
+
+func (x *ToolCall) GetOutputTotalBytes() int64 {
+	if x != nil {
+		return x.OutputTotalBytes
+	}
+	return 0
 }
 
 func (x *ToolCall) GetDetail() isToolCall_Detail {
@@ -1733,10 +1752,15 @@ func (x *FileChangesDetail) GetChanges() []*FileChange {
 }
 
 type FileChange struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	Kind          FileChangeKind         `protobuf:"varint,2,opt,name=kind,proto3,enum=trizano.node.v1.FileChangeKind" json:"kind,omitempty"`
-	UnifiedDiff   string                 `protobuf:"bytes,3,opt,name=unified_diff,json=unifiedDiff,proto3" json:"unified_diff,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Path        string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Kind        FileChangeKind         `protobuf:"varint,2,opt,name=kind,proto3,enum=trizano.node.v1.FileChangeKind" json:"kind,omitempty"`
+	UnifiedDiff string                 `protobuf:"bytes,3,opt,name=unified_diff,json=unifiedDiff,proto3" json:"unified_diff,omitempty"`
+	Additions   int32                  `protobuf:"varint,4,opt,name=additions,proto3" json:"additions,omitempty"`
+	Deletions   int32                  `protobuf:"varint,5,opt,name=deletions,proto3" json:"deletions,omitempty"`
+	// When diff_bytes > 0, unified_diff was omitted from this brief item and
+	// held diff_bytes bytes; fetch the full item via SessionService.GetItemDetails.
+	DiffBytes     int64 `protobuf:"varint,6,opt,name=diff_bytes,json=diffBytes,proto3" json:"diff_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1790,6 +1814,27 @@ func (x *FileChange) GetUnifiedDiff() string {
 		return x.UnifiedDiff
 	}
 	return ""
+}
+
+func (x *FileChange) GetAdditions() int32 {
+	if x != nil {
+		return x.Additions
+	}
+	return 0
+}
+
+func (x *FileChange) GetDeletions() int32 {
+	if x != nil {
+		return x.Deletions
+	}
+	return 0
+}
+
+func (x *FileChange) GetDiffBytes() int64 {
+	if x != nil {
+		return x.DiffBytes
+	}
+	return 0
 }
 
 // SubagentDetail carries live metadata for a native in-session subagent tool
@@ -3204,14 +3249,17 @@ const file_trizano_node_v1_item_proto_rawDesc = "" +
 	"\tReasoning\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1c\n" +
 	"\tstreaming\x18\x02 \x01(\bR\tstreaming\x125\n" +
-	"\bduration\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\bduration\"\xa7\x03\n" +
+	"\bduration\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\bduration\"\xf6\x03\n" +
 	"\bToolCall\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12-\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x19.trizano.node.v1.ToolKindR\x04kind\x12\x14\n" +
 	"\x05title\x18\x03 \x01(\tR\x05title\x123\n" +
 	"\x06status\x18\x04 \x01(\x0e2\x1b.trizano.node.v1.ToolStatusR\x06status\x12-\n" +
 	"\x05input\x18\x05 \x01(\v2\x17.google.protobuf.StructR\x05input\x12\x16\n" +
-	"\x06output\x18\x06 \x01(\tR\x06output\x124\n" +
+	"\x06output\x18\x06 \x01(\tR\x06output\x12\x1f\n" +
+	"\voutput_tail\x18\a \x01(\tR\n" +
+	"outputTail\x12,\n" +
+	"\x12output_total_bytes\x18\b \x01(\x03R\x10outputTotalBytes\x124\n" +
 	"\x05shell\x18\n" +
 	" \x01(\v2\x1c.trizano.node.v1.ShellDetailH\x00R\x05shell\x12G\n" +
 	"\ffile_changes\x18\v \x01(\v2\".trizano.node.v1.FileChangesDetailH\x00R\vfileChanges\x12=\n" +
@@ -3224,12 +3272,16 @@ const file_trizano_node_v1_item_proto_rawDesc = "" +
 	"\n" +
 	"_exit_code\"J\n" +
 	"\x11FileChangesDetail\x125\n" +
-	"\achanges\x18\x01 \x03(\v2\x1b.trizano.node.v1.FileChangeR\achanges\"x\n" +
+	"\achanges\x18\x01 \x03(\v2\x1b.trizano.node.v1.FileChangeR\achanges\"\xd3\x01\n" +
 	"\n" +
 	"FileChange\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x123\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1f.trizano.node.v1.FileChangeKindR\x04kind\x12!\n" +
-	"\funified_diff\x18\x03 \x01(\tR\vunifiedDiff\"\xa8\x02\n" +
+	"\funified_diff\x18\x03 \x01(\tR\vunifiedDiff\x12\x1c\n" +
+	"\tadditions\x18\x04 \x01(\x05R\tadditions\x12\x1c\n" +
+	"\tdeletions\x18\x05 \x01(\x05R\tdeletions\x12\x1d\n" +
+	"\n" +
+	"diff_bytes\x18\x06 \x01(\x03R\tdiffBytes\"\xa8\x02\n" +
 	"\x0eSubagentDetail\x12\x1f\n" +
 	"\vsubagent_id\x18\x01 \x01(\tR\n" +
 	"subagentId\x12#\n" +

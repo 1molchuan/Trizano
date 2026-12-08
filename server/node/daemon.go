@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/pprof"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,7 +45,8 @@ func DefaultLayout() (Layout, error) {
 func (l Layout) Socket() string {
 	return filepath.Join(sockpath.Dir(filepath.Join(l.Root, "run"), len("node.sock")), "node.sock")
 }
-func (l Layout) OrchDir() string { return filepath.Join(l.Root, "orch") }
+func (l Layout) OrchDir() string      { return filepath.Join(l.Root, "orch") }
+func (l Layout) OrchSessions() string { return filepath.Join(l.Root, "orch", "s") }
 
 // OrchSocket is the agents' socket in <root>/orch, or apart from the owner's
 // socket where its path is too long, so a sandbox mounting its directory
@@ -179,7 +181,14 @@ func Serve(ctx context.Context, layout Layout) error {
 
 	h2 := &http2.Server{}
 	handler := n.Handler()
-	h2Opts := &http2.ServeConnOpts{Context: withOwner(ctx), Handler: handler, BaseConfig: &http.Server{}}
+	ownerMux := http.NewServeMux()
+	ownerMux.HandleFunc("/debug/pprof/", pprof.Index)
+	ownerMux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+	ownerMux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+	ownerMux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+	ownerMux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+	ownerMux.Handle("/", handler)
+	h2Opts := &http2.ServeConnOpts{Context: withOwner(ctx), Handler: ownerMux, BaseConfig: &http.Server{}}
 	orchH2Opts := &http2.ServeConnOpts{Context: ctx, Handler: n.OrchHandler(), BaseConfig: &http.Server{}}
 	n.connectors.start(handler)
 	orchDone := make(chan struct{})
@@ -224,11 +233,46 @@ func copyOrchCLI(dst string) error {
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(exe)
+	src, err := os.Open(exe)
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(dst, data, 0o700)
+	defer src.Close()
+	srcInfo, err := src.Stat()
+	if err != nil {
+		return err
+	}
+	if dstInfo, err := os.Stat(dst); err == nil && dstInfo.Size() == srcInfo.Size() && dstInfo.ModTime().Equal(srcInfo.ModTime()) {
+		return nil
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".trizano-tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if _, err := io.Copy(tmp, src); err != nil {
+		tmp.Close()
+		os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Chmod(0o700); err != nil {
+		tmp.Close()
+		os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpName)
+		return err
+	}
+	if err := os.Chtimes(tmpName, srcInfo.ModTime(), srcInfo.ModTime()); err != nil {
+		os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, dst); err != nil {
+		os.Remove(tmpName)
+		return err
+	}
+	return nil
 }
 
 // lockWait is how long a starting daemon waits for the one before it, which

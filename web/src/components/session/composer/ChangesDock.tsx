@@ -9,7 +9,7 @@ import { confirm } from "~/components/ui/confirm";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { fileIcon } from "~/lib/fileIcon";
 import { cn } from "~/lib/utils";
-import { changesOf, diffStat, sumStats } from "~/lib/workLog";
+import { changeStat, changesOf, sumStats } from "~/lib/workLog";
 import { nodeApi } from "~/rpc/client";
 import { useReview, type ReviewEntry } from "~/state/review";
 import { attempt } from "~/state/toast";
@@ -34,7 +34,7 @@ export function sessionChangedFiles(items: Item[] | undefined, earlier?: FileCha
     if (it.body.case !== "tool") continue;
     for (const ch of changesOf(it.body.value)) {
       if (!ch.path) continue;
-      const { adds, dels } = diffStat(ch.unifiedDiff);
+      const { adds, dels } = changeStat(ch);
       const was = files.get(ch.path);
       // Deleted and set again, so the map's order is the order of the last change.
       files.delete(ch.path);

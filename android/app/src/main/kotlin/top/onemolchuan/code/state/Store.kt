@@ -139,6 +139,7 @@ class Store(private val hub: Hub) {
                 stream.sendAndClose(watchRequest {
                     entryCursor?.let { entry = it }
                     nodes.putAll(nodeCursors)
+                    briefTools = true
                 }).getOrThrow()
                 // consumeEach cancels the channel however this ends, which closes the
                 // call: one left open keeps its place among OkHttp's five per host.
@@ -428,6 +429,7 @@ class Store(private val hub: Hub) {
         val view = hub.node(nodeId).sessions.getSessionView(getSessionViewRequest {
             name = sessionName
             lastTurns = if (all) 0 else TAIL_TURNS
+            briefTools = true
         }).getOrThrow()
         _state.update { s ->
             s.copy(

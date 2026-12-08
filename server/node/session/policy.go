@@ -189,7 +189,7 @@ var (
 // knownAgents lists locally enabled agents; remoteAgents lists all registered
 // agent ids so cross-node #node/agent mentions still resolve when the target
 // agent is not installed locally.
-func RewriteDelegationMentions(text string, knownAgents, remoteAgents map[string]bool) string {
+func RewriteDelegationMentions(text string, knownAgents, remoteAgents map[string]bool, sessionCLI string) string {
 	var delegates []DelegationMention
 	var sessions []string
 	seen := make(map[string]bool)
@@ -241,8 +241,9 @@ func RewriteDelegationMentions(text string, knownAgents, remoteAgents map[string
 	var b strings.Builder
 	b.WriteString(out)
 	b.WriteString("\n\n[trizano orchestration]")
+	cli := cliRef(sessionCLI)
 	if len(delegates) > 0 {
-		b.WriteString("\nDelegate to the requested agent(s) using \"$TRIZANO_CLI\" (see skill trizano-delegation):")
+		fmt.Fprintf(&b, "\nDelegate to the requested agent(s) using %s (see skill trizano-delegation):", cli)
 		for _, d := range delegates {
 			fmt.Fprintf(&b, "\n- agent=%s", d.AgentID)
 			if d.NodeID != "" {
@@ -255,7 +256,7 @@ func RewriteDelegationMentions(text string, knownAgents, remoteAgents map[string
 		}
 	}
 	if len(sessions) > 0 {
-		b.WriteString("\nReferenced sessions you can inspect via \"$TRIZANO_CLI\" thread read <ref>:")
+		fmt.Fprintf(&b, "\nReferenced sessions you can inspect via %s thread read <ref>:", cli)
 		for _, ref := range sessions {
 			fmt.Fprintf(&b, "\n- %s", ref)
 		}

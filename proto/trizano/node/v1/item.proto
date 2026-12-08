@@ -129,6 +129,11 @@ message ToolCall {
   ToolStatus status = 4;
   google.protobuf.Struct input = 5;
   string output = 6;
+  // When output_total_bytes > 0, this item is abbreviated: output holds the head and
+  // output_tail holds the tail of an output_total_bytes-byte output; fetch the full
+  // item via SessionService.GetItemDetails. When 0, output is complete.
+  string output_tail = 7;
+  int64 output_total_bytes = 8;
   oneof detail {
     ShellDetail shell = 10;
     FileChangesDetail file_changes = 11;
@@ -171,6 +176,11 @@ message FileChange {
   string path = 1;
   FileChangeKind kind = 2;
   string unified_diff = 3;
+  int32 additions = 4;
+  int32 deletions = 5;
+  // When diff_bytes > 0, unified_diff was omitted from this brief item and
+  // held diff_bytes bytes; fetch the full item via SessionService.GetItemDetails.
+  int64 diff_bytes = 6;
 }
 
 enum FileChangeKind {

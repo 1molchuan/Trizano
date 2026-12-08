@@ -6,11 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"os"
-	"slices"
 	"sync"
 	"time"
 
@@ -390,12 +390,24 @@ func (n *Node) replace(ctx context.Context, client *connect.Client, current stri
 // installBuild streams the node program at path to a reverse node, which
 // switches to it and reconnects (decentralization-spec S17).
 func (n *Node) installBuild(ctx context.Context, system nodev1connect.SystemServiceClient, ver, path string) error {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
-	sum := sha256.Sum256(data)
-	build := hex.EncodeToString(sum[:])[:12]
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	sum := h.Sum(nil)
+	build := hex.EncodeToString(sum)[:12]
 	n.connecting("更新节点程序 " + build)
 	ctx, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()
@@ -403,16 +415,24 @@ func (n *Node) installBuild(ctx context.Context, system nodev1connect.SystemServ
 	if err != nil {
 		return err
 	}
-	reqs := []*nodev1.InstallBuildRequest{{Kind: &nodev1.InstallBuildRequest_Start{Start: &nodev1.InstallBuildStart{
-		Version: ver, Build: build, Sha256: sum[:], Size: uint64(len(data)),
-	}}}}
-	for chunk := range slices.Chunk(data, installChunkSize) {
-		reqs = append(reqs, &nodev1.InstallBuildRequest{Kind: &nodev1.InstallBuildRequest_Chunk{Chunk: chunk}})
-	}
-	for _, req := range reqs {
-		// A node that refuses the build ends the stream; CloseAndReceive says why.
-		if stream.Send(req) != nil {
-			break
+	// A node that refuses the build ends the stream; CloseAndReceive says why.
+	if stream.Send(&nodev1.InstallBuildRequest{Kind: &nodev1.InstallBuildRequest_Start{Start: &nodev1.InstallBuildStart{
+		Version: ver, Build: build, Sha256: sum, Size: uint64(info.Size()),
+	}}}) == nil {
+		buf := make([]byte, installChunkSize)
+		for {
+			m, rerr := f.Read(buf)
+			if m > 0 {
+				if stream.Send(&nodev1.InstallBuildRequest{Kind: &nodev1.InstallBuildRequest_Chunk{Chunk: buf[:m]}}) != nil {
+					break
+				}
+			}
+			if errors.Is(rerr, io.EOF) {
+				break
+			}
+			if rerr != nil {
+				return rerr
+			}
 		}
 	}
 	if _, err := stream.CloseAndReceive(); err != nil {

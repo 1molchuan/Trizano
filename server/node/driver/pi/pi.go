@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -85,7 +86,7 @@ func (d *Driver) Start(ctx context.Context, spec driver.Spec) (driver.Conn, erro
 		args = append(args, "--thinking", lvl)
 	}
 
-	env := append([]string(nil), spec.Env...)
+	env := slices.Concat(spec.Env, spec.SessionEnv)
 	if mode == modeAsk || mode == modeReadOnly {
 		args = append(args, "-e", d.GuardPath)
 		env = append(env, "TRIZANO_PI_MODE="+mode)
@@ -170,6 +171,7 @@ func newConn(p *proc.Process, spec driver.Spec, mode string) *conn {
 
 func (c *conn) Events() <-chan driver.Event { return c.events }
 func (c *conn) Err() error                  { return c.err }
+func (c *conn) Resumable() bool             { return true }
 func (c *conn) Close() error                { return c.p.Close() }
 
 func (c *conn) emit(ev driver.Event) { c.events <- ev }
@@ -659,7 +661,18 @@ func (c *conn) finishTurn(err error) {
 	c.lastStopReason = ""
 	c.lastErrorMsg = ""
 	c.mu.Unlock()
+	c.pruneTools()
 	c.emit(driver.TurnEnded{Err: err, Usage: usage})
+}
+
+// pruneTools drops finished tool entries once a turn ends; running tools stay
+// so later updates still resolve their title and kind.
+func (c *conn) pruneTools() {
+	for id, it := range c.tools {
+		if it.GetTool().Status != nodev1.ToolStatus_TOOL_STATUS_RUNNING {
+			delete(c.tools, id)
+		}
+	}
 }
 
 func (c *conn) cancelAllPending() {

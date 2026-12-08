@@ -357,6 +357,16 @@ func BuildHandoff(in HandoffInput) (string, *nodev1.SessionHandoff, error) {
 	return text, meta, nil
 }
 
+// rewriteHandoffCLI puts a shared connection's own CLI into the read_more
+// line of a handoff block: the block is written before the session that
+// reads it has a connection, so only here is its CLI known.
+func rewriteHandoffCLI(text, sessionCLI string) string {
+	if sessionCLI == "" {
+		return text
+	}
+	return strings.Replace(text, `read_more: "$TRIZANO_CLI" `, "read_more: "+cliRef(sessionCLI)+" ", 1)
+}
+
 func formatTurnBlock(t TurnRecord, withActivities bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "\n### Turn %d\n", t.Index)

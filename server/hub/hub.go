@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/pprof"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -366,13 +367,18 @@ func public(path string) bool {
 	return !strings.HasPrefix(path, "/trizano.") && !strings.HasPrefix(path, "/nodes/")
 }
 
-// AdminHandler serves DeviceService and NodeService to the owner on the admin socket.
+// AdminHandler serves DeviceService, NodeService and pprof to the owner on the admin socket.
 func (h *Hub) AdminHandler() http.Handler {
 	server := connect.NewServer()
 	hubv1connect.RegisterDeviceServiceHandler(server, h.auth.AdminDeviceService(h.cfg.Origin))
 	hubv1connect.RegisterNodeServiceHandler(server, nodeService{h: h, admin: true})
 	mux := http.NewServeMux()
 	connecthttp.Mount(mux, server)
+	mux.HandleFunc("/debug/pprof/", pprof.Index)
+	mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
 	return mux
 }
 

@@ -43,6 +43,30 @@ func (m *DesktopMode) UnmarshalJSON(data []byte) error {
 	}
 }
 
+// NotifyMode mirrors DeviceSettings["notifications"] in web/src/lib/settings.ts.
+type NotifyMode string
+
+const (
+	NotifyOff    NotifyMode = "off"
+	NotifySystem NotifyMode = "system"
+	NotifySound  NotifyMode = "sound"
+	NotifyBoth   NotifyMode = "both"
+)
+
+func (m *NotifyMode) UnmarshalJSON(data []byte) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	switch NotifyMode(s) {
+	case "", NotifyOff, NotifySystem, NotifySound, NotifyBoth:
+		*m = NotifyMode(s)
+		return nil
+	default:
+		return fmt.Errorf("无效的通知模式：%q", s)
+	}
+}
+
 type StandaloneConfig struct {
 	Port       uint16 `json:"port"`
 	ListenAll  bool   `json:"listenAll"`
@@ -124,10 +148,11 @@ func (h *StoredHub) currentOriginAndTitle() (string, string) {
 }
 
 type persistedConfig struct {
-	Mode       DesktopMode      `json:"mode"`
-	Standalone StandaloneConfig `json:"standalone"`
-	ActiveID   string           `json:"activeId"`
-	Hubs       []StoredHub      `json:"hubs"`
+	Mode          DesktopMode      `json:"mode"`
+	Standalone    StandaloneConfig `json:"standalone"`
+	ActiveID      string           `json:"activeId"`
+	Hubs          []StoredHub      `json:"hubs"`
+	Notifications NotifyMode       `json:"notifications,omitempty"`
 }
 
 // PublicHub is the JSON shape for each hub in /_desktop/state (DesktopHub in web/src/lib/desktop.ts).
@@ -220,6 +245,27 @@ func (s *HubStore) Mode() DesktopMode {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.cfg.Mode
+}
+
+func (s *HubStore) NotifyMode() NotifyMode {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.cfg.Notifications == "" {
+		return NotifyBoth
+	}
+	return s.cfg.Notifications
+}
+
+func (s *HubStore) SetNotifyMode(mode NotifyMode) error {
+	switch mode {
+	case NotifyOff, NotifySystem, NotifySound, NotifyBoth:
+	default:
+		return fmt.Errorf("无效的通知模式：%q", mode)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg.Notifications = mode
+	return s.persistLocked()
 }
 
 func (s *HubStore) StandaloneConfig() StandaloneConfig {

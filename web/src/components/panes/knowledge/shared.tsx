@@ -7,6 +7,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
 import { cn, isComposing } from "~/lib/utils";
+import { visibleInterval } from "~/lib/visibility";
 import { unsentText, updateDraft, useDraft } from "~/state/drafts";
 import { UNDO_DELETE_MS, undoKnowledgeDelete, type PendingDelete } from "~/state/knowledge";
 
@@ -162,8 +163,7 @@ export function UndoDeleteDock({ items }: { items: PendingDelete[] }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (items.length === 0) return;
-    const t = setInterval(() => setNow(Date.now()), 100);
-    return () => clearInterval(t);
+    return visibleInterval(() => setNow(Date.now()), 100);
   }, [items.length]);
 
   if (items.length === 0) return null;

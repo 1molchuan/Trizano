@@ -76,17 +76,28 @@ var (
 	nextID    int
 
 	// Owned by the read loop.
-	thread  = map[string]any{}
-	threads int
-	turns   int
+	threadMap = map[string]*fakeThread{}
+	threads   int
+)
+
+type fakeThread struct {
+	id       string
+	cwd      string
+	settings map[string]any
+	turns    int
 	// turnIDs are the thread's turns, oldest first, less those reverted.
 	turnIDs []string
-)
+}
+
+func threadOf(params map[string]any) *fakeThread {
+	id, _ := params["threadId"].(string)
+	return threadMap[id]
+}
 
 // request waits for the client's answer within a turn.
 type request struct {
-	turnID string
-	answer chan json.RawMessage
+	turnKey string
+	answer  chan json.RawMessage
 }
 
 func emit(v any) {
@@ -99,6 +110,8 @@ func notify(method string, params any) { emit(map[string]any{"method": method, "
 
 func respond(id json.RawMessage, result any) { emit(map[string]any{"id": id, "result": result}) }
 
+func (t turn) key() string { return fmt.Sprintf("%v/%s", t.threadID, t.id) }
+
 // ask sends a request to the client and waits for its result, which is nil
 // when the turn was interrupted meanwhile.
 func ask(t turn, method string, params map[string]any) json.RawMessage {
@@ -107,7 +120,7 @@ func ask(t turn, method string, params map[string]any) json.RawMessage {
 	id := nextID
 	nextID++
 	answer := make(chan json.RawMessage, 1)
-	pending[strconv.Itoa(id)] = request{turnID: t.id, answer: answer}
+	pending[strconv.Itoa(id)] = request{turnKey: t.key(), answer: answer}
 	mu.Unlock()
 	emit(map[string]any{"id": id, "method": method, "params": params})
 	result := <-answer
@@ -126,10 +139,11 @@ func answered(m message) {
 
 // interrupt ends the turn now; its goroutine stops at its next step.
 func interrupt(t turn) {
+	k := t.key()
 	mu.Lock()
-	stopped[t.id] = true
+	stopped[k] = true
 	for id, req := range pending {
-		if req.turnID == t.id {
+		if req.turnKey == k {
 			delete(pending, id)
 			req.answer <- nil
 		}
@@ -141,7 +155,7 @@ func interrupt(t turn) {
 func (t turn) stopped() bool {
 	mu.Lock()
 	defer mu.Unlock()
-	return stopped[t.id]
+	return stopped[t.key()]
 }
 
 func serve() {
@@ -186,26 +200,29 @@ func handle(m message) {
 		respond(m.ID, probe["collaborationMode/list"])
 	case "thread/start", "thread/resume":
 		respond(m.ID, openThread(params))
+	case "thread/unsubscribe":
+		respond(m.ID, map[string]any{})
 	case "thread/settings/update":
+		ft := threadOf(params)
 		for k, v := range params {
 			if v != nil && k != "threadId" {
-				thread[k] = v
+				ft.settings[k] = v
 			}
 		}
 		if params["serviceTier"] == nil {
-			thread["serviceTier"] = nil
+			ft.settings["serviceTier"] = nil
 		}
 		respond(m.ID, map[string]any{})
-		notify("thread/settings/updated", map[string]any{"threadId": thread["id"], "threadSettings": thread})
+		notify("thread/settings/updated", map[string]any{"threadId": ft.id, "threadSettings": ft.settings})
 	case "turn/start":
-		t := newTurn()
+		t := threadOf(params).newTurn()
 		respond(m.ID, map[string]any{"turn": t.object("inProgress")})
 		go t.run(inputText(params["input"].([]any)))
 	case "thread/compact/start":
 		respond(m.ID, map[string]any{})
-		go newTurn().compact()
+		go threadOf(params).newTurn().compact()
 	case "review/start":
-		t := newTurn()
+		t := threadOf(params).newTurn()
 		respond(m.ID, map[string]any{"turn": t.object("inProgress"), "reviewThreadId": t.threadID})
 		go t.review(params["target"].(map[string]any))
 	case "skills/list":
@@ -214,10 +231,13 @@ func handle(m message) {
 			"enabled": true, "scope": "user", "interface": map[string]any{"shortDescription": "修复 lint 错误"},
 		}}}}})
 	case "thread/backgroundTerminals/list":
+		tid, _ := params["threadId"].(string)
 		mu.Lock()
 		data := []any{}
 		for _, term := range terminals {
-			data = append(data, term)
+			if tid == "" || term["threadId"] == tid {
+				data = append(data, term)
+			}
 		}
 		mu.Unlock()
 		respond(m.ID, map[string]any{"data": data, "nextCursor": nil})
@@ -228,14 +248,14 @@ func handle(m message) {
 		mu.Unlock()
 		respond(m.ID, map[string]any{"terminated": ok})
 		if ok {
-			notify("item/completed", map[string]any{"threadId": thread["id"], "turnId": term["turnId"], "item": map[string]any{
+			notify("item/completed", map[string]any{"threadId": term["threadId"], "turnId": term["turnId"], "item": map[string]any{
 				"type": "commandExecution", "id": term["itemId"], "command": term["command"], "cwd": term["cwd"], "commandActions": []any{},
 				"status": "failed", "exitCode": 143, "aggregatedOutput": devOutput,
 			}})
 		}
 	case "turn/interrupt":
 		respond(m.ID, map[string]any{})
-		interrupt(turn{id: params["turnId"].(string), threadID: thread["id"]})
+		interrupt(turn{id: params["turnId"].(string), threadID: params["threadId"]})
 	case "thread/turns/list":
 		respond(m.ID, turnsPage(params))
 	case "thread/revert":
@@ -243,15 +263,16 @@ func handle(m message) {
 			emit(map[string]any{"id": m.ID, "error": map[string]any{"code": -32000, "message": "revert rejected"}})
 			return
 		}
-		idx := slices.Index(turnIDs, params["beforeTurnId"].(string))
+		ft := threadOf(params)
+		idx := slices.Index(ft.turnIDs, params["beforeTurnId"].(string))
 		if idx < 0 {
 			emit(map[string]any{"id": m.ID, "error": map[string]any{"code": -32000, "message": "turn not found"}})
 			return
 		}
-		turnIDs = turnIDs[:idx]
-		saveThreadTurns()
-		respond(m.ID, map[string]any{"thread": thread})
-		notify("thread/reverted", map[string]any{"threadId": thread["id"]})
+		ft.turnIDs = ft.turnIDs[:idx]
+		ft.saveTurns()
+		respond(m.ID, map[string]any{"thread": ft.settings})
+		notify("thread/reverted", map[string]any{"threadId": ft.id})
 	default:
 		emit(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "fakecodex does not handle " + m.Method}})
 	}
@@ -284,17 +305,18 @@ func rateLimits() map[string]any {
 // turnsPage answers thread/turns/list: the turns from the latest back, at
 // most two a page however many are asked for, so that callers page.
 func turnsPage(params map[string]any) map[string]any {
+	ft := threadOf(params)
 	start := 0
 	if cursor, ok := params["cursor"].(string); ok {
 		start, _ = strconv.Atoi(cursor)
 	}
-	end := min(start+min(int(params["limit"].(float64)), 2), len(turnIDs))
+	end := min(start+min(int(params["limit"].(float64)), 2), len(ft.turnIDs))
 	data := []any{}
 	for i := start; i < end; i++ {
-		data = append(data, map[string]any{"id": turnIDs[len(turnIDs)-1-i], "items": []any{}, "itemsView": params["itemsView"], "status": "completed"})
+		data = append(data, map[string]any{"id": ft.turnIDs[len(ft.turnIDs)-1-i], "items": []any{}, "itemsView": params["itemsView"], "status": "completed"})
 	}
 	var next any
-	if end < len(turnIDs) {
+	if end < len(ft.turnIDs) {
 		next = strconv.Itoa(end)
 	}
 	return map[string]any{"data": data, "nextCursor": next}
@@ -336,18 +358,22 @@ func openThread(params map[string]any) map[string]any {
 	if m, ok := params["model"].(string); ok {
 		model = m
 	}
-	thread = map[string]any{
-		"id": id, "model": model, "modelProvider": "openai", "cwd": params["cwd"], "effort": "low", "serviceTier": params["serviceTier"],
-		"approvalPolicy": params["approvalPolicy"], "approvalsReviewer": params["approvalsReviewer"],
-		"sandboxPolicy":     map[string]any{"type": sandboxType(params["sandbox"])},
-		"collaborationMode": map[string]any{"mode": "default", "settings": map[string]any{"model": model}},
+	cwd, _ := params["cwd"].(string)
+	ft := &fakeThread{
+		id:  id,
+		cwd: cwd,
+		settings: map[string]any{
+			"id": id, "model": model, "modelProvider": "openai", "cwd": params["cwd"], "effort": "low", "serviceTier": params["serviceTier"],
+			"approvalPolicy": params["approvalPolicy"], "approvalsReviewer": params["approvalsReviewer"],
+			"sandboxPolicy":     map[string]any{"type": sandboxType(params["sandbox"])},
+			"collaborationMode": map[string]any{"mode": "default", "settings": map[string]any{"model": model}},
+		},
 	}
+	threadMap[id] = ft
 	if resumed {
-		loadThreadTurns()
+		ft.loadTurns()
 	} else {
-		turnIDs = nil
-		turns = 0
-		saveThreadTurns()
+		ft.saveTurns()
 	}
 	return map[string]any{
 		"thread": map[string]any{"id": id}, "model": model, "modelProvider": "openai", "cwd": params["cwd"],
@@ -356,34 +382,32 @@ func openThread(params map[string]any) map[string]any {
 	}
 }
 
-func threadStatePath() string {
-	id, _ := thread["id"].(string)
-	cwd, _ := thread["cwd"].(string)
-	if id == "" || cwd == "" {
+func (ft *fakeThread) statePath() string {
+	if ft.id == "" || ft.cwd == "" {
 		return ""
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(cwd))
-	return filepath.Join(home, ".codex", "fake-threads", hex.EncodeToString(sum[:8]), id+".json")
+	sum := sha256.Sum256([]byte(ft.cwd))
+	return filepath.Join(home, ".codex", "fake-threads", hex.EncodeToString(sum[:8]), ft.id+".json")
 }
 
-func saveThreadTurns() {
-	p := threadStatePath()
+func (ft *fakeThread) saveTurns() {
+	p := ft.statePath()
 	if p == "" {
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return
 	}
-	data, _ := json.Marshal(turnIDs)
+	data, _ := json.Marshal(ft.turnIDs)
 	_ = os.WriteFile(p, data, 0o644)
 }
 
-func loadThreadTurns() {
-	p := threadStatePath()
+func (ft *fakeThread) loadTurns() {
+	p := ft.statePath()
 	if p == "" {
 		return
 	}
@@ -393,8 +417,8 @@ func loadThreadTurns() {
 	}
 	var loaded []string
 	if json.Unmarshal(data, &loaded) == nil {
-		turnIDs = loaded
-		turns = len(loaded)
+		ft.turnIDs = loaded
+		ft.turns = len(loaded)
 	}
 }
 
@@ -415,11 +439,11 @@ type turn struct {
 	cwd      any
 }
 
-func newTurn() turn {
-	turns++
-	turnIDs = append(turnIDs, fmt.Sprintf("turn_%d", turns))
-	saveThreadTurns()
-	return turn{id: turnIDs[len(turnIDs)-1], threadID: thread["id"], cwd: thread["cwd"]}
+func (ft *fakeThread) newTurn() turn {
+	ft.turns++
+	ft.turnIDs = append(ft.turnIDs, fmt.Sprintf("turn_%d", ft.turns))
+	ft.saveTurns()
+	return turn{id: ft.turnIDs[len(ft.turnIDs)-1], threadID: ft.id, cwd: ft.cwd}
 }
 
 func (t turn) object(status string) map[string]any {
@@ -452,8 +476,20 @@ func (t turn) item(method string, item map[string]any) {
 func (t turn) run(text string) {
 	t.notify("turn/started", map[string]any{"turn": map[string]any{"id": t.id, "items": []any{}, "status": "inProgress"}})
 	reply := "收到：" + text
-	switch text {
-	case "run ls":
+	switch {
+	case text == "env":
+		reply = fmt.Sprintf("pid=%d sess=%s", os.Getpid(), os.Getenv("TRIZANO_SESSION"))
+	case strings.HasPrefix(text, "burst "):
+		n, _ := strconv.Atoi(strings.TrimPrefix(text, "burst "))
+		item := t.id + "-msg"
+		t.item("item/started", map[string]any{"type": "agentMessage", "id": item, "text": ""})
+		for range n {
+			t.notify("item/agentMessage/delta", map[string]any{"turnId": t.id, "itemId": item, "delta": "x"})
+		}
+		t.item("item/completed", map[string]any{"type": "agentMessage", "id": item, "text": strings.Repeat("x", n)})
+		t.notify("turn/completed", map[string]any{"turn": map[string]any{"id": t.id, "items": []any{}, "status": "completed"}})
+		return
+	case text == "run ls":
 		if !t.runCommand() {
 			if !t.stopped() {
 				t.notify("turn/completed", map[string]any{"turn": map[string]any{"id": t.id, "items": []any{}, "status": "interrupted"}})
@@ -461,7 +497,7 @@ func (t turn) run(text string) {
 			return
 		}
 		reply = "目录里有 file.txt。"
-	case "ask":
+	case text == "ask":
 		result := ask(t, "item/tool/requestUserInput", map[string]any{
 			"itemId": t.id + "-ask", "isBlocking": true,
 			"questions": []any{map[string]any{
@@ -561,7 +597,7 @@ func (t turn) background() {
 	t.item("item/started", cmd)
 	t.notify("item/commandExecution/outputDelta", map[string]any{"turnId": t.id, "itemId": item, "delta": "> dev\n"})
 	mu.Lock()
-	terminals["p1"] = map[string]any{"processId": "p1", "itemId": item, "command": "npm run dev", "cwd": t.cwd, "turnId": t.id}
+	terminals["p1"] = map[string]any{"processId": "p1", "itemId": item, "command": "npm run dev", "cwd": t.cwd, "turnId": t.id, "threadId": t.threadID}
 	mu.Unlock()
 }
 

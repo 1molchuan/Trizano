@@ -31,7 +31,7 @@ import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { panes, wsKey } from "~/state/panes";
 import { focusKnowledge } from "~/state/knowledge";
-import { exitEditDraft, unsentText, updateDraft, useDraft, type DraftAttachment, type PromptDraft } from "~/state/drafts";
+import { exitEditDraft, revokeDraftPreviews, unsentText, updateDraft, useDraft, type DraftAttachment, type PromptDraft } from "~/state/drafts";
 import { paneFocused, usePaneFocused } from "~/state/split";
 import { timelineKey, useAppStore, useCommands, useNode } from "~/state/store";
 import { putSession } from "~/state/sync";
@@ -264,10 +264,11 @@ export function Composer({
       setAttachments((prev) => [...prev, { key, name: file.name, mimeType: file.type, size: file.size, previewUrl }]);
       void uploadAttachment(targetNode, file)
         .then((uploaded) => {
+          if (previewUrl) URL.revokeObjectURL(previewUrl);
           setAttachments((prev) =>
             prev.map((item) =>
               item.key === key
-                ? { ...item, name: uploaded.name, mimeType: uploaded.mimeType, size: uploaded.size, uploaded }
+                ? { key: item.key, name: uploaded.name, mimeType: uploaded.mimeType, size: uploaded.size, uploaded }
                 : item,
             ),
           );
@@ -850,6 +851,7 @@ export function SessionComposer({
   );
   // The draft outlives this view: another session opened in its place leaves it for when this one shows again.
   const { text, attachments, prompt: promptDraft, edit } = useDraft(scope);
+  useEffect(() => () => revokeDraftPreviews(scope), [scope]);
   const setText = (next: string | ((prev: string) => string)) =>
     updateDraft(scope, (d) => ({ ...d, text: typeof next === "function" ? next(d.text) : next }));
   const setAttachments = (next: DraftAttachment[] | ((prev: DraftAttachment[]) => DraftAttachment[])) =>

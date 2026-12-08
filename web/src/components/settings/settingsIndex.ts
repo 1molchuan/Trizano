@@ -140,7 +140,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { id: "diff-ignore-whitespace", title: "忽略空白改动", section: "diffs", keywords: ["差异", "空白", "空格"] },
   { id: "diff-collapsed", title: "文件默认折叠", section: "diffs", keywords: ["差异", "折叠"] },
   { id: "keybindings", title: "快捷键", section: "keybindings", keywords: ["快捷键", "键盘", "按键"] },
-  { id: "agents", title: "智能体", section: "agents", keywords: ["启用", "停用", "可执行文件", "路径", "重新探测", "自定义", "acp", "claude", "codex"] },
+  { id: "agents", title: "智能体", section: "agents", keywords: ["启用", "停用", "可执行文件", "路径", "重新探测", "自定义", "进程合用", "acp", "claude", "codex"] },
   { id: "new-session", title: "默认智能体与模型", section: "new-session", keywords: ["新会话", "模型", "模式", "计划"] },
   { id: "workspaces", title: "工作区", section: "workspaces", keywords: ["工作区", "项目", "脚本", "重命名", "删除"] },
   { id: "ide-activity-bar-location", title: "活动栏位置", section: "ide", keywords: ["ide", "活动栏", "侧栏", "左侧", "顶部", "隐藏", "settings.json"] },

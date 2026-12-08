@@ -3,6 +3,7 @@ package proxy_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -83,12 +84,14 @@ func (f *fakeNative) SetBadge(waiting, running uint32) {
 	f.mu.Unlock()
 }
 
-func (f *fakeNative) Notify(title, body, tag string) error {
+func (f *fakeNative) Notify(title, body, tag string, _ bool) error {
 	f.mu.Lock()
 	f.lastNotify = [3]string{title, body, tag}
 	f.mu.Unlock()
 	return nil
 }
+
+func (f *fakeNative) DismissNotification(string) {}
 
 func (f *fakeNative) NotificationPermission() (desktop.NotificationPermission, error) {
 	f.mu.Lock()
@@ -107,6 +110,8 @@ func (f *fakeNative) FocusWindow() {
 	f.focused = true
 	f.mu.Unlock()
 }
+
+func (f *fakeNative) SetDirty(bool) {}
 
 func (f *fakeNative) SetWindowButtonsTheme(theme string) {
 	f.mu.Lock()
@@ -968,5 +973,173 @@ func TestUpdateControlAPI(t *testing.T) {
 	r.Body.Close()
 	if r.StatusCode != http.StatusOK || got.PendingRestart {
 		t.Fatalf("relaunch cancel: status=%d got=%+v", r.StatusCode, got)
+	}
+}
+
+func TestProxyRequestBodyStreamingAndReplay(t *testing.T) {
+	keyA := newEntryKey(t, "stream-a")
+	keyB := newEntryKey(t, "stream-b")
+
+	var listEntriesResp atomic.Value
+	listEntriesResp.Store(`{"entries":[]}`)
+
+	firstChunkSeen := make(chan struct{})
+	var markFirstChunk sync.Once
+	var entryAFail atomic.Bool
+	var entryAEchoHits atomic.Int32
+
+	mkEntry := func(tag string, key *store.DeviceKey, isA bool) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/trizano.hub.v1.AuthService/Hello":
+				handleSignedHello(key, 0, 0)(w, r)
+			case "/trizano.hub.v1.DeviceService/ListEntries":
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(listEntriesResp.Load().(string)))
+			case "/nodes/n1/upload":
+				h := sha256.New()
+				buf := make([]byte, 32<<10)
+				var total int64
+				for {
+					n, err := r.Body.Read(buf)
+					if n > 0 {
+						markFirstChunk.Do(func() { close(firstChunkSeen) })
+						total += int64(n)
+						_, _ = h.Write(buf[:n])
+					}
+					if err == io.EOF {
+						break
+					}
+					if err != nil {
+						http.Error(w, err.Error(), http.StatusBadRequest)
+						return
+					}
+				}
+				_, _ = fmt.Fprintf(w, "%s|%d|%x", tag, total, h.Sum(nil))
+			case "/nodes/n1/echo":
+				raw, err := io.ReadAll(r.Body)
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				if isA {
+					entryAEchoHits.Add(1)
+					if entryAFail.Load() {
+						w.Header().Set("Content-Type", "text/plain")
+						w.WriteHeader(http.StatusBadGateway)
+						_, _ = w.Write([]byte("upstream down"))
+						return
+					}
+				}
+				_, _ = fmt.Fprintf(w, "%s|%s", tag, string(raw))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+	}
+
+	entryB := mkEntry("B", keyB, false)
+	t.Cleanup(entryB.Close)
+	entryA := mkEntry("A", keyA, true)
+	t.Cleanup(entryA.Close)
+
+	env := newTestEnv(t)
+	if err := env.hubs.SaveHub("", "Group", entryA.URL); err != nil {
+		t.Fatal(err)
+	}
+	route, _ := env.hubs.ActiveRoute()
+	hubID := route.HubID
+	if err := env.hubs.PinKey(hubID, entryA.URL, keyA.PublicKeySPKIB64()); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.hubs.SetEntries(hubID, []store.EntryRef{{
+		ID:     "e-b",
+		Title:  "Entry B",
+		Origin: entryB.URL,
+		Key:    keyB.PublicKeySPKIB64(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.hubs.SetHubAuth(hubID, "tt1.tok", "devices/d1"); err != nil {
+		t.Fatal(err)
+	}
+	listPayload, err := protojson.Marshal(&hubv1.ListEntriesResponse{
+		Entries: []*hubv1.Entry{
+			{Name: "entries/e-a", Title: "Entry A", Origin: entryA.URL, PublicKey: keyA.PublicKeySPKIDER()},
+			{Name: "entries/e-b", Title: "Entry B", Origin: entryB.URL, PublicKey: keyB.PublicKeySPKIDER()},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listEntriesResp.Store(string(listPayload))
+
+	// 1. Payload larger than the 4 MiB replay threshold streams directly: the
+	//    writer blocks after the first chunk until upstream reads it, which
+	//    would deadlock if the proxy buffered the full body with io.ReadAll.
+	large := make([]byte, 5<<20)
+	for i := range large {
+		large[i] = byte(i*31 + 7)
+	}
+	wantSum := sha256.Sum256(large)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	pr, pw := io.Pipe()
+	writeErrCh := make(chan error, 1)
+	go func() {
+		const firstChunk = 64 << 10
+		if _, err := pw.Write(large[:firstChunk]); err != nil {
+			_ = pw.CloseWithError(err)
+			writeErrCh <- err
+			return
+		}
+		select {
+		case <-firstChunkSeen:
+		case <-ctx.Done():
+			_ = pw.CloseWithError(ctx.Err())
+			writeErrCh <- fmt.Errorf("upstream did not receive first chunk before writer finished: %w", ctx.Err())
+			return
+		}
+		if _, err := pw.Write(large[firstChunk:]); err != nil {
+			_ = pw.CloseWithError(err)
+			writeErrCh <- err
+			return
+		}
+		writeErrCh <- pw.Close()
+	}()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, env.srv.Origin()+"/nodes/n1/upload", pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.ContentLength = int64(len(large))
+	resp, err := env.client.Do(req)
+	if err != nil {
+		t.Fatalf("large streaming upload failed: %v (writer: %v)", err, <-writeErrCh)
+	}
+	got, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if wErr := <-writeErrCh; wErr != nil {
+		t.Fatalf("writer failed: %v", wErr)
+	}
+	wantResp := fmt.Sprintf("A|%d|%x", len(large), wantSum)
+	if resp.StatusCode != http.StatusOK || string(got) != wantResp {
+		t.Fatalf("large upload = (%d, %q), want (200, %q)", resp.StatusCode, string(got), wantResp)
+	}
+
+	// 2. Small payload stays buffered and replays to entry B when entry A fails.
+	entryAFail.Store(true)
+	resp, err = env.client.Post(env.srv.Origin()+"/nodes/n1/echo", "text/plain", strings.NewReader("small-replay-body"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(got) != "B|small-replay-body" {
+		t.Fatalf("small failover = (%d, %q), want (200, B|small-replay-body)", resp.StatusCode, string(got))
+	}
+	if entryAEchoHits.Load() != 1 {
+		t.Fatalf("entryA echo hits = %d, want 1", entryAEchoHits.Load())
 	}
 }

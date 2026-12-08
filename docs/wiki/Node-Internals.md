@@ -21,7 +21,7 @@ flowchart LR
         OwnerSock["Owner socket run/node.sock (0600, owner context)"]
         OrchSock["Agent socket orch/s.sock (0600)"]
         RevConn["Reverse connectors (outbound WS + inner mTLS)"]
-        MainH["n.Handler(): 13 Node RPC services + /raw /media /attachments"]
+        MainH["n.Handler(): 14 Node RPC services + /raw /media /attachments"]
         OrchH["n.OrchHandler(): POST /internal/orch/{method} only"]
         Subsys["Session actors · Terminals · Files/Review/Git · Ports/Browser · Telemetry/Rate limits"]
         DB["SQLite state.db (WAL)"]
@@ -48,7 +48,8 @@ flowchart LR
 | `run/tmux.sock` | Dedicated Node tmux server socket (used on Unix when `tmux` is available) |
 | `orch/s.sock` | Agent orchestration Unix socket (`0600`) |
 | `orch/trizano-h3` | Atomically copied self-binary (`0700`, `.exe` on Windows) so sandboxed agents only need `orch/` mounted |
-| `state.db` | SQLite state database (Workspaces, Sessions, timelines, tasks, Roster, review baselines, turn checkpoints, usage, etc.) |
+| `orch/s/<session-id>/` | Per-session CLI wrapper script (`trizano-h3` on Unix, `trizano-h3.cmd` on Windows, `0700`) generated for pooled agent sessions; removed on connection close and cleared (`orch/s/`) on daemon startup |
+| `state.db` | SQLite state database (Workspaces, Sessions, timelines + `item_details`, tasks, Roster, review baselines, turn checkpoints, usage, etc.) |
 | `node.log` | stdout/stderr log file when `StartDaemon` spawns the daemon in the background |
 | `node_key.pem` | Long-term ECDSA P-256 Node identity private key (`0600`, held by every Node type) |
 | `entries.json` | Roster root public key and bootstrap Entry info for Reverse Nodes (automatically migrated from legacy `hub.json` on startup) |
@@ -65,12 +66,12 @@ On startup (and again on `ListAgents` with `refresh=true`), the daemon reads the
 The Node enforces a hard boundary between the owner/Entry management surface and the agent orchestration surface by serving them on separate Unix sockets with completely distinct HTTP handlers (`server/node/daemon.go`, `server/node/node.go`):
 
 - **Owner socket `run/node.sock` (`0600`)**:
-  - Mounts `n.Handler()`, exposing all 13 `trizano.node.v1` Connect services plus `/raw`, `/media`, and `/attachments`.
+  - Mounts `n.Handler()`, exposing all 14 `trizano.node.v1` Connect services plus `/raw`, `/media`, and `/attachments`.
   - Requests arriving on this socket carry an `ownerKey` context marker (`withOwner`). `SystemService.Shutdown` **only accepts the owner socket**; calls over a reverse connection or the orchestration socket fail with `PermissionDenied`.
   - When `OpenControlBridge` receives a `BridgeHello` for an Entry over the owner socket, the Node automatically pauses its reverse connector to that same Entry so duplicate connections are never maintained.
 - **Agent socket `orch/s.sock` (`0600`)**:
   - Mounts `n.OrchHandler()`, exposing **only** `POST /internal/orch/{method}`—no `trizano.node.v1` management or file endpoints are reachable here.
-  - The Node injects `TRIZANO_CLI` (pointing to `orch/trizano-h3`) and `TRIZANO_SOCKET` (pointing to `orch/s.sock`) into agent subprocesses. Sandboxed agents only need `orch/` mounted to run delegation and Discussion Room orchestration, and cannot reach `run/node.sock` to shut down the daemon or alter Node configuration.
+  - The Node injects `TRIZANO_CLI` (pointing to `orch/trizano-h3`) and `TRIZANO_SOCKET` (pointing to `orch/s.sock`) into agent subprocesses. Dedicated processes also receive `TRIZANO_SESSION` and `TRIZANO_SESSION_TOKEN` directly; pooled processes strip them from the shared process environment and deliver per-session identity via Codex `config.shell_environment_policy.set` and/or per-session wrapper scripts under `orch/s/<session-id>/` (see [Multi-Agent Orchestration](Orchestration.md)). Sandboxed agents only need `orch/` mounted to run delegation and Discussion Room orchestration, and cannot reach `run/node.sock` to shut down the daemon or alter Node configuration.
 
 ## Subcommands
 
@@ -92,11 +93,12 @@ Each Session runs as an independent actor goroutine (`server/node/session/sessio
 
 - **Command dispatch (`do` vs. `look`)**:
   - External callers submit closures over the actor's `cmds` channel.
-  - `do(ctx, fn)` is for operations that read or mutate the timeline: before invoking `fn`, it flushes pending streaming deltas, calls `wake()` to load the timeline from SQLite if asleep, and resets both idle timers.
-  - `look(ctx, fn)` (`light: true`) is for metadata-only reads and lightweight mutations (listing Sessions, pinning, archiving, renaming, watch reconciliation). It **never wakes a sleeping timeline**, preventing background scans from pulling historical threads into memory.
+  - `do(ctx, fn)` is for operations that read or mutate the timeline: before invoking `fn`, it flushes pending streaming deltas, calls `wake()` to load the timeline from SQLite if asleep (lazily splitting any legacy full tool rows into `items` + `item_details` in one transaction so awake memory holds only brief items), and resets both idle timers.
+  - `look(ctx, fn)` (`light: true`) is for metadata-only reads and store-backed queries (listing Sessions, pinning, archiving, renaming, watch reconciliation, `GetItemDetails`, `SearchItems`, and tail reads of sleeping Sessions). It **never wakes a sleeping timeline**, preventing background scans from pulling historical threads into memory.
 - **Two-stage idle reclamation**:
-  - **Timeline sleep (5 minutes, `timelineIdle`)**: When a Session has no live agent process, 5 minutes of inactivity triggers `sleep()`, flushing any unsaved streaming items to SQLite and releasing in-memory `items` and `index`. All non-running Sessions start asleep when the Node boots.
-  - **Agent process eviction (30 minutes, `agentIdle`)**: When an agent process is alive but idle (`State != RUNNING` and no running background tasks), 30 minutes without agent events or external commands calls `closeConn()` to stop the child process and put the timeline to sleep. The next user message respawns the CLI and resumes context via its persisted `native_handle`, keeping idle subagent sessions from holding RAM and file watchers indefinitely.
+  - **Timeline sleep (`timelineIdle = 2m`)**: When a Session has no live agent process, 2 minutes of inactivity triggers `sleep()`, flushing any unsaved streaming items to SQLite and releasing in-memory `items` and `index`. All non-running Sessions start asleep when the Node boots.
+  - **Agent process eviction (`agentIdle = 10m` / `nonResumableAgentIdle = 30m` / `childAgentIdle = 30s`)**: When an agent connection is alive but idle (not `RUNNING`, no running background tasks, no pending prompts, no queued messages or pending edits/steers, not watching other Sessions, and not in an active Discussion Room), resumable connections (`handle != ""` and `Conn.Resumable()`) close after 10 minutes, non-resumable connections stay open for 30 minutes, and delegated child Sessions close after a 30-second grace window once their Turn ends and their watch callback is delivered to the parent. `closeConn()` closes the connection, removes any per-session wrapper under `orch/s/<session-id>/`, and puts the timeline to sleep. The next user message respawns/reattaches and resumes context via `native_handle`.
+- **Brief tool items in memory**: Awake sessions and emitted events keep only abbreviated tool items (terminal outputs > 2 KiB truncated to 1 KiB head + 1 KiB tail with `output_total_bytes`, `TOOL_KIND_TASK` exempt; diffs > 16 KiB omitted with `diff_bytes`; running tools unabbreviated; `capToolItem` drops `input` once an edit carries `file_changes` or a command carries `shell.command`). Measured on a real 313-session `state.db` with 40 sessions awakened simultaneously, this reduced Node Go heap from ~107 MB to **51.5 MB** and shrunk `GetSessionView(last_turns=2)` payload across those 40 sessions from **55.3 MiB** to **14.8 MiB**.
 - **Crash recovery (`recover`)**: When the daemon loads existing Sessions at startup, any Session left in `RUNNING` or `Attention` from an unexpected exit is settled before `run()` begins: pending `Prompt` items are canceled, unfinished tool calls are marked `CANCELED`, an `INTERRUPTED` `TurnEnd` and notice are appended, and the Session returns to idle.
 
 ## Terminals: PTY, tmux, and Windows ConPTY
@@ -116,7 +118,7 @@ Each Session runs as an independent actor goroutine (`server/node/session/sessio
 Node state is persisted in `<root>/state.db` (`server/node/store/store.go`) using pure-Go `modernc.org/sqlite` (zero CGO), a single-connection pool (`SetMaxOpenConns(1)`), `WAL` journaling, `synchronous=NORMAL`, `busy_timeout=5000`, and `foreign_keys=on`.
 
 - **Protobuf row payloads and migrations**: Most tables store serialized Protobuf bytes in a `data` column so field additions rarely require schema changes. Schema migrations run transactionally at startup via an ordered `migrations` slice tracked with `PRAGMA user_version` (the Node refuses to start if the on-disk schema version is newer than the binary).
-- **Core tables**: `workspaces`, `sessions` (including `handle`, `pending_context`, `fork_from`), `items` (indexed by `session_id, ord`), `agent_catalogs` (cached probe results keyed by CLI version), `tasks`, `settings`, `watches`, `usage_records`, `terminals`, `attachments` (with session ownership, shared on fork), `meta`, `roster_statements` (signed Roster statements held by the Node), `review_baselines`, and `review_overrides`.
+- **Core tables**: `workspaces`, `sessions` (including `handle`, `pending_context`, `fork_from`, `pinned_state`), `items` (timeline rows holding brief tool items, indexed by `session_id, ord`), `item_details` (full unabbreviated tool items keyed by `(session_id, id)`—`Fork` copies both `items` and `item_details` inside SQLite via `CopyItems`, and `DeleteItems`/`DeleteSession` delete from both), `agent_catalogs` (cached probe results keyed by CLI version), `tasks`, `settings`, `watches`, `usage_records`, `terminals`, `attachments` (with session ownership, shared on fork), `meta`, `roster_statements` (signed Roster statements held by the Node), `review_baselines`, `review_overrides`, `turn_checkpoints`, and `knowledge_*` tables.
 - **Durability semantics**: Timeline items commit individually, so `WAL + synchronous=NORMAL` is used. A daemon crash loses no committed data and will not corrupt the database; only an abrupt host power loss can lose the last few uncheckpointed commits.
 
 ## Build Identity and Non-Disruptive Replacement

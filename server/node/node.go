@@ -35,7 +35,10 @@ import (
 )
 
 const (
-	eventMaxBytes = 16 << 20
+	// eventMaxBytes caps the in-memory replay log at 4 MiB: with long terminal
+	// tool outputs and large diffs stored in item_details, events carry brief
+	// items (~2 KiB each), so 4 MiB covers ~1,000+ tool events per hour.
+	eventMaxBytes = 4 << 20
 	eventMaxAge   = time.Hour
 	// unsentAttachmentAge is how long an upload may wait for its message to
 	// be sent before the node, when it starts, removes it.
@@ -139,6 +142,9 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 	}
 	if err == nil {
 		err = n.review.SweepBlobs(time.Now().Add(-reviewBlobGrace))
+	}
+	if err == nil {
+		err = os.RemoveAll(layout.OrchSessions())
 	}
 	if err != nil {
 		n.sessions.Close()

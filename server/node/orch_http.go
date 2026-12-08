@@ -126,11 +126,10 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 		if err != nil {
 			return nil, err
 		}
-		parentView, err := parentSess.View(ctx, 0)
+		parent, err := parentSess.Snapshot(ctx)
 		if err != nil {
 			return nil, err
 		}
-		parent := parentView.Session
 
 		if isRemote(req.TargetNode) {
 			if claims.HopCount >= orch.MaxCrossNodeHops {
@@ -646,7 +645,7 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 		if err != nil {
 			return nil, err
 		}
-		view, err := s.View(ctx, 0)
+		view, err := s.GetView(ctx, 0, true)
 		if err != nil {
 			return nil, err
 		}
@@ -765,11 +764,11 @@ func firstLineOf(text string) string {
 func waitSessionIdle(ctx context.Context, s *session.Session, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for {
-		view, err := s.View(ctx, 0)
+		snap, err := s.Snapshot(ctx)
 		if err != nil {
 			return err
 		}
-		if view.Session.State != nodev1.SessionState_SESSION_STATE_RUNNING {
+		if snap.State != nodev1.SessionState_SESSION_STATE_RUNNING {
 			return nil
 		}
 		if time.Now().After(deadline) {

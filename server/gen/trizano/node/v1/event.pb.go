@@ -26,7 +26,10 @@ type WatchRequest struct {
 	// Seq of the last event the caller applied. 0 to start from now.
 	Since uint64 `protobuf:"varint,1,opt,name=since,proto3" json:"since,omitempty"`
 	// Boot of the log `since` belongs to. Resuming requires it to match.
-	Boot          string `protobuf:"bytes,2,opt,name=boot,proto3" json:"boot,omitempty"`
+	Boot string `protobuf:"bytes,2,opt,name=boot,proto3" json:"boot,omitempty"`
+	// Caller understands brief tool items (output_total_bytes / diff_bytes). When
+	// false, the node hydrates full tool items before sending.
+	BriefTools    bool `protobuf:"varint,3,opt,name=brief_tools,json=briefTools,proto3" json:"brief_tools,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -73,6 +76,13 @@ func (x *WatchRequest) GetBoot() string {
 		return x.Boot
 	}
 	return ""
+}
+
+func (x *WatchRequest) GetBriefTools() bool {
+	if x != nil {
+		return x.BriefTools
+	}
+	return false
 }
 
 type WatchResponse struct {
@@ -1435,10 +1445,12 @@ var File_trizano_node_v1_event_proto protoreflect.FileDescriptor
 
 const file_trizano_node_v1_event_proto_rawDesc = "" +
 	"\n" +
-	"\x1btrizano/node/v1/event.proto\x12\x0ftrizano.node.v1\x1a\x1btrizano/node/v1/agent.proto\x1a\x1dtrizano/node/v1/browser.proto\x1a\x1atrizano/node/v1/item.proto\x1a\x1dtrizano/node/v1/session.proto\x1a\x1ctrizano/node/v1/system.proto\x1a\x1etrizano/node/v1/terminal.proto\x1a\x1btrizano/node/v1/usage.proto\x1a\x1ftrizano/node/v1/workspace.proto\"8\n" +
+	"\x1btrizano/node/v1/event.proto\x12\x0ftrizano.node.v1\x1a\x1btrizano/node/v1/agent.proto\x1a\x1dtrizano/node/v1/browser.proto\x1a\x1atrizano/node/v1/item.proto\x1a\x1dtrizano/node/v1/session.proto\x1a\x1ctrizano/node/v1/system.proto\x1a\x1etrizano/node/v1/terminal.proto\x1a\x1btrizano/node/v1/usage.proto\x1a\x1ftrizano/node/v1/workspace.proto\"Y\n" +
 	"\fWatchRequest\x12\x14\n" +
 	"\x05since\x18\x01 \x01(\x04R\x05since\x12\x12\n" +
-	"\x04boot\x18\x02 \x01(\tR\x04boot\"=\n" +
+	"\x04boot\x18\x02 \x01(\tR\x04boot\x12\x1f\n" +
+	"\vbrief_tools\x18\x03 \x01(\bR\n" +
+	"briefTools\"=\n" +
 	"\rWatchResponse\x12,\n" +
 	"\x05event\x18\x01 \x01(\v2\x16.trizano.node.v1.EventR\x05event\"\xf9\t\n" +
 	"\x05Event\x12\x10\n" +

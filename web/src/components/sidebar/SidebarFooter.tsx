@@ -10,6 +10,7 @@ import { desktopOpenExternal, desktopVersion, getDesktopState, isDesktop } from 
 import { deriveHubUpdate } from "~/lib/hubUpdate";
 import { isMac } from "~/lib/platform";
 import { cn, isComposing } from "~/lib/utils";
+import { visibleInterval } from "~/lib/visibility";
 import { useAppStore } from "~/state/store";
 
 import { archiveUndo, useArchiveUndo } from "./archiveUndo";
@@ -38,11 +39,10 @@ export function SidebarFooter() {
         })
         .catch(() => {});
     };
-    refresh();
-    const timer = setInterval(refresh, 15_000);
+    const stop = visibleInterval(refresh, 15_000, { immediate: true });
     return () => {
       alive = false;
-      clearInterval(timer);
+      stop();
     };
   }, [desktop]);
 

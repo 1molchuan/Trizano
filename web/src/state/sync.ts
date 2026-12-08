@@ -7,10 +7,17 @@ import type { Event as NodeEvent } from "@trizano/proto/node/v1/event";
 import type { GetSessionViewResponse, Session } from "@trizano/proto/node/v1/session";
 
 import { getDesktopState, isDesktop } from "~/lib/desktop";
+import { measureSyncEvent, perfEnabled } from "~/lib/perf";
 import { moveLocalPrefs } from "~/lib/prefs";
 import { checkWebBuild } from "~/lib/webBuild";
 import { hub, nodeApi } from "~/rpc/client";
 
+import {
+  clearNodeItemDetails,
+  clearSessionItemDetails,
+  dropItemDetail,
+  preserveExpandedToolOutput,
+} from "./itemDetails";
 import {
   applyKnowledgeChanged,
   forgetNodeKnowledge,
@@ -79,10 +86,15 @@ export async function runSync(signal: AbortSignal) {
     const stalled = new AbortController();
     let stall = setTimeout(() => stalled.abort(), STALL_TIMEOUT_MS);
     try {
-      for await (const res of hub.events.watch(cursors, { signal: AbortSignal.any([signal, stalled.signal]) })) {
+      for await (const res of hub.events.watch({ ...cursors, briefTools: true }, { signal: AbortSignal.any([signal, stalled.signal]) })) {
         clearTimeout(stall);
         stall = setTimeout(() => stalled.abort(), STALL_TIMEOUT_MS);
-        await applyHubEvent(res.event!, cursors, desktop);
+        const ev = res.event!;
+        if (perfEnabled && ev.kind.case !== "heartbeat") {
+          await measureSyncEvent(syncEventType(ev), () => applyHubEvent(ev, cursors, desktop));
+        } else {
+          await applyHubEvent(ev, cursors, desktop);
+        }
         backoff = MIN_BACKOFF_MS;
       }
     } catch (err) {
@@ -97,6 +109,10 @@ export async function runSync(signal: AbortSignal) {
     await new Promise((resolve) => setTimeout(resolve, backoff));
     backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
   }
+}
+
+function syncEventType(ev: HubEvent): string {
+  return ev.kind.case === "nodeEvent" ? `nodeEvent:${ev.kind.value.event!.kind.case ?? "unknown"}` : (ev.kind.case ?? "unknown");
 }
 
 /** Applies an event and moves the cursors past it; a heartbeat moves none. */
@@ -266,6 +282,7 @@ function nodeRemoved(id: string) {
   behind.delete(id);
   cancelFetches((k) => k.startsWith(`${id}/`));
   splitSession.forget(id);
+  clearNodeItemDetails(id);
   forgetNodeReviews(id);
   forgetNodeScripts(id);
   forgetNodeKnowledge(id);
@@ -323,6 +340,7 @@ export async function reloadNode(nodeId: string) {
   const prefix = `${nodeId}/`;
   const opened = Object.keys(useAppStore.getState().timelines).filter((k) => k.startsWith(prefix));
   const hidden = new Set(opened.filter((k) => !timelineShown(k)));
+  for (const k of hidden) clearSessionItemDetails(k);
   useAppStore.setState((s) => ({
     timelines: Object.fromEntries(Object.entries(s.timelines).filter(([k]) => !hidden.has(k))),
     commands: Object.fromEntries(Object.entries(s.commands).filter(([k]) => !hidden.has(k))),
@@ -442,7 +460,7 @@ async function fetchTimeline(nodeId: string, sessionName: string, f: Fetch, gaps
   let view: GetSessionViewResponse;
   try {
     view = await nodeApi(nodeId).sessions.getSessionView(
-      { name: sessionName, lastTurns: f.all ? 0 : TAIL_TURNS },
+      { name: sessionName, lastTurns: f.all ? 0 : TAIL_TURNS, briefTools: true },
       { signal: f.abort.signal },
     );
   } catch (err) {
@@ -532,9 +550,14 @@ async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
         return { ...n, browserTabs };
       });
       return;
-    case "items":
-      stepTimeline(nodeId, kind.value.session, (t) => applyItems(t, kind.value));
+    case "items": {
+      const key = timelineKey(nodeId, kind.value.session);
+      stepTimeline(nodeId, kind.value.session, (t) =>
+        applyItems(t, kind.value, (prev, next) => preserveExpandedToolOutput(key, prev, next)),
+      );
+      for (const id of kind.value.remove) dropItemDetail(key, id);
       return;
+    }
     case "delta":
       stepTimeline(nodeId, kind.value.session, (t) => applyDelta(t, kind.value));
       return;
@@ -567,6 +590,7 @@ async function applyNodeEvent(nodeId: string, ev: NodeEvent) {
 function sessionRemoved(nodeId: string, name: string) {
   const key = timelineKey(nodeId, name);
   cancelFetches((k) => k === key);
+  clearSessionItemDetails(key);
   splitSession.forget(nodeId, name);
   useAppStore.setState((s) => {
     const { [key]: _, ...timelines } = s.timelines;

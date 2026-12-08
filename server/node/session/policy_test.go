@@ -213,12 +213,12 @@ func TestRewriteDelegationMentions(t *testing.T) {
 	registered := map[string]bool{"claude": true, "codex": true, "antigravity": true, "opencode": true, "copilot": true}
 
 	// Normal markdown heading must NOT trigger rewrite.
-	if got := RewriteDelegationMentions("# Heading\nfix bug", known, registered); got != "# Heading\nfix bug" {
+	if got := RewriteDelegationMentions("# Heading\nfix bug", known, registered, ""); got != "# Heading\nfix bug" {
 		t.Fatalf("markdown heading rewritten: %q", got)
 	}
 
 	// Full-width CJK hash without preceding space triggers rewrite.
-	got := RewriteDelegationMentions("请让＃agy 排查前端问题，并让 [#Claude Code](trizano-delegate://vps-89/claude?ws=workspaces/w1) 审查接口", known, registered)
+	got := RewriteDelegationMentions("请让＃agy 排查前端问题，并让 [#Claude Code](trizano-delegate://vps-89/claude?ws=workspaces/w1) 审查接口", known, registered, "")
 	if !strings.Contains(got, "agent=antigravity") {
 		t.Fatalf("missing antigravity mention: %q", got)
 	}
@@ -230,7 +230,7 @@ func TestRewriteDelegationMentions(t *testing.T) {
 	}
 
 	// Cross-node #node/agent works even when target agent is not installed on the local node.
-	remoteGot := RewriteDelegationMentions("让 #gpu-box/codex 跑一下基准测试", map[string]bool{"claude": true}, registered)
+	remoteGot := RewriteDelegationMentions("让 #gpu-box/codex 跑一下基准测试", map[string]bool{"claude": true}, registered, "")
 	if !strings.Contains(remoteGot, "agent=codex --node gpu-box") {
 		t.Fatalf("remote plain mention missed: %q", remoteGot)
 	}

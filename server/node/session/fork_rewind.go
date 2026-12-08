@@ -32,6 +32,7 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 		srcData       *nodev1.Session
 		srcHandle     string
 		clonedItems   []*nodev1.Item
+		copyIDs       []string
 		actualCutoff  int
 		totalTurns    int
 		nativeForked  string
@@ -47,6 +48,9 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 		}
 		srcData = proto.Clone(src.data).(*nodev1.Session)
 		srcHandle = cmp.Or(src.handle, src.forkFrom)
+		// The fork copies the stored rows, so what an interrupted turn left
+		// streamed in memory goes to the store first.
+		src.save()
 		turns := ExtractTurns(src.items)
 		totalTurns = len(turns)
 		cutoff := int(req.CutoffTurn)
@@ -62,6 +66,12 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 		for _, it := range src.items {
 			if cutoff == totalTurns || it.Turn == "" || allowedTurns[it.Turn] {
 				clonedItems = append(clonedItems, proto.Clone(it).(*nodev1.Item))
+			}
+		}
+		if cutoff < totalTurns {
+			copyIDs = make([]string, len(clonedItems))
+			for i, it := range clonedItems {
+				copyIDs[i] = it.Id
 			}
 		}
 
@@ -168,7 +178,7 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 		_ = m.store.DeleteSession(newID)
 		return nil, err
 	}
-	if err := m.store.PutItems(newID, clonedItems); err != nil {
+	if err := m.store.CopyItems(src.id, newID, copyIDs); err != nil {
 		_ = m.store.DeleteSession(newID)
 		return nil, err
 	}

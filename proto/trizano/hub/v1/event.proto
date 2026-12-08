@@ -24,6 +24,8 @@ message WatchRequest {
   // Cursor into each node's events, keyed by node resource name ("nodes/x").
   // Unknown names are ignored.
   map<string, Cursor> nodes = 3;
+  // Forwarded to each node's WatchRequest.brief_tools.
+  bool brief_tools = 4;
 }
 
 // Cursor is where the caller stands in an event log: the log's boot and the

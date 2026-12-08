@@ -26,14 +26,14 @@ flowchart LR
 
 ## 核心接口与可选扩展
 
-驱动契约定义在 `server/node/driver/driver.go`，由 `Driver`（静态发现与启动）和 `Conn`（单个运行中会话进程）两组必选接口以及八个可选能力接口组成；会话层通过类型断言按需启用原生能力。
+驱动契约定义在 `server/node/driver/driver.go`，由 `Driver`（静态发现与启动）和 `Conn`（单个运行中会话连接）两组必选接口以及九个可选能力接口组成；会话层通过类型断言按需启用原生能力。
 
 ### 必选接口
 
 - **`driver.Driver`**：
   - `Agent(ctx) *nodev1.Agent`：轻量检查可执行文件与版本号（或返回不可用原因），每次刷新都会调用。
   - `Probe(ctx) (*nodev1.Agent, error)`：在不发起对话轮次的前提下向 CLI 探测模型、选项、模式、默认配置与斜杠命令，结果由管理器按 CLI 版本缓存。
-  - `Start(ctx, spec Spec) (Conn, error)`：拉起智能体子进程。`Spec` 携带工作目录 `Cwd`、续接句柄 `Resume`、原生分叉标记 `Fork`、只读标记 `ReadOnly`、设置 `Settings`（模型、模式、Plan 与自定义选项）以及节点注入的环境变量 `Env`。
+  - `Start(ctx, spec Spec) (Conn, error)`：启动或接入智能体子进程。`Spec` 携带工作目录 `Cwd`、续接句柄 `Resume`、原生分叉标记 `Fork`、截断锚点 `ResumeAt`、只读标记 `ReadOnly`、设置 `Settings`（模型、模式、Plan 与自定义选项）、进程级环境变量 `Env`、每会话身份环境变量 `SessionEnv`、进程合用分组键 `Pool`、每会话包装脚本路径 `SessionCLI` 以及持久化的会话级放行规则 `SessionAllows`。
   - `Interactive() []string`：声明打开该智能体原生交互界面的命令行。
 - **`driver.Conn`**：
   - `Events() <-chan Event` 与 `Err() error`：输出归一化事件流；进程退出后关闭通道，`Err()` 返回退出原因。
@@ -41,7 +41,8 @@ flowchart LR
   - `Interrupt() error`：中断当前运行中的轮次。
   - `Answer(prompt, option, text) error`：回应批准、提问或计划卡片；若提示已在驱动侧失效返回 `ErrPromptNotPending`。
   - `Apply(s Settings) <-chan error`：在线更新模型、模式、Plan 或选项；若该项只能靠重启进程生效（如切换 Claude 扩展思考开关或 Antigravity 跳过权限模式），返回 `driver.ErrRestart`，由会话层自动重启并用原生句柄续接。
-  - `Close() error`：终止子进程。
+  - `Resumable() bool`：声明关闭本连接后能否凭原生句柄无损续接对话。
+  - `Close() error`：关闭本会话连接（独占进程时终止子进程，合用进程时仅结束本会话）。
 
 ### 可选扩展接口
 
@@ -52,6 +53,7 @@ flowchart LR
 | `Importer` | `Driver` | `Conversations(ctx, cwd)`、`Read(ctx, cwd, handle)` | 列出并回放智能体自管的历史会话 | `acp`、`pi` |
 | `RateLimitReader` | `Driver` | `ReadRateLimits(ctx)` | 主动查询当前账号的订阅额度窗口 | `claude`、`codex`、`acp`（仅 Antigravity） |
 | `Truncator` | `Driver` | `ResumePoint(cwd, handle, id)` | 查找被丢弃轮次前的原生续接锚点，供下次启动原地截断续接 | `claude` |
+| `Sharer` | `Driver` | `Shares()` | 声明该智能体是否支持在同一个进程内托管多个会话 | `codex`、`acp`（仅 Antigravity） |
 | `Tasks` | `Conn` | `StopTask(id)`、`TaskOutput(id)` | 停止后台任务并读取尾部输出 | `claude`、`codex` |
 | `Steerer` | `Conn` | `Steer(in Input)` | 轮次进行中直接插话而不中断当前轮次（不可插话时可返回 `ErrSteerQueue` 退回排队） | `claude`、`codex`、讨论室 `Conn` |
 | `WatchReceiver` | `Conn` | `DeliverWatch(callbacks)` | 会话处于 `RUNNING` 时直接消费 watch 回调，不必等轮次空闲 | 讨论室 `Conn` |
@@ -80,6 +82,7 @@ Codex 驱动拉起 `codex app-server`，经共用包 `server/node/driver/rpc` �
 - **会话握手与轮次**：依次调用 `initialize`、通知 `initialized`、读取 `config/read`，再执行 `thread/start` 或 `thread/resume`。发消息走 `turn/start`，插话走 `turn/steer`，中断走 `turn/interrupt`，在线修改设置走 `thread/settings/update`，分叉走 `thread/fork`，消息编辑与撤回走 `thread/revert`。
 - **权限模式映射**（`server/node/driver/codex/settings.go`）：提供四种模式：`read-only`（只读沙箱、`untrusted`）、`default`（`workspace-write`、`on-request`）、`auto`（`workspace-write` + `auto_review` 审核员）、`full-access`（`danger-full-access` + 细粒度放行策略，保留 MCP elicitation 提示）。
 - **后台任务**：仅后台 shell 命令声明 `Task.stoppable = true`，可通过 `Tasks` 接口停止和读输出。
+- **进程合用**（`server/node/driver/codex/host.go`）：实现 `driver.Sharer`（`Shares() = true`）。`spec.Pool` 非空时按 `(Pool, ReadOnly, 排序后的 Env)` 共用一个 `codex app-server` 宿主进程；每会话身份变量（`TRIZANO_SESSION`、`TRIZANO_SESSION_TOKEN`）连同 `TRIZANO_CLI`、`TRIZANO_SOCKET`、`TRIZANO_NODE` 不进进程环境，而是在 `thread/start` 和 `thread/resume` 时经 `config.shell_environment_policy.set` 按对话注入。Codex 的沙箱按对话生效，各对话写权限彼此隔离；关闭合用对话时若轮次仍在运行先发 `turn/interrupt`，再调 `thread/unsubscribe`。
 
 ### `pi`（`server/node/driver/pi/`）
 
@@ -112,12 +115,27 @@ ACP 驱动实现 Agent Client Protocol v1 客户端，与 `codex` 共用 `server
 
 实现要点：
 
-- **声明式 `acp.Agent` 字段**：各智能体的差异收编为 `acp.Agent` 的声明式字段（`Subcommand`、`InteractiveArgs`、`Env`/`ProbeEnv`、`ProbeSessionDirFlag`、`AddDirFlag`、`LaunchModes` 含启动参数与 `SessionMeta`、`ModeLevels`、`AllowedImageTypes`、`InputTokensExcludeCache`、`SessionOpenMeta`），驱动内部不按智能体 ID 分散特判。
+- **声明式 `acp.Agent` 字段**：各智能体的差异收编为 `acp.Agent` 的声明式字段（`Subcommand`、`InteractiveArgs`、`Env`/`ProbeEnv`、`ProbeSessionDirFlag`、`AddDirFlag`、`LaunchModes` 含启动参数与 `SessionMeta`、`ModeLevels`、`AllowedImageTypes`、`InputTokensExcludeCache`、`Shares`、`SessionOpenMeta`），驱动内部不按智能体 ID 分散特判。
 - **会话打开与恢复**：`initialize` 后优先按能力选择 `session/resume`，其次 `session/load`（加载期间忽略历史回放 `session/update`，避免重复写入节点已持久化的条目），均不可用或失败时降级为 `session/new` 并发出警告提示。
 - **权限、表单与通知**：客户端不声明文件系统和终端代理能力，智能体使用自有工具，需要授权时发 `session/request_permission`（及可选 `elicitation` 表单）映射为 `Prompt` 卡片；轮次结束或中断时按协议取消未决请求。驱动同时声明 `session.notices` 渲染 `notice` 通知，并在空闲自主轮次结束时自动封口流式条目（Kimi 的 `usage_update`、Grok 的顶层 `_x.ai/session_notification` `turn_completed`）。
 - **配置协商**：解析 `configOptions`（`category` 或 `id` 为 `model`/`mode`/`thought_level`/`thinking`/`model_config` 等，兼容旧版 `models`/`modes`），通过 `driver.Catalog` 与 `driver.Selection` 动态更新可用目录。
 - **Grok 只读计划模式**：在 `--permission-mode plan` 下，模型写完计划会反向发起 `_x.ai/exit_plan_mode` 请求；驱动回复 `{"approved": false, "abandoned": false}`，使会话保持在只读计划模式并正常结束本轮而不挂起。
-- **Antigravity 专项适配**：自动将 `<root>/orch/` 目录经 `--add-dir` 传入沙箱以便直接调用 `"$TRIZANO_CLI"`，支持通过 `systemPrompt.append` 注入编排指引，并提供 `dangerously-skip-permissions` 模式（切换时返回 `ErrRestart` 以重启并续接）。
+- **Antigravity 专项适配**：自动将 `<root>/orch/` 目录经 `--add-dir` 传入沙箱以便直接调用 `"$TRIZANO_CLI"`，支持通过 `systemPrompt.append` 注入编排指引，提供 `dangerously-skip-permissions` 模式（切换时返回 `ErrRestart` 以重启并续接），也是目前唯一打开 `Shares: true`（进程合用）的内置 ACP 智能体。合用时，会话专属包装脚本目录 `<root>/orch/s/<会话 id>/` 会通过 `additionalDirectories` 挂入沙箱，`systemPrompt.append` 会告知它用该包装路径代替 `"$TRIZANO_CLI"`（且禁止读取或打印包装脚本与令牌），`conn.cliPath` 也切为 `spec.SessionCLI` 供权限自动放行识别。需要注意 Antigravity 的沙箱是进程级的，合用同一个 `agy acp` 进程的会话之间不隔离。
+
+### 智能体进程合用（`acp/pool.go`、`codex/host.go`）
+
+主流编码智能体 CLI 单个常驻进程往往占用数百 MB 内存。实现 `driver.Sharer` 的驱动可以让多个会话合用同一个智能体进程：
+
+- **范围设置（`NodeSettings.agent_pool_scope`）**：在 Web / 桌面端的 **设置 → 智能体** 中按机器配置（安卓端暂无此设置项）：
+  - `AGENT_POOL_SCOPE_NONE`（不合用）：每个会话独占一个进程。
+  - `AGENT_POOL_SCOPE_REPO`（同一个仓库，默认）：同一个 Git 仓库的主工作区与所有 worktree（经 `git.CommonDir` 判定）归为一组；不在 Git 仓库里的目录按规范化路径分组。
+  - `AGENT_POOL_SCOPE_ALL`（全部）：该节点上符合条件的会话全部合用，不区分工作目录。
+- **支持范围**：目前 **Antigravity**（`acp`）和 **Codex**（`codex`）打开；Claude Code 和 Pi 的协议不支持单进程多会话；其余内置 ACP 智能体与自定义 ACP 智能体因未实测，默认 `Shares = false` 不合用。
+- **分组与消息分发**：智能体、启动模式（ACP `launchMode`）、只读与否（`ReadOnly`）、合用范围给出的分组值（`Spec.Pool`）及进程级环境全部相同的会话进入同一个进程宿主（`host`）。合用进程以 `orch/` 目录（`TRIZANO_SOCKET` 所在目录）为工作目录（未传 `TRIZANO_SOCKET` 时 ACP 退用 `os.TempDir()`，Codex 退用 `spec.Cwd`）。每个宿主只有一条 stdout 读取协程，按会话 ID（ACP 的 `sessionId`、Codex 的 `threadId`）把通知与反向请求投递到各会话自己的不设上限队列，避免单个慢会话堵住兄弟会话；不带会话/线程 ID 的取消或已决通知（`$/cancel_request`、`serverRequest/resolved`）按已记录的 `requestId` 找归属。
+- **生命周期与上限**：关闭单个会话只结束本会话（ACP 运行中先发 `session/cancel` 再发 `session/close`；Codex 有活跃轮次先发 `turn/interrupt` 再发 `thread/unsubscribe`）。因为两种智能体关会话都不退内存，最后一个会话离开后宿主宽限 `pooledIdleGrace = 30 秒` 无新会话才退出；单个宿主累计接过 `maxPooledSessions = 16` 个会话后即退休、不再接新会话，最后一个会话离开后立刻退出。宿主进程退出时，其上所有会话同时收到退出事件。
+- **实测内存效果（Linux，真实消息）**：
+  - `agy` 1.5.25：每会话独立进程约 340 MB，单进程 4 个跑过消息的会话共 **308 MB**（RSS）。
+  - `codex` 0.172.0：4 个跑过消息的会话合用 1 个 `codex app-server` 占 **269 MB**（PSS），4 个独立进程合计 **473–720 MB**（PSS，其中 4 个空对话进程 473 MB、都跑过消息约 620–720 MB）。
 
 ### 共用 JSON-RPC 层（`server/node/driver/rpc/rpc.go`）
 
@@ -164,17 +182,21 @@ Trizano 允许将节点本机在面板外启动过的历史对话导入为普通
 
 为避免长期运行的节点被历史会话或委派子会话耗尽内存、进程数与 inotify 句柄，`session.Session`（`server/node/session/session.go`）内置两级空闲定时器：
 
-- **时间线内存回收（`timelineIdle = 5 分钟`）**：节点启动时仅加载会话元数据，时间线按需从 SQLite 载入内存；无存活智能体进程的会话若 5 分钟无访问，会释放内存中的时间线条目（列出会话、置顶、归档、快照等走轻量 `look()` 通道，不会唤醒时间线）。
-- **智能体进程回收（`agentIdle = 30 分钟`）**：会话不在运行中（非 `RUNNING`）且没有运行中的后台任务时，若 30 分钟内既无智能体输出也无会话请求，节点会关闭子进程并同步释放内存时间线；下次发消息时自动按持久化的 `native_handle` 重新拉起并续接。
+- **时间线内存回收（`timelineIdle = 2 分钟`）**：节点启动时仅加载会话元数据，时间线按需从 SQLite 载入内存；无存活智能体进程的会话若 2 分钟无访问，会释放内存中的时间线条目（列出会话、置顶、归档、快照、`GetItemDetails` 与 `SearchItems` 走轻量 `look()` 通道，不会唤醒时间线）。
+- **驱动的工具表在轮次结束时清理**：各驱动为了把后续更新合并进同一条工具条目，各有一张按 id 存完整条目的表（`acp`、`claude`、`pi` 的 `c.tools`，`codex` 的 `c.items`）。一轮结束时删掉已到终态的条目，只留还在运行的工具（跨轮的后台命令之后还会收到更新）和子智能体的父工具（任务类，后台子智能体的步骤靠它归属）；`codex` 的表里还有文本、思考和审批提示，流式未结束的和仍待回答的保留。这样长时间运行的连接不再攥着每一次工具调用的完整输出。
+- **智能体进程回收（`agentIdle = 10 分钟` / `nonResumableAgentIdle = 30 分钟` / `childAgentIdle = 30 秒`）**：当会话空闲（非 `RUNNING`、无运行中后台任务、无待回答批准或提问、无排队消息或待处理插话/编辑、未在 watch 其他会话、且非进行中讨论室参与者）时，可续接的连接（已拿到 `native_handle` 且 `Conn.Resumable()` 为真）闲置 10 分钟关闭，不可续接的连接保持 30 分钟；委派子会话在轮次结束且 watch 回调投递给父会话后，宽限 30 秒关闭进程。关闭连接同时让时间线休眠；下次发消息自动按 `native_handle` 重新拉起，并经 `Spec.SessionAllows` 带回节点侧保留的会话级放行规则。
 
-## 事件如何归一化成 Item
+## 事件归一化、Diff 生成与工具摘要形态
 
-驱动层把底层 CLI 输出翻译为 `driver.Event`，会话 actor 在 `Session.apply()`（`server/node/session/session.go`）里完成归一化、合批、持久化与广播：
+驱动层把底层 CLI 输出翻译为 `driver.Event`，会话 actor 完成归一化、封顶、摘要、合批、持久化与广播（`server/node/session/session.go`、`tool_output.go`）：
 
 1. **驱动事件类型**：`Upsert`（新增或整体替换条目）、`Delta`（向指定条目追加流式文本）、`Handle`（持久化原生续接句柄）、`Catalog`/`Selection`（更新目录与当前选中项）、`Context`（上下文窗口占用）、`TaskUpdate`、`Commands`、`RateLimits`、`TurnEnded`（结轮并汇总 token/费用/吞吐率）。
-2. **统一 `Item` 模型**（`proto/trizano/node/v1/item.proto`）：每个条目带会话内唯一 `id`、所属 `turn`、创建时间及可选 `parent_tool_id`（用于把原生子代理内部步骤归属到父工具调用下）；`body` 为 `UserMessage`、`AssistantText`、`Reasoning`（流式结束时节点自动补算思考耗时 `duration`）、`ToolCall`（含 `ShellDetail`、`FileChangesDetail`、`SubagentDetail`）、`Prompt`（工具批准、提问、计划）、`TodoList`、`Notice`、`TurnEnd` 以及讨论室专用条目。
-3. **待办来源**：每轮最多一条 `TodoList`，随变化原地更新。Claude 用 `TaskCreate` / `TaskUpdate` 逐条改任务，节点不把这两个工具显示成工具行，而是在每次调用返回后读回 CLI 存的 `<配置目录>/tasks/<会话 id>/*.json`（配置目录取 `CLAUDE_CONFIG_DIR`，默认 `~/.claude`），按编号整份展示，所以 `--resume` 之后列表也完整；子代理的 `TodoWrite` 不覆盖主会话的待办。Codex 来自 `turn/plan/updated`，ACP 智能体来自标准 `plan` 更新，Antigravity 另有自带的 `update_steps` 工具（每次传完整列表）也转成待办。
-4. **50ms 流式攒批**：`Delta` 文本不会逐字广播，而是暂存在内存缓冲中，最多攒 `streamWindow = 50ms` 后按条目合并成一条 `ItemDelta` 事件发送；若期间收到非 `Delta` 事件或外部请求则立即刷出，确保流式增量与 `rev` 顺序严格一致。
+2. **Diff 生成（`server/node/driver/diff`）**：`diff.Unified(path, before, after)` 先裁掉前后相同的行（前后相同直接返回空串），中间部分用编辑距离上限 `myersMaxD = 1000` 的 Myers O(ND) 算法（最坏 `int32` 回溯切片约 4 MiB，超限退化为仅替换裁后的中间段），输出标准多 hunk unified diff：每处改动上下各留 3 行上下文，hunk 头带真实行号（整文件输入如 Antigravity 和 Codex 新增/删除对应文件行号，片段输入如 Claude 对应片段内行号）。
+3. **工具入参清理与输出封顶（`capToolItem`）**：会话入口把单条工具输出封顶在 256 KiB（保留头 32 KiB + 省略标记 + 尾 224 KiB），按行内 diff 补算 `FileChange.additions`/`deletions`；当编辑类条目已带 `file_changes` 明细，或命令类条目已带非空 `shell.command` 时，不再存储冗余的 `ToolCall.input`。
+4. **工具摘要形态**：终态工具输出超过 2 KiB（`TOOL_KIND_TASK` 任务类除外）时，条目只保留头尾各 1 KiB（`output`、`output_tail`）并写总字节数 `output_total_bytes`；单文件改动 diff 超过 16 KiB 时拿掉正文并记录 `diff_bytes`；运行中的工具不做摘要。醒着的会话内存和事件流只持摘要形态，完整内容存在节点 SQLite 的 `item_details` 表中（见 [节点内部机制](Node-Internals-zh.md) 与 [事件同步](Event-Sync-zh.md)）。
+5. **统一 `Item` 模型**（`proto/trizano/node/v1/item.proto`）：每个条目带会话内唯一 `id`、所属 `turn`、创建时间及可选 `parent_tool_id`（用于把原生子代理内部步骤归属到父工具调用下）；`body` 为 `UserMessage`、`AssistantText`、`Reasoning`（流式结束时节点自动补算思考耗时 `duration`）、`ToolCall`（含 `ShellDetail`、`FileChangesDetail`、`SubagentDetail`）、`Prompt`（工具批准、提问、计划）、`TodoList`、`Notice`、`TurnEnd` 以及讨论室专用条目。
+6. **待办来源**：每轮最多一条 `TodoList`，随变化原地更新。Claude 用 `TaskCreate` / `TaskUpdate` 逐条改任务，节点不把这两个工具显示成工具行，而是在每次调用返回后读回 CLI 存的 `<配置目录>/tasks/<会话 id>/*.json`（配置目录取 `CLAUDE_CONFIG_DIR`，默认 `~/.claude`），按编号整份展示，所以 `--resume` 之后列表也完整；子代理的 `TodoWrite` 不覆盖主会话的待办。Codex 来自 `turn/plan/updated`，ACP 智能体来自标准 `plan` 更新，Antigravity 另有自带的 `update_steps` 工具（每次传完整列表）也转成待办。
+7. **50ms 流式攒批**：`Delta` 文本不会逐字广播，而是暂存在内存缓冲中，最多攒 `streamWindow = 50ms` 后按条目合并成一条 `ItemDelta` 事件发送；若期间收到非 `Delta` 事件或外部请求则立即刷出，确保流式增量与 `rev` 顺序严格一致。
 
 ## 自定义 ACP 智能体（设置页配置）
 
@@ -191,6 +213,7 @@ Trizano 允许将节点本机在面板外启动过的历史对话导入为普通
 - **权限级别推断**：自定义智能体没有专属 `ModeLevels` 映射表，权限级别只能按模式 ID 的通用规则推断（`server/node/driver/acp/config.go` 中的 `modeLevel()`）。
 - **讨论室只读保障**：由于无法确知自定义智能体的模式语义或底层是否强制拦截写操作，讨论室的只读不一定能保证。当只读参与者解析出的模式既不是 `READ_ONLY` 也不是 `ASK`（含级别未知）时，讨论室仍会创建会话并在时间线上发出一条 `WARNING` 提示。
 - **安卓端限制**：安卓端可以正常使用已配置的自定义 ACP 智能体，但暂不支持新增或编辑（需在 Web 或桌面端设置页操作）。
+- **进程合用**：自定义 ACP 智能体默认 `Shares = false`（不合用进程），因为任意 CLI 的多会话并发与沙箱隔离未经实测。
 
 ## 如何接入一个新的内置 ACP 智能体
 

@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"sync/atomic"
 
 	"connectrpc.com/connect/v2"
 
@@ -73,6 +74,11 @@ func (s terminalService) KillTerminal(ctx context.Context, req *nodev1.KillTermi
 	return &nodev1.KillTerminalResponse{}, s.n.terminals.Kill(req.Name)
 }
 
+// terminalFlowWindow caps unacked bytes in flight to a flow-controlled client:
+// 1 MiB is roughly a few frames of xterm.js parsing (12 ms/slice), keeping WAN
+// streams full without letting the browser's write queue stall the tab.
+const terminalFlowWindow uint64 = 1 << 20
+
 func (s terminalService) AttachTerminal(ctx context.Context, stream nodev1connect.TerminalServiceAttachTerminalServerStream) error {
 	first, err := stream.Receive()
 	if err != nil {
@@ -89,11 +95,15 @@ func (s terminalService) AttachTerminal(ctx context.Context, stream nodev1connec
 	if start.Size != nil {
 		t.Resize(start.Size)
 	}
-	snapshot, out, detach := t.Attach()
-	defer detach()
+	flowControl := start.FlowControl
+	snapshot, out, dropped, detach := t.Attach()
+	defer func() { detach() }()
 	if err := stream.Send(&nodev1.AttachTerminalResponse{Kind: &nodev1.AttachTerminalResponse_Snapshot{Snapshot: snapshot}}); err != nil {
 		return err
 	}
+	sent := uint64(len(snapshot))
+	var acked atomic.Uint64
+	ackWake := make(chan struct{}, 1)
 	go func() {
 		for {
 			req, err := stream.Receive()
@@ -105,22 +115,65 @@ func (s terminalService) AttachTerminal(ctx context.Context, stream nodev1connec
 				t.Write(kind.Input)
 			case *nodev1.AttachTerminalRequest_Resize:
 				t.Resize(kind.Resize)
+			case *nodev1.AttachTerminalRequest_Acked:
+				if kind.Acked > acked.Load() {
+					acked.Store(kind.Acked)
+					select {
+					case ackWake <- struct{}{}:
+					default:
+					}
+				}
 			}
 		}
 	}()
+	resync := func() error {
+		detach()
+		var snap []byte
+		snap, out, dropped, detach = t.Attach()
+		if err := stream.Send(&nodev1.AttachTerminalResponse{Kind: &nodev1.AttachTerminalResponse_Resync{Resync: snap}}); err != nil {
+			return err
+		}
+		sent += uint64(len(snap))
+		return nil
+	}
 	for {
+		if flowControl {
+			for sent >= acked.Load()+terminalFlowWindow {
+				select {
+				case <-ackWake:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			// Evicted while paused: skip the stale backlog for the screen as it is now.
+			select {
+			case <-dropped:
+				if err := resync(); err != nil {
+					return err
+				}
+				continue
+			default:
+			}
+		}
 		select {
 		case chunk, ok := <-out:
 			if !ok {
 				exited, code := t.Exited()
-				if !exited {
-					return connect.NewError(connect.CodeResourceExhausted, "the client fell behind the terminal's output")
+				switch {
+				case exited:
+					return stream.Send(&nodev1.AttachTerminalResponse{Kind: &nodev1.AttachTerminalResponse_Exited{Exited: &nodev1.TerminalExited{ExitCode: code}}})
+				case flowControl:
+					if err := resync(); err != nil {
+						return err
+					}
+					continue
 				}
-				return stream.Send(&nodev1.AttachTerminalResponse{Kind: &nodev1.AttachTerminalResponse_Exited{Exited: &nodev1.TerminalExited{ExitCode: code}}})
+				return connect.NewError(connect.CodeResourceExhausted, "the client fell behind the terminal's output")
 			}
 			if err := stream.Send(&nodev1.AttachTerminalResponse{Kind: &nodev1.AttachTerminalResponse_Output{Output: chunk}}); err != nil {
 				return err
 			}
+			sent += uint64(len(chunk))
 		case <-ctx.Done():
 			return ctx.Err()
 		}

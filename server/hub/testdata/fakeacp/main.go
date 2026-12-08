@@ -320,6 +320,17 @@ func choices(id string) []string {
 
 // prompt streams the reply on its own goroutine and ends the turn.
 func prompt(id json.RawMessage, sessionID, text string, turn int) {
+	if strings.Contains(text, "flood") {
+		for i := range 300 {
+			update(sessionID, map[string]any{
+				"sessionUpdate": "agent_message_chunk",
+				"messageId":     fmt.Sprintf("msg-%d", turn),
+				"content":       map[string]any{"type": "text", "text": fmt.Sprintf("c%d ", i)},
+			})
+		}
+		respond(id, map[string]any{"stopReason": "end_turn"})
+		return
+	}
 	stdOpts := []map[string]any{
 		{"optionId": "allow_always", "name": "Always Allow", "kind": "allow_always"},
 		{"optionId": "allow_once", "name": "Allow Once", "kind": "allow_once"},
@@ -365,6 +376,9 @@ func prompt(id json.RawMessage, sessionID, text string, turn int) {
 			{"optionId": "opt_all", "name": "全栈", "kind": "allow_once"},
 		})
 		fmt.Fprintf(&suffix, " [ask-user:%s]", opt)
+	}
+	if strings.Contains(text, "report-pid") {
+		fmt.Fprintf(&suffix, " [pid:%d]", os.Getpid())
 	}
 
 	reply := "收到：" + text

@@ -101,6 +101,67 @@ The codebase follows a "no defensive code" and single-responsibility discipline:
 - **Preserve extension boundaries**: Keep existing extension interfaces (`driver.Driver`, `nodes.Dialer`, etc.) intact when refactoring or trimming features.
 - **Languages and commit format**: Write code comments and git commit messages in English, strictly using Conventional Commits (`feat(approval): ...`, `fix(sync): ...`, `docs(wiki): ...`). UI strings, user-facing errors, and internal design docs in `docs/` are in Chinese; `README` and the wiki are maintained in both English and Chinese and updated together.
 
+## Profiling
+
+Both the Node daemon and the Hub expose Go `net/http/pprof` endpoints exclusively on their owner-only Unix sockets—never on the Hub's public listener, reverse Node connections, or the agent orchestration socket `orch/s.sock` (the Hub reverse proxy also rejects `/nodes/{node}/debug/*` with `403`).
+
+### Node (`trizano-h3`)
+
+The Node owner socket (`~/.trizano/node/run/node.sock`, mode `0600`) speaks cleartext HTTP/2 (h2c), so `curl` requires `--http2-prior-knowledge`:
+
+```bash
+# Heap profile
+curl --http2-prior-knowledge --unix-socket ~/.trizano/node/run/node.sock \
+  http://node/debug/pprof/heap -o node-heap.pb.gz
+
+# 30-second CPU profile
+curl --http2-prior-knowledge --unix-socket ~/.trizano/node/run/node.sock \
+  "http://node/debug/pprof/profile?seconds=30" -o node-cpu.pb.gz
+
+# Inspect in terminal or browser
+go tool pprof -top node-heap.pb.gz
+go tool pprof -http=:6060 node-cpu.pb.gz
+```
+
+Other standard endpoints (`/debug/pprof/goroutine?debug=2`, `allocs`, `block`, `mutex`, `trace?seconds=5`) work the same way. If the Node root path was too long for a Unix socket, check `~/.trizano/run/<hash>/node.sock`.
+
+### Hub (`trizano-carbon`)
+
+The Hub admin socket (`~/.trizano/hub/admin.sock`, inside the `0700` data directory) speaks HTTP/1.1:
+
+```bash
+# Heap profile
+curl --unix-socket ~/.trizano/hub/admin.sock \
+  http://hub/debug/pprof/heap -o hub-heap.pb.gz
+
+# 30-second CPU profile
+curl --unix-socket ~/.trizano/hub/admin.sock \
+  "http://hub/debug/pprof/profile?seconds=30" -o hub-cpu.pb.gz
+
+go tool pprof -top hub-heap.pb.gz
+```
+
+### Web UI Stall Logging
+
+Web profiling is disabled by default (no observer registered, no event timing). To enable it in DevTools Console and reload the page:
+
+```js
+localStorage.setItem("trizano.perf", "1");
+location.reload();
+```
+
+When enabled, the Console logs warnings (`[perf] ...`) for:
+
+- Main-thread `longtask` entries over **50 ms** (duration, plus the overlapping sync event type when available, via `PerformanceObserver`).
+- Individual event applications in `web/src/state/sync.ts` over **16 ms** (one 60 Hz frame budget).
+
+To disable it again:
+
+```js
+localStorage.removeItem("trizano.perf");
+location.reload();
+```
+
 ## Release Process
 
 Pushing a `v*` tag triggers `.github/workflows/desktop.yml` to build and publish all desktop installers, Hub release tarballs, and the Android APK. Update client versions before tagging (`trizano-carbon` and `trizano-h3` versions are injected automatically from the git tag via `Makefile`'s `VERSION`).

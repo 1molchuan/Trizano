@@ -201,7 +201,7 @@ fun SessionSidePanelOverlay(
     onOpenDiff: () -> Unit,
     onOpenPreview: (port: Int, title: String) -> Unit,
     onSendCompact: () -> Unit,
-    onInspectTool: (ToolCall) -> Unit,
+    onInspectTool: (Item) -> Unit,
     onOpenSession: (targetNodeId: String, targetSession: String) -> Unit,
     onAnswerPrompt: (Item, PromptOption, List<List<String>>, String) -> Unit,
     onLocateInTimeline: (toolItemId: String) -> Unit,
@@ -314,7 +314,7 @@ fun SessionSidePanelContent(
     onOpenDiff: () -> Unit,
     onOpenPreview: (port: Int, title: String) -> Unit,
     onSendCompact: () -> Unit,
-    onInspectTool: (ToolCall) -> Unit,
+    onInspectTool: (Item) -> Unit,
     onOpenSession: (targetNodeId: String, targetSession: String) -> Unit,
     onAnswerPrompt: (Item, PromptOption, List<List<String>>, String) -> Unit,
     onLocateInTimeline: (toolItemId: String) -> Unit,
@@ -1371,7 +1371,7 @@ private fun SidePanelDetail(
     showThinking: Boolean,
     onBack: () -> Unit,
     onClose: () -> Unit,
-    onInspectTool: (ToolCall) -> Unit,
+    onInspectTool: (Item) -> Unit,
     onOpenSession: (targetNodeId: String, targetSession: String) -> Unit,
     onAnswerPrompt: (Item, PromptOption, List<List<String>>, String) -> Unit,
     onLocateInTimeline: (toolItemId: String) -> Unit,
@@ -1747,7 +1747,7 @@ private fun SidePanelDetail(
                     items(childEntries, key = { "child:${it.key}" }) { entry ->
                         when (entry) {
                             is TimelineEntry.Tools -> ToolGroupCard(
-                                tools = entry.items.map { it.tool },
+                                items = entry.items,
                                 onInspect = onInspectTool,
                             )
                             is TimelineEntry.Single -> TimelineItem(
@@ -1758,7 +1758,7 @@ private fun SidePanelDetail(
                                 showThinking = showThinking,
                                 onOpenSession = onOpenSession,
                                 onInspectTool = onInspectTool,
-                                onOpenSubagent = { onInspectTool(it.tool) },
+                                onOpenSubagent = onInspectTool,
                                 answer = onAnswerPrompt,
                             )
                         }

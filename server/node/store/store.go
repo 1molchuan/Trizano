@@ -167,6 +167,13 @@ CREATE TABLE turn_checkpoint_overrides (
 	blob_sha   TEXT NOT NULL,
 	PRIMARY KEY (session_id, turn, phase, path)
 );
+`, `
+CREATE TABLE item_details (
+	session_id TEXT NOT NULL,
+	id         TEXT NOT NULL,
+	data       BLOB NOT NULL,
+	PRIMARY KEY (session_id, id)
+);
 `}
 
 type Store struct {
@@ -398,6 +405,7 @@ func (s *Store) DeleteSession(id string) error {
 	defer tx.Rollback()
 	for _, stmt := range []string{
 		`DELETE FROM items WHERE session_id = ?`,
+		`DELETE FROM item_details WHERE session_id = ?`,
 		`DELETE FROM tasks WHERE session_id = ?`,
 		`DELETE FROM attachments WHERE session_id = ?`,
 		`DELETE FROM usage_records WHERE session_id = ?`,
@@ -421,6 +429,50 @@ func (s *Store) Items(sessionID string) ([]*nodev1.Item, error) {
 	return collect(rows, func() *nodev1.Item { return new(nodev1.Item) })
 }
 
+// ScanItems visits the session's items in timeline order without holding the
+// full slice in memory.
+func (s *Store) ScanItems(sessionID string, fn func(*nodev1.Item) error) error {
+	return s.scanItemQuery(`SELECT data FROM items WHERE session_id = ? ORDER BY ord`, sessionID, fn)
+}
+
+// ScanFullItems visits the session's items in timeline order, substituting
+// unabbreviated rows from item_details when present.
+func (s *Store) ScanFullItems(sessionID string, fn func(*nodev1.Item) error) error {
+	return s.scanItemQuery(`SELECT COALESCE(d.data, i.data)
+		FROM items i
+		LEFT JOIN item_details d ON d.session_id = i.session_id AND d.id = i.id
+		WHERE i.session_id = ?
+		ORDER BY i.ord`, sessionID, fn)
+}
+
+func (s *Store) scanItemQuery(query, sessionID string, fn func(*nodev1.Item) error) error {
+	rows, err := s.db.Query(query, sessionID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var data []byte
+		if err := rows.Scan(&data); err != nil {
+			return err
+		}
+		it := new(nodev1.Item)
+		if err := proto.Unmarshal(data, it); err != nil {
+			return err
+		}
+		if err := fn(it); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+// ItemDetail pairs an abbreviated timeline item with its full form.
+type ItemDetail struct {
+	Brief *nodev1.Item
+	Full  *nodev1.Item
+}
+
 // PutItem replaces the item where it is in the session's timeline, or puts
 // a new one after the last.
 func (s *Store) PutItem(sessionID string, it *nodev1.Item) error {
@@ -434,9 +486,43 @@ func (s *Store) PutItem(sessionID string, it *nodev1.Item) error {
 	return err
 }
 
+// PutItemWithDetail stores brief in items and full in item_details in one
+// transaction.
+func (s *Store) PutItemWithDetail(sessionID string, brief, full *nodev1.Item) error {
+	briefData, err := proto.Marshal(brief)
+	if err != nil {
+		return err
+	}
+	fullData, err := proto.Marshal(full)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT INTO items (session_id, id, ord, data)
+		VALUES (?1, ?2, (SELECT COALESCE(MAX(ord), -1) + 1 FROM items WHERE session_id = ?1), ?3)
+		ON CONFLICT (session_id, id) DO UPDATE SET data = excluded.data`, sessionID, brief.Id, briefData); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO item_details (session_id, id, data) VALUES (?, ?, ?)
+		ON CONFLICT (session_id, id) DO UPDATE SET data = excluded.data`, sessionID, full.Id, fullData); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // PutItems stores a whole slice of timeline items in one transaction.
 func (s *Store) PutItems(sessionID string, items []*nodev1.Item) error {
-	if len(items) == 0 {
+	return s.PutItemsWithDetails(sessionID, items, nil)
+}
+
+// PutItemsWithDetails stores timeline items and their unabbreviated detail rows
+// in one transaction.
+func (s *Store) PutItemsWithDetails(sessionID string, items, details []*nodev1.Item) error {
+	if len(items) == 0 && len(details) == 0 {
 		return nil
 	}
 	tx, err := s.db.Begin()
@@ -444,25 +530,188 @@ func (s *Store) PutItems(sessionID string, items []*nodev1.Item) error {
 		return err
 	}
 	defer tx.Rollback()
-	stmt, err := tx.Prepare(`INSERT INTO items (session_id, id, ord, data) VALUES (?, ?, ?, ?)
-		ON CONFLICT (session_id, id) DO UPDATE SET ord = excluded.ord, data = excluded.data`)
-	if err != nil {
-		return err
-	}
-	defer stmt.Close()
-	for i, it := range items {
-		data, err := proto.Marshal(it)
+	if len(items) > 0 {
+		stmt, err := tx.Prepare(`INSERT INTO items (session_id, id, ord, data) VALUES (?, ?, ?, ?)
+			ON CONFLICT (session_id, id) DO UPDATE SET ord = excluded.ord, data = excluded.data`)
 		if err != nil {
 			return err
 		}
-		if _, err := stmt.Exec(sessionID, it.Id, i, data); err != nil {
+		defer stmt.Close()
+		for i, it := range items {
+			data, err := proto.Marshal(it)
+			if err != nil {
+				return err
+			}
+			if _, err := stmt.Exec(sessionID, it.Id, i, data); err != nil {
+				return err
+			}
+		}
+	}
+	if len(details) > 0 {
+		stmt, err := tx.Prepare(`INSERT INTO item_details (session_id, id, data) VALUES (?, ?, ?)
+			ON CONFLICT (session_id, id) DO UPDATE SET data = excluded.data`)
+		if err != nil {
+			return err
+		}
+		defer stmt.Close()
+		for _, it := range details {
+			data, err := proto.Marshal(it)
+			if err != nil {
+				return err
+			}
+			if _, err := stmt.Exec(sessionID, it.Id, data); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+// SplitItems rewrites legacy full rows into brief items plus item_details rows
+// in a single transaction, preserving item order.
+func (s *Store) SplitItems(sessionID string, pairs []ItemDetail) error {
+	if len(pairs) == 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	updItem, err := tx.Prepare(`UPDATE items SET data = ? WHERE session_id = ? AND id = ?`)
+	if err != nil {
+		return err
+	}
+	defer updItem.Close()
+	putDetail, err := tx.Prepare(`INSERT INTO item_details (session_id, id, data) VALUES (?, ?, ?)
+		ON CONFLICT (session_id, id) DO UPDATE SET data = excluded.data`)
+	if err != nil {
+		return err
+	}
+	defer putDetail.Close()
+	for _, p := range pairs {
+		briefData, err := proto.Marshal(p.Brief)
+		if err != nil {
+			return err
+		}
+		fullData, err := proto.Marshal(p.Full)
+		if err != nil {
+			return err
+		}
+		if _, err := putDetail.Exec(sessionID, p.Full.Id, fullData); err != nil {
+			return err
+		}
+		if _, err := updItem.Exec(briefData, sessionID, p.Brief.Id); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
 }
 
-// DeleteItems removes specific timeline item ids belonging to sessionID.
+// itemQueryChunk bounds SQLite IN-clause bind parameters per query.
+const itemQueryChunk = 500
+
+// ItemDetails returns the full items stored in item_details for itemIDs.
+func (s *Store) ItemDetails(sessionID string, itemIDs []string) (map[string]*nodev1.Item, error) {
+	return s.queryItemMap(`SELECT id, data FROM item_details WHERE session_id = ? AND id IN (`, sessionID, itemIDs)
+}
+
+// FullItems returns the full item for each id in itemIDs, preferring
+// item_details and falling back to items for non-abbreviated or legacy rows.
+func (s *Store) FullItems(sessionID string, itemIDs []string) (map[string]*nodev1.Item, error) {
+	return s.queryItemMap(`SELECT i.id, COALESCE(d.data, i.data)
+		FROM items i
+		LEFT JOIN item_details d ON d.session_id = i.session_id AND d.id = i.id
+		WHERE i.session_id = ? AND i.id IN (`, sessionID, itemIDs)
+}
+
+func (s *Store) queryItemMap(prefix, sessionID string, itemIDs []string) (map[string]*nodev1.Item, error) {
+	if len(itemIDs) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]*nodev1.Item, len(itemIDs))
+	for start := 0; start < len(itemIDs); start += itemQueryChunk {
+		chunk := itemIDs[start:min(start+itemQueryChunk, len(itemIDs))]
+		placeholders := strings.Repeat("?,", len(chunk)-1) + "?"
+		args := make([]any, 0, len(chunk)+1)
+		args = append(args, sessionID)
+		for _, id := range chunk {
+			args = append(args, id)
+		}
+		rows, err := s.db.Query(prefix+placeholders+")", args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id string
+			var data []byte
+			if err := rows.Scan(&id, &data); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			it := new(nodev1.Item)
+			if err := proto.Unmarshal(data, it); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[id] = it
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// CopyItems copies items and their item_details rows from fromSessionID to
+// toSessionID directly inside SQLite. When itemIDs is nil, every item is
+// copied; otherwise only itemIDs are copied in the given order.
+func (s *Store) CopyItems(fromSessionID, toSessionID string, itemIDs []string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if itemIDs == nil {
+		if _, err := tx.Exec(`INSERT INTO items (session_id, id, ord, data)
+			SELECT ?2, id, ord, data FROM items WHERE session_id = ?1 ORDER BY ord`, fromSessionID, toSessionID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO item_details (session_id, id, data)
+			SELECT ?2, id, data FROM item_details WHERE session_id = ?1`, fromSessionID, toSessionID); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	if len(itemIDs) == 0 {
+		return nil
+	}
+	copyItem, err := tx.Prepare(`INSERT INTO items (session_id, id, ord, data)
+		SELECT ?2, id, ?3, data FROM items WHERE session_id = ?1 AND id = ?4`)
+	if err != nil {
+		return err
+	}
+	defer copyItem.Close()
+	copyDetail, err := tx.Prepare(`INSERT INTO item_details (session_id, id, data)
+		SELECT ?2, id, data FROM item_details WHERE session_id = ?1 AND id = ?3`)
+	if err != nil {
+		return err
+	}
+	defer copyDetail.Close()
+	for ord, id := range itemIDs {
+		if _, err := copyItem.Exec(fromSessionID, toSessionID, ord, id); err != nil {
+			return err
+		}
+		if _, err := copyDetail.Exec(fromSessionID, toSessionID, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// DeleteItems removes specific timeline item ids belonging to sessionID from
+// both items and item_details.
 func (s *Store) DeleteItems(sessionID string, itemIDs []string) error {
 	if len(itemIDs) == 0 {
 		return nil
@@ -472,13 +721,21 @@ func (s *Store) DeleteItems(sessionID string, itemIDs []string) error {
 		return err
 	}
 	defer tx.Rollback()
-	stmt, err := tx.Prepare(`DELETE FROM items WHERE session_id = ? AND id = ?`)
+	delItem, err := tx.Prepare(`DELETE FROM items WHERE session_id = ? AND id = ?`)
 	if err != nil {
 		return err
 	}
-	defer stmt.Close()
+	defer delItem.Close()
+	delDetail, err := tx.Prepare(`DELETE FROM item_details WHERE session_id = ? AND id = ?`)
+	if err != nil {
+		return err
+	}
+	defer delDetail.Close()
 	for _, id := range itemIDs {
-		if _, err := stmt.Exec(sessionID, id); err != nil {
+		if _, err := delItem.Exec(sessionID, id); err != nil {
+			return err
+		}
+		if _, err := delDetail.Exec(sessionID, id); err != nil {
 			return err
 		}
 	}

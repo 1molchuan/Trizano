@@ -94,3 +94,11 @@ desktop-go/
 - 切换门槛，三个平台都过：首次单机建站和配对；远端多入口 hub 与断线切换；终端；预览端口转发和批注；文件上传、拖放；粘贴图片和文本；关闭到托盘、二次启动唤起；通知和点击聚焦；角标；macOS 标题栏拖动和双击缩放。Linux 桌面用户少，至少在一台 Ubuntu 桌面上过一遍。
 - 首个正式版改发 MyGo 版，稳定一两个小版本后，单独删 `desktop/`、去掉 `desktop.yml` 里的 Rust 部分，同步 CLAUDE.md 和 `docs/tech-route.md`。
 - 2026-12-04 用户在 Mac 上用过 MyGo 测试版后决定提前切换：“之后都统一用 mygo”。v0.7.0 起 Release 的桌面安装包默认是 MyGo 版（`desktop.yml` 调用 `desktop-go.yml`），Tauri 版改名带 `trizano-tauri` 前缀，作为备用继续出包；什么时候删 `desktop/` 另行决定。
+
+## 7. 按需 WebView 生命周期与 Go 侧通知
+
+托盘常驻时，Chromium/WebKit 底座的 renderer 与 GPU 进程原本会持续占约 300+ MB 内存。为此桌面端将界面改为按需存在，并把系统通知与角标的唯一所有权收敛到 Go 外壳：
+
+- **通知唯一 owner（`internal/notify/`）**：Go 外壳通过 `server/gen` Connect Go 客户端，复用 `internal/proxy` 的上游路由（`UpstreamClient()`，单机与远端多入口/票据/Hello 钉扎完全一致）维持一条轻量的 `EventService.Watch` 流，仅缓存节点、工作区与会话元数据。规则与 `web/src/lib/notifications.ts` 对齐（需要输入 / 完成 / 失败、委派子会话抑制、角标与运行计数）；仅在 `attention` 由假变真时按需调一次 `GetSessionView(lastTurns=1)` 取出待回答提示标题后即丢弃。
+- **偏好与提示音**：网页在桌面端跳过 `desktopNotify`、`desktopSetBadge` 与 Web Audio，仅保留前台应用内提示（toast）；通知偏好在启动与改动时经 `POST /_desktop/notify/settings` 同步并落盘进 `internal/store`（`hubs.json`），提示音改由系统通知自带声音（`Silent` 控制）发出。移除 `BackgroundThrottling: mygo.ThrottlingOff`。
+- **延迟销毁与重建（`cmd/trizano/reaper.go`、`main.go`、`tray.go`）**：关窗先 `Hide()`；网页编辑器脏状态变化时经 `POST /_desktop/dirty` 通知 Go（不轮询）。隐藏满 3 分钟且无未保存编辑器改动时调用 `win.Destroy()` 释放整棵 WebView 进程树，进程靠 `mygo.App.OnWindowAllClosed` 保持常驻。点击托盘图标、托盘菜单中动态列出的「等你处理」会话（最多 5 条）或系统通知时，若窗口已销毁则按 `Hidden: true` + `OnReadyToShow` + `StateKey: "main"` 重建恢复位置大小，并直达对应 `/s/<node>/<session>` 路由。

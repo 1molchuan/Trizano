@@ -15,6 +15,11 @@ service SessionService {
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
   rpc GetSessionView(GetSessionViewRequest) returns (GetSessionViewResponse);
+  // Returns full (unabbreviated) timeline items by id.
+  rpc GetItemDetails(GetItemDetailsRequest) returns (GetItemDetailsResponse);
+  // Searches the whole session timeline (including full tool outputs and
+  // earlier turns) and returns matching item ids in timeline order.
+  rpc SearchItems(SearchItemsRequest) returns (SearchItemsResponse);
   rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
   rpc Interrupt(InterruptRequest) returns (InterruptResponse);
   rpc AnswerPrompt(AnswerPromptRequest) returns (AnswerPromptResponse);
@@ -420,6 +425,30 @@ message GetSessionViewRequest {
   // those of earlier turns. All of the timeline when 0. Turns are counted as
   // RewindSession and ForkSession number them.
   int32 last_turns = 2;
+  // Caller understands brief tool items (output_total_bytes / diff_bytes). When
+  // false, the node hydrates full tool items for legacy clients.
+  bool brief_tools = 3;
+}
+
+message GetItemDetailsRequest {
+  string session = 1;
+  repeated string item_ids = 2;
+}
+
+message GetItemDetailsResponse {
+  repeated Item items = 1;
+}
+
+message SearchItemsRequest {
+  string session = 1;
+  string query = 2;
+  // When false, top-level reasoning items are skipped; subagent reasoning is
+  // still searched.
+  bool reasoning = 3;
+}
+
+message SearchItemsResponse {
+  repeated string item_ids = 1;
 }
 
 message GetSessionViewResponse {

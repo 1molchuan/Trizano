@@ -10,6 +10,7 @@ package desktop
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/coder/websocket"
 
@@ -56,11 +57,13 @@ type NativeHooks interface {
 	SetBadge(waiting, running uint32)
 	// Notify shows a system notification. When tag is non-empty, W4 maps it to
 	// the notification ID so repeated notifications with the same tag replace
-	// each other; clicking the notification focuses the main window.
-	Notify(title, body, tag string) error
+	// each other; clicking the notification opens the target session or window.
+	Notify(title, body, tag string, silent bool) error
+	DismissNotification(tag string)
 	NotificationPermission() (NotificationPermission, error)
 	RequestNotificationPermission() (NotificationPermission, error)
 	FocusWindow()
+	SetDirty(dirty bool)
 	SetWindowButtonsTheme(theme string)
 	// SyncTrayWebURL updates the tray's local web UI menu item; an empty webURL
 	// marks standalone as stopped.
@@ -160,21 +163,24 @@ type Forwards interface {
 type ProxyServer interface {
 	Port() uint16
 	Origin() string
+	UpstreamClient() *http.Client
+	RefreshEntries(hubID string)
 	Close() error
 }
 
 // Runtime bundles the shared dependencies passed into internal/proxy.Start.
 // Headless tests pass a fake NativeHooks.
 type Runtime struct {
-	Hubs        *store.HubStore
-	DeviceKey   *store.DeviceKey
-	Standalone  Standalone
-	Forwards    Forwards
-	Hostname    string
-	DeviceTitle string
-	Secret      string
-	Native      NativeHooks
-	Updater     Updater
+	Hubs           *store.HubStore
+	DeviceKey      *store.DeviceKey
+	Standalone     Standalone
+	Forwards       Forwards
+	Hostname       string
+	DeviceTitle    string
+	Secret         string
+	Native         NativeHooks
+	Updater        Updater
+	OnRouteChanged func()
 }
 
 // Snapshot builds the /_desktop/state payload and syncs the tray's local web URL.

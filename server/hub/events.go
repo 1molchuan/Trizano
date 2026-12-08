@@ -40,7 +40,7 @@ func (s eventService) Watch(ctx context.Context, req *hubv1.WatchRequest, stream
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	fs := newFollowers(ctx, s.h.nodes, req.Nodes)
+	fs := newFollowers(ctx, s.h.nodes, req.Nodes, req.BriefTools)
 	entry := func(ev *hubv1.Event) error {
 		fs.entryEvent(ev)
 		return send(ev)
@@ -50,6 +50,7 @@ func (s eventService) Watch(ctx context.Context, req *hubv1.WatchRequest, stream
 			return err
 		}
 	}
+	sub.Backlog = nil
 	fs.followOnline()
 	heartbeat := time.NewTicker(heartbeatInterval)
 	defer heartbeat.Stop()
@@ -89,8 +90,9 @@ type cursor struct {
 
 // followers follows the online nodes for one consumer, whose loop alone uses it.
 type followers struct {
-	ctx   context.Context
-	nodes *nodes.Registry
+	ctx        context.Context
+	nodes      *nodes.Registry
+	briefTools bool
 	// cursors holds, by node name, where the follower of a node stopped, or
 	// where the client stood in a node not followed since.
 	cursors map[string]cursor
@@ -99,14 +101,15 @@ type followers struct {
 	ended   chan *follower
 }
 
-func newFollowers(ctx context.Context, reg *nodes.Registry, initial map[string]*hubv1.Cursor) *followers {
+func newFollowers(ctx context.Context, reg *nodes.Registry, initial map[string]*hubv1.Cursor, briefTools bool) *followers {
 	fs := &followers{
-		ctx:     ctx,
-		nodes:   reg,
-		cursors: make(map[string]cursor, len(initial)),
-		running: make(map[string]*follower),
-		events:  make(chan followed),
-		ended:   make(chan *follower),
+		ctx:        ctx,
+		nodes:      reg,
+		briefTools: briefTools,
+		cursors:    make(map[string]cursor, len(initial)),
+		running:    make(map[string]*follower),
+		events:     make(chan followed),
+		ended:      make(chan *follower),
 	}
 	for name, c := range initial {
 		fs.cursors[name] = cursor{boot: c.GetBoot(), seq: c.GetSeq()}
@@ -125,8 +128,9 @@ func (fs *followers) followOnline() {
 
 // follower hands over one node's events.
 type follower struct {
-	node   string
-	cancel context.CancelFunc
+	node       string
+	briefTools bool
+	cancel     context.CancelFunc
 	// cursor is the event the follower last handed over. Its goroutine owns
 	// it until it sends the follower on ended.
 	cursor cursor
@@ -158,7 +162,7 @@ func (fs *followers) follow(name string) {
 	if fs.running[name] != nil {
 		return
 	}
-	f := &follower{node: name, cursor: fs.cursors[name]}
+	f := &follower{node: name, briefTools: fs.briefTools, cursor: fs.cursors[name]}
 	ctx, cancel := context.WithCancel(fs.ctx)
 	f.cancel = cancel
 	fs.running[name] = f
@@ -210,7 +214,7 @@ func (f *follower) run(ctx context.Context, reg *nodes.Registry, events chan<- f
 // watch hands over the events of one node Watch after f.cursor until the
 // stream ends, and tells whether the node said hello.
 func (f *follower) watch(ctx context.Context, client *connect.Client, events chan<- followed) bool {
-	stream, err := nodev1connect.NewEventServiceClient(client).Watch(ctx, &nodev1.WatchRequest{Since: f.cursor.seq, Boot: f.cursor.boot})
+	stream, err := nodev1connect.NewEventServiceClient(client).Watch(ctx, &nodev1.WatchRequest{Since: f.cursor.seq, Boot: f.cursor.boot, BriefTools: f.briefTools})
 	if err != nil {
 		return false
 	}

@@ -23,6 +23,65 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// AgentPoolScope controls which sessions may share one agent process for
+// drivers that support process sharing.
+type AgentPoolScope int32
+
+const (
+	// Defaults to AGENT_POOL_SCOPE_REPO.
+	AgentPoolScope_AGENT_POOL_SCOPE_UNSPECIFIED AgentPoolScope = 0
+	// Every session runs in its own agent process.
+	AgentPoolScope_AGENT_POOL_SCOPE_NONE AgentPoolScope = 1
+	// Sessions in the same git repository (main checkout and its worktrees), or
+	// the same working directory outside git, share one agent process.
+	AgentPoolScope_AGENT_POOL_SCOPE_REPO AgentPoolScope = 2
+	// Sessions share one agent process regardless of working directory.
+	AgentPoolScope_AGENT_POOL_SCOPE_ALL AgentPoolScope = 3
+)
+
+// Enum value maps for AgentPoolScope.
+var (
+	AgentPoolScope_name = map[int32]string{
+		0: "AGENT_POOL_SCOPE_UNSPECIFIED",
+		1: "AGENT_POOL_SCOPE_NONE",
+		2: "AGENT_POOL_SCOPE_REPO",
+		3: "AGENT_POOL_SCOPE_ALL",
+	}
+	AgentPoolScope_value = map[string]int32{
+		"AGENT_POOL_SCOPE_UNSPECIFIED": 0,
+		"AGENT_POOL_SCOPE_NONE":        1,
+		"AGENT_POOL_SCOPE_REPO":        2,
+		"AGENT_POOL_SCOPE_ALL":         3,
+	}
+)
+
+func (x AgentPoolScope) Enum() *AgentPoolScope {
+	p := new(AgentPoolScope)
+	*p = x
+	return p
+}
+
+func (x AgentPoolScope) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (AgentPoolScope) Descriptor() protoreflect.EnumDescriptor {
+	return file_trizano_node_v1_system_proto_enumTypes[0].Descriptor()
+}
+
+func (AgentPoolScope) Type() protoreflect.EnumType {
+	return &file_trizano_node_v1_system_proto_enumTypes[0]
+}
+
+func (x AgentPoolScope) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use AgentPoolScope.Descriptor instead.
+func (AgentPoolScope) EnumDescriptor() ([]byte, []int) {
+	return file_trizano_node_v1_system_proto_rawDescGZIP(), []int{0}
+}
+
 type GetInfoRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -985,9 +1044,12 @@ type NodeSettings struct {
 	// Optional extra instructions appended to the session title generation prompt.
 	TitleInstructions string `protobuf:"bytes,3,opt,name=title_instructions,json=titleInstructions,proto3" json:"title_instructions,omitempty"`
 	// User-defined ACP agents offered by this node alongside built-in agents.
-	CustomAgents  []*CustomAgent `protobuf:"bytes,4,rep,name=custom_agents,json=customAgents,proto3" json:"custom_agents,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	CustomAgents []*CustomAgent `protobuf:"bytes,4,rep,name=custom_agents,json=customAgents,proto3" json:"custom_agents,omitempty"`
+	// Controls which sessions may share one agent process for drivers that
+	// support it; UNSPECIFIED behaves as REPO.
+	AgentPoolScope AgentPoolScope `protobuf:"varint,5,opt,name=agent_pool_scope,json=agentPoolScope,proto3,enum=trizano.node.v1.AgentPoolScope" json:"agent_pool_scope,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *NodeSettings) Reset() {
@@ -1046,6 +1108,13 @@ func (x *NodeSettings) GetCustomAgents() []*CustomAgent {
 		return x.CustomAgents
 	}
 	return nil
+}
+
+func (x *NodeSettings) GetAgentPoolScope() AgentPoolScope {
+	if x != nil {
+		return x.AgentPoolScope
+	}
+	return AgentPoolScope_AGENT_POOL_SCOPE_UNSPECIFIED
 }
 
 // CustomAgent configures a user-defined ACP agent launched over stdio.
@@ -2037,12 +2106,13 @@ const file_trizano_node_v1_system_proto_rawDesc = "" +
 	"\x06detail\x18\x02 \x01(\v2!.trizano.node.v1.NodeHealthDetailR\x06detail\x125\n" +
 	"\ahistory\x18\x03 \x03(\v2\x1b.trizano.node.v1.NodeHealthR\ahistory\"\x11\n" +
 	"\x0fShutdownRequest\"\x12\n" +
-	"\x10ShutdownResponse\"\xcc\x02\n" +
+	"\x10ShutdownResponse\"\x97\x03\n" +
 	"\fNodeSettings\x12A\n" +
 	"\x06agents\x18\x01 \x03(\v2).trizano.node.v1.NodeSettings.AgentsEntryR\x06agents\x12,\n" +
 	"\x12disable_auto_title\x18\x02 \x01(\bR\x10disableAutoTitle\x12-\n" +
 	"\x12title_instructions\x18\x03 \x01(\tR\x11titleInstructions\x12A\n" +
-	"\rcustom_agents\x18\x04 \x03(\v2\x1c.trizano.node.v1.CustomAgentR\fcustomAgents\x1aY\n" +
+	"\rcustom_agents\x18\x04 \x03(\v2\x1c.trizano.node.v1.CustomAgentR\fcustomAgents\x12I\n" +
+	"\x10agent_pool_scope\x18\x05 \x01(\x0e2\x1f.trizano.node.v1.AgentPoolScopeR\x0eagentPoolScope\x1aY\n" +
 	"\vAgentsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x124\n" +
 	"\x05value\x18\x02 \x01(\v2\x1e.trizano.node.v1.AgentSettingsR\x05value:\x028\x01\"s\n" +
@@ -2108,7 +2178,12 @@ const file_trizano_node_v1_system_proto_rawDesc = "" +
 	"\x05build\x18\x02 \x01(\tR\x05build\x12\x16\n" +
 	"\x06sha256\x18\x03 \x01(\fR\x06sha256\x12\x12\n" +
 	"\x04size\x18\x04 \x01(\x04R\x04size\"\x16\n" +
-	"\x14InstallBuildResponse2\xc1\x06\n" +
+	"\x14InstallBuildResponse*\x82\x01\n" +
+	"\x0eAgentPoolScope\x12 \n" +
+	"\x1cAGENT_POOL_SCOPE_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15AGENT_POOL_SCOPE_NONE\x10\x01\x12\x19\n" +
+	"\x15AGENT_POOL_SCOPE_REPO\x10\x02\x12\x18\n" +
+	"\x14AGENT_POOL_SCOPE_ALL\x10\x032\xc1\x06\n" +
 	"\rSystemService\x12L\n" +
 	"\aGetInfo\x12\x1f.trizano.node.v1.GetInfoRequest\x1a .trizano.node.v1.GetInfoResponse\x12O\n" +
 	"\bShutdown\x12 .trizano.node.v1.ShutdownRequest\x1a!.trizano.node.v1.ShutdownResponse\x12X\n" +
@@ -2134,93 +2209,96 @@ func file_trizano_node_v1_system_proto_rawDescGZIP() []byte {
 	return file_trizano_node_v1_system_proto_rawDescData
 }
 
+var file_trizano_node_v1_system_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_trizano_node_v1_system_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_trizano_node_v1_system_proto_goTypes = []any{
-	(*GetInfoRequest)(nil),            // 0: trizano.node.v1.GetInfoRequest
-	(*GetInfoResponse)(nil),           // 1: trizano.node.v1.GetInfoResponse
-	(*NodeInfo)(nil),                  // 2: trizano.node.v1.NodeInfo
-	(*NodeHealth)(nil),                // 3: trizano.node.v1.NodeHealth
-	(*NetInterface)(nil),              // 4: trizano.node.v1.NetInterface
-	(*DiskUsage)(nil),                 // 5: trizano.node.v1.DiskUsage
-	(*ProcessUsage)(nil),              // 6: trizano.node.v1.ProcessUsage
-	(*NodeHealthDetail)(nil),          // 7: trizano.node.v1.NodeHealthDetail
-	(*GetHealthRequest)(nil),          // 8: trizano.node.v1.GetHealthRequest
-	(*GetHealthResponse)(nil),         // 9: trizano.node.v1.GetHealthResponse
-	(*WatchHealthRequest)(nil),        // 10: trizano.node.v1.WatchHealthRequest
-	(*WatchHealthResponse)(nil),       // 11: trizano.node.v1.WatchHealthResponse
-	(*ShutdownRequest)(nil),           // 12: trizano.node.v1.ShutdownRequest
-	(*ShutdownResponse)(nil),          // 13: trizano.node.v1.ShutdownResponse
-	(*NodeSettings)(nil),              // 14: trizano.node.v1.NodeSettings
-	(*CustomAgent)(nil),               // 15: trizano.node.v1.CustomAgent
-	(*AgentSettings)(nil),             // 16: trizano.node.v1.AgentSettings
-	(*GetSettingsRequest)(nil),        // 17: trizano.node.v1.GetSettingsRequest
-	(*GetSettingsResponse)(nil),       // 18: trizano.node.v1.GetSettingsResponse
-	(*UpdateSettingsRequest)(nil),     // 19: trizano.node.v1.UpdateSettingsRequest
-	(*UpdateSettingsResponse)(nil),    // 20: trizano.node.v1.UpdateSettingsResponse
-	(*OpenControlBridgeRequest)(nil),  // 21: trizano.node.v1.OpenControlBridgeRequest
-	(*BridgeHello)(nil),               // 22: trizano.node.v1.BridgeHello
-	(*BridgeReply)(nil),               // 23: trizano.node.v1.BridgeReply
-	(*OpenControlBridgeResponse)(nil), // 24: trizano.node.v1.OpenControlBridgeResponse
-	(*SyncRosterRequest)(nil),         // 25: trizano.node.v1.SyncRosterRequest
-	(*SyncRosterResponse)(nil),        // 26: trizano.node.v1.SyncRosterResponse
-	(*InstallBuildRequest)(nil),       // 27: trizano.node.v1.InstallBuildRequest
-	(*InstallBuildStart)(nil),         // 28: trizano.node.v1.InstallBuildStart
-	(*InstallBuildResponse)(nil),      // 29: trizano.node.v1.InstallBuildResponse
-	nil,                               // 30: trizano.node.v1.NodeSettings.AgentsEntry
-	nil,                               // 31: trizano.node.v1.AgentSettings.DelegationOptionsEntry
-	nil,                               // 32: trizano.node.v1.BridgeHello.RenamedEntry
-	(*timestamppb.Timestamp)(nil),     // 33: google.protobuf.Timestamp
-	(*v1.Signed)(nil),                 // 34: trizano.roster.v1.Signed
+	(AgentPoolScope)(0),               // 0: trizano.node.v1.AgentPoolScope
+	(*GetInfoRequest)(nil),            // 1: trizano.node.v1.GetInfoRequest
+	(*GetInfoResponse)(nil),           // 2: trizano.node.v1.GetInfoResponse
+	(*NodeInfo)(nil),                  // 3: trizano.node.v1.NodeInfo
+	(*NodeHealth)(nil),                // 4: trizano.node.v1.NodeHealth
+	(*NetInterface)(nil),              // 5: trizano.node.v1.NetInterface
+	(*DiskUsage)(nil),                 // 6: trizano.node.v1.DiskUsage
+	(*ProcessUsage)(nil),              // 7: trizano.node.v1.ProcessUsage
+	(*NodeHealthDetail)(nil),          // 8: trizano.node.v1.NodeHealthDetail
+	(*GetHealthRequest)(nil),          // 9: trizano.node.v1.GetHealthRequest
+	(*GetHealthResponse)(nil),         // 10: trizano.node.v1.GetHealthResponse
+	(*WatchHealthRequest)(nil),        // 11: trizano.node.v1.WatchHealthRequest
+	(*WatchHealthResponse)(nil),       // 12: trizano.node.v1.WatchHealthResponse
+	(*ShutdownRequest)(nil),           // 13: trizano.node.v1.ShutdownRequest
+	(*ShutdownResponse)(nil),          // 14: trizano.node.v1.ShutdownResponse
+	(*NodeSettings)(nil),              // 15: trizano.node.v1.NodeSettings
+	(*CustomAgent)(nil),               // 16: trizano.node.v1.CustomAgent
+	(*AgentSettings)(nil),             // 17: trizano.node.v1.AgentSettings
+	(*GetSettingsRequest)(nil),        // 18: trizano.node.v1.GetSettingsRequest
+	(*GetSettingsResponse)(nil),       // 19: trizano.node.v1.GetSettingsResponse
+	(*UpdateSettingsRequest)(nil),     // 20: trizano.node.v1.UpdateSettingsRequest
+	(*UpdateSettingsResponse)(nil),    // 21: trizano.node.v1.UpdateSettingsResponse
+	(*OpenControlBridgeRequest)(nil),  // 22: trizano.node.v1.OpenControlBridgeRequest
+	(*BridgeHello)(nil),               // 23: trizano.node.v1.BridgeHello
+	(*BridgeReply)(nil),               // 24: trizano.node.v1.BridgeReply
+	(*OpenControlBridgeResponse)(nil), // 25: trizano.node.v1.OpenControlBridgeResponse
+	(*SyncRosterRequest)(nil),         // 26: trizano.node.v1.SyncRosterRequest
+	(*SyncRosterResponse)(nil),        // 27: trizano.node.v1.SyncRosterResponse
+	(*InstallBuildRequest)(nil),       // 28: trizano.node.v1.InstallBuildRequest
+	(*InstallBuildStart)(nil),         // 29: trizano.node.v1.InstallBuildStart
+	(*InstallBuildResponse)(nil),      // 30: trizano.node.v1.InstallBuildResponse
+	nil,                               // 31: trizano.node.v1.NodeSettings.AgentsEntry
+	nil,                               // 32: trizano.node.v1.AgentSettings.DelegationOptionsEntry
+	nil,                               // 33: trizano.node.v1.BridgeHello.RenamedEntry
+	(*timestamppb.Timestamp)(nil),     // 34: google.protobuf.Timestamp
+	(*v1.Signed)(nil),                 // 35: trizano.roster.v1.Signed
 }
 var file_trizano_node_v1_system_proto_depIdxs = []int32{
-	2,  // 0: trizano.node.v1.GetInfoResponse.info:type_name -> trizano.node.v1.NodeInfo
-	33, // 1: trizano.node.v1.NodeInfo.start_time:type_name -> google.protobuf.Timestamp
-	3,  // 2: trizano.node.v1.NodeInfo.health:type_name -> trizano.node.v1.NodeHealth
-	33, // 3: trizano.node.v1.NodeHealth.sample_time:type_name -> google.protobuf.Timestamp
-	4,  // 4: trizano.node.v1.NodeHealthDetail.net_interfaces:type_name -> trizano.node.v1.NetInterface
-	5,  // 5: trizano.node.v1.NodeHealthDetail.disks:type_name -> trizano.node.v1.DiskUsage
-	6,  // 6: trizano.node.v1.NodeHealthDetail.top_cpu:type_name -> trizano.node.v1.ProcessUsage
-	6,  // 7: trizano.node.v1.NodeHealthDetail.top_mem:type_name -> trizano.node.v1.ProcessUsage
-	3,  // 8: trizano.node.v1.GetHealthResponse.health:type_name -> trizano.node.v1.NodeHealth
-	3,  // 9: trizano.node.v1.WatchHealthResponse.health:type_name -> trizano.node.v1.NodeHealth
-	7,  // 10: trizano.node.v1.WatchHealthResponse.detail:type_name -> trizano.node.v1.NodeHealthDetail
-	3,  // 11: trizano.node.v1.WatchHealthResponse.history:type_name -> trizano.node.v1.NodeHealth
-	30, // 12: trizano.node.v1.NodeSettings.agents:type_name -> trizano.node.v1.NodeSettings.AgentsEntry
-	15, // 13: trizano.node.v1.NodeSettings.custom_agents:type_name -> trizano.node.v1.CustomAgent
-	31, // 14: trizano.node.v1.AgentSettings.delegation_options:type_name -> trizano.node.v1.AgentSettings.DelegationOptionsEntry
-	14, // 15: trizano.node.v1.GetSettingsResponse.settings:type_name -> trizano.node.v1.NodeSettings
-	14, // 16: trizano.node.v1.UpdateSettingsRequest.settings:type_name -> trizano.node.v1.NodeSettings
-	14, // 17: trizano.node.v1.UpdateSettingsResponse.settings:type_name -> trizano.node.v1.NodeSettings
-	22, // 18: trizano.node.v1.OpenControlBridgeRequest.hello:type_name -> trizano.node.v1.BridgeHello
-	23, // 19: trizano.node.v1.OpenControlBridgeRequest.reply:type_name -> trizano.node.v1.BridgeReply
-	32, // 20: trizano.node.v1.BridgeHello.renamed:type_name -> trizano.node.v1.BridgeHello.RenamedEntry
-	34, // 21: trizano.node.v1.SyncRosterRequest.statements:type_name -> trizano.roster.v1.Signed
-	34, // 22: trizano.node.v1.SyncRosterResponse.statements:type_name -> trizano.roster.v1.Signed
-	28, // 23: trizano.node.v1.InstallBuildRequest.start:type_name -> trizano.node.v1.InstallBuildStart
-	16, // 24: trizano.node.v1.NodeSettings.AgentsEntry.value:type_name -> trizano.node.v1.AgentSettings
-	0,  // 25: trizano.node.v1.SystemService.GetInfo:input_type -> trizano.node.v1.GetInfoRequest
-	12, // 26: trizano.node.v1.SystemService.Shutdown:input_type -> trizano.node.v1.ShutdownRequest
-	17, // 27: trizano.node.v1.SystemService.GetSettings:input_type -> trizano.node.v1.GetSettingsRequest
-	19, // 28: trizano.node.v1.SystemService.UpdateSettings:input_type -> trizano.node.v1.UpdateSettingsRequest
-	21, // 29: trizano.node.v1.SystemService.OpenControlBridge:input_type -> trizano.node.v1.OpenControlBridgeRequest
-	8,  // 30: trizano.node.v1.SystemService.GetHealth:input_type -> trizano.node.v1.GetHealthRequest
-	10, // 31: trizano.node.v1.SystemService.WatchHealth:input_type -> trizano.node.v1.WatchHealthRequest
-	25, // 32: trizano.node.v1.SystemService.SyncRoster:input_type -> trizano.node.v1.SyncRosterRequest
-	27, // 33: trizano.node.v1.SystemService.InstallBuild:input_type -> trizano.node.v1.InstallBuildRequest
-	1,  // 34: trizano.node.v1.SystemService.GetInfo:output_type -> trizano.node.v1.GetInfoResponse
-	13, // 35: trizano.node.v1.SystemService.Shutdown:output_type -> trizano.node.v1.ShutdownResponse
-	18, // 36: trizano.node.v1.SystemService.GetSettings:output_type -> trizano.node.v1.GetSettingsResponse
-	20, // 37: trizano.node.v1.SystemService.UpdateSettings:output_type -> trizano.node.v1.UpdateSettingsResponse
-	24, // 38: trizano.node.v1.SystemService.OpenControlBridge:output_type -> trizano.node.v1.OpenControlBridgeResponse
-	9,  // 39: trizano.node.v1.SystemService.GetHealth:output_type -> trizano.node.v1.GetHealthResponse
-	11, // 40: trizano.node.v1.SystemService.WatchHealth:output_type -> trizano.node.v1.WatchHealthResponse
-	26, // 41: trizano.node.v1.SystemService.SyncRoster:output_type -> trizano.node.v1.SyncRosterResponse
-	29, // 42: trizano.node.v1.SystemService.InstallBuild:output_type -> trizano.node.v1.InstallBuildResponse
-	34, // [34:43] is the sub-list for method output_type
-	25, // [25:34] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	3,  // 0: trizano.node.v1.GetInfoResponse.info:type_name -> trizano.node.v1.NodeInfo
+	34, // 1: trizano.node.v1.NodeInfo.start_time:type_name -> google.protobuf.Timestamp
+	4,  // 2: trizano.node.v1.NodeInfo.health:type_name -> trizano.node.v1.NodeHealth
+	34, // 3: trizano.node.v1.NodeHealth.sample_time:type_name -> google.protobuf.Timestamp
+	5,  // 4: trizano.node.v1.NodeHealthDetail.net_interfaces:type_name -> trizano.node.v1.NetInterface
+	6,  // 5: trizano.node.v1.NodeHealthDetail.disks:type_name -> trizano.node.v1.DiskUsage
+	7,  // 6: trizano.node.v1.NodeHealthDetail.top_cpu:type_name -> trizano.node.v1.ProcessUsage
+	7,  // 7: trizano.node.v1.NodeHealthDetail.top_mem:type_name -> trizano.node.v1.ProcessUsage
+	4,  // 8: trizano.node.v1.GetHealthResponse.health:type_name -> trizano.node.v1.NodeHealth
+	4,  // 9: trizano.node.v1.WatchHealthResponse.health:type_name -> trizano.node.v1.NodeHealth
+	8,  // 10: trizano.node.v1.WatchHealthResponse.detail:type_name -> trizano.node.v1.NodeHealthDetail
+	4,  // 11: trizano.node.v1.WatchHealthResponse.history:type_name -> trizano.node.v1.NodeHealth
+	31, // 12: trizano.node.v1.NodeSettings.agents:type_name -> trizano.node.v1.NodeSettings.AgentsEntry
+	16, // 13: trizano.node.v1.NodeSettings.custom_agents:type_name -> trizano.node.v1.CustomAgent
+	0,  // 14: trizano.node.v1.NodeSettings.agent_pool_scope:type_name -> trizano.node.v1.AgentPoolScope
+	32, // 15: trizano.node.v1.AgentSettings.delegation_options:type_name -> trizano.node.v1.AgentSettings.DelegationOptionsEntry
+	15, // 16: trizano.node.v1.GetSettingsResponse.settings:type_name -> trizano.node.v1.NodeSettings
+	15, // 17: trizano.node.v1.UpdateSettingsRequest.settings:type_name -> trizano.node.v1.NodeSettings
+	15, // 18: trizano.node.v1.UpdateSettingsResponse.settings:type_name -> trizano.node.v1.NodeSettings
+	23, // 19: trizano.node.v1.OpenControlBridgeRequest.hello:type_name -> trizano.node.v1.BridgeHello
+	24, // 20: trizano.node.v1.OpenControlBridgeRequest.reply:type_name -> trizano.node.v1.BridgeReply
+	33, // 21: trizano.node.v1.BridgeHello.renamed:type_name -> trizano.node.v1.BridgeHello.RenamedEntry
+	35, // 22: trizano.node.v1.SyncRosterRequest.statements:type_name -> trizano.roster.v1.Signed
+	35, // 23: trizano.node.v1.SyncRosterResponse.statements:type_name -> trizano.roster.v1.Signed
+	29, // 24: trizano.node.v1.InstallBuildRequest.start:type_name -> trizano.node.v1.InstallBuildStart
+	17, // 25: trizano.node.v1.NodeSettings.AgentsEntry.value:type_name -> trizano.node.v1.AgentSettings
+	1,  // 26: trizano.node.v1.SystemService.GetInfo:input_type -> trizano.node.v1.GetInfoRequest
+	13, // 27: trizano.node.v1.SystemService.Shutdown:input_type -> trizano.node.v1.ShutdownRequest
+	18, // 28: trizano.node.v1.SystemService.GetSettings:input_type -> trizano.node.v1.GetSettingsRequest
+	20, // 29: trizano.node.v1.SystemService.UpdateSettings:input_type -> trizano.node.v1.UpdateSettingsRequest
+	22, // 30: trizano.node.v1.SystemService.OpenControlBridge:input_type -> trizano.node.v1.OpenControlBridgeRequest
+	9,  // 31: trizano.node.v1.SystemService.GetHealth:input_type -> trizano.node.v1.GetHealthRequest
+	11, // 32: trizano.node.v1.SystemService.WatchHealth:input_type -> trizano.node.v1.WatchHealthRequest
+	26, // 33: trizano.node.v1.SystemService.SyncRoster:input_type -> trizano.node.v1.SyncRosterRequest
+	28, // 34: trizano.node.v1.SystemService.InstallBuild:input_type -> trizano.node.v1.InstallBuildRequest
+	2,  // 35: trizano.node.v1.SystemService.GetInfo:output_type -> trizano.node.v1.GetInfoResponse
+	14, // 36: trizano.node.v1.SystemService.Shutdown:output_type -> trizano.node.v1.ShutdownResponse
+	19, // 37: trizano.node.v1.SystemService.GetSettings:output_type -> trizano.node.v1.GetSettingsResponse
+	21, // 38: trizano.node.v1.SystemService.UpdateSettings:output_type -> trizano.node.v1.UpdateSettingsResponse
+	25, // 39: trizano.node.v1.SystemService.OpenControlBridge:output_type -> trizano.node.v1.OpenControlBridgeResponse
+	10, // 40: trizano.node.v1.SystemService.GetHealth:output_type -> trizano.node.v1.GetHealthResponse
+	12, // 41: trizano.node.v1.SystemService.WatchHealth:output_type -> trizano.node.v1.WatchHealthResponse
+	27, // 42: trizano.node.v1.SystemService.SyncRoster:output_type -> trizano.node.v1.SyncRosterResponse
+	30, // 43: trizano.node.v1.SystemService.InstallBuild:output_type -> trizano.node.v1.InstallBuildResponse
+	35, // [35:44] is the sub-list for method output_type
+	26, // [26:35] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_trizano_node_v1_system_proto_init() }
@@ -2241,13 +2319,14 @@ func file_trizano_node_v1_system_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_trizano_node_v1_system_proto_rawDesc), len(file_trizano_node_v1_system_proto_rawDesc)),
-			NumEnums:      0,
+			NumEnums:      1,
 			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_trizano_node_v1_system_proto_goTypes,
 		DependencyIndexes: file_trizano_node_v1_system_proto_depIdxs,
+		EnumInfos:         file_trizano_node_v1_system_proto_enumTypes,
 		MessageInfos:      file_trizano_node_v1_system_proto_msgTypes,
 	}.Build()
 	File_trizano_node_v1_system_proto = out.File
