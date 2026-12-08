@@ -121,3 +121,38 @@ export async function proxy(hub) {
     close: () => server.close() && server.closeAllConnections(),
   };
 }
+
+const varint64 = (n) => {
+  const out = [];
+  for (let v = BigInt(n); ; v >>= 7n) {
+    if (v < 128n) return Buffer.from([...out, Number(v)]);
+    out.push(Number(v & 127n) | 128);
+  }
+};
+
+/**
+ * pb encodes a protobuf message from its fields, each [number, value]: a
+ * string or a Buffer (a message pb made) goes length-delimited, a number, a
+ * bigint or a boolean as a varint, and an array as that field repeated;
+ * undefined is left out.
+ */
+export function pb(fields) {
+  const one = (no, v) =>
+    typeof v === "string" || Buffer.isBuffer(v)
+      ? field(no, Buffer.from(v))
+      : Buffer.concat([varint((no << 3) | 0), varint64(typeof v === "boolean" ? Number(v) : v)]);
+  return Buffer.concat(fields.flatMap(([no, v]) => (v === undefined ? [] : (Array.isArray(v) ? v : [v]).map((x) => one(no, x)))));
+}
+
+/**
+ * mock answers a unary RPC of the hub (as "NotifyService/ListChannels") in
+ * its place: json to the web client, proto (a Buffer pb made) to the native
+ * one. Call it before the page loads.
+ */
+export async function mock(page, method, json, proto) {
+  await page.route(`**/*.${method}`, (route) =>
+    (route.request().headers()["content-type"] ?? "").includes("json")
+      ? route.fulfill({ contentType: "application/json", body: JSON.stringify(json) })
+      : route.fulfill({ contentType: "application/proto", body: proto }),
+  );
+}

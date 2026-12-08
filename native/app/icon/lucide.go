@@ -72,6 +72,7 @@ var (
 	ListTodo          = lucide("list-todo")
 	ListTree          = lucide("list-tree")
 	LoaderCircle      = lucide("loader-circle")
+	LogOut            = lucide("log-out")
 	Maximize2         = lucide("maximize-2")
 	MessageCircle     = lucide("message-circle")
 	MessageSquare     = lucide("message-square")

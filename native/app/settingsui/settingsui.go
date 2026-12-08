@@ -16,6 +16,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/hubupdate"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/nav"
@@ -43,6 +44,15 @@ type Hooks struct {
 	// notifications.
 	Beep   func()
 	Notify func(title, body string, fail func(error))
+	// DesktopSections makes the desktop app's own sections atop a page
+	// (devices or about): its local endpoint and the hubs it keeps, whose
+	// way off the endpoint is SwitchToHub, and its version and updates. Nil
+	// in a browser, and until the desktop's shell makes them.
+	DesktopSections func(page string)
+	// DesktopVersion is the desktop app's release and how it reaches its
+	// hub, for the about page to tell a hub older than it (the web's
+	// desktopVersion and desktopState.mode). Nil in a browser.
+	DesktopVersion func() (version string, mode hubupdate.Mode)
 }
 
 // pages make the pages of the settings, by their sections' ids. A page is
@@ -50,6 +60,7 @@ type Hooks struct {
 var pages = map[string]func(*page){
 	"general": general, "appearance": appearance, "chat": chat, "terminal": terminal, "diffs": diffs,
 	"keybindings": keybindings, "new-session": newSession, "ide": ide, "editor": editor,
+	"devices": devicesPage, "notify": notifyPage, "about": aboutPage,
 }
 
 // Tailwind's breakpoints, which the web measures on the window: sm, from
