@@ -9,6 +9,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
+	"github.com/1molchuan/trizano/native/app/session"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
 )
@@ -66,7 +67,7 @@ func (sb *side) footer() {
 				ui.Row().Style(undoBar).Children(func() {
 					icon.Of(icon.Archive, 14).Style(toneMuted)
 					ui.Text(func() string { return "已归档“" + sb.undo.Pending.Get().Session.GetTitle() + "”" }).Style(grow)
-					hint(ui.Button("撤销").Style(undoButton).OnClick(sb.undoArchive), "撤销归档 "+keys.Label("mod+z"))
+					hint(ui.Button("撤销").Style(undoButton).OnClick(func() { session.UndoArchive(sb.c) }), "撤销归档 "+keys.Label("mod+z"))
 				})
 			})
 		})

@@ -324,7 +324,7 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 		Header: func(key state.SessionKey, pane *stage.Pane, trailing func()) {
 			session.Header(m, act, key, pane, side, trailing)
 		},
-		Timeline: func(key state.SessionKey) { timeline.View(m, act, key, timelineHooks(c)) },
+		Timeline: func(key state.SessionKey) { timeline.View(m, act, key, sh.timelineHooks(c, key)) },
 		Composer: func(key state.SessionKey) {
 			session.WithContext(m, act, key, func() {
 				composer.View(m, act, key, composer.Slots{Model: composer.Describe}, composer.Hooks{})
@@ -387,7 +387,6 @@ func step(m *state.App, n *nav.Nav, by int) {
 // still to come say so.
 func (sh *shell) sidebarHooks(c *ui.Context) sidebar.Hooks {
 	later := func() { migrating(c) }
-	sp := layout.UseSplit()
 	return sidebar.Hooks{
 		Shown: func() bool {
 			if sh.wide.Get() {
@@ -395,30 +394,27 @@ func (sh *shell) sidebarHooks(c *ui.Context) sidebar.Hooks {
 			}
 			return sh.drawer.Get()
 		},
-		OpenBeside: func(key state.SessionKey) { sp.OpenBeside(key.Node, "sessions/"+key.Session) },
-		// Full but for the session's own pane (SessionActions' splitFull).
-		SplitFull: func(key state.SessionKey) bool {
-			root := sp.Root.Peek()
-			return layout.CountLeaves(root) >= layout.MaxPanes && layout.FindSessionLeaf(root, key.Node, "sessions/"+key.Session) == nil
+		OpenIn:    func(node, path string) { session.OpenPath(c, node, path) },
+		Knowledge: func(string, *nodev1.Workspace) { later() },
+		Import: func(node string, ws *nodev1.Workspace) {
+			session.ImportNative(c, node, ws.GetName(), ws.GetTitle(), nil)
 		},
-		OpenIn:         func(string, string) { later() },
-		Knowledge:      func(string, *nodev1.Workspace) { later() },
-		Import:         func(string, *nodev1.Workspace) { later() },
-		Scripts:        func(string, *nodev1.Workspace) { later() },
+		Scripts:        func(node string, ws *nodev1.Workspace) { session.EditScripts(c, node, ws, false) },
 		TerminalWindow: func(string, string) { later() },
 	}
 }
 
-// timelineHooks are what the timeline asks of panes and dialogs still to
-// come: each says so.
-func timelineHooks(c *ui.Context) timeline.Hooks {
+// timelineHooks are what a session's timeline asks of the window's other
+// parts; those still to come say so.
+func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hooks {
 	later := func() { migrating(c) }
+	show := func(made state.SessionKey) { sh.nav.Go(nav.SessionOf(made)) }
 	return timeline.Hooks{
 		OpenFile:     func(string, int) { later() },
 		RunCommand:   func(string, bool) { later() },
 		OpenSubagent: func(timeline.Subagent) { later() },
-		Fork:         func(int) { later() },
-		Handoff:      func(int) { later() },
+		Fork:         func(turn int) { session.Fork(c, key, int32(turn), show) },
+		Handoff:      func(turn int) { session.Handoff(c, key, int32(turn), "", nil) },
 		ShowChanges:  later,
 		ShowPrompt:   func(string) { later() },
 		OpenGraph:    func(*nodev1.DiscussionGraph) { later() },

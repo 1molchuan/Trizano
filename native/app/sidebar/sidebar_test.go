@@ -57,9 +57,11 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/dnd"
 	"github.com/1molchuan/trizano/native/app/keys"
+	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/app/seen"
+	"github.com/1molchuan/trizano/native/app/session"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/app/store"
@@ -94,6 +96,7 @@ type bench struct {
 	set   *settings.Settings
 	seen  *seen.Seen
 	shown *ui.Signal[bool]
+	split *layout.Split
 	// hooks are the hooks called, and the commands run.
 	hooks []string
 }
@@ -110,6 +113,7 @@ func open(t *testing.T, more bool, extra func(b *bench)) *bench {
 		b.set.Reset()
 		b.act = fixture.NewInstant(b.m)
 		b.shown = ui.NewSignal(true)
+		b.split = layout.UseSplit()
 		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 			ui.Column().Style(s.Width(theme.SidebarWidth), s.MinHeight(0)).Children(func() {
 				View(b.m, b.act, b.testHooks())
@@ -124,6 +128,8 @@ func open(t *testing.T, more bool, extra func(b *bench)) *bench {
 		overlay.Root()
 		toast.Viewport()
 		toast.Host()
+		// The sessions' actions are the session page's.
+		session.Host(b.m, b.act, session.Hooks{})
 	}, 1200, 1100, ui.TesterOptions{Now: time.Now()})
 	b.tt.SetLocale(theme.Locale)
 	t.Cleanup(b.tt.Close)
@@ -139,8 +145,6 @@ func (b *bench) testHooks() Hooks {
 	note := func(name string) { b.hooks = append(b.hooks, name) }
 	return Hooks{
 		Shown:          b.shown.Get,
-		OpenBeside:     func(k state.SessionKey) { note("beside " + k.Session) },
-		SplitFull:      func(state.SessionKey) bool { return false },
 		OpenIn:         func(node, path string) { note("open " + path) },
 		Knowledge:      func(node string, ws *nodev1.Workspace) { note("knowledge " + ws.GetTitle()) },
 		Import:         func(node string, ws *nodev1.Workspace) { note("import " + ws.GetTitle()) },
@@ -473,8 +477,8 @@ func TestRowMenuPinsAndUnpins(t *testing.T) {
 	b.rightClick("部署脚本")
 	b.click("取消置顶")
 	b.wantNo("VPS / site")
-	if len(b.hooks) != 1 || b.hooks[0] != "beside s5" {
-		t.Errorf("hooks %q", b.hooks)
+	if layout.FindSessionLeaf(b.split.Root.Peek(), "vps", "sessions/s5") == nil {
+		t.Error("the session is in no pane of the split")
 	}
 }
 

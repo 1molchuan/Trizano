@@ -24,6 +24,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/seen"
+	"github.com/1molchuan/trizano/native/app/session"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -40,10 +41,6 @@ type Hooks struct {
 	// Shown says the sidebar is on screen, beside the page or as the list
 	// of a narrow window: archiving offers its undo there, else in a toast.
 	Shown func() bool
-	// OpenBeside opens the session in a pane beside the focused one;
-	// SplitFull says the split has room for no more but the session's own.
-	OpenBeside func(key state.SessionKey)
-	SplitFull  func(key state.SessionKey) bool
 	// OpenIn opens a directory of the node in the editor the settings name.
 	OpenIn func(node, path string)
 	// Knowledge shows the workspace's knowledge, Import imports the node's
@@ -139,7 +136,7 @@ func View(m *state.App, act state.Actions, hooks Hooks) {
 	ui.Show(func() bool { return sb.undo.Pending.Get() != nil }, func() {
 		ui.Shortcut(ui.Cmd, ui.KeyZ, func() {
 			if !keys.FocusInTerminal() && !c.FocusTakesText() {
-				sb.undoArchive()
+				session.UndoArchive(sb.c)
 			}
 		})
 	})

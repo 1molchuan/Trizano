@@ -1,7 +1,6 @@
 package sidebar
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"strconv"
@@ -11,11 +10,11 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"google.golang.org/protobuf/proto"
 
 	"github.com/1molchuan/trizano/native/app/dnd"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/nav"
+	"github.com/1molchuan/trizano/native/app/session"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -161,11 +160,7 @@ func (sb *side) sessionRow(r row) {
 		se := r.session
 		title := se.Info.Peek().GetTitle()
 		ui.Row().Style(renameRow, s.Padding(0, 8, 0, float32(inset+depth*indent+20))).Children(func() {
-			sb.renameField("会话标题", title, func(t string) {
-				if t != "" && t != title {
-					sb.update(r.node.ID, "无法重命名", &nodev1.UpdateSessionRequest{Name: se.Info.Peek().GetName(), Title: proto.String(t)}, nil)
-				}
-			})
+			sb.renameField("会话标题", title, func(t string) { session.Rename(sb.c, se.Key, t) })
 		})
 	}, func() { sb.sessionLine(r, depth) })
 }
@@ -398,25 +393,25 @@ func (sb *side) sessionLine(r row, depth int) {
 			return actionHover
 		})).Children(func() {
 			ui.Show(archived, func() {
-				hint(ui.Button("").Label("取回").Style(actionIcon).OnClick(func() { sb.setArchived(n.ID, se.Info.Peek(), false) }).
+				hint(ui.Button("").Label("取回").Style(actionIcon).OnClick(func() { session.SetArchived(sb.c, se.Key, false) }).
 					Children(func() { icon.Of(icon.ArchiveRestore, 14) }), "取回")
 			}, func() {
 				ui.Show(confirming, func() {
 					ui.OnCleanup(sb.c.After(confirmFor, func() { confirming.Set(false) }))
-					ui.Button("确认归档").Style(confirmBtn).OnClick(func() { sb.setArchived(n.ID, se.Info.Peek(), true) })
+					ui.Button("确认归档").Style(confirmBtn).OnClick(func() { session.SetArchived(sb.c, se.Key, true) })
 				}, func() {
 					hint(ui.Button("").Label("归档").Style(actionIcon).OnClick(func() {
 						if sb.set.ConfirmArchive.Peek() {
 							confirming.Set(true)
 						} else {
-							sb.setArchived(n.ID, se.Info.Peek(), true)
+							session.SetArchived(sb.c, se.Key, true)
 						}
 					}).Children(func() { icon.Of(icon.Archive, 14) }), "归档")
 				})
 			})
 		})
 	})
-	contextMenu(li, 208, func(m *ui.MenuParts) { sb.sessionMenu(m, n, se) })
+	contextMenu(li, 208, func(m *ui.MenuParts) { sb.sessionMenu(m, se) })
 }
 
 // sessionHint is what a row keeps off its line: its state, place, branch,
@@ -516,144 +511,18 @@ func (sb *side) canOpenIn() bool {
 	return sb.c.Size().Peek().Width >= 768 || sb.c.Preferences().Pointer != ui.PointerCoarse
 }
 
-// sessionMenu is a session's actions, the web's SessionActionItems.
-func (sb *side) sessionMenu(m *ui.MenuParts, n *state.Node, se *state.Session) {
-	info, key := se.Info.Peek(), se.Key
-	menuItem(m, icon.Pencil, "重命名").OnClick(func() { sb.renaming.Set(se) })
-	regen := "AI 重新生成标题"
-	if info.GetTitleGenerating() {
-		regen = "正在生成标题…"
-	}
-	menuItem(m, icon.Sparkles, regen).Disabled(info.GetTitleGenerating()).OnClick(func() { sb.regenerate(n.ID, info) })
-	menuItem(m, icon.Columns2, "在右侧分屏打开").Disabled(sb.hooks.SplitFull(key)).OnClick(func() {
-		sb.hooks.OpenBeside(key)
-		if p := sb.nav.Current().Page; p != nav.Home && p != nav.Session {
-			sb.nav.Go(nav.SessionOf(key))
+// sessionMenu is a session's actions (SessionActionItems): the one list of
+// them, which the session's title and the command palette show too.
+func (sb *side) sessionMenu(m *ui.MenuParts, se *state.Session) {
+	for _, a := range session.Actions(sb.c, se.Key, session.Opts{Rename: func() { sb.renaming.Set(se) }}) {
+		if a.Destructive {
+			separator(m)
 		}
-	})
-	if info.GetPinned() {
-		menuItem(m, icon.PinOff, "取消置顶").OnClick(func() { sb.setPinned(n.ID, info, false) })
-	} else {
-		menuItem(m, icon.Pin, "置顶").OnClick(func() { sb.setPinned(n.ID, info, true) })
-	}
-	if info.GetArchiveTime() != nil {
-		menuItem(m, icon.ArchiveRestore, "取回").OnClick(func() { sb.setArchived(n.ID, info, false) })
-	} else {
-		menuItem(m, icon.Archive, "归档").OnClick(func() { sb.setArchived(n.ID, info, true) })
-	}
-	menuItem(m, icon.Copy, "复制会话 ID").OnClick(func() { sb.copyText(key.Session, "已复制会话 ID") })
-	// The session's own checkout; none when its workspace was removed under it.
-	root := info.GetWorktreePath()
-	if root == "" {
-		for _, w := range n.Workspaces.Peek() {
-			if w.GetName() == info.GetWorkspace() {
-				root = w.GetPath()
-			}
+		it := menuItem(m, a.Icon, a.Label).Disabled(a.Disabled).OnClick(a.Run)
+		if a.Destructive {
+			it.Style(menuDanger)
 		}
 	}
-	if root != "" {
-		menuItem(m, icon.Folder, "复制工作目录").OnClick(func() { sb.copyText(root, "已复制工作目录") })
-		if sb.canOpenIn() {
-			menuItem(m, icon.CodeXml, "在 "+editors[sb.set.Editor.Peek()]+" 中打开").OnClick(func() { sb.hooks.OpenIn(n.ID, root) })
-		}
-	}
-	if info.GetAgent() != "discussion" {
-		usable := false
-		for _, a := range n.Agents.Peek() {
-			usable = usable || a.GetId() == info.GetAgent() && a.GetUnavailableReason() == ""
-		}
-		menuItem(m, icon.SquareTerminal, "在终端打开原版 CLI").Disabled(!usable).OnClick(func() {
-			sb.openTerminal(n.ID, &nodev1.CreateTerminalRequest{Workspace: info.GetWorkspace(), Agent: info.GetAgent()})
-		})
-	}
-	separator(m)
-	menuItem(m, icon.Trash2, "删除会话").Style(menuDanger).OnClick(func() { sb.remove(n.ID, info) })
-}
-
-// update changes a session, and puts what the node answered in the model;
-// title says what failed.
-func (sb *side) update(node, title string, req *nodev1.UpdateSessionRequest, then func()) {
-	var res *nodev1.UpdateSessionResponse
-	sb.attempt(title, func(ctx context.Context) (err error) {
-		res, err = sb.act.Node(node).Sessions.UpdateSession(ctx, req)
-		return err
-	}, func() {
-		sb.act.PutSession(node, res.GetSession())
-		if then != nil {
-			then()
-		}
-	})
-}
-
-func (sb *side) setPinned(node string, info *nodev1.Session, pinned bool) {
-	title := "无法取消置顶"
-	if pinned {
-		title = "无法置顶"
-	}
-	sb.update(node, title, &nodev1.UpdateSessionRequest{Name: info.GetName(), Pinned: proto.Bool(pinned)}, nil)
-}
-
-// setArchived archives the session or brings it back. Archiving offers to
-// undo: in the footer when it is on screen, else in a toast.
-func (sb *side) setArchived(node string, info *nodev1.Session, archived bool) {
-	title := "无法取回"
-	if archived {
-		title = "无法归档"
-	}
-	sb.update(node, title, &nodev1.UpdateSessionRequest{Name: info.GetName(), Archived: proto.Bool(archived)}, func() {
-		if !archived || sb.undo.Offer(node, info) {
-			return
-		}
-		toast.Show(sb.c, toast.Toast{Title: "已归档「" + info.GetTitle() + "」", Tone: toast.Success, Action: "撤销",
-			OnAction: func() { sb.setArchived(node, info, false) }})
-	})
-}
-
-// undoArchive brings back the session archived last, while its undo is on
-// offer.
-func (sb *side) undoArchive() {
-	if o := sb.undo.Take(); o != nil {
-		sb.setArchived(o.Node, o.Session, false)
-	}
-}
-
-func (sb *side) regenerate(node string, info *nodev1.Session) {
-	var res *nodev1.RegenerateSessionTitleResponse
-	sb.attempt("无法自动生成标题", func(ctx context.Context) (err error) {
-		res, err = sb.act.Node(node).Sessions.RegenerateSessionTitle(ctx, &nodev1.RegenerateSessionTitleRequest{Name: info.GetName()})
-		return err
-	}, func() {
-		sb.act.PutSession(node, res.GetSession())
-		toast.Show(sb.c, toast.Toast{Title: "会话标题已更新", Description: res.GetSession().GetTitle(), Tone: toast.Success, Duration: copiedFor})
-	})
-}
-
-// remove deletes the session once the person confirmed, when the settings
-// ask to.
-func (sb *side) remove(node string, info *nodev1.Session) {
-	del := func(removeWorktree bool) {
-		sb.attempt("无法删除会话", func(ctx context.Context) error {
-			_, err := sb.act.Node(node).Sessions.DeleteSession(ctx, &nodev1.DeleteSessionRequest{Name: info.GetName(), RemoveWorktree: removeWorktree})
-			return err
-		}, nil)
-	}
-	if !sb.set.ConfirmDelete.Peek() && info.GetWorktreePath() == "" {
-		del(false)
-		return
-	}
-	what, about := "会话", "对话记录会一起删除，无法恢复。"
-	if info.GetAgent() == "discussion" {
-		what, about = "讨论室", "讨论室记录会被删除，参与者的子会话将保留并自动归档。"
-	}
-	r := toast.Request{Title: "删除" + what + "「" + info.GetTitle() + "」？", Description: about, Action: "删除", Destructive: true}
-	if info.GetWorktreePath() != "" {
-		r.Option = &toast.Option{Label: "同时清理 Git Worktree 目录", Description: "仅在无未提交改动时安全移除（" + cmp.Or(info.GetWorktreeBranch(), info.GetWorktreePath()) + "）"}
-	}
-	toast.ConfirmWithOption(sb.c, r, func(yes, removeWorktree bool) {
-		if yes {
-			del(removeWorktree)
-		}
-	})
 }
 
 // openTerminal opens a terminal and shows it.

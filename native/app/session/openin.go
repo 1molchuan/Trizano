@@ -238,4 +238,11 @@ func OpenIn(c *ui.Context, key state.SessionKey) {
 	h.openIn(editorOf(h.set.Editor.Peek()), n, root)
 }
 
+// OpenPath opens a directory of a node in this device's editor, as the
+// sidebar's menus do for a workspace.
+func OpenPath(c *ui.Context, node, path string) {
+	h := hosts[c]
+	h.openIn(editorOf(h.set.Editor.Peek()), nodeOf(h.m, node), path)
+}
+
 func itoa(n int) string { return strconv.Itoa(n) }
