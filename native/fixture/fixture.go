@@ -179,16 +179,15 @@ func (a *actions) connect() {
 	vps.RateLimits.Set(vpsLimits(now))
 	m.Nodes.Set([]*state.Node{mac, vps, home})
 	m.Me.Set(&hubv1.Device{Name: "devices/d1", Title: "Trizano Native", Kind: hubv1.DeviceKind_DEVICE_KIND_DEVICE_KEY})
-	m.Pairings.Set([]*hubv1.Pairing{{
-		Pairing: "p1", Title: "Safari · iPad", Kind: hubv1.DeviceKind_DEVICE_KIND_PASSKEY, Code: "482913", RemoteAddr: "192.0.2.14:49822", Proven: true,
-		ExpireTime: timestamppb.New(now.Add(5 * time.Minute)),
-	}})
 	m.NotifyChannels.Set([]*hubv1.NotifyChannel{{
 		Name: "channels/c1", Title: "Telegram", Enabled: true, Plugin: "telegram", Bot: "@trizano_bot",
 		Events: []hubv1.NoticeKind{hubv1.NoticeKind_NOTICE_KIND_INPUT, hubv1.NoticeKind_NOTICE_KIND_FAILED},
 	}})
 	m.HubUpdate.Set(&hubv1.HubUpdate{CurrentVersion: "0.13.0"})
-	a.requests(now)
+	m.Entries.Set([]*hubv1.Entry{
+		{Name: "entries/mac-mini", Title: "Mac mini", Origin: "https://mac-mini.example.net"},
+		{Name: "entries/vps", Title: "VPS", Origin: "https://vps.example.com:8443"},
+	})
 	m.Stream.Set(state.Live)
 }
 

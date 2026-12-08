@@ -41,6 +41,7 @@ func main() {
 	route := flag.String("route", "/", "the route to show, as /s/mac-mini/s1")
 	open := flag.String("open", "", "the session to show, as node/session: -route /s/node/session")
 	confirm := flag.Bool("confirm", false, "a question over the page")
+	requests := flag.Bool("requests", false, "a device and a node asking to be let in")
 	toasts := flag.Bool("toasts", false, "a toast of each kind")
 	w := flag.Float64("w", 1200, "width in DIPs")
 	h := flag.Float64("h", 800, "height in DIPs")
@@ -67,6 +68,7 @@ func main() {
 	}
 	var c *ui.Context
 	var n *nav.Nav
+	var m *state.App
 	tt := ui.NewTester(func() {
 		theme.UseIn(st, settings.New(st))
 		if *pairing || *pair {
@@ -74,7 +76,7 @@ func main() {
 			return
 		}
 		c, n = ui.Current(), nav.Use()
-		m := state.New()
+		m = state.New()
 		if *md {
 			markdownPage(m, fixture.NewInstant(m))
 			return
@@ -83,6 +85,9 @@ func main() {
 	}, float32(*w), float32(*h))
 	if !*pairing && !*pair {
 		n.Go(nav.Parse(*route))
+	}
+	if *requests {
+		fixture.Requests(m, time.Now())
 	}
 	if *confirm {
 		toast.Confirm(c, toast.Request{

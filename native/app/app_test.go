@@ -13,6 +13,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/connect"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/nav"
+	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/client"
 	"github.com/1molchuan/trizano/native/fixture"
@@ -149,6 +150,33 @@ func TestNarrowWindowOpensTheSidebarAsADrawer(t *testing.T) {
 		t.Fatalf("session shown: %q", tt.Texts())
 	}
 	at(t, n, "/s/mac-mini/s1")
+}
+
+func TestDraggingItsLineResizesTheSidebar(t *testing.T) {
+	var st *store.Store
+	tt, _, _ := win(t, 1200, 800, func() { st = store.Use() })
+	// The width kept is no concern of the tests after this one.
+	t.Cleanup(func() { st.Local.Remove(sidebarWidthKey) })
+	kept := func() string { text, _ := st.Local.Get(sidebarWidthKey); return text }
+	line, ok := tt.Find("调整侧栏宽度")
+	if !ok || line.X != theme.SidebarWidth {
+		t.Fatalf("the line is at %v, want the sidebar's 256", line)
+	}
+	from := ui.Point{X: line.X, Y: 400}
+	// Wider by the drag, and kept; no narrower than 13rem, and no wider than
+	// leaves the page 40rem.
+	tt.Drag(from, ui.Point{X: from.X + 44, Y: 400})
+	if line, _ = tt.Find("调整侧栏宽度"); line.X != 300 || kept() != "300" {
+		t.Fatalf("dragged to %v, kept %q", line.X, kept())
+	}
+	tt.Drag(ui.Point{X: 300, Y: 400}, ui.Point{X: 40, Y: 400})
+	if line, _ = tt.Find("调整侧栏宽度"); line.X != sidebarMin {
+		t.Errorf("dragged in to %v, want %v", line.X, sidebarMin)
+	}
+	tt.Drag(ui.Point{X: sidebarMin, Y: 400}, ui.Point{X: 900, Y: 400})
+	if line, _ = tt.Find("调整侧栏宽度"); line.X > 1200-mainMin {
+		t.Errorf("dragged out to %v, the page keeps %v", line.X, mainMin)
+	}
 }
 
 func TestSidebarShortcutWorksInTheComposerButNotInATerminal(t *testing.T) {

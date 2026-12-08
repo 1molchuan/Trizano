@@ -6,6 +6,7 @@ package app
 
 import (
 	"slices"
+	"strconv"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -38,17 +39,26 @@ import (
 )
 
 // sidebarOpenKey is where the web keeps whether the sidebar shows, "true"
-// or "false".
-const sidebarOpenKey = "trizano:sidebar-open"
+// or "false", and sidebarWidthKey how wide it is dragged, in DIPs.
+const (
+	sidebarOpenKey  = "trizano:sidebar-open"
+	sidebarWidthKey = "trizano:sidebar-width"
+)
+
+const (
+	// sidebarMin is the least the sidebar is dragged to, 13rem, and mainMin
+	// the room the page keeps beside it, 40rem (SIDEBAR_MIN_WIDTH,
+	// MAIN_MIN_WIDTH).
+	sidebarMin, mainMin = 208, 640
+)
 
 var (
 	window = s.Of(s.Width(s.Fill), s.Height(s.Fill), theme.Body, s.Background(s.Palette.Background))
 	row    = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Grow(1), s.MinHeight(0))
-	// The sidebar is a pane of its own color, a line at its right while the
-	// page shows beside it.
-	sideBox = s.Of(s.MinHeight(0), s.Background(theme.Sidebar))
-	side    = s.Of(sideBox, s.Width(theme.SidebarWidth), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(theme.SidebarBorder))
-	main    = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+	// The sidebar is a pane of its own color, the line that drags its width
+	// at its right while the page shows beside it.
+	side = s.Of(s.MinHeight(0), s.Background(theme.Sidebar), s.NoShrink(true))
+	main = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
 	// A phone's sidebar is a drawer: calc(100vw - 3rem) wide, at most 20rem.
 	drawer = s.Of(s.Background(theme.Sidebar), s.BorderWidth(0, 1, 0, 0), s.BorderColor(theme.SidebarBorder))
 	// A page without its view yet, as the web's NotFound: its words muted,
@@ -181,11 +191,33 @@ func View(m *state.App, act state.Actions) {
 		}
 	}, nil)
 
+	// The sidebar's width, as it was dragged last; what was stored and reads
+	// as no number is the 16rem it starts at, as the web's readNumber.
+	width := float32(theme.SidebarWidth)
+	if text, ok := st.Local.Get(sidebarWidthKey); ok {
+		if v, err := strconv.ParseFloat(text, 32); err == nil {
+			width = max(sidebarMin, float32(v))
+		}
+	}
+	live := ui.NewSignal(width)
+	// A drag takes the sidebar no narrower than sidebarMin, and stops where
+	// the page would have less than mainMin.
+	drag := func(offset float32) {
+		if next := max(sidebarMin, width+offset); size.Peek().Width-next >= mainMin {
+			live.Set(next)
+		}
+	}
+
 	n.View(func() {
 		ui.Row().Style(window, row).Children(func() {
-			ui.Column().Style(side).Hidden(func() bool { return !sh.beside() }).Children(func() {
+			ui.Column().Style(side, s.Width(func() s.Length { return s.Px(live.Get()) })).Hidden(func() bool { return !sh.beside() }).Children(func() {
 				sidebar.View(m, act, sh.sidebarHooks(c))
 			})
+			panes.Handle(true, "调整侧栏宽度", drag, func(offset float32) {
+				drag(offset)
+				width = live.Peek()
+				st.Local.Set(sidebarWidthKey, strconv.FormatFloat(float64(width), 'f', -1, 32))
+			}).Hidden(func() bool { return !sh.beside() })
 			ui.Column().Style(main).Children(func() {
 				sh.banner(m)
 				ui.DynamicOn(sh.page.Get, func(p page) { sh.show(m, act, p) })

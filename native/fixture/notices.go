@@ -8,6 +8,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
 )
@@ -15,19 +16,20 @@ import (
 // EnrollmentCode is the code the sample node enrollment is approved with.
 const EnrollmentCode = "246810"
 
-// requests are the samples of what waits for the owner, as a hub lists them:
-// a device that proved its key, a node, and the roster's entries.
-func (a *actions) requests(now time.Time) {
-	a.m.NodeEnrollments.Set([]*hubv1.NodeEnrollment{{
+// Requests adds to the samples what waits for the owner, as a hub lists it:
+// a device that proved its key, and a node. Call it as the samples arrived,
+// outside a view's body.
+func Requests(m *state.App, now time.Time) {
+	m.Pairings.Set([]*hubv1.Pairing{{
+		Pairing: "p1", Title: "Safari · iPad", Kind: hubv1.DeviceKind_DEVICE_KIND_PASSKEY, Code: "482913", RemoteAddr: "192.0.2.14:49822", Proven: true,
+		ExpireTime: timestamppb.New(now.Add(5 * time.Minute)),
+	}})
+	m.NodeEnrollments.Set([]*hubv1.NodeEnrollment{{
 		Enrollment: "e1", Title: "build-box", Code: EnrollmentCode, RemoteAddr: "203.0.113.7:51234", Proven: true,
 		ExpireTime: timestamppb.New(now.Add(5 * time.Minute)), KeyFingerprint: "SHA256:3f1c9a",
 		Metadata: &hubv1.NodeIdentityMetadata{Hostname: "build-box", User: "ci", Os: "linux", Arch: "amd64"},
 		Role:     hubv1.EnrollmentRole_ENROLLMENT_ROLE_NODE,
 	}})
-	a.m.Entries.Set([]*hubv1.Entry{
-		{Name: "entries/mac-mini", Title: "Mac mini", Origin: "https://mac-mini.example.net"},
-		{Name: "entries/vps", Title: "VPS", Origin: "https://vps.example.com:8443"},
-	})
 }
 
 // devices is the DeviceService of the sample hub: a decision takes the

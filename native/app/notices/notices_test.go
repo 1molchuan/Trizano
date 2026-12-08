@@ -197,6 +197,8 @@ func newRig(t *testing.T, w, h float32) *rig {
 	r.tt.SetLocale(theme.Locale)
 	t.Cleanup(r.tt.Close)
 	r.tt.Frame()
+	fixture.Requests(r.m, time.Now())
+	r.tt.Frame()
 	return r
 }
 
