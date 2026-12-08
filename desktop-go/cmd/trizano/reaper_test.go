@@ -19,10 +19,13 @@ type dirtyTestNative struct {
 	reaper *windowReaper
 }
 
-func (dirtyTestNative) OpenExternal(string) error                              { return nil }
-func (dirtyTestNative) SetBadge(uint32, uint32)                                {}
-func (dirtyTestNative) Notify(string, string, string, bool) error              { return nil }
-func (dirtyTestNative) DismissNotification(string)                             {}
+func (dirtyTestNative) OpenExternal(string) error                 { return nil }
+func (dirtyTestNative) OpenPath(string) error                     { return nil }
+func (dirtyTestNative) ShowItemInFolder(string)                   {}
+func (dirtyTestNative) OpenWith(string) error                     { return nil }
+func (dirtyTestNative) SetBadge(uint32, uint32)                   {}
+func (dirtyTestNative) Notify(string, string, string, bool) error { return nil }
+func (dirtyTestNative) DismissNotification(string)                {}
 func (dirtyTestNative) NotificationPermission() (desktop.NotificationPermission, error) {
 	return desktop.PermissionGranted, nil
 }
@@ -42,10 +45,10 @@ func (dirtyTestStandalone) Status(cfg store.StandaloneConfig) store.StandaloneSt
 func (dirtyTestStandalone) Start(_ context.Context, port uint16, _ bool) (uint16, error) {
 	return port, nil
 }
-func (dirtyTestStandalone) Stop()                            {}
-func (dirtyTestStandalone) StopNode(context.Context) error   { return nil }
+func (dirtyTestStandalone) Stop()                                     {}
+func (dirtyTestStandalone) StopNode(context.Context) error            { return nil }
 func (dirtyTestStandalone) AutoApprove(context.Context, string) error { return nil }
-func (dirtyTestStandalone) RunningTurns(context.Context) int { return 0 }
+func (dirtyTestStandalone) RunningTurns(context.Context) int          { return 0 }
 
 func TestDirtyDelaysWindowDestroyUntilClean(t *testing.T) {
 	origDelay := hideDestroyDelay
