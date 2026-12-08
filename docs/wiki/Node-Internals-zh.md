@@ -58,7 +58,7 @@ flowchart LR
 | `browser/profile/` | 托管无头 Chromium 的持久化用户配置目录 |
 | `scripts.json` | 节点级共享脚本清单，对本节点所有工作区生效 |
 
-守护进程启动时还会合并登录环境的 `PATH`（Unix 读取交互式登录 shell 的 `$PATH`，Windows 读取注册表系统与用户 `Path`），并将托管技能 `trizano-delegation` 写入 `~/.claude/skills` 与 `~/.agents/skills`。
+守护进程启动时（以及 `ListAgents(refresh=true)` 重新探测时）会读取整个登录环境（Unix 通过交互式登录 shell 执行隐藏子命令 `dump-env`，Windows 调用 `CreateEnvironmentBlock` 取当前用户新开程序会得到的环境：注册表里系统与用户的变量加会话变量）并合并进自身进程环境：其余变量以登录环境优先，`PATH` 按原有规则合并（WSL 中 Windows 路径置后）且永不删除，跳过进程专属变量（`PWD`、`OLDPWD`、`SHLVL`、`_`、`TERM`、`COLUMNS`、`LINES`、`PS1`、`PS2`、`TMUX`、`TMUX_PANE` 及 `SSH_*`、`TRIZANO_*`），上次采纳后从登录环境消失的变量会被删除（启动继承但从未采纳的变量保持不变），已在运行的会话不受影响。启动时还会将托管技能 `trizano-delegation` 写入 `~/.claude/skills` 与 `~/.agents/skills`。
 
 ## 两个 Unix Socket 与权限隔离
 

@@ -2,49 +2,21 @@
 
 package node
 
-import (
-	"errors"
-	"strings"
+import "golang.org/x/sys/windows"
 
-	"golang.org/x/sys/windows/registry"
-)
-
-// loginPath returns the PATH Windows gives a program started now: the
-// system's directories, then the user's, as the registry holds them. CLI
-// installers add their directories there, and a running process never sees
-// the change.
-func loginPath() (string, error) {
-	var lists []string
-	for _, k := range []struct {
-		root registry.Key
-		path string
-	}{
-		{registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\Session Manager\Environment`},
-		{registry.CURRENT_USER, `Environment`},
-	} {
-		list, err := registryPath(k.root, k.path)
-		if err != nil {
-			return "", err
-		}
-		lists = append(lists, list)
+// loginEnv returns the environment Windows gives a program the user starts
+// now: CreateEnvironmentBlock reads the system and user variables from the
+// registry (where installers and setx write them) and adds the per-session
+// ones, with Path the system's directories followed by the user's.
+func loginEnv(_ map[string]bool) (map[string]string, error) {
+	var token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY|windows.TOKEN_DUPLICATE, &token); err != nil {
+		return nil, err
 	}
-	return strings.Join(lists, ";"), nil
-}
-
-// registryPath reads the Path value of an environment key, expanding the
-// variables in it; a key without one has no directories.
-func registryPath(root registry.Key, path string) (string, error) {
-	key, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
+	defer token.Close()
+	env, err := token.Environ(false)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	defer key.Close()
-	list, _, err := key.GetStringValue("Path")
-	if errors.Is(err, registry.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return registry.ExpandString(list)
+	return parseEnviron(env), nil
 }
