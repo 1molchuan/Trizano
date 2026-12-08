@@ -113,3 +113,19 @@ var (
 	// PanelSM is --shadow-panel-sm, below the timeline's floating pill.
 	PanelSM = s.Shadow(s.BoxShadow{Spread: 1, Color: s.Palette.Border}, s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(11, 11, 11, 0.06)}, s.BoxShadow{Y: 2, Blur: 8, Color: ShadowColor})
 )
+
+// More tokens of the sidebar's: --info-surface; the undo bar's face,
+// --sidebar-foreground at 7% over --sidebar; the "待更新" badge's,
+// --warning at 8% (16% dark); and the count of a parent's children waiting,
+// amber-500 at 18% (amber-300 dark).
+var (
+	InfoSurface  = prop("--info-surface")
+	SidebarUndo  = dyn(func(v Vars, _ bool) s.Color { return v.Color("--foreground").Alpha(0.07).Over(v.Color("--sidebar")) })
+	WarningBadge = dyn(func(v Vars, dark bool) s.Color {
+		if dark {
+			return v.Color("--warning").Alpha(0.16)
+		}
+		return v.Color("--warning").Alpha(0.08)
+	})
+	WaitingBadge = s.LightDark(tw(76.9, 0.188, 70.08).Alpha(0.18), tw(87.9, 0.169, 91.605).Alpha(0.18))
+)

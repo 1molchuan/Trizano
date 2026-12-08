@@ -4,6 +4,7 @@ package fixture
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	"github.com/egoist/mygo/ui"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -530,7 +532,7 @@ func (images) RoundTrip(req *http.Request) (*http.Response, error) {
 // other methods of these, panic when called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{URL: hubURL + "/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}}
+	return &state.NodeClients{URL: hubURL + "/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}}
 }
 
 // RoundTrip is the hub's HTTP for the nodes' attachments: a POST to
@@ -689,6 +691,15 @@ func (s sessions) DeleteSession(_ context.Context, req *nodev1.DeleteSessionRequ
 	return &nodev1.DeleteSessionResponse{}, nil
 }
 
+// RegenerateSessionTitle names the session after its first message.
+func (s sessions) RegenerateSessionTitle(_ context.Context, req *nodev1.RegenerateSessionTitleRequest) (*nodev1.RegenerateSessionTitleResponse, error) {
+	se := s.a.m.Session(state.KeyOf(s.n.ID, req.GetName()))
+	info := proto.Clone(se.Info.Peek()).(*nodev1.Session)
+	info.Title, info.UpdateTime = "把时间线换成原生列表", timestamppb.Now()
+	se.Info.Set(info)
+	return &nodev1.RegenerateSessionTitleResponse{Session: info}, nil
+}
+
 // GetSessionView answers with the timeline as Watch loads it.
 func (s sessions) GetSessionView(_ context.Context, req *nodev1.GetSessionViewRequest) (*nodev1.GetSessionViewResponse, error) {
 	se := s.a.m.Session(state.KeyOf(s.n.ID, req.GetName()))
@@ -773,4 +784,84 @@ func (s sessions) UpdateQueuedMessage(_ context.Context, req *nodev1.UpdateQueue
 // ListSkills answers a skill of every workspace's.
 func (s sessions) ListSkills(context.Context, *nodev1.ListSkillsRequest) (*nodev1.ListSkillsResponse, error) {
 	return &nodev1.ListSkillsResponse{Skills: []*nodev1.Skill{{Name: "trizano-delegation", Description: "委派子任务给其他智能体", Source: "global"}}}, nil
+}
+
+// DeleteWorkspace refuses a workspace that has sessions, as a node does.
+func (w workspaces) DeleteWorkspace(_ context.Context, req *nodev1.DeleteWorkspaceRequest) (*nodev1.DeleteWorkspaceResponse, error) {
+	for _, se := range w.n.Sessions.Peek() {
+		if se.Info.Peek().GetWorkspace() == req.GetName() {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, "工作区里还有会话")
+		}
+	}
+	w.n.Workspaces.Set(slices.DeleteFunc(slices.Clone(w.n.Workspaces.Peek()), func(ws *nodev1.Workspace) bool { return ws.GetName() == req.GetName() }))
+	return &nodev1.DeleteWorkspaceResponse{}, nil
+}
+
+// terminals is the TerminalService of a node of the fixture's.
+type terminals struct {
+	nodev1connect.TerminalServiceClient
+	a *actions
+	n *state.Node
+}
+
+func (t terminals) CreateTerminal(_ context.Context, req *nodev1.CreateTerminalRequest) (*nodev1.CreateTerminalResponse, error) {
+	t.a.next++
+	info := &nodev1.Terminal{
+		Name: fmt.Sprintf("terminals/n%d", t.a.next), Workspace: req.GetWorkspace(), Agent: req.GetAgent(), Title: cmp.Or(req.GetAgent(), "zsh"),
+		State: nodev1.TerminalState_TERMINAL_STATE_RUNNING, CreateTime: timestamppb.Now(),
+	}
+	t.n.Terminals.Set(append(slices.Clip(t.n.Terminals.Peek()), state.NewNamed(info)))
+	return &nodev1.CreateTerminalResponse{Terminal: info}, nil
+}
+
+func (t terminals) UpdateTerminal(_ context.Context, req *nodev1.UpdateTerminalRequest) (*nodev1.UpdateTerminalResponse, error) {
+	for _, term := range t.n.Terminals.Peek() {
+		if term.Name == req.GetName() {
+			info := proto.Clone(term.Info.Peek()).(*nodev1.Terminal)
+			info.Title = req.GetTitle()
+			term.Info.Set(info)
+			return &nodev1.UpdateTerminalResponse{Terminal: info}, nil
+		}
+	}
+	return nil, connect.NewError(connect.CodeNotFound, "没有这个终端")
+}
+
+// KillTerminal ends the terminal, which goes from the list.
+func (t terminals) KillTerminal(_ context.Context, req *nodev1.KillTerminalRequest) (*nodev1.KillTerminalResponse, error) {
+	t.n.Terminals.Set(slices.DeleteFunc(slices.Clone(t.n.Terminals.Peek()), func(term *state.Terminal) bool { return term.Name == req.GetName() }))
+	return &nodev1.KillTerminalResponse{}, nil
+}
+
+// Sidebar adds to the samples what else the sidebar shows: a child that s1
+// delegated, running for 95 s; a branch of s1's own; six older sessions in
+// the VPS's site, for its 更多; a revision of s5's, for the test to mark
+// seen before it, and its making 50 hours ago, for a sort by creation; and when the offline machine was last seen, today at
+// 09:05; all of it as of now. Call it as the samples arrived, outside a
+// view's body.
+func Sidebar(m *state.App, now time.Time) {
+	nodes := m.Nodes.Peek()
+	mac, vps, home := nodes[0], nodes[1], nodes[2]
+	s1 := mac.Sessions.Peek()[0]
+	info := proto.Clone(s1.Info.Peek()).(*nodev1.Session)
+	info.WorktreeBranch, info.WorktreePath = "feat/native", "/Users/me/trizano-native"
+	s1.Info.Set(info)
+	mac.PutSession(&nodev1.Session{
+		Name: "sessions/c1", Workspace: "workspaces/trizano", Agent: "codex", Title: "调研虚拟列表",
+		State: nodev1.SessionState_SESSION_STATE_RUNNING, Parent: &nodev1.SessionParent{Session: "sessions/s1"},
+		CreateTime: timestamppb.New(now.Add(-2 * time.Minute)), UpdateTime: timestamppb.New(now.Add(-30 * time.Second)), TurnStartTime: timestamppb.New(now.Add(-95 * time.Second)),
+	})
+	for i := range 6 {
+		age := time.Duration(i+3) * time.Hour
+		vps.PutSession(&nodev1.Session{
+			Name: fmt.Sprintf("sessions/o%d", i+1), Workspace: "workspaces/site", Agent: "claude", Title: fmt.Sprintf("旧会话 %d", i+1),
+			State: nodev1.SessionState_SESSION_STATE_IDLE, CreateTime: timestamppb.New(now.Add(-age - time.Hour)), UpdateTime: timestamppb.New(now.Add(-age)),
+		})
+	}
+	s5 := vps.Sessions.Peek()[0]
+	info = proto.Clone(s5.Info.Peek()).(*nodev1.Session)
+	info.Rev, info.CreateTime = 5, timestamppb.New(now.Add(-50*time.Hour))
+	s5.Info.Set(info)
+	seen := proto.Clone(home.Info.Peek()).(*hubv1.Node)
+	seen.LastSeenTime = timestamppb.New(time.Date(now.Year(), now.Month(), now.Day(), 9, 5, 0, 0, time.Local))
+	home.Info.Set(seen)
 }

@@ -49,9 +49,7 @@ var (
 	side    = s.Of(sideBox, s.Width(theme.SidebarWidth), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(theme.SidebarBorder))
 	main    = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
 	// A phone's sidebar is a drawer: calc(100vw - 3rem) wide, at most 20rem.
-	drawer   = s.Of(s.Background(theme.Sidebar), s.BorderWidth(0, 1, 0, 0), s.BorderColor(theme.SidebarBorder))
-	footer   = s.Of(s.Height(32), s.Padding(0, 8), s.Gap(6), s.Justify(s.End), s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.SidebarBorder), theme.Text2XS, s.TextColor(s.Palette.TextMuted))
-	streamOK = s.Background(s.Palette.Success)
+	drawer = s.Of(s.Background(theme.Sidebar), s.BorderWidth(0, 1, 0, 0), s.BorderColor(theme.SidebarBorder))
 	// A page without its view yet, as the web's NotFound: its words muted,
 	// a button under them, centered, gap-3 p-4.
 	notice = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(16))
@@ -177,8 +175,7 @@ func View(m *state.App, act state.Actions) {
 	n.View(func() {
 		ui.Row().Style(window, row).Children(func() {
 			ui.Column().Style(side).Hidden(func() bool { return !sh.beside() }).Children(func() {
-				sidebar.View(m, act)
-				stream(m)
+				sidebar.View(m, act, sh.sidebarHooks(c))
 			})
 			ui.Column().Style(main).Children(func() {
 				ui.DynamicOn(sh.page.Get, func(p page) { sh.show(m, act, p) })
@@ -187,8 +184,7 @@ func View(m *state.App, act state.Actions) {
 		// Narrow, the sidebar is a drawer over the page.
 		ui.Show(func() bool { return sh.drawer.Get() && !sh.wide.Get() }, func() {
 			panes.Drawer(panes.Left, "侧栏", s.Of(drawer, s.Width(func() s.Length { return s.Px(min(320, size.Get().Width-48)) })), func() { sh.drawer.Set(false) }, func() {
-				sidebar.View(m, act)
-				stream(m)
+				sidebar.View(m, act, sh.sidebarHooks(c))
 			})
 		})
 	})
@@ -327,29 +323,30 @@ func step(m *state.App, n *nav.Nav, by int) {
 	}
 }
 
-// stream is the state of the connection to the hub, at the foot of the
-// sidebar as the web's footer has it: a dot, and words while it is down.
-func stream(m *state.App) {
-	ui.Row().Style(footer).Children(func() {
-		ui.Box().Style(theme.Dot, s.Dynamic(func() s.Attr {
-			switch m.Stream.Get() {
-			case state.Live:
-				return streamOK
-			case state.Reconnecting:
-				return s.Background(s.Palette.Warning)
+// sidebarHooks are the sidebar's ways into what other packages do; those
+// still to come say so.
+func (sh *shell) sidebarHooks(c *ui.Context) sidebar.Hooks {
+	later := func() { migrating(c) }
+	sp := layout.UseSplit()
+	return sidebar.Hooks{
+		Shown: func() bool {
+			if sh.wide.Get() {
+				return sh.beside()
 			}
-			return s.Background(s.Palette.TextMuted)
-		}))
-		ui.Text(func() string {
-			switch m.Stream.Get() {
-			case state.Connecting:
-				return "连接中…"
-			case state.Reconnecting:
-				return "重连中…"
-			}
-			return ""
-		}).Hidden(func() bool { return m.Stream.Get() == state.Live })
-	})
+			return sh.drawer.Get()
+		},
+		OpenBeside: func(key state.SessionKey) { sp.OpenBeside(key.Node, "sessions/"+key.Session) },
+		// Full but for the session's own pane (SessionActions' splitFull).
+		SplitFull: func(key state.SessionKey) bool {
+			root := sp.Root.Peek()
+			return layout.CountLeaves(root) >= layout.MaxPanes && layout.FindSessionLeaf(root, key.Node, "sessions/"+key.Session) == nil
+		},
+		OpenIn:         func(string, string) { later() },
+		Knowledge:      func(string, *nodev1.Workspace) { later() },
+		Import:         func(string, *nodev1.Workspace) { later() },
+		Scripts:        func(string, *nodev1.Workspace) { later() },
+		TerminalWindow: func(string, string) { later() },
+	}
 }
 
 // timelineHooks are what the timeline asks of panes and dialogs still to
