@@ -370,7 +370,7 @@ func (v *view) assistant(sl *slot) {
 						OnClick(func() { v.h.Fork(turn()) }).Children(func() { icon.Of(icon.GitFork, 12) })
 				}
 				if ts := it.Value.Peek().GetCreateTime(); ts != nil {
-					ui.Text(func() string { return relative(ts.AsTime(), v.now.Get()) }).Style(ago)
+					ui.Text(func() string { return format.RelativeTime(ts.AsTime(), v.now.Get()) }).Style(ago)
 				}
 			})
 		})

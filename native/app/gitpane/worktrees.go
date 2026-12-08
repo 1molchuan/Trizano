@@ -9,6 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/git"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
@@ -17,7 +18,6 @@ import (
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/sidebar"
 	"github.com/1molchuan/trizano/native/app/theme"
-	"github.com/1molchuan/trizano/native/app/usage"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -308,7 +308,7 @@ func worktreeCard(p panes.Props, wt *nodev1.Worktree, o worktreeCardOf) {
 				}
 				ui.Text(cmp.Or(wt.GetHeadSubject(), "（无提交说明）")).Style(oneLine, s.Grow(1), s.TextColor(s.Palette.Text.Alpha(0.85)))
 				if t := wt.GetHeadTime(); t != nil {
-					ui.Text(usage.FormatRelativeTime(t.AsTime(), c.Now())).Style(s.FontSize(11), tnum, noShrink).
+					ui.Text(format.RelativeTime(t.AsTime(), c.Now())).Style(s.FontSize(11), tnum, noShrink).
 						Tooltip(t.AsTime().Local().Format("2006/1/2 15:04:05"))
 				}
 			})

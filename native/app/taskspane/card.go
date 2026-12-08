@@ -3,7 +3,6 @@ package taskspane
 import (
 	"context"
 	"fmt"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/markdown"
@@ -167,7 +167,7 @@ func (v *pane) card(t *state.Task) {
 		}
 		b.WriteString(" · " + took())
 		if agent && tokens() > 0 {
-			b.WriteString(" · " + formatTokens(tokens()) + " tokens")
+			b.WriteString(" · " + format.Tokens(tokens()) + " tokens")
 		}
 		if agent && toolUses() > 0 {
 			fmt.Fprintf(&b, " · %d 次工具调用", toolUses())
@@ -260,18 +260,6 @@ func (v *pane) stopButton(t *state.Task) {
 			}
 		})
 	}).Children(func() { ui.Text("停止此任务") })
-}
-
-// formatTokens is 12,345 below ten thousand, 1.2万 above (formatTokens).
-func formatTokens(n int64) string {
-	if n < 10_000 {
-		out := strconv.FormatInt(n, 10)
-		for i := len(out) - 3; i > 0; i -= 3 {
-			out = out[:i] + "," + out[i:]
-		}
-		return out
-	}
-	return strconv.FormatFloat(math.Round(float64(n)/1000)/10, 'f', -1, 64) + "万"
 }
 
 // shimmer is the web's shimmer over the label of what is live: faded and

@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/knowledge"
 	"github.com/1molchuan/trizano/native/app/layout"
@@ -24,7 +25,6 @@ import (
 	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/theme"
-	"github.com/1molchuan/trizano/native/app/usage"
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -409,5 +409,5 @@ func since(t *timestamppb.Timestamp) string {
 	if t == nil {
 		return ""
 	}
-	return usage.FormatRelativeTime(t.AsTime(), time.Now())
+	return format.RelativeTime(t.AsTime(), time.Now())
 }

@@ -12,6 +12,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/git"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
@@ -20,7 +21,6 @@ import (
 	"github.com/1molchuan/trizano/native/app/sidebar"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
-	"github.com/1molchuan/trizano/native/app/usage"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -532,7 +532,7 @@ func graphRow(c *nodev1.Commit, r git.GraphRow, remotes map[string]bool, o graph
 		ui.Text(c.GetShortSha()).Style(smallMuted, theme.Mono, tnum)
 		ui.Text(c.GetAuthor()).Style(smallMuted, s.MaxWidth(80), s.SingleLine(true), s.MinWidth(0)).Tooltip(c.GetAuthor())
 		if c.GetTime() != nil {
-			ui.Text(usage.FormatRelativeTime(c.GetTime().AsTime(), o.now)).Style(smallMuted, tnum)
+			ui.Text(format.RelativeTime(c.GetTime().AsTime(), o.now)).Style(smallMuted, tnum)
 		}
 	})
 }

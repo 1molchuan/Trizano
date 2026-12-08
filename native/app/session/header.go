@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/git"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
@@ -397,7 +398,7 @@ func statusPill(m *state.App, key state.SessionKey, n *state.Node, se *state.Ses
 				var stop func()
 				var tick func()
 				tick = func() {
-					label.Set(look.Label + " " + liveDuration(c.Now().Sub(start.AsTime())))
+					label.Set(look.Label + " " + format.LiveDuration(c.Now().Sub(start.AsTime())))
 					stop = c.After(time.Second, tick)
 				}
 				tick()
@@ -408,19 +409,6 @@ func statusPill(m *state.App, key state.SessionKey, n *state.Node, se *state.Ses
 			})
 		})
 	})
-}
-
-// liveDuration is a running turn's time, "2m 14s" (formatLiveDuration).
-func liveDuration(d time.Duration) string {
-	sec := max(0, int(d.Seconds()))
-	min, hours := sec/60, sec/3600
-	switch {
-	case hours > 0:
-		return fmt.Sprintf("%dh %02dm", hours, min%60)
-	case min > 0:
-		return fmt.Sprintf("%dm %02ds", min, sec%60)
-	}
-	return fmt.Sprintf("%ds", sec)
 }
 
 // gitChanges is the "+N −M" and "↑ahead ↓behind" chip of the session's
