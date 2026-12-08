@@ -92,7 +92,7 @@ func subagentOverlay(m *state.App, act state.Actions, key state.SessionKey, hook
 func overlayFrame(title func() string, running func() bool, expand, close func(), body func()) {
 	ui.Row().Style(overHead).Children(func() {
 		ui.Row().Style(s.Gap(8), s.MinWidth(0)).Children(func() {
-			ui.Show(running, subSpinner)
+			ui.Show(running, func() { icon.SubagentSpinner(14, s.Palette.TextMuted) })
 			ui.Text(title).Style(overTitle)
 		})
 		ui.Row().Style(s.Gap(2), s.NoShrink(true)).Children(func() {

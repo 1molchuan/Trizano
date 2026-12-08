@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"connectrpc.com/connect/v2"
 	s "github.com/egoist/mygo/style"
@@ -202,8 +201,7 @@ func (sh *shell) memoryHead(scope *ui.Signal[nodev1.AgentMemoryScope], of func(n
 			ui.Spacer()
 			ui.Button("").Label("刷新记忆与规则").Tooltip("刷新").Style(theme.Ghost, theme.ButtonIconXS).OnClick(again).Children(func() {
 				ui.Show(func() bool { return mem().Loading }, func() {
-					spin := ui.Keyframes([]ui.Keyframe{{Value: 0}, {At: time.Second, Value: 360}}, ui.KeyframeOptions{Repeat: ui.RepeatForever})
-					icon.Of(icon.RefreshCw, 14).Style(ui.LivePose(ui.AnimatedPose{Rotate: spin}))
+					icon.Spinning(icon.RefreshCw, 14)
 				}, func() { icon.Of(icon.RefreshCw, 14) })
 			})
 		})

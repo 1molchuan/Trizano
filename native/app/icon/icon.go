@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"embed"
 	"hash/fnv"
+	"math"
 	"strings"
 	"time"
 
@@ -55,11 +56,16 @@ func Of(icon *ui.SVG, size float32) ui.Element {
 // spinTime is a turn of a spinner: Tailwind's animate-spin.
 const spinTime = time.Second
 
+// Spinning is an icon turning, size DIPs square (animate-spin).
+func Spinning(icon *ui.SVG, size float32) ui.Element {
+	turn := ui.Keyframes([]ui.Keyframe{{Value: 0}, {At: spinTime, Value: 360}}, ui.KeyframeOptions{Repeat: ui.RepeatForever})
+	return Of(icon, size).Style(ui.LivePose(ui.AnimatedPose{Rotate: turn}))
+}
+
 // Spinner is the web's: Loader2 turning, size DIPs square, named label for
 // assistive technology.
 func Spinner(size float32, label string) ui.Element {
-	turn := ui.Keyframes([]ui.Keyframe{{Value: 0}, {At: spinTime, Value: 360}}, ui.KeyframeOptions{Repeat: ui.RepeatForever})
-	return Of(LoaderCircle, size).Style(ui.LivePose(ui.AnimatedPose{Rotate: turn})).Label(label)
+	return Spinning(LoaderCircle, size).Label(label)
 }
 
 // subagentDots are where the six dots of SubagentSpinner are, in its box of
@@ -67,6 +73,21 @@ func Spinner(size float32, label string) ui.Element {
 var subagentDots = [6][2]float32{{4, 2.5}, {8, 2.5}, {8, 6}, {8, 9.5}, {4, 9.5}, {4, 6}}
 
 const subagentPulse, subagentStep = 2 * time.Second, 200 * time.Millisecond
+
+// PaintSubagentSpinner draws the six dots of a subagent running into box, as
+// SubagentSpinner shows them, where only a painter reaches, as in a line of
+// text; it asks for the next frame.
+func PaintSubagentSpinner(p *ui.Painter, box ui.Rect, color s.Color) {
+	now := p.Now()
+	for i, d := range subagentDots {
+		phase := float64(now.Add(-time.Duration(i)*subagentStep).UnixNano()%int64(subagentPulse)) / float64(subagentPulse)
+		// Opacity 1, 0.5 halfway, 1 again.
+		a := float32(1 - 0.5*(1-math.Abs(2*phase-1)))
+		const r = 1.05
+		p.Fill(ui.Rect{X: box.X + d[0] - r, Y: box.Y + d[1] - r, W: 2 * r, H: 2 * r}, color.Alpha(a), r)
+	}
+	p.AnimationFrame()
+}
 
 // SubagentSpinner is the six dots of a subagent running
 // (web/src/components/SubagentMarks.tsx), size DIPs square, in color.
