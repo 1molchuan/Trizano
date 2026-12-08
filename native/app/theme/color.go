@@ -27,6 +27,7 @@ var (
 	Clay                  = prop("--clay")
 	Info                  = prop("--info")
 	InfoForeground        = prop("--info-foreground")
+	InfoSurface           = prop("--info-surface")
 	DestructiveForeground = prop("--destructive-foreground")
 	WarningForeground     = prop("--warning-foreground")
 	ErrorSurface          = prop("--error-surface")
@@ -128,7 +129,6 @@ var (
 // --warning at 8% (16% dark); and the count of a parent's children waiting,
 // amber-500 at 18% (amber-300 dark).
 var (
-	InfoSurface  = prop("--info-surface")
 	SidebarUndo  = dyn(func(v Vars, _ bool) s.Color { return v.Color("--foreground").Alpha(0.07).Over(v.Color("--sidebar")) })
 	WarningBadge = dyn(func(v Vars, dark bool) s.Color {
 		if dark {

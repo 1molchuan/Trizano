@@ -29,6 +29,13 @@ func lucide(name string) *ui.SVG { return svg("lucide/" + name + ".svg") }
 // (web/src/components/SubagentMarks.tsx).
 var SubagentDone = svg("web/subagent-done.svg")
 
+// ZapFill is lucide's zap filled (fill-current), as Fast shows; CheckMark
+// the tick of a check box the web draws (PendingPromptPanel's Mark).
+var (
+	ZapFill   = svg("web/zap-fill.svg")
+	CheckMark = svg("web/check-mark.svg")
+)
+
 // The send button's arrow and the stop button's square, which
 // web/src/components/session/composer/SendButton.tsx draws.
 var (
@@ -53,6 +60,26 @@ const spinTime = time.Second
 func Spinner(size float32, label string) ui.Element {
 	turn := ui.Keyframes([]ui.Keyframe{{Value: 0}, {At: spinTime, Value: 360}}, ui.KeyframeOptions{Repeat: ui.RepeatForever})
 	return Of(LoaderCircle, size).Style(ui.LivePose(ui.AnimatedPose{Rotate: turn})).Label(label)
+}
+
+// subagentDots are where the six dots of SubagentSpinner are, in its box of
+// 12; each pulses (animate-pulse, 2 s) 200 ms after the one before.
+var subagentDots = [6][2]float32{{4, 2.5}, {8, 2.5}, {8, 6}, {8, 9.5}, {4, 9.5}, {4, 6}}
+
+const subagentPulse, subagentStep = 2 * time.Second, 200 * time.Millisecond
+
+// SubagentSpinner is the six dots of a subagent running
+// (web/src/components/SubagentMarks.tsx), size DIPs square, in color.
+func SubagentSpinner(size float32, color s.Color) ui.Element {
+	return ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Role(ui.RoleStatus).Label("子代理运行中").Children(func() {
+		k := size / 12
+		for i, d := range subagentDots {
+			beat := ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: subagentPulse / 2, Value: 0.5}, {At: subagentPulse, Value: 1}},
+				ui.KeyframeOptions{Repeat: ui.RepeatForever, Delay: time.Duration(i) * subagentStep, NonMotion: true})
+			ui.Box().Style(s.Position(s.Absolute), s.Left((d[0]-1.05)*k), s.Top((d[1]-1.05)*k), s.Width(2.1*k), s.Height(2.1*k), s.Radius(1.05*k),
+				s.Background(color), ui.LiveOpacity(beat))
+		}
+	})
 }
 
 // marks are the agents' marks, by agent id, but Antigravity's, a bitmap.

@@ -95,6 +95,29 @@ func Overlay(key state.SessionKey) *ui.Signal[*Subagent] {
 	return sig
 }
 
+// End is where the conversation of a session shows: Away while it is away
+// from its end, and ToEnd brings it back there. No conversation showing,
+// it is not away and ToEnd does nothing.
+type End struct {
+	Away  *ui.Signal[bool]
+	ToEnd func()
+}
+
+// ends are where the sessions' conversations show.
+var ends = map[state.SessionKey]*End{}
+
+// EndOf is where the conversation of a session shows, for the composer
+// under it, whose pending prompt folds while it is away from its end. Call
+// it on the main thread.
+func EndOf(key state.SessionKey) *End {
+	e, ok := ends[key]
+	if !ok {
+		e = &End{Away: ui.NewSignal(false), ToEnd: func() {}}
+		ends[key] = e
+	}
+	return e
+}
+
 // discussionAgent is the agent of discussion rooms, whose messages are not
 // edited and whose quotes are not asked about aside.
 const discussionAgent = "discussion"
@@ -344,12 +367,18 @@ func show(m *state.App, act state.Actions, t *state.Timeline, hooks Hooks, o opt
 		v.list.TrackScroll(v.scroll)
 		v.backToBottom()
 		if !o.inner {
+			end := EndOf(t.Key)
+			end.ToEnd = v.toEnd
+			ui.Watch(func() bool { return !v.list.AtEnd() }, func(away, _ bool) { end.Away.Set(away) })
+			ui.OnCleanup(func() {
+				end.ToEnd = func() {}
+				end.Away.Set(false)
+			})
 			v.minimap()
 			v.selectionMenu()
 			v.searchBar(ui.NewSignal(false))
 		}
 	})
-	v.pending()
 
 	ui.WatchFunc(v.derive, v.apply, nil)
 	if !o.inner {
@@ -650,15 +679,18 @@ func (v *view) headView() {
 	})
 }
 
+// toEnd brings the list back to its end, holding no row.
+func (v *view) toEnd() {
+	v.hold = nil
+	v.list.ScrollToEnd()
+}
+
 // backToBottom is the pill that goes back to the end while the list is
 // away from it, saying so while the agent waits on the person.
 func (v *view) backToBottom() {
 	attention := func() bool { return v.info.Get().GetAttention() }
 	ui.ButtonBase().Style(back, s.When(attention, backWords)).Label("回到底部").Hidden(v.list.AtEnd).
-		OnClick(func() {
-			v.hold = nil
-			v.list.ScrollToEnd()
-		}).
+		OnClick(v.toEnd).
 		Children(func() {
 			ui.Show(attention, func() {
 				ui.Box().Style(theme.Dot, s.Background(theme.Statuses[theme.Waiting].Dot))

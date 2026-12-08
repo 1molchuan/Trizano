@@ -603,7 +603,9 @@ func TestBranchMenu(t *testing.T) {
 }
 
 func TestSourcesOutputsAndCost(t *testing.T) {
-	e := open(t, 1200, 800, s1)
+	// Tall enough for the whole popover over the composer and the approval
+	// its session waits on.
+	e := open(t, 1200, 1200, s1)
 	e.context(t)
 	e.has(t, "费用", "$0.42", "上下文来源", "技能", "MCP工具", "记忆文件", "输出", "timeline.go")
 	e.hasNot(t, "1,500")

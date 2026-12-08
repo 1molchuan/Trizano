@@ -47,6 +47,16 @@ type Hooks struct {
 	// when both are empty, as the person confirms what it drops; done
 	// hears whether it went, the composer leaving edit mode if so.
 	SubmitEdit func(se *state.Session, item string, turn int, text string, attachments []string, done func(ok bool))
+	// Markdown is what the Markdown of a prompt waiting opens, as the
+	// timeline's (MarkdownHandlers); the composer gives it App and Act.
+	Markdown markdown.Options
+	// Away says the timeline is away from its end, where the prompt
+	// waiting folds to a bar; ToEnd brings it back there.
+	Away  func() bool
+	ToEnd func()
+	// Placeholder is what the empty input says in place of the
+	// composer's own, "" for those.
+	Placeholder string
 }
 
 // Slots are the parts other packages make around the composer, where the
@@ -62,7 +72,7 @@ type Slots struct {
 	Attached func(se *state.Session)
 	// Model, Mode and Plan are the pickers in the footer after the
 	// attachment and stash buttons, and Context the ring at its end.
-	Model, Mode, Plan, Context func(se *state.Session)
+	Model, Mode, Plan, Context func(se *state.Session, f Footer)
 	// Primary takes the place of the send button.
 	Primary func(se *state.Session)
 	// Below is under the composer, as the telemetry bar.
@@ -110,9 +120,7 @@ var (
 		s.Align(s.Center), s.Justify(s.Center), s.Background(s.Palette.Background.Alpha(0.85)), theme.TextSM, s.FontWeight(s.Medium))
 	footer = s.Of(s.Gap(4), s.Padding(0, 8, 8, 8), s.Align(s.Center))
 	slot   = s.Of(s.Gap(2), s.Grow(1), s.MinWidth(0), s.Align(s.Center))
-	// meta is what the model picker says, as a chip that picks nothing.
-	meta = s.Of(s.Height(28), s.Gap(6), s.Padding(0, 8), s.MinWidth(0), theme.TextSM, s.FontWeight(s.Medium), s.TextColor(s.Palette.Text.Alpha(0.8)), s.Align(s.Center))
-	tool = s.Of(theme.Ghost, theme.ButtonIconXS, muted, s.Hover(s.TextColor(s.Palette.Text)))
+	tool   = s.Of(theme.Ghost, theme.ButtonIconXS, muted, s.Hover(s.TextColor(s.Palette.Text)))
 	// steer is an outline button in clay (border-clay/40 text-clay).
 	steer = s.Of(theme.Outline, theme.ButtonXS, s.NoShrink(true), s.Gap(4), s.BorderColor(theme.Clay.Alpha(0.4)), s.TextColor(theme.Clay),
 		s.Hover(s.Background(theme.Clay.Alpha(0.1)), s.TextColor(theme.Clay)))
@@ -188,8 +196,11 @@ type composer struct {
 	stops *ui.Signal[int]
 	armed *ui.Signal[bool]
 	// narrow says that Enter breaks the line: a narrow window, or a finger
-	// used last.
+	// used last (touch).
 	narrow func() bool
+	touch  *ui.Signal[bool]
+	// prompt is the prompt the session waits on, over the input.
+	prompt *prompts
 	menu   *menu
 	stash  *stash
 	// stashOpen says the stash's popover shows.
@@ -206,8 +217,8 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 		scopeKey: scopeOf(se.Key.Node, se.Key.Session),
 		running:  ui.NewMemo(func() bool { return se.Info.Get().GetState() == nodev1.SessionState_SESSION_STATE_RUNNING }),
 		sending:  ui.NewSignal(false), stops: ui.NewSignal(0), armed: ui.NewSignal(false),
-		narrow: func() bool { return size.Peek().Width < screen.WideMin || touch.Peek() },
-		stash:  useStash(), stashOpen: ui.NewSignal(false),
+		narrow: func() bool { return size.Peek().Width < screen.WideMin || touch.Peek() }, touch: touch,
+		stash: useStash(), stashOpen: ui.NewSignal(false),
 	}
 	k.draft = k.drafts.Signal(k.scopeKey)
 	text := rawToText(k.draft.Peek().Text)
@@ -234,7 +245,8 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 		}
 	})
 	k.menu = newMenu(k)
-	keys.Handle(keys.ComposerStash, k.stashCurrent)
+	k.prompt = newPrompts(k, hooks)
+	ui.Show(func() bool { return !k.prompt.takesSubmit() }, func() { keys.Handle(keys.ComposerStash, k.stashCurrent) })
 	ui.Watch(func() bool { return k.running.Get() && !k.editing() }, func(on, _ bool) {
 		if !on {
 			k.armed.Set(false)
@@ -242,7 +254,7 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 	})
 
 	over := ui.NewSignal("")
-	topped := func() bool { return slots.Attached != nil || k.editing() }
+	topped := func() bool { return slots.Attached != nil || k.editing() || k.prompt.kind.Get() != noPrompt }
 	ui.Column().Style(column).Children(func() {
 		ui.Show(func() bool { return k.armed.Get() || k.running.Get() && k.stops.Get() > 0 }, func() {
 			ui.Text(func() string {
@@ -257,7 +269,10 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 		k.queue()
 		ui.Show(topped, func() {
 			ui.Column().Style(cardTop).Children(func() {
-				ui.Show(k.editing, k.editBanner, func() { put(slots.Attached, se) })
+				ui.Show(k.editing, k.editBanner, func() {
+					put(slots.Attached, se)
+					k.prompt.panel()
+				})
 			})
 		})
 		frame := ui.Column().Style(s.Dynamic(func() s.Attr {
@@ -333,6 +348,12 @@ func cleanTitle(t string) string {
 
 // placeholder is what the empty input says.
 func (k *composer) placeholder() string {
+	if p := k.prompt.placeholder(); p != "" {
+		return p
+	}
+	if p := k.prompt.hooks.Placeholder; p != "" {
+		return p
+	}
 	info := k.se.Info.Get()
 	switch {
 	case k.editing():
@@ -361,7 +382,9 @@ func (k *composer) uploading() bool {
 // canSend and canSteer are the web's, of a composer that queues.
 func (k *composer) canSend() bool { return k.hasContent() && !k.uploading() && !k.sending.Get() }
 
-func (k *composer) canSteer() bool { return k.running.Get() && k.canSend() && !k.editing() }
+func (k *composer) canSteer() bool {
+	return k.running.Get() && k.canSend() && !k.editing() && !k.prompt.takesSubmit()
+}
 
 // key takes the keys of the menu, sending, the clipboard and the window's
 // shortcuts the editor would take for its formats.
@@ -533,6 +556,10 @@ func (k *composer) submit() {
 		k.sendEdit()
 		return
 	}
+	if k.prompt.takesSubmit() {
+		k.prompt.submit()
+		return
+	}
 	if !k.canSend() {
 		return
 	}
@@ -647,16 +674,23 @@ func (k *composer) stashCurrent() {
 // steering, sending or stopping.
 func (k *composer) footer(slots Slots, set *settings.Settings) {
 	row := ui.Row().Style(footer)
+	f := Footer{Width: func() float32 { return row.Size().Get().Width }, Touch: k.touch.Get}
 	row.Children(func() {
-		ui.Button("").Label("添加图片或文件").Tooltip("添加图片或文件").Style(tool).OnClick(k.pick).
-			Children(func() { icon.Of(icon.Paperclip, 16) })
-		k.stashButton()
+		// A question that the text answers takes no attachments and sets
+		// nothing aside.
+		ui.Show(func() bool { return !k.prompt.takesSubmit() }, func() {
+			ui.Button("").Label("添加图片或文件").Tooltip("添加图片或文件").Style(tool).OnClick(k.pick).
+				Children(func() { icon.Of(icon.Paperclip, 16) })
+			k.stashButton()
+		})
 		ui.Row().Style(slot).Children(func() {
-			put(slots.Model, k.se)
-			put(slots.Mode, k.se)
-			put(slots.Plan, k.se)
+			for _, fn := range []func(*state.Session, Footer){slots.Model, slots.Mode, slots.Plan} {
+				if fn != nil {
+					fn(k.se, f)
+				}
+			}
 			if slots.Context != nil {
-				ui.Box().Style(s.MarginLeft(s.AutoMargin)).Children(func() { slots.Context(k.se) })
+				ui.Box().Style(s.MarginLeft(s.AutoMargin)).Children(func() { slots.Context(k.se, f) })
 			}
 		})
 		ui.Show(k.canSteer, func() {
@@ -670,14 +704,20 @@ func (k *composer) footer(slots Slots, set *settings.Settings) {
 	})
 }
 
-// primary is the footer's last button but in edit mode: the slot's, or
-// stopping the turn, or sending.
+// primary is the footer's last button but in edit mode: the slot's, a
+// prompt's, or sending or stopping.
 func (k *composer) primary(slots Slots) {
 	if slots.Primary != nil {
 		slots.Primary(k.se)
 		return
 	}
-	ui.Show(func() bool { return k.running.Get() && !k.hasContent() }, func() {
+	ui.Show(k.prompt.hasPrimary, k.prompt.primary, k.sendOrStop)
+}
+
+// sendOrStop is the send button, or the stop button while the agent works
+// and nothing is written, or a prompt takes neither.
+func (k *composer) sendOrStop() {
+	ui.Show(func() bool { return k.running.Get() && !k.hasContent() && !k.prompt.takesSubmit() }, func() {
 		ui.Show(func() bool { return k.stops.Get() > 0 }, func() {
 			ui.Button("").Label("正在停止，再按一次强制结束").Tooltip("正在停止… 再按一次强制结束").Style(stop, pulse()).OnClick(k.stop).
 				Children(func() { icon.Of(icon.Stop, 8) })
@@ -693,30 +733,8 @@ func (k *composer) primary(slots Slots) {
 				}
 				return ""
 			}).
-			Disabled(func() bool { return !k.canSend() }).
+			Disabled(func() bool { return !k.prompt.takesSubmit() && !k.canSend() }).
 			OnClick(k.submit).
 			Children(func() { icon.Of(icon.Send, 14) })
-	})
-}
-
-// Describe is the model picker's place until it comes: what runs the
-// session, agent · model · mode, read only.
-func Describe(se *state.Session) {
-	ui.Row().Style(meta).Children(func() {
-		icon.Agent(se.Info.Peek().GetAgent(), 16)
-		ui.Text(func() string {
-			i := se.Info.Get()
-			model := i.GetResolvedModel()
-			if model == "" {
-				model = i.GetModel()
-			}
-			var parts []string
-			for _, p := range []string{i.GetAgent(), model, i.GetMode()} {
-				if p != "" {
-					parts = append(parts, p)
-				}
-			}
-			return strings.Join(parts, " · ")
-		}).Style(s.SingleLine(true), s.MinWidth(0))
 	})
 }

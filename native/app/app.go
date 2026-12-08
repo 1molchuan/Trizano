@@ -19,6 +19,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/machines"
+	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/notices"
 	"github.com/1molchuan/trizano/native/app/notify"
@@ -327,15 +328,50 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 		},
 		Timeline: func(key state.SessionKey) { timeline.View(m, act, key, sh.timelineHooks(c, key)) },
 		Composer: func(key state.SessionKey) {
-			session.WithContext(m, act, key, func() {
-				composer.View(m, act, key, composer.Slots{Model: composer.Describe, Above: timeline.Dock}, composer.Hooks{
-					// The quotes taken of the conversation go before the words.
-					Extra: func(se *state.Session) bool { return len(annotations.Of(scopeOf(se.Key)).Get()) > 0 },
-					Outgoing: func(se *state.Session, text string) (string, func()) {
-						return annotations.Outgoing(scopeOf(se.Key), text)
-					},
-					SubmitEdit: timeline.Editor(m, act),
-				})
+			open := func(sub composer.Subagent) {
+				if sub.Tool != "" {
+					timeline.Overlay(key).Set(&timeline.Subagent{Tool: sub.Tool, Key: key})
+					return
+				}
+				timeline.Overlay(key).Set(&timeline.Subagent{Key: state.SessionKey{Node: sub.Node, Session: sub.Session}})
+			}
+			slots := composer.Around(m, act, composer.AroundHooks{
+				OpenSubagent: open,
+				Handoff:      func(se *state.Session, agent string) { session.Handoff(c, se.Key, 0, agent, nil) },
+				ShowContext:  func(se *state.Session) { session.ToggleContext(c, se.Key) },
+			})
+			// Over the input, in the web's order: what runs and the turn's
+			// steps, then the quotes taken of the conversation.
+			docks := slots.Above
+			slots.Above = func(se *state.Session) {
+				docks(se)
+				timeline.Dock(se)
+			}
+			of := sh.timelineHooks(c, key)
+			hooks := composer.Hooks{
+				// The quotes taken of the conversation go before the words.
+				Extra: func(se *state.Session) bool { return len(annotations.Of(scopeOf(se.Key)).Get()) > 0 },
+				Outgoing: func(se *state.Session, text string) (string, func()) {
+					return annotations.Outgoing(scopeOf(se.Key), text)
+				},
+				SubmitEdit: timeline.Editor(m, act),
+				Markdown:   markdown.Options{OpenFile: of.OpenFile, RunCommand: of.RunCommand},
+				// The overlay's conversation does not tell where it shows.
+				Away:  func() bool { return false },
+				ToEnd: func() {},
+			}
+			// Under the overlay of a subagent, the composer is the subagent's.
+			ui.DynamicOn(timeline.Overlay(key).Get, func(sub *timeline.Subagent) {
+				switch {
+				case sub == nil:
+					end, own := timeline.EndOf(key), hooks
+					own.Away, own.ToEnd = end.Away.Get, func() { end.ToEnd() }
+					session.WithContext(m, act, key, func() { composer.View(m, act, key, slots, own) })
+				case sub.Tool != "":
+					composer.SubagentComposer(m, act, key, composer.Subagent{Tool: sub.Tool}, slots, hooks)
+				default:
+					composer.SubagentComposer(m, act, key, composer.Subagent{Node: sub.Key.Node, Session: sub.Key.Session}, slots, hooks)
+				}
 			})
 		},
 		NewSession: func(_ layout.Hints, pane *stage.Pane, _ func(state.SessionKey)) { sh.newSession(pane) },
@@ -439,7 +475,7 @@ func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hoo
 		Fork:        func(turn int) { session.Fork(c, key, int32(turn), show) },
 		Handoff:     func(turn int) { session.Handoff(c, key, int32(turn), "", nil) },
 		ShowChanges: later,
-		ShowPrompt:  func(string) { later() },
+		ShowPrompt:  func(item string) { composer.ShowPrompt(key, item) },
 		OpenGraph:   func(*nodev1.DiscussionGraph) { later() },
 		OpenPlan:    func(string, string) { later() },
 	}

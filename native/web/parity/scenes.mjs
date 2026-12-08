@@ -1210,6 +1210,66 @@ export default [
     },
   })),
   ...editorScenes,
+  // Around the composer: the model picker, the permission mode.
+  {
+    name: "composer-model",
+    title: "打开模型选择器",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.getByRole("button", { name: /^模型：/ }).click();
+      await w.page.getByRole("combobox", { name: "搜索模型" }).waitFor();
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.click(/^模型：/);
+      await n.see("搜索模型");
+    },
+  },
+  {
+    name: "composer-model-search",
+    title: "模型选择器里搜索 haiku",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.getByRole("button", { name: /^模型：/ }).click();
+      await w.page.getByRole("combobox", { name: "搜索模型" }).fill("haiku");
+      await w.see("Haiku 4.5");
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.click(/^模型：/);
+      await n.see("搜索模型");
+      await n.type("haiku");
+      await n.see("Haiku 4.5");
+    },
+  },
+  {
+    name: "composer-model-codex",
+    title: "Codex 会话的模型选择器",
+    web: async (w) => {
+      await w.open("Codex 会话");
+      await w.page.getByRole("button", { name: /^模型：/ }).click();
+      await w.page.getByRole("combobox", { name: "搜索模型" }).waitFor();
+    },
+    native: async (n) => {
+      await n.open("Codex 会话");
+      await n.click(/^模型：/);
+      await n.see("搜索模型");
+    },
+  },
+  {
+    name: "composer-mode",
+    title: "打开权限模式",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.getByRole("button", { name: /^权限：/ }).click();
+      await w.see("权限");
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.click(/^权限：/);
+      await n.see("权限");
+    },
+  },
 ];
 
 const BUILD_BOX = { hostname: "build-box", user: "ci", os: "linux", arch: "amd64" };

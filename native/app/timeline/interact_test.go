@@ -150,6 +150,8 @@ func openPage(t *testing.T, session string, w, ht float32) *page {
 					return annotations.Outgoing(scopeOf(se.Key), text)
 				},
 				SubmitEdit: Editor(p.m, p.act),
+				Away:       EndOf(p.key).Away.Get,
+				ToEnd:      func() { EndOf(p.key).ToEnd() },
 			})
 		})
 		keys.Root()

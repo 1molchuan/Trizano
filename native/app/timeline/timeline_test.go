@@ -97,17 +97,11 @@ func TestMain(m *testing.M) {
 // of items' wholes fail.
 type probe struct {
 	state.Actions
-	answers []state.Answer
-	sent    []string
-	loads   int
-	hold    bool
-	held    []func()
-	fail    error
-}
-
-func (p *probe) Answer(key state.SessionKey, item string, a state.Answer) {
-	p.answers = append(p.answers, a)
-	p.Actions.Answer(key, item, a)
+	sent  []string
+	loads int
+	hold  bool
+	held  []func()
+	fail  error
 }
 
 func (p *probe) Send(key state.SessionKey, text string) {
@@ -420,10 +414,9 @@ func TestApproval(t *testing.T) {
 	if len(x.hooks) != 1 || x.hooks[0] != "ShowPrompt "+approval.ID {
 		t.Fatalf("hooks %q", x.hooks)
 	}
-	x.click(t, "允许一次")
-	if len(x.p.answers) != 1 || x.p.answers[0].Option != "allow" {
-		t.Errorf("answers %+v", x.p.answers)
-	}
+	// The composer answers it; the row then says how.
+	x.p.Answer(state.SessionKey{Node: "mac-mini", Session: "s1"}, approval.ID, state.Answer{Option: "allow"})
+	x.tt.Frame()
 	x.has(t, "已允许 运行命令")
 	x.lacks(t, "等待批准 · 前往下方确认", "始终允许")
 }
