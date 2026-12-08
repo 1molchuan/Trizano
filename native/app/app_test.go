@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"testing"
+	"time"
 
 	connectrpc "connectrpc.com/connect/v2"
 	s "github.com/egoist/mygo/style"
@@ -62,7 +63,7 @@ func at(t *testing.T, n *nav.Nav, want string) {
 
 func TestSidebarGoesToSessionsAndBack(t *testing.T) {
 	tt, _, n := win(t, 1200, 800, func() {})
-	for _, text := range []string{"Mac mini", "VPS", "trizano", "notes", "site", "原生界面原型", "部署脚本", "新会话", "选择一个会话"} {
+	for _, text := range []string{"Mac mini", "VPS", "trizano", "notes", "site", "原生界面原型", "部署脚本", "新会话", "新建会话"} {
 		if !tt.HasText(text) {
 			t.Errorf("no %q in %q", text, tt.Texts())
 		}
@@ -136,22 +137,18 @@ func TestUsageRouteShowsTheUsagePage(t *testing.T) {
 	}
 }
 
-func TestNarrowWindowTakesTurns(t *testing.T) {
+func TestNarrowWindowOpensTheSidebarAsADrawer(t *testing.T) {
 	tt, _, n := win(t, 390, 800, func() {})
-	if !tt.HasText("整理周报") || tt.HasText("返回") {
-		t.Fatalf("list first: %q", tt.Texts())
+	if tt.HasText("整理周报") || !tt.HasText("新建会话") {
+		t.Fatalf("the page first: %q", tt.Texts())
 	}
+	click(t, tt, "显示侧栏")
 	click(t, tt, "原生界面原型")
-	tt.Frame()
-	if tt.HasText("整理周报") || !tt.HasText("返回") {
+	tt.Advance(time.Second)
+	if tt.HasText("整理周报") || !tt.HasText("允许一次") {
 		t.Fatalf("session shown: %q", tt.Texts())
 	}
-	click(t, tt, "返回")
-	tt.Frame()
-	if !tt.HasText("整理周报") {
-		t.Errorf("back to the list: %q", tt.Texts())
-	}
-	at(t, n, "/")
+	at(t, n, "/s/mac-mini/s1")
 }
 
 func TestSidebarShortcutWorksInTheComposerButNotInATerminal(t *testing.T) {

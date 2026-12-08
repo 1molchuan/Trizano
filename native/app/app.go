@@ -1,6 +1,7 @@
-// Package app is the window's view: the sessions on the left, and the page
-// the route names on the right, under the window's shortcuts, layers,
-// toasts and questions.
+// Package app is the window's view: the sessions on the left (a drawer on a
+// phone), and the page the route names on the right, under the window's
+// shortcuts, layers, toasts and questions. Home and the sessions' pages are
+// the split stage.
 package app
 
 import (
@@ -13,15 +14,18 @@ import (
 	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
+	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/notify"
 	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/app/palette"
+	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/seen"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/sidebar"
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
+	"github.com/1molchuan/trizano/native/app/stage"
 	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline"
@@ -37,14 +41,14 @@ const sidebarOpenKey = "trizano:sidebar-open"
 
 var (
 	window = s.Of(s.Width(s.Fill), s.Height(s.Fill), theme.Body, s.Background(s.Palette.Background))
-	panes  = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Grow(1), s.MinHeight(0))
+	row    = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Grow(1), s.MinHeight(0))
 	// The sidebar is a pane of its own color, a line at its right while the
 	// page shows beside it.
-	sideBox  = s.Of(s.MinHeight(0), s.Background(theme.Sidebar))
-	side     = s.Of(sideBox, s.Width(theme.SidebarWidth), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(theme.SidebarBorder))
-	sideAll  = s.Of(sideBox, s.Grow(1), s.MinWidth(0))
-	main     = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
-	empty    = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.TextColor(s.Palette.TextMuted))
+	sideBox = s.Of(s.MinHeight(0), s.Background(theme.Sidebar))
+	side    = s.Of(sideBox, s.Width(theme.SidebarWidth), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(theme.SidebarBorder))
+	main    = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+	// A phone's sidebar is a drawer: calc(100vw - 3rem) wide, at most 20rem.
+	drawer   = s.Of(s.Background(theme.Sidebar), s.BorderWidth(0, 1, 0, 0), s.BorderColor(theme.SidebarBorder))
 	footer   = s.Of(s.Height(32), s.Padding(0, 8), s.Gap(6), s.Justify(s.End), s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.SidebarBorder), theme.Text2XS, s.TextColor(s.Palette.TextMuted))
 	streamOK = s.Background(s.Palette.Success)
 	// A page without its view yet, as the web's NotFound: its words muted,
@@ -57,9 +61,7 @@ var (
 type kind uint8
 
 const (
-	choose kind = iota // Home with nothing chosen
-	sessionPage
-	newSession
+	stagePage kind = iota // Home and the sessions' pages
 	terminalPage
 	idePage
 	usagePage
@@ -70,30 +72,24 @@ const (
 
 // placeholders are the titles of the pages still to come.
 var placeholders = map[kind]string{
-	newSession: "新建会话", terminalPage: "终端", idePage: "IDE", machinesPage: "机器", settingsPage: "设置",
+	terminalPage: "终端", idePage: "IDE", machinesPage: "机器", settingsPage: "设置",
 }
 
-// page is what a route shows: its kind, and the session of a session page.
-type page struct {
-	kind kind
-	key  state.SessionKey
-}
+// page is what a route shows.
+type page struct{ kind kind }
 
 // kinds are what the routes of each page show, but for the settings over
-// them and Home with something chosen.
+// them.
 var kinds = map[nav.Page]kind{
-	nav.Home: choose, nav.Session: sessionPage, nav.Terminal: terminalPage, nav.IDE: idePage,
+	nav.Home: stagePage, nav.Session: stagePage, nav.Terminal: terminalPage, nav.IDE: idePage,
 	nav.Usage: usagePage, nav.Machines: machinesPage, nav.NotFound: notFound,
 }
 
 func pageOf(r nav.Route) page {
-	switch {
-	case r.Settings != "":
+	if r.Settings != "" {
 		return page{kind: settingsPage}
-	case r.Page == nav.Home && r != (nav.Route{}):
-		return page{kind: newSession}
 	}
-	return page{kind: kinds[r.Page], key: r.Key()}
+	return page{kind: kinds[r.Page]}
 }
 
 // shell is the frame of the window around its pages.
@@ -101,9 +97,10 @@ type shell struct {
 	nav  *nav.Nav
 	page *ui.Memo[page]
 	wide *ui.Memo[bool]
-	// open says the sidebar shows in a wide window.
-	open *ui.Signal[bool]
-	st   *store.Store
+	// open says the sidebar shows in a wide window, and drawer that a
+	// phone's drawer of it is open.
+	open, drawer *ui.Signal[bool]
+	st           *store.Store
 }
 
 // beside reports whether the sidebar shows beside the page.
@@ -112,6 +109,10 @@ func (sh *shell) beside() bool {
 }
 
 func (sh *shell) toggle() {
+	if !sh.wide.Peek() {
+		sh.drawer.Set(!sh.drawer.Peek())
+		return
+	}
 	sh.open.Set(!sh.open.Peek())
 	if sh.open.Peek() {
 		sh.st.Local.Set(sidebarOpenKey, "true")
@@ -121,20 +122,9 @@ func (sh *shell) toggle() {
 }
 
 // trigger is the sidebar's button in a page's bar while the sidebar is
-// away: it shows the sidebar, or on a phone goes back to the list.
+// away: it shows the sidebar, on a phone as a drawer.
 func (sh *shell) trigger() {
-	ui.Button("").Label(func() string {
-		if sh.wide.Get() {
-			return "显示侧栏"
-		}
-		return "返回"
-	}).Style(back).Hidden(sh.beside).OnClick(func() {
-		if sh.wide.Peek() {
-			sh.toggle()
-		} else {
-			sh.nav.Go(nav.Route{})
-		}
-	}).Children(func() { icon.Of(icon.PanelLeft, 16) })
+	ui.Button("").Label("显示侧栏").Style(back).Hidden(sh.beside).OnClick(sh.toggle).Children(func() { icon.Of(icon.PanelLeft, 16) })
 }
 
 // back leaves a page still to come: to the page before, or with none, as
@@ -155,6 +145,7 @@ func (sh *shell) back() {
 // Window shows the window's view while m is signed in, and signIn while it
 // is not; signing in again comes back to the route the window showed.
 func Window(m *state.App, act state.Actions, signIn func()) {
+	stage.Keep(m, act)
 	ui.Show(m.SignedIn, func() { View(m, act) }, signIn)
 }
 
@@ -166,12 +157,15 @@ func View(m *state.App, act state.Actions) {
 	open, _ := st.Local.Get(sidebarOpenKey)
 	n := nav.Use()
 	sh := &shell{
-		nav:  n,
-		page: ui.NewMemo(func() page { return pageOf(n.Current()) }),
-		wide: ui.NewMemo(func() bool { return size.Get().Width >= screen.WideMin }),
-		open: ui.NewSignal(open != "false"),
-		st:   st,
+		nav:    n,
+		page:   ui.NewMemo(func() page { return pageOf(n.Current()) }),
+		wide:   ui.NewMemo(func() bool { return size.Get().Width >= screen.WideMin }),
+		open:   ui.NewSignal(open != "false"),
+		drawer: ui.NewSignal(false),
+		st:     st,
 	}
+	// Going somewhere closes the drawer, as the web's AppSidebar does.
+	ui.Watch(n.Current, func(nav.Route, nav.Route) { sh.drawer.Set(false) })
 
 	ui.WatchFunc(m.Failure.Get, func(err, _ error) {
 		if err != nil {
@@ -180,24 +174,20 @@ func View(m *state.App, act state.Actions) {
 	}, nil)
 
 	n.View(func() {
-		ui.Row().Style(window, panes).Children(func() {
-			// Narrow, the list and the page take turns.
-			ui.Column().Style(s.Dynamic(func() s.Attr {
-				if sh.wide.Get() {
-					return side
-				}
-				return sideAll
-			})).Hidden(func() bool {
-				if sh.wide.Get() {
-					return !sh.beside()
-				}
-				return sh.page.Get().kind != choose
-			}).Children(func() {
+		ui.Row().Style(window, row).Children(func() {
+			ui.Column().Style(side).Hidden(func() bool { return !sh.beside() }).Children(func() {
 				sidebar.View(m, act)
 				stream(m)
 			})
-			ui.Column().Style(main).Hidden(func() bool { return !sh.wide.Get() && sh.page.Get().kind == choose }).Children(func() {
+			ui.Column().Style(main).Children(func() {
 				ui.DynamicOn(sh.page.Get, func(p page) { sh.show(m, act, p) })
+			})
+		})
+		// Narrow, the sidebar is a drawer over the page.
+		ui.Show(func() bool { return sh.drawer.Get() && !sh.wide.Get() }, func() {
+			panes.Drawer(panes.Left, "侧栏", s.Of(drawer, s.Width(func() s.Length { return s.Px(min(320, size.Get().Width-48)) })), func() { sh.drawer.Set(false) }, func() {
+				sidebar.View(m, act)
+				stream(m)
 			})
 		})
 	})
@@ -240,16 +230,10 @@ func pickFile(c *ui.Context, m *state.App, n *nav.Nav) {
 // show makes a page.
 func (sh *shell) show(m *state.App, act state.Actions, p page) {
 	switch p.kind {
-	case sessionPage:
-		header(m, sh, p.key)
-		timeline.View(m, act, p.key)
-		composer.View(m, act, p.key)
+	case stagePage:
+		stage.View(m, act, sh.stageHooks(m, act))
 	case usagePage:
 		usage.View(m, act, usage.Hooks{Trigger: sh.trigger, Save: usage.SaveDownload})
-	case choose:
-		// Only to hold the sidebar's button while the sidebar is away.
-		pageBar(sh, "").Hidden(sh.beside)
-		ui.Column().Style(empty).Children(func() { ui.Text("选择一个会话") })
 	case notFound:
 		pageBar(sh, "")
 		ui.Column().Style(notice).Children(func() {
@@ -263,6 +247,50 @@ func (sh *shell) show(m *state.App, act state.Actions, p page) {
 			ui.Button("返回").Style(theme.Outline).OnClick(sh.back)
 		})
 	}
+}
+
+// stageHooks are what the stage asks of the window's other views; what is
+// still to come says so.
+func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
+	c := ui.Current()
+	return stage.Hooks{
+		Hooks: panes.Hooks{
+			Sidebar: panes.Sidebar{
+				Away: func() bool { return !sh.beside() }, Open: sh.open.Get, Fold: sh.open.Set,
+				Trigger: sh.trigger, Drawer: sh.drawer.Set,
+			},
+			Pill: func(se *state.Session) {
+				ui.DynamicOn(func() theme.Status { return sidebar.StatusOf(se.Info.Get()) }, func(st theme.Status) {
+					if st != 0 {
+						sidebar.Pill(st)
+					}
+				})
+			},
+			OpenURL: func(panes.Props, string) { migrating(c) },
+		},
+		Header:     func(key state.SessionKey, pane *stage.Pane, trailing func()) { header(m, sh, key, pane, trailing) },
+		Timeline:   func(key state.SessionKey) { timeline.View(m, act, key) },
+		Composer:   func(key state.SessionKey) { composer.View(m, act, key) },
+		NewSession: func(_ layout.Hints, pane *stage.Pane, _ func(state.SessionKey)) { sh.newSession(pane) },
+	}
+}
+
+// migrating says that what was asked for is still to come.
+func migrating(c *ui.Context) { toast.Show(c, toast.Toast{Title: "这个功能还在迁移中"}) }
+
+// newSession is the draft of a new session a pane of the stage shows, still
+// to come.
+func (sh *shell) newSession(pane *stage.Pane) {
+	ui.Row().Style(bar).Children(func() {
+		ui.Show(pane.TopLeft, sh.trigger)
+		ui.Text("新建会话").Style(title)
+		ui.Spacer()
+		stage.Menu(pane)
+	})
+	ui.Column().Style(notice).Children(func() {
+		ui.Text("这个页面还在迁移中").Style(muted)
+		ui.Button("返回").Style(theme.Outline).OnClick(sh.back)
+	})
 }
 
 // pageBar is the bar atop a page but a session's: the sidebar's button

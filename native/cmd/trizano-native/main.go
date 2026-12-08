@@ -10,6 +10,8 @@ import (
 
 	"github.com/1molchuan/trizano/native/app"
 	"github.com/1molchuan/trizano/native/app/connect"
+	"github.com/1molchuan/trizano/native/app/layout"
+	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/client"
@@ -20,9 +22,13 @@ import (
 
 func view() {
 	theme.Use()
-	st := store.Use()
-	// What waits to be written goes to the file before the program ends.
+	st, split, ps := store.Use(), layout.UseSplit(), panes.Use()
+	// What waits to be written goes to the file before the program ends:
+	// the split and the panes' a moment after their last change, then the
+	// store's.
 	mygo.App.OnQuit(func() {
+		split.Flush()
+		ps.Flush()
 		if err := st.Flush(); err != nil {
 			log.Print(err)
 		}

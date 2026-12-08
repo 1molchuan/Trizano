@@ -24,31 +24,6 @@ func svg(path string) *ui.SVG {
 
 func lucide(name string) *ui.SVG { return svg("lucide/" + name + ".svg") }
 
-// lucide's icons, by their names in lucide-react.
-var (
-	ChevronRight   = lucide("chevron-right")
-	ChevronDown    = lucide("chevron-down")
-	Folder         = lucide("folder")
-	FolderOpen     = lucide("folder-open")
-	Server         = lucide("server")
-	PanelLeft      = lucide("panel-left")
-	X              = lucide("x")
-	ListTodo       = lucide("list-todo")
-	CircleCheck    = lucide("circle-check")
-	Circle         = lucide("circle")
-	CircleAlert    = lucide("circle-exclamation-point")
-	TriangleAlert  = lucide("triangle-exclamation-point")
-	ShieldQuestion = lucide("shield-question-mark")
-	Copy           = lucide("copy")
-	Check          = lucide("check")
-	Clock          = lucide("clock")
-	Globe          = lucide("globe")
-	LoaderCircle   = lucide("loader-circle")
-	MessagesSquare = lucide("messages-square")
-	KeyRound       = lucide("key-round")
-	Laptop         = lucide("laptop")
-)
-
 // The send button's arrow and the stop button's square, which
 // web/src/components/session/composer/SendButton.tsx draws.
 var (
