@@ -10,6 +10,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app"
 	"github.com/1molchuan/trizano/native/app/connect"
+	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/client"
 	"github.com/1molchuan/trizano/native/fixture"
 	"github.com/1molchuan/trizano/native/live"
@@ -17,6 +18,7 @@ import (
 )
 
 func view() {
+	theme.Use()
 	m := state.New()
 	if useFixture() {
 		app.View(m, fixture.New(m))
@@ -37,6 +39,7 @@ func main() {
 	if subcommand() {
 		return
 	}
+	mygo.App.SetLanguages(theme.Locale)
 	mygo.App.WhenReady(func() {
 		mygo.NewWindow(mygo.WindowOptions{Title: "Trizano", Width: 1200, Height: 800, Content: ui.View(view)})
 	})

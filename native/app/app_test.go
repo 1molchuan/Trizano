@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/fixture"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -16,9 +17,11 @@ import (
 func shell(w, h float32) (*ui.Tester, *state.App) {
 	var m *state.App
 	tt := ui.NewTester(func() {
+		theme.Use()
 		m = state.New()
 		View(m, fixture.NewInstant(m))
 	}, w, h)
+	tt.SetLocale(theme.Locale)
 	return tt, m
 }
 

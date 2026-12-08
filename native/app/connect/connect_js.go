@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/client"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 )
@@ -17,37 +18,31 @@ import (
 var (
 	// main: centered, p-4, gap-3 between the lines of the screens without a card.
 	page = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(16),
-		s.Overflow(s.Scroll), s.Background(s.Palette.Background))
+		s.Overflow(s.Scroll), s.Background(s.Palette.Background), theme.Body)
 	// Card: max-w-sm rounded-2xl border bg-card.
-	card = s.Of(s.Width(s.Fill), s.MaxWidth(384), s.NoShrink(true), s.Radius(16), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Background(s.Palette.Surface))
+	card = s.Of(s.Width(s.Fill), s.MaxWidth(384), s.NoShrink(true), s.Radius(theme.Radius2XL), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Background(theme.Card), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: theme.ShadowXS}))
 	// CardHeader: p-6, pb-4 above the panel, gap-1.5.
 	header = s.Of(s.Padding(24, 24, 16, 24), s.Gap(6))
 	// The brand above the title: mb-2 gap-2, the logo size-6.
 	brand     = s.Of(s.Gap(8), s.Margin(0, 0, 8, 0))
 	brandLogo = s.Of(s.Width(24), s.Height(24))
 	// text-sm font-semibold tracking-tight (-0.025em).
-	brandName = s.Of(s.FontSize(14), s.FontWeight(s.Semibold), s.LetterSpacing(-0.35))
+	brandName = s.Of(theme.TextSM, s.FontWeight(s.Semibold), s.LetterSpacing(-0.35))
 	// CardTitle: text-lg font-semibold.
-	title = s.Of(s.FontSize(18), s.FontWeight(s.Semibold))
+	title = s.Of(s.FontSize(18), s.FixedLineHeight(18), s.FontWeight(s.Semibold))
 	// CardPanel: px-6, gap-3; CardFooter: p-6 pt-4, the buttons stretched, gap-2.
 	panel  = s.Of(s.Padding(0, 24), s.Gap(12))
 	footer = s.Of(s.Padding(16, 24, 24, 24), s.Gap(8))
 	// Alert warning: rounded-xl border px-3.5 py-3, border-warning/32 bg-warning/4.
-	warning = s.Of(s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Warning.Alpha(0.32)), s.Background(s.Palette.Warning.Alpha(0.04)),
-		s.Padding(12, 14), s.FontSize(14), s.TextColor(s.Palette.TextMuted))
-	// Button ghost: no face until hovered.
-	ghost = s.Of(s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.SurfaceHover)))
-	// The pairing code: text-3xl font-mono font-semibold tracking-[0.35em].
-	code = s.Of(s.Font("monospace"), s.FontSize(30), s.FontWeight(s.Semibold), s.LetterSpacing(10.5))
-	// The command box: rounded-lg border bg-muted/40 p-2.5 text-xs; muted/40
-	// on the card is the page's background.
-	command = s.Of(s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Background), s.Padding(10),
-		s.Gap(4), s.FontSize(12))
-	centered = s.Of(s.Justify(s.Center), s.Gap(8))
-	text     = s.FontSize(14)
-	small    = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	mono     = s.Font("monospace")
+	warning = s.Of(s.Radius(theme.RadiusXL), s.BorderWidth(1), s.BorderColor(s.Palette.Warning.Alpha(0.32)), s.Background(s.Palette.Warning.Alpha(0.04)),
+		s.Padding(12, 14), theme.TextSM, muted)
+	// The footer's buttons: the default size, stretched.
+	primary = s.Of(theme.Primary, s.Width(s.Fill))
+	outline = s.Of(theme.Outline, s.Width(s.Fill))
+	ghost   = s.Of(theme.Ghost, s.Width(s.Fill))
+	text    = theme.TextSM
+	small   = s.Of(theme.TextXS, muted)
 )
 
 // View is the browser build's sign-in screen, as the web client's: it asks
@@ -83,7 +78,7 @@ func View(done func(*client.Hub)) {
 		ui.Show(signedOut, func() { signIn(ctx, done) }, func() {
 			ui.Show(func() bool { return unreachable.Get() != "" }, func() {
 				ui.Textf("无法连接 hub：%s", unreachable).Style(text)
-				ui.Button("重试").OnClick(func() {
+				ui.Button("重试").Style(theme.Outline).OnClick(func() {
 					unreachable.Set("")
 					check()
 				})
@@ -99,7 +94,7 @@ func connecting() {
 		ui.Text("Trizano").Style(s.FontSize(16), s.FontWeight(s.Semibold), s.LetterSpacing(-0.4))
 	})
 	ui.Row().Style(s.Gap(8)).Children(func() {
-		ui.Spinner().Style(s.Width(14), s.Height(14))
+		icon.Spinner(14, "正在连接")
 		ui.Text("正在连接…").Style(small)
 	})
 }
@@ -223,56 +218,47 @@ func signIn(ctx context.Context, done func(*client.Hub)) {
 			ui.Show(is(naming), func() {
 				ui.Column().Style(s.Gap(6)).Children(func() {
 					ui.Text("设备名称，主人审批时会看到").Style(small)
-					ui.TextInput(name).Label("设备名称")
+					ui.TextInput(name).Style(theme.Field).Label("设备名称")
 				})
 			})
-			ui.Show(is(pairing), func() { pairingCode(st) })
+			ui.Show(is(pairing), func() { code(st) })
 			ui.Show(is(ended), func() { ui.Text(func() string { return st.Get().message }).Style(text) })
 		})
 		ui.Column().Style(footer).Children(func() {
 			ui.DynamicOn(func() stage { return st.Get().stage }, func(k stage) {
 				switch k {
 				case choosing:
-					ui.PrimaryButton("").Label("用 passkey 登录").Disabled(func() bool { return busy.Get() || blocker != "" }).OnClick(login).Children(func() {
-						ui.Show(busy, func() { ui.Spinner() }, func() { ui.Icon(icon.KeyRound) })
+					ui.PrimaryButton("").Label("用 passkey 登录").Style(primary).Disabled(func() bool { return busy.Get() || blocker != "" }).OnClick(login).Children(func() {
+						ui.Show(busy, func() { icon.Spinner(16, "登录中") }, func() { icon.Of(icon.KeyRound, 16) })
 						ui.Text("用 passkey 登录")
 					})
-					ui.Button("").Label("配对这台设备").Disabled(blocker != "").OnClick(func() { st.Set(step{stage: naming}) }).Children(func() {
-						ui.Icon(icon.Laptop)
+					ui.Button("").Label("配对这台设备").Style(outline).Disabled(blocker != "").OnClick(func() { st.Set(step{stage: naming}) }).Children(func() {
+						icon.Of(icon.Laptop, 16)
 						ui.Text("配对这台设备")
 					})
 				case naming:
-					ui.PrimaryButton("").Label("创建 passkey 并请求批准").
+					ui.PrimaryButton("").Label("创建 passkey 并请求批准").Style(primary).
 						Disabled(func() bool { return busy.Get() || strings.TrimSpace(name.Get()) == "" }).OnClick(pair).Children(func() {
-						ui.Icon(icon.KeyRound)
+						icon.Of(icon.KeyRound, 16)
 						ui.Text("创建 passkey 并请求批准")
 					})
 					ui.Button("返回").Style(ghost).OnClick(back)
 				case pairing:
 					ui.Button("取消").Style(ghost).OnClick(back)
 				case ended:
-					ui.PrimaryButton("重新配对").OnClick(func() { st.Set(step{stage: naming}) })
+					ui.PrimaryButton("重新配对").Style(primary).OnClick(func() { st.Set(step{stage: naming}) })
 				}
 			})
 		})
 	})
 }
 
-// pairingCode shows the code the owner compares, and how to approve it.
-func pairingCode(st *ui.Signal[step]) {
-	pairing := ui.NewMemo(func() string { return st.Get().code })
-	ui.Row().Style(centered).Children(func() { ui.Text(pairing).Label("验证码").Style(code) })
-	ui.Row().Style(centered).Children(func() {
-		ui.Spinner().Style(s.Width(12), s.Height(12))
-		ui.Text(func() string {
-			if st.Get().proven {
-				return "等待主人批准…"
-			}
-			return "请在浏览器弹窗里创建 passkey…"
-		}).Style(small)
-	})
-	ui.Column().Style(command).Children(func() {
-		ui.Text("在已登录的设备上点「批准」，或在 hub 所在的机器上运行：").Style(s.TextColor(s.Palette.TextMuted))
-		ui.Textf("trizano-carbon approve %s", pairing).Selectable().Style(mono)
+// code shows the pairing's code, what it waits for, and how to approve it.
+func code(st *ui.Signal[step]) {
+	pairingCode(func() string { return st.Get().code }, func() string {
+		if st.Get().proven {
+			return "等待主人批准…"
+		}
+		return "请在浏览器弹窗里创建 passkey…"
 	})
 }

@@ -7,22 +7,42 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/screen"
+	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 const (
-	// One line when empty keeps the timeline tall; 8 lines is about a third of
-	// a laptop window, past which a longer draft scrolls inside the field.
-	minLines, maxLines = 1, 8
+	// Two lines when empty, as the web's min-h-[calc(2lh)]; 10 lines is
+	// its max-h-52 (208 DIPs of 21), past which a longer draft scrolls
+	// inside the field.
+	minLines, maxLines = 2, 10
 )
 
 var (
-	panel  = s.Of(s.Padding(8, 12), s.Gap(6), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border))
-	muted  = s.Of(s.TextColor(s.Palette.TextMuted), s.FontSize(12))
-	queued = s.Of(muted, s.SingleLine(true), s.Padding(0, 4))
-	bar    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8))
+	// The composer keeps to the chat's column in the lane's gutters, pb-2.5
+	// above the window's edge.
+	lane   = s.Align(s.Center)
+	column = s.Of(s.Width(s.Fill), s.MaxWidth(theme.ChatWidth))
+	queue  = s.Of(s.Gap(4), s.Margin(0, 0, 8, 0))
+	queued = s.Of(s.Gap(8), s.Padding(6, 12), s.Radius(theme.RadiusLG), s.Background(s.Palette.SurfaceHover), theme.TextSM)
+	muted  = s.TextColor(s.Palette.TextMuted)
+	// The field is bare inside the frame: 15 on 21, the placeholder's
+	// color, no ring of its own (the frame shows the focus).
+	field = s.Of(s.MinHeight(0), s.Padding(0), s.BorderWidth(0), s.Radius(0), s.Background(s.Transparent), s.FontSize(15), s.FixedLineHeight(21),
+		s.PlaceholderColor(theme.Placeholder), s.Hover(), s.Focused(), s.Disabled(s.Opacity(0.6)))
+	editor = s.Of(s.Padding(14, 16, 8, 16))
+	footer = s.Of(s.Gap(4), s.Padding(0, 8, 8, 8))
+	// meta is what the web's model picker says, as a chip that picks
+	// nothing yet.
+	meta = s.Of(s.Height(28), s.Gap(6), s.Padding(0, 8), s.MinWidth(0), s.Grow(1), theme.TextSM, s.FontWeight(s.Medium), s.TextColor(s.Palette.Text.Alpha(0.8)))
+	// The send and stop buttons are round, size-8.
+	round = s.Of(s.Width(32), s.Height(32), s.Radius(16), s.Padding(0), s.BorderWidth(0), s.Cursor(s.CursorPointer))
+	send  = s.Of(round, s.Background(theme.ClayEmphasized), s.TextColor(s.Hex("#ffffff")), s.Hover(s.Background(theme.Clay)), s.Pressed(s.Background(theme.Clay)),
+		s.Disabled(s.Background(s.LightDark(s.Hex("#2563eb66"), s.Hex("#eceef21a"))), s.TextColor(s.LightDark(s.Hex("#ffffff"), s.Hex("#eceef266"))), s.Cursor(s.CursorDefault)))
+	stop = s.Of(round, s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText), s.Hover(s.Background(s.Palette.Accent.Alpha(0.9))))
 )
 
 // View makes the composer of the open session.
@@ -34,6 +54,12 @@ func View(m *state.App, act state.Actions) {
 	touch := ui.NewSignal(false)
 	// narrow says that Enter breaks the line: a narrow window, or a finger used last.
 	narrow := func() bool { return size.Peek().Width < screen.WideMin || touch.Peek() }
+	gutter := func() s.Edges {
+		if size.Get().Width >= theme.LaneBreak {
+			return s.Pad(0, theme.LaneWide, 10, theme.LaneWide)
+		}
+		return s.Pad(0, theme.LaneNarrow, 10, theme.LaneNarrow)
+	}
 	session := ui.NewMemo(func() *state.Session { return m.Session(m.Open.Get()) })
 	ui.DynamicOn(session.Get, func(se *state.Session) {
 		if se == nil {
@@ -44,10 +70,12 @@ func View(m *state.App, act state.Actions) {
 			draft = ui.NewSignal("")
 			drafts[se.Key] = draft
 		}
-		panelFor(se, draft, narrow, act).ObserveInput(func(ev ui.InputEvent) {
-			if ev.Kind == ui.InputPointerDown {
-				touch.Set(ev.Pointer == ui.PointerTouch)
-			}
+		ui.Column().Style(lane, s.Padding(gutter)).Children(func() {
+			panelFor(se, draft, narrow, act).ObserveInput(func(ev ui.InputEvent) {
+				if ev.Kind == ui.InputPointerDown {
+					touch.Set(ev.Pointer == ui.PointerTouch)
+				}
+			})
 		})
 	})
 }
@@ -66,62 +94,84 @@ func panelFor(se *state.Session, draft *ui.Signal[string], narrow func() bool, a
 		}
 		return ""
 	})
+	empty := func() bool { return strings.TrimSpace(draft.Get()) == "" }
 	// send sends the text if anything but space is in it.
-	send := func(text string) {
+	sendText := func(text string) {
 		if text = strings.TrimSpace(text); text != "" {
 			act.Send(se.Key, text)
 		}
 	}
 	var area ui.Element
-	root := ui.Column().Style(panel)
+	root := ui.Column().Style(column)
 	root.Children(func() {
 		ui.Show(func() bool { return len(info.Get().GetQueuedMessages()) > 0 }, func() {
-			ui.For(func() []*nodev1.QueuedMessage { return info.Get().GetQueuedMessages() },
-				func(q *nodev1.QueuedMessage) string { return q.GetId() },
-				func(q *nodev1.QueuedMessage) { ui.Text("排队中：" + q.GetText()).Style(queued) })
+			ui.Column().Style(queue).Label("排队的消息").Children(func() {
+				ui.For(func() []*nodev1.QueuedMessage { return info.Get().GetQueuedMessages() },
+					func(q *nodev1.QueuedMessage) string { return q.GetId() },
+					func(q *nodev1.QueuedMessage) {
+						ui.Row().Style(queued).Children(func() {
+							icon.Of(icon.Clock, 14).Style(muted)
+							ui.Text("排队中").Style(theme.TextXS, muted, s.NoShrink(true))
+							ui.Text(q.GetText()).Style(s.SingleLine(true), s.MinWidth(0), s.Grow(1))
+						})
+					})
+			})
 		})
-		field := ui.TextArea(draft).Lines(minLines, maxLines).
-			Placeholder(func() string {
-				if r := reason.Get(); r != "" {
-					return r
-				}
-				return "给 " + info.Get().GetAgent() + " 发消息…"
-			}).
-			OnTextKey(func(k ui.TextKey) bool {
-				// Enter during composition never gets here: the input method owns it.
-				if k.Key != ui.KeyEnter || k.Mods != 0 || narrow() {
-					return false
-				}
-				send(k.Text())
-				k.SetText("")
-				return true
+		ui.Column().Style(theme.ComposerBox).Children(func() {
+			ui.Column().Style(editor).Children(func() {
+				f := ui.TextArea(draft).Lines(minLines, maxLines).
+					Placeholder(func() string {
+						if r := reason.Get(); r != "" {
+							return r
+						}
+						if running.Get() {
+							return "继续输入（回车排队）"
+						}
+						return "继续对话"
+					}).
+					OnTextKey(func(k ui.TextKey) bool {
+						// Enter during composition never gets here: the input method owns it.
+						if k.Key != ui.KeyEnter || k.Mods != 0 || narrow() {
+							return false
+						}
+						sendText(k.Text())
+						k.SetText("")
+						return true
+					})
+				f.Style(field).Disabled(func() bool { return reason.Get() != "" }).FocusRing(false).Ref(&area).Label("消息")
 			})
-		// MinHeight 0 lets an empty field be one line; the theme's 80 DIPs would make it three.
-		field.Style(s.MinHeight(0)).Disabled(func() bool { return reason.Get() != "" }).Ref(&area).Label("消息")
-		if !narrow() {
-			area.Focus()
-		}
-		ui.Row().Style(bar).Children(func() {
-			ui.Text(func() string { return meta(info.Get()) }).Style(muted, s.Grow(1), s.SingleLine(true))
-			ui.Show(running, func() {
-				ui.Button("停止").OnClick(func() { act.Interrupt(se.Key) })
-			})
-			ui.PrimaryButton("发送").
-				Disabled(func() bool { return reason.Get() != "" || strings.TrimSpace(draft.Get()) == "" }).
-				OnClick(func() {
-					send(draft.Peek())
-					draft.Set("")
-					if !narrow() {
-						area.Focus()
-					}
+			if !narrow() {
+				area.Focus()
+			}
+			ui.Row().Style(footer).Children(func() {
+				ui.Row().Style(meta).Children(func() {
+					icon.Agent(info.Peek().GetAgent(), 16)
+					ui.Text(func() string { return describe(info.Get()) }).Style(s.SingleLine(true), s.MinWidth(0))
 				})
+				// Stop while the agent works and nothing is typed, send otherwise.
+				ui.Show(func() bool { return running.Get() && empty() }, func() {
+					ui.Button("").Label("停止").Style(stop).OnClick(func() { act.Interrupt(se.Key) }).
+						Children(func() { icon.Of(icon.Stop, 8) })
+				}, func() {
+					ui.Button("").Label("发送").Style(send).
+						Disabled(func() bool { return reason.Get() != "" || empty() }).
+						OnClick(func() {
+							sendText(draft.Peek())
+							draft.Set("")
+							if !narrow() {
+								area.Focus()
+							}
+						}).
+						Children(func() { icon.Of(icon.Send, 14) })
+				})
+			})
 		})
 	})
 	return root
 }
 
-// meta describes how the session runs: agent · model · mode, as far as known.
-func meta(i *nodev1.Session) string {
+// describe says how the session runs: agent · model · mode, as far as known.
+func describe(i *nodev1.Session) string {
 	model := i.GetResolvedModel()
 	if model == "" {
 		model = i.GetModel()

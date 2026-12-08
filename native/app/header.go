@@ -4,21 +4,41 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/sidebar"
+	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
+// The header's widths from which its place shows, as the web's container
+// queries have them: the workspace from @lg (32rem), the node too from @2xl
+// (42rem).
+const workspaceFrom, nodeFrom = 512, 672
+
 var (
-	bar      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(12), s.Padding(8, 12), s.MinHeight(52))
-	heading  = s.Of(s.Grow(1), s.MinWidth(0), s.Gap(2))
-	subtitle = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-	// A finger needs 44 DIPs to hit the button.
-	back = s.Of(s.MinHeight(44), s.MinWidth(44))
+	// The header's face is the page's at 86%, as .glass-header (whose blur
+	// MyGo does not draw).
+	bar   = s.Of(s.Height(theme.TopBar), s.NoShrink(true), s.Gap(8), s.Padding(0, 12), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider), s.Background(s.Palette.Background.Alpha(0.86)))
+	crumb = s.Of(s.Grow(1), s.MinWidth(0), s.Gap(6), theme.TextSM)
+	place = s.Of(s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0))
+	slash = s.TextColor(s.Palette.TextMuted.Alpha(0.45))
+	title = s.Of(s.Padding(2, 4), s.FontWeight(s.Medium), s.SingleLine(true), s.MinWidth(0))
+	// The sidebar's toggle on a phone, where the web has its sheet: here it
+	// goes back to the list.
+	back = s.Of(theme.Ghost, theme.ButtonIconSM, s.Margin(0, 0, 0, -4), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
 )
 
-// header shows the open session's title, where it runs and how it is.
+// header shows the open session's place and title, and its state.
 func header(m *state.App, wide *ui.Memo[bool]) {
+	size := ui.Current().Size()
+	// The width of the header: the window's, less the sidebar's beside it.
+	width := ui.NewMemo(func() float32 {
+		if wide.Get() {
+			return size.Get().Width - theme.SidebarWidth
+		}
+		return size.Get().Width
+	})
 	// The session may be gone while its key is still open, deleted from
 	// another client.
 	cur := ui.NewMemo(func() *state.Session { return m.Session(m.Open.Get()) })
@@ -28,24 +48,32 @@ func header(m *state.App, wide *ui.Memo[bool]) {
 		}
 		return &nodev1.Session{}
 	}
+	loc := ui.NewMemo(func() [2]string { n, w := where(m, info()); return [2]string{n, w} })
 	ui.Row().Style(bar).Children(func() {
-		ui.Button("← 返回").Label("返回").Style(back).Hidden(wide).OnClick(func() { m.Open.Set(state.SessionKey{}) })
-		ui.Column().Style(heading).Children(func() {
-			ui.Text(func() string { return sidebar.Title(info()) }).Style(s.FontWeight(s.Bold), s.SingleLine(true))
-			ui.Text(func() string { return where(m, info()) }).Style(subtitle)
+		ui.Button("").Label("返回").Style(back).Hidden(wide).OnClick(func() { m.Open.Set(state.SessionKey{}) }).
+			Children(func() { icon.Of(icon.PanelLeft, 16) })
+		ui.Row().Style(crumb).Label("会话位置").Children(func() {
+			ui.Row().Style(s.Gap(6), s.MinWidth(0), s.TextColor(s.Palette.TextMuted)).Hidden(func() bool { return width.Get() < nodeFrom }).Children(func() {
+				icon.Of(icon.Server, 14).Style(s.Opacity(0.8))
+				ui.Text(func() string { return loc.Get()[0] }).Style(place)
+				ui.Text("/").Style(slash)
+			})
+			ui.Row().Style(s.Gap(6), s.MinWidth(0)).Hidden(func() bool { return width.Get() < workspaceFrom }).Children(func() {
+				ui.Text(func() string { return loc.Get()[1] }).Style(place, s.Padding(2, 4))
+				ui.Text("/").Style(slash)
+			})
+			ui.Text(func() string { return sidebar.Title(info()) }).Style(title)
 		})
-		ui.Text(func() string { label, _ := status(info()); return label }).Style(subtitle, s.Dynamic(func() s.Attr {
-			if _, c := status(info()); c != nil {
-				return s.TextColor(*c)
+		ui.DynamicOn(func() theme.Status { return sidebar.StatusOf(info()) }, func(st theme.Status) {
+			if st != 0 {
+				sidebar.Pill(st)
 			}
-			return s.Attr{}
-		}))
+		})
 	})
-	ui.Divider()
 }
 
-// where is "workspace · node" of a session.
-func where(m *state.App, info *nodev1.Session) string {
+// where is the titles of the open session's node and workspace.
+func where(m *state.App, info *nodev1.Session) (node, workspace string) {
 	key := m.Open.Get()
 	for _, n := range m.Nodes.Get() {
 		if n.ID != key.Node {
@@ -53,23 +81,9 @@ func where(m *state.App, info *nodev1.Session) string {
 		}
 		for _, w := range n.Workspaces.Get() {
 			if w.Name == info.Workspace {
-				return w.Title + " · " + n.Info.Get().Title
+				return n.Info.Get().Title, w.Title
 			}
 		}
 	}
-	return ""
-}
-
-// status is what the header says of the session, and the color to say it in
-// when it is not plain.
-func status(info *nodev1.Session) (string, *s.Color) {
-	switch {
-	case info.State == nodev1.SessionState_SESSION_STATE_RUNNING:
-		return "运行中", nil
-	case info.State == nodev1.SessionState_SESSION_STATE_FAILED:
-		return "失败", &s.Palette.Danger
-	case info.Attention:
-		return "需要处理", &s.Palette.Accent
-	}
-	return "空闲", nil
+	return "", ""
 }
