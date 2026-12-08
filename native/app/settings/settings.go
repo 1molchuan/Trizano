@@ -1,0 +1,434 @@
+// Package settings is this device's preferences, the data layer of the web
+// page's lib/settings.ts and lib/prefs.ts: every setting is a signal views
+// bind to, and setting one writes it to the store (package store) at once.
+//
+// The web page keeps all of them as one JSON object under the localStorage key
+// "trizano:settings:v1", holding only what differs from the defaults, and so
+// does this package, byte for byte what the page writes: keys in the order of
+// the table below, no spaces. The page and this client read each other's
+// values.
+//
+// Like the page, a stored value is accepted by its type alone: a known key
+// whose JSON is of the type of the default replaces the default, whatever its
+// value, and anything else is the default. A number or enum outside the
+// documented range is kept as stored. Min, Max and Choices on a Setting are
+// the documented ranges, for the controls that set it. The page has no
+// migration of older values. What a setting does to the window (font scale,
+// theme, chat width) is not done here.
+//
+// Setting key (web) → field of Settings, in the order they are stored:
+//
+//	notifications → Notifications          inAppNotifications → InAppNotifications
+//	sessionSort → SessionSort              hideChildSessions → HideChildSessions
+//	sidebarGroup → SidebarGroup            sidebarShowTime → SidebarShowTime
+//	sidebarShowWorkspace → SidebarShowWorkspace
+//	sidebarShowMachine → SidebarShowMachine
+//	sidebarShowBranch → SidebarShowBranch  confirmArchive → ConfirmArchive
+//	confirmDelete → ConfirmDelete          confirmTerminalClose → ConfirmTerminalClose
+//	timeFormat → TimeFormat                chatWidth → ChatWidth
+//	uiFontSize → UIFontSize                codeFontSize → CodeFontSize
+//	codeFontFamily → CodeFontFamily        codeWrap → CodeWrap
+//	sendShortcut → SendShortcut            showReasoning → ShowReasoning
+//	expandWorkGroups → ExpandWorkGroups    terminalFontSize → TerminalFontSize
+//	terminalFontFamily → TerminalFontFamily
+//	terminalCursorStyle → TerminalCursorStyle
+//	terminalCursorBlink → TerminalCursorBlink
+//	terminalScrollback → TerminalScrollback
+//	diffLayout → DiffLayout                diffIgnoreWhitespace → DiffIgnoreWhitespace
+//	diffWordDiff → DiffWordDiff            diffCollapsed → DiffCollapsed
+//	editorTabSize → EditorTabSize          editorInsertSpaces → EditorInsertSpaces
+//	editorMinimap → EditorMinimap          editorStickyScroll → EditorStickyScroll
+//	ideActivityBarLocation → IDEActivityBarLocation
+//	ideSideBarLocation → IDESideBarLocation
+//	ideStatusBarVisible → IDEStatusBarVisible
+//	ideMenuBarVisibility → IDEMenuBarVisibility
+//	ideAuxDefaultVisible → IDEAuxDefaultVisible
+//	idePanelDefaultVisible → IDEPanelDefaultVisible
+//	editor → Editor                        editorHosts → EditorHosts
+//
+// lib/prefs.ts, which remembers per node what a new session was last started
+// with, is in prefs.go: Prefs, SetPrefs, MoveLocalPrefs and Resolve.
+//
+// Differences from the page, both from what Go cannot hold: a number setting
+// is an integer, so a stored 13.5 is the default; and EditorHosts is written
+// with its keys sorted, where the page writes them in the order they were
+// added.
+package settings
+
+import (
+	"encoding/json"
+	"maps"
+	"reflect"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/1molchuan/trizano/native/app/store"
+)
+
+// storageKey is where the page keeps its device settings.
+const storageKey = "trizano:settings:v1"
+
+type (
+	Notifications       string
+	SessionSort         string
+	SidebarGroup        string
+	TimeFormat          string
+	ChatWidth           string
+	SendShortcut        string
+	CursorStyle         string
+	DiffLayout          string
+	ActivityBarLocation string
+	SideBarLocation     string
+	MenuBarVisibility   string
+	Editor              string
+	// Scrollback is the lines a terminal keeps.
+	Scrollback int
+	// TabSize is the spaces of an editor's tab.
+	TabSize int
+)
+
+const (
+	NotifyOff    Notifications = "off"
+	NotifySystem Notifications = "system"
+	NotifySound  Notifications = "sound"
+	NotifyBoth   Notifications = "both"
+
+	SortActivity SessionSort = "activity"
+	SortCreated  SessionSort = "created"
+
+	GroupMachine   SidebarGroup = "machine"
+	GroupWorkspace SidebarGroup = "workspace"
+	GroupTime      SidebarGroup = "time"
+	GroupStatus    SidebarGroup = "status"
+
+	TimeSystem TimeFormat = "system"
+	Time12h    TimeFormat = "12h"
+	Time24h    TimeFormat = "24h"
+
+	WidthComfortable ChatWidth = "comfortable"
+	WidthWide        ChatWidth = "wide"
+	WidthFull        ChatWidth = "full"
+
+	SendOnEnter    SendShortcut = "enter"
+	SendOnModEnter SendShortcut = "mod-enter"
+
+	CursorBlock     CursorStyle = "block"
+	CursorBar       CursorStyle = "bar"
+	CursorUnderline CursorStyle = "underline"
+
+	DiffUnified DiffLayout = "unified"
+	DiffSplit   DiffLayout = "split"
+
+	BarTop     ActivityBarLocation = "top"
+	BarDefault ActivityBarLocation = "default"
+	BarHidden  ActivityBarLocation = "hidden"
+
+	SideLeft  SideBarLocation = "left"
+	SideRight SideBarLocation = "right"
+
+	MenuClassic MenuBarVisibility = "classic"
+	MenuCompact MenuBarVisibility = "compact"
+	MenuHidden  MenuBarVisibility = "hidden"
+
+	EditorVSCode         Editor = "vscode"
+	EditorCursor         Editor = "cursor"
+	EditorWindsurf       Editor = "windsurf"
+	EditorVSCodeInsiders Editor = "vscode-insiders"
+	EditorZed            Editor = "zed"
+)
+
+// Setting is one device setting. Get binds to it like a signal; Set changes it
+// and stores it. A map value is replaced, never edited in place.
+type Setting[T any] struct {
+	key     string
+	def     T
+	same    func(a, b T) bool
+	sig     *ui.Signal[T]
+	owner   *Settings
+	Choices []T // the values a control offers, for an enum
+	Min     int // the range of a number a control accepts
+	Max     int
+}
+
+func (s *Setting[T]) Get() T  { return s.sig.Get() }
+func (s *Setting[T]) Peek() T { return s.sig.Peek() }
+
+// Set changes the setting and stores it, unless it already is v.
+func (s *Setting[T]) Set(v T) {
+	if s.same(s.sig.Peek(), v) {
+		return
+	}
+	s.sig.Set(v)
+	s.owner.save()
+}
+
+// IsDefault reports whether the setting is what the page starts with.
+func (s *Setting[T]) IsDefault() bool { return s.same(s.sig.Peek(), s.def) }
+
+func (s *Setting[T]) storeKey() string { return s.key }
+
+// stored is the setting as the page writes it, as JSON.
+func (s *Setting[T]) stored() string { return jsonOf(reflect.ValueOf(s.sig.Peek())) }
+
+// apply takes the setting's value from the stored object, or its default where
+// the object has none or one of another type.
+func (s *Setting[T]) apply(stored map[string]json.RawMessage) {
+	v := s.def
+	// A null is of no type the page accepts.
+	if raw, ok := stored[s.key]; ok && string(raw) != "null" {
+		var got T
+		if json.Unmarshal(raw, &got) == nil {
+			v = got
+		}
+	}
+	s.sig.Set(v)
+}
+
+// entry is a Setting without its type, for what goes over all of them.
+type entry interface {
+	storeKey() string
+	IsDefault() bool
+	stored() string
+	apply(map[string]json.RawMessage)
+}
+
+// Settings is the device settings of one window.
+type Settings struct {
+	st      *store.Store
+	entries []entry
+
+	Notifications          *Setting[Notifications]
+	InAppNotifications     *Setting[bool]
+	SessionSort            *Setting[SessionSort]
+	HideChildSessions      *Setting[bool]
+	SidebarGroup           *Setting[SidebarGroup]
+	SidebarShowTime        *Setting[bool]
+	SidebarShowWorkspace   *Setting[bool]
+	SidebarShowMachine     *Setting[bool]
+	SidebarShowBranch      *Setting[bool]
+	ConfirmArchive         *Setting[bool]
+	ConfirmDelete          *Setting[bool]
+	ConfirmTerminalClose   *Setting[bool]
+	TimeFormat             *Setting[TimeFormat]
+	ChatWidth              *Setting[ChatWidth]
+	UIFontSize             *Setting[int]
+	CodeFontSize           *Setting[int]
+	CodeFontFamily         *Setting[string]
+	CodeWrap               *Setting[bool]
+	SendShortcut           *Setting[SendShortcut]
+	ShowReasoning          *Setting[bool]
+	ExpandWorkGroups       *Setting[bool]
+	TerminalFontSize       *Setting[int]
+	TerminalFontFamily     *Setting[string]
+	TerminalCursorStyle    *Setting[CursorStyle]
+	TerminalCursorBlink    *Setting[bool]
+	TerminalScrollback     *Setting[Scrollback]
+	DiffLayout             *Setting[DiffLayout]
+	DiffIgnoreWhitespace   *Setting[bool]
+	DiffWordDiff           *Setting[bool]
+	DiffCollapsed          *Setting[bool]
+	EditorTabSize          *Setting[TabSize]
+	EditorInsertSpaces     *Setting[bool]
+	EditorMinimap          *Setting[bool]
+	EditorStickyScroll     *Setting[bool]
+	IDEActivityBarLocation *Setting[ActivityBarLocation]
+	IDESideBarLocation     *Setting[SideBarLocation]
+	IDEStatusBarVisible    *Setting[bool]
+	IDEMenuBarVisibility   *Setting[MenuBarVisibility]
+	IDEAuxDefaultVisible   *Setting[bool]
+	IDEPanelDefaultVisible *Setting[bool]
+	// Editor is the editor "open in editor" starts.
+	Editor *Setting[Editor]
+	// EditorHosts maps a node id to the host name this device's ssh config
+	// reaches the node by.
+	EditorHosts *Setting[map[string]string]
+
+	prefs map[string]*ui.Signal[*NewSessionPrefs]
+}
+
+// declare adds a setting; the order of the calls is the order they are stored in.
+func declare[T any](s *Settings, key string, def T, same func(a, b T) bool) *Setting[T] {
+	e := &Setting[T]{key: key, def: def, same: same, sig: ui.NewSignalFunc(def, same), owner: s}
+	s.entries = append(s.entries, e)
+	return e
+}
+
+func add[T comparable](s *Settings, key string, def T, choices ...T) *Setting[T] {
+	e := declare(s, key, def, func(a, b T) bool { return a == b })
+	e.Choices = choices
+	return e
+}
+
+func number(s *Settings, key string, def, lo, hi int) *Setting[int] {
+	e := add(s, key, def)
+	e.Min, e.Max = lo, hi
+	return e
+}
+
+// New loads the settings from st. Call it while a window's view is made.
+func New(st *store.Store) *Settings {
+	s := &Settings{st: st, prefs: map[string]*ui.Signal[*NewSessionPrefs]{}}
+	s.Notifications = add(s, "notifications", NotifyBoth, NotifyOff, NotifySystem, NotifySound, NotifyBoth)
+	s.InAppNotifications = add(s, "inAppNotifications", true)
+	s.SessionSort = add(s, "sessionSort", SortActivity, SortActivity, SortCreated)
+	s.HideChildSessions = add(s, "hideChildSessions", false)
+	s.SidebarGroup = add(s, "sidebarGroup", GroupMachine, GroupMachine, GroupWorkspace, GroupTime, GroupStatus)
+	s.SidebarShowTime = add(s, "sidebarShowTime", true)
+	s.SidebarShowWorkspace = add(s, "sidebarShowWorkspace", false)
+	s.SidebarShowMachine = add(s, "sidebarShowMachine", false)
+	s.SidebarShowBranch = add(s, "sidebarShowBranch", false)
+	s.ConfirmArchive = add(s, "confirmArchive", false)
+	s.ConfirmDelete = add(s, "confirmDelete", true)
+	s.ConfirmTerminalClose = add(s, "confirmTerminalClose", true)
+	s.TimeFormat = add(s, "timeFormat", TimeSystem, TimeSystem, Time12h, Time24h)
+	s.ChatWidth = add(s, "chatWidth", WidthComfortable, WidthComfortable, WidthWide, WidthFull)
+	s.UIFontSize = number(s, "uiFontSize", 14, 12, 18)
+	s.CodeFontSize = number(s, "codeFontSize", 13, 11, 16)
+	s.CodeFontFamily = add(s, "codeFontFamily", "")
+	s.CodeWrap = add(s, "codeWrap", false)
+	s.SendShortcut = add(s, "sendShortcut", SendOnEnter, SendOnEnter, SendOnModEnter)
+	s.ShowReasoning = add(s, "showReasoning", true)
+	s.ExpandWorkGroups = add(s, "expandWorkGroups", false)
+	s.TerminalFontSize = number(s, "terminalFontSize", 13, 10, 20)
+	s.TerminalFontFamily = add(s, "terminalFontFamily", "")
+	s.TerminalCursorStyle = add(s, "terminalCursorStyle", CursorBlock, CursorBlock, CursorBar, CursorUnderline)
+	s.TerminalCursorBlink = add(s, "terminalCursorBlink", true)
+	s.TerminalScrollback = add[Scrollback](s, "terminalScrollback", 5000, 1000, 5000, 10000, 50000)
+	s.DiffLayout = add(s, "diffLayout", DiffUnified, DiffUnified, DiffSplit)
+	s.DiffIgnoreWhitespace = add(s, "diffIgnoreWhitespace", false)
+	s.DiffWordDiff = add(s, "diffWordDiff", true)
+	s.DiffCollapsed = add(s, "diffCollapsed", false)
+	s.EditorTabSize = add[TabSize](s, "editorTabSize", 2, 2, 4, 8)
+	s.EditorInsertSpaces = add(s, "editorInsertSpaces", true)
+	s.EditorMinimap = add(s, "editorMinimap", false)
+	s.EditorStickyScroll = add(s, "editorStickyScroll", true)
+	s.IDEActivityBarLocation = add(s, "ideActivityBarLocation", BarTop, BarTop, BarDefault, BarHidden)
+	s.IDESideBarLocation = add(s, "ideSideBarLocation", SideLeft, SideLeft, SideRight)
+	s.IDEStatusBarVisible = add(s, "ideStatusBarVisible", true)
+	s.IDEMenuBarVisibility = add(s, "ideMenuBarVisibility", MenuClassic, MenuClassic, MenuCompact, MenuHidden)
+	s.IDEAuxDefaultVisible = add(s, "ideAuxDefaultVisible", true)
+	s.IDEPanelDefaultVisible = add(s, "idePanelDefaultVisible", false)
+	s.Editor = add(s, "editor", EditorVSCode, EditorVSCode, EditorCursor, EditorWindsurf, EditorVSCodeInsiders, EditorZed)
+	s.EditorHosts = declare(s, "editorHosts", map[string]string{}, maps.Equal)
+
+	s.load()
+	c := ui.Current()
+	s.st.Local.Watch(func(key string) {
+		if key == storageKey || key == "" {
+			c.Post(s.load)
+		}
+	})
+	return s
+}
+
+var (
+	windowsMu sync.Mutex
+	windows   = map[*ui.Context]*Settings{}
+)
+
+// Use returns the settings of the window whose view is being made, loading
+// them from the device's store the first time. Windows are few and last as
+// long as the program, so none is dropped.
+func Use() *Settings {
+	windowsMu.Lock()
+	defer windowsMu.Unlock()
+	c := ui.Current()
+	if _, ok := windows[c]; !ok {
+		windows[c] = New(store.Use())
+	}
+	return windows[c]
+}
+
+// load takes every setting from the store, the stored object being what the
+// page writes: anything else is the defaults.
+func (s *Settings) load() {
+	var stored map[string]json.RawMessage
+	if raw, ok := s.st.Local.Get(storageKey); ok && json.Unmarshal([]byte(raw), &stored) != nil {
+		stored = nil
+	}
+	for _, e := range s.entries {
+		e.apply(stored)
+	}
+}
+
+// save stores what differs from the defaults, as the page does.
+func (s *Settings) save() {
+	var b strings.Builder
+	for _, e := range s.entries {
+		if e.IsDefault() {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(quote(e.storeKey()) + ":" + e.stored())
+	}
+	if b.Len() == 0 {
+		s.st.Local.Remove(storageKey)
+		return
+	}
+	s.st.Local.Set(storageKey, "{"+b.String()+"}")
+}
+
+// Reset puts every setting back to its default.
+func (s *Settings) Reset() {
+	for _, e := range s.entries {
+		e.apply(nil)
+	}
+	s.save()
+}
+
+// jsonOf writes a value as JavaScript's JSON.stringify does.
+func jsonOf(v reflect.Value) string {
+	switch v.Kind() {
+	case reflect.Bool:
+		return strconv.FormatBool(v.Bool())
+	case reflect.Int:
+		return strconv.FormatInt(v.Int(), 10)
+	case reflect.String:
+		return quote(v.String())
+	case reflect.Map:
+		keys := v.MapKeys()
+		sort.Slice(keys, func(i, j int) bool { return keys[i].String() < keys[j].String() })
+		parts := make([]string, len(keys))
+		for i, k := range keys {
+			parts[i] = quote(k.String()) + ":" + jsonOf(v.MapIndex(k))
+		}
+		return "{" + strings.Join(parts, ",") + "}"
+	}
+	panic("unsupported setting type " + v.Type().String())
+}
+
+// quote writes a string as JSON.stringify does: only the quote, the backslash
+// and the control characters are escaped.
+func quote(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch {
+		case r == '"' || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case r == '\b':
+			b.WriteString(`\b`)
+		case r == '\f':
+			b.WriteString(`\f`)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r < 0x20:
+			b.WriteString(`\u00` + strconv.FormatInt(int64(r)+0x100, 16)[1:])
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
