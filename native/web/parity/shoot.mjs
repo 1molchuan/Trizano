@@ -196,11 +196,19 @@ const variants = Object.keys(sizes).flatMap((size) => ["light", "dark"].map((sch
 const file = (scene, { size, scheme }) => `${scene.name}-${size}-${scheme}.png`;
 const chosen = only.length ? scenes.filter((s) => only.includes(s.name)) : scenes;
 const started = Date.now();
+// A scene that fails says so and leaves the others to run: the run fails at
+// its end, with the scenes to look at.
+const failed = [];
 for (const scene of chosen) {
   const t = Date.now();
   for (const v of variants) {
-    const left = await shoot(scene, "web", v.size, v.scheme);
-    await stitch(file(scene, v), left, await shoot(scene, "native", v.size, v.scheme));
+    try {
+      const left = await shoot(scene, "web", v.size, v.scheme);
+      await stitch(file(scene, v), left, await shoot(scene, "native", v.size, v.scheme));
+    } catch (err) {
+      failed.push(`${scene.name} ${v.size} ${v.scheme}`);
+      console.log(`${scene.name} ${v.size} ${v.scheme}: FAILED: ${String(err.message).split("\n")[0]}`);
+    }
   }
   console.log(`${scene.name}: ${((Date.now() - t) / 1000).toFixed(1)} s`);
 }
@@ -215,3 +223,7 @@ writeFileSync(
       .join(""),
 );
 await browser.close();
+if (failed.length) {
+  console.log(`failed: ${failed.join(", ")}`);
+  process.exit(1);
+}
