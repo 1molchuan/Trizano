@@ -1,0 +1,324 @@
+package editor
+
+import (
+	"slices"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/1molchuan/trizano/native/app/keys"
+)
+
+// ready shows the open file in the mode its state asks, under its conflict's
+// banner; the editor is made anew as the mode changes.
+func (v *view) ready() {
+	e := v.entryOrNil()
+	type key struct {
+		mode  Mode
+		large bool
+	}
+	mode := ui.NewMemo(func() key {
+		v.p.rev.Get()
+		return key{modeOf(v.disk.Get(), e.DiskText != nil, v.tab.Reviewing(), e.Base != nil, e.BaseExists), e.large}
+	})
+	ui.Show(func() bool { v.p.rev.Get(); return e.Conflict != NoConflict }, func() { v.banner(e) })
+	ui.Box().Style(area).Children(func() {
+		ui.DynamicOn(mode.Get, func(k key) {
+			if k.mode == Normal {
+				v.code(e)
+			} else {
+				v.diff(e, k.mode)
+			}
+		})
+	})
+}
+
+// code is the plain editor of the file.
+func (v *view) code(e *Entry) {
+	st := &editor.State{Buffer: e.Buffer, GutterDigits: 4, NoScrollPastEnd: true, Label: e.Path, RenderFindBar: v.findBar, RenderGoToLine: goToBar}
+	ui.Watch(v.lookOf(e), func(l, _ look) {
+		st.Font, st.LineHeight, st.SoftWrap, st.TabSize, st.Theme, st.Scrollbar = l.font, l.line, l.wrap, l.indent.tabSize, l.theme, l.bar
+		st.Indent = map[bool]editor.IndentStyle{true: editor.IndentSpaces, false: editor.IndentTabs}[l.indent.spaces]
+		st.Refresh()
+	})
+	if e.view.set {
+		if len(e.view.sels) > 0 {
+			st.SetSelections(e.view.sels...)
+		}
+		for _, line := range e.view.folds {
+			st.Fold(line)
+		}
+	}
+	el := editor.View(st).Style(fill).OnKey(func(k ui.KeyEvent) bool { return v.own(k, Normal, st, nil) || keys.Dispatch(k) })
+	keys.Editor(el)
+	if e.view.set {
+		y := e.view.y
+		laidOut(el, func() { st.SetScrollY(y) })
+	}
+	ui.OnCleanup(func() { e.view = viewState{sels: st.Selections(), y: st.ScrollY(), folds: st.Folded(), set: true} })
+
+	// Monaco's padding above the first line and below the last, and the room
+	// it makes for its find bar at the top.
+	type pads struct{ lines, top int }
+	ui.Watch(func() pads {
+		st.Version()
+		return pads{e.Buffer.LineCount(), padTop + map[bool]int{true: findHeight}[v.finding.Get()]}
+	}, func(p, _ pads) {
+		st.SetBlocks([]editor.Block{{Line: 0, Above: true, Height: float32(p.top), Content: room}, {Line: p.lines - 1, Height: padBottom, Content: room}})
+	})
+	ui.Watch(st.CursorPos, func(pos, _ editor.Pos) { v.moved(e, pos) })
+	v.follow(e, st.Version)
+	v.handle(e, func(cmd editor.Command) {
+		el.Focus()
+		st.Run(cmd)
+	}, func(line, col int) {
+		st.GoTo(editor.Pos{Line: line, Col: col})
+		el.Focus()
+	})
+	v.lines(func(line int) {
+		st.GoTo(editor.Pos{Line: line})
+		// GoTo in an effect wakes no binding of the caret until a method of
+		// the State's runs again.
+		st.Refresh()
+	})
+	ui.Show(func() bool { sel := st.Selection(); return sel.Anchor != sel.Head && !v.finding.Get() }, func() { quoteButton(func() { v.quote(st) }) })
+}
+
+// diff is the file against its baseline, or against the disk, inline,
+// editable.
+func (v *view) diff(e *Entry, mode Mode) {
+	old := e.Base
+	if mode == DiskDiff {
+		old = editor.NewBuffer(*e.DiskText)
+		old.SetLanguage(e.Buffer.Language())
+	}
+	d := &editor.DiffState{
+		Old: old, New: e.Buffer, Layout: editor.DiffUnified, Editable: true, ExpansionLines: revealLines,
+		ExpandUnchanged: mode == DiskDiff, Bindings: yields(mode), RenderFindBar: v.findBar, RenderGoToLine: goToBar, RenderSeparator: separator,
+	}
+	ui.Watch(v.lookOf(e), func(l, _ look) {
+		d.Font, d.LineHeight, d.Wrap, d.TabSize, d.Theme = l.font, l.line, l.wrap, l.indent.tabSize, l.theme
+		d.Refresh()
+	})
+	hunks := ui.NewMemoFunc(d.Hunks, slices.Equal)
+	active := ui.NewSignal(0)
+	r := &review{v: v, e: e, d: d, mode: mode, hunks: hunks, active: active, pendingLine: -1}
+	el := editor.DiffView(d).Style(fill).
+		OnKey(func(k ui.KeyEvent) bool { return v.own(k, mode, nil, r) || keys.Dispatch(k) || runDefault(d, k) }).
+		ObserveInput(func(ui.InputEvent) { v.scope.Post(r.moved) })
+	keys.Editor(el)
+	if e.view.set {
+		y := e.view.y
+		laidOut(el, func() { d.SetScrollY(y) })
+	}
+	ui.OnCleanup(func() { e.view = viewState{sels: e.view.sels, y: d.ScrollY(), folds: e.view.folds, set: true} })
+	laidOut(el, func() {
+		r.moved()
+		r.centerPending()
+	})
+
+	v.follow(e, func() uint64 { d.Stats(); return e.Buffer.Version() })
+	v.handle(e, func(cmd editor.Command) {
+		d.Focus()
+		d.Run(cmd)
+	}, func(line, _ int) { r.center(line) })
+	v.lines(r.center)
+	if mode != DiskDiff {
+		r.mount()
+	}
+}
+
+// padTop and padBottom are the room above the first line and below the last
+// of the plain editor, Monaco's padding of 8 and 16.
+const (
+	padTop    = 8
+	padBottom = 16
+)
+
+// room fills a block of padding with nothing, as high as it was asked.
+func room(e ui.Element, b editor.Block) { e.Style(s.Height(b.Height)) }
+
+// revealLines is how many unchanged lines a click on a fold shows, as
+// Monaco's hideUnchangedRegions.revealLineCount.
+const revealLines = 20
+
+// laidOut runs fn once the element was first laid out, as what scrolls it
+// needs.
+func laidOut(el ui.Element, fn func()) {
+	done := false
+	ui.Watch(func() bool { return el.Size().Get().Height > 0 }, func(on, _ bool) {
+		if on && !done {
+			done = true
+			fn()
+		}
+	})
+}
+
+// moved takes the caret's place: the line the pool keeps, and the caller's.
+func (v *view) moved(e *Entry, pos editor.Pos) {
+	v.cursor.Set(pos)
+	e.cursor = pos.Line + 1
+	if v.tab.OnCursor != nil {
+		v.tab.OnCursor(pos.Line+1, column16(e.Buffer.Line(pos.Line), pos.Col))
+	}
+}
+
+// follow sees the buffer's edits: whether it is dirty, and the user's
+// typing, which the caller hears of (onUserEdit) but for what the view's own
+// actions changed.
+func (v *view) follow(e *Entry, version func() uint64) {
+	first := true
+	ui.Watch(version, func(ver, _ uint64) {
+		v.p.refresh(e)
+		if !first && ver != e.quiet && v.tab.OnUserEdit != nil {
+			v.tab.OnUserEdit()
+		}
+		first = false
+	})
+}
+
+// lines reveals the line the caller asks for, from 1, as the view shows and
+// as it asks again.
+func (v *view) lines(reveal func(line int)) {
+	ui.Watch(v.tab.Line, func(r, _ Reveal) {
+		if r.Line > 0 {
+			reveal(max(1, min(r.Line, v.entryOrNil().Buffer.LineCount())) - 1)
+		}
+	})
+}
+
+// own runs the editor's shortcuts of the web's (Monaco's addCommand), which
+// go before the editor's keys and the window's: save and quote, and in a
+// review accept and reject.
+func (v *view) own(k ui.KeyEvent, mode Mode, st *editor.State, r *review) bool {
+	switch {
+	case keys.Match(k, "mod+s"):
+		v.save(false)
+	case keys.Match(k, "mod+l"):
+		if st != nil {
+			v.quote(st)
+		}
+	case mode == Review || mode == ReviewNew:
+		switch {
+		case keys.Match(k, "mod+y"):
+			r.acceptCurrent()
+		case keys.Match(k, "mod+n"):
+			r.rejectCurrent()
+		case k.Key == ui.KeyEnter && keys.Match(ui.KeyEvent{Mods: k.Mods, Key: ui.KeyA}, "mod+a"):
+			r.acceptAll()
+		default:
+			return false
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+// yields are the keys a diff's editors leave to the view (own) and to the
+// window: those of the app's shortcuts that the editor binds, which the web
+// gives the app first. A diff's editors take their keys before any handler
+// of the view's, where a plain editor's OnKey goes first.
+func yields(mode Mode) []editor.Binding {
+	ownKeys := []ui.Key{ui.KeyS, ui.KeyL}
+	if mode != DiskDiff {
+		ownKeys = append(ownKeys, ui.KeyY, ui.KeyN, ui.KeyEnter)
+	}
+	var out []editor.Binding
+	for _, key := range ownKeys {
+		out = append(out, editor.Binding{Mods: ui.Cmd, Key: key, Command: editor.NoCommand})
+	}
+	for _, b := range editor.DefaultBindings() {
+		if b.ThenKey == 0 && slices.ContainsFunc(keys.Bindings, func(kb keys.Binding) bool { return keys.Match(ui.KeyEvent{Mods: b.Mods, Key: b.Key}, kb.Keys) }) {
+			out = append(out, editor.Binding{Mods: b.Mods, Key: b.Key, Command: editor.NoCommand})
+		}
+	}
+	return out
+}
+
+// runDefault does what the editor's own binding of a key it yielded does,
+// when the window took the key for none of its commands.
+func runDefault(d *editor.DiffState, k ui.KeyEvent) bool {
+	for _, b := range editor.DefaultBindings() {
+		if b.ThenKey == 0 && b.Mods == k.Mods && b.Key == k.Key {
+			d.Run(b.Command)
+			return true
+		}
+	}
+	return false
+}
+
+// handle makes the view the window's editor in use (Active) while it shows.
+func (v *view) handle(e *Entry, run func(editor.Command), reveal func(line, col int)) {
+	Active().take(&control{
+		run: run,
+		tabSize: func(n int) {
+			ind := v.indentationOf(e)
+			e.indent = &indentation{n, ind.spaces}
+			v.opts.Set(v.opts.Peek() + 1)
+		},
+		spaces: func(on bool) {
+			ind := v.indentationOf(e)
+			e.indent = &indentation{ind.tabSize, on}
+			v.opts.Set(v.opts.Peek() + 1)
+		},
+		eol: func(eol string) {
+			// Not an edit: no version tells of it.
+			e.Buffer.SetLineEnding(map[string]string{"LF": "\n", "CRLF": "\r\n"}[eol])
+			v.p.refresh(e)
+			v.opts.Set(v.opts.Peek() + 1)
+		},
+		language: func(id string) {
+			e.language = id
+			v.applyLanguage(e)
+			v.opts.Set(v.opts.Peek() + 1)
+		},
+		revealPoint: func(line, col int) {
+			l := max(1, min(line, e.Buffer.LineCount())) - 1
+			reveal(l, byteColumn(e.Buffer.Line(l), col))
+		},
+	}, func() *Status {
+		pos := v.cursor.Get()
+		v.opts.Get()
+		ind := v.indentationOf(e)
+		eol := "LF"
+		if e.Buffer.LineEnding() == "\r\n" {
+			eol = "CRLF"
+		}
+		return &Status{
+			WsKey: e.WsKey, Path: e.Path, Line: pos.Line + 1, Column: column16(e.Buffer.Line(pos.Line), pos.Col),
+			TabSize: ind.tabSize, InsertSpaces: ind.spaces, EOL: eol, Language: e.languageOf(),
+		}
+	})
+}
+
+// quote quotes the lines of the selection (quoteSelection): a selection
+// ending at the start of a line leaves that line out.
+func (v *view) quote(st *editor.State) {
+	sel := st.Selection()
+	if sel.Anchor == sel.Head {
+		return
+	}
+	from, to := min(sel.Anchor, sel.Head), max(sel.Anchor, sel.Head)
+	b := st.Buffer
+	start, end := b.Pos(from), b.Pos(to)
+	last := end.Line + 1
+	if end.Col == 0 && end.Line > start.Line {
+		last--
+	}
+	v.tab.OnQuote(Quote{Path: v.tab.Path, StartLine: start.Line + 1, EndLine: last, Text: b.Slice(from, to)})
+}
+
+// save writes the file (mod+S), telling what failed; then runs after it,
+// whatever came of it.
+func (v *view) save(force bool, then ...func()) {
+	v.p.save(v.entryOrNil(), force, func(err error) {
+		if err != nil {
+			toastError(v.c, "保存失败", err)
+		}
+		for _, fn := range then {
+			fn()
+		}
+	})
+}

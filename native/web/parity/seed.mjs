@@ -11,6 +11,7 @@
 // settled, so that the lists sort them the same every time.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import http2 from "node:http2";
 import net from "node:net";
 
@@ -54,14 +55,53 @@ const git = (dir, ...args) =>
     cwd: dir,
     env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
   });
+// The editor's scenes open demo-app's src/main.go as it is, src/server.go
+// changed after the sessions (three changes to review), src/feature.go added
+// then, and scratch/conflict.txt, which git ignores, so that what a scene
+// writes there leaves the review as it is.
+const serverGo = (changed) =>
+  [
+    "package server",
+    "",
+    changed ? 'import (\n\t"log"\n\t"net/http"\n)' : 'import "net/http"',
+    "",
+    "// Server serves the hub.",
+    "type Server struct {",
+    "\taddr string",
+    "}",
+    "",
+    "// New makes a server.",
+    "func New(addr string) *Server {",
+    "\treturn &Server{addr: addr}",
+    "}",
+    "",
+    changed ? "// Run serves until it fails, and logs why." : "// Run serves until it fails.",
+    "func (s *Server) Run() error {",
+    changed ? '\terr := http.ListenAndServe(s.addr, nil)\n\tlog.Printf("server stopped: %v", err)\n\treturn err' : "\treturn http.ListenAndServe(s.addr, nil)",
+    "}",
+    ...(changed ? [] : ["", "// Addr is where it listens.", "func (s *Server) Addr() string { return s.addr }"]),
+    "",
+  ].join("\n");
+const mainGo =
+  'package main\n\nimport (\n\t"fmt"\n\t"os"\n)\n\n// greeting is what the program says first.\nconst greeting = "你好，Trizano"\n\n' +
+  '// main prints the greeting and the arguments.\nfunc main() {\n\tfmt.Println(greeting)\n\tfor i, arg := range os.Args[1:] {\n' +
+  '\t\tfmt.Printf("%d: %s\\n", i, arg)\n\t}\n}\n';
 const workspaces = {};
 for (const [key, files] of Object.entries({
-  "demo-app": { "README.md": "# demo-app\n\n一个示例项目。\n", "notes.md": "# 笔记\n\n- 第一条\n" },
+  "demo-app": {
+    "README.md": "# demo-app\n\n一个示例项目。\n",
+    "notes.md": "# 笔记\n\n- 第一条\n",
+    ".gitignore": "scratch/\n",
+    "src/main.go": mainGo,
+    "src/server.go": serverGo(false),
+  },
   "demo-docs": { "README.md": "# demo-docs\n\n示例文档。\n" },
 })) {
   const dir = `${state}/repos/${key}`;
-  mkdirSync(dir, { recursive: true });
-  for (const [f, text] of Object.entries(files)) writeFileSync(`${dir}/${f}`, text);
+  for (const [f, text] of Object.entries(files)) {
+    mkdirSync(dirname(`${dir}/${f}`), { recursive: true });
+    writeFileSync(`${dir}/${f}`, text);
+  }
   git(dir, "init", "-q", "-b", "main");
   git(dir, "add", ".");
   git(dir, "commit", "-q", "-m", "init");
@@ -125,6 +165,16 @@ for (const s of sessions) {
   seeded[s.title] = session.name.replace("sessions/", "");
   console.log("seeded:", s.title);
 }
+// After the sessions' turns, whose starts move the review's baseline while
+// nothing awaits review: the edit session's change holds it, so these await
+// review too.
+{
+  const dir = `${state}/repos/demo-app`;
+  mkdirSync(`${dir}/scratch`, { recursive: true });
+  writeFileSync(`${dir}/src/server.go`, serverGo(true));
+  writeFileSync(`${dir}/src/feature.go`, "package server\n\n// Feature is a feature behind a flag.\ntype Feature struct {\n\tName    string\n\tEnabled bool\n}\n");
+  writeFileSync(`${dir}/scratch/conflict.txt`, "第一行\n第二行\n");
+}
 // at is when the seeding ended, after every session's last change.
-writeFileSync(`${state}/../seed.json`, JSON.stringify({ at: new Date().toISOString(), sessions: seeded }, null, 2));
+writeFileSync(`${state}/../seed.json`, JSON.stringify({ at: new Date().toISOString(), sessions: seeded, workspaces }, null, 2));
 client.close();

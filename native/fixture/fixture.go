@@ -35,6 +35,12 @@ type actions struct {
 	prices []*hubv1.ModelPrice
 	// fs is what the nodes' directories hold (workspace.go).
 	fs filesystem
+	// disk is the workspaces' files and their review (files.go).
+	disk disk
+	// events and reloads are the hooks of OnNodeEvent and OnNodeReloaded,
+	// which Emit and Reload call.
+	events  []*func(string, *nodev1.Event)
+	reloads []*func(string, bool)
 	// watched counts the views that watch each timeline.
 	watched map[state.SessionKey]int
 	// Tick is the pause between the chunks of a streamed reply; zero sends
@@ -53,7 +59,7 @@ func NewInstant(m *state.App) state.Actions { return fill(m, 0) }
 func fill(m *state.App, tick time.Duration) state.Actions {
 	ctx, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
-	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, prices: slices.Clone(builtinPrices), watched: map[state.SessionKey]int{}}
+	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, prices: slices.Clone(builtinPrices), watched: map[state.SessionKey]int{}, disk: newDisk()}
 	// A hub's samples arrive as the stream connects. A watch's apply, which
 	// runs at once, writes them, as a view's body may not.
 	ui.Watch(func() bool { return m.Stream.Get() == state.Connecting }, func(connecting, _ bool) {
@@ -398,7 +404,7 @@ func (a *actions) Hub() *state.HubClients {
 // and the other methods of these, panic when called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}}
+	return &state.NodeClients{Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{a: a, n: n}, Review: review{a: a, n: n}, Usage: nodeUsage{n: n}}
 }
 
 // scope is the Scope of a component: fn runs at once, on the main thread,
@@ -441,9 +447,32 @@ func (a *actions) PutSession(node string, s *nodev1.Session) {
 	}
 }
 
-// The fixture's nodes tell no events and are not reloaded.
-func (a *actions) OnNodeEvent(func(string, *nodev1.Event)) func() { return func() {} }
-func (a *actions) OnNodeReloaded(func(string, bool)) func()       { return func() {} }
+// The fixture's nodes tell the events Emit sends, and are reloaded as Reload
+// says.
+func (a *actions) OnNodeEvent(fn func(string, *nodev1.Event)) func() { return hook(&a.events, fn) }
+func (a *actions) OnNodeReloaded(fn func(string, bool)) func()       { return hook(&a.reloads, fn) }
+
+// hook adds fn to hooks, and returns what takes it out.
+func hook[F any](hooks *[]*F, fn F) func() {
+	p := &fn
+	*hooks = append(*hooks, p)
+	return func() { *hooks = slices.DeleteFunc(slices.Clone(*hooks), func(q *F) bool { return q == p }) }
+}
+
+// Emit tells the hooks of OnNodeEvent a node's event, as the hub would.
+func Emit(act state.Actions, node string, ev *nodev1.Event) {
+	for _, fn := range slices.Clone(act.(*actions).events) {
+		(*fn)(node, ev)
+	}
+}
+
+// Reload tells the hooks of OnNodeReloaded that a node was loaded whole again,
+// or went.
+func Reload(act state.Actions, node string, gone bool) {
+	for _, fn := range slices.Clone(act.(*actions).reloads) {
+		(*fn)(node, gone)
+	}
+}
 
 // sessions is the SessionService of a node of the fixture's.
 type sessions struct {

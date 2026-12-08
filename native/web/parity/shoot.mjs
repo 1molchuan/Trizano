@@ -167,12 +167,15 @@ async function shoot(scene, side, size, scheme) {
   await page.clock.setFixedTime(now);
   page.setDefaultTimeout(timeout);
   const driver = side === "web" ? web(page) : native(page);
-  await scene[side](driver, { size, wide: size === "wide" });
+  // A scene may answer the part of the page to shoot, as the editor's scenes
+  // do: the web's editor, and the native one made as large.
+  const clip = await scene[side](driver, { size, wide: size === "wide", clip: scene.clip, hub, node, seed });
+  if (side === "web") scene.clip = clip;
   // The pointer leaves what it hovers, and the scroll bars it shows, for a
   // corner both clients leave empty.
   await page.mouse.move(sizes[size].width - 1, 0);
   await driver.still();
-  const png = await page.screenshot({ animations: "disabled", caret: "hide" });
+  const png = await page.screenshot({ animations: "disabled", caret: "hide", clip: clip ?? undefined });
   await context.close();
   return png;
 }
@@ -193,12 +196,15 @@ async function stitch(file, left, right) {
 }
 
 const variants = Object.keys(sizes).flatMap((size) => ["light", "dark"].map((scheme) => ({ size, scheme })));
+// A scene that is wideOnly, as the editor's, which phones do not show, is
+// shot wide alone.
+const variantsOf = (scene) => variants.filter((v) => !scene.wideOnly || v.size === "wide");
 const file = (scene, { size, scheme }) => `${scene.name}-${size}-${scheme}.png`;
 const chosen = only.length ? scenes.filter((s) => only.includes(s.name)) : scenes;
 const started = Date.now();
 for (const scene of chosen) {
   const t = Date.now();
-  for (const v of variants) {
+  for (const v of variantsOf(scene)) {
     const left = await shoot(scene, "web", v.size, v.scheme);
     await stitch(file(scene, v), left, await shoot(scene, "native", v.size, v.scheme));
   }
@@ -211,7 +217,7 @@ writeFileSync(
   '<!doctype html><meta charset="utf-8"><title>对拍</title>' +
     "<style>body{font:14px sans-serif;margin:16px}img{max-width:100%;border:1px solid #ccc}</style>" +
     scenes
-      .map((s) => `<h2>${s.name}：${s.title}</h2>` + variants.map((v) => `<p>${file(s, v)}</p><img src="${file(s, v)}">`).join(""))
+      .map((s) => `<h2>${s.name}：${s.title}</h2>` + variantsOf(s).map((v) => `<p>${file(s, v)}</p><img src="${file(s, v)}">`).join(""))
       .join(""),
 );
 await browser.close();

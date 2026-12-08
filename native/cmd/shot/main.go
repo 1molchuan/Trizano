@@ -4,6 +4,8 @@
 //	go run ./cmd/shot -o /tmp/shot.png -route /s/mac-mini/s1 -w 1200 -h 800
 //
 // -confirm draws a question over the page, and -toasts a toast of each kind.
+// -editor draws a sample file of the workspace trizano in the editor alone, as
+// no page holds it yet: -review shows it in review, -find with its find bar.
 // -connect draws the pairing screen instead, and -pair that screen with the
 // code of a pairing with a hub it runs for the purpose.
 package main
@@ -22,7 +24,10 @@ import (
 
 	"github.com/1molchuan/trizano/native/app"
 	"github.com/1molchuan/trizano/native/app/connect"
+	"github.com/1molchuan/trizano/native/app/editor"
+	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/nav"
+	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -50,6 +55,9 @@ func main() {
 	accent := flag.String("accent", "", "a custom accent color, #rrggbb")
 	pairing := flag.Bool("connect", false, "the pairing screen")
 	pair := flag.Bool("pair", false, "the pairing screen showing a code")
+	file := flag.String("editor", "", "a file of the sample workspace trizano, as src/server.go, in the editor alone")
+	review := flag.Bool("review", false, "with -editor, the file in review")
+	find := flag.Bool("find", false, "with -editor, the find bar open")
 	flag.Parse()
 
 	// The palette is chosen in a store of the shot's own, not the device's.
@@ -65,6 +73,7 @@ func main() {
 	}
 	var c *ui.Context
 	var n *nav.Nav
+	var active *editor.Handle
 	tt := ui.NewTester(func() {
 		theme.UseIn(st, settings.New(st))
 		if *pairing || *pair {
@@ -73,9 +82,13 @@ func main() {
 		}
 		c, n = ui.Current(), nav.Use()
 		m := state.New()
+		if *file != "" {
+			active = editorShot(m, *file, *review)
+			return
+		}
 		app.View(m, fixture.NewInstant(m))
 	}, float32(*w), float32(*h))
-	if !*pairing && !*pair {
+	if !*pairing && !*pair && *file == "" {
 		n.Go(nav.Parse(*route))
 	}
 	if *confirm {
@@ -100,6 +113,12 @@ func main() {
 			tt.Frame()
 		}
 	}
+	if *find {
+		tt.Advance(time.Second)
+		active.Trigger("actions.find")
+		tt.Frame()
+		tt.Type("Server")
+	}
 	tt.Advance(time.Second)
 
 	f, err := os.Create(*out)
@@ -112,4 +131,22 @@ func main() {
 	if err := f.Close(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// editorShot is the editor alone over a sample file, with the window's
+// keys, layers and toasts; it returns the window's editor in use.
+func editorShot(m *state.App, path string, review bool) *editor.Handle {
+	act := fixture.NewInstant(m)
+	editor.Host(m, act, editor.Hooks{ReloadScripts: func(string, string) {}, Dirty: func(bool) {}})
+	editor.View(m, act, editor.Tab{
+		Node: "mac-mini", Workspace: "workspaces/trizano", WsKey: "mac-mini/workspaces/trizano", Path: path,
+		Line: func() editor.Reveal { return editor.Reveal{} }, RevealHunk: func() int { return 0 },
+		Reviewing: func() bool { return review }, ReviewRev: func() uint64 { return 0 }, HasNextReviewFile: func() bool { return review },
+		Fallback: func(bool) {}, OnQuote: func(editor.Quote) {}, OnNextReviewFile: func() {}, OnRejectWithReason: func(editor.RejectedHunk) {},
+	})
+	keys.Root()
+	overlay.Root()
+	toast.Viewport()
+	toast.Host()
+	return editor.Active()
 }

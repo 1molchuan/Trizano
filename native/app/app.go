@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/composer"
+	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
@@ -205,6 +206,8 @@ func View(m *state.App, act state.Actions) {
 	toast.Host()
 	notify.View(m, notify.Hooks{Shown: act.Watching})
 	workspace.Host(m, act)
+	// The scripts and the desktop's shell are still to come (D1).
+	editor.Host(m, act, editor.Hooks{ReloadScripts: func(string, string) { migrating(c) }, Dirty: func(bool) {}})
 }
 
 // pickFile opens the file picker over the workspace of the session or of the
