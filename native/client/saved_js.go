@@ -2,7 +2,6 @@ package client
 
 import (
 	"context"
-	"net/http"
 	"syscall/js"
 
 	"connectrpc.com/connect/v2"
@@ -20,7 +19,7 @@ func Saved() *Hub { return nil }
 // Origin is the hub at the page's origin, which serves it. The browser signs
 // requests to it in with the hub's cookie, or a proxy such as serve-web does.
 func Origin() *Hub {
-	return &Hub{BaseURL: js.Global().Get("location").Get("origin").String(), HTTP: http.DefaultClient}
+	return &Hub{BaseURL: js.Global().Get("location").Get("origin").String(), HTTP: Fetch{}}
 }
 
 // SignedIn reports whether the browser is signed in to the hub at its origin,

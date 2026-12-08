@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/1molchuan/trizano/native/client"
 )
 
 // file is a file to attach: its bytes, or a path to read them from (one
@@ -27,7 +29,7 @@ type file struct {
 
 // upload stores a file with a node as an attachment, as uploadAttachment
 // of web/src/lib/uploads.ts posts it to /nodes/{node}/attachments.
-func upload(ctx context.Context, client *http.Client, nodeURL string, f file) (*Uploaded, error) {
+func upload(ctx context.Context, doer client.Doer, nodeURL string, f file) (*Uploaded, error) {
 	data := f.data
 	if f.path != "" {
 		var err error
@@ -42,7 +44,7 @@ func upload(ctx context.Context, client *http.Client, nodeURL string, f file) (*
 	if f.mimeType != "" {
 		req.Header.Set("Content-Type", f.mimeType)
 	}
-	res, err := client.Do(req)
+	res, err := doer.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -66,12 +68,12 @@ func upload(ctx context.Context, client *http.Client, nodeURL string, f file) (*
 func attachmentURL(nodeURL, id string) string { return nodeURL + "/attachments/" + url.PathEscape(id) }
 
 // fetch reads what url serves.
-func fetch(ctx context.Context, client *http.Client, url string) ([]byte, error) {
+func fetch(ctx context.Context, doer client.Doer, url string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
-	res, err := client.Do(req)
+	res, err := doer.Do(req)
 	if err != nil {
 		return nil, err
 	}
