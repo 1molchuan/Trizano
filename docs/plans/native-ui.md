@@ -161,6 +161,7 @@ native/                      独立 Go 模块，replace ../server（用 server/g
 | 问题 | 现状与打算 |
 |---|---|
 | MyGo 还在测试版，接口会变 | 钉版本；升级单独做一个包，跑全部测试和对拍 |
+| 主题 token 多于 MyGo 的 20 个可换色槽 | 其余约 25 个 token 是 `s.LightDark` 的静态配对，没有公开接口能在运行时改。`theme/pairs.go` 用 `go:linkname` 改写 MyGo 内部的配对表来换配色，依赖 v1.0.0-beta.6 的内部布局，有测试守着。升级 MyGo 时先看这个测试；长期应向上游要一个公开接口 |
 | MyGo 基本是一人维护 | 我们只依赖公开接口；遇到框架缺陷先在自己这边绕开并记录（共用规矩里有清单），必要时向上游提交 |
 | Linux 需要 GTK 4.14+ | Debian 13 / Ubuntu 24.04 起可用；更老的系统靠 Flatpak 带上，D1 阶段决定是否做。Ghostty 终端另要求 glibc 2.28+、macOS 13+、Windows 10 1809+ |
 | wasm 体积 | 现 34 MB（gzip 7.6 MB）；B1 做预压缩与缓存；K2 量出加全控件后的体积，据此在构建脚本里设预算 |
