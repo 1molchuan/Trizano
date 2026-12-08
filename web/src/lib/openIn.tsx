@@ -125,7 +125,7 @@ export function openInUrl(editor: EditorId, t: OpenTarget): string {
   return `${scheme}://vscode-remote/ssh-remote+${encodeURIComponent(remoteSshDestination(t.host))}${path}${position}`;
 }
 
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+export const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
  * Where this device reaches the node over ssh: its setting, else `defaultEditorHost`.
@@ -161,7 +161,7 @@ export function defaultEditorHost(node: Node, hubHost = location.hostname): stri
  * The desktop app's page is its own loopback proxy, so the hub's host is the remote hub's,
  * or this machine for the bundled hub.
  */
-async function desktopHubHost(): Promise<string> {
+export async function desktopHubHost(): Promise<string> {
   const state = await getDesktopState();
   if (state.mode !== "remote") return "localhost";
   return new URL(state.hubs.find((h) => h.id === state.activeId)!.url).hostname;

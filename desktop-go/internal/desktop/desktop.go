@@ -50,6 +50,9 @@ type DesktopInfo struct {
 // script rather than a hook; /_desktop/drag returns 200 {"ok":true} directly.
 type NativeHooks interface {
 	OpenExternal(url string) error
+	OpenPath(path string) error
+	ShowItemInFolder(path string)
+	OpenWith(path string) error
 	SetBadge(waiting, running uint32)
 	// Notify shows a system notification. When tag is non-empty, W4 maps it to
 	// the notification ID so repeated notifications with the same tag replace

@@ -22,6 +22,21 @@ func (h *nativeHooks) OpenExternal(url string) error {
 	return nil
 }
 
+func (h *nativeHooks) OpenPath(path string) error {
+	if err := mygo.Shell.OpenPath(path); err != nil {
+		return fmt.Errorf("无法打开文件：%w", err)
+	}
+	return nil
+}
+
+func (h *nativeHooks) ShowItemInFolder(path string) {
+	mygo.Shell.ShowItemInFolder(path)
+}
+
+func (h *nativeHooks) OpenWith(path string) error {
+	return openWith(path)
+}
+
 func (h *nativeHooks) SetBadge(waiting, running uint32) {
 	mygo.App.SetBadgeCount(int(waiting))
 	h.shell.updateTrayStatus(waiting, running)
