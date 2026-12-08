@@ -196,7 +196,7 @@ func (v *view) messageText(text string) ui.Element {
 			at = m[1]
 			g := func(i int) string { return text[max(m[2*i], 0):max(m[2*i+1], 0)] }
 			if m[2] >= 0 {
-				ui.Row().Style(badge, s.TextColor(theme.DelegateLink)).Children(func() {
+				ui.Row().Style(badge, s.TextColor(theme.Delegation)).Children(func() {
 					icon.Agent(g(3), 14)
 					ui.Text(g(1)).Style(oneLine)
 				})

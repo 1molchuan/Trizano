@@ -9,6 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/notify"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline/worklog"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -220,6 +221,8 @@ func (v *view) delegated(call func() *nodev1.ToolCall, child state.SessionKey) {
 		}
 		return statusLine(st(), latestSteps(items), info().GetAttention(), "")
 	}, Subagent{Node: child.Node, Session: child.Session}, running, func(done func()) {
+		// Stopped by hand, its going idle is no news.
+		notify.MarkInterrupted(child)
 		v.act.Interrupt(child)
 		done()
 	})

@@ -11,6 +11,7 @@ const (
 	Radius2XL      = 16
 	RadiusCard     = 14 // --radius-card
 	RadiusComposer = 18 // --radius-composer
+	RadiusMenu     = 14 // --radius-menu
 	// TopBar is --workspace-topbar-height: the chat's header and the panes'
 	// headers line up on it.
 	TopBar = 48
@@ -115,6 +116,13 @@ var Field = s.Of(
 
 // Shapes the components share.
 var (
+	// Mono is font-mono, which the code font setting sets.
+	Mono = s.Font(codeFont)
+	// PanelBox is a popover's face and --shadow-panel: a ring of --border
+	// and --popover-drop.
+	PanelBox = s.Of(s.Background(Popover), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: s.LightDark(s.RGBA(0, 0, 0, 0.12), s.RGBA(0, 0, 0, 0.32))},
+			s.BoxShadow{Y: 2, Blur: 6, Color: s.LightDark(s.RGBA(0, 0, 0, 0.08), s.RGBA(0, 0, 0, 0.2))}))
 	// Dot is a status's dot, size-1.5.
 	Dot = s.Of(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true))
 	// CardBox is a card of the timeline: rounded-card, a border, the card's

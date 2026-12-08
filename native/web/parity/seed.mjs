@@ -100,6 +100,13 @@ const sessions = [
   { title: "提问", ws: "demo-app", text: "ask me" },
   { title: "计划待确认", ws: "demo-app", text: "plan: 先读代码，再动手" },
   { title: "待批准", ws: "demo-app", text: "run the build" },
+  // Waits for an approval, so the messages sent to it stay queued.
+  {
+    title: "排队的会话",
+    ws: "demo-app",
+    text: "run the tests",
+    queue: ["跑完测试后请 [#Claude Code](trizano-delegate://local-self/claude) 审一遍改动", "再补一段说明文档"],
+  },
   { title: "置顶的会话", ws: "demo-docs", text: "hello", pinned: true },
   // The one the notice scenes make finish a turn, idle as they find it.
   { title: "通知用的会话", ws: "demo-docs", text: "hello" },
@@ -115,6 +122,9 @@ for (const s of sessions) {
     text: first,
   });
   await settled(session.name, 1);
+  for (const text of s.queue ?? []) {
+    await call("SessionService/SendMessage", { session: session.name, text, mode: "SEND_MODE_QUEUE" });
+  }
   for (const [i, text] of more.entries()) {
     await call("SessionService/SendMessage", { session: session.name, text });
     await settled(session.name, i + 2);

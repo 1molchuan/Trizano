@@ -267,9 +267,13 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 			},
 			OpenURL: func(panes.Props, string) { migrating(c) },
 		},
-		Header:     func(key state.SessionKey, pane *stage.Pane, trailing func()) { header(m, sh, key, pane, trailing) },
-		Timeline:   func(key state.SessionKey) { timeline.View(m, act, key, timelineHooks(c)) },
-		Composer:   func(key state.SessionKey) { composer.View(m, act, key) },
+		Header:   func(key state.SessionKey, pane *stage.Pane, trailing func()) { header(m, sh, key, pane, trailing) },
+		Timeline: func(key state.SessionKey) { timeline.View(m, act, key, timelineHooks(c)) },
+		Composer: func(key state.SessionKey) {
+			composer.View(m, act, key, composer.Slots{Model: composer.Describe}, composer.Hooks{
+				PreviewImage: func(ui.ImageSource, string, int64) { migrating(c) },
+			})
+		},
 		NewSession: func(_ layout.Hints, pane *stage.Pane, _ func(state.SessionKey)) { sh.newSession(pane) },
 	}
 }

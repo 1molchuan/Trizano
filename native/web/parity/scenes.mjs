@@ -555,6 +555,76 @@ export default [
       await n.open("待批准");
     },
   },
+  {
+    name: "composer-queue",
+    title: "输入框上方的排队消息",
+    web: (w) => w.open("排队的会话"),
+    native: (n) => n.open("排队的会话"),
+  },
+  {
+    name: "composer-hash",
+    title: "输入 # 打开委派菜单",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.locator("[contenteditable=true]").click();
+      await w.type("让 #");
+      await w.see("委派智能体与引用会话");
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.click("消息");
+      await n.type("让 #");
+      await n.see("委派智能体与引用会话");
+    },
+  },
+  {
+    name: "composer-slash",
+    title: "输入 / 打开命令菜单",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.locator("[contenteditable=true]").click();
+      await w.type("/");
+      await w.see("命令");
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.click("消息");
+      await n.type("/");
+      await n.see("命令");
+    },
+  },
+  {
+    name: "composer-chip",
+    title: "选中委派菜单的一项，变成行内标签",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.locator("[contenteditable=true]").click();
+      await w.type("请 #cl");
+      await w.page.keyboard.press("Enter");
+      await w.type("看一下这个改动");
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.click("消息");
+      await n.type("请 #cl");
+      await n.page.keyboard.press("Enter");
+      await n.type("看一下这个改动");
+    },
+  },
+  {
+    name: "composer-stash",
+    title: "打开空的草稿暂存箱",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.getByRole("button", { name: "草稿暂存箱" }).click();
+      await w.see("暂无暂存草稿");
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.click("草稿暂存箱");
+      await n.see(/^暂无暂存草稿/);
+    },
+  },
 ];
 
 // addWorkspace opens the web client's add-workspace dialog; narrow, the
