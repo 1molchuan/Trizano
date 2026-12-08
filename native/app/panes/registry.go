@@ -13,6 +13,7 @@ package panes
 import (
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
@@ -98,8 +99,5 @@ func init() {
 func Register(kind layout.Kind, view func(Props)) { Panes[kind].View = view }
 
 // Use returns the panes' state of the window whose view is being made.
-func Use() *layout.Panes { return layout.UsePanes(closeModel) }
-
-// closeModel is told of an editor buffer whose file no tab holds any more:
-// there is no editor's pool of buffers to let go of it yet (E1).
-func closeModel(wsKey, path string) {}
+// The editor's pool lets go of the buffer of a file no tab holds any more.
+func Use() *layout.Panes { return layout.UsePanes(editor.Close) }

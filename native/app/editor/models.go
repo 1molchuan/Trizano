@@ -1,0 +1,353 @@
+package editor
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+
+	"connectrpc.com/connect/v2"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/1molchuan/trizano/native/state"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+)
+
+// maxModels is how many files the pool keeps, as the web's
+// DEFAULT_MAX_MODELS: past it the one used longest ago with nothing unsaved
+// goes as another comes.
+const maxModels = 32
+
+// scriptsFile is the workspace's scripts, which saving loads again.
+const scriptsFile = ".trizano/scripts.json"
+
+// Conflict is how the buffer and the file on disk disagree.
+type Conflict uint8
+
+const (
+	NoConflict Conflict = iota
+	// DiskChanged: the file changed on disk under unsaved edits.
+	DiskChanged
+	// SaveConflict: a save found the file changed since it was read.
+	SaveConflict
+)
+
+// Hooks are what saving asks of other parts of the window.
+type Hooks struct {
+	// ReloadScripts loads a workspace's scripts again, as saving its
+	// .trizano/scripts.json asks (reloadWorkspaceScripts).
+	ReloadScripts func(node, workspace string)
+	// Dirty tells, as it turns, whether any file has unsaved edits, for the
+	// desktop's shell to ask before it closes (desktopSetDirty).
+	Dirty func(bool)
+}
+
+// Entry is one open file: its buffer, which outlives the views showing it,
+// with its undo history, its unsaved edits and its conflict. It belongs to
+// the main thread.
+type Entry struct {
+	Node, Workspace, WsKey, Path string
+	Buffer                       *editor.Buffer
+	// Base is the review's baseline while a view reviews the file, nil
+	// otherwise; BaseExists is false for a file the review adds.
+	Base       *editor.Buffer
+	BaseExists bool
+	BaseSha    string
+	// Sha is the SHA-256 of the file as last read or written.
+	Sha string
+	// Conflict, and the disk's text and its SHA-256 once read for it.
+	Conflict Conflict
+	DiskText *string
+	DiskSha  string
+
+	dirty bool
+	// quiet is the buffer's version after the last edit a view made itself,
+	// which is not the user's typing.
+	quiet uint64
+	// written is what a save wrote while the buffer went on changing: the
+	// buffer is clean again once it holds that text, and MarkSaved, which
+	// marks the text as it is now, could not say so.
+	written *string
+	// large turns highlighting and wrapping off.
+	large bool
+	// language is the language picked for the file, "" while detected.
+	language string
+	// detected is the indentation the text showed as it loaded, and indent
+	// the one picked for the file, nil while it follows that and the
+	// settings.
+	detected editor.Indentation
+	indent   *indentation
+	cursor   int
+	view     viewState
+	used     int
+}
+
+// indentation is the size of a tab and whether indenting inserts spaces.
+type indentation struct {
+	tabSize int
+	spaces  bool
+}
+
+// viewState is where a view left the file, which the next view of it takes
+// up: its selections, scroll and folds.
+type viewState struct {
+	sels  []editor.Selection
+	y     float64
+	folds []int
+	set   bool
+}
+
+// Models are a window's open files, which outlive the views showing them,
+// as the web's editorModels. Make them with Host; get them with For.
+type Models struct {
+	m       *state.App
+	act     state.Actions
+	scope   state.Scope
+	hooks   Hooks
+	entries map[string]*Entry
+	tick    int
+	// rev counts the changes of what views read of the pool, which they
+	// follow: dirty, conflict, the disk's text.
+	rev     *ui.Signal[int]
+	onSaved []*func(wsKey, path string)
+	// anyDirty is what Hooks.Dirty was last told.
+	anyDirty bool
+}
+
+var (
+	poolsMu sync.Mutex
+	pools   = map[*state.App]*Models{}
+)
+
+// Host makes the pool of the window's model, with what saving asks of the
+// window. Call it once, in the window's view: saves run in its scope, so
+// that one ends though the view that asked for it went.
+func Host(m *state.App, act state.Actions, hooks Hooks) *Models {
+	poolsMu.Lock()
+	defer poolsMu.Unlock()
+	p := &Models{m: m, act: act, scope: act.Scope(), hooks: hooks, entries: map[string]*Entry{}, rev: ui.NewSignal(0)}
+	pools[m] = p
+	ui.OnCleanup(func() {
+		poolsMu.Lock()
+		defer poolsMu.Unlock()
+		delete(pools, m)
+	})
+	parityStage(m, act)
+	return p
+}
+
+// For returns the pool Host made for the window's model.
+func For(m *state.App) *Models {
+	poolsMu.Lock()
+	defer poolsMu.Unlock()
+	return pools[m]
+}
+
+// Close drops a file's buffer, and what was not saved of it, from every
+// window's pool: for the panes, as no tab holds the file any more.
+func Close(wsKey, path string) {
+	poolsMu.Lock()
+	ps := slices.Collect(maps.Values(pools))
+	poolsMu.Unlock()
+	for _, p := range ps {
+		p.Close(wsKey, path)
+	}
+}
+
+func modelKey(wsKey, path string) string { return wsKey + "\x00" + path }
+
+// get returns an open file, marking it used now.
+func (p *Models) get(wsKey, path string) *Entry {
+	e := p.entries[modelKey(wsKey, path)]
+	if e != nil {
+		p.tick++
+		e.used = p.tick
+	}
+	return e
+}
+
+// register opens a file read from the node, letting the clean file used
+// longest ago go if the pool is full.
+func (p *Models) register(e *Entry) *Entry {
+	if len(p.entries) >= maxModels {
+		var oldest *Entry
+		for _, o := range p.entries {
+			if !o.dirty && (oldest == nil || o.used < oldest.used) {
+				oldest = o
+			}
+		}
+		if oldest != nil {
+			delete(p.entries, modelKey(oldest.WsKey, oldest.Path))
+		}
+	}
+	p.tick++
+	e.used = p.tick
+	p.entries[modelKey(e.WsKey, e.Path)] = e
+	p.emit()
+	return e
+}
+
+// emit wakes the views following the pool, and tells the shell as the pool
+// turns dirty or clean.
+func (p *Models) emit() {
+	p.rev.Set(p.rev.Peek() + 1)
+	any := false
+	for _, e := range p.entries {
+		any = any || e.dirty
+	}
+	if any != p.anyDirty {
+		p.anyDirty = any
+		p.hooks.Dirty(any)
+	}
+}
+
+// textOf is a buffer's text with each line's own ending, as it is written.
+func textOf(b *editor.Buffer) string {
+	var sb strings.Builder
+	b.WriteTo(&sb)
+	return sb.String()
+}
+
+// refresh works out again whether the file has unsaved edits: its text is
+// not the one saved last. Undoing back to that text makes it clean, as does
+// typing it again.
+func (p *Models) refresh(e *Entry) {
+	dirty := e.Buffer.Modified()
+	if e.written != nil {
+		dirty = textOf(e.Buffer) != *e.written
+		if !dirty {
+			e.Buffer.MarkSaved()
+			e.written = nil
+		}
+	}
+	if dirty != e.dirty {
+		e.dirty = dirty
+		p.emit()
+	}
+}
+
+// Dirty reports whether the file has unsaved edits (useDirty): a binding
+// reading it follows them.
+func (p *Models) Dirty(wsKey, path string) bool {
+	p.rev.Get()
+	e := p.entries[modelKey(wsKey, path)]
+	return e != nil && e.dirty
+}
+
+// DirtyText is the unsaved text of the file, and false when it has none or is
+// not open.
+func (p *Models) DirtyText(wsKey, path string) (string, bool) {
+	e := p.entries[modelKey(wsKey, path)]
+	if e == nil || !e.dirty {
+		return "", false
+	}
+	return textOf(e.Buffer), true
+}
+
+// DirtyPaths are the workspace's files with unsaved edits.
+func (p *Models) DirtyPaths(wsKey string) []string {
+	var out []string
+	for _, e := range p.entries {
+		if e.WsKey == wsKey && e.dirty {
+			out = append(out, e.Path)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// CursorLine is the line, from 1, the file's caret is on, 0 when it is not
+// open.
+func (p *Models) CursorLine(wsKey, path string) int {
+	if e := p.entries[modelKey(wsKey, path)]; e != nil {
+		return e.cursor
+	}
+	return 0
+}
+
+// OnSaved calls fn after every file saved, until stop is called.
+func (p *Models) OnSaved(fn func(wsKey, path string)) (stop func()) {
+	f := &fn
+	p.onSaved = append(p.onSaved, f)
+	return func() {
+		p.onSaved = slices.DeleteFunc(slices.Clone(p.onSaved), func(x *func(string, string)) bool { return x == f })
+	}
+}
+
+// Close drops the file's buffer and what was not saved of it.
+func (p *Models) Close(wsKey, path string) {
+	if _, ok := p.entries[modelKey(wsKey, path)]; ok {
+		delete(p.entries, modelKey(wsKey, path))
+		p.emit()
+	}
+}
+
+// Save writes an open file to the node; done gets the error WriteFile answered
+// with, but for a FailedPrecondition, which puts the file in a save
+// conflict. Edits made while it saves stay unsaved.
+func (p *Models) Save(wsKey, path string, done func(error)) {
+	p.save(p.entries[modelKey(wsKey, path)], false, done)
+}
+
+func (p *Models) save(e *Entry, force bool, done func(error)) {
+	text, expected := textOf(e.Buffer), e.Sha
+	if force {
+		expected = ""
+	}
+	var res *nodev1.WriteFileResponse
+	p.scope.Do(func(ctx context.Context) (err error) {
+		res, err = p.act.Node(e.Node).Files.WriteFile(ctx, &nodev1.WriteFileRequest{
+			Workspace: e.Workspace, Path: e.Path, Text: text, ExpectedSha256: expected, Force: force,
+		})
+		return err
+	}, func(err error) {
+		switch {
+		case connect.CodeOf(err) == connect.CodeFailedPrecondition:
+			e.Conflict = SaveConflict
+			p.emit()
+			done(nil)
+			return
+		case err != nil:
+			done(err)
+			return
+		}
+		e.Sha = res.GetSha256()
+		e.written = &text
+		e.Conflict, e.DiskText, e.DiskSha = NoConflict, nil, ""
+		p.refresh(e)
+		p.emit()
+		for _, fn := range slices.Clone(p.onSaved) {
+			(*fn)(e.WsKey, e.Path)
+		}
+		if e.Path == scriptsFile {
+			p.hooks.ReloadScripts(e.Node, e.Workspace)
+		}
+		done(nil)
+	})
+}
+
+// sync puts the disk's text in a clean or reloaded buffer, keeping the
+// views' carets and scroll, and ends its conflict (syncFromDisk).
+func (p *Models) sync(e *Entry, text, sha string) {
+	if textOf(e.Buffer) != text {
+		e.Buffer.Reset(text)
+	} else {
+		e.Buffer.MarkSaved()
+	}
+	e.Sha, e.written, e.quiet = sha, nil, e.Buffer.Version()
+	e.Conflict, e.DiskText, e.DiskSha = NoConflict, nil, ""
+	e.dirty = false
+	p.emit()
+}
+
+// conflict puts the file in a conflict, with the disk's text when it was
+// read.
+func (p *Models) conflict(e *Entry, c Conflict, disk *string, sha string) {
+	e.Conflict = c
+	if disk != nil || c == NoConflict {
+		e.DiskText, e.DiskSha = disk, sha
+	}
+	p.emit()
+}

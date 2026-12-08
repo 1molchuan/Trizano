@@ -1,0 +1,300 @@
+package fixture
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"slices"
+	"strings"
+
+	"connectrpc.com/connect/v2"
+
+	"github.com/1molchuan/trizano/native/state"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
+)
+
+// The files the editor reads and writes, and the review of them: what is on
+// disk, and the baseline of each file an agent changed, as the node keeps
+// them. A file awaits review while its baseline and the disk differ.
+
+// readLimit is how much of a file ReadFile returns, as the node's 1 MiB.
+const readLimit = 1 << 20
+
+// fileKey names a file of a node's workspace.
+type fileKey struct{ node, workspace, path string }
+
+// baseline is a file's text before the changes under review; a file the
+// review adds has none.
+type baseline struct {
+	text   string
+	exists bool
+}
+
+// disk is the files' texts and their baselines.
+type disk struct {
+	texts map[fileKey]string
+	bases map[fileKey]baseline
+	revs  map[[2]string]uint64
+}
+
+// The sample files, of mac-mini's workspace trizano: a plain file, one with
+// changes under review, a new one, the scripts, an image and one too long to
+// read whole.
+const (
+	mainGo = `package main
+
+import (
+	"fmt"
+	"os"
+)
+
+// greeting is what the program says first.
+const greeting = "你好，Trizano"
+
+// main prints the greeting and the arguments.
+func main() {
+	fmt.Println(greeting)
+	for i, arg := range os.Args[1:] {
+		fmt.Printf("%d: %s\n", i, arg)
+	}
+}
+`
+	serverBase = `package server
+
+import "net/http"
+
+// Server serves the hub.
+type Server struct {
+	addr string
+}
+
+// New makes a server.
+func New(addr string) *Server {
+	return &Server{addr: addr}
+}
+
+// Run serves until it fails.
+func (s *Server) Run() error {
+	return http.ListenAndServe(s.addr, nil)
+}
+
+// Addr is where it listens.
+func (s *Server) Addr() string { return s.addr }
+`
+	serverNow = `package server
+
+import (
+	"log"
+	"net/http"
+)
+
+// Server serves the hub.
+type Server struct {
+	addr string
+}
+
+// New makes a server.
+func New(addr string) *Server {
+	return &Server{addr: addr}
+}
+
+// Run serves until it fails, and logs why.
+func (s *Server) Run() error {
+	err := http.ListenAndServe(s.addr, nil)
+	log.Printf("server stopped: %v", err)
+	return err
+}
+`
+	featureGo = `package server
+
+// Feature is a feature behind a flag.
+type Feature struct {
+	Name    string
+	Enabled bool
+}
+`
+	scriptsJSON = `{
+  "scripts": [{ "name": "build", "command": "make build" }]
+}
+`
+)
+
+func newDisk() disk {
+	ws := func(path string) fileKey { return fileKey{"mac-mini", "workspaces/trizano", path} }
+	return disk{
+		texts: map[fileKey]string{
+			ws("src/main.go"): mainGo, ws("src/server.go"): serverNow, ws("src/feature.go"): featureGo,
+			ws(".trizano/scripts.json"): scriptsJSON, ws("logo.png"): "\x89PNG",
+			ws("logs/huge.log"): strings.Repeat("2026-12-08T10:00:00Z info a line of the log, again and again\n", readLimit/60+100),
+		},
+		bases: map[fileKey]baseline{ws("src/server.go"): {serverBase, true}, ws("src/feature.go"): {}},
+		revs:  map[[2]string]uint64{},
+	}
+}
+
+func shaOf(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
+}
+
+// changed counts a change of a workspace's files.
+func (d disk) changed(k fileKey) { d.revs[[2]string{k.node, k.workspace}]++ }
+
+// SetFile writes a file of a node's workspace as something else than the
+// window would, as an agent or another device.
+func SetFile(act state.Actions, node, workspace, path, text string) {
+	d := act.(*actions).disk
+	k := fileKey{node, workspace, path}
+	d.texts[k] = text
+	d.changed(k)
+}
+
+// File is a file's text on disk, and whether it is there.
+func File(act state.Actions, node, workspace, path string) (string, bool) {
+	text, ok := act.(*actions).disk.texts[fileKey{node, workspace, path}]
+	return text, ok
+}
+
+func (f files) key(workspace, path string) fileKey { return fileKey{f.n.ID, workspace, path} }
+
+func (f files) ReadFile(_ context.Context, req *nodev1.ReadFileRequest) (*nodev1.ReadFileResponse, error) {
+	text, ok := f.a.disk.texts[f.key(req.GetWorkspace(), req.GetPath())]
+	switch {
+	case !ok:
+		return nil, connect.NewError(connect.CodeNotFound, "没有这个文件："+req.GetPath())
+	case strings.HasSuffix(req.GetPath(), ".png"):
+		return &nodev1.ReadFileResponse{MimeType: "image/png", Binary: true}, nil
+	case len(text) > readLimit:
+		return &nodev1.ReadFileResponse{MimeType: "text/plain; charset=utf-8", Text: text[:readLimit], Truncated: true}, nil
+	}
+	return &nodev1.ReadFileResponse{MimeType: "text/plain; charset=utf-8", Text: text, Sha256: shaOf(text)}, nil
+}
+
+// WriteFile refuses to write over a file changed since it was read, as the
+// node does, unless forced.
+func (f files) WriteFile(_ context.Context, req *nodev1.WriteFileRequest) (*nodev1.WriteFileResponse, error) {
+	k := f.key(req.GetWorkspace(), req.GetPath())
+	held, ok := f.a.disk.texts[k]
+	if !ok {
+		held = ""
+	}
+	if !req.GetForce() && (ok && req.GetExpectedSha256() != shaOf(held) || !ok && req.GetExpectedSha256() != "") {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "文件已被修改")
+	}
+	f.a.disk.texts[k] = req.GetText()
+	f.a.disk.changed(k)
+	return &nodev1.WriteFileResponse{Sha256: shaOf(req.GetText())}, nil
+}
+
+// review is the ReviewService of a node of the fixture's.
+type review struct {
+	nodev1connect.ReviewServiceClient
+	a *actions
+	n *state.Node
+}
+
+func (r review) review(workspace string) *nodev1.Review {
+	d := r.a.disk
+	rv := &nodev1.Review{Workspace: workspace, Rev: d.revs[[2]string{r.n.ID, workspace}], Availability: nodev1.ReviewAvailability_REVIEW_AVAILABILITY_AVAILABLE}
+	for k, b := range d.bases {
+		text, ok := d.texts[k]
+		if k.node != r.n.ID || k.workspace != workspace || ok == b.exists && text == b.text {
+			continue
+		}
+		f := &nodev1.ReviewFile{Path: k.path, Kind: nodev1.FileChangeKind_FILE_CHANGE_KIND_UPDATE}
+		switch {
+		case !b.exists:
+			f.Kind = nodev1.FileChangeKind_FILE_CHANGE_KIND_ADD
+		case !ok:
+			f.Kind = nodev1.FileChangeKind_FILE_CHANGE_KIND_DELETE
+		}
+		f.Added, f.Removed = lineChanges(b.text, text)
+		rv.Files = append(rv.Files, f)
+	}
+	slices.SortFunc(rv.Files, func(a, b *nodev1.ReviewFile) int { return strings.Compare(a.GetPath(), b.GetPath()) })
+	return rv
+}
+
+// lineChanges counts the lines of now that before lacks, and the other way.
+func lineChanges(before, now string) (added, removed int32) {
+	count := func(text string) map[string]int32 {
+		n := map[string]int32{}
+		for _, l := range strings.SplitAfter(text, "\n") {
+			if l != "" {
+				n[l]++
+			}
+		}
+		return n
+	}
+	b, n := count(before), count(now)
+	for l, c := range n {
+		added += max(0, c-b[l])
+	}
+	for l, c := range b {
+		removed += max(0, c-n[l])
+	}
+	return added, removed
+}
+
+func (r review) GetReview(_ context.Context, req *nodev1.GetReviewRequest) (*nodev1.GetReviewResponse, error) {
+	return &nodev1.GetReviewResponse{Review: r.review(req.GetWorkspace())}, nil
+}
+
+func (r review) GetReviewFile(_ context.Context, req *nodev1.GetReviewFileRequest) (*nodev1.GetReviewFileResponse, error) {
+	k := fileKey{r.n.ID, req.GetWorkspace(), req.GetPath()}
+	text, ok := r.a.disk.texts[k]
+	b, tracked := r.a.disk.bases[k]
+	if !tracked {
+		b = baseline{text, ok}
+	}
+	res := &nodev1.GetReviewFileResponse{BaseText: b.text, BaseExists: b.exists, Text: text, Exists: ok, Sha256: shaOf(text)}
+	if b.exists {
+		res.BaseSha256 = shaOf(b.text)
+	}
+	return res, nil
+}
+
+func (r review) AcceptFiles(_ context.Context, req *nodev1.AcceptFilesRequest) (*nodev1.AcceptFilesResponse, error) {
+	for _, p := range req.GetPaths() {
+		k := fileKey{r.n.ID, req.GetWorkspace(), p}
+		delete(r.a.disk.bases, k)
+		r.a.disk.changed(k)
+	}
+	return &nodev1.AcceptFilesResponse{Review: r.review(req.GetWorkspace())}, nil
+}
+
+// RejectFiles puts the baselines back on disk, deleting the files the review
+// adds.
+func (r review) RejectFiles(_ context.Context, req *nodev1.RejectFilesRequest) (*nodev1.RejectFilesResponse, error) {
+	for _, p := range req.GetPaths() {
+		k := fileKey{r.n.ID, req.GetWorkspace(), p}
+		if b := r.a.disk.bases[k]; b.exists {
+			r.a.disk.texts[k] = b.text
+		} else {
+			delete(r.a.disk.texts, k)
+		}
+		delete(r.a.disk.bases, k)
+		r.a.disk.changed(k)
+	}
+	return &nodev1.RejectFilesResponse{Review: r.review(req.GetWorkspace())}, nil
+}
+
+// SetReviewBase moves a file's baseline, unless it moved since the client
+// read it.
+func (r review) SetReviewBase(_ context.Context, req *nodev1.SetReviewBaseRequest) (*nodev1.SetReviewBaseResponse, error) {
+	k := fileKey{r.n.ID, req.GetWorkspace(), req.GetPath()}
+	b, tracked := r.a.disk.bases[k]
+	if !tracked {
+		b.text, b.exists = r.a.disk.texts[k]
+	}
+	if b.exists && req.GetExpectedBaseSha256() != shaOf(b.text) || !b.exists && req.GetExpectedBaseSha256() != "" {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "审阅基线已变化")
+	}
+	r.a.disk.bases[k] = baseline{req.GetBaseText(), true}
+	if r.a.disk.texts[k] == req.GetBaseText() {
+		delete(r.a.disk.bases, k)
+	}
+	r.a.disk.changed(k)
+	return &nodev1.SetReviewBaseResponse{Review: r.review(req.GetWorkspace()), BaseSha256: shaOf(req.GetBaseText())}, nil
+}
