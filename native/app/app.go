@@ -24,6 +24,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline"
 	"github.com/1molchuan/trizano/native/app/toast"
+	"github.com/1molchuan/trizano/native/app/usage"
 	"github.com/1molchuan/trizano/native/state"
 )
 
@@ -66,7 +67,7 @@ const (
 
 // placeholders are the titles of the pages still to come.
 var placeholders = map[kind]string{
-	newSession: "新建会话", terminalPage: "终端", idePage: "IDE", usagePage: "用量", machinesPage: "机器", settingsPage: "设置",
+	newSession: "新建会话", terminalPage: "终端", idePage: "IDE", machinesPage: "机器", settingsPage: "设置",
 }
 
 // page is what a route shows: its kind, and the session of a session page.
@@ -216,6 +217,8 @@ func (sh *shell) show(m *state.App, act state.Actions, p page) {
 		header(m, sh, p.key)
 		timeline.View(m, act, p.key)
 		composer.View(m, act, p.key)
+	case usagePage:
+		usage.View(m, act, usage.Hooks{Trigger: sh.trigger, Save: usage.SaveDownload})
 	case choose:
 		// Only to hold the sidebar's button while the sidebar is away.
 		pageBar(sh, "").Hidden(sh.beside)

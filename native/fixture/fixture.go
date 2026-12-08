@@ -30,6 +30,9 @@ type actions struct {
 	c    *ui.Context
 	ctx  context.Context
 	next int
+	// prices are the hub's price list: the built-in ones, and the custom
+	// ones SetPricing took.
+	prices []*hubv1.ModelPrice
 	// Tick is the pause between the chunks of a streamed reply; zero sends
 	// the reply whole, at once, as tests want.
 	tick time.Duration
@@ -46,7 +49,7 @@ func NewInstant(m *state.App) state.Actions { return fill(m, 0) }
 func fill(m *state.App, tick time.Duration) state.Actions {
 	ctx, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
-	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick}
+	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, prices: slices.Clone(builtinPrices)}
 	// A hub's samples arrive as the stream connects. A watch's apply, which
 	// runs at once, writes them, as a view's body may not.
 	ui.Watch(func() bool { return m.Stream.Get() == state.Connecting }, func(connecting, _ bool) {
@@ -139,15 +142,8 @@ func (a *actions) connect() {
 		Name: "sessions/s2/tasks/k1", Kind: nodev1.TaskKind_TASK_KIND_SHELL, Title: "go test -race ./...",
 		State: nodev1.TaskState_TASK_STATE_RUNNING, Background: true, Stoppable: true, CreateTime: timestamppb.New(now.Add(-2 * time.Minute)),
 	})})
-	window := func(id, name string, minutes int32, used float64, reset time.Duration) *nodev1.RateLimitWindow {
-		return &nodev1.RateLimitWindow{Id: id, Name: name, WindowMinutes: minutes, UsedPercent: used, ResetTime: timestamppb.New(now.Add(reset))}
-	}
-	mac.RateLimits.Set(map[string]*nodev1.AgentRateLimits{
-		"claude": {Agent: "claude", Plan: "Max", Status: nodev1.RateLimitStatus_RATE_LIMIT_STATUS_OK, UpdateTime: timestamppb.New(now),
-			Windows: []*nodev1.RateLimitWindow{window("five_hour", "5 小时", 300, 42, 2*time.Hour), window("weekly", "每周", 7*24*60, 18, 4*24*time.Hour)}},
-		"codex": {Agent: "codex", Plan: "Pro", Status: nodev1.RateLimitStatus_RATE_LIMIT_STATUS_OK, UpdateTime: timestamppb.New(now),
-			Windows: []*nodev1.RateLimitWindow{window("five_hour", "5 小时", 300, 12, 3*time.Hour)}},
-	})
+	mac.RateLimits.Set(macLimits(now))
+	vps.RateLimits.Set(vpsLimits(now))
 	m.Nodes.Set([]*state.Node{mac, vps, home})
 	m.Me.Set(&hubv1.Device{Name: "devices/d1", Title: "Trizano Native", Kind: hubv1.DeviceKind_DEVICE_KIND_DEVICE_KEY})
 	m.Pairings.Set([]*hubv1.Pairing{{
@@ -383,15 +379,19 @@ func (a *actions) setState(key state.SessionKey, st nodev1.SessionState) {
 	}
 }
 
-// Hub has no clients: calling one panics, as this is a test double.
-func (a *actions) Hub() *state.HubClients { return &state.HubClients{} }
+// Hub has the UsageService alone: calling another client panics, as this is a
+// test double.
+func (a *actions) Hub() *state.HubClients {
+	return &state.HubClients{Usage: usage{a: a, prices: &a.prices}}
+}
 
 // Node answers the calls views make first of a node's sessions and
-// workspaces from the model, changing it as the node's events would. The
-// other clients, and the other methods of these, panic when called.
+// workspaces from the model, changing it as the node's events would, and
+// those of its usage service that tell its agents' limits. The other clients,
+// and the other methods of these, panic when called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{Sessions: sessions{a: a, n: n}, Workspaces: workspaces{n: n}}
+	return &state.NodeClients{Sessions: sessions{a: a, n: n}, Workspaces: workspaces{n: n}, Usage: nodeUsage{n: n}}
 }
 
 // scope is the Scope of a component: fn runs at once, on the main thread,

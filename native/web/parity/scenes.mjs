@@ -98,4 +98,86 @@ export default [
       await n.type("第一行\n第二行，稍微长一点的一行文字\n第三行");
     },
   },
+  {
+    name: "usage",
+    title: "用量统计页",
+    web: async (w) => {
+      await w.home();
+      await w.page.evaluate(() => (location.href = "/usage"));
+      await w.see("每日趋势");
+    },
+    native: async (n) => {
+      await n.home();
+      await n.page.evaluate(() => (location.hash = "#/usage"));
+      await n.see("每日趋势");
+    },
+  },
+  {
+    name: "usage-pricing",
+    title: "用量统计页，打开自定义价格",
+    web: async (w) => {
+      await w.home();
+      await w.page.evaluate(() => (location.href = "/usage"));
+      await w.see("每日趋势");
+      // Narrow, the button is its icon alone.
+      await w.page.locator("button:has(.lucide-coins)").click();
+      await w.see("模型单价配置");
+    },
+    native: async (n) => {
+      await n.home();
+      await n.page.evaluate(() => (location.hash = "#/usage"));
+      await n.see("每日趋势");
+      await n.click("自定义价格");
+      await n.see("模型单价配置（USD / 1M Tokens）");
+    },
+  },
+  {
+    name: "usage-rule",
+    title: "用量统计页，自定义价格里加一条规则",
+    web: async (w) => {
+      await w.home();
+      await w.page.evaluate(() => (location.href = "/usage"));
+      await w.see("每日趋势");
+      await w.page.locator("button:has(.lucide-coins)").click();
+      await w.see("模型单价配置");
+      await w.click("新增规则");
+      await w.page.getByPlaceholder("模型前缀，如 gpt-5").fill("gpt-5");
+    },
+    native: async (n) => {
+      await n.home();
+      await n.page.evaluate(() => (location.hash = "#/usage"));
+      await n.see("每日趋势");
+      await n.click("自定义价格");
+      await n.see("模型单价配置（USD / 1M Tokens）");
+      await n.click("新增规则");
+      await n.click("模型前缀，如 gpt-5");
+      await n.type("gpt-5");
+    },
+  },
+  {
+    name: "usage-bottom",
+    title: "用量统计页，滚到底",
+    web: async (w) => {
+      await w.home();
+      await w.page.evaluate(() => (location.href = "/usage"));
+      await w.see("每日趋势");
+      await w.page.mouse.move(800, 400);
+      // Turns of the wheel a long way down reach the bottom.
+      for (let i = 0; i < 5; i++) {
+        await w.page.mouse.wheel(0, 1000);
+        await w.page.waitForTimeout(300);
+      }
+    },
+    native: async (n) => {
+      await n.home();
+      await n.page.evaluate(() => (location.hash = "#/usage"));
+      await n.see("每日趋势");
+      await n.page.mouse.move(800, 400);
+      // Turns of the wheel a long way down reach the bottom.
+      for (let i = 0; i < 5; i++) {
+        await n.page.mouse.wheel(0, 1000);
+        await n.page.waitForTimeout(300);
+      }
+    },
+  },
 ];
