@@ -160,6 +160,10 @@ const filesScenes = [
   },
 }));
 
+// noticeTitle is the title the web client showed in the notice scene, which
+// the native one is to show too.
+let noticeTitle;
+
 export default [
   {
     name: "signin",
@@ -443,17 +447,20 @@ export default [
   {
     name: "notice",
     title: "看着另一个会话，通知用的会话结束了一轮：弹出提示，标题带待处理数",
+    // How many wait depends on the sessions seeded: the native client's
+    // title is to count as the web's does.
     web: async (w) => {
       await w.open("置顶的会话");
       await w.send("通知用的会话", "hello");
       await w.see("通知用的会话 已完成");
-      await w.page.waitForFunction(() => document.title === "(3) Trizano");
+      const title = await w.page.waitForFunction(() => /^\(\d+\) Trizano$/.test(document.title) && document.title);
+      noticeTitle = await title.jsonValue();
     },
     native: async (n) => {
       await n.open("置顶的会话");
       await n.send("通知用的会话", "hello");
       await n.see("通知用的会话 已完成");
-      await n.page.waitForFunction(() => document.title === "(3) Trizano");
+      await n.page.waitForFunction((title) => document.title === title, noticeTitle);
     },
   },
   {
@@ -901,8 +908,12 @@ export default [
   {
     name: "knowledge",
     title: "项目知识窗格（快捷键）：笔记，输入框上方挂接的胶囊",
-    web: (w) => knowledge(w),
-    native: (n) => knowledge(n),
+    web: async (w) => {
+      await knowledge(w);
+    },
+    native: async (n) => {
+      await knowledge(n);
+    },
   },
   {
     name: "knowledge-note",
@@ -1102,13 +1113,13 @@ export default [
     web: async (w, { wide }) => {
       await w.home();
       if (!wide) await w.page.getByRole("button", { name: "Toggle Sidebar" }).click();
-      await w.page.getByText("改文件").filter({ visible: true }).first().click({ button: "right" });
+      await w.page.getByText("Markdown 示例一").filter({ visible: true }).first().click({ button: "right" });
       await w.see("复制会话 ID");
     },
     native: async (n, { wide }) => {
       await n.home();
       if (!wide) await n.click("显示侧栏");
-      const { bounds: b } = await n.see("改文件");
+      const { bounds: b } = await n.see("Markdown 示例一");
       await n.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { button: "right" });
       await n.see("复制会话 ID");
     },
