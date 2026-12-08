@@ -23,7 +23,6 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/nav"
-	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/seen"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
@@ -147,8 +146,8 @@ func View(m *state.App, act state.Actions, hooks Hooks) {
 }
 
 // header is the brand, going Home, the accounts' quota ring, and the toggle
-// putting the sidebar away, which a narrow window, where the list is a
-// page, has no use for.
+// putting the sidebar away: beside the page, or in a narrow window its
+// drawer.
 func (sb *side) header() {
 	ui.Row().Style(head).Children(func() {
 		ui.Row().Style(brandLink).Label("Trizano").OnClick(func() { sb.nav.Go(nav.Route{}) }).Children(func() {
@@ -157,7 +156,7 @@ func (sb *side) header() {
 		})
 		ui.Row().Style(s.Gap(4), s.NoShrink(true)).Children(func() {
 			usage.QuotaRing(sb.m, sb.act, usage.RingOptions{Size: 26, Side: ui.SideBottom, Align: s.End})
-			hint(ui.Button("").Label("收起侧边栏").Style(trigger).Hidden(func() bool { return sb.c.Size().Get().Width < screen.WideMin }).
+			hint(ui.Button("").Label("收起侧边栏").Style(trigger).
 				OnClick(func() { keys.Run(keys.SidebarToggle) }).Children(func() { icon.Of(icon.PanelLeft, 16) }), "收起侧边栏 (⌘B)")
 		})
 	})

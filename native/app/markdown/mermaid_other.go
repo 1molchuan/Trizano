@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 )
@@ -33,9 +34,14 @@ import (
 // screenshots), diagrams fail.
 var MermaidSubcommand string
 
-// idleFor is how long the child outlives its last answer: the diagrams of
-// a reply, and the other theme's, come within it.
-const idleFor = 3 * time.Second
+const (
+	// idleFor is how long the child outlives its last answer: the diagrams
+	// of a reply, and the other theme's, come within it.
+	idleFor = 3 * time.Second
+	// maxCached is how many files the cache keeps, the last written: some
+	// 250 diagrams in both themes, megabytes at most.
+	maxCached = 512
+)
 
 // mermaidRequest is a diagram the child is asked for, with mermaid's
 // configuration, and mermaidReply its answer: the SVG, or what failed.
@@ -116,8 +122,24 @@ func keep(code string, dark bool, r mermaidReply) {
 		return
 	}
 	tmp := p + ".tmp"
-	if os.WriteFile(tmp, []byte(text), 0o644) == nil {
-		os.Rename(tmp, p)
+	if os.WriteFile(tmp, []byte(text), 0o644) != nil || os.Rename(tmp, p) != nil {
+		return
+	}
+	// Past maxCached the files written longest ago go.
+	files, _ := os.ReadDir(filepath.Dir(p))
+	if len(files) <= maxCached {
+		return
+	}
+	age := func(f os.DirEntry) time.Time {
+		info, err := f.Info()
+		if err != nil {
+			return time.Time{}
+		}
+		return info.ModTime()
+	}
+	slices.SortFunc(files, func(a, b os.DirEntry) int { return age(a).Compare(age(b)) })
+	for _, f := range files[:len(files)-maxCached] {
+		os.Remove(filepath.Join(filepath.Dir(p), f.Name()))
 	}
 }
 
