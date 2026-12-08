@@ -270,9 +270,6 @@ func (st *stage) handle(id string) {
 		if row {
 			total, minA, minB = box.w-1, layout.MinSize(b.A).Width, layout.MinSize(b.B).Width
 		}
-		if total <= 0 {
-			return b.Ratio
-		}
 		return layout.ClampRatioIn(b.Ratio+float64(offset/total), minA, minB, float64(total))
 	}
 	label := "调整上下分屏比例"

@@ -203,9 +203,7 @@ func View(m *state.App, act state.Actions) {
 	overlay.Root()
 	toast.Viewport()
 	toast.Host()
-	// No view shows a session beside the page yet: the split and the side
-	// chat are still to come.
-	notify.View(m, notify.Hooks{Shown: func(state.SessionKey) bool { return false }})
+	notify.View(m, notify.Hooks{Shown: act.Watching})
 	workspace.Host(m, act)
 }
 
@@ -224,7 +222,7 @@ func pickFile(c *ui.Context, m *state.App, n *nav.Nav) {
 		toast.Show(c, toast.Toast{Title: "先打开一个会话或项目"})
 		return
 	}
-	workspace.PickFile(c, node, ws, nil, func(string, bool) { toast.Show(c, toast.Toast{Title: "这个功能还在迁移中"}) })
+	workspace.PickFile(c, node, ws, nil, func(string, bool) { migrating(c) })
 }
 
 // show makes a page.

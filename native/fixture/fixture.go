@@ -35,6 +35,8 @@ type actions struct {
 	prices []*hubv1.ModelPrice
 	// fs is what the nodes' directories hold (workspace.go).
 	fs filesystem
+	// watched counts the views that watch each timeline.
+	watched map[state.SessionKey]int
 	// Tick is the pause between the chunks of a streamed reply; zero sends
 	// the reply whole, at once, as tests want.
 	tick time.Duration
@@ -51,7 +53,7 @@ func NewInstant(m *state.App) state.Actions { return fill(m, 0) }
 func fill(m *state.App, tick time.Duration) state.Actions {
 	ctx, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
-	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, prices: slices.Clone(builtinPrices)}
+	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, prices: slices.Clone(builtinPrices), watched: map[state.SessionKey]int{}}
 	// A hub's samples arrive as the stream connects. A watch's apply, which
 	// runs at once, writes them, as a view's body may not.
 	ui.Watch(func() bool { return m.Stream.Get() == state.Connecting }, func(connecting, _ bool) {
@@ -164,8 +166,11 @@ func (a *actions) connect() {
 // call it. The fixture's timelines stay loaded.
 func (a *actions) Watch(key state.SessionKey) func() {
 	a.c.Post(func() { a.load(key) })
-	return func() {}
+	a.watched[key]++
+	return func() { a.watched[key]-- }
 }
+
+func (a *actions) Watching(key state.SessionKey) bool { return a.watched[key] > 0 }
 
 // load fills a session's timeline unless it is loaded.
 func (a *actions) load(key state.SessionKey) *state.Timeline {

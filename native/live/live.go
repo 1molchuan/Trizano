@@ -323,6 +323,8 @@ func (l *live) Watch(key state.SessionKey) func() {
 	}
 }
 
+func (l *live) Watching(key state.SessionKey) bool { return l.watched[key] > 0 }
+
 func (l *live) release(key state.SessionKey) {
 	if l.watched[key]--; l.watched[key] > 0 {
 		return

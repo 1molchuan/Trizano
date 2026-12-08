@@ -198,6 +198,9 @@ type Actions interface {
 	// loaded, so that going back to one loads nothing; a timeline watched
 	// stays loaded whatever else is opened.
 	Watch(key SessionKey) (release func())
+	// Watching reports whether a view watches the session's timeline now:
+	// the web's timelineShown.
+	Watching(key SessionKey) bool
 	// LoadEarlier loads the turns before the timeline's first item.
 	LoadEarlier(key SessionKey)
 	// Send sends a user message; the node queues it while a turn runs.
