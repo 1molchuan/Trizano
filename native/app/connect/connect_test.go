@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/connect"
+	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/client"
 	"github.com/1molchuan/trizano/server/hub"
 )
@@ -36,7 +37,11 @@ func TestShowsCode(t *testing.T) {
 		h.Close()
 	})
 
-	tt := ui.NewTester(func() { connect.View(func(*client.Hub) {}) }, 480, 360)
+	tt := ui.NewTester(func() {
+		theme.Use()
+		connect.View(func(*client.Hub) {})
+	}, 480, 360)
+	tt.SetLocale(theme.Locale)
 	t.Cleanup(tt.Close)
 	tt.Type(srv.URL)
 	tt.Key(0, ui.KeyEnter)

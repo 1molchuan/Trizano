@@ -1,0 +1,84 @@
+package theme
+
+import s "github.com/egoist/mygo/style"
+
+// pair is a color of index.css, light and dark.
+func pair(light, dark string) s.Color { return s.LightDark(s.Hex(light), s.Hex(dark)) }
+
+// The tokens of index.css that the window theme's palette has no place for.
+var (
+	Subtle                = pair("#434956", "#a8aebc")
+	Placeholder           = pair("#8890a0", "#686f80")
+	Sidebar               = pair("#f6f7f9", "#0e0f12")
+	SidebarSelected       = pair("#0f172a12", "#ffffff15")
+	SidebarBorder         = pair("#0f172a12", "#ffffff0f")
+	Card                  = pair("#ffffff", "#1b1d22")
+	Popover               = pair("#ffffff", "#202329")
+	Muted                 = pair("#f1f3f7", "#ffffff10")
+	Divider               = pair("#0f172a16", "#ffffff14")
+	Input                 = pair("#0f172a1f", "#ffffff1b")
+	Code                  = pair("#f6f7f9", "#0d0e11")
+	InlineCode            = pair("#0f172a0f", "#ffffff14")
+	ClayEmphasized        = pair("#2563eb", "#4a7de8")
+	Clay                  = pair("#3b82f6", "#5b8ef4")
+	InfoForeground        = pair("#1d4ed8", "#7eaaff")
+	DestructiveForeground = pair("#b91c1c", "#f87171")
+	WarningForeground     = pair("#92400e", "#fbbf24")
+	ErrorSurface          = pair("#dc262617", "#ef444424")
+	WarningSurface        = pair("#d977061a", "#f59e0b1f")
+	DiffAdd               = pair("#15803d", "#4ade80")
+	DiffDel               = pair("#b91c1c", "#f87171")
+	// codeFg is --code-foreground, the foreground.
+	codeFg = pair("#111318", "#eceef2")
+	// The shadows below a raised surface: shadow-xs, and --shadow-color.
+	ShadowXS    = s.RGBA(0, 0, 0, 0.05)
+	ShadowColor = s.LightDark(s.RGBA(11, 11, 11, 0.08), s.RGBA(0, 0, 0, 0.32))
+)
+
+// tw is a color of Tailwind v4's palette, which it gives in oklch: l in
+// percent.
+func tw(l, c, h float32) s.Color { return s.Oklch(l/100, c, h) }
+
+// StatusColors are the colors of a state of a session, as STATUS in
+// web/src/components/SessionBits.tsx has them: its words, and its dot.
+type StatusColors struct{ Text, Dot s.Color }
+
+// The states' colors: amber, indigo, violet, sky, red and emerald, 600 and
+// 500 in light, 300 faded a little in dark.
+var (
+	amber   = StatusColors{s.LightDark(tw(66.6, 0.179, 58.318), tw(87.9, 0.169, 91.605).Alpha(0.9)), s.LightDark(tw(76.9, 0.188, 70.08), tw(87.9, 0.169, 91.605).Alpha(0.9))}
+	indigo  = StatusColors{s.LightDark(tw(51.1, 0.262, 276.966), tw(78.5, 0.115, 274.713).Alpha(0.9)), s.LightDark(tw(58.5, 0.233, 277.117), tw(78.5, 0.115, 274.713).Alpha(0.9))}
+	violet  = StatusColors{s.LightDark(tw(54.1, 0.281, 293.009), tw(81.1, 0.111, 293.571).Alpha(0.9)), s.LightDark(tw(60.6, 0.25, 292.717), tw(81.1, 0.111, 293.571).Alpha(0.9))}
+	sky     = StatusColors{s.LightDark(tw(58.8, 0.158, 241.966), tw(82.8, 0.111, 230.318).Alpha(0.8)), s.LightDark(tw(68.5, 0.169, 237.323), tw(82.8, 0.111, 230.318).Alpha(0.8))}
+	red     = StatusColors{s.LightDark(tw(57.7, 0.245, 27.325), tw(80.8, 0.114, 19.571).Alpha(0.9)), s.LightDark(tw(63.7, 0.237, 25.331), tw(80.8, 0.114, 19.571).Alpha(0.9))}
+	emerald = StatusColors{s.LightDark(tw(59.6, 0.145, 163.225), tw(84.5, 0.143, 164.978).Alpha(0.9)), s.LightDark(tw(69.6, 0.17, 162.48), tw(84.5, 0.143, 164.978).Alpha(0.9))}
+)
+
+// Status is a state of a session that the sidebar and the header show.
+type Status uint8
+
+const (
+	Waiting Status = iota + 1
+	Approval
+	Question
+	Plan
+	Working
+	Failed
+	Completed
+)
+
+// Statuses are the states' words and colors.
+var Statuses = map[Status]struct {
+	Label string
+	StatusColors
+	// Pulse is whether its dot fades in and out, as of work going on.
+	Pulse bool
+}{
+	Waiting:   {"待处理", amber, false},
+	Approval:  {"待批准", amber, false},
+	Question:  {"待回答", indigo, false},
+	Plan:      {"计划待确认", violet, false},
+	Working:   {"工作中", sky, true},
+	Failed:    {"失败", red, false},
+	Completed: {"已完成", emerald, false},
+}

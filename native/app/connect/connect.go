@@ -9,15 +9,25 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/client"
 )
 
 var (
-	// The padding keeps the form off the edges of a phone's screen.
-	page = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(24))
-	// 360 DIPs is a phone's width, which a small form needs no more than.
-	form  = s.Of(s.Width(s.Fill), s.MaxWidth(360), s.Gap(16))
-	muted = s.TextColor(s.Palette.TextMuted)
+	// The form is the web's sign-in card, max-w-md, on the page's face with
+	// p-4 around it, which keeps it off the edges of a phone's screen.
+	page  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), theme.Body, s.Background(s.Palette.Background))
+	card  = s.Of(s.Width(s.Fill), s.MaxWidth(448), s.Radius(theme.Radius2XL), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(theme.Card), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: theme.ShadowXS}))
+	head  = s.Of(s.Padding(24, 24, 16, 24), s.Gap(6))
+	brand = s.Of(s.Gap(8), s.Margin(0, 0, 8, 0), s.FontWeight(s.Semibold), s.LetterSpacing(-0.35))
+	title = s.Of(s.FontSize(18), s.FixedLineHeight(18), s.FontWeight(s.Semibold))
+	panel = s.Of(s.Padding(0, 24, 24, 24), s.Gap(14))
+	// The address sits in a box of its own, as the web's remote mode.
+	box   = s.Of(s.Gap(8), s.Padding(12), s.Radius(theme.RadiusXL), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(theme.Muted.Alpha(0.2)))
+	label = s.Of(s.Gap(6), theme.TextXS, s.FontWeight(s.Medium))
+	input = s.Of(theme.Field, theme.TextXS, s.FixedLineHeight(30))
+	alert = s.Of(s.Padding(12, 14), s.Radius(theme.RadiusXL), s.BorderWidth(1), s.BorderColor(s.Palette.Warning.Alpha(0.32)), s.Background(s.Palette.Warning.Alpha(0.04)), theme.TextXS, muted)
 )
 
 // View makes the pairing screen, and calls done with the hub once it let this
@@ -54,18 +64,28 @@ func View(done func(*client.Hub)) {
 		}()
 	}
 	ui.Column().Style(page).Children(func() {
-		ui.Column().Style(form).Children(func() {
-			ui.Text("连接 hub").Style(s.FontWeight(s.Semibold), s.FontSize(func() float32 { return c.Theme().Rem(1.5) }))
-			ui.Field("hub 地址", func() {
-				ui.TextInput(addr).Placeholder("https://hub.example.com").OnSubmit(submit).AutoFocus()
-			}).Description("输入地址后按回车。").Error(failure)
-			ui.Show(func() bool { return code.Get() != "" }, func() {
-				ui.Column().Style(s.Gap(8)).Children(func() {
-					ui.Text(code).Style(s.FontWeight(s.Bold), s.LetterSpacing(4), s.FontSize(func() float32 { return c.Theme().Rem(2.5) }))
-					ui.Column().Style(muted).Children(func() {
-						ui.Text("在已登录的设备上批准，或在 hub 上运行")
-						ui.Textf("trizano-carbon approve %s", code)
+		ui.Column().Style(card).Children(func() {
+			ui.Column().Style(head).Children(func() {
+				ui.Row().Style(brand).Children(func() {
+					ui.Image(icon.Logo).Style(s.Width(24), s.Height(24))
+					ui.Text("Trizano")
+				})
+				ui.Text("连接 hub").Style(title)
+				ui.Text("输入地址后按回车。").Style(muted)
+			})
+			ui.Column().Style(panel).Children(func() {
+				ui.Column().Style(box).Children(func() {
+					ui.Row().Style(label).Children(func() {
+						icon.Of(icon.Globe, 14).Style(muted)
+						ui.Text("hub 地址")
 					})
+					ui.TextInput(addr).Placeholder("https://hub.example.com").OnSubmit(submit).AutoFocus().Style(input).Label("hub 地址")
+				})
+				ui.Show(func() bool { return failure.Get() != "" }, func() {
+					ui.Text(failure).Style(alert)
+				})
+				ui.Show(func() bool { return code.Get() != "" }, func() {
+					pairingCode(code.Get, func() string { return "等待主人批准…" })
 				})
 			})
 		})

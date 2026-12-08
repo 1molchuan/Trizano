@@ -7,6 +7,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/1molchuan/trizano/native/app/composer"
+	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/fixture"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -31,11 +32,12 @@ func setup(t *testing.T, w float32) (*ui.Tester, *state.App, *recorder) {
 	m := state.New()
 	rec := &recorder{}
 	tt := ui.NewTester(func() {
+		theme.Use()
 		rec.Actions = fixture.NewInstant(m)
 		rec.Open(s1)
 		composer.View(m, rec)
 	}, w, 400)
-	tt.Frame()
+	tt.SetLocale(theme.Locale)
 	if err := tt.Focus("消息"); err != nil {
 		t.Fatal(err)
 	}

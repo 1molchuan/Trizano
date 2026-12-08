@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/fixture"
 	"github.com/1molchuan/trizano/native/state"
 )
@@ -30,11 +31,13 @@ func open(session string, h float32) (*ui.Tester, *state.Timeline, *recorder) {
 	var m *state.App
 	rec := &recorder{}
 	tt := ui.NewTester(func() {
+		theme.Use()
 		m = state.New()
 		rec.Actions = fixture.NewInstant(m)
 		rec.Actions.Open(key)
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { View(m, rec) })
 	}, 900, h)
+	tt.SetLocale(theme.Locale)
 	tt.Advance(time.Second)
 	return tt, m.Timeline(key), rec
 }
@@ -94,7 +97,7 @@ func TestLongTimelineIsVirtual(t *testing.T) {
 	for range 200 {
 		tt.Wheel(ui.Point{X: 450, Y: 400}, 0, -2000, true, 0)
 	}
-	if err := tt.Click("加载更早的 3 轮"); err != nil {
+	if err := tt.Click("显示更早的 3 轮对话"); err != nil {
 		t.Fatal(err)
 	}
 	if got := len(tl.Items.Peek()); got <= n || tl.Earlier.Peek() != 0 {
@@ -126,11 +129,13 @@ func TestFileChangesShowTheDiff(t *testing.T) {
 func TestFingerScrollsFromText(t *testing.T) {
 	key := state.SessionKey{Node: "vps", Session: "s5"}
 	tt := ui.NewTester(func() {
+		theme.Use()
 		m := state.New()
 		act := fixture.NewInstant(m)
 		act.Open(key)
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { View(m, act) })
 	}, 390, 800)
+	tt.SetLocale(theme.Locale)
 	tt.Advance(time.Second)
 	before, _ := tt.Find("列表第一项")
 	tt.FingerDown(ui.Point{X: 195, Y: 300})
