@@ -182,6 +182,7 @@ var workspaceFiles = map[string][]string{
 // files is the FileService of a node of the fixture's.
 type files struct {
 	nodev1connect.FileServiceClient
+	a *actions
 	n *state.Node
 }
 

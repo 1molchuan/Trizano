@@ -55,6 +55,10 @@ type actions struct {
 	whole map[string]*nodev1.Item
 	// stored are the attachments uploaded, by id.
 	stored map[string]stored
+	// lores are the nodes' project knowledge (knowledge.go), and listeners
+	// hear the events it tells.
+	lores     map[string]*lore
+	listeners map[int]func(string, *nodev1.Event)
 }
 
 // stored is an attachment uploaded to the fixture's nodes.
@@ -74,7 +78,7 @@ func NewInstant(m *state.App) state.Actions { return fill(m, 0) }
 func fill(m *state.App, tick time.Duration) state.Actions {
 	ctx, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
-	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, prices: slices.Clone(builtinPrices), watched: map[state.SessionKey]int{}, whole: map[string]*nodev1.Item{}, stored: map[string]stored{}}
+	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, prices: slices.Clone(builtinPrices), watched: map[state.SessionKey]int{}, whole: map[string]*nodev1.Item{}, stored: map[string]stored{}, listeners: map[int]func(string, *nodev1.Event){}}
 	// A hub's samples arrive as the stream connects. A watch's apply, which
 	// runs at once, writes them, as a view's body may not.
 	ui.Watch(func() bool { return m.Stream.Get() == state.Connecting }, func(connecting, _ bool) {
@@ -163,6 +167,9 @@ func (a *actions) connect() {
 		SourceTotalTurns: 12, CutoffTurn: 10, IncludedTurns: 6, OmittedTurns: 4, Preview: "## 交接的上下文\n\n整理周报的前十轮。",
 	}
 	home.Sessions.Set([]*state.Session{album})
+	// s1 has a note and a plan of its workspace pinned, and a note since
+	// deleted, which shows nowhere.
+	mac.Sessions.Peek()[0].Info.Peek().KnowledgePins = []string{trizn + "/notes/n1", trizn + "/plans/native-ui", trizn + "/notes/gone"}
 	mac.Agents.Set([]*nodev1.Agent{claude, codex, antigravity})
 	vps.Agents.Set([]*nodev1.Agent{claude, opencode})
 	home.Agents.Set([]*nodev1.Agent{claude, codex})
@@ -526,13 +533,13 @@ func (images) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(&b), Request: req}, nil
 }
 
-// Node answers the calls views make of a node's sessions, workspaces and
-// files from the model, changing it as the node's events would, and those of
-// its usage service that tell its agents' limits. The other clients, and the
-// other methods of these, panic when called.
+// Node answers the calls views make of a node's sessions, workspaces,
+// files and knowledge from the model, changing it as the node's events
+// would, and those of its usage service that tell its agents' limits. The
+// other clients, and the other methods of these, panic when called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{URL: hubURL + "/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}}
+	return &state.NodeClients{URL: hubURL + "/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{a: a, n: n}, Knowledge: knowledge{a: a, n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}}
 }
 
 // RoundTrip is the hub's HTTP for the nodes' attachments: a POST to
@@ -606,9 +613,8 @@ func (a *actions) PutSession(node string, s *nodev1.Session) {
 	}
 }
 
-// The fixture's nodes tell no events and are not reloaded.
-func (a *actions) OnNodeEvent(func(string, *nodev1.Event)) func() { return func() {} }
-func (a *actions) OnNodeReloaded(func(string, bool)) func()       { return func() {} }
+// The fixture's nodes are not reloaded.
+func (a *actions) OnNodeReloaded(func(string, bool)) func() { return func() {} }
 
 // sessions is the SessionService of a node of the fixture's.
 type sessions struct {
@@ -660,6 +666,9 @@ func (s sessions) UpdateSession(_ context.Context, req *nodev1.UpdateSessionRequ
 	}
 	if req.Pinned != nil {
 		info.Pinned = req.GetPinned()
+	}
+	if req.KnowledgePins != nil {
+		info.KnowledgePins = req.GetKnowledgePins().GetNames()
 	}
 	if req.Archived != nil {
 		info.ArchiveTime = nil

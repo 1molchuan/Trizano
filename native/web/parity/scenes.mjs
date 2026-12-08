@@ -6,6 +6,35 @@
 //
 // The sessions are those seed.mjs makes, opened by their titles. A scene must
 // not change them: those after it would see the change.
+
+// knowledge opens the knowledge's session and its knowledge pane, by its
+// shortcut, and returns the driver.
+async function knowledge(d) {
+  await d.open("项目知识");
+  await d.page.keyboard.press("Control+Alt+K");
+  await d.see("Windows 锁文件方案");
+  await d.still();
+  return d;
+}
+
+// webTab and nativeTab click a view's tab of the knowledge, whose words the
+// capsules over the composer share.
+async function webTab(w, label) {
+  await w.page.getByRole("tab", { name: new RegExp(`^${label}`) }).click();
+  await w.still();
+}
+
+// A phone's tabs scroll sideways, as Playwright's click scrolls the web's
+// into view.
+async function nativeTab(n, label) {
+  const tab = async () => (await n.ask("tree")).nodes.find((x) => x.role === "tab" && x.label === label);
+  await n.ask("act", { id: (await tab()).id, action: "scrollIntoView" });
+  await n.still();
+  const { bounds: b } = await tab();
+  await n.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await n.still();
+}
+
 export default [
   {
     name: "signin",
@@ -586,6 +615,72 @@ export default [
     native: async (n) => {
       await n.open("置顶的会话");
       await n.open("待批准");
+    },
+  },
+  {
+    name: "knowledge",
+    title: "项目知识窗格（快捷键）：笔记，输入框上方挂接的胶囊",
+    web: (w) => knowledge(w),
+    native: (n) => knowledge(n),
+  },
+  {
+    name: "knowledge-note",
+    title: "项目知识：打开一条笔记",
+    web: async (w) => {
+      await knowledge(w);
+      await w.click("用作业对象管理子进程。");
+      await w.still();
+    },
+    native: async (n) => {
+      await knowledge(n);
+      await n.click("Windows 锁文件方案");
+      await n.still();
+    },
+  },
+  {
+    name: "knowledge-todos",
+    title: "项目知识：项目待办（已完成的沉底，等前置的上锁）",
+    web: async (w) => webTab(await knowledge(w), "项目待办"),
+    native: async (n) => nativeTab(await knowledge(n), "项目待办"),
+  },
+  {
+    name: "knowledge-plans",
+    title: "项目知识：计划列表",
+    web: async (w) => webTab(await knowledge(w), "计划"),
+    native: async (n) => nativeTab(await knowledge(n), "计划"),
+  },
+  {
+    name: "knowledge-plan",
+    title: "项目知识：打开计划（Markdown 与它的待办）",
+    web: async (w) => {
+      await webTab(await knowledge(w), "计划");
+      await w.page.getByText("发版清单").first().click();
+      await w.still();
+    },
+    native: async (n) => {
+      await nativeTab(await knowledge(n), "计划");
+      await n.click("发版清单");
+      await n.still();
+    },
+  },
+  {
+    name: "knowledge-memory",
+    title: "项目知识：记忆与规则",
+    web: async (w) => webTab(await knowledge(w), "记忆与规则"),
+    native: async (n) => nativeTab(await knowledge(n), "记忆与规则"),
+  },
+  {
+    name: "knowledge-search",
+    title: "项目知识：搜索“锁”，高亮命中",
+    web: async (w) => {
+      await knowledge(w);
+      await w.page.getByRole("button", { name: /^搜索 demo-app/ }).first().click();
+      await w.type("锁");
+    },
+    native: async (n) => {
+      await knowledge(n);
+      await n.click("搜索 demo-app");
+      await n.type("锁");
     },
   },
   {

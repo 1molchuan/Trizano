@@ -14,6 +14,8 @@ import (
 	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
+	"github.com/1molchuan/trizano/native/app/knowledge"
+	"github.com/1molchuan/trizano/native/app/knowledgepane"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/notify"
@@ -100,6 +102,8 @@ type shell struct {
 	// phone's drawer of it is open.
 	open, drawer *ui.Signal[bool]
 	st           *store.Store
+	// m is the model, whose knowledge a workspace's menu shows.
+	m *state.App
 }
 
 // beside reports whether the sidebar shows beside the page.
@@ -162,9 +166,13 @@ func View(m *state.App, act state.Actions) {
 		open:   ui.NewSignal(open != "false"),
 		drawer: ui.NewSignal(false),
 		st:     st,
+		m:      m,
 	}
 	// Going somewhere closes the drawer, as the web's AppSidebar does.
 	ui.Watch(n.Current, func(nav.Route, nav.Route) { sh.drawer.Set(false) })
+	knowledge.Keep(m, act)
+	kh := knowledgeHooks(c, n)
+	knowledgepane.Register(kh)
 
 	ui.WatchFunc(m.Failure.Get, func(err, _ error) {
 		if err != nil {
@@ -202,6 +210,7 @@ func View(m *state.App, act state.Actions) {
 	toast.Host()
 	notify.View(m, notify.Hooks{Shown: act.Watching})
 	workspace.Host(m, act)
+	knowledgepane.Host(m, act, kh)
 }
 
 // pickFile opens the file picker over the workspace of the session or of the
@@ -263,10 +272,14 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 			},
 			OpenURL: func(panes.Props, string) { migrating(c) },
 		},
-		Header:   func(key state.SessionKey, pane *stage.Pane, trailing func()) { header(m, sh, key, pane, trailing) },
-		Timeline: func(key state.SessionKey) { timeline.View(m, act, key, timelineHooks(c)) },
+		Header: func(key state.SessionKey, pane *stage.Pane, trailing func()) { header(m, sh, key, pane, trailing) },
+		Timeline: func(key state.SessionKey) {
+			h := timelineHooks(c)
+			h.OpenPlan = func(ws, plan string) { knowledgepane.Open(m, key, ws, knowledge.Plans, plan) }
+			timeline.View(m, act, key, h)
+		},
 		Composer: func(key state.SessionKey) {
-			composer.View(m, act, key, composer.Slots{Model: composer.Describe}, composer.Hooks{
+			composer.View(m, act, key, composer.Slots{Model: composer.Describe, Above: func(se *state.Session) { knowledgepane.Pinned(m, se) }}, composer.Hooks{
 				PreviewImage: func(ui.ImageSource, string, int64) { migrating(c) },
 			})
 		},
@@ -342,7 +355,7 @@ func (sh *shell) sidebarHooks(c *ui.Context) sidebar.Hooks {
 			return layout.CountLeaves(root) >= layout.MaxPanes && layout.FindSessionLeaf(root, key.Node, "sessions/"+key.Session) == nil
 		},
 		OpenIn:         func(string, string) { later() },
-		Knowledge:      func(string, *nodev1.Workspace) { later() },
+		Knowledge:      func(node string, ws *nodev1.Workspace) { openKnowledge(sh.m, sh.nav, node, ws) },
 		Import:         func(string, *nodev1.Workspace) { later() },
 		Scripts:        func(string, *nodev1.Workspace) { later() },
 		TerminalWindow: func(string, string) { later() },
@@ -364,6 +377,5 @@ func timelineHooks(c *ui.Context) timeline.Hooks {
 		OpenImage:    func(string, *nodev1.Attachment) { later() },
 		Download:     func(string, *nodev1.Attachment) { later() },
 		OpenGraph:    func(*nodev1.DiscussionGraph) { later() },
-		OpenPlan:     func(string, string) { later() },
 	}
 }
