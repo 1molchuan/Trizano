@@ -65,7 +65,7 @@ func View(m *state.App, act state.Actions) {
 					timeline.View(m, act)
 					composer.View(m, act)
 				}, func() {
-					ui.Text("选择一个会话").Style(empty)
+					ui.Column().Style(empty).Children(func() { ui.Text("选择一个会话") })
 				})
 			})
 		})
