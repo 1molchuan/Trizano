@@ -1,6 +1,8 @@
 package keys
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
 	s "github.com/egoist/mygo/style"
@@ -273,5 +275,39 @@ func TestYieldsTheEditorsKeysToItWhileKeepingTheShellsShortcuts(t *testing.T) {
 		if r[c] != 1 {
 			t.Errorf("%s ran %d times", c, r[c])
 		}
+	}
+}
+
+// A control taking every key, as the rich text editor, gives Dispatch the
+// keys it does not use: the same commands run as when they are pressed
+// with the focus elsewhere.
+func TestDispatchDoesWhatPressingTheKeysDoes(t *testing.T) {
+	on(t, false)
+	var took []bool
+	tt, r := shell(t, func(r ran) {
+		r.handle(SidebarToggle)
+		ui.Box().Style(s.Width(40), s.Height(20)).Focusable().Label("富文本").OnKey(func(k ui.KeyEvent) bool {
+			took = append(took, Dispatch(k))
+			return true
+		})
+	})
+	combos := []ui.KeyEvent{key(ui.KeyB, ui.Ctrl), key(ui.KeyK, ui.Ctrl), key(ui.KeyP, ui.Ctrl)}
+	// press presses the combos with the focus at a box, and returns the runs
+	// they made.
+	press := func(at string) ran {
+		focus(t, tt, at)
+		before := maps.Clone(r)
+		for _, k := range combos {
+			tt.Key(k.Mods, k.Key)
+		}
+		runs := ran{}
+		for c, n := range r {
+			runs[c] = n - before[c]
+		}
+		return runs
+	}
+	pressed, dispatched := press("别处"), press("富文本")
+	if !maps.Equal(pressed, dispatched) || pressed[SidebarToggle] != 1 || pressed[PaletteToggle] != 1 || !slices.Equal(took, []bool{true, true, false}) {
+		t.Errorf("pressed %v, dispatched %v, took %v", pressed, dispatched, took)
 	}
 }

@@ -5,13 +5,15 @@
 //
 // MyGo gives a key to the element with the focus before the window's
 // shortcuts, where the web's listener comes first. So what the web yields
-// to an editor (its find, comment and chord keys) or a terminal is the editor's or the
-// terminal's as they take it; a terminal or editor that takes every key
-// asks Takes first, and leaves to the window what a command takes. The
-// shortcuts of a command are made only while it has a handler, so that a
-// key no view handles goes on, as on the web it goes to the browser; and
-// a modal layer (Element.Modal) holds them while it shows, as MyGo holds
-// the window's shortcuts behind a dialog.
+// to an editor (its find, comment and chord keys) or a terminal is theirs
+// as they take it; a control that takes every key, as a terminal or the
+// rich text editor (which takes mod+b and mod+k for its formats, and has
+// no way to let a key go on up), hands the window's keys to Dispatch in
+// its OnKey. The shortcuts of a command are made only while it has a
+// handler, so that a key no view handles goes on, as on the web it goes to
+// the browser; and a modal layer (Element.Modal) holds them while it
+// shows, as MyGo holds the window's shortcuts behind a dialog. Dispatch
+// knows no modal layer: a control inside one does not call it.
 //
 // "mod" is Command on a Mac and Control elsewhere. In a browser on a Mac,
 // MyGo sends Command as Control and Control as Super, so mod is ui.Cmd
@@ -336,13 +338,21 @@ func (w *window) takes(b Binding) bool {
 	return true
 }
 
-// Takes reports whether a command takes the key event where the focus is:
-// a terminal or an editor taking every key leaves those to the window.
-func Takes(ev ui.KeyEvent) bool {
+// Dispatch runs the command whose shortcut the key event is, as pressing
+// it in the window does where the focus is, and reports whether one ran:
+// a control taking every key gives it the keys it does not use itself.
+//
+//	el.OnKey(func(k ui.KeyEvent) bool { return own(k) || keys.Dispatch(k) })
+func Dispatch(ev ui.KeyEvent) bool {
 	w := win()
-	return slices.ContainsFunc(Bindings, func(b Binding) bool {
+	i := slices.IndexFunc(Bindings, func(b Binding) bool {
 		return Match(ev, b.Keys) && w.counts[b.Command].Peek() > 0 && w.takes(b)
 	})
+	if i < 0 {
+		return false
+	}
+	Run(Bindings[i].Command)
+	return true
 }
 
 // Root runs the commands on their keys. Call it once in the window's view,
