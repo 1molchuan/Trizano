@@ -5,6 +5,7 @@ package connect
 
 import (
 	"context"
+	"os"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -30,6 +31,16 @@ var (
 	alert = s.Of(s.Padding(12, 14), s.Radius(theme.RadiusXL), s.BorderWidth(1), s.BorderColor(s.Palette.Warning.Alpha(0.32)), s.Background(s.Palette.Warning.Alpha(0.04)), theme.TextXS, muted)
 )
 
+// pairHere pairs this device, in the default vault, under the name of this
+// machine.
+func pairHere(ctx context.Context, addr string, code func(string)) (*client.Hub, error) {
+	host, err := os.Hostname()
+	if err != nil {
+		return nil, err
+	}
+	return client.Pair(ctx, client.DefaultVault(), addr, "Trizano Native · "+host, code)
+}
+
 // View makes the pairing screen, and calls done with the hub once it let this
 // device in.
 func View(done func(*client.Hub)) {
@@ -48,7 +59,7 @@ func View(done func(*client.Hub)) {
 		code.Set("")
 		failure.Set("")
 		go func() {
-			h, err := client.Pair(ctx, addr.Peek(), func(got string) {
+			h, err := pairHere(ctx, addr.Peek(), func(got string) {
 				c.Post(func() { code.Set(got) })
 			})
 			c.Post(func() {

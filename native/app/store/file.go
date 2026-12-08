@@ -21,9 +21,17 @@ const (
 	toastTime = 8 * time.Second
 )
 
-// path is the file of the local area, beside the credentials in the directory
-// of this client alone.
+// Path is the file of the local area when the program that runs the client
+// sets it before the store is opened, as the desktop app does to keep it
+// beside its other data; "" is the default file.
+var Path string
+
+// path is the file of the local area: Path, or by default one beside the
+// credentials in the directory of this client alone.
 func path() (string, error) {
+	if Path != "" {
+		return Path, nil
+	}
 	dir, err := os.UserConfigDir()
 	return filepath.Join(dir, "top.onemolchuan.code.native", "storage.json"), err
 }
