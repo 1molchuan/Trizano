@@ -1,6 +1,6 @@
 export PATH := /usr/local/go/bin:$(HOME)/go/bin:/opt/node24/bin:$(PATH)
 
-.PHONY: gen web dist plugins plugins-release build hub-release release test dev dev-web desktop-go android android-test clean
+.PHONY: gen web native-web dist plugins plugins-release build hub-release release test dev dev-web desktop-go android android-test clean
 
 # Regenerate Go and TS code from proto/.
 gen:
@@ -10,6 +10,15 @@ gen:
 # Build the web client into server/hub/webui/dist.
 web:
 	pnpm --filter @trizano/web build
+
+# Add the native client's browser build, which the hub serves at /native/,
+# after web, whose build empties the directory. Its WebAssembly goes in
+# gzipped only: the hub sends it so, or unzips it for a client taking no gzip.
+native-web: web
+	native/web/build.sh
+	mkdir -p server/hub/webui/dist/native
+	cp native/web/dist/index.html native/web/dist/wasm_exec.js server/hub/webui/dist/native/
+	gzip -9n < native/web/dist/app.wasm > server/hub/webui/dist/native/app.wasm.gz
 
 VERSION ?= $(shell \
 	if tag=$$(git describe --tags --match 'v*' --exact-match 2>/dev/null); then \
@@ -56,9 +65,9 @@ plugins-release:
 	$(call plugins-dist,darwin,arm64)
 	$(call plugins-dist,windows,amd64)
 
-# Build into bin/: the hub with the web client embedded, the node program for
+# Build into bin/: the hub with the web clients embedded, the node program for
 # this machine, the node programs for ssh nodes, and the notification plugins.
-build: web dist plugins
+build: native-web dist plugins
 	cd server && go build -tags embedweb -ldflags '$(LDFLAGS)' -o ../bin/ ./cmd/trizano-carbon
 	cd server && go build -ldflags '$(LDFLAGS)' -o ../bin/ ./cmd/trizano-h3
 
@@ -71,7 +80,7 @@ hub-archive = rm -rf bin/pkg/trizano_$(1)_$(2) && mkdir -p bin/pkg/trizano_$(1)_
 
 # Hub archives for macOS and Linux, standalone node binaries, and setup scripts
 # in bin/release; the release workflow attaches them to the GitHub Release.
-hub-release: web dist
+hub-release: native-web dist
 	rm -rf bin/release && mkdir -p bin/release
 	$(call hub-archive,linux,amd64)
 	$(call hub-archive,linux,arm64)
