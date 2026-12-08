@@ -13,8 +13,6 @@
 package notify
 
 import (
-	"maps"
-	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -55,7 +53,7 @@ type view struct {
 
 // View mounts the notifications of the window, once. Call it in the view of
 // the signed-in window.
-func View(m *state.App, hooks Hooks) {
+func View(m *state.App, act state.Actions, hooks Hooks) {
 	c := ui.Current()
 	n, set := nav.Use(), settings.Use()
 	e := newEnv(c)
@@ -82,6 +80,8 @@ func View(m *state.App, hooks Hooks) {
 	// Signing out, or going to another hub, takes along what was stopped here.
 	ui.Watch(m.Epoch.Get, func(int, int) { ResetInterrupted() })
 
+	// last is each session as the model last had it.
+	last := map[state.SessionKey]*nodev1.Session{}
 	present := func(kind Kind, node string, se *nodev1.Session) {
 		key := state.KeyOf(node, se.GetName())
 		var items []*state.Item
@@ -123,34 +123,44 @@ func View(m *state.App, hooks Hooks) {
 		if v.waiting != prev.waiting {
 			e.setCount(v.waiting)
 		}
-		// Only changes the live stream brings count: loading everything again
-		// tells nothing new.
-		if !v.live || !prev.live {
-			return
-		}
-		for _, node := range slices.Sorted(maps.Keys(v.all)) {
-			before, known := prev.all[node]
-			if !known {
-				continue
-			}
-			for _, name := range slices.Sorted(maps.Keys(v.all[node])) {
-				se, old := v.all[node][name], before[name]
-				if se == old {
-					continue
-				}
+		// The sessions as the model has them now are what the next events
+		// change them from; one that waits no more takes its notification
+		// away.
+		clear(last)
+		for node, sessions := range v.all {
+			for name, se := range sessions {
 				key := state.KeyOf(node, name)
-				if old.GetAttention() && !se.GetAttention() {
+				last[key] = se
+				if prev.all[node][name].GetAttention() && !se.GetAttention() {
 					dismiss(key)
-				}
-				kind := NoticeOf(old, se)
-				stopped := old.GetState() == nodev1.SessionState_SESSION_STATE_RUNNING &&
-					se.GetState() != nodev1.SessionState_SESSION_STATE_RUNNING && takeInterrupted(key)
-				if kind != "" && !(stopped && kind == Completed) {
-					present(kind, node, se)
 				}
 			}
 		}
 	}, nil)
+
+	// A notice is what one event changed a session from and to. The model
+	// alone would not tell: the events the main thread finds waiting are
+	// applied in one go, and a turn begun and ended among them would show as
+	// a session that never ran. Only the live stream's events count: loading
+	// everything again tells nothing new.
+	ui.OnCleanup(act.OnNodeEvent(func(node string, ev *nodev1.Event) {
+		se := ev.GetSession().GetSession()
+		if se == nil {
+			return
+		}
+		key := state.KeyOf(node, se.GetName())
+		old := last[key]
+		last[key] = se
+		if m.Stream.Peek() != state.Live {
+			return
+		}
+		kind := NoticeOf(old, se)
+		stopped := old.GetState() == nodev1.SessionState_SESSION_STATE_RUNNING &&
+			se.GetState() != nodev1.SessionState_SESSION_STATE_RUNNING && takeInterrupted(key)
+		if kind != "" && !(stopped && kind == Completed) {
+			present(kind, node, se)
+		}
+	}))
 
 	ui.OnCleanup(func() {
 		for _, remove := range shown {

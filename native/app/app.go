@@ -292,7 +292,7 @@ func View(m *state.App, act state.Actions) {
 	overlay.Root()
 	toast.Viewport()
 	toast.Host()
-	notify.View(m, notify.Hooks{Shown: act.Watching})
+	notify.View(m, act, notify.Hooks{Shown: act.Watching})
 	workspace.Host(m, act)
 	notices.Requests(m, act)
 	knowledgepane.Host(m, act, kh)

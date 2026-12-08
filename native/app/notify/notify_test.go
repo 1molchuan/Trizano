@@ -97,6 +97,7 @@ func (o *out) env() env {
 type room struct {
 	t     *testing.T
 	tt    *ui.Tester
+	c     *ui.Context
 	m     *state.App
 	act   state.Actions
 	n     *nav.Nav
@@ -115,7 +116,7 @@ func openWith(t *testing.T, o *out) *room {
 	t.Cleanup(func() { newEnv = func(c *ui.Context) env { return platformEnv(c) } })
 	r.tt = ui.NewTester(func() {
 		theme.Use()
-		r.m = state.New()
+		r.c, r.m = ui.Current(), state.New()
 		r.act = fixture.NewInstant(r.m)
 		r.n, r.set = nav.Use(), settings.Use()
 		r.set.Notifications.Set(settings.NotifyBoth)
@@ -123,7 +124,7 @@ func openWith(t *testing.T, o *out) *room {
 		r.n.View(func() {})
 		toast.Viewport()
 		toast.Host()
-		View(r.m, Hooks{Shown: func(k state.SessionKey) bool { return r.shown[k] }})
+		View(r.m, r.act, Hooks{Shown: func(k state.SessionKey) bool { return r.shown[k] }})
 	}, 900, 600)
 	r.tt.SetLocale(theme.Locale)
 	t.Cleanup(r.tt.Close)
@@ -132,12 +133,26 @@ func openWith(t *testing.T, o *out) *room {
 
 func key(id string) state.SessionKey { return state.SessionKey{Node: "mac-mini", Session: id} }
 
-// change sets what a session of the model is, as an event would.
+// change sets what a session of the model is and tells its event, as the
+// stream does, once the window is as the test left it.
 func (r *room) change(id string, f func(*nodev1.Session)) {
+	r.tt.Frame()
+	r.arrive(func() { r.event(id, f) })
+}
+
+// arrive applies events as the stream's arrive: those the main thread finds
+// waiting together in one go, and what follows the model after them.
+func (r *room) arrive(events func()) {
+	r.c.Post(events)
+	r.tt.Frame()
+}
+
+// event sets what a session of the model is and tells the event's hooks.
+func (r *room) event(id string, f func(*nodev1.Session)) {
 	info := proto.Clone(r.m.Session(key(id)).Info.Peek()).(*nodev1.Session)
 	f(info)
 	r.m.Session(key(id)).Info.Set(info)
-	r.tt.Frame()
+	fixture.Emit(r.act, "mac-mini", &nodev1.Event{Kind: &nodev1.Event_Session{Session: &nodev1.SessionChanged{Session: info}}})
 }
 
 func setState(st nodev1.SessionState) func(*nodev1.Session) {
@@ -159,6 +174,17 @@ func (r *room) at(want string) {
 	r.t.Helper()
 	if got := r.n.Current().String(); got != want {
 		r.t.Fatalf("at %q, want %q", got, want)
+	}
+}
+
+func TestTurnWithinOneFrameStillNotifies(t *testing.T) {
+	r := open(t)
+	r.arrive(func() {
+		r.event("s1", setState(running))
+		r.event("s1", setState(idle))
+	})
+	if !r.tt.HasText("原生界面原型 已完成") {
+		t.Fatalf("texts %q", r.tt.Texts())
 	}
 }
 
