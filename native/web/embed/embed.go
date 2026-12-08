@@ -8,7 +8,8 @@ package webembed
 import "embed"
 
 // Files are the pages: docx.html, which shows a Word document the node
-// serves, and the libraries it loads.
+// serves, and the libraries it loads, and forward.html, which shows a
+// forwarded port of a node in the browser pane (the desktop's alone).
 //
-//go:embed docx.html all:vendor
+//go:embed docx.html forward.html all:vendor
 var Files embed.FS

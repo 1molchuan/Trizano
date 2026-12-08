@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/annotations"
+	"github.com/1molchuan/trizano/native/app/browserpane"
 	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/filespane"
@@ -50,6 +51,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/timeline"
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/app/usage"
+	"github.com/1molchuan/trizano/native/app/webannotations"
 	"github.com/1molchuan/trizano/native/app/workspace"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -132,6 +134,9 @@ type shell struct {
 	m *state.App
 	// files are the files panes, which open the files the window's views name.
 	files *filespane.Files
+	// browser is the browser panes, which open the addresses the window's
+	// views name.
+	browser *browserpane.Browser
 }
 
 // banner offers the other entries while this one cannot be reached: in the
@@ -234,6 +239,7 @@ func View(m *state.App, act state.Actions) {
 		Editor:    func() (string, func(float32) ui.Element) { return session.Editor(c) },
 		CanOpenIn: func() bool { return session.CanOpenIn(c) },
 	})
+	sh.browser = browserpane.Host(m, act)
 	// The desktop's shell is still to come (D1).
 	editor.Host(m, act, editor.Hooks{ReloadScripts: func(node, workspace string) { scripts.Of(m).Reload(node, workspace) }, Dirty: func(bool) {}})
 	n.View(func() {
@@ -350,7 +356,7 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 		Away: func() bool { return !sh.beside() }, Open: sh.open.Get, Fold: sh.open.Set,
 		Trigger: sh.trigger, Drawer: sh.drawer.Set,
 	}
-	installPanes(c, sh.files)
+	installPanes(sh.files, sh.browser)
 	gitpane.Register(gitpane.Hooks{
 		Annotate: func(p panes.Props, id, snippet, note string) {
 			annotations.Add(p.Scope, id, snippet, note, nil)
@@ -369,7 +375,11 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 					}
 				})
 			},
-			OpenURL: func(panes.Props, string) { migrating(c) },
+			OpenURL: func(p panes.Props, url string) { sh.openURL(p.Scope, p.Key.Node, p.Workspace.Peek().GetName(), url) },
+			Servers: func(p panes.Props) func() []panes.Server { return browserpane.Servers(m, act, p) },
+			OpenServer: func(p panes.Props, srv panes.Server) {
+				sh.browser.Open(p.Scope, p.Key.Node, srv.Workspace, srv.URL, browserpane.OpenOptions{Title: srv.Name}, func() {})
+			},
 		},
 		Header: func(key state.SessionKey, pane *stage.Pane, trailing func()) {
 			session.Header(m, act, key, pane, side, trailing)
@@ -389,24 +399,35 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 				ShowContext:  func(se *state.Session) { session.ToggleContext(c, se.Key) },
 				Dock:         func(se *state.Session) (func() bool, func()) { return gitpane.Dock(m, act, se) },
 			})
-			// Over the input, in the web's order: what runs and the turn's
-			// steps, then the quotes taken of the conversation, then the knowledge
+			// Over the input, in the web's order: what runs, the notes taken on
+			// pages, the quotes taken of the conversation, then the knowledge
 			// pinned.
 			docks := slots.Above
 			slots.Above = func(se *state.Session) {
 				docks(se)
+				webannotations.Dock(m, act, se)
 				timeline.Dock(se)
 				knowledgepane.Pinned(m, se)
 			}
 			of := sh.timelineHooks(c, key)
 			hooks := composer.Hooks{
-				// The quotes taken of the conversation go before the words.
-				Extra: func(se *state.Session) bool { return len(annotations.Of(scopeOf(se.Key)).Get()) > 0 },
-				Outgoing: func(se *state.Session, text string) (string, func()) {
-					return annotations.Outgoing(scopeOf(se.Key), text)
+				// The notes taken on pages go before the quotes taken of the
+				// conversation, which go before the words, the notes' screenshots
+				// before the draft's attachments (sendWithAnnotations).
+				Extra: func(se *state.Session) bool {
+					return len(annotations.Of(scopeOf(se.Key)).Get()) > 0 || len(webannotations.Of(scopeOf(se.Key)).Get()) > 0
 				},
+				Outgoing: func(se *state.Session, text string) (string, func()) {
+					quoted, quotesSent := annotations.Outgoing(scopeOf(se.Key), text)
+					words, _, notesSent := webannotations.Outgoing(scopeOf(se.Key), quoted)
+					return words, func() {
+						quotesSent()
+						notesSent()
+					}
+				},
+				Attach:     func(se *state.Session) []string { return webannotations.Shots(scopeOf(se.Key)) },
 				SubmitEdit: timeline.Editor(m, act),
-				Markdown:   markdown.Options{OpenFile: of.OpenFile, RunCommand: of.RunCommand},
+				Markdown:   markdown.Options{OpenFile: of.OpenFile, RunCommand: of.RunCommand, OpenURL: of.OpenURL},
 				// The overlay's conversation does not tell where it shows.
 				Away:  func() bool { return false },
 				ToEnd: func() {},
@@ -432,6 +453,11 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 			})
 		},
 	}
+}
+
+// openURL shows an address in the browser pane of a session (openBrowserUrl).
+func (sh *shell) openURL(scope, node, workspace, url string) {
+	sh.browser.Open(scope, node, workspace, url, browserpane.OpenOptions{}, func() {})
 }
 
 // scopeOf is a session's key in the drafts and the quotes,
@@ -504,10 +530,8 @@ func (sh *shell) sidebarHooks(c *ui.Context) sidebar.Hooks {
 	}
 }
 
-// installPanes gives the side panes what they ask of the other panes; the
-// panes and dialogs still to come say so.
-func installPanes(c *ui.Context, files *filespane.Files) {
-	later := func() { migrating(c) }
+// installPanes gives the side panes what they ask of the other panes.
+func installPanes(files *filespane.Files, browser *browserpane.Browser) {
 	media := func(p panes.Props, path string, download bool) string { return files.Media(p.Key, path, download) }
 	open := func(p panes.Props, path string, line int) { files.Open(p.Key, path, line) }
 	ps := panes.Use()
@@ -533,9 +557,8 @@ func installPanes(c *ui.Context, files *filespane.Files) {
 		Prompt: sidechat.Prompt{Pending: func(*state.Session) bool { return false }, Attached: func(*state.Session, string) {}},
 	})
 	servicespane.Install(servicespane.Hooks{
-		OpenInBrowser: func(_ panes.Props, _, _, _ string, done func()) {
-			later()
-			done()
+		OpenInBrowser: func(p panes.Props, workspace, url, title string, done func()) {
+			browser.Open(p.Scope, p.Key.Node, workspace, url, browserpane.OpenOptions{Title: title}, done)
 		},
 	})
 }
@@ -559,7 +582,12 @@ func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hoo
 		},
 		AskSide:  func(item, quote string) { sidechat.Ask(ps, scopeOf(key), item, quote) },
 		OpenFile: func(path string, line int) { sh.files.Open(key, path, line) },
-		Media:    func(path string, download bool) string { return sh.files.Media(key, path, download) },
+		// A loopback address is a server of the node's, which the browser
+		// pane shows.
+		OpenURL: func(url string) {
+			sh.openURL(scopeOf(key), key.Node, sh.m.Session(key).Info.Peek().GetWorkspace(), url)
+		},
+		Media: func(path string, download bool) string { return sh.files.Media(key, path, download) },
 		// A command goes to the terminal of the session's workspace, run
 		// there or put there unrun.
 		RunCommand: func(command string, insert bool) {

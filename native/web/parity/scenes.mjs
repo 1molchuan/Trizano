@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+
 import { cleanup, enrollment, entries, mock, pairing, pb, proxy } from "./requests.mjs";
 
 // The scenes shoot.mjs shoots. A scene is a name (of the files), a title (in
@@ -157,6 +159,148 @@ const filesScenes = [
     await n.see(wide ? f.see : (f.narrowSee ?? f.see));
     await n.page.waitForTimeout(f.wait ?? 0);
     await n.still();
+  },
+}));
+
+// The browser pane over the session that edited files of demo-app, opened
+// with its shortcut, on a page of fixed words a server of this bench serves
+// on the node's machine, which its Chromium streams to both clients: each
+// scene takes the steps the one before took, and one more. The page's
+// button is where a pick lands.
+const fixedHTML = `<!doctype html><meta charset="utf-8"><title>示例页面</title>
+<style>body{font:16px system-ui,sans-serif;margin:0;padding:24px;background:#f8fafc;color:#0f172a}h1{margin:0 0 12px;font-size:24px}p{margin:0 0 16px;color:#475569}button{padding:8px 16px;font-size:14px;border:0;border-radius:8px;background:#2563eb;color:#fff}</style>
+<h1>示例页面</h1><p>这是对拍用的固定页面。</p><button id="save">保存设置</button>`;
+let fixedURL;
+
+// fixedPage is the address of the fixed page, serving it from a port of the
+// machine's loopback once, until the shooting ends.
+async function fixedPage() {
+  if (!fixedURL) {
+    const server = createServer((_, res) => res.setHeader("Content-Type", "text/html; charset=utf-8").end(fixedHTML)).unref();
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    fixedURL = `http://127.0.0.1:${server.address().port}/`;
+  }
+  return fixedURL;
+}
+
+const emptyBrowser = "在上方地址栏输入 URL，或从「服务」窗格打开开发服务器";
+// Where a pick lands in the page, as its stage's own pixels: on the button.
+const pick = { x: 70, y: 122 };
+const note = "按钮右边距太窄";
+
+// closeTabs closes the tabs of the node's browser, which both clients leave
+// open: the pane of the next scene starts empty.
+async function closeTabs(request, hub, node) {
+  const base = `${hub}/nodes/${node}/trizano.node.v1.BrowserService`;
+  const { tabs = [] } = await (await request.post(`${base}/ListTabs`, { data: {} })).json();
+  for (const tab of tabs) await request.post(`${base}/CloseTab`, { data: { name: tab.name } });
+}
+
+const browserSteps = {
+  // The pane open, empty.
+  empty: {
+    web: async (w, { hub, node }) => {
+      await closeTabs(w.page.request, hub, node);
+      await w.open("改文件");
+      await w.page.keyboard.press("Control+Alt+W");
+      await w.see(emptyBrowser);
+    },
+    native: async (n, { hub, node }) => {
+      await closeTabs(n.page.request, hub, node);
+      await n.open("改文件");
+      await n.click("消息");
+      await n.page.keyboard.press("Control+Alt+W");
+      await n.see(emptyBrowser);
+    },
+  },
+  // The fixed page typed in the address bar and entered.
+  page: {
+    web: async (w) => {
+      const bar = w.page.getByLabel("浏览器地址栏");
+      await bar.fill(await fixedPage());
+      await bar.press("Enter");
+      await w.page.waitForTimeout(4000);
+    },
+    native: async (n) => {
+      await n.click("浏览器地址栏");
+      await n.page.keyboard.type(await fixedPage());
+      await n.page.keyboard.press("Enter");
+      await n.see("浏览器画面");
+      await n.page.waitForTimeout(4000);
+    },
+  },
+  annotate: {
+    web: (w) => w.page.getByRole("button", { name: "批注", exact: true }).click(),
+    native: (n) => n.click("批注"),
+  },
+  // A click on the button asks for its element, and the card for a comment.
+  pick: {
+    web: async (w) => {
+      const b = await w.page.getByLabel("网页批注覆盖层").boundingBox();
+      await w.page.mouse.move(b.x + pick.x, b.y + pick.y);
+      await w.page.waitForTimeout(500);
+      await w.page.mouse.click(b.x + pick.x, b.y + pick.y);
+      await w.page.getByRole("dialog", { name: "添加网页批注" }).waitFor();
+    },
+    native: async (n) => {
+      const { bounds: b } = await n.see("网页批注覆盖层");
+      await n.page.mouse.move(b.x + pick.x, b.y + pick.y);
+      await n.page.waitForTimeout(500);
+      await n.page.mouse.click(b.x + pick.x, b.y + pick.y);
+      await n.see("添加网页批注");
+    },
+  },
+  // The comment written and entered: the note is a pin on the page and a card in the dock.
+  comment: {
+    web: async (w) => {
+      await w.type(note);
+      await w.page.keyboard.press("Control+Enter");
+      await w.page.getByLabel("待发送的网页批注").waitFor();
+    },
+    native: async (n) => {
+      await n.page.keyboard.type(note);
+      await n.page.keyboard.press("Control+Enter");
+      await n.see("待发送的网页批注");
+    },
+  },
+};
+
+const browserScenes = [
+  { name: "browser", title: "浏览器窗格：空", steps: ["empty"] },
+  { name: "browser-page", title: "浏览器窗格：打开一个页面", steps: ["empty", "page"] },
+  { name: "browser-annotate", title: "浏览器窗格：批注模式的提示", steps: ["empty", "page", "annotate"] },
+  { name: "browser-pick", title: "浏览器窗格：点选元素后的批注卡", steps: ["empty", "page", "annotate", "pick"] },
+  { name: "browser-note", title: "浏览器窗格：批注的针与输入框上方的坞（窄屏时窗格盖住输入框，不拍）", wideOnly: true, steps: ["empty", "page", "annotate", "pick", "comment"] },
+  {
+    // The launcher of the panes lists the servers of the node.
+    name: "browser-launcher",
+    title: "窗格启动器：开发服务器（窄屏没有启动器快捷键，不拍）",
+    wideOnly: true,
+    steps: [],
+    web: async (w) => {
+      await fixedPage();
+      await w.open("改文件");
+      await w.page.keyboard.press("Control+\\");
+      await w.see("开发服务器");
+    },
+    native: async (n) => {
+      await fixedPage();
+      await n.open("改文件");
+      await n.click("消息");
+      await n.page.keyboard.press("Control+\\");
+      await n.see("开发服务器");
+    },
+  },
+].map((b) => ({
+  name: b.name,
+  title: b.title,
+  wideOnly: b.wideOnly,
+  web: b.web ?? (async (w, o) => { for (const s of b.steps) await browserSteps[s].web(w, o); }),
+  native: b.native ?? (async (n, o) => { for (const s of b.steps) await browserSteps[s].native(n, o); }),
+  // The last scene's tabs go with it.
+  cleanup: async (request, hub) => {
+    const { nodes } = await (await request.post(`${hub}/trizano.hub.v1.NodeService/ListNodes`, { data: {} })).json();
+    await closeTabs(request, hub, nodes[0].name.replace("nodes/", ""));
   },
 }));
 
@@ -1649,6 +1793,7 @@ export default [
   },
   ...editorScenes,
   ...filesScenes,
+  ...browserScenes,
   // Around the composer: the model picker, the permission mode.
   {
     name: "composer-model",

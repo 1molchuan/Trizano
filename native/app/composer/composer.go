@@ -42,6 +42,10 @@ type Hooks struct {
 	// went. Nil, nothing goes besides.
 	Extra    func(se *state.Session) bool
 	Outgoing func(se *state.Session, text string) (words string, sent func())
+	// Attach is the ids of the attachments that go before the draft's own,
+	// which the words Outgoing makes name by their order (a web note's
+	// screenshots); nil for none.
+	Attach func(se *state.Session) []string
 	// SubmitEdit sends text and the attachments in place of the message
 	// edited, item, the first of the turn numbered turn, withdrawing it
 	// when both are empty, as the person confirms what it drops; done
@@ -603,6 +607,9 @@ func (k *composer) deliver(mode nodev1.SendMode) {
 			ids = append(ids, a.Uploaded.ID)
 			took[a.Key] = true
 		}
+	}
+	if k.hooks.Attach != nil {
+		ids = append(k.hooks.Attach(k.se), ids...)
 	}
 	text, extraSent := strings.TrimSpace(sent), func() {}
 	if k.hooks.Outgoing != nil {

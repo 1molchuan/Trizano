@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -29,6 +30,17 @@ const (
 	// recentFiles is how many of the files open the launcher offers.
 	recentFiles = 6
 )
+
+// Server is a dev server listening on a node, as the launcher offers it:
+// its name and port, the words at its side, the workspace it opens in and
+// its address.
+type Server struct {
+	Name      string
+	Port      int
+	Secondary string
+	Workspace string
+	URL       string
+}
 
 // quickOpen is the order of the launcher's cards.
 var quickOpen = []layout.Kind{layout.Terminal, layout.Files, layout.Diff, layout.Knowledge, layout.Browser, layout.Services, layout.Tasks, layout.Sidechat}
@@ -64,8 +76,11 @@ var (
 	openedDot = s.Of(s.Width(6), s.Height(6), s.Radius(3), s.Background(s.Palette.Text.Alpha(0.45)))
 	cardTitle = s.Of(theme.TextXS, s.FontWeight(s.Medium), s.SingleLine(true), s.TextColor(s.Palette.Text))
 	cardBadge = s.Of(theme.Text3XS, s.SingleLine(true), s.TextColor(s.Palette.TextMuted))
-	chips     = s.Of(s.Direction(s.Horizontal), s.Wrap(true), s.GapX(6), s.GapY(6))
-	chip      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.MaxWidth(s.Fill), s.Padding(4, 10), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+	// The servers: gap-1 in a rounded-xl card, p-1.5; each row h-8 gap-2 px-2.5.
+	serverList = s.Of(s.Gap(4), s.Padding(6), s.Radius(theme.RadiusXL), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(theme.Card))
+	serverRow  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(32), s.Gap(8), s.Padding(0, 10), s.Radius(theme.RadiusLG), theme.TextXS, s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)))
+	chips      = s.Of(s.Direction(s.Horizontal), s.Wrap(true), s.GapX(6), s.GapY(6))
+	chip       = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.MaxWidth(s.Fill), s.Padding(4, 10), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(theme.Card), theme.TextXS, s.TextColor(s.Palette.Text.Alpha(0.9)), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)))
 )
 
@@ -180,6 +195,10 @@ func launcher(p Props, hooks Hooks) {
 	current := func() int { return min(active.Get(), max(0, len(hits.Get())-1)) }
 	openFile := func(path string) { ps.OpenFile(p.Scope, wsKey, path, 0) }
 	openURL := func() { hooks.OpenURL(p, url.Peek()) }
+	servers := func() []Server { return nil }
+	if hooks.Servers != nil {
+		servers = hooks.Servers(p)
+	}
 
 	ui.ScrollView().Style(launcherPage, s.Padding(func() s.Edges {
 		if c.Size().Get().Width >= 640 {
@@ -237,7 +256,7 @@ func launcher(p Props, hooks Hooks) {
 						})
 					})
 				})
-			}, func() { quick(p, ps, hooks, wsKey, openFile) })
+			}, func() { quick(p, ps, hooks, wsKey, openFile, servers) })
 		})
 	})
 }
@@ -261,7 +280,7 @@ func fileName(h hit) {
 
 // quick is what the launcher offers before anything is typed: a card for
 // each pane, and the files open lately.
-func quick(p Props, ps *layout.Panes, hooks Hooks, wsKey string, openFile func(string)) {
+func quick(p Props, ps *layout.Panes, hooks Hooks, wsKey string, openFile func(string), servers func() []Server) {
 	c := ui.Current()
 	gits := git.For(p.M, p.Act)
 	info := p.Session.Info.Peek()
@@ -280,8 +299,8 @@ func quick(p Props, ps *layout.Panes, hooks Hooks, wsKey string, openFile func(s
 					ui.Row().Style(s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
 						ui.Box().Style(cardIcon).Children(func() {
 							icon.Of(pane.Icon, 16)
-							ui.Box().Style(badgeDot, s.Background(func() s.Color { return badgeOf(p, ps, tree, wsKey, kind).dot })).
-								Hidden(func() bool { return badgeOf(p, ps, tree, wsKey, kind).dot == (s.Color{}) })
+							ui.Box().Style(badgeDot, s.Background(func() s.Color { return badgeOf(p, ps, tree, wsKey, kind, servers).dot })).
+								Hidden(func() bool { return badgeOf(p, ps, tree, wsKey, kind, servers).dot == (s.Color{}) })
 						})
 						ui.Row().Style(s.Gap(6), s.MinWidth(0)).Children(func() {
 							ui.Text(keys.Label(keys.KeysOf(pane.Command))).Style(cardKeys)
@@ -290,8 +309,8 @@ func quick(p Props, ps *layout.Panes, hooks Hooks, wsKey string, openFile func(s
 					})
 					ui.Column().Style(s.Gap(2), s.MinWidth(0)).Children(func() {
 						ui.Text(pane.Title).Style(cardTitle)
-						ui.Text(func() string { return badgeOf(p, ps, tree, wsKey, kind).text }).Style(cardBadge).
-							Hidden(func() bool { return badgeOf(p, ps, tree, wsKey, kind).text == "" })
+						ui.Text(func() string { return badgeOf(p, ps, tree, wsKey, kind, servers).text }).Style(cardBadge).
+							Hidden(func() bool { return badgeOf(p, ps, tree, wsKey, kind, servers).text == "" })
 					})
 				})
 			}
@@ -310,6 +329,26 @@ func quick(p Props, ps *layout.Panes, hooks Hooks, wsKey string, openFile func(s
 					ui.Row().Style(chip).Label(path).Tooltip(path).OnClick(func() { openFile(path) }).Children(func() {
 						icon.Seti(path, 14, 14)
 						ui.Text(baseName(path)).Style(s.SingleLine(true))
+					})
+				})
+			})
+		})
+	})
+	// The servers of the node, to open in the browser pane.
+	ui.Show(func() bool { return len(servers()) > 0 }, func() {
+		ui.Column().Style(s.Gap(8)).Children(func() {
+			ui.Text("开发服务器").Style(sectionHead)
+			ui.Column().Style(serverList).Children(func() {
+				ui.For(servers, func(srv Server) string { return strconv.Itoa(srv.Port) + srv.Name }, func(srv Server) {
+					ui.Row().Style(serverRow).Label(srv.Name).OnClick(func() { hooks.OpenServer(p, srv) }).Children(func() {
+						icon.Of(icon.Globe, 14).Style(s.TextColor(theme.Subtle), s.NoShrink(true))
+						ui.Text(srv.Name).Style(s.FontWeight(s.Medium), s.SingleLine(true), s.MinWidth(0), s.TextColor(s.Palette.Text))
+						if srv.Name != ":"+strconv.Itoa(srv.Port) {
+							ui.Text(":"+strconv.Itoa(srv.Port)).Style(theme.Mono, s.TextColor(s.Palette.TextMuted), s.NoShrink(true), s.FontFeatures("tnum"))
+						}
+						if srv.Secondary != "" {
+							ui.Text(srv.Secondary).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextAlign(s.End), theme.Text2XS, s.TextColor(s.Palette.TextMuted))
+						}
 					})
 				})
 			})
@@ -334,7 +373,7 @@ type badge struct {
 }
 
 // badgeOf is a card's badge, bound to what it reads.
-func badgeOf(p Props, ps *layout.Panes, tree *git.Tree, wsKey string, kind layout.Kind) badge {
+func badgeOf(p Props, ps *layout.Panes, tree *git.Tree, wsKey string, kind layout.Kind, servers func() []Server) badge {
 	info := p.Session.Info.Peek()
 	switch kind {
 	case layout.Diff:
@@ -373,6 +412,10 @@ func badgeOf(p Props, ps *layout.Panes, tree *git.Tree, wsKey string, kind layou
 	case layout.Browser:
 		if n := count(p, func(n *state.Node) int { return len(n.BrowserTabs.Get()) }); n > 0 {
 			return badge{text: fmt.Sprintf("%d 个标签", n)}
+		}
+	case layout.Services:
+		if n := len(servers()); n > 0 {
+			return badge{s.Palette.Success, fmt.Sprintf("%d 个服务", n)}
 		}
 	case layout.Files:
 		if n := len(ps.Files(wsKey).Tabs); n > 0 {
