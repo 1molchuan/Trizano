@@ -117,11 +117,18 @@ const native = (page) => {
       await page.goto(`${hub}/native/`);
       await page.waitForFunction(() => typeof trizanoAutomation === "function", null, { timeout });
     },
-    // open opens a seeded session by its title, from the list.
+    // open opens a seeded session by its title, at its route as the web's
+    // open does: a phone's list is behind a button.
     async open(title) {
-      await self.home();
-      await self.click(title);
+      const route = `${hub}/native/#/s/${node}/${seed.sessions[title]}`;
+      if (page.url().startsWith(`${hub}/native/`)) {
+        await page.evaluate((r) => (location.href = r), route);
+      } else {
+        await page.goto(route);
+        await page.waitForFunction(() => typeof trizanoAutomation === "function", null, { timeout });
+      }
       await find("消息");
+      await settle();
     },
     // see waits for an element, in sight or not, as Playwright's visible.
     see: (label) => find(label, true),

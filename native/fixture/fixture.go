@@ -391,7 +391,35 @@ func (a *actions) Hub() *state.HubClients { return &state.HubClients{} }
 // other clients, and the other methods of these, panic when called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{Sessions: sessions{a: a, n: n}, Workspaces: workspaces{n: n}}
+	return &state.NodeClients{Sessions: sessions{a: a, n: n}, Workspaces: workspaces{n: n}, Files: files{}}
+}
+
+// Paths are the files of every workspace of the fixture's.
+var Paths = []string{"README.md", "native/app/app.go", "native/app/stage/stage.go", "native/state/state.go", "web/src/main.tsx"}
+
+// files is the FileService of a node of the fixture's.
+type files struct {
+	nodev1connect.FileServiceClient
+}
+
+// SearchFiles finds the paths holding the query's characters in order, and
+// where (bytes into the path), as the node's fuzzy search does.
+func (files) SearchFiles(_ context.Context, req *nodev1.SearchFilesRequest) (*nodev1.SearchFilesResponse, error) {
+	res := &nodev1.SearchFilesResponse{}
+	for _, p := range Paths {
+		var at []int32
+		q := strings.ToLower(req.GetQuery())
+		for i, r := range strings.ToLower(p) {
+			if q != "" && strings.HasPrefix(q, string(r)) {
+				at = append(at, int32(i))
+				q = q[len(string(r)):]
+			}
+		}
+		if q == "" {
+			res.Matches = append(res.Matches, &nodev1.FileMatch{Path: p, Positions: at})
+		}
+	}
+	return res, nil
 }
 
 // scope is the Scope of a component: fn runs at once, on the main thread,

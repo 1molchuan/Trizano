@@ -6,6 +6,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/sidebar"
+	"github.com/1molchuan/trizano/native/app/stage"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -29,16 +30,10 @@ var (
 	back = s.Of(theme.Ghost, theme.ButtonIconSM, s.Margin(0, 0, 0, -4), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
 )
 
-// header shows a session's place and title, and its state.
-func header(m *state.App, sh *shell, key state.SessionKey) {
-	size := ui.Current().Size()
-	// The width of the header: the window's, less the sidebar's beside it.
-	width := ui.NewMemo(func() float32 {
-		if sh.beside() {
-			return size.Get().Width - theme.SidebarWidth
-		}
-		return size.Get().Width
-	})
+// header shows a session's place and title, its state, and trailing,
+// atop its pane of the stage.
+func header(m *state.App, sh *shell, key state.SessionKey, pane *stage.Pane, trailing func()) {
+	width := pane.Width
 	// The session may be gone while its key is still shown, deleted from
 	// another client.
 	cur := ui.NewMemo(func() *state.Session { return m.Session(key) })
@@ -50,14 +45,15 @@ func header(m *state.App, sh *shell, key state.SessionKey) {
 	}
 	loc := ui.NewMemo(func() [2]string { n, w := where(m, key, info()); return [2]string{n, w} })
 	ui.Row().Style(bar).Children(func() {
-		sh.trigger()
+		// With the sidebar away its toggle comes here on the top-left pane.
+		ui.Show(pane.TopLeft, sh.trigger)
 		ui.Row().Style(crumb).Label("会话位置").Children(func() {
-			ui.Row().Style(s.Gap(6), s.MinWidth(0), s.TextColor(s.Palette.TextMuted)).Hidden(func() bool { return width.Get() < nodeFrom }).Children(func() {
+			ui.Row().Style(s.Gap(6), s.MinWidth(0), s.TextColor(s.Palette.TextMuted)).Hidden(func() bool { return width() < nodeFrom }).Children(func() {
 				icon.Of(icon.Server, 14).Style(s.Opacity(0.8))
 				ui.Text(func() string { return loc.Get()[0] }).Style(place)
 				ui.Text("/").Style(slash)
 			})
-			ui.Row().Style(s.Gap(6), s.MinWidth(0)).Hidden(func() bool { return width.Get() < workspaceFrom }).Children(func() {
+			ui.Row().Style(s.Gap(6), s.MinWidth(0)).Hidden(func() bool { return width() < workspaceFrom }).Children(func() {
 				ui.Text(func() string { return loc.Get()[1] }).Style(place, s.Padding(2, 4))
 				ui.Text("/").Style(slash)
 			})
@@ -68,6 +64,7 @@ func header(m *state.App, sh *shell, key state.SessionKey) {
 				sidebar.Pill(st)
 			}
 		})
+		ui.Row().Style(s.Gap(6), s.NoShrink(true)).Children(trailing)
 	})
 }
 

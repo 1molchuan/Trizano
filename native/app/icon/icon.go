@@ -49,6 +49,28 @@ var (
 	Laptop         = lucide("laptop")
 )
 
+// The split stage's and the panes' icons.
+var (
+	Columns2        = lucide("columns-2")
+	Rows2           = lucide("rows-2")
+	Ellipsis        = lucide("ellipsis")
+	Maximize2       = lucide("maximize-2")
+	Minimize2       = lucide("minimize-2")
+	Plus            = lucide("plus")
+	PanelRight      = lucide("panel-right")
+	PanelRightClose = lucide("panel-right-close")
+	PanelRightOpen  = lucide("panel-right-open")
+	ChevronLeft     = lucide("chevron-left")
+	List            = lucide("list")
+	SquareTerminal  = lucide("square-terminal")
+	GitBranch       = lucide("git-branch")
+	BookOpen        = lucide("book-open")
+	MessageCircle   = lucide("message-circle")
+	Search          = lucide("search")
+	House           = lucide("house")
+	File            = lucide("file")
+)
+
 // The send button's arrow and the stop button's square, which
 // web/src/components/session/composer/SendButton.tsx draws.
 var (

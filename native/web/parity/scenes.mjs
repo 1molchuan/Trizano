@@ -29,8 +29,9 @@ export default [
       if (!wide) await w.page.getByRole("button", { name: "Toggle Sidebar" }).click();
       await w.see("置顶的会话");
     },
-    native: async (n) => {
+    native: async (n, { wide }) => {
       await n.home();
+      if (!wide) await n.click("显示侧栏");
       await n.see("置顶的会话");
     },
   },
@@ -96,6 +97,74 @@ export default [
       await n.open("置顶的会话");
       await n.click("消息");
       await n.type("第一行\n第二行，稍微长一点的一行文字\n第三行");
+    },
+  },
+  {
+    name: "launcher",
+    title: "打开右侧面板：新标签页（窄屏没有这个按钮）",
+    web: async (w, { wide }) => {
+      await w.open("置顶的会话");
+      if (wide) await w.page.getByRole("button", { name: "打开右侧面板" }).click();
+    },
+    native: async (n, { wide }) => {
+      await n.open("置顶的会话");
+      if (wide) await n.click("打开右侧面板");
+    },
+  },
+  {
+    name: "pane",
+    title: "文件窗格（快捷键）：宽屏停靠在对话旁，窄屏全屏",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+Shift+E");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+Shift+E");
+      await n.still();
+    },
+  },
+  {
+    name: "pane-max",
+    title: "文件窗格最大化（快捷键）",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+Shift+E");
+      await w.page.keyboard.press("Control+Alt+E");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+Shift+E");
+      await n.page.keyboard.press("Control+Alt+E");
+      await n.still();
+    },
+  },
+  {
+    name: "split",
+    title: "向右分屏（快捷键，窄屏只显示一格）",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+Alt+D");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+Alt+D");
+      await n.still();
+    },
+  },
+  {
+    name: "tabs",
+    title: "先后打开两个会话：窄屏顶部的会话标签",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.open("待批准");
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.open("待批准");
     },
   },
 ];
