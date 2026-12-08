@@ -60,6 +60,12 @@ export function choiceTitle(opt: AgentOption, value: string): string {
   return opt.choices.find((c) => c.id === value)?.title ?? value;
 }
 
+/** Display text of an option value: 开/关 for booleans, the choice title otherwise. */
+export function valueTitle(opt: AgentOption, value: string): string {
+  if (isBoolean(opt)) return value === "true" ? "开" : "关";
+  return choiceTitle(opt, value);
+}
+
 /** A speed option is fast when switched on, or set to any tier but "default". */
 export function isFast(opt: AgentOption, value: string): boolean {
   return isBoolean(opt) ? value === "true" : value !== "default";

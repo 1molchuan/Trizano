@@ -40,6 +40,7 @@ type CreateParticipantSpec struct {
 	Agent             string
 	Model             string
 	Mode              string
+	Options           map[string]string
 	CanEdit           bool
 	Writable          bool   // room is writable: create a switchable (not read_only) session
 	WorktreePath      string // the room's worktree; empty runs in the workspace checkout
@@ -1096,6 +1097,7 @@ func (c *Conn) prepareParticipants(list []*nodev1.DiscussionParticipant) bool {
 			Agent:             p.Agent,
 			Model:             p.Model,
 			Mode:              p.Mode,
+			Options:           p.Options,
 			CanEdit:           roleSpec.GetCanEdit(),
 			Writable:          ModeWritable(c.mode),
 			WorktreePath:      c.worktreePath,

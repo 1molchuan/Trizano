@@ -44,11 +44,20 @@ type WorkspaceSummary struct {
 	Path  string `json:"path"`
 }
 
+type AgentOptionSummary struct {
+	ID           string   `json:"id"`
+	Role         string   `json:"role,omitempty"`
+	Type         string   `json:"type"`
+	Choices      []string `json:"choices,omitempty"`
+	DefaultValue string   `json:"defaultValue,omitempty"`
+}
+
 type AgentSummary struct {
-	ID           string `json:"id"`
-	Title        string `json:"title"`
-	DefaultModel string `json:"defaultModel,omitempty"`
-	DefaultMode  string `json:"defaultMode,omitempty"`
+	ID           string               `json:"id"`
+	Title        string               `json:"title"`
+	DefaultModel string               `json:"defaultModel,omitempty"`
+	DefaultMode  string               `json:"defaultMode,omitempty"`
+	Options      []AgentOptionSummary `json:"options,omitempty"`
 }
 
 type NodesListResponse struct {
@@ -57,17 +66,18 @@ type NodesListResponse struct {
 }
 
 type DelegateStartRequest struct {
-	TargetNode      string `json:"targetNode,omitempty"`
-	TargetWorkspace string `json:"targetWorkspace,omitempty"`
-	Agent           string `json:"agent"`
-	Model           string `json:"model,omitempty"`
-	Mode            string `json:"mode,omitempty"`
-	Title           string `json:"title,omitempty"`
-	Task            string `json:"task"`
-	WorktreeBranch  string `json:"worktreeBranch,omitempty"`
-	WorktreeBase    string `json:"worktreeBase,omitempty"`
-	Watch           bool   `json:"watch,omitempty"`
-	Note            string `json:"note,omitempty"`
+	TargetNode      string            `json:"targetNode,omitempty"`
+	TargetWorkspace string            `json:"targetWorkspace,omitempty"`
+	Agent           string            `json:"agent"`
+	Model           string            `json:"model,omitempty"`
+	Mode            string            `json:"mode,omitempty"`
+	Options         map[string]string `json:"options,omitempty"`
+	Title           string            `json:"title,omitempty"`
+	Task            string            `json:"task"`
+	WorktreeBranch  string            `json:"worktreeBranch,omitempty"`
+	WorktreeBase    string            `json:"worktreeBase,omitempty"`
+	Watch           bool              `json:"watch,omitempty"`
+	Note            string            `json:"note,omitempty"`
 
 	// Filled by the originating node before forwarding across the hub bridge.
 	CallerNodeID  string `json:"callerNodeId,omitempty"`
@@ -78,17 +88,18 @@ type DelegateStartRequest struct {
 }
 
 type DelegateStartResponse struct {
-	NodeID         string `json:"nodeId"`
-	Session        string `json:"session"`
-	Title          string `json:"title"`
-	Agent          string `json:"agent"`
-	Model          string `json:"model,omitempty"`
-	Mode           string `json:"mode,omitempty"`
-	Workspace      string `json:"workspace"`
-	WorktreePath   string `json:"worktreePath,omitempty"`
-	WorktreeBranch string `json:"worktreeBranch,omitempty"`
-	WatchID        string `json:"watchId,omitempty"`
-	WatchState     string `json:"watchState,omitempty"`
+	NodeID         string            `json:"nodeId"`
+	Session        string            `json:"session"`
+	Title          string            `json:"title"`
+	Agent          string            `json:"agent"`
+	Model          string            `json:"model,omitempty"`
+	Mode           string            `json:"mode,omitempty"`
+	Options        map[string]string `json:"options,omitempty"`
+	Workspace      string            `json:"workspace"`
+	WorktreePath   string            `json:"worktreePath,omitempty"`
+	WorktreeBranch string            `json:"worktreeBranch,omitempty"`
+	WatchID        string            `json:"watchId,omitempty"`
+	WatchState     string            `json:"watchState,omitempty"`
 }
 
 type ThreadListRequest struct {
@@ -291,14 +302,15 @@ type WatchDeliverResponse struct {
 }
 
 type DiscussParticipantSpec struct {
-	ID                string `json:"id,omitempty"`
-	Name              string `json:"name,omitempty"`
-	Agent             string `json:"agent"`
-	Model             string `json:"model,omitempty"`
-	Mode              string `json:"mode,omitempty"`
-	Role              string `json:"role,omitempty"`
-	CustomInstruction string `json:"customInstruction,omitempty"`
-	Session           string `json:"session,omitempty"`
+	ID                string            `json:"id,omitempty"`
+	Name              string            `json:"name,omitempty"`
+	Agent             string            `json:"agent"`
+	Model             string            `json:"model,omitempty"`
+	Mode              string            `json:"mode,omitempty"`
+	Options           map[string]string `json:"options,omitempty"`
+	Role              string            `json:"role,omitempty"`
+	CustomInstruction string            `json:"customInstruction,omitempty"`
+	Session           string            `json:"session,omitempty"`
 }
 
 type DiscussStartRequest struct {
@@ -381,6 +393,51 @@ type DiscussStopRequest struct {
 
 type DiscussStopResponse struct {
 	OK bool `json:"ok"`
+}
+
+func OptionRoleString(r nodev1.OptionRole) string {
+	switch r {
+	case nodev1.OptionRole_OPTION_ROLE_REASONING:
+		return "reasoning"
+	case nodev1.OptionRole_OPTION_ROLE_SPEED:
+		return "speed"
+	case nodev1.OptionRole_OPTION_ROLE_THINKING:
+		return "thinking"
+	default:
+		return ""
+	}
+}
+
+// SummarizeAgent builds the compact nodes.list summary for an agent using its
+// effective delegation model, mode, and option defaults.
+func SummarizeAgent(a *nodev1.Agent, model, mode string, optionDefs []*nodev1.AgentOption, optionDefaults map[string]string) AgentSummary {
+	sum := AgentSummary{
+		ID:           a.Id,
+		Title:        a.Title,
+		DefaultModel: model,
+		DefaultMode:  mode,
+	}
+	for _, o := range optionDefs {
+		item := AgentOptionSummary{
+			ID:           o.Id,
+			Role:         OptionRoleString(o.Role),
+			DefaultValue: o.DefaultValue,
+		}
+		if len(o.Choices) == 0 {
+			item.Type = "boolean"
+		} else {
+			item.Type = "select"
+			item.Choices = make([]string, len(o.Choices))
+			for i, c := range o.Choices {
+				item.Choices[i] = c.Id
+			}
+		}
+		if v, ok := optionDefaults[o.Id]; ok {
+			item.DefaultValue = v
+		}
+		sum.Options = append(sum.Options, item)
+	}
+	return sum
 }
 
 func DiscussionEntryKindString(k nodev1.DiscussionEntryKind) string {

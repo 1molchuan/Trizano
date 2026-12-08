@@ -54,8 +54,8 @@ Orchestration subcommands live in `server/cmd/trizano-h3/orch_cli.go`. Every com
 
 | Command | Key Flags | Purpose |
 |---|---|---|
-| `nodes` | None | List all online machines, Workspaces, and available agents on the Hub (falls back to the local Node when offline) |
-| `delegate start` | `--agent` (required), `--task` (required, or positional), `--node`, `--workspace`, `--model`, `--mode`, `--task-name`, `--worktree <branch>`, `--base <ref>`, `--watch`, `--note` | Spawn a real Subagent session and start executing; records a `TOOL_KIND_TASK` pointer item in the parent timeline |
+| `nodes` | None | List all online machines, Workspaces, and available agents (with effective default model, mode, and model/agent options) on the Hub (falls back to the local Node when offline) |
+| `delegate start` | `--agent` (required), `--task` (required, or positional), `--node`, `--workspace`, `--model`, `--mode`, `--option id=value` (repeatable), `--task-name`, `--worktree <branch>`, `--base <ref>`, `--watch`, `--note` | Spawn a real Subagent session and start executing; records a `TOOL_KIND_TASK` pointer item in the parent timeline |
 | `thread list` | `--node`, `--parent <sessions/...>` | List unarchived Sessions, optionally filtered by Node or parent Session |
 | `thread read <ref>` | `--messages`, `--from N`, `--to M` | Read the latest result, pending prompts, or historical messages by 1-based Turn range |
 | `thread wait <ref>` | `--timeout` (default `5m`) | Poll (every 250 ms) until the target leaves `running` or surfaces a pending prompt |
@@ -134,7 +134,7 @@ The orchestration API is strictly separated from the owner admin channel. All re
 - **Dedicated endpoint**: `POST /internal/orch/{method}` (2 MiB request body limit) is mounted exclusively on `<root>/orch/s.sock`—never on the owner socket `run/node.sock` or reverse connectors. The Hub reverse proxy also rejects external requests to `/nodes/{node}/internal/*` and sensitive RPCs such as `SystemService/OpenControlBridge` with HTTP 403.
 - **HMAC session token**: `TokenIssuer` generates a fresh 32-byte random key on every Node start, issuing tokens formatted as `mc_<base64url(sessionName|hopCount)>.<base64url(HMAC-SHA256)>` verified in constant time. Agents cannot forge their caller Session name or tamper with hop counts.
 - **Cross-Node hop limit**: `orch.MaxCrossNodeHops = 1`. Both the originating Node and the Hub enforce `hopCount < MaxCrossNodeHops`. Remote delegated Subagent sessions have their `HopCount` incremented to `1`, preventing them from delegating across machines again and eliminating cross-Node loops.
-- **Default mode and model selection** (`server/node/session/policy.go`): `ResolveDelegationMode` resolves in order: explicit `--mode` → Node's configured delegation default mode → target agent's `auto` / `auto-edit` tier mode → agent default mode, never silently escalating to `full-access`. `ResolveDelegationModel` resolves: explicit `--model` → Node delegation default model → agent default model.
+- **Default mode, model, and options selection** (`server/node/session/policy.go`): resolved on the target Node when creating a delegated child session. `ResolveDelegationMode` resolves in order: explicit `--mode` → Node's configured delegation default mode → target agent's `auto` / `auto-edit` tier mode → agent default mode, never silently escalating to `full-access`. `ResolveDelegationModel` resolves: explicit `--model` → Node delegation default model → agent default model. `ResolveDelegationOptions` resolves: explicit `--option` (or MCP `options`) → Node `delegation_options` applicable to the resolved model → agent/model's own `default_value`.
 
 ### ControlBridge Cross-Node Forwarding (`server/node/bridge.go`, `server/hub/orch.go`)
 

@@ -1,15 +1,21 @@
 package hub_test
 
 import (
+	"encoding/json"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
 	"github.com/1molchuan/trizano/server/hub"
+	"github.com/1molchuan/trizano/server/internal/orch"
+	"github.com/1molchuan/trizano/server/node"
 )
 
 func TestOrchestrationThroughHub(t *testing.T) {
@@ -375,5 +381,159 @@ func TestDelegateStartRecordsParentTaskItem(t *testing.T) {
 	}
 	if sub.NodeId != th.local || sub.Session != child.Name || sub.SubagentType != "claude" || sub.Prompt != "sub_work" || !sub.Background {
 		t.Errorf("delegation subagent = %v", sub)
+	}
+}
+
+func TestCrossNodeDelegationOptionsThroughHub(t *testing.T) {
+	bin := tools(t)
+	th := startHub(t, bin, hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+
+	// Enroll and start a second node so delegation goes through hub/orch.go
+	// and resolves defaults strictly on the target node.
+	remoteLayout := node.Layout{Root: t.TempDir()}
+	remoteID := joinNode(t, th, remoteLayout).Bootstrap.NodeID
+	serveNode(t, bin, remoteLayout)
+	waitFor(t, th.events, "remote node online", nodeOnline("nodes/"+remoteID))
+
+	// Create a single workspace on remote node and wait for claude catalog probe.
+	remoteWS := nodev1connect.NewWorkspaceServiceClient(th.client("/nodes/" + remoteID))
+	if _, err := remoteWS.CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: t.TempDir()}); err != nil {
+		t.Fatalf("CreateWorkspace remote: %v", err)
+	}
+	remoteAgents := nodev1connect.NewAgentServiceClient(th.client("/nodes/" + remoteID))
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		res, err := remoteAgents.ListAgents(th.ctx, &nodev1.ListAgentsRequest{})
+		if err != nil {
+			t.Fatalf("ListAgents remote: %v", err)
+		}
+		var probed bool
+		for _, a := range res.Agents {
+			if a.Id == "claude" && a.CatalogTime != nil {
+				probed = true
+			}
+		}
+		if probed {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for remote claude catalog probe")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	// Configure delegation_options on the remote node (distinct from fakeclaude's own defaults: effort=high, fast=false).
+	remoteSys := nodev1connect.NewSystemServiceClient(th.client("/nodes/" + remoteID))
+	if _, err := remoteSys.UpdateSettings(th.ctx, &nodev1.UpdateSettingsRequest{
+		Settings: &nodev1.NodeSettings{
+			Agents: map[string]*nodev1.AgentSettings{
+				"claude": {
+					DelegationModel: "default",
+					DelegationOptions: map[string]string{
+						"effort": "medium",
+						"fast":   "true",
+					},
+				},
+			},
+		},
+	}); err != nil {
+		t.Fatalf("UpdateSettings remote: %v", err)
+	}
+
+	localSessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
+
+	// 1. `nodes` lists available options and effective delegation defaults for the remote agent.
+	parentName := createSession(t, th, th.local, "trizano-cli: nodes")
+	waitFor(t, th.events, "nodes turn ended", turnEnded(parentName))
+	lastText := func() string {
+		view, err := localSessions.GetSessionView(th.ctx, &nodev1.GetSessionViewRequest{Name: parentName})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out string
+		for _, it := range view.Items {
+			if txt := it.GetText(); txt != nil {
+				out = txt.Text
+			}
+		}
+		return out
+	}
+
+	var nodesResp orch.NodesListResponse
+	nodesJSON, ok := strings.CutPrefix(lastText(), "cli-ok: ")
+	if !ok {
+		t.Fatalf("nodes command failed: %s", lastText())
+	}
+	if err := json.Unmarshal([]byte(nodesJSON), &nodesResp); err != nil {
+		t.Fatalf("unmarshal nodes output %q: %v", nodesJSON, err)
+	}
+	var remoteClaude *orch.AgentSummary
+	for i := range nodesResp.Nodes {
+		if nodesResp.Nodes[i].ID == remoteID {
+			for j := range nodesResp.Nodes[i].Agents {
+				if nodesResp.Nodes[i].Agents[j].ID == "claude" {
+					remoteClaude = &nodesResp.Nodes[i].Agents[j]
+				}
+			}
+		}
+	}
+	if remoteClaude == nil {
+		t.Fatalf("remote claude missing from nodes output: %+v", nodesResp.Nodes)
+	}
+	optByID := map[string]orch.AgentOptionSummary{}
+	for _, o := range remoteClaude.Options {
+		optByID[o.ID] = o
+	}
+	if eff, ok := optByID["effort"]; !ok || eff.Role != "reasoning" || eff.Type != "select" || !slices.Contains(eff.Choices, "medium") || eff.DefaultValue != "medium" {
+		t.Fatalf("unexpected effort option in nodes: %+v", eff)
+	}
+	if fast, ok := optByID["fast"]; !ok || fast.Role != "speed" || fast.Type != "boolean" || fast.DefaultValue != "true" {
+		t.Fatalf("unexpected fast option in nodes: %+v", fast)
+	}
+
+	sendCLI := func(cmd string) string {
+		if _, err := localSessions.SendMessage(th.ctx, &nodev1.SendMessageRequest{
+			Session: parentName,
+			Text:    "trizano-cli: " + cmd,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, th.events, "cli turn ended: "+cmd, turnEnded(parentName))
+		return lastText()
+	}
+
+	// 2. Cross-node delegate start without --option inherits remote node's delegation_options.
+	outInherit := sendCLI("delegate start --node " + remoteID + " --agent claude --task-name InheritDefaults --task sub_work")
+	inheritJSON, ok := strings.CutPrefix(outInherit, "cli-ok: ")
+	if !ok {
+		t.Fatalf("delegate start inherit failed: %s", outInherit)
+	}
+	var inheritResp orch.DelegateStartResponse
+	if err := json.Unmarshal([]byte(inheritJSON), &inheritResp); err != nil {
+		t.Fatalf("unmarshal inherit resp %q: %v", inheritJSON, err)
+	}
+	if inheritResp.Mode != "auto" || !maps.Equal(inheritResp.Options, map[string]string{"effort": "medium", "fast": "true"}) {
+		t.Fatalf("inherit delegate resp = %+v", inheritResp)
+	}
+
+	// 3. Cross-node delegate start with --option overrides one option while keeping other node defaults.
+	outOverride := sendCLI("delegate start --node " + remoteID + " --agent claude --option fast=false --task-name OverrideFast --task sub_work")
+	overrideJSON, ok := strings.CutPrefix(outOverride, "cli-ok: ")
+	if !ok {
+		t.Fatalf("delegate start override failed: %s", outOverride)
+	}
+	var overrideResp orch.DelegateStartResponse
+	if err := json.Unmarshal([]byte(overrideJSON), &overrideResp); err != nil {
+		t.Fatalf("unmarshal override resp %q: %v", overrideJSON, err)
+	}
+	if !maps.Equal(overrideResp.Options, map[string]string{"effort": "medium", "fast": "false"}) {
+		t.Fatalf("override delegate resp = %+v", overrideResp)
+	}
+
+	// 4. Invalid --option is rejected with an error.
+	outBad := sendCLI("delegate start --node " + remoteID + " --agent claude --option bogus=1 --task-name InvalidOpt --task sub_work")
+	if !strings.HasPrefix(outBad, "cli-err:") || !strings.Contains(outBad, "bogus") {
+		t.Fatalf("expected invalid --option error mentioning bogus, got: %s", outBad)
 	}
 }

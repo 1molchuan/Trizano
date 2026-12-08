@@ -171,6 +171,7 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 			Agent:     req.Agent,
 			Model:     req.Model,
 			Mode:      req.Mode,
+			Options:   req.Options,
 			Title:     title,
 			Text:      initialText,
 			Parent: &nodev1.SessionParent{
@@ -191,6 +192,7 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 			Agent:          created.Agent,
 			Model:          created.Model,
 			Mode:           created.Mode,
+			Options:        created.Options,
 			Workspace:      created.Workspace,
 			WorktreePath:   created.WorktreePath,
 			WorktreeBranch: created.WorktreeBranch,
@@ -533,6 +535,7 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 				Agent:             p.Agent,
 				Model:             p.Model,
 				Mode:              p.Mode,
+				Options:           p.Options,
 				Role:              p.Role,
 				CustomInstruction: p.CustomInstruction,
 			})
@@ -725,6 +728,7 @@ func convertDiscussionParticipants(list []*nodev1.DiscussionParticipant) []orch.
 			Agent:             p.Agent,
 			Model:             p.Model,
 			Mode:              p.Mode,
+			Options:           p.Options,
 			Role:              p.Role,
 			CustomInstruction: p.CustomInstruction,
 			Session:           p.Session,
@@ -740,9 +744,11 @@ func (h orchHandler) localNodeSummary(localID string) orch.NodeSummary {
 	}
 	for _, a := range h.n.sessions.RefreshAgents(context.Background(), false) {
 		if a.UnavailableReason == "" {
-			sum.Agents = append(sum.Agents, orch.AgentSummary{
-				ID: a.Id, Title: a.Title, DefaultModel: a.DefaultModel, DefaultMode: a.DefaultMode,
-			})
+			defModel, defMode, defOptions := h.n.sessions.DelegationDefault(a.Id)
+			model := session.ResolveDelegationModel(a, "", defModel)
+			mode := session.ResolveDelegationMode(a, "", defMode, "", "")
+			defaults := session.ResolveDelegationOptions(a, model, nil, defOptions)
+			sum.Agents = append(sum.Agents, orch.SummarizeAgent(a, model, mode, session.OptionsOf(a, model), defaults))
 		}
 	}
 	return sum

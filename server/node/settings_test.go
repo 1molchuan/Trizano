@@ -174,8 +174,10 @@ func TestRejectedSettings(t *testing.T) {
 	n := openNode(t, t.TempDir(), newAgentLog())
 	defer n.Close()
 	for name, agents := range map[string]map[string]*nodev1.AgentSettings{
-		"unknown agent":   {"three": {}},
-		"missing command": {"one": {Command: "/nonexistent/claude"}},
+		"unknown agent":               {"three": {}},
+		"missing command":             {"one": {Command: "/nonexistent/claude"}},
+		"empty delegation option key": {"one": {DelegationOptions: map[string]string{"": "high"}}},
+		"empty delegation option val": {"one": {DelegationOptions: map[string]string{"effort": ""}}},
 	} {
 		_, err := n.UpdateSettings(t.Context(), &nodev1.NodeSettings{Agents: agents})
 		if connect.CodeOf(err) != connect.CodeInvalidArgument {

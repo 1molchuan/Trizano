@@ -114,7 +114,11 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 	case orch.MethodNodesList:
 		all := h.nodes.List()
 		out := orch.NodesListResponse{LocalNodeID: fromNodeID, Nodes: make([]orch.NodeSummary, len(all))}
-		var wg sync.WaitGroup
+		var (
+			wg       sync.WaitGroup
+			errMu    sync.Mutex
+			firstErr error
+		)
 		for i, n := range all {
 			id := strings.TrimPrefix(n.Name, "nodes/")
 			out.Nodes[i] = orch.NodeSummary{
@@ -139,18 +143,32 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 						})
 					}
 				}
+				setRes, err := nodev1connect.NewSystemServiceClient(c).GetSettings(ctx, &nodev1.GetSettingsRequest{})
+				if err != nil {
+					errMu.Lock()
+					if firstErr == nil {
+						firstErr = err
+					}
+					errMu.Unlock()
+					return
+				}
 				if agRes, err := nodev1connect.NewAgentServiceClient(c).ListAgents(ctx, &nodev1.ListAgentsRequest{}); err == nil {
 					for _, a := range agRes.Agents {
 						if a.UnavailableReason == "" {
-							out.Nodes[idx].Agents = append(out.Nodes[idx].Agents, orch.AgentSummary{
-								ID: a.Id, Title: a.Title, DefaultModel: a.DefaultModel, DefaultMode: a.DefaultMode,
-							})
+							as := setRes.GetSettings().GetAgents()[a.Id]
+							model := session.ResolveDelegationModel(a, "", as.GetDelegationModel())
+							mode := session.ResolveDelegationMode(a, "", as.GetDelegationMode(), "", "")
+							defaults := session.ResolveDelegationOptions(a, model, nil, as.GetDelegationOptions())
+							out.Nodes[idx].Agents = append(out.Nodes[idx].Agents, orch.SummarizeAgent(a, model, mode, session.OptionsOf(a, model), defaults))
 						}
 					}
 				}
 			}(i, id)
 		}
 		wg.Wait()
+		if firstErr != nil {
+			return nil, firstErr
+		}
 		return json.Marshal(out)
 
 	case orch.MethodDelegateStart:
@@ -178,31 +196,6 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 			}
 		}
 
-		// Default delegated sessions to the target agent's auto posture when neither
-		// explicit mode nor target delegation default is configured.
-		mode := req.Mode
-		model := req.Model
-		if mode == "" || model == "" {
-			agRes, _ := nodev1connect.NewAgentServiceClient(c).ListAgents(ctx, &nodev1.ListAgentsRequest{})
-			setRes, _ := nodev1connect.NewSystemServiceClient(c).GetSettings(ctx, &nodev1.GetSettingsRequest{})
-			var targetAgent *nodev1.Agent
-			for _, a := range agRes.GetAgents() {
-				if a.Id == req.Agent {
-					targetAgent = a
-					break
-				}
-			}
-			if targetAgent != nil {
-				as := setRes.GetSettings().GetAgents()[targetAgent.Id]
-				if model == "" {
-					model = session.ResolveDelegationModel(targetAgent, "", as.GetDelegationModel())
-				}
-				if mode == "" {
-					mode = session.ResolveDelegationMode(targetAgent, "", as.GetDelegationMode(), req.ParentAgent, req.ParentMode)
-				}
-			}
-		}
-
 		sessionsAPI := nodev1connect.NewSessionServiceClient(c)
 		title := strings.TrimSpace(req.Title)
 		if title == "" {
@@ -219,8 +212,9 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 		created, err := sessionsAPI.CreateSession(ctx, &nodev1.CreateSessionRequest{
 			Workspace: targetWS,
 			Agent:     req.Agent,
-			Model:     model,
-			Mode:      mode,
+			Model:     req.Model,
+			Mode:      req.Mode,
+			Options:   req.Options,
 			Title:     title,
 			Text:      initialText,
 			Parent: &nodev1.SessionParent{
@@ -241,6 +235,7 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 			Agent:          created.Session.Agent,
 			Model:          created.Session.Model,
 			Mode:           created.Session.Mode,
+			Options:        created.Session.Options,
 			Workspace:      created.Session.Workspace,
 			WorktreePath:   created.Session.WorktreePath,
 			WorktreeBranch: created.Session.WorktreeBranch,

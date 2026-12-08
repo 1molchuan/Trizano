@@ -18,10 +18,10 @@ func TestMCPServerRoundTrip(t *testing.T) {
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"trizano_nodes","arguments":{}}}`,
-		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"trizano_delegate_start","arguments":{"agent":"codex","task":"run tests","watch":true}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"trizano_delegate_start","arguments":{"agent":"codex","task":"run tests","options":{"reasoningEffort":"high","serviceTier":"default"},"watch":true}}}`,
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"trizano_thread_cancel","arguments":{"ref":"vps-89/sessions/s9"}}}`,
 		`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"trizano_thread_unwatch","arguments":{"ref":"vps-89/sessions/s9"}}}`,
-		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"trizano_discuss_start","arguments":{"preset":"committee","topic":"compare A vs B","participants":[{"agent":"claude"},{"agent":"codex"}],"watch":true}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"trizano_discuss_start","arguments":{"preset":"committee","topic":"compare A vs B","participants":[{"agent":"claude","options":{"effort":"medium","fast":"false"}},{"agent":"codex"}],"watch":true}}}`,
 		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"trizano_discuss_read","arguments":{"ref":"sessions/d1"}}}`,
 		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"trizano_thread_archive","arguments":{"ref":"vps-89/sessions/s9"}}}`,
 	}, "\n") + "\n"
@@ -43,7 +43,7 @@ func TestMCPServerRoundTrip(t *testing.T) {
 			return nil
 		case orch.MethodDelegateStart:
 			req := body.(orch.DelegateStartRequest)
-			if req.Agent != "codex" || req.Task != "run tests" || !req.Watch {
+			if req.Agent != "codex" || req.Task != "run tests" || !req.Watch || req.Options["reasoningEffort"] != "high" || req.Options["serviceTier"] != "default" {
 				t.Errorf("unexpected delegate req: %+v", req)
 			}
 			*(out.(*orch.DelegateStartResponse)) = orch.DelegateStartResponse{
@@ -68,7 +68,7 @@ func TestMCPServerRoundTrip(t *testing.T) {
 			return nil
 		case orch.MethodDiscussStart:
 			req := body.(orch.DiscussStartRequest)
-			if req.Preset != "committee" || len(req.Participants) != 2 || !req.Watch {
+			if req.Preset != "committee" || len(req.Participants) != 2 || !req.Watch || req.Participants[0].Options["effort"] != "medium" || req.Participants[0].Options["fast"] != "false" {
 				t.Errorf("unexpected discuss.start req: %+v", req)
 			}
 			*(out.(*orch.DiscussStartResponse)) = orch.DiscussStartResponse{

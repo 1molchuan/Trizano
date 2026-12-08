@@ -2,6 +2,8 @@ import type { Agent } from "@trizano/proto/node/v1/agent";
 import { DiscussionEntryKind, DiscussionVoteStatus, type DiscussionEntry } from "@trizano/proto/node/v1/item";
 import type { DiscussionMode, DiscussionRole, Session } from "@trizano/proto/node/v1/session";
 
+import type { OptionValues } from "./agentOptions";
+
 export const DISCUSSION_AGENT_ID = "discussion";
 
 export const WORKSPACE_MANIFEST_PATH = ".trizano/discussion-modes.json";
@@ -161,6 +163,7 @@ export interface DraftParticipant {
   agent: string;
   model: string;
   role: string;
+  options: OptionValues;
 }
 
 export interface DraftDiscussion {
@@ -185,6 +188,7 @@ export function toDiscussionConfig(draft: DraftDiscussion) {
       agent: p.agent,
       model: p.model,
       role: p.role,
+      options: p.options,
     })),
   };
 }
@@ -258,6 +262,7 @@ export function defaultDiscussionForMode(mode: DiscussionMode, agents: readonly 
       agent: a?.id ?? "",
       model: a?.defaultModel ?? "",
       role,
+      options: {},
     };
   });
 

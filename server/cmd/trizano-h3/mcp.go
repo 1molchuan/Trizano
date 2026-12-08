@@ -196,17 +196,18 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 
 	case "trizano_delegate_start":
 		var args struct {
-			Agent          string `json:"agent"`
-			Task           string `json:"task"`
-			Node           string `json:"node"`
-			Workspace      string `json:"workspace"`
-			Model          string `json:"model"`
-			Mode           string `json:"mode"`
-			TaskName       string `json:"taskName"`
-			WorktreeBranch string `json:"worktreeBranch"`
-			WorktreeBase   string `json:"worktreeBase"`
-			Watch          bool   `json:"watch"`
-			Note           string `json:"note"`
+			Agent          string            `json:"agent"`
+			Task           string            `json:"task"`
+			Node           string            `json:"node"`
+			Workspace      string            `json:"workspace"`
+			Model          string            `json:"model"`
+			Mode           string            `json:"mode"`
+			Options        map[string]string `json:"options"`
+			TaskName       string            `json:"taskName"`
+			WorktreeBranch string            `json:"worktreeBranch"`
+			WorktreeBase   string            `json:"worktreeBase"`
+			Watch          bool              `json:"watch"`
+			Note           string            `json:"note"`
 		}
 		if err := json.Unmarshal(rawArgs, &args); err != nil {
 			return nil, err
@@ -218,6 +219,7 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			Agent:           args.Agent,
 			Model:           args.Model,
 			Mode:            args.Mode,
+			Options:         args.Options,
 			Title:           args.TaskName,
 			Task:            args.Task,
 			WorktreeBranch:  args.WorktreeBranch,
@@ -518,12 +520,17 @@ func mcpTools() []mcpTool {
 			Name:        "trizano_delegate_start",
 			Description: "Delegate a sub-task to a coding agent on the current node or a remote node (1-hop max), optionally in an isolated git worktree and with automatic completion watch.",
 			InputSchema: obj(map[string]any{
-				"agent":          str("Target agent id (e.g. claude, codex, antigravity, opencode, copilot)."),
-				"task":           str("Self-contained task prompt for the delegated session."),
-				"node":           str("Optional target node id from trizano_nodes (defaults to current node)."),
-				"workspace":      str("Optional target workspace resource name."),
-				"model":          str("Optional model override."),
-				"mode":           str("Optional permission mode override."),
+				"agent":     str("Target agent id (e.g. claude, codex, antigravity, opencode, copilot)."),
+				"task":      str("Self-contained task prompt for the delegated session."),
+				"node":      str("Optional target node id from trizano_nodes (defaults to current node)."),
+				"workspace": str("Optional target workspace resource name."),
+				"model":     str("Optional model override."),
+				"mode":      str("Optional permission mode override."),
+				"options": map[string]any{
+					"type":                 "object",
+					"description":          "Optional agent option overrides (id -> value, see trizano_nodes).",
+					"additionalProperties": map[string]any{"type": "string"},
+				},
 				"taskName":       str("Short human-readable child session title."),
 				"worktreeBranch": str("Optional git branch name to run the child inside an isolated worktree."),
 				"worktreeBase":   str("Optional git base ref for the worktree (defaults to HEAD)."),
@@ -640,11 +647,16 @@ func mcpTools() []mcpTool {
 					"type":        "array",
 					"description": "Participants on this node (minimum 2).",
 					"items": obj(map[string]any{
-						"id":                str("Optional participant id (e.g. p1)."),
-						"name":              str("Optional display name and @mention alias."),
-						"agent":             str("Agent id (e.g. claude, codex, antigravity, opencode, copilot)."),
-						"model":             str("Optional model override."),
-						"mode":              str("Optional permission mode override (defaults to read-only)."),
+						"id":    str("Optional participant id (e.g. p1)."),
+						"name":  str("Optional display name and @mention alias."),
+						"agent": str("Agent id (e.g. claude, codex, antigravity, opencode, copilot)."),
+						"model": str("Optional model override."),
+						"mode":  str("Optional permission mode override (defaults to read-only)."),
+						"options": map[string]any{
+							"type":                 "object",
+							"description":          "Optional agent option overrides (id -> value, see trizano_nodes).",
+							"additionalProperties": map[string]any{"type": "string"},
+						},
 						"role":              str("Optional role id defined by the discussion mode."),
 						"customInstruction": str("Optional custom stance or focus instruction."),
 					}, "agent"),

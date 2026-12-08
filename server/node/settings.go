@@ -82,6 +82,11 @@ func validateSettings(builtin map[string]factory, next *nodev1.NodeSettings) (ma
 		if builtin[id] == nil && customByID[id] == nil {
 			return nil, connect.Errorf(connect.CodeInvalidArgument, "未知的智能体 %q", id)
 		}
+		for k, v := range a.DelegationOptions {
+			if strings.TrimSpace(k) == "" || strings.TrimSpace(v) == "" {
+				return nil, connect.Errorf(connect.CodeInvalidArgument, "智能体 %q 的委派默认选项键值不能为空", id)
+			}
+		}
 		if a.Command == "" {
 			continue
 		}

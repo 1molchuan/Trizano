@@ -282,6 +282,8 @@ message DiscussionParticipant {
   int64 last_seen_rev = 11;
   // Entry ids already fed to this participant.
   repeated string seen_entry_ids = 12;
+  // Optional AgentOption overrides (AgentOption.id -> value).
+  map<string, string> options = 13;
 }
 
 message SessionParent {
