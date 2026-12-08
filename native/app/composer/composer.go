@@ -98,8 +98,9 @@ const (
 var (
 	// The composer keeps to the chat's column in the lane's gutters, pb-2.5
 	// above the window's edge.
-	lane   = s.Align(s.Center)
-	column = s.Of(s.Width(s.Fill), s.MaxWidth(theme.ChatMax))
+	lane = s.Align(s.Center)
+	// A composer that is off (Start.Disabled) is at 60%: opacity-60.
+	column = s.Of(s.Width(s.Fill), s.MaxWidth(theme.ChatMax), s.Disabled(s.Opacity(0.6)))
 	muted  = s.TextColor(s.Palette.TextMuted)
 	// card is the frame (rounded-composer, shadow-composer), cardTop the
 	// part of it above, cardJoined the frame under such a part, and
@@ -112,9 +113,9 @@ var (
 		s.Background(theme.Card), s.Padding(0, 0, 8, 0))
 	field = s.Of(s.Padding(14, 16, 8, 16))
 	box   = s.Of(s.Width(s.Fill), s.MinHeight(minHeight), s.MaxHeight(maxHeight))
-	// placeholder lies over the editor's first line.
+	// placeholder lies over the editor's first line, and wraps as a long one does.
 	placeholder = s.Of(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.FontSize(fontSize), s.FixedLineHeight(lineHeight),
-		s.TextColor(theme.Placeholder), s.SingleLine(true))
+		s.TextColor(theme.Placeholder))
 	// dropping covers the frame while something is dragged over it.
 	dropping = s.Of(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.ZIndex(10), s.Radius(theme.RadiusComposer),
 		s.Align(s.Center), s.Justify(s.Center), s.Background(s.Palette.Background.Alpha(0.85)), theme.TextSM, s.FontWeight(s.Medium))
@@ -158,7 +159,7 @@ func View(m *state.App, act state.Actions, key state.SessionKey, slots Slots, ho
 		if se == nil {
 			return
 		}
-		ui.Column().Style(lane, s.Padding(gutter)).Children(func() { panel(m, act, se, slots, hooks) })
+		ui.Column().Style(lane, s.Padding(gutter)).Children(func() { panel(m, act, se, slots, hooks, nil) })
 	})
 }
 
@@ -181,7 +182,7 @@ type composer struct {
 	drafts *Drafts
 	// draft is the session's draft, which the editor and the attachments
 	// write as they change, and follow as others change it.
-	draft    *ui.Signal[Draft]
+	draft    ui.Reader[Draft]
 	scopeKey string
 	doc      *richtext.Document
 	ed       ui.Element
@@ -205,9 +206,11 @@ type composer struct {
 	stash  *stash
 	// stashOpen says the stash's popover shows.
 	stashOpen *ui.Signal[bool]
+	// start is set for the composer of a session still to be made.
+	start *Start
 }
 
-func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hooks Hooks) {
+func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hooks Hooks, start *Start) {
 	c := ui.Current()
 	size := c.Size()
 	set := settings.Use()
@@ -218,9 +221,12 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 		running:  ui.NewMemo(func() bool { return se.Info.Get().GetState() == nodev1.SessionState_SESSION_STATE_RUNNING }),
 		sending:  ui.NewSignal(false), stops: ui.NewSignal(0), armed: ui.NewSignal(false),
 		narrow: func() bool { return size.Peek().Width < screen.WideMin || touch.Peek() }, touch: touch,
-		stash: useStash(), stashOpen: ui.NewSignal(false),
+		stash: useStash(), stashOpen: ui.NewSignal(false), start: start,
 	}
-	k.draft = k.drafts.Signal(k.scopeKey)
+	if start != nil {
+		k.scopeKey = start.Scope
+	}
+	k.draft = k.drafts.Reader(k.scopeKey)
 	text := rawToText(k.draft.Peek().Text)
 	k.doc = richtext.NewDocument(text)
 	k.doc.SetSelection(text.Len(), text.Len())
@@ -255,7 +261,7 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 
 	over := ui.NewSignal("")
 	topped := func() bool { return slots.Attached != nil || k.editing() || k.prompt.kind.Get() != noPrompt }
-	ui.Column().Style(column).Children(func() {
+	ui.Column().Style(column).Disabled(k.off).Children(func() {
 		ui.Show(func() bool { return k.armed.Get() || k.running.Get() && k.stops.Get() > 0 }, func() {
 			ui.Text(func() string {
 				if k.running.Get() && k.stops.Get() > 0 {
@@ -348,6 +354,9 @@ func cleanTitle(t string) string {
 
 // placeholder is what the empty input says.
 func (k *composer) placeholder() string {
+	if k.start != nil {
+		return k.start.Placeholder()
+	}
 	if p := k.prompt.placeholder(); p != "" {
 		return p
 	}
@@ -379,8 +388,14 @@ func (k *composer) uploading() bool {
 	return slices.ContainsFunc(k.draft.Get().Attachments, func(a *Attachment) bool { return a.Uploaded == nil })
 }
 
+// off says a composer of a session to be made is not ready: it takes no
+// input, no attachments and sends nothing.
+func (k *composer) off() bool { return k.start != nil && k.start.Disabled() }
+
 // canSend and canSteer are the web's, of a composer that queues.
-func (k *composer) canSend() bool { return k.hasContent() && !k.uploading() && !k.sending.Get() }
+func (k *composer) canSend() bool {
+	return k.hasContent() && !k.uploading() && !k.sending.Get() && !k.off()
+}
 
 func (k *composer) canSteer() bool {
 	return k.running.Get() && k.canSend() && !k.editing() && !k.prompt.takesSubmit()
@@ -593,6 +608,26 @@ func (k *composer) deliver(mode nodev1.SendMode) {
 	if k.hooks.Outgoing != nil {
 		text, extraSent = k.hooks.Outgoing(k.se, text)
 	}
+	// delivered is what follows a message that went.
+	delivered := func() {
+		extraSent()
+		k.drafts.Update(k.scopeKey, func(d Draft) Draft {
+			d.Text = unsentText(d.Text, sent)
+			d.Attachments = slices.DeleteFunc(slices.Clone(d.Attachments), func(a *Attachment) bool { return took[a.Key] })
+			return d
+		})
+		k.ed.Focus()
+	}
+	if k.start != nil {
+		k.start.Send(text, ids, func(ok bool) {
+			k.inFlight = false
+			k.sending.Set(false)
+			if ok {
+				delivered()
+			}
+		})
+		return
+	}
 	req := &nodev1.SendMessageRequest{Session: "sessions/" + k.se.Key.Session, Text: text, Attachments: ids, Mode: mode}
 	k.scope.Do(func(ctx context.Context) error {
 		_, err := k.act.Node(k.se.Key.Node).Sessions.SendMessage(ctx, req)
@@ -604,13 +639,7 @@ func (k *composer) deliver(mode nodev1.SendMode) {
 			k.fail("发送失败", err)
 			return
 		}
-		extraSent()
-		k.drafts.Update(k.scopeKey, func(d Draft) Draft {
-			d.Text = unsentText(d.Text, sent)
-			d.Attachments = slices.DeleteFunc(slices.Clone(d.Attachments), func(a *Attachment) bool { return took[a.Key] })
-			return d
-		})
-		k.ed.Focus()
+		delivered()
 	})
 }
 
@@ -678,7 +707,7 @@ func (k *composer) footer(slots Slots, set *settings.Settings) {
 	row.Children(func() {
 		// A question that the text answers takes no attachments and sets
 		// nothing aside.
-		ui.Show(func() bool { return !k.prompt.takesSubmit() }, func() {
+		ui.Show(func() bool { return !k.prompt.takesSubmit() && !k.off() }, func() {
 			ui.Button("").Label("添加图片或文件").Tooltip("添加图片或文件").Style(tool).OnClick(k.pick).
 				Children(func() { icon.Of(icon.Paperclip, 16) })
 			k.stashButton()

@@ -21,6 +21,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/machines"
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/nav"
+	"github.com/1molchuan/trizano/native/app/newsession"
 	"github.com/1molchuan/trizano/native/app/notices"
 	"github.com/1molchuan/trizano/native/app/notify"
 	"github.com/1molchuan/trizano/native/app/overlay"
@@ -374,7 +375,12 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 				}
 			})
 		},
-		NewSession: func(_ layout.Hints, pane *stage.Pane, _ func(state.SessionKey)) { sh.newSession(pane) },
+		NewSession: func(hints layout.Hints, pane *stage.Pane, created func(state.SessionKey)) {
+			newsession.View(m, act, hints, pane, created, newsession.Hooks{
+				Sidebar:    side,
+				Discussion: func() { ui.Text("讨论设置还在迁移中").Style(muted) },
+			})
+		},
 	}
 }
 
@@ -384,21 +390,6 @@ func scopeOf(key state.SessionKey) string { return key.Node + "/sessions/" + key
 
 // migrating says that what was asked for is still to come.
 func migrating(c *ui.Context) { toast.Show(c, toast.Toast{Title: "这个功能还在迁移中"}) }
-
-// newSession is the draft of a new session a pane of the stage shows, still
-// to come.
-func (sh *shell) newSession(pane *stage.Pane) {
-	ui.Row().Style(bar).Children(func() {
-		ui.Show(pane.TopLeft, sh.trigger)
-		ui.Text("新建会话").Style(title)
-		ui.Spacer()
-		stage.Menu(pane)
-	})
-	ui.Column().Style(notice).Children(func() {
-		ui.Text("这个页面还在迁移中").Style(muted)
-		ui.Button("返回").Style(theme.Outline).OnClick(sh.back)
-	})
-}
 
 // pageBar is the bar atop a page but a session's: the sidebar's button
 // while the sidebar is away, and the page's title.

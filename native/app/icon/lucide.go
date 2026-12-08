@@ -133,6 +133,7 @@ var (
 	Trash2             = lucide("trash-2")
 	TriangleAlert      = lucide("triangle-exclamation-point")
 	Undo2              = lucide("undo-2")
+	Users              = lucide("users")
 	Waves              = lucide("waves")
 	WholeWord          = lucide("whole-word")
 	Workflow           = lucide("workflow")

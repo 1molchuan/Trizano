@@ -69,6 +69,8 @@ type Drafts struct {
 	held map[string]*ui.Signal[Draft]
 	// restored numbers the attachments taken from messages.
 	restored int
+	// texts are the scopes whose text another scope keeps (Link).
+	texts map[string]string
 }
 
 // drafts are the drafts of each store, in its Session area.
@@ -88,7 +90,26 @@ func UseDrafts() *Drafts {
 
 // NewDrafts keeps drafts in area.
 func NewDrafts(area store.Area) *Drafts {
-	return &Drafts{area: area, held: map[string]*ui.Signal[Draft]{}}
+	return &Drafts{area: area, held: map[string]*ui.Signal[Draft]{}, texts: map[string]string{}}
+}
+
+// Link makes the text of scope's draft the one textScope keeps, as the new
+// session page does: its text outlives a change of machine, its attachments,
+// uploaded to one machine, stay with it.
+func (d *Drafts) Link(scope, textScope string) { d.texts[scope] = textScope }
+
+// Reader follows the draft of scope, with the text of the scope it is linked
+// to. Call it while a view is made.
+func (d *Drafts) Reader(scope string) ui.Reader[Draft] {
+	text, linked := d.texts[scope]
+	if !linked {
+		return d.Signal(scope)
+	}
+	return ui.NewMemoFunc(func() Draft {
+		dr := d.Signal(scope).Get()
+		dr.Text = d.Signal(text).Get().Text
+		return dr
+	}, nil)
 }
 
 // scopeOf is the scope of a session's draft.
@@ -111,12 +132,32 @@ func (d *Drafts) Signal(scope string) *ui.Signal[Draft] {
 }
 
 // Of is the draft of scope.
-func (d *Drafts) Of(scope string) Draft { return d.Signal(scope).Peek() }
+func (d *Drafts) Of(scope string) Draft {
+	dr := d.Signal(scope).Peek()
+	if text, linked := d.texts[scope]; linked {
+		dr.Text = d.Signal(text).Peek().Text
+	}
+	return dr
+}
 
 // Update changes the draft of scope, and stores it: the attachments that
 // are uploaded, and nothing of a draft left empty.
 func (d *Drafts) Update(scope string, f func(Draft) Draft) {
+	text, linked := d.texts[scope]
+	if !linked {
+		d.write(scope, f(d.Of(scope)))
+		return
+	}
 	next := f(d.Of(scope))
+	t := d.Signal(text).Peek()
+	t.Text = next.Text
+	d.write(text, t)
+	next.Text = ""
+	d.write(scope, next)
+}
+
+// write sets and stores the draft of scope.
+func (d *Drafts) write(scope string, next Draft) {
 	d.Signal(scope).Set(next)
 	if next.Text == "" && len(next.Attachments) == 0 && next.Prompt == nil && next.Edit == nil {
 		d.area.Remove(draftKey(scope))
