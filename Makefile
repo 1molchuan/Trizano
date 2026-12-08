@@ -13,13 +13,18 @@ web:
 
 # Add the native client's browser build, which the hub serves at /native/,
 # after web, whose build empties the directory. Its WebAssembly goes in
-# gzipped only: the hub sends it so, or unzips it for a client taking no gzip.
+# compressed only: the hub sends it in brotli to a client taking it, in gzip
+# to one taking gzip, and unzips it for one taking neither. The best brotli
+# takes minutes; BROTLI_QUALITY=9 takes seconds, and makes it a sixth larger.
+BROTLI_QUALITY ?= 11
+
 native-web: web
 	native/web/build.sh
 	mkdir -p server/hub/webui/dist/native/vendor
 	cp -r native/web/dist/index.html native/web/dist/wasm_exec.js native/web/dist/xterm native/web/dist/fonts server/hub/webui/dist/native/
 	gzip -9n < native/web/dist/vendor/mermaid.min.js > server/hub/webui/dist/native/vendor/mermaid.min.js.gz
 	gzip -9n < native/web/dist/app.wasm > server/hub/webui/dist/native/app.wasm.gz
+	go run -C native/web/brotli . -q $(BROTLI_QUALITY) < native/web/dist/app.wasm > server/hub/webui/dist/native/app.wasm.br
 
 VERSION ?= $(shell \
 	if tag=$$(git describe --tags --match 'v*' --exact-match 2>/dev/null); then \
