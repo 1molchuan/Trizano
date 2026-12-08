@@ -9,6 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/discussion"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -65,7 +66,6 @@ var (
 	// Progress and trees are smaller cards of text-xs.
 	smallCard = s.Of(s.Padding(10, 14), s.Radius(theme.RadiusCard), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(0.75)), s.Background(theme.Card.Alpha(0.55)), theme.TextXS)
 	partPill  = s.Of(s.Gap(6), s.Padding(4, 10), s.Radius(999), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(0.8)), s.Background(s.Palette.Background.Alpha(0.7)), s.TextColor(s.Palette.Text))
-	stagePill = s.Of(s.Gap(6), s.Padding(2, 10), s.Radius(999), s.BorderWidth(1), s.FontSize(11), s.NoShrink(true))
 	small     = s.Of(s.FontSize(11), muted)
 	clayDot   = s.Of(theme.Dot, s.Background(theme.Clay))
 )
@@ -321,58 +321,9 @@ func stateMark(st string) {
 // produced (DiscussionGraphCard); its button opens the tree.
 func (v *view) discussionGraph(it *state.Item) {
 	ui.DynamicOn(it.Value.Get, func(val *nodev1.Item) {
-		g := val.GetDiscussionGraph()
-		active := g.GetActiveStage() >= 0 && int(g.GetActiveStage()) < len(g.GetStages())
-		ui.Column().Style(smallCard).Children(func() {
-			ui.Row().Style(s.Wrap(true), s.Gap(8)).Children(func() {
-				ui.Row().Style(s.Gap(6), strong, s.TextColor(s.Palette.Text)).Children(func() {
-					icon.Of(icon.GitFork, 14).Style(s.TextColor(theme.Clay))
-					ui.Text("讨论树")
-				})
-				ui.Text(fmt.Sprintf("%d 个阶段 · %d 条发言", len(g.GetStages()), g.GetEntryCount())).Style(small, s.FontFeatures("tnum"))
-				ui.Button("查看讨论树").Style(clayChip, s.Margin(0, 0, 0, s.AutoMargin)).OnClick(func() { v.h.OpenGraph(g) })
-			})
-			if len(g.GetStages()) > 0 {
-				ui.Row().Style(s.Gap(4), s.Margin(8, 0, 0, 0), s.Overflow(s.ScrollX)).Children(func() {
-					for i, st := range g.GetStages() {
-						if i > 0 {
-							icon.Of(icon.ArrowRight, 12).Style(s.TextColor(s.Palette.TextMuted.Alpha(0.5)))
-						}
-						on := active && i == int(g.GetActiveStage())
-						look := s.Of(s.BorderColor(s.Palette.Border.Alpha(0.6)), s.BorderStyle(s.Dashed), s.Background(s.Palette.Background.Alpha(0.3)), s.TextColor(s.Palette.TextMuted.Alpha(0.8)))
-						switch {
-						case on:
-							look = s.Of(s.BorderColor(theme.Clay.Alpha(0.5)), s.Background(theme.Clay.Alpha(0.12)), strong, s.TextColor(theme.Clay))
-						case !active || i < int(g.GetActiveStage()):
-							look = s.Of(s.BorderColor(s.Palette.Border.Alpha(0.8)), s.Background(s.Palette.Background.Alpha(0.7)), s.TextColor(s.Palette.Text))
-						}
-						ui.Row().Style(stagePill, look).Children(func() {
-							if on {
-								ui.Box().Style(clayDot)
-							}
-							ui.Text(st)
-						})
-					}
-				})
-			}
-			if len(g.GetArtifacts()) > 0 {
-				ui.Row().Style(s.Wrap(true), s.Gap(6), s.Margin(8, 0, 0, 0)).Children(func() {
-					ui.Text("产出：").Style(small, s.NoShrink(true))
-					for _, path := range g.GetArtifacts() {
-						parts := strings.FieldsFunc(path, func(r rune) bool { return r == '/' || r == '\\' })
-						name := path
-						if len(parts) > 0 {
-							name = parts[len(parts)-1]
-						}
-						ui.Row().Style(stagePill, codeFont, s.BorderColor(s.Palette.Border.Alpha(0.8)), s.Background(s.Palette.Background.Alpha(0.7)), s.TextColor(s.Palette.Text),
-							pointer, s.Hover(s.BorderColor(theme.Clay.Alpha(0.45)), s.Background(theme.Clay.Alpha(0.1)), s.TextColor(theme.Clay))).
-							Label(path).OnClick(func() { v.h.OpenFile(path, 0) }).Children(func() {
-							icon.Of(icon.FileText, 12).Style(s.TextColor(theme.Clay))
-							ui.Text(name).Style(oneLine)
-						})
-					}
-				})
-			}
-		})
+		discussion.Card{
+			Graph: val.GetDiscussionGraph(), Title: "讨论树", Button: "查看讨论树", Open: v.h.OpenGraph,
+			OpenFile: func(path string) { v.h.OpenFile(path, 0) },
+		}.Show()
 	})
 }

@@ -14,6 +14,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/discussion"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
@@ -34,9 +35,9 @@ type Hooks struct {
 	// Sidebar is the window's sidebar, whose toggle the header of the pane at
 	// the top left holds while it is away.
 	Sidebar panes.Sidebar
-	// Discussion makes the setup of a discussion room (DiscussionSetup),
-	// which the page shows over the composer while that kind is chosen.
-	Discussion func()
+	// Discussion is what the setup of a discussion room, which the page
+	// shows over the composer while that kind is chosen, asks of the IDE.
+	Discussion discussion.Hooks
 }
 
 // now is the clock of the greeting and of the sessions' ages.
@@ -95,8 +96,10 @@ type page struct {
 	online                      *ui.Memo[[]*state.Node]
 	// worktree is the path of the worktree to make for the session.
 	worktree *ui.Signal[string]
-	// discussion says the discussion room is the kind chosen.
+	// discussion says the discussion room is the kind chosen, and room is
+	// the setup of the room.
 	discussion *ui.Signal[bool]
+	room       *discussion.Room
 	// choice is what a session on the node starts with: the prefs as far as
 	// the node's agents offer them; nil with no usable agent.
 	choice *ui.Memo[*settings.NewSessionPrefs]
@@ -166,8 +169,15 @@ func View(m *state.App, act state.Actions, hints layout.Hints, pane *stage.Pane,
 		agents := p.node.Get().Agents.Get()
 		return agents[slices.IndexFunc(agents, func(a *nodev1.Agent) bool { return a.GetId() == p.choice.Get().Agent })]
 	})
+	p.room = discussion.NewRoom(m, act, discussion.Env{
+		Active: p.discussion.Get, Node: p.node.Get, Mode: hints.ModeHint,
+		Workspace: func() string { return p.workspace.Get().GetName() },
+	}, hooks.Discussion)
 	p.ready = ui.NewMemo(func() bool {
-		return p.node.Get() != nil && p.workspace.Get() != nil && p.agent.Get() != nil && !p.discussion.Get()
+		if p.discussion.Get() {
+			return p.room.Ready()
+		}
+		return p.node.Get() != nil && p.workspace.Get() != nil && p.agent.Get() != nil
 	})
 
 	p.recents = ui.NewMemoFunc(p.recentsOf, slices.Equal)
@@ -285,17 +295,24 @@ func (p *page) fail(title string, err error) {
 // start makes the session of the first message and shows it; done hears
 // whether it was made, as the composer's text leaves with it.
 func (p *page) start(text string, attachments []string, done func(bool)) {
-	node, w, ch := p.node.Peek().ID, p.workspace.Peek(), p.choice.Peek()
+	node, w := p.node.Peek().ID, p.workspace.Peek()
+	req := &nodev1.CreateSessionRequest{Workspace: w.GetName(), Text: text, Attachments: attachments, WorktreePath: p.worktree.Peek()}
+	failed := "无法创建会话"
+	if p.discussion.Peek() {
+		req.Agent = discussion.Agent
+		req.Title, req.Discussion = p.room.Request()
+		failed = "无法创建讨论室"
+	} else {
+		ch := p.choice.Peek()
+		req.Agent, req.Model, req.Mode, req.Plan, req.Options = ch.Agent, ch.Model, ch.Mode, ch.Plan, ch.Options
+	}
 	var res *nodev1.CreateSessionResponse
 	p.scope.Do(func(ctx context.Context) (err error) {
-		res, err = p.act.Node(node).Sessions.CreateSession(ctx, &nodev1.CreateSessionRequest{
-			Workspace: w.GetName(), Agent: ch.Agent, Model: ch.Model, Mode: ch.Mode, Plan: ch.Plan, Options: ch.Options,
-			Text: text, Attachments: attachments, WorktreePath: p.worktree.Peek(),
-		})
+		res, err = p.act.Node(node).Sessions.CreateSession(ctx, req)
 		return err
 	}, func(err error) {
 		if err != nil {
-			p.fail("无法创建会话", err)
+			p.fail(failed, err)
 			done(false)
 			return
 		}

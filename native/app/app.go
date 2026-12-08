@@ -15,6 +15,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/composer"
+	"github.com/1molchuan/trizano/native/app/discussion"
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/filespane"
 	"github.com/1molchuan/trizano/native/app/gitpane"
@@ -286,6 +287,7 @@ func View(m *state.App, act state.Actions) {
 		OpenFile:     func(key state.SessionKey, path string) { sh.files.Open(key, path, 0) },
 	})
 	knowledgepane.Host(m, act, kh)
+	discussion.Host()
 }
 
 // pickFile opens the file picker over the workspace of the session or of the
@@ -427,8 +429,12 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 		},
 		NewSession: func(hints layout.Hints, pane *stage.Pane, created func(state.SessionKey)) {
 			newsession.View(m, act, hints, pane, created, newsession.Hooks{
-				Sidebar:    side,
-				Discussion: func() { ui.Text("讨论设置还在迁移中").Style(muted) },
+				Sidebar: side,
+				// The IDE is still to come.
+				Discussion: discussion.Hooks{
+					EditMode:   func(string, string, string, int, string) { migrating(c) },
+					AuthorMode: func(string, string, string, string) { migrating(c) },
+				},
 			})
 		},
 	}
@@ -541,9 +547,8 @@ func installPanes(c *ui.Context, files *filespane.Files) {
 }
 
 // timelineHooks are what a session's timeline asks of the window's other
-// parts; those still to come say so.
+// parts.
 func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hooks {
-	later := func() { migrating(c) }
 	show := func(made state.SessionKey) { sh.nav.Go(nav.SessionOf(made)) }
 	drafts, ps := composer.UseDrafts(), panes.Use()
 	return timeline.Hooks{
@@ -573,7 +578,9 @@ func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hoo
 		Handoff:     func(turn int) { session.Handoff(c, key, int32(turn), "", nil) },
 		ShowChanges: func() { ps.Open(scopeOf(key), layout.Diff) },
 		ShowPrompt:  func(item string) { composer.ShowPrompt(key, item) },
-		OpenGraph:   func(*nodev1.DiscussionGraph) { later() },
-		OpenPlan:    func(ws, plan string) { knowledgepane.Open(sh.m, key, ws, knowledge.Plans, plan) },
+		OpenGraph: func(g *nodev1.DiscussionGraph) {
+			discussion.OpenGraph(c, g, discussion.Target{Node: key.Node, Jump: func(item string) { ps.ShowInTimeline(scopeOf(key), item) }})
+		},
+		OpenPlan: func(ws, plan string) { knowledgepane.Open(sh.m, key, ws, knowledge.Plans, plan) },
 	}
 }

@@ -6,7 +6,9 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline/worklog"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -135,25 +137,29 @@ func (pn *pane) tab(path string) ui.Element {
 }
 
 // closeTabs closes the tabs of paths one after the other, asking first
-// about each with unsaved edits (closeFileTab); one not discarded stops the
-// rest.
-func (pn *pane) closeTabs(paths []string) {
+// about each with unsaved edits; one not discarded stops the rest.
+func (pn *pane) closeTabs(paths []string) { CloseTabs(pn.c, pn.ed, pn.ps, pn.wsKey, paths) }
+
+// CloseTabs closes the tabs of a workspace's files one after the other,
+// asking first about each with unsaved edits (closeFileTab); one not
+// discarded stops the rest.
+func CloseTabs(c *ui.Context, ed *editor.Models, ps *layout.Panes, wsKey string, paths []string) {
 	if len(paths) == 0 {
 		return
 	}
 	path, rest := paths[0], paths[1:]
 	close := func() {
 		if !IsExternal(path) {
-			pn.ed.Close(pn.wsKey, path)
+			ed.Close(wsKey, path)
 		}
-		pn.ps.CloseFile(pn.wsKey, path)
-		pn.closeTabs(rest)
+		ps.CloseFile(wsKey, path)
+		CloseTabs(c, ed, ps, wsKey, rest)
 	}
-	if IsExternal(path) || !slices.Contains(pn.ed.DirtyPaths(pn.wsKey), path) {
+	if IsExternal(path) || !slices.Contains(ed.DirtyPaths(wsKey), path) {
 		close()
 		return
 	}
-	toast.Confirm(pn.c, toast.Request{Title: "放弃对「" + baseName(path) + "」的未保存修改？", Description: "关闭标签页后，未保存的编辑内容将会丢失。",
+	toast.Confirm(c, toast.Request{Title: "放弃对「" + baseName(path) + "」的未保存修改？", Description: "关闭标签页后，未保存的编辑内容将会丢失。",
 		Action: "放弃并关闭", Destructive: true}, func(yes bool) {
 		if yes {
 			close()

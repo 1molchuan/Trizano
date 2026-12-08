@@ -56,6 +56,7 @@ package timeline
 //     (TestShowcase).
 // 25. A finger resting on long text and then moving scrolls rather than
 //     selects, as on a phone (TestFingerScrollsFromText).
+// 25a. A discussion room's reply has no button to fork it (TestRoomReplyHasNoFork).
 // 26. An attached image opens large, named, with its size and a download;
 //     Escape closes it (TestAttachedImageOpensLarge).
 
@@ -63,6 +64,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -444,6 +446,32 @@ func TestReplyFoot(t *testing.T) {
 	x.click(t, "从第 1 轮分叉出新会话")
 	if strings.Join(x.hooks, ";") != "Fork 1" {
 		t.Errorf("hooks %q", x.hooks)
+	}
+}
+
+// A discussion room's reply is not forked into a session of an agent.
+func TestRoomReplyHasNoFork(t *testing.T) {
+	forkShown := func(agent string) bool {
+		x := open(t, "mac-mini/s1", 900, 3000)
+		key := state.SessionKey{Node: "mac-mini", Session: "s1"}
+		info := proto.Clone(x.m.Session(key).Info.Peek()).(*nodev1.Session)
+		info.Agent = agent
+		x.m.Session(key).Info.Set(info)
+		items := slices.Clone(x.tl.Items.Peek())
+		items = append(items,
+			state.NewItem(&nodev1.Item{Id: "zu", Turn: "z1", Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: "再来一轮"}}}),
+			state.NewItem(&nodev1.Item{Id: "zt", Turn: "z1", Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: "主席的话"}}}),
+			state.NewItem(&nodev1.Item{Id: "ze", Turn: "z1", Body: &nodev1.Item_TurnEnd{TurnEnd: &nodev1.TurnEnd{Outcome: nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED}}}))
+		x.tl.Items.Set(items)
+		x.tt.Advance(time.Second)
+		if !x.tt.HasText("主席的话") {
+			t.Fatalf("no reply in %q", x.tt.Texts())
+		}
+		_, ok := x.tt.Find("从第 4 轮分叉出新会话")
+		return ok
+	}
+	if !forkShown("claude") || forkShown("discussion") {
+		t.Errorf("fork of an agent's reply %v, of a room's %v", forkShown("claude"), forkShown("discussion"))
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/composer"
+	"github.com/1molchuan/trizano/native/app/discussion"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/settings"
@@ -103,7 +104,7 @@ func (p *page) body() {
 			ui.Box().Style(s.NoShrink(true), s.Height(above))
 			ui.Column().Style(content).Children(func() {
 				p.centerpiece()
-				ui.Show(p.discussion.Get, p.hooks.Discussion)
+				ui.Show(p.discussion.Get, func() { discussion.Setup(p.room) })
 				ui.DynamicOn(p.composerKey, p.composer)
 				ui.Show(func() bool { return !p.embedded() }, p.keyHints)
 				ui.Show(func() bool { return !p.embedded() && len(p.recents.Get()) > 0 }, p.recent)
@@ -253,7 +254,9 @@ func (p *page) composer(k composerKey) {
 	scope := "new:" + k.node
 	composer.UseDrafts().Link(scope, "new")
 	var slots composer.Slots
-	if !k.discussion && node != nil {
+	if k.discussion {
+		slots = composer.Slots{Model: func(*state.Session, composer.Footer) { composer.DiscussionPill(p.room.Summary) }}
+	} else if node != nil {
 		slots = p.pickers(node, k.workspace)
 	}
 	composer.StartView(p.m, p.act, &composer.Start{
@@ -277,7 +280,7 @@ func (p *page) hint() string {
 	case len(p.node.Get().Workspaces.Get()) == 0:
 		return "先给这台机器添加一个工作区"
 	case p.discussion.Get():
-		return "讨论设置还在迁移中"
+		return p.room.Hint()
 	case p.agent.Get() == nil:
 		return "这台机器上没有可用的智能体"
 	}

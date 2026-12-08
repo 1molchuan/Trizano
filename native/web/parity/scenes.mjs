@@ -1632,18 +1632,123 @@ export default [
       await n.still();
     },
   },
-  {
-    name: "new-session-discussion",
-    title: "新会话页，选了讨论室（设置还在迁移中）",
-    web: async (w) => {
+  // The discussion room: the setup on the new session page, the dialogs it
+  // opens, the room's own timeline and its tree.
+  ...[
+    { name: "discussion-setup", title: "新会话页，选了讨论室：设置" },
+    {
+      name: "discussion-mode-menu",
+      title: "讨论室设置：一个模式的菜单",
+      then: async (d, web) => {
+        // The web's ⋯ is named by its aria-label alone.
+        if (web) await d.page.getByRole("button", { name: "圆桌会诊 更多操作" }).click();
+        else await d.click("圆桌会诊 更多操作");
+        await d.see("自定义此模式");
+      },
+    },
+    {
+      name: "discussion-mode-create",
+      title: "讨论室设置：新建模式的对话框（让智能体写）",
+      then: async (d, _web, o) => {
+        await scrollDown(d, o);
+        await d.click("新建自定义模式");
+        await d.see("讨论流程描述");
+      },
+    },
+    {
+      name: "discussion-mode-create-manual",
+      title: "讨论室设置：新建模式的对话框（从模板创建）",
+      then: async (d, _web, o) => {
+        await scrollDown(d, o);
+        await d.click("新建自定义模式");
+        await d.click("手动从模板创建");
+        await d.see("模式名称");
+      },
+    },
+    {
+      name: "discussion-oxford",
+      title: "讨论室设置：选了正反辩论，流程预览出来了",
+      then: async (d) => {
+        await d.click("正反辩论");
+        await d.see(/个阶段/);
+      },
+    },
+    {
+      name: "discussion-setup-bottom",
+      title: "讨论室设置：滚到底，参与者与流程预览",
+      then: async (d) => {
+        await d.page.mouse.move(d.page.viewportSize().width > 600 ? 700 : 195, 400);
+        for (let i = 0; i < 3; i++) await d.page.mouse.wheel(0, 1500);
+        await d.see("添加参与者");
+      },
+    },
+    {
+      name: "discussion-preview-graph",
+      title: "讨论室设置：流程预览的大图",
+      then: async (d) => {
+        await d.page.mouse.move(d.page.viewportSize().width > 600 ? 700 : 195, 400);
+        for (let i = 0; i < 3; i++) await d.page.mouse.wheel(0, 1500);
+        await d.see("查看流程图");
+        await d.click("查看流程图");
+        await d.see("流程预览（示意）");
+      },
+    },
+  ].map((e) => ({
+    name: e.name,
+    title: e.title,
+    web: async (w, o) => {
       await w.home();
       await w.click("讨论室");
+      await w.see("多智能体讨论室");
+      await w.see(/个阶段/);
+      await e.then?.(w, true, o);
       await w.still();
     },
-    native: async (n) => {
+    native: async (n, o) => {
       await n.home();
       await n.see("最近会话");
       await n.click("讨论室");
+      await n.see("多智能体讨论室");
+      await n.see(/个阶段/);
+      await e.then?.(n, false, o);
+      await n.still();
+    },
+  })),
+  {
+    name: "discussion-room",
+    title: "讨论室会话：时间线、头部的模式和输入框的立即总结",
+    web: async (w) => {
+      await w.open("要不要换原生列表");
+      await w.see("立即总结");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("要不要换原生列表");
+      await n.see("立即总结");
+      await n.still();
+    },
+  },
+  {
+    name: "discussion-room-graph",
+    title: "讨论室会话：讨论树的大图",
+    web: async (w) => {
+      await w.open("要不要换原生列表");
+      await w.click("查看讨论树");
+      await w.see("个阶段");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("要不要换原生列表");
+      // The card is up the timeline, which the wheel brings into sight.
+      for (let i = 0; i < 30; i++) {
+        const { nodes } = await n.ask("tree");
+        if (nodes.some((x) => x.label === "查看讨论树" && !x.states?.includes("offscreen"))) break;
+        await n.page.mouse.move(n.page.viewportSize().width > 600 ? 700 : 195, 400);
+        await n.page.mouse.wheel(0, -400);
+        await n.still();
+      }
+      await n.click("查看讨论树");
+      await n.see("讨论树画布");
       await n.still();
     },
   },
@@ -2064,6 +2169,15 @@ async function terminalPane(d, native) {
 // demo-docs, to make a worktree.
 function newSessionQuery({ node, seed }) {
   return new URLSearchParams({ node, workspace: seed.workspaces["demo-docs"], worktree: "/tmp/demo-docs-wt" }).toString();
+}
+
+// scrollDown scrolls a phone's page down to what is below the modes, where
+// the native client's clicks need it in sight.
+async function scrollDown(d, { wide }) {
+  if (wide) return;
+  await d.page.mouse.move(200, 500);
+  await d.page.mouse.wheel(0, 700);
+  await d.still();
 }
 
 // addWorkspace opens the web client's add-workspace dialog; narrow, the

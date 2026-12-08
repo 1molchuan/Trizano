@@ -91,6 +91,7 @@ var (
 	ListTodo           = lucide("list-todo")
 	ListTree           = lucide("list-tree")
 	LoaderCircle       = lucide("loader-circle")
+	LocateFixed        = lucide("locate-fixed")
 	Lock               = lucide("lock")
 	LogOut             = lucide("log-out")
 	Maximize           = lucide("maximize")
