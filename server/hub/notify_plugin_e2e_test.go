@@ -218,11 +218,11 @@ func TestNotifyPluginDownload(t *testing.T) {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/1molchuan/Trizano/releases/download/v0.13.0/SHA256SUMS":
+		case "/1molchuan/Trizano/releases/download/notify-v0.13.0/SHA256SUMS":
 			w.Write([]byte(sumsBody))
-		case "/1molchuan/Trizano/releases/download/v0.13.0/" + webhookAsset:
+		case "/1molchuan/Trizano/releases/download/notify-v0.13.0/" + webhookAsset:
 			w.Write(webhookBytes)
-		case "/1molchuan/Trizano/releases/download/v0.13.0/" + telegramAsset:
+		case "/1molchuan/Trizano/releases/download/notify-v0.13.0/" + telegramAsset:
 			w.Write([]byte("corrupted-binary"))
 		default:
 			http.NotFound(w, r)

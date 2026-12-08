@@ -45,7 +45,9 @@ plugins:
 	mkdir -p bin/plugins
 	cd server && go build -ldflags '$(LDFLAGS)' -o ../bin/plugins/ $(addprefix ./cmd/,$(PLUGINS))
 
-# Build notification channel plugins for all release platforms into bin/plugins-release/.
+# Build notification channel plugins for all release platforms into
+# bin/plugins-release/; they are published as their own GitHub Release, tagged
+# notify-v<version>, from which the hub downloads them.
 plugins-release:
 	rm -rf bin/plugins-release && mkdir -p bin/plugins-release
 	$(call plugins-dist,linux,amd64)
@@ -67,23 +69,23 @@ hub-archive = rm -rf bin/pkg/trizano_$(1)_$(2) && mkdir -p bin/pkg/trizano_$(1)_
 	&& cd .. && cp -r bin/dist bin/pkg/trizano_$(1)_$(2)/dist \
 	&& tar -C bin/pkg -czf bin/release/trizano_$(VERSION)_$(1)_$(2).tar.gz trizano_$(1)_$(2)
 
-# Hub archives for macOS and Linux, standalone node binaries, notification
-# plugins, and setup scripts in bin/release; the release workflow attaches
-# them to the GitHub Release.
-hub-release: web dist plugins-release
+# Hub archives for macOS and Linux, standalone node binaries, and setup scripts
+# in bin/release; the release workflow attaches them to the GitHub Release.
+hub-release: web dist
 	rm -rf bin/release && mkdir -p bin/release
 	$(call hub-archive,linux,amd64)
 	$(call hub-archive,linux,arm64)
 	$(call hub-archive,darwin,arm64)
 	$(call hub-archive,darwin,amd64)
 	cp bin/dist/trizano-h3_* bin/release/
-	cp bin/plugins-release/* bin/release/
 	cp scripts/setup.sh scripts/setup.ps1 bin/release/
 
-# The hub archives and the Android app, in bin/release.
-release: hub-release android
+# The hub archives and the Android app in bin/release, and the notification
+# plugins in bin/plugins-release, each with its own SHA256SUMS.
+release: hub-release plugins-release android
 	cp android/app/build/outputs/apk/release/app-release.apk bin/release/trizano_$(VERSION)_android.apk
 	cd bin/release && rm -f SHA256SUMS && LC_ALL=C sha256sum -- * > SHA256SUMS
+	cd bin/plugins-release && rm -f SHA256SUMS && LC_ALL=C sha256sum -- * > SHA256SUMS
 
 test:
 	cd server && go vet ./... && GOOS=windows go vet ./... && TRIZANO_TEST_SSHD=1 go test -race ./...

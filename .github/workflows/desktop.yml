@@ -61,12 +61,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: trizano-hub
-          path: |
-            bin/release/*
-            !bin/release/trizano-notify-*
+          path: bin/release/*
           if-no-files-found: error
 
-  # Official notification channel plugins for Linux, macOS, and Windows.
+  # Official notification channel plugins for Linux, macOS, and Windows,
+  # published as their own release tagged notify-<tag>.
   build-plugins:
     runs-on: ubuntu-latest
     steps:
@@ -162,12 +161,40 @@ jobs:
           path: artifacts
           merge-multiple: true
 
+      - name: Split off the notification plugins
+        run: |
+          mkdir plugin-assets
+          mv artifacts/trizano-notify-* plugin-assets/
+
       - name: Generate SHA256SUMS
         run: |
-          cd artifacts
-          rm -f SHA256SUMS
-          find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
-          cat SHA256SUMS
+          for dir in artifacts plugin-assets; do
+            (
+              cd "$dir"
+              rm -f SHA256SUMS
+              find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
+              cat SHA256SUMS
+            )
+          done
+
+      # Before the installers: a hub upgrading to this release fetches the
+      # plugins of the same version first. Never Latest, which the hub
+      # updater and the setup scripts resolve to the main release.
+      - name: Publish notification plugins
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: notify-${{ inputs.tag || github.ref_name }}
+          TARGET: ${{ github.sha }}
+        run: |
+          ls -lh plugin-assets
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" plugin-assets/* --clobber --repo "${{ github.repository }}"
+          else
+            gh release create "$TAG" plugin-assets/* --target "$TARGET" --latest=false \
+              --title "通知插件 ${{ inputs.tag || github.ref_name }}" \
+              --notes "Trizano ${{ inputs.tag || github.ref_name }} 的官方通知渠道插件。hub 用到某个渠道时会自动从这里下载同版本的插件，一般不用手动下载。" \
+              --repo "${{ github.repository }}"
+          fi
 
       - name: Attach release installers to GitHub Release
         env:

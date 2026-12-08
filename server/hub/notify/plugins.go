@@ -118,7 +118,7 @@ func (m *Manager) downloadOfficial(ctx context.Context, name, ver string) (strin
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	baseURL := selfupdate.ReleaseBaseURL(m.cfg.ReleaseDownload, m.cfg.ReleaseRepo, ver)
+	baseURL := selfupdate.ReleaseBaseURL(m.cfg.ReleaseDownload, m.cfg.ReleaseRepo, "notify-v"+ver)
 	tmp, err := selfupdate.DownloadVerified(ctx, m.httpClient, baseURL, officialAssetName(name), "trizano-carbon/"+version.Version, dir, nil)
 	if err != nil {
 		return "", err

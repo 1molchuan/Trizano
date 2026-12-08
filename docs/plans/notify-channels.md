@@ -378,7 +378,7 @@ T、L 只依赖 `channel.go`，用自己的假服务器和假 Inbox 测试。C �
 - **窗口关闭**：`Send` 返回 `plugin.ErrWindowClosed`（协议错误码 -32010），由核心转给 `fallback_channel`。`fallback_channel` 是渠道的通用字段，任何渠道都能设。
 - **官方插件**有四个：`telegram`、`lark`、`webhook`、`weixin`。
   - 渠道代码放 `server/notify/<name>/`，main 放 `server/cmd/trizano-notify-<name>/`。
-  - Release 里每个插件、每个平台单独一个文件：`trizano-notify-<name>_<os>_<arch>`，Windows 加 `.exe`。平台包括 linux、darwin 的 amd64 和 arm64，以及 windows/amd64。这些文件都计入 SHA256SUMS。
+  - 插件单独发一个 Release，标签 `notify-v<版本>`，和主 Release `v<版本>` 指向同一个提交。每个插件、每个平台单独一个文件：`trizano-notify-<name>_<os>_<arch>`，Windows 加 `.exe`。平台包括 linux、darwin 的 amd64 和 arm64，以及 windows/amd64。这个 Release 有自己的 SHA256SUMS。
 - **安装位置**：
   - 官方插件下载到 `<data>/plugins/<hub 版本>/`。不能放安装目录，`hub/selfupdate` 要求安装目录里只有固定的几个文件。
   - 开发构建用 `--notify-plugins <dir>` 指定插件目录，不下载。
@@ -398,7 +398,7 @@ T、L 只依赖 `channel.go`，用自己的假服务器和假 Inbox 测试。C �
   - 插件的 `Info` 在安装时，或者 hub 启动后第一次用到时，由 `plugin.Describe` 取得，缓存在内存里。
   - 第三方插件记在新表 `notify_plugins(name, path, added)` 里，名字不能和官方插件重名。
   - `InstallPlugin` 下载官方插件：
-    - 地址是 `https://github.com/<repo>/releases/download/v<版本>/<文件>`，用同一个 Release 的 SHA256SUMS 校验；
+    - 地址是 `https://github.com/<repo>/releases/download/notify-v<版本>/<文件>`，用同一个 Release 的 SHA256SUMS 校验；
     - 先下载到临时文件，校验通过后改名放进目录，Unix 上加可执行权限；
     - 开发构建（没有发布版本号）又没给 `--notify-plugins` 时，报错“开发构建请用 --notify-plugins 指定插件目录”。
   - 下载代码从 `hub/selfupdate` 里抽出共用的部分，不要复制一份。
@@ -456,7 +456,7 @@ T、L 只依赖 `channel.go`，用自己的假服务器和假 Inbox 测试。C �
   - 扫码流程放进 `BindQR`，进展用 `BindProgress` 报，拿到凭据后调 `Bound`。
 - 构建与发布：
   - `Makefile` 的 `build` 把四个插件构建到 `bin/plugins/`（本机平台），供 `make dev` 用，`make dev` 给 hub 加上 `--notify-plugins bin/plugins`；
-  - `hub-release` 和 `.github/workflows/desktop.yml` 为五个平台构建四个插件，上传到 Release，并计入 SHA256SUMS。
+  - `plugins-release` 和 `.github/workflows/desktop.yml` 为五个平台构建四个插件，发布到插件 Release `notify-v<版本>`。
 
 ### 10.5 Web（W）
 
@@ -492,6 +492,7 @@ T、L 只依赖 `channel.go`，用自己的假服务器和假 Inbox 测试。C �
   - 要求输入数字时，`BindProgress` 仍带着二维码。
 - **官方插件的文件名**：插件目录里，`trizano-notify-<name>` 和 Release 里的原名 `trizano-notify-<name>_<os>_<arch>` 都认，离线时直接拖进去不用改名。
 - **发版**：`build-plugins` 是独立的 job，不依赖 hub 归档那个 job。桌面端独立模式的 hub 也要按版本去下载插件，所以每次发版都必须带上插件。
+- **插件单独发 Release**（2026-12-08 用户决定，v0.13.0 之后生效）：20 个插件文件挤在主 Release 里不好找安装包，所以 `publish-release` 把它们分出来，先发到 `notify-v<版本>`（`--latest=false`，否则会抢走 hub 自升级和安装脚本用的“最新 Release”），再往主 Release 传安装包。插件和 hub 仍然同版本，不需要兼容握手；有第三方插件作者或插件需要单独频繁发版时，再考虑拆成独立仓库并给插件协议加版本号。
 - **验证**：
   - 经 hub 的端到端测试有 5 条：Webhook、Telegram、微信、兜底、下载；连跑 4 遍都通过；全量 `go test -race ./...` 通过。
   - 浏览器走查用了假 Telegram 和假 iLink，走完了“选插件 → 动态表单 → 绑定 → 按钮或序号审批 → 已处理 → 窗口关闭转兜底 → 汇总”。

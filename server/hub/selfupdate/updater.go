@@ -221,12 +221,14 @@ func (u *Updater) latestRelease(ctx context.Context) (*release, error) {
 	return &rel, nil
 }
 
-// ReleaseBaseURL returns the base URL of a GitHub Release's download assets.
-func ReleaseBaseURL(download, repo, ver string) string {
-	return fmt.Sprintf("%s/%s/releases/download/v%s",
+// ReleaseBaseURL returns the base URL of the download assets of the GitHub
+// Release tagged tag: v<version> for the hub, notify-v<version> for the
+// notification plugins of the same version.
+func ReleaseBaseURL(download, repo, tag string) string {
+	return fmt.Sprintf("%s/%s/releases/download/%s",
 		strings.TrimRight(cmp.Or(download, DefaultDownload), "/"),
 		cmp.Or(repo, DefaultRepo),
-		ver,
+		tag,
 	)
 }
 
@@ -306,7 +308,7 @@ func (u *Updater) runUpgrade(ctx context.Context, target string) {
 
 func (u *Updater) stageAndSwap(ctx context.Context, target, nextDir string) error {
 	archiveName := fmt.Sprintf("trizano_%s_%s_%s.tar.gz", target, runtime.GOOS, runtime.GOARCH)
-	baseURL := ReleaseBaseURL(u.download, u.repo, target)
+	baseURL := ReleaseBaseURL(u.download, u.repo, "v"+target)
 
 	archivePath, err := DownloadVerified(ctx, u.client, baseURL, archiveName, "trizano-carbon/"+u.current, filepath.Dir(u.appDir), func(downloaded, total int64) {
 		u.update(func(s *hubv1.HubUpdate) { s.DownloadedBytes, s.TotalBytes = downloaded, total })
