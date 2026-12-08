@@ -10,6 +10,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app"
 	"github.com/1molchuan/trizano/native/app/connect"
+	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/client"
 	"github.com/1molchuan/trizano/native/fixture"
@@ -19,19 +20,25 @@ import (
 
 func view() {
 	theme.Use()
+	st := store.Use()
+	// What waits to be written goes to the file before the program ends.
+	mygo.App.OnQuit(func() {
+		if err := st.Flush(); err != nil {
+			log.Print(err)
+		}
+	})
 	m := state.New()
 	if useFixture() {
 		app.View(m, fixture.New(m))
 		return
 	}
 	hub := ui.NewSignalFunc(client.Saved(), nil)
-	ui.Dynamic(func() {
-		h := hub.Get()
+	ui.DynamicOn(hub.Get, func(h *client.Hub) {
 		if h == nil {
 			connect.View(hub.Set)
 			return
 		}
-		app.View(m, live.Start(m, h))
+		app.Window(m, live.Start(m, h), func() { connect.View(hub.Set) })
 	})
 }
 

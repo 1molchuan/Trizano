@@ -48,6 +48,7 @@
 //	--code-background       Code
 //	--inline-code           InlineCode
 //	--clay-emphasized       ClayEmphasized
+//	--info                  Info
 //	--info-foreground       InfoForeground
 //	--destructive-foreground DestructiveForeground
 //	--warning-foreground    WarningForeground

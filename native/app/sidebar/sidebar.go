@@ -1,4 +1,4 @@
-// Package sidebar lists the sessions of every node, and opens the one clicked.
+// Package sidebar lists the sessions of every node, and goes to the one clicked.
 package sidebar
 
 import (
@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
@@ -81,7 +82,8 @@ func View(m *state.App, act state.Actions) {
 	}
 	c.After(tick, again)
 	rows := ui.NewMemoFunc(func() []row { return rowsOf(m) }, slices.Equal[[]row])
-	isOpen := ui.NewSelector(m.Open)
+	nv := nav.Use()
+	isOpen := ui.NewSelector(ui.NewMemo(func() state.SessionKey { return nv.Current().Key() }))
 	ui.List(rows, func(r row) row { return r }, func(r row, _ ui.ListRow) {
 		ui.Column().Style(s.Padding(r.top, 0, 0, 0)).Children(func() {
 			switch r.kind {
@@ -90,7 +92,7 @@ func View(m *state.App, act state.Actions) {
 			case workspaceRow:
 				workspaceLine(r)
 			case sessionRow:
-				sessionLine(r, act, now, isOpen)
+				sessionLine(r, nv, now, isOpen)
 			}
 		})
 	}).Label("会话").EstimatedRowHeight(32).RowStyle(rowBox).Style(list)
@@ -180,7 +182,7 @@ func workspaceLine(r row) {
 
 // sessionLine is a session: the agent's mark with the dot of work going on,
 // the title, and what it waits on or how long ago it changed.
-func sessionLine(r row, act state.Actions, now *ui.Signal[time.Time], isOpen *ui.Selector[state.SessionKey]) {
+func sessionLine(r row, nv *nav.Nav, now *ui.Signal[time.Time], isOpen *ui.Selector[state.SessionKey]) {
 	se, n := r.session, r.node
 	status := func() theme.Status { return StatusOf(se.Info.Get()) }
 	// told is a state said in words at the end of the row; the others show
@@ -197,7 +199,7 @@ func sessionLine(r row, act state.Actions, now *ui.Signal[time.Time], isOpen *ui
 			return dimOpacity
 		}
 		return 1
-	})).OnClick(func() { act.Open(se.Key) }).Children(func() {
+	})).OnClick(func() { nv.Go(nav.SessionOf(se.Key)) }).Children(func() {
 		ui.Box().Style(mark, s.Opacity(func() float32 {
 			if quiet() {
 				return dimOpacity

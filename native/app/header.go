@@ -24,34 +24,33 @@ var (
 	place = s.Of(s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0))
 	slash = s.TextColor(s.Palette.TextMuted.Alpha(0.45))
 	title = s.Of(s.Padding(2, 4), s.FontWeight(s.Medium), s.SingleLine(true), s.MinWidth(0))
-	// The sidebar's toggle on a phone, where the web has its sheet: here it
-	// goes back to the list.
+	// The sidebar's toggle while the sidebar is away (SidebarTrigger): on a
+	// phone, where the web has its sheet, it goes back to the list.
 	back = s.Of(theme.Ghost, theme.ButtonIconSM, s.Margin(0, 0, 0, -4), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
 )
 
-// header shows the open session's place and title, and its state.
-func header(m *state.App, wide *ui.Memo[bool]) {
+// header shows a session's place and title, and its state.
+func header(m *state.App, sh *shell, key state.SessionKey) {
 	size := ui.Current().Size()
 	// The width of the header: the window's, less the sidebar's beside it.
 	width := ui.NewMemo(func() float32 {
-		if wide.Get() {
+		if sh.beside() {
 			return size.Get().Width - theme.SidebarWidth
 		}
 		return size.Get().Width
 	})
-	// The session may be gone while its key is still open, deleted from
+	// The session may be gone while its key is still shown, deleted from
 	// another client.
-	cur := ui.NewMemo(func() *state.Session { return m.Session(m.Open.Get()) })
+	cur := ui.NewMemo(func() *state.Session { return m.Session(key) })
 	info := func() *nodev1.Session {
 		if se := cur.Get(); se != nil {
 			return se.Info.Get()
 		}
 		return &nodev1.Session{}
 	}
-	loc := ui.NewMemo(func() [2]string { n, w := where(m, info()); return [2]string{n, w} })
+	loc := ui.NewMemo(func() [2]string { n, w := where(m, key, info()); return [2]string{n, w} })
 	ui.Row().Style(bar).Children(func() {
-		ui.Button("").Label("返回").Style(back).Hidden(wide).OnClick(func() { m.Open.Set(state.SessionKey{}) }).
-			Children(func() { icon.Of(icon.PanelLeft, 16) })
+		sh.trigger()
 		ui.Row().Style(crumb).Label("会话位置").Children(func() {
 			ui.Row().Style(s.Gap(6), s.MinWidth(0), s.TextColor(s.Palette.TextMuted)).Hidden(func() bool { return width.Get() < nodeFrom }).Children(func() {
 				icon.Of(icon.Server, 14).Style(s.Opacity(0.8))
@@ -72,9 +71,8 @@ func header(m *state.App, wide *ui.Memo[bool]) {
 	})
 }
 
-// where is the titles of the open session's node and workspace.
-func where(m *state.App, info *nodev1.Session) (node, workspace string) {
-	key := m.Open.Get()
+// where is the titles of a session's node and workspace.
+func where(m *state.App, key state.SessionKey, info *nodev1.Session) (node, workspace string) {
 	for _, n := range m.Nodes.Get() {
 		if n.ID != key.Node {
 			continue

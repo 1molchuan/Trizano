@@ -53,8 +53,6 @@ type live struct {
 	// released are the timelines no view watches that stay loaded, the
 	// last released last.
 	released []state.SessionKey
-	// unwatchOpen releases the timeline Open watches.
-	unwatchOpen func()
 	// nodeEvents and nodeReloads are the hooks of OnNodeEvent and
 	// OnNodeReloaded.
 	nodeEvents  []*func(string, *nodev1.Event)
@@ -184,7 +182,7 @@ func (l *live) signOut() {
 	clear(l.fetching)
 	clear(l.opened)
 	clear(l.watched)
-	l.released, l.unwatchOpen = nil, nil
+	l.released = nil
 	l.m.Reset()
 	l.m.SignedIn.Set(false)
 }
@@ -334,15 +332,6 @@ func (l *live) release(key state.SessionKey) {
 	if len(l.released) > keptTimelines {
 		l.forget(l.released[0])
 	}
-}
-
-func (l *live) Open(key state.SessionKey) {
-	release := l.Watch(key)
-	if l.unwatchOpen != nil {
-		l.unwatchOpen()
-	}
-	l.unwatchOpen = release
-	l.m.Open.Set(key)
 }
 
 // LoadEarlier loads all of the timeline, as the web client does.

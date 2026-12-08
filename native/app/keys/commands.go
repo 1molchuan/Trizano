@@ -1,0 +1,152 @@
+package keys
+
+import (
+	"fmt"
+
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+)
+
+// The IDE's commands, which its menu bar and its command palette list:
+// web/src/lib/commands.ts, its table without the IDE's state. Only commands
+// that work are in it.
+
+// IdeMenu is a menu of the IDE's menu bar.
+type IdeMenu string
+
+// IdeMenus are the menus in the bar's order.
+var IdeMenus = []struct {
+	ID    IdeMenu
+	Label string
+}{{"file", "文件"}, {"edit", "编辑"}, {"selection", "选择"}, {"view", "查看"}, {"go", "转到"}, {"run", "运行"}, {"terminal", "终端"}, {"help", "帮助"}}
+
+// IdeView is a view of the IDE's side bar.
+type IdeView string
+
+const (
+	ViewFiles      IdeView = "files"
+	ViewSearch     IdeView = "search"
+	ViewReview     IdeView = "review"
+	ViewGit        IdeView = "git"
+	ViewExtensions IdeView = "extensions"
+)
+
+// IdeCommand is a command of the IDE's menus.
+type IdeCommand struct {
+	ID   string
+	Menu IdeMenu
+	// Group is the command's group in its menu: a separator shows where it
+	// changes.
+	Group              int
+	Title, Hint, Badge string
+	Keywords           []string
+	Keys               string
+	Checked, Disabled  bool
+	NoPalette          bool // left out of the command palette
+	Run                func()
+}
+
+// IdeContext is what the IDE's commands depend on.
+type IdeContext struct {
+	HasWorkspace, HasActiveTab, HasEditor, IsMarkdown bool
+	TabCount                                          int
+	CanBack, CanForward                               bool
+	Sidebar, Panel, Aux, CodeWrap, Minimap            bool
+	FileScripts, WorkspaceScripts                     []*nodev1.ProjectScript
+	Actions                                           IdeActions
+}
+
+// IdeActions are what the IDE's commands do.
+type IdeActions struct {
+	NewFile, OpenProject, OpenFolder, SaveFile, CloseTab, CloseAllTabs func()
+	// EditorAction runs an action of the editor, by its Monaco id.
+	EditorAction                                               func(id string)
+	OpenPalette                                                func()
+	ShowView                                                   func(IdeView)
+	ToggleSidebar, TogglePanel, ToggleAux                      func()
+	ToggleCodeWrap, ToggleMinimap, ToggleMarkdownPreview       func()
+	NavBack, NavForward, OpenFilePicker                        func()
+	RunFileScript, RunWorkspaceScript                          func(*nodev1.ProjectScript)
+	NewTerminal, OpenShortcuts, OpenSettings, OpenSettingsJSON func()
+}
+
+// ScriptSourceLabels name where a script comes from, as its badge.
+var ScriptSourceLabels = map[nodev1.ScriptSource]string{
+	nodev1.ScriptSource_SCRIPT_SOURCE_REPOSITORY: "仓库",
+	nodev1.ScriptSource_SCRIPT_SOURCE_NODE:       "本机",
+}
+
+// IdeCommands is the IDE's commands in ctx, as the web's buildIdeCommands.
+func IdeCommands(ctx IdeContext) []IdeCommand {
+	a := ctx.Actions
+	replaceKeys, cursorBelowKeys := "mod+h", "ctrl+alt+arrowdown"
+	if mac {
+		replaceKeys, cursorBelowKeys = "mod+alt+f", "mod+alt+arrowdown"
+	}
+	editor := func(id string) func() { return func() { a.EditorAction(id) } }
+	view := func(v IdeView) func() { return func() { a.ShowView(v) } }
+	noWorkspace, noEditor := !ctx.HasWorkspace, !ctx.HasEditor
+	runFile := "运行当前文件"
+	if len(ctx.FileScripts) == 1 {
+		runFile = fmt.Sprintf("运行当前文件（%s）", ctx.FileScripts[0].GetName())
+	}
+	cmds := []IdeCommand{
+		{ID: "file.new", Menu: "file", Group: 1, Title: "新建文件", Keywords: []string{"new", "创建"}, Disabled: noWorkspace, Run: a.NewFile},
+		{ID: "file.openProject", Menu: "file", Group: 1, Title: "打开项目…", Keywords: []string{"切换项目", "工作区", "open"}, Run: a.OpenProject},
+		{ID: "file.openFolder", Menu: "file", Group: 1, Title: "打开文件夹…", Keywords: []string{"添加工作区", "新建工作区", "folder", "workspace"}, Run: a.OpenFolder},
+		{ID: "file.save", Menu: "file", Group: 2, Title: "保存", Keys: KeysOf(FileSave), Keywords: []string{"save"}, Disabled: noEditor, Run: a.SaveFile},
+		{ID: "file.closeTab", Menu: "file", Group: 3, Title: "关闭当前标签", Keywords: []string{"close", "tab"}, Disabled: !ctx.HasActiveTab, Run: a.CloseTab},
+		{ID: "file.closeAllTabs", Menu: "file", Group: 3, Title: "关闭全部标签", Keywords: []string{"close all"}, Disabled: ctx.TabCount == 0, Run: a.CloseAllTabs},
+
+		{ID: "edit.undo", Menu: "edit", Group: 1, Title: "撤销", Keys: "mod+z", Disabled: noEditor, Run: editor("undo")},
+		{ID: "edit.redo", Menu: "edit", Group: 1, Title: "重做", Keys: "mod+shift+z", Disabled: noEditor, Run: editor("redo")},
+		{ID: "edit.find", Menu: "edit", Group: 2, Title: "查找", Keys: "mod+f", Keywords: []string{"find", "搜索"}, Disabled: noEditor, Run: editor("actions.find")},
+		{ID: "edit.replace", Menu: "edit", Group: 2, Title: "替换", Keys: replaceKeys, Keywords: []string{"replace"}, Disabled: noEditor, Run: editor("editor.action.startFindReplaceAction")},
+
+		{ID: "selection.selectAll", Menu: "selection", Group: 1, Title: "全选", Keys: "mod+a", Disabled: noEditor, Run: editor("editor.action.selectAll")},
+		{ID: "selection.nextMatch", Menu: "selection", Group: 2, Title: "选择下一个相同词", Keys: "mod+d", Disabled: noEditor, Run: editor("editor.action.addSelectionToNextFindMatch")},
+		{ID: "selection.cursorBelow", Menu: "selection", Group: 2, Title: "向下添加光标", Keys: cursorBelowKeys, Disabled: noEditor, Run: editor("editor.action.insertCursorBelow")},
+
+		{ID: "view.palette", Menu: "view", Group: 1, Title: "命令面板", Keys: KeysOf(PaletteToggle), NoPalette: true, Run: a.OpenPalette},
+		{ID: "view.files", Menu: "view", Group: 2, Title: "资源管理器", Keys: KeysOf(PaneFiles), Keywords: []string{"文件树", "explorer"}, Disabled: noWorkspace, Run: view(ViewFiles)},
+		{ID: "view.search", Menu: "view", Group: 2, Title: "搜索", Keywords: []string{"search"}, Disabled: noWorkspace, Run: view(ViewSearch)},
+		{ID: "view.review", Menu: "view", Group: 2, Title: "待审阅", Keywords: []string{"review", "改动"}, Disabled: noWorkspace, Run: view(ViewReview)},
+		{ID: "view.git", Menu: "view", Group: 2, Title: "源代码管理", Keys: KeysOf(PaneDiff), Keywords: []string{"git", "scm", "更改"}, Disabled: noWorkspace, Run: view(ViewGit)},
+		{ID: "view.extensions", Menu: "view", Group: 2, Title: "扩展", Keywords: []string{"extensions", "插件", "脚本"}, Disabled: noWorkspace, Run: view(ViewExtensions)},
+		{ID: "view.sidebar", Menu: "view", Group: 3, Title: "主侧栏", Keys: KeysOf(SidebarToggle), Checked: ctx.Sidebar, Disabled: noWorkspace, Run: a.ToggleSidebar},
+		{ID: "view.panel", Menu: "view", Group: 3, Title: "底部面板", Keys: KeysOf(PaneTerminal), Checked: ctx.Panel, Disabled: noWorkspace, Run: a.TogglePanel},
+		{ID: "view.aux", Menu: "view", Group: 3, Title: "对话面板", Keys: KeysOf(PaneToggleArea), Checked: ctx.Aux, Disabled: noWorkspace, Run: a.ToggleAux},
+		{ID: "view.wordWrap", Menu: "view", Group: 4, Title: "自动换行", Keywords: []string{"wrap"}, Checked: ctx.CodeWrap, Run: a.ToggleCodeWrap},
+		{ID: "view.minimap", Menu: "view", Group: 4, Title: "小地图", Keywords: []string{"minimap"}, Checked: ctx.Minimap, Run: a.ToggleMinimap},
+		{ID: "view.markdownPreview", Menu: "view", Group: 4, Title: "切换 Markdown 预览", Keywords: []string{"markdown", "preview", "渲染", "源码"}, Disabled: !ctx.IsMarkdown, Run: a.ToggleMarkdownPreview},
+
+		{ID: "go.back", Menu: "go", Group: 1, Title: "返回", Keys: KeysOf(NavBack), Keywords: []string{"后退", "back"}, Disabled: noWorkspace || !ctx.CanBack, Run: a.NavBack},
+		{ID: "go.forward", Menu: "go", Group: 1, Title: "前进", Keys: KeysOf(NavForward), Keywords: []string{"forward"}, Disabled: noWorkspace || !ctx.CanForward, Run: a.NavForward},
+		{ID: "go.file", Menu: "go", Group: 2, Title: "转到文件", Keys: KeysOf(FilePicker), Keywords: []string{"跳转", "文件"}, Disabled: noWorkspace, Run: a.OpenFilePicker},
+		{ID: "go.line", Menu: "go", Group: 2, Title: "转到行", Keys: "ctrl+g", Keywords: []string{"跳转行", "goto line"}, Disabled: noEditor, Run: editor("editor.action.gotoLine")},
+
+		{ID: "run.file", Menu: "run", Group: 1, Title: runFile, Keys: KeysOf(FileRun), Keywords: []string{"脚本", "run"}, Disabled: noWorkspace || len(ctx.FileScripts) == 0, Run: func() {
+			if len(ctx.FileScripts) > 0 {
+				a.RunFileScript(ctx.FileScripts[0])
+			}
+		}},
+	}
+	for _, sc := range ctx.WorkspaceScripts {
+		keywords := []string{"任务", "脚本"}
+		badge, ok := ScriptSourceLabels[sc.GetSource()]
+		if ok {
+			keywords = append(keywords, badge)
+		}
+		cmds = append(cmds, IdeCommand{ID: "run.script:" + sc.GetId(), Menu: "run", Group: 2, Title: "运行 " + sc.GetName(), Hint: sc.GetCommand(), Badge: badge,
+			Keywords: keywords, Run: func() { a.RunWorkspaceScript(sc) }})
+	}
+	if len(ctx.WorkspaceScripts) == 0 {
+		cmds = append(cmds, IdeCommand{ID: "run.task", Menu: "run", Group: 2, Title: "运行任务", Disabled: true, NoPalette: true, Run: func() {}})
+	}
+	return append(cmds,
+		IdeCommand{ID: "terminal.new", Menu: "terminal", Group: 1, Title: "新建终端", Keys: KeysOf(TerminalNew), Disabled: noWorkspace, Run: a.NewTerminal},
+		IdeCommand{ID: "terminal.toggle", Menu: "terminal", Group: 1, Title: "切换终端面板", Keys: KeysOf(PaneTerminal), Disabled: noWorkspace, Run: a.TogglePanel},
+		IdeCommand{ID: "help.shortcuts", Menu: "help", Group: 1, Title: "快捷键", Keys: KeysOf(ShortcutsShow), Run: a.OpenShortcuts},
+		IdeCommand{ID: "help.settings", Menu: "help", Group: 1, Title: "设置", Keys: KeysOf(SettingsOpen), Keywords: []string{"偏好", "选项"}, Run: a.OpenSettings},
+		IdeCommand{ID: "help.settingsJson", Menu: "help", Group: 1, Title: "打开 settings.json", Keywords: []string{"settings.json", "json", "偏好", "配置"}, Disabled: noWorkspace, Run: a.OpenSettingsJSON},
+	)
+}

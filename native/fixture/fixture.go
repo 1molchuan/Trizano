@@ -162,11 +162,6 @@ func (a *actions) connect() {
 	m.Stream.Set(state.Live)
 }
 
-func (a *actions) Open(key state.SessionKey) {
-	a.m.Open.Set(key)
-	a.load(key)
-}
-
 // Watch loads the timeline as the frame ends, so that a view's body may
 // call it. The fixture's timelines stay loaded.
 func (a *actions) Watch(key state.SessionKey) func() {
@@ -524,7 +519,7 @@ func (s sessions) DeleteSession(_ context.Context, req *nodev1.DeleteSessionRequ
 	return &nodev1.DeleteSessionResponse{}, nil
 }
 
-// GetSessionView answers with the timeline as Open loads it.
+// GetSessionView answers with the timeline as Watch loads it.
 func (s sessions) GetSessionView(_ context.Context, req *nodev1.GetSessionViewRequest) (*nodev1.GetSessionViewResponse, error) {
 	se := s.a.m.Session(state.KeyOf(s.n.ID, req.GetName()))
 	t := s.a.load(se.Key)

@@ -28,20 +28,22 @@ type recorder struct {
 func (r *recorder) Send(_ state.SessionKey, text string) { r.sent = append(r.sent, text) }
 func (r *recorder) Interrupt(key state.SessionKey)       { r.interrupted = append(r.interrupted, key) }
 
-func setup(t *testing.T, w float32) (*ui.Tester, *state.App, *recorder) {
+// setup shows the composer of the session key holds, s1 at first, made
+// anew as it changes, as the window's session page does.
+func setup(t *testing.T, w float32) (*ui.Tester, *state.App, *recorder, *ui.Signal[state.SessionKey]) {
 	m := state.New()
 	rec := &recorder{}
+	key := ui.NewSignal(s1)
 	tt := ui.NewTester(func() {
 		theme.Use()
 		rec.Actions = fixture.NewInstant(m)
-		rec.Open(s1)
-		composer.View(m, rec)
+		ui.DynamicOn(key.Get, func(k state.SessionKey) { composer.View(m, rec, k) })
 	}, w, 400)
 	tt.SetLocale(theme.Locale)
 	if err := tt.Focus("消息"); err != nil {
 		t.Fatal(err)
 	}
-	return tt, m, rec
+	return tt, m, rec, key
 }
 
 func field(tt *ui.Tester) ui.AccessInfo {
@@ -50,7 +52,7 @@ func field(tt *ui.Tester) ui.AccessInfo {
 }
 
 func TestEnterSendsTrimmedAndShiftEnterBreaksLine(t *testing.T) {
-	tt, _, rec := setup(t, 800)
+	tt, _, rec, _ := setup(t, 800)
 	tt.Type("  你好\n")
 	tt.Key(ui.Shift, ui.KeyEnter)
 	tt.Type("第二行  ")
@@ -69,7 +71,7 @@ func TestEnterSendsTrimmedAndShiftEnterBreaksLine(t *testing.T) {
 }
 
 func TestEnterDuringCompositionConfirmsTheCandidate(t *testing.T) {
-	tt, _, rec := setup(t, 800)
+	tt, _, rec, _ := setup(t, 800)
 	tt.Compose("nihao", 5)
 	tt.Key(0, ui.KeyEnter)
 	if len(rec.sent) != 0 {
@@ -83,29 +85,29 @@ func TestEnterDuringCompositionConfirmsTheCandidate(t *testing.T) {
 }
 
 func TestStopOnlyWhileRunning(t *testing.T) {
-	tt, m, rec := setup(t, 800)
+	tt, _, rec, key := setup(t, 800)
 	if _, ok := tt.Find("停止"); ok {
 		t.Fatal("stop shows on an idle session")
 	}
-	rec.Open(s2)
+	key.Set(s2)
 	tt.Frame()
 	if err := tt.Click("停止"); err != nil {
 		t.Fatal(err)
 	}
-	if len(rec.interrupted) != 1 || rec.interrupted[0] != s2 || m.Open.Peek() != s2 {
+	if len(rec.interrupted) != 1 || rec.interrupted[0] != s2 {
 		t.Fatalf("interrupted %v", rec.interrupted)
 	}
 }
 
 func TestDraftsStayWithTheirSession(t *testing.T) {
-	tt, _, rec := setup(t, 800)
+	tt, _, _, key := setup(t, 800)
 	tt.Type("草稿")
-	rec.Open(s2)
+	key.Set(s2)
 	tt.Frame()
 	if v := field(tt).Value; v != "" {
 		t.Fatalf("s2 shows %q", v)
 	}
-	rec.Open(s1)
+	key.Set(s1)
 	tt.Frame()
 	if v := field(tt).Value; v != "草稿" {
 		t.Fatalf("s1 shows %q", v)
@@ -113,7 +115,7 @@ func TestDraftsStayWithTheirSession(t *testing.T) {
 }
 
 func TestReadOnlySessionTakesNoText(t *testing.T) {
-	tt, m, _ := setup(t, 800)
+	tt, m, _, _ := setup(t, 800)
 	se := m.Nodes.Peek()[0].Sessions.Peek()[0]
 	info := proto.Clone(se.Info.Peek()).(*nodev1.Session)
 	info.ReadOnly = true
@@ -125,7 +127,7 @@ func TestReadOnlySessionTakesNoText(t *testing.T) {
 }
 
 func TestEnterBreaksLineInNarrowWindow(t *testing.T) {
-	tt, _, rec := setup(t, 390)
+	tt, _, rec, _ := setup(t, 390)
 	tt.Type("一")
 	tt.Key(0, ui.KeyEnter)
 	if len(rec.sent) != 0 || field(tt).Value != "一\n" {
