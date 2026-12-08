@@ -1,7 +1,8 @@
 package workspace
 
-// The cases of web/src/lib/paths.test.ts, fuzzy.test.ts and
-// components/workspaceBrowser.test.ts, one test each.
+// The cases of web/src/lib/paths.test.ts and
+// components/workspaceBrowser.test.ts, one test each; those of fuzzy.test.ts
+// are in the fuzzy package.
 
 import (
 	"slices"
@@ -44,39 +45,6 @@ func TestPathCrumbs(t *testing.T) {
 		if got := pathCrumbs(c.path, c.windows); !slices.Equal(got, c.want) {
 			t.Errorf("pathCrumbs(%q, %v) = %v, want %v", c.path, c.windows, got, c.want)
 		}
-	}
-}
-
-func TestFuzzyMatchesASubsequenceIgnoringCaseAndSpaces(t *testing.T) {
-	for _, c := range []struct {
-		query, text string
-		want        []int
-	}{{"ABC", "a-b-c", []int{0, 2, 4}}, {"终端 字号", "终端 · 字号", []int{0, 1, 5, 6}}} {
-		if m, ok := fuzzyMatch(c.query, c.text); !ok || !slices.Equal(m.positions, c.want) {
-			t.Errorf("fuzzyMatch(%q, %q) = %v %v, want %v", c.query, c.text, m, ok, c.want)
-		}
-	}
-	if _, ok := fuzzyMatch("acb", "abc"); ok {
-		t.Error("acb matched abc")
-	}
-}
-
-func TestFuzzyMatchesEverythingWithAnEmptyQuery(t *testing.T) {
-	if m, ok := fuzzyMatch("", "x"); !ok || m.score != 0 || len(m.positions) != 0 {
-		t.Errorf("fuzzyMatch(\"\", x) = %v %v", m, ok)
-	}
-}
-
-func TestFuzzyPrefersRunsWordStartsAndTheFileName(t *testing.T) {
-	score := func(q, text string) int { m, _ := fuzzyMatch(q, text); return m.score }
-	if score("main", "src/main.go") <= score("main", "m/a/i/n.go") {
-		t.Error("a run does not beat scattered letters")
-	}
-	if score("fb", "fooBar") <= score("fb", "fobar") {
-		t.Error("a word start does not beat the middle of a word")
-	}
-	if m, _ := fuzzyMatch("main", "main/src/main.go"); !slices.Equal(m.positions, []int{9, 10, 11, 12}) {
-		t.Errorf("positions %v", m.positions)
 	}
 }
 

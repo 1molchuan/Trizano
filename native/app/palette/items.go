@@ -9,6 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/fuzzy"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
@@ -66,8 +67,8 @@ func search(items []*item, query string) []hit {
 	}
 	var out []hit
 	for _, it := range items {
-		if m, ok := fuzzy(query, it.title); ok {
-			out = append(out, hit{it, float64(m.score), m.positions})
+		if m, ok := fuzzy.Find(query, it.title); ok {
+			out = append(out, hit{it, float64(m.Score), m.Positions})
 			continue
 		}
 		// Hints and keywords find an item too, below the title hits.
@@ -76,8 +77,8 @@ func search(items []*item, query string) []hit {
 			if text == "" {
 				continue
 			}
-			if m, ok := fuzzy(query, text); ok {
-				best = max(best, m.score)
+			if m, ok := fuzzy.Find(query, text); ok {
+				best = max(best, m.Score)
 			}
 		}
 		if best >= 0 {

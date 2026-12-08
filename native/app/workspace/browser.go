@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/1molchuan/trizano/native/app/fuzzy"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
@@ -160,8 +161,8 @@ func rankDirectories(entries []*nodev1.DirectoryEntry, query string) []ranked {
 			all = append(all, scored{ranked{e, span(word)}, tier, 0})
 			continue
 		}
-		if m, ok := fuzzyMatch(string(q), e.GetName()); ok {
-			all = append(all, scored{ranked{e, m.positions}, 2, m.score})
+		if m, ok := fuzzy.Find(string(q), e.GetName()); ok {
+			all = append(all, scored{ranked{e, m.Positions}, 2, m.Score})
 		}
 	}
 	slices.SortStableFunc(all, func(a, b scored) int {
@@ -185,7 +186,7 @@ func hasPrefixAt(s, prefix []rune, at int) bool {
 }
 
 // wordStart is where a word of name starting with q, in lower case, starts,
-// as fuzzyMatch tells words: after "-", "_", ".", a space, or at a capital
+// as fuzzy.Find tells words: after "-", "_", ".", a space, or at a capital
 // after a small letter. -1 when none does.
 func wordStart(name string, q []rune) int {
 	orig := []rune(name)
