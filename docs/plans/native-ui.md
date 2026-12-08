@@ -68,6 +68,15 @@ native/                      独立 Go 模块，replace ../server（用 server/g
 | M1 | Markdown 全功能：文件/终端/子智能体跳转回调、代码块操作、数学、表格、图片与灯箱、mermaid（见 §6） | `Markdown.tsx`、`ImageLightbox.tsx`、`lib/highlight.ts` | F1、K2 |
 | V1 | 对拍台：同一个带假智能体的临时 hub，脚本登录后分别打开 `/` 与 `/native/`，固定视口与深浅色截图并排 | — | B1 |
 
+不含界面的逻辑先行（G，与基础阶段并行，只搬纯函数和状态机，网页的 `*.test.ts` 用例逐条对应）：
+
+| 包 | 内容 | 对应网页 | 供谁用 |
+|---|---|---|---|
+| G1 | 时间线工作日志分组 | `lib/workLog.ts` | C2a |
+| G2 | 会话列表的分组、排序、视图状态、归档撤销 | `sidebar/model.ts`、`view.ts`、`archiveUndo.ts` | C1 |
+| G3 | 分栏树与面板状态 | `state/split.ts`、`panes.ts` | P1 |
+| G4 | diff 解析、词级差异、提交图布局、共用的 Git 状态模块 | `lib/diff.ts`、`wordDiff.ts`、`commitGraph.ts`、`git.ts` | P2、C4、C3b |
+
 ### 阶段 1：核心
 
 | 包 | 内容 | 对应网页 | 行数 |
