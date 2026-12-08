@@ -10,6 +10,7 @@ package review
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -191,6 +192,35 @@ func (r *Reviews) AcceptUnreviewed(scope state.Scope, node, workspace string, be
 			r.Put(node, workspace, res.GetReview())
 		}
 		done(err)
+	})
+}
+
+// Settle accepts or rejects every file awaiting review of the workspace
+// (the review bar's 全部接受 and 全部拒绝), and tells done whether it did; a
+// failure goes to App.Report.
+func (r *Reviews) Settle(scope state.Scope, node, workspace string, reject bool, done func(ok bool)) {
+	var rv *nodev1.Review
+	title := "全部接受失败"
+	if reject {
+		title = "全部拒绝失败"
+	}
+	scope.Do(func(ctx context.Context) error {
+		c := r.act.Node(node).Review
+		if reject {
+			res, err := c.RejectFiles(ctx, &nodev1.RejectFilesRequest{Workspace: workspace})
+			rv = res.GetReview()
+			return err
+		}
+		res, err := c.AcceptFiles(ctx, &nodev1.AcceptFilesRequest{Workspace: workspace})
+		rv = res.GetReview()
+		return err
+	}, func(err error) {
+		if err != nil {
+			r.m.Report(fmt.Errorf("%s：%w", title, err))
+		} else {
+			r.Put(node, workspace, rv)
+		}
+		done(err == nil)
 	})
 }
 

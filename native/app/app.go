@@ -7,6 +7,7 @@ package app
 import (
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -15,8 +16,11 @@ import (
 	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/editor"
+	"github.com/1molchuan/trizano/native/app/gitpane"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
+	"github.com/1molchuan/trizano/native/app/knowledge"
+	"github.com/1molchuan/trizano/native/app/knowledgepane"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/machines"
 	"github.com/1molchuan/trizano/native/app/markdown"
@@ -28,14 +32,17 @@ import (
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/seen"
+	"github.com/1molchuan/trizano/native/app/servicespane"
 	"github.com/1molchuan/trizano/native/app/session"
 	"github.com/1molchuan/trizano/native/app/session/scripts"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/settingsui"
 	"github.com/1molchuan/trizano/native/app/sidebar"
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
+	"github.com/1molchuan/trizano/native/app/sidechat"
 	"github.com/1molchuan/trizano/native/app/stage"
 	"github.com/1molchuan/trizano/native/app/store"
+	"github.com/1molchuan/trizano/native/app/taskspane"
 	"github.com/1molchuan/trizano/native/app/terminal"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline"
@@ -190,6 +197,9 @@ func View(m *state.App, act state.Actions) {
 	}
 	// Going somewhere closes the drawer, as the web's AppSidebar does.
 	ui.Watch(n.Current, func(nav.Route, nav.Route) { sh.drawer.Set(false) })
+	knowledge.Keep(m, act)
+	kh := knowledgeHooks(c, n)
+	knowledgepane.Register(kh)
 
 	ui.WatchFunc(m.Failure.Get, func(err, _ error) {
 		if err != nil {
@@ -265,6 +275,7 @@ func View(m *state.App, act state.Actions) {
 	})
 	// The desktop's shell is still to come (D1).
 	editor.Host(m, act, editor.Hooks{ReloadScripts: scripts.Of(m).Reload, Dirty: func(bool) {}})
+	knowledgepane.Host(m, act, kh)
 }
 
 // pickFile opens the file picker over the workspace of the session or of the
@@ -321,6 +332,15 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 		Away: func() bool { return !sh.beside() }, Open: sh.open.Get, Fold: sh.open.Set,
 		Trigger: sh.trigger, Drawer: sh.drawer.Set,
 	}
+	installPanes(c)
+	gitpane.Register(gitpane.Hooks{
+		Annotate: func(p panes.Props, id, snippet, note string) {
+			annotations.Add(p.Scope, id, snippet, note, nil)
+			at, _, _ := strings.Cut(snippet, "\n")
+			toast.Show(c, toast.Toast{Title: "已加入批注栏", Description: at, Tone: toast.Success, Duration: 2 * time.Second})
+		},
+		OpenIn: func(string, string, int) { migrating(c) },
+	})
 	return stage.Hooks{
 		Hooks: panes.Hooks{
 			Sidebar: side,
@@ -349,13 +369,16 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 				OpenSubagent: open,
 				Handoff:      func(se *state.Session, agent string) { session.Handoff(c, se.Key, 0, agent, nil) },
 				ShowContext:  func(se *state.Session) { session.ToggleContext(c, se.Key) },
+				Dock:         func(se *state.Session) (func() bool, func()) { return gitpane.Dock(m, act, se) },
 			})
 			// Over the input, in the web's order: what runs and the turn's
-			// steps, then the quotes taken of the conversation.
+			// steps, then the quotes taken of the conversation, then the knowledge
+			// pinned.
 			docks := slots.Above
 			slots.Above = func(se *state.Session) {
 				docks(se)
 				timeline.Dock(se)
+				knowledgepane.Pinned(m, se)
 			}
 			of := sh.timelineHooks(c, key)
 			hooks := composer.Hooks{
@@ -464,13 +487,48 @@ func (sh *shell) sidebarHooks(c *ui.Context) sidebar.Hooks {
 			return sh.drawer.Get()
 		},
 		OpenIn:    func(node, path string) { session.OpenPath(c, node, path) },
-		Knowledge: func(string, *nodev1.Workspace) { later() },
+		Knowledge: func(node string, ws *nodev1.Workspace) { openKnowledge(sh.m, sh.nav, node, ws) },
 		Import: func(node string, ws *nodev1.Workspace) {
 			session.ImportNative(c, node, ws.GetName(), ws.GetTitle(), nil)
 		},
 		Scripts:        func(node string, ws *nodev1.Workspace) { session.EditScripts(c, node, ws, false) },
 		TerminalWindow: func(string, string) { later() },
 	}
+}
+
+// installPanes gives the side panes what they ask of the other panes; the
+// panes and dialogs still to come say so.
+func installPanes(c *ui.Context) {
+	later := func() { migrating(c) }
+	noMedia := func(panes.Props, string, bool) string { return "" }
+	ps := panes.Use()
+	// A command goes to the terminal of the session's workspace, as the
+	// timeline's do.
+	run := func(p panes.Props, command string, insert bool) {
+		mode := layout.CommandRun
+		if insert {
+			mode = layout.CommandInsert
+		}
+		ps.RunTerminalCommand(p.Scope, p.WsKey(), command, mode)
+	}
+	taskspane.Install(taskspane.Hooks{
+		OpenFile:   func(panes.Props, string, int) { later() },
+		RunCommand: run,
+		Media:      noMedia,
+	})
+	sidechat.Install(sidechat.Hooks{
+		OpenFile:   func(panes.Props, string, int) { later() },
+		RunCommand: run,
+		Media:      noMedia,
+		// The panel of what the side agent asks is the composer's, still to come.
+		Prompt: sidechat.Prompt{Pending: func(*state.Session) bool { return false }, Attached: func(*state.Session, string) {}},
+	})
+	servicespane.Install(servicespane.Hooks{
+		OpenInBrowser: func(_ panes.Props, _, _, _ string, done func()) {
+			later()
+			done()
+		},
+	})
 }
 
 // timelineHooks are what a session's timeline asks of the window's other
@@ -490,7 +548,7 @@ func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hoo
 			}
 			return ""
 		},
-		AskSide:  func(string, string) { later() },
+		AskSide:  func(item, quote string) { sidechat.Ask(ps, scopeOf(key), item, quote) },
 		OpenFile: func(string, int) { later() },
 		// A command goes to the terminal of the session's workspace, run
 		// there or put there unrun.
@@ -503,9 +561,9 @@ func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hoo
 		},
 		Fork:        func(turn int) { session.Fork(c, key, int32(turn), show) },
 		Handoff:     func(turn int) { session.Handoff(c, key, int32(turn), "", nil) },
-		ShowChanges: later,
+		ShowChanges: func() { ps.Open(scopeOf(key), layout.Diff) },
 		ShowPrompt:  func(item string) { composer.ShowPrompt(key, item) },
 		OpenGraph:   func(*nodev1.DiscussionGraph) { later() },
-		OpenPlan:    func(string, string) { later() },
+		OpenPlan:    func(ws, plan string) { knowledgepane.Open(sh.m, key, ws, knowledge.Plans, plan) },
 	}
 }

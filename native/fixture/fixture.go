@@ -53,8 +53,6 @@ type actions struct {
 	reloads []*func(string, bool)
 	// watched counts the views that watch each timeline.
 	watched map[state.SessionKey]int
-	// branch is the branch every work tree has checked out.
-	branch string
 	// systems are the nodes' SystemServices, by node id (machines.go).
 	systems map[string]*System
 	// Tick is the pause between the chunks of a streamed reply; zero sends
@@ -77,6 +75,22 @@ type actions struct {
 	devices   []*hubv1.Device
 	plugins   []*hubv1.NotifyPlugin
 	signedOut bool
+	// lores are the nodes' project knowledge (knowledge.go).
+	lores map[string]*lore
+	// ports are the nodes' listening ports (ports.go), and async whether
+	// calls run off the main thread (Async).
+	ports ports
+	async bool
+	// outputs are what GetTaskOutput answers, and stopped the tasks StopTask
+	// was asked to stop.
+	outputs     map[string]taskOutput
+	stopped     []string
+	stopFailure error
+	// withdrawn is the message an interrupt takes back, if any.
+	withdrawn *nodev1.UserMessage
+	// repo is Mac mini's trizano repository, made as it is first asked
+	// (git.go).
+	repo *repo
 }
 
 // stored is an attachment uploaded to the fixture's nodes.
@@ -96,7 +110,7 @@ func NewInstant(m *state.App) state.Actions { return fill(m, 0) }
 func fill(m *state.App, tick time.Duration) state.Actions {
 	ctx, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
-	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, prices: slices.Clone(builtinPrices), watched: map[state.SessionKey]int{}, whole: map[string]*nodev1.Item{}, stored: map[string]stored{}, branch: "main", earlier: map[state.SessionKey][]*state.Item{}, disk: newDisk(),
+	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, prices: slices.Clone(builtinPrices), watched: map[state.SessionKey]int{}, whole: map[string]*nodev1.Item{}, stored: map[string]stored{}, earlier: map[state.SessionKey][]*state.Item{}, disk: newDisk(),
 		devices: sampleDevices(time.Now()), plugins: samplePlugins()}
 	// A hub's samples arrive as the stream connects. A watch's apply, which
 	// runs at once, writes them, as a view's body may not.
@@ -209,6 +223,9 @@ func (a *actions) connect() {
 	s1, s2 := mac.Sessions.Peek()[0].Info.Peek(), mac.Sessions.Peek()[1]
 	s1.Model, s1.Mode, s1.Options, s1.Context = "opus", "ask", map[string]string{"effort": "high"}, Context
 	s2.Info.Peek().TurnStartTime = timestamppb.New(now.Add(-134 * time.Second))
+	// s1 has a note and a plan of its workspace pinned, and a note since
+	// deleted, which shows nowhere.
+	mac.Sessions.Peek()[0].Info.Peek().KnowledgePins = []string{trizn + "/notes/n1", trizn + "/plans/native-ui", trizn + "/notes/gone"}
 	mac.Agents.Set([]*nodev1.Agent{claude, codex, antigravity})
 	vps.Agents.Set([]*nodev1.Agent{claude, opencode})
 	home.Agents.Set([]*nodev1.Agent{claude, codex})
@@ -227,6 +244,31 @@ func (a *actions) connect() {
 	})})
 	mac.Settings.Set(&nodev1.NodeSettings{TitleInstructions: "用简洁中文，以动词开头"})
 	vps.Settings.Set(&nodev1.NodeSettings{DisableAutoTitle: true})
+	// What s2 ran before: a test that passed, one that failed and a server
+	// stopped by hand, with the output the first one left.
+	mac.Tasks.Set(append(mac.Tasks.Peek(),
+		state.NewNamed(&nodev1.Task{
+			Name: "sessions/s2/tasks/k3", Kind: nodev1.TaskKind_TASK_KIND_SHELL, Title: "go vet ./...", Summary: "没有发现问题",
+			State: nodev1.TaskState_TASK_STATE_COMPLETED, Background: true, CreateTime: timestamppb.New(now.Add(-20 * time.Minute)), EndTime: timestamppb.New(now.Add(-19 * time.Minute)),
+		}),
+		state.NewNamed(&nodev1.Task{
+			Name: "sessions/s2/tasks/k4", Kind: nodev1.TaskKind_TASK_KIND_SHELL, Title: "pnpm build", Summary: "构建失败：退出码 1",
+			State: nodev1.TaskState_TASK_STATE_FAILED, Background: true, CreateTime: timestamppb.New(now.Add(-15 * time.Minute)), EndTime: timestamppb.New(now.Add(-14*time.Minute - 30*time.Second)),
+		}),
+		state.NewNamed(&nodev1.Task{
+			Name: "sessions/s2/tasks/k5", Kind: nodev1.TaskKind_TASK_KIND_SHELL, Title: "vite dev server",
+			State: nodev1.TaskState_TASK_STATE_STOPPED, Background: true, CreateTime: timestamppb.New(now.Add(-40 * time.Minute)), EndTime: timestamppb.New(now.Add(-30 * time.Minute)),
+		})))
+	a.outputs = map[string]taskOutput{
+		"sessions/s2/tasks/k1": {text: "=== RUN   TestSession\n\x1b[32m--- PASS\x1b[0m: TestSession (0.12s)\n=== RUN   TestSync\n"},
+		"sessions/s2/tasks/k3": {text: "ok  \tgithub.com/1molchuan/trizano/server/hub\t0.8s\n"},
+	}
+	// The servers the nodes listen with.
+	a.ports.of("mac-mini").list = []*nodev1.ListeningPort{
+		{Port: 5733, Pid: 4821, Process: "node", Cwd: "/Users/me/trizano/web", Workspace: "workspaces/trizano", Name: "Trizano · Vite"},
+		{Port: 47900, Pid: 4790, Process: "trizano-carbon", Cwd: "/Users/me/trizano", Workspace: "workspaces/trizano", Name: ":47900"},
+		{Port: 8080, Pid: 5110, Process: "python3", Cwd: "/Users/me/projects/alpha/", Name: "alpha"},
+	}
 	mac.RateLimits.Set(macLimits(now))
 	vps.RateLimits.Set(vpsLimits(now))
 	m.Nodes.Set(append([]*state.Node{mac, vps, home}, a.machines(mac, vps, home, now)...))
@@ -575,14 +617,14 @@ func (images) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(&b), Request: req}, nil
 }
 
-// Node answers the calls views make of a node's sessions, workspaces and
-// files from the model, changing it as the node's events would, those of
+// Node answers the calls views make of a node's sessions, workspaces,
+// files and knowledge from the model, changing it as the node's events would, those of
 // its usage service that tell its agents' limits, and the update of its
 // settings. The other clients, and the other methods of these, panic when
 // called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{URL: HubURL + "/nodes/" + id, Agents: agents{n: n}, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{a: a, n: n}, Review: review{a: a, n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}, Git: gitService{branch: &a.branch}, System: system{SystemServiceClient: a.systems[id].client, n: n}}
+	return &state.NodeClients{URL: HubURL + "/nodes/" + id, Agents: agents{n: n}, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{a: a, n: n}, Knowledge: knowledge{a: a, n: n}, Review: review{a: a, n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}, Ports: a.portsClient(id), Git: gitService{a: a}, System: system{SystemServiceClient: a.systems[id].client, n: n}}
 }
 
 // RoundTrip is the hub's HTTP for the nodes' attachments: a POST to
@@ -624,7 +666,8 @@ func (a *actions) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // scope is the Scope of a component: fn runs at once, on the main thread,
 // as the fixture's clients answer from memory, and done right after it
-// unless the answer signed the model out.
+// unless the answer signed the model out; after Async, off the main thread
+// as a hub's do.
 type scope struct {
 	a   *actions
 	ctx context.Context
@@ -639,6 +682,21 @@ func (a *actions) Scope() state.Scope {
 func (s scope) Do(fn func(ctx context.Context) error, done func(err error)) func() {
 	ctx, cancel := context.WithCancel(s.ctx)
 	epoch := s.a.m.Epoch.Peek()
+	if s.a.async {
+		go func() {
+			err := fn(ctx)
+			s.a.c.Post(func() {
+				switch {
+				case ctx.Err() != nil:
+				case done != nil:
+					done(err)
+				case err != nil:
+					s.a.m.Report(err)
+				}
+			})
+		}()
+		return cancel
+	}
 	err := fn(ctx)
 	switch {
 	case s.a.m.Epoch.Peek() != epoch:
@@ -764,6 +822,9 @@ func (s sessions) UpdateSession(_ context.Context, req *nodev1.UpdateSessionRequ
 	if req.Pinned != nil {
 		info.Pinned = req.GetPinned()
 	}
+	if req.KnowledgePins != nil {
+		info.KnowledgePins = req.GetKnowledgePins().GetNames()
+	}
 	if req.Archived != nil {
 		info.ArchiveTime = nil
 		if req.GetArchived() {
@@ -856,7 +917,7 @@ func (s sessions) SendMessage(_ context.Context, req *nodev1.SendMessageRequest)
 // Interrupt stops the turn and keeps it.
 func (s sessions) Interrupt(_ context.Context, req *nodev1.InterruptRequest) (*nodev1.InterruptResponse, error) {
 	s.a.Interrupt(state.KeyOf(s.n.ID, req.GetSession()))
-	return &nodev1.InterruptResponse{}, nil
+	return &nodev1.InterruptResponse{WithdrawnMessage: s.a.withdrawn}, nil
 }
 
 // unqueue takes a message out of a session's queue, and returns it and

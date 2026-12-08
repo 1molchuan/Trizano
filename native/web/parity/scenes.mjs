@@ -84,6 +84,34 @@ const editorScenes = [
   },
 }));
 
+// knowledge opens the knowledge's session and its knowledge pane, by its
+// shortcut, and returns the driver.
+async function knowledge(d) {
+  await d.open("项目知识");
+  await d.page.keyboard.press("Control+Alt+K");
+  await d.see("Windows 锁文件方案");
+  await d.still();
+  return d;
+}
+
+// webTab and nativeTab click a view's tab of the knowledge, whose words the
+// capsules over the composer share.
+async function webTab(w, label) {
+  await w.page.getByRole("tab", { name: new RegExp(`^${label}`) }).click();
+  await w.still();
+}
+
+// A phone's tabs scroll sideways, as Playwright's click scrolls the web's
+// into view.
+async function nativeTab(n, label) {
+  const tab = async () => (await n.ask("tree")).nodes.find((x) => x.role === "tab" && x.label === label);
+  await n.ask("act", { id: (await tab()).id, action: "scrollIntoView" });
+  await n.still();
+  const { bounds: b } = await tab();
+  await n.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await n.still();
+}
+
 export default [
   {
     name: "signin",
@@ -677,6 +705,126 @@ export default [
     },
   },
   {
+    name: "tasks-empty",
+    title: "后台任务窗格（快捷键），没有任务",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+Shift+B");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+Shift+B");
+      await n.still();
+    },
+  },
+  {
+    name: "tasks",
+    title: "后台任务窗格：一个后台命令",
+    web: async (w) => {
+      await w.open("后台任务");
+      await w.page.keyboard.press("Control+Shift+B");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("后台任务");
+      await n.page.keyboard.press("Control+Shift+B");
+      await n.still();
+    },
+  },
+  {
+    name: "tasks-open",
+    title: "后台任务窗格：展开命令，看它的输出",
+    web: async (w) => {
+      await w.open("后台任务");
+      await w.page.keyboard.press("Control+Shift+B");
+      await w.click("Run the dev server in the background");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("后台任务");
+      await n.page.keyboard.press("Control+Shift+B");
+      await n.click("Run the dev server in the background");
+      await n.still();
+    },
+  },
+  {
+    name: "tasks-agents",
+    title: "后台任务窗格：两个后台子智能体，展开一个",
+    web: async (w) => {
+      await w.open("后台子智能体");
+      await w.page.keyboard.press("Control+Shift+B");
+      await w.click("Scan backend");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("后台子智能体");
+      await n.page.keyboard.press("Control+Shift+B");
+      await n.click("Scan backend");
+      await n.still();
+    },
+  },
+  {
+    name: "sidechat",
+    title: "侧栏对话窗格（快捷键），还没有对话",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+Shift+K");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+Shift+K");
+      await n.still();
+    },
+  },
+  {
+    name: "sidechat-bound",
+    title: "侧栏对话窗格：对话着改文件的会话",
+    web: async (w) => {
+      await w.bindSide("置顶的会话", "改文件");
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+Shift+K");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.bindSide("置顶的会话", "改文件");
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+Shift+K");
+      await n.still();
+    },
+  },
+  {
+    name: "sidechat-prompt",
+    title: "侧栏对话窗格：对话着有提问的会话",
+    web: async (w) => {
+      await w.bindSide("置顶的会话", "提问");
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+Shift+K");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.bindSide("置顶的会话", "提问");
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+Shift+K");
+      await n.still();
+    },
+  },
+  {
+    name: "services",
+    title: "服务窗格（快捷键）：这台机器上监听的端口",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+Shift+V");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+Shift+V");
+      await n.still();
+    },
+  },
+  {
     name: "split",
     title: "向右分屏（快捷键，窄屏只显示一格）",
     web: async (w) => {
@@ -700,6 +848,72 @@ export default [
     native: async (n) => {
       await n.open("置顶的会话");
       await n.open("待批准");
+    },
+  },
+  {
+    name: "knowledge",
+    title: "项目知识窗格（快捷键）：笔记，输入框上方挂接的胶囊",
+    web: (w) => knowledge(w),
+    native: (n) => knowledge(n),
+  },
+  {
+    name: "knowledge-note",
+    title: "项目知识：打开一条笔记",
+    web: async (w) => {
+      await knowledge(w);
+      await w.click("用作业对象管理子进程。");
+      await w.still();
+    },
+    native: async (n) => {
+      await knowledge(n);
+      await n.click("Windows 锁文件方案");
+      await n.still();
+    },
+  },
+  {
+    name: "knowledge-todos",
+    title: "项目知识：项目待办（已完成的沉底，等前置的上锁）",
+    web: async (w) => webTab(await knowledge(w), "项目待办"),
+    native: async (n) => nativeTab(await knowledge(n), "项目待办"),
+  },
+  {
+    name: "knowledge-plans",
+    title: "项目知识：计划列表",
+    web: async (w) => webTab(await knowledge(w), "计划"),
+    native: async (n) => nativeTab(await knowledge(n), "计划"),
+  },
+  {
+    name: "knowledge-plan",
+    title: "项目知识：打开计划（Markdown 与它的待办）",
+    web: async (w) => {
+      await webTab(await knowledge(w), "计划");
+      await w.page.getByText("发版清单").first().click();
+      await w.still();
+    },
+    native: async (n) => {
+      await nativeTab(await knowledge(n), "计划");
+      await n.click("发版清单");
+      await n.still();
+    },
+  },
+  {
+    name: "knowledge-memory",
+    title: "项目知识：记忆与规则",
+    web: async (w) => webTab(await knowledge(w), "记忆与规则"),
+    native: async (n) => nativeTab(await knowledge(n), "记忆与规则"),
+  },
+  {
+    name: "knowledge-search",
+    title: "项目知识：搜索“锁”，高亮命中",
+    web: async (w) => {
+      await knowledge(w);
+      await w.page.getByRole("button", { name: /^搜索 demo-app/ }).first().click();
+      await w.type("锁");
+    },
+    native: async (n) => {
+      await knowledge(n);
+      await n.click("搜索 demo-app");
+      await n.type("锁");
     },
   },
   {
@@ -1442,6 +1656,77 @@ export default [
       await updateMock(n.page);
       await settingsScene("about").native(n, size);
       await n.see("升级 Hub");
+    },
+  },
+  // The Git pane over the session that edited notes.md in demo-app, opened
+  // with its shortcut.
+  ...[
+    { name: "git", title: "Git 窗格：变更（快捷键）" },
+    { name: "git-max", title: "Git 窗格最大化：变更和文件树", keys: ["Control+Alt+E"] },
+    { name: "git-worktrees", title: "Git 窗格：Worktrees", tab: "Worktrees", see: "共 1 个 Worktree" },
+    // The web's commit row is "init"'s, whose subject the sessions' chips
+    // squeeze out; the native one is a button named by it.
+    { name: "git-graph", title: "Git 窗格：提交图", tab: "提交图", see: "main", nativeSee: "init" },
+  ].map((g) => ({
+    name: g.name,
+    title: g.title,
+    web: async (w) => {
+      await w.open("改文件");
+      await w.page.keyboard.press("Control+Shift+G");
+      for (const k of g.keys ?? []) await w.page.keyboard.press(k);
+      await w.page.getByRole("button", { name: "折叠 notes.md" }).first().waitFor();
+      if (g.tab) {
+        await w.page.getByRole("tab", { name: g.tab }).click();
+        await w.see(g.see);
+      }
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("改文件");
+      await n.page.keyboard.press("Control+Shift+G");
+      for (const k of g.keys ?? []) await n.page.keyboard.press(k);
+      await n.see("折叠 notes.md");
+      if (g.tab) {
+        await n.click(g.tab);
+        await n.see(g.nativeSee ?? g.see);
+      }
+      await n.still();
+    },
+  })),
+  {
+    name: "git-staged",
+    title: "Git 窗格：已暂存，没有改动",
+    web: async (w) => {
+      await w.open("改文件");
+      await w.page.keyboard.press("Control+Shift+G");
+      await w.page.getByRole("combobox", { name: "差异范围" }).click();
+      await w.page.getByRole("option", { name: "已暂存" }).click();
+      await w.see("没有已暂存的改动");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("改文件");
+      await n.page.keyboard.press("Control+Shift+G");
+      await n.click("差异范围");
+      await n.click("已暂存");
+      await n.see("没有已暂存的改动");
+      await n.still();
+    },
+  },
+  {
+    name: "git-dock",
+    title: "输入框上方的待审阅栏，展开文件",
+    web: async (w) => {
+      await w.open("改文件");
+      await w.click(/个文件待审阅/);
+      await w.page.getByRole("list", { name: "待审阅文件" }).waitFor();
+      await w.still();
+    },
+    native: async (n) => {
+      await n.open("改文件");
+      await n.click(/个文件待审阅/);
+      await n.see("待审阅文件");
+      await n.still();
     },
   },
 ];

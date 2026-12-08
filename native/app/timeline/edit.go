@@ -200,8 +200,7 @@ func agentTitle(m *state.App, node, agent string) string {
 // The dialog is AlertDialog, as toast.Confirm draws it: centered from sm,
 // max-w-lg rounded-2xl; a sheet at the bottom under it.
 var (
-	dialogScrim  = s.LightDark(s.RGBA(255, 255, 255, 0.48), s.RGBA(0, 0, 0, 0.28))
-	dialogBack   = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(dialogScrim), s.Align(s.Center))
+	dialogBack   = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.DialogScrim), s.Align(s.Center))
 	dialogPanel  = s.Of(s.Width(s.Fill), s.MinWidth(0), s.BorderColor(s.Palette.Border), s.Background(theme.Popover), theme.ShadowLG, s.Overflow(s.Clip))
 	dialogBoxed  = s.Of(s.MaxWidth(512), s.Radius(theme.Radius2XL), s.BorderWidth(1))
 	dialogSheet  = s.Of(s.Radius(theme.Radius2XL, theme.Radius2XL, 0, 0), s.BorderWidth(1, 0, 0, 0))

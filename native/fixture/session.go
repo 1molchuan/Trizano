@@ -1,6 +1,7 @@
 package fixture
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -13,7 +14,6 @@ import (
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
-	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
 )
 
 // What the session page's views ask of a node and of the hub: its title
@@ -55,16 +55,17 @@ func natives(now time.Time) []*nodev1.NativeSession {
 }
 
 // ForkSession makes a session of the same workspace and agent, forked from
-// the one named.
+// the one named, with an empty timeline and the title asked for.
 func (s sessions) ForkSession(_ context.Context, req *nodev1.ForkSessionRequest) (*nodev1.ForkSessionResponse, error) {
 	src := s.a.m.Session(state.KeyOf(s.n.ID, req.GetSession())).Info.Peek()
 	s.a.next++
 	now := timestamppb.Now()
 	info := &nodev1.Session{
-		Name: fmt.Sprintf("sessions/n%d", s.a.next), Workspace: src.GetWorkspace(), Agent: src.GetAgent(), Title: src.GetTitle() + "（分叉）",
+		Name: fmt.Sprintf("sessions/n%d", s.a.next), Workspace: src.GetWorkspace(), Agent: src.GetAgent(), Title: cmp.Or(req.GetTitle(), src.GetTitle()+"（分叉）"),
 		ForkedFrom: src.GetName(), ForkedAtTurn: req.GetCutoffTurn(), State: nodev1.SessionState_SESSION_STATE_IDLE, CreateTime: now, UpdateTime: now,
 	}
 	s.n.PutSession(info)
+	s.a.m.Timeline(state.KeyOf(s.n.ID, info.Name)).Loaded.Set(true)
 	return &nodev1.ForkSessionResponse{Session: info}, nil
 }
 
@@ -122,36 +123,6 @@ func (w workspaces) UpdateWorkspace(_ context.Context, req *nodev1.UpdateWorkspa
 	list[i] = ws
 	w.n.Workspaces.Set(list)
 	return &nodev1.UpdateWorkspaceResponse{Workspace: ws}, nil
-}
-
-// gitService is the GitService of a node of the fixture's: every work tree
-// is on main, a commit ahead, with two files changed.
-type gitService struct {
-	nodev1connect.GitServiceClient
-	branch *string
-}
-
-func (g gitService) status() *nodev1.GitStatus {
-	return &nodev1.GitStatus{
-		Repository: true, Root: "/Users/me/trizano", Branch: *g.branch, Head: "4f2c1a9", Upstream: "origin/" + *g.branch, Ahead: 1, Insertions: 12, Deletions: 3,
-		Files: []*nodev1.GitFile{{Path: "native/app/app.go"}, {Path: "native/app/session/header.go"}},
-	}
-}
-
-func (g gitService) GetGitStatus(context.Context, *nodev1.GetGitStatusRequest) (*nodev1.GetGitStatusResponse, error) {
-	return &nodev1.GetGitStatusResponse{Status: g.status()}, nil
-}
-
-func (g gitService) ListBranches(context.Context, *nodev1.ListBranchesRequest) (*nodev1.ListBranchesResponse, error) {
-	return &nodev1.ListBranchesResponse{Branches: []*nodev1.Branch{
-		{Name: "main", Current: *g.branch == "main"}, {Name: "feat/native-ui", Current: *g.branch == "feat/native-ui"}, {Name: "origin/main", Remote: true},
-	}}, nil
-}
-
-// SwitchBranch checks the branch out, a new one too.
-func (g gitService) SwitchBranch(_ context.Context, req *nodev1.SwitchBranchRequest) (*nodev1.SwitchBranchResponse, error) {
-	*g.branch = req.GetBranch()
-	return &nodev1.SwitchBranchResponse{Status: g.status()}, nil
 }
 
 // orchestration is the hub's OrchestrationService.
