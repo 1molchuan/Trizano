@@ -30,6 +30,8 @@ type actions struct {
 	c    *ui.Context
 	ctx  context.Context
 	next int
+	// fs is what the nodes' directories hold (workspace.go).
+	fs filesystem
 	// Tick is the pause between the chunks of a streamed reply; zero sends
 	// the reply whole, at once, as tests want.
 	tick time.Duration
@@ -391,7 +393,7 @@ func (a *actions) Hub() *state.HubClients { return &state.HubClients{} }
 // other clients, and the other methods of these, panic when called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{Sessions: sessions{a: a, n: n}, Workspaces: workspaces{n: n}}
+	return &state.NodeClients{Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}}
 }
 
 // scope is the Scope of a component: fn runs at once, on the main thread,
@@ -530,14 +532,4 @@ func (s sessions) GetSessionView(_ context.Context, req *nodev1.GetSessionViewRe
 		res.Items = append(res.Items, it.Value.Peek())
 	}
 	return res, nil
-}
-
-// workspaces is the WorkspaceService of a node of the fixture's.
-type workspaces struct {
-	nodev1connect.WorkspaceServiceClient
-	n *state.Node
-}
-
-func (w workspaces) ListWorkspaces(context.Context, *nodev1.ListWorkspacesRequest) (*nodev1.ListWorkspacesResponse, error) {
-	return &nodev1.ListWorkspacesResponse{Workspaces: w.n.Workspaces.Peek()}, nil
 }

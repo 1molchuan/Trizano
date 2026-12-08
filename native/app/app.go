@@ -24,6 +24,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline"
 	"github.com/1molchuan/trizano/native/app/toast"
+	"github.com/1molchuan/trizano/native/app/workspace"
 	"github.com/1molchuan/trizano/native/state"
 )
 
@@ -203,10 +204,30 @@ func View(m *state.App, act state.Actions) {
 	keys.Handle(keys.SessionNext, func() { step(m, n, 1) })
 	keys.Handle(keys.NavBack, n.Back)
 	keys.Handle(keys.NavForward, n.Forward)
+	keys.Handle(keys.FilePicker, func() { pickFile(c, m, n) })
 	keys.Root()
 	overlay.Root()
 	toast.Viewport()
 	toast.Host()
+	workspace.Host(m, act)
+}
+
+// pickFile opens the file picker over the workspace of the session or of the
+// IDE window shown, as the web's FilePicker does. What a picked file opens
+// in is the files pane's and the editor's, which are not here yet.
+func pickFile(c *ui.Context, m *state.App, n *nav.Nav) {
+	r := n.Current()
+	node, ws := r.Node, ""
+	switch {
+	case r.Page == nav.Session && m.Session(r.Key()) != nil:
+		node, ws = r.Key().Node, m.Session(r.Key()).Info.Peek().GetWorkspace()
+	case r.Page == nav.IDE && r.Workspace != "":
+		ws = "workspaces/" + r.Workspace
+	default:
+		toast.Show(c, toast.Toast{Title: "先打开一个会话或项目"})
+		return
+	}
+	workspace.PickFile(c, node, ws, nil, func(string, bool) { toast.Show(c, toast.Toast{Title: "这个功能还在迁移中"}) })
 }
 
 // show makes a page.
