@@ -104,7 +104,6 @@ func fileDialog(c *ui.Context, h *host, r *fileRequest) {
 		}
 		return nil
 	})
-	wide := wideFn(c)
 	overlay.Cover()
 	ui.Overlay(func() {
 		ui.Column().Style(pickBack, s.Dynamic(func() s.Attr { return s.Padding(float32(c.Size().Get().Height)*0.14, 16, 0, 16) })).Modal().OverlayShortcut(0, ui.KeyEscape, close).Children(func() {
@@ -127,7 +126,6 @@ func fileDialog(c *ui.Context, h *host, r *fileRequest) {
 			})
 		})
 	})
-	_ = wide
 }
 
 // searcher is the search box and the files it finds.

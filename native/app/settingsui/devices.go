@@ -9,6 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/dialog"
 	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -132,9 +133,9 @@ func (p *page) addEntry(current string, close func()) {
 			ui.TextInput(v).Placeholder(placeholder).Label(words).Style(monoField, p.field())
 		})
 	}
-	dialog(p.c, "添加入口", close, never, func(wide func() bool) {
-		dialogHeader(wide, "添加入口", "在另一台机器（比如 VPS）上再部署一个入口，作为备用。")
-		dialogPanel(entryForm, func() {
+	dialog.Frame(p.c, dialog.Options{Label: "添加入口", MaxWidth: 512, Close: close}, func(wide func() bool) {
+		dialog.Header(wide, nil, "添加入口", "在另一台机器（比如 VPS）上再部署一个入口，作为备用。")
+		dialog.Panel(entryForm, func() {
 			field("已有入口地址", existing, "https://hub.example.com")
 			field("新入口的对外地址（可选）", next, "https://hub2.example.com")
 			ui.Column().Style(fieldLabel).Children(func() {
@@ -166,7 +167,7 @@ func (p *page) addEntry(current string, close func()) {
 				}).Style(stepLast)
 			})
 		})
-		dialogFooter(wide, func(tall s.Attr) {
+		dialog.Footer(wide, dialog.Touch, nil, func(tall s.Attr) {
 			ui.Button("关闭").Style(theme.Primary, tall).OnClick(close)
 		})
 	})
@@ -276,6 +277,3 @@ func (p *page) attempt(title string, fn func(ctx context.Context) error, done fu
 		}
 	})
 }
-
-// never is a dialog that is never busy.
-func never() bool { return false }

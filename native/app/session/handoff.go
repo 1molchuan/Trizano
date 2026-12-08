@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/agentoptions"
+	"github.com/1molchuan/trizano/native/app/dialog"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -155,14 +156,14 @@ func handoffDialog(h *host, r *handoffRequest) {
 		})
 	}
 
-	frame(h.c, "上下文交接", 512, close, func(wide func() bool) {
-		dialogHeader(wide, func() { icon.Of(icon.ArrowRightLeft, 16).Style(s.TextColor(s.Palette.Accent)) }, "上下文交接（Context Handoff）", func() string {
+	dialog.Frame(h.c, dialog.Options{Label: "上下文交接", MaxWidth: 512, Close: close}, func(wide func() bool) {
+		dialog.Header(wide, func() { icon.Of(icon.ArrowRightLeft, 16).Style(s.TextColor(s.Palette.Accent)) }, "上下文交接（Context Handoff）", func() string {
 			if r.cutoff > 0 {
 				return fmt.Sprintf("按确定性规则无损打包截至第 %d 轮的上下文（0 额外 Token），在新会话中继续执行，原会话保持不变。", r.cutoff)
 			}
 			return "按确定性规则无损打包当前会话上下文（0 额外 Token），在新会话中继续执行，原会话保持不变。"
 		})
-		dialogPanel(s.Gap(16), func() {
+		dialog.Panel(s.Gap(16), func() {
 			ui.Column().Style(s.Gap(8)).Children(func() {
 				ui.Text("目标智能体").Style(fieldName)
 				ui.Show(func() bool { return len(agents.Get()) == 0 }, func() {
@@ -234,14 +235,14 @@ func handoffDialog(h *host, r *handoffRequest) {
 				})
 			})
 		})
-		dialogFooter(wide, func(tall func() s.Attr) {
-			ui.Button("取消").Style(theme.Outline, s.Dynamic(tall)).OnClick(close)
+		dialog.Footer(wide, dialog.Tall, nil, func(tall s.Attr) {
+			ui.Button("取消").Style(theme.Outline, tall).OnClick(close)
 			ui.Button(func() string {
 				if submitting.Get() {
 					return "正在交接…"
 				}
 				return "开始交接"
-			}).Style(theme.Primary, s.Dynamic(tall)).Disabled(func() bool { return chosen.Get() == nil || targetWorkspace.Get() == "" || submitting.Get() }).OnClick(submit)
+			}).Style(theme.Primary, tall).Disabled(func() bool { return chosen.Get() == nil || targetWorkspace.Get() == "" || submitting.Get() }).OnClick(submit)
 		})
 	})
 }

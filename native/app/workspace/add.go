@@ -6,6 +6,7 @@ import (
 
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 
+	"github.com/1molchuan/trizano/native/app/dialog"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -50,8 +51,8 @@ var (
 // nodeDialog is the dialog of a request to choose a machine.
 func nodeDialog(c *ui.Context, h *host, r *nodeRequest) {
 	close := func() { h.node.Set(nil) }
-	frame(c, "选择机器", 384, close, func(wide func() bool) {
-		header(wide, "选择机器", func() string { return "选择要添加工作区的机器。" })
+	dialog.Frame(c, dialog.Options{Label: "选择机器", MaxWidth: 384, Close: close, SheetShare: 1}, func(wide func() bool) {
+		dialog.Header(wide, nil, "选择机器", func() string { return "选择要添加工作区的机器。" })
 		ui.ScrollView().Style(panelBox, s.Gap(4)).Children(func() {
 			ui.For(h.m.Nodes, func(n *state.Node) *state.Node { return n }, func(n *state.Node) {
 				online := func() bool { return n.Info.Get().GetState() == hubv1.NodeState_NODE_STATE_ONLINE }

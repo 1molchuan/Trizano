@@ -10,6 +10,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/dialog"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/notices"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -284,8 +285,8 @@ func (p *page) addNode(done func()) {
 	words := func(text any) { label(text).Style(smallNote) }
 	fixed := func(v string) func() string { return func() string { return v } }
 
-	p.dialog("添加机器", done, func() {
-		p.dialogHeader("添加机器", func() string {
+	dialog.Frame(p.c, dialog.Options{Label: "添加机器", MaxWidth: 512, Close: done}, func(wide func() bool) {
+		dialog.Header(wide, nil, "添加机器", func() string {
 			switch {
 			case ssh.Get():
 				return "hub 用自己机器上的 ssh 连过去，第一次连接时自动安装节点程序。需要能免密登录（密钥或 ssh-agent）。Windows 机器上，节点直接运行在 Windows 上，或运行在它的某个 WSL 分发里；直接运行时上传要用 sshd 的 SFTP。"
@@ -296,7 +297,7 @@ func (p *page) addNode(done func()) {
 			}
 			return "节点已获得批准，正在等待目标机器建立反向连接。"
 		})
-		dialogPanel(s.Gap(12), func() {
+		dialog.Panel(s.Gap(12), func() {
 			ui.Show(func() bool { return approved.Get() == nil }, func() {
 				ui.Row().Style(ways).Children(func() {
 					for _, w := range []struct {
@@ -352,7 +353,7 @@ func (p *page) addNode(done func()) {
 				}
 			})
 		})
-		p.dialogFooter(func(tall s.Attr) {
+		dialog.Footer(wide, dialog.Tall, nil, func(tall s.Attr) {
 			look := s.Of(big, tall)
 			ui.Show(ssh.Get, func() {
 				ui.Button("取消").Style(theme.Ghost, look).OnClick(done)

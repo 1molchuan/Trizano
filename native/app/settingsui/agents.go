@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/agentoptions"
+	"github.com/1molchuan/trizano/native/app/dialog"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -458,9 +459,9 @@ func (p *page) customDialog(n *state.Node, c *nodev1.CustomAgent, adding bool, c
 		})
 	}
 	heading := pickText(adding, "添加自定义 ACP 智能体", "编辑自定义 ACP 智能体")
-	p.dialog(heading, close, func() {
-		p.dialogHeader(heading, "填写可执行文件与启动参数，保存后节点会通过 ACP 协议探测模型和模式。")
-		dialogPanel(formBox, func() {
+	dialog.Frame(p.c, dialog.Options{Label: heading, MaxWidth: 512, Close: close}, func(wide func() bool) {
+		dialog.Header(wide, nil, heading, "填写可执行文件与启动参数，保存后节点会通过 ACP 协议探测模型和模式。")
+		dialog.Panel(formBox, func() {
 			labeledField("ID", func() {
 				ui.TextInput(id).Placeholder("my-agent").OnSubmit(submit).Label("ID").Disabled(!adding).Style(field, mono, big)
 			}, "仅支持小写字母、数字和短横线（-），也用于 #委派 标识。")
@@ -477,7 +478,7 @@ func (p *page) customDialog(n *state.Node, c *nodev1.CustomAgent, adding bool, c
 				ui.TextArea(env).Placeholder("API_KEY=xxx\nFOO=bar").Label("环境变量").Style(areaField)
 			}, "每行一项，格式为 KEY=VALUE。")
 		})
-		p.dialogFooter(func(tall s.Attr) {
+		dialog.Footer(wide, dialog.Tall, nil, func(tall s.Attr) {
 			ui.Button("取消").Style(theme.Outline, big, tall).Disabled(saving.Get).OnClick(close)
 			ui.Button(func() string { return pickText(saving.Get(), "保存中…", "保存") }).Label("保存").Style(theme.Primary, big, tall).Disabled(saving.Get).OnClick(submit)
 		})

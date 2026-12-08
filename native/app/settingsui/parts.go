@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/icon"
-	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/app/theme"
 )
 
@@ -118,88 +117,13 @@ func (p *page) copier(d time.Duration, fail func(error)) (copied func() bool, co
 	}
 }
 
-// The dialogs the pages open, as DialogPopup draws them: the window dimmed,
-// and on it a popup of at most 32rem (sm:max-w-lg), which under sm sticks
-// to the bottom as a sheet of at most 86% of the window's height.
-const (
-	dialogWidth = 512
-)
-
-var (
-	scrim     = s.LightDark(s.RGBA(255, 255, 255, 0.48), s.RGBA(0, 0, 0, 0.28))
-	backdrop  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(scrim), s.Align(s.Center))
-	padded    = s.Padding(16)
-	sheetRoom = s.Padding(32, 0, 0, 0)
-	// rounded-2xl border bg-popover shadow-lg/5, clipped to its corners.
-	dialogBox = s.Of(s.Width(s.Fill), s.MaxWidth(dialogWidth), s.MinWidth(0), s.MinHeight(0), s.BorderColor(s.Palette.Border), s.Background(theme.Popover),
-		theme.ShadowLG, s.Overflow(s.Clip))
-	boxed = s.Of(s.Radius(theme.Radius2XL), s.BorderWidth(1))
-	sheet = s.Of(s.Radius(theme.Radius2XL, theme.Radius2XL, 0, 0), s.BorderWidth(1, 0, 0, 0))
-	grip  = s.Of(s.AlignSelf(s.Center), s.NoShrink(true), s.Margin(10, 0, 0, 0), s.Width(36), s.Height(4), s.Radius(2), s.Background(s.Palette.TextMuted.Alpha(0.3)))
-	// The header: p-6 pb-3 over a panel (pe-12 pb-4 under sm), gap-2; its
-	// title text-xl semibold, leading-none.
-	dialogHead      = s.Of(s.Gap(8), s.NoShrink(true))
-	dialogHeadWide  = s.Padding(24, 24, 12, 24)
-	dialogHeadSheet = s.Padding(24, 48, 16, 24)
-	dialogTitle     = s.Of(s.FontSize(20), s.FixedLineHeight(20), s.FontWeight(s.Semibold))
-	dialogExplain   = s.Of(theme.TextSM, muted)
-	// The footer: border-t bg-muted/72 py-4 px-6, its buttons at the end;
-	// under sm a column from the bottom, buttons min-h-11.
-	dialogFoot      = s.Of(s.Gap(8), s.NoShrink(true), s.Padding(16, 24), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border), s.Background(theme.Muted.Alpha(0.72)))
-	dialogFootWide  = s.Of(s.Direction(s.Horizontal), s.Justify(s.End))
-	dialogFootSheet = s.Of(s.Direction(s.Vertical), s.Reverse(true), s.Align(s.Stretch))
-	tallButton      = s.Of(s.MinHeight(44), s.FontSize(16), s.FixedLineHeight(24))
-	// The close button, ghost icon size-8 (size-11 under sm), at end-2 top-2.
-	shutBox   = s.Of(s.Position(s.Absolute), s.Top(8), s.Right(8), s.Width(32), s.Height(32), s.Padding(0))
-	shutSheet = s.Of(s.Width(44), s.Height(44))
-)
-
-// dialog is a dialog over the settings, labeled label: content fills it
-// with dialogHeader, dialogPanel and dialogFooter, told whether the window
-// is as wide as sm. Escape, a press outside and its close button call
-// close, unless busy holds.
-func dialog(c *ui.Context, label string, close func(), busy func() bool, content func(wide func() bool)) {
-	size := c.Size()
-	wide := func() bool { return size.Get().Width >= sm }
-	shut := func() {
+// closeUnless is close, which does nothing while busy holds.
+func closeUnless(busy func() bool, close func()) func() {
+	return func() {
 		if !busy() {
 			close()
 		}
 	}
-	overlay.Cover()
-	ui.Overlay(func() {
-		ui.Column().Style(backdrop, pick(wide, padded, sheetRoom)).Modal().OverlayShortcut(0, ui.KeyEscape, shut).Children(func() {
-			ui.Spacer()
-			ui.Column().Style(dialogBox, pick(wide, boxed, sheet), s.MaxHeight(func() s.Length {
-				if wide() {
-					return s.Px(size.Get().Height - 32)
-				}
-				return s.Px(size.Get().Height * sheetShare)
-			})).Label(label).OnPressOutside(shut).Children(func() {
-				ui.Box().Style(grip).Hidden(wide)
-				content(wide)
-				ui.Button("").Label("Close").Style(theme.Ghost, shutBox, pick(wide, s.Of(), shutSheet)).OnClick(shut).Children(func() { icon.Of(icon.X, 16) })
-			})
-			ui.Box().Style(s.Grow(3)).Hidden(func() bool { return !wide() })
-		})
-	})
-}
-
-// dialogHeader is the popup's title and what it explains, "" for nothing:
-// strings, or functions giving them.
-func dialogHeader(wide func() bool, title, explain any) {
-	ui.Column().Style(dialogHead, pick(wide, dialogHeadWide, dialogHeadSheet)).Children(func() {
-		label(title).Style(dialogTitle)
-		if explain != "" {
-			label(explain).Style(dialogExplain)
-		}
-	})
-}
-
-// dialogFooter is the popup's buttons, which take tall under sm, where they
-// stack, the first at the bottom.
-func dialogFooter(wide func() bool, buttons func(tall s.Attr)) {
-	ui.Row().Style(dialogFoot, pick(wide, dialogFootWide, dialogFootSheet)).Children(func() { buttons(pick(wide, s.Of(), tallButton)) })
 }
 
 // field is a field's size: the window's under sm.
