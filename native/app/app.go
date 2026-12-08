@@ -24,6 +24,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/seen"
+	"github.com/1molchuan/trizano/native/app/session"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/sidebar"
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
@@ -65,6 +66,12 @@ var (
 	// a button under them, centered, gap-3 p-4.
 	notice = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(16))
 	muted  = s.TextColor(s.Palette.TextMuted)
+	// The bar atop a page without its view yet: .glass-header (whose blur
+	// MyGo does not draw), px-3 gap-2, and its title.
+	bar   = s.Of(s.Height(theme.TopBar), s.NoShrink(true), s.Gap(8), s.Padding(0, 12), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider), s.Background(s.Palette.Background.Alpha(0.86)))
+	title = s.Of(s.Padding(2, 4), s.FontWeight(s.Medium), s.SingleLine(true), s.MinWidth(0))
+	// The sidebar's toggle while the sidebar is away (SidebarTrigger).
+	back = s.Of(theme.Ghost, theme.ButtonIconSM, s.Margin(0, 0, 0, -4), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text)))
 )
 
 // kind is what a route shows.
@@ -245,6 +252,13 @@ func View(m *state.App, act state.Actions) {
 	notify.View(m, notify.Hooks{Shown: act.Watching})
 	workspace.Host(m, act)
 	notices.Requests(m, act)
+	ps := panes.Use()
+	session.Host(m, act, session.Hooks{
+		Search:       func(state.SessionKey) { migrating(c) },
+		OpenURL:      c.OpenURL,
+		ShowTerminal: ps.OpenTerminal,
+		OpenFile:     func(state.SessionKey, string) { migrating(c) },
+	})
 }
 
 // pickFile opens the file picker over the workspace of the session or of the
@@ -291,12 +305,13 @@ func (sh *shell) show(m *state.App, act state.Actions, p page) {
 // still to come says so.
 func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 	c := ui.Current()
+	side := panes.Sidebar{
+		Away: func() bool { return !sh.beside() }, Open: sh.open.Get, Fold: sh.open.Set,
+		Trigger: sh.trigger, Drawer: sh.drawer.Set,
+	}
 	return stage.Hooks{
 		Hooks: panes.Hooks{
-			Sidebar: panes.Sidebar{
-				Away: func() bool { return !sh.beside() }, Open: sh.open.Get, Fold: sh.open.Set,
-				Trigger: sh.trigger, Drawer: sh.drawer.Set,
-			},
+			Sidebar: side,
 			Pill: func(se *state.Session) {
 				ui.DynamicOn(func() theme.Status { return sidebar.StatusOf(se.Info.Get()) }, func(st theme.Status) {
 					if st != 0 {
@@ -306,10 +321,14 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 			},
 			OpenURL: func(panes.Props, string) { migrating(c) },
 		},
-		Header:   func(key state.SessionKey, pane *stage.Pane, trailing func()) { header(m, sh, key, pane, trailing) },
+		Header: func(key state.SessionKey, pane *stage.Pane, trailing func()) {
+			session.Header(m, act, key, pane, side, trailing)
+		},
 		Timeline: func(key state.SessionKey) { timeline.View(m, act, key, timelineHooks(c)) },
 		Composer: func(key state.SessionKey) {
-			composer.View(m, act, key, composer.Slots{Model: composer.Describe}, composer.Hooks{})
+			session.WithContext(m, act, key, func() {
+				composer.View(m, act, key, composer.Slots{Model: composer.Describe}, composer.Hooks{})
+			})
 		},
 		NewSession: func(_ layout.Hints, pane *stage.Pane, _ func(state.SessionKey)) { sh.newSession(pane) },
 	}

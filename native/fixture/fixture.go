@@ -47,6 +47,8 @@ type actions struct {
 	fs filesystem
 	// watched counts the views that watch each timeline.
 	watched map[state.SessionKey]int
+	// branch is the branch every work tree has checked out.
+	branch string
 	// Tick is the pause between the chunks of a streamed reply; zero sends
 	// the reply whole, at once, as tests want.
 	tick time.Duration
@@ -74,7 +76,7 @@ func NewInstant(m *state.App) state.Actions { return fill(m, 0) }
 func fill(m *state.App, tick time.Duration) state.Actions {
 	ctx, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
-	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, prices: slices.Clone(builtinPrices), watched: map[state.SessionKey]int{}, whole: map[string]*nodev1.Item{}, stored: map[string]stored{}}
+	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, prices: slices.Clone(builtinPrices), watched: map[state.SessionKey]int{}, whole: map[string]*nodev1.Item{}, stored: map[string]stored{}, branch: "main"}
 	// A hub's samples arrive as the stream connects. A watch's apply, which
 	// runs at once, writes them, as a view's body may not.
 	ui.Watch(func() bool { return m.Stream.Get() == state.Connecting }, func(connecting, _ bool) {
@@ -129,7 +131,7 @@ func (a *actions) connect() {
 	mac := state.NewNode("mac-mini", &hubv1.Node{Name: "nodes/mac-mini", Title: "Mac mini", State: hubv1.NodeState_NODE_STATE_ONLINE})
 	vps := state.NewNode("vps", &hubv1.Node{Name: "nodes/vps", Title: "VPS", State: hubv1.NodeState_NODE_STATE_ONLINE})
 	mac.Workspaces.Set([]*nodev1.Workspace{
-		{Name: "workspaces/trizano", Title: "trizano", Path: "/Users/me/trizano"},
+		{Name: "workspaces/trizano", Title: "trizano", Path: "/Users/me/trizano", Scripts: Scripts},
 		{Name: "workspaces/notes", Title: "notes", Path: "/Users/me/notes"},
 	})
 	vps.Workspaces.Set([]*nodev1.Workspace{{Name: "workspaces/site", Title: "site", Path: "/srv/site"}})
@@ -163,6 +165,10 @@ func (a *actions) connect() {
 		SourceTotalTurns: 12, CutoffTurn: 10, IncludedTurns: 6, OmittedTurns: 4, Preview: "## 交接的上下文\n\n整理周报的前十轮。",
 	}
 	home.Sessions.Set([]*state.Session{album})
+	// s1 told its context; s2's turn has run a while.
+	s1, s2 := mac.Sessions.Peek()[0], mac.Sessions.Peek()[1]
+	s1.Info.Peek().Context = Context
+	s2.Info.Peek().TurnStartTime = timestamppb.New(now.Add(-134 * time.Second))
 	mac.Agents.Set([]*nodev1.Agent{claude, codex, antigravity})
 	vps.Agents.Set([]*nodev1.Agent{claude, opencode})
 	home.Agents.Set([]*nodev1.Agent{claude, codex})
@@ -505,10 +511,11 @@ func (a *actions) setState(key state.SessionKey, st nodev1.SessionState) {
 const hubURL = "http://fixture"
 
 // Hub has the UsageService, the decisions of the DeviceService and the
-// NodeService, and an HTTP client that keeps attachments in memory (see
-// RoundTrip); calling another client panics, as this is a test double.
+// NodeService, the OrchestrationService's handoff, and an HTTP client that
+// keeps attachments in memory (see RoundTrip); calling another client
+// panics, as this is a test double.
 func (a *actions) Hub() *state.HubClients {
-	return &state.HubClients{URL: hubURL, HTTP: &http.Client{Transport: a}, Usage: usage{a: a, prices: &a.prices}, Devices: devices{a: a}, Nodes: hubNodes{a: a}}
+	return &state.HubClients{URL: hubURL, HTTP: &http.Client{Transport: a}, Usage: usage{a: a, prices: &a.prices}, Devices: devices{a: a}, Nodes: hubNodes{a: a}, Orchestration: orchestration{a: a}}
 }
 
 // images answers every request with an image, as an attachment's.
@@ -532,7 +539,7 @@ func (images) RoundTrip(req *http.Request) (*http.Response, error) {
 // other methods of these, panic when called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{URL: hubURL + "/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}}
+	return &state.NodeClients{URL: hubURL + "/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}, Git: gitService{branch: &a.branch}}
 }
 
 // RoundTrip is the hub's HTTP for the nodes' attachments: a POST to
@@ -808,6 +815,7 @@ func (t terminals) CreateTerminal(_ context.Context, req *nodev1.CreateTerminalR
 	t.a.next++
 	info := &nodev1.Terminal{
 		Name: fmt.Sprintf("terminals/n%d", t.a.next), Workspace: req.GetWorkspace(), Agent: req.GetAgent(), Title: cmp.Or(req.GetAgent(), "zsh"),
+		Shell: "zsh", Script: req.GetScript(), Docked: req.GetDocked(),
 		State: nodev1.TerminalState_TERMINAL_STATE_RUNNING, CreateTime: timestamppb.Now(),
 	}
 	t.n.Terminals.Set(append(slices.Clip(t.n.Terminals.Peek()), state.NewNamed(info)))

@@ -803,6 +803,141 @@ export default [
       await n.see(/^当前入口暂时连不上/);
     },
   },
+  // The session page's header and what it opens (C4), over the pinned
+  // session of demo-docs. A scene shows what it opens and leaves it be.
+  {
+    name: "title-menu",
+    title: "会话标题菜单",
+    web: (w) => titleMenu(w),
+    native: (n) => titleMenuNative(n),
+  },
+  {
+    name: "split-menu",
+    title: "标题菜单：与另一会话分屏对比（窄屏没有这一项）",
+    web: async (w, { wide }) => {
+      await titleMenu(w);
+      if (!wide) return;
+      // Opened by the keys, the submenu stays as the pointer leaves for the shot.
+      await w.page.getByRole("menuitem", { name: "与另一会话分屏对比" }).hover();
+      await w.page.keyboard.press("ArrowRight");
+      await w.page.getByRole("menuitem", { name: /通知用的会话/ }).waitFor();
+    },
+    native: async (n, { wide }) => {
+      await titleMenuNative(n);
+      if (wide) await n.click("与另一会话分屏对比");
+    },
+  },
+  {
+    name: "rename",
+    title: "标题菜单：重命名，标题变成输入框",
+    web: async (w) => {
+      await titleMenu(w);
+      await w.click("重命名");
+      await w.page.getByRole("textbox", { name: "会话标题" }).waitFor();
+    },
+    native: async (n) => {
+      await titleMenuNative(n);
+      await n.click("重命名");
+      await n.see("会话标题");
+    },
+  },
+  {
+    name: "delete",
+    title: "标题菜单：删除会话，确认框",
+    web: async (w) => {
+      await titleMenu(w);
+      await w.click("删除会话");
+      await w.see("对话记录会一起删除，无法恢复。");
+    },
+    native: async (n) => {
+      await titleMenuNative(n);
+      await n.click("删除会话");
+      await n.see("对话记录会一起删除，无法恢复。");
+    },
+  },
+  {
+    name: "handoff",
+    title: "标题菜单：交接上下文对话框",
+    web: async (w) => {
+      await titleMenu(w);
+      await w.click("交接上下文…");
+      await w.see("上下文交接（Context Handoff）");
+    },
+    native: async (n) => {
+      await titleMenuNative(n);
+      await n.click("交接上下文…");
+      await n.see("上下文交接（Context Handoff）");
+    },
+  },
+  {
+    name: "open-in",
+    title: "打开方式与项目脚本菜单（窄屏没有这个按钮）",
+    web: async (w, { wide }) => {
+      await w.open("置顶的会话");
+      if (wide) await w.page.getByRole("button", { name: "打开方式与项目脚本" }).click();
+    },
+    native: async (n, { wide }) => {
+      await n.open("置顶的会话");
+      if (wide) await n.click("打开方式与项目脚本");
+    },
+  },
+  {
+    name: "scripts",
+    title: "添加项目脚本对话框（窄屏没有入口）",
+    web: async (w, { wide }) => {
+      await w.open("置顶的会话");
+      if (!wide) return;
+      await w.page.getByRole("button", { name: "打开方式与项目脚本" }).click();
+      await w.click("添加项目脚本");
+      await w.see("添加脚本");
+    },
+    native: async (n, { wide }) => {
+      await n.open("置顶的会话");
+      if (!wide) return;
+      await n.click("打开方式与项目脚本");
+      await n.click("添加项目脚本");
+      await n.see("名称");
+    },
+  },
+  {
+    name: "context",
+    title: "命令面板“显示上下文”：输入框上方的上下文浮层",
+    web: (w) => contextPopover(w),
+    native: (n) => contextPopoverNative(n),
+  },
+  {
+    name: "branch",
+    title: "上下文浮层：分支菜单",
+    web: async (w) => {
+      await contextPopover(w);
+      await w.page.getByRole("button", { name: /^main/ }).click();
+      await w.see("新建分支…");
+    },
+    native: async (n) => {
+      await contextPopoverNative(n);
+      await n.click("分支");
+      await n.see("新建分支…");
+    },
+  },
+  {
+    name: "import",
+    title: "发现并导入本机 CLI 会话对话框",
+    web: async (w, { wide }) => {
+      await w.open("置顶的会话");
+      if (!wide) await w.page.getByRole("button", { name: "Toggle Sidebar" }).click();
+      // The sidebar's folder: first in the page, last as a phone's sheet.
+      const folder = w.page.getByText("demo-docs", { exact: true });
+      await (wide ? folder.first() : folder.last()).click({ button: "right" });
+      await w.click("导入本机 CLI 会话…");
+      await w.see(/共发现 [1-9]/);
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.see("置顶的会话 的操作");
+      await n.page.evaluate(() => trizanoSession("import"));
+      await n.see(/共发现 [1-9]/);
+    },
+  },
 ];
 
 const BUILD_BOX = { hostname: "build-box", user: "ci", os: "linux", arch: "amd64" };
@@ -822,6 +957,40 @@ async function outage(d, hub) {
     { name: "entries/e", title: "第四个入口", origin: "https://spare.example.net" },
   ]);
   return p;
+}
+
+// titleMenu opens the title's menu of the pinned session.
+async function titleMenu(w) {
+  await w.open("置顶的会话");
+  await w.page.getByRole("button", { name: "置顶的会话 的操作" }).click();
+  await w.see("会话内搜索");
+}
+
+async function titleMenuNative(n) {
+  await n.open("置顶的会话");
+  await n.click("置顶的会话 的操作");
+  await n.see("会话内搜索");
+}
+
+// contextPopover opens the pinned session's context by the palette.
+async function contextPopover(w) {
+  await w.open("置顶的会话");
+  await w.page.keyboard.press("Control+k");
+  await w.page.getByRole("combobox").waitFor();
+  await w.type("上下文");
+  await w.page.keyboard.press("Enter");
+  await w.see("环境");
+}
+
+async function contextPopoverNative(n) {
+  await n.open("置顶的会话");
+  await n.see("置顶的会话 的操作");
+  await n.page.keyboard.press("Control+k");
+  await n.see("搜索会话、操作和设置");
+  await n.type("上下文");
+  await n.see("显示上下文");
+  await n.page.keyboard.press("Enter");
+  await n.see("环境");
 }
 
 // addWorkspace opens the web client's add-workspace dialog; narrow, the
