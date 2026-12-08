@@ -1,0 +1,128 @@
+// Seeds the hub up.sh started, through its node's owner socket (which needs no
+// sign-in): two workspaces, each a git repository, and a session for each
+// thing the fake agents do (server/hub/testdata/fakeclaude: a message
+// containing "run" asks to approve a command, "edit" writes a file, "ask"
+// asks questions, ...), with a long one, a long title, an archived and a
+// pinned one.
+//
+//   node seed.mjs <state dir of up.sh>
+//
+// The sessions are made one after the other, each once the one before has
+// settled, so that the lists sort them the same every time.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import http2 from "node:http2";
+import net from "node:net";
+
+const state = process.argv[2];
+const client = http2.connect("http://node", { createConnection: () => net.connect(`${state}/node/run/node.sock`) });
+
+// call makes a Connect call to the node's service, with JSON.
+const call = (method, body) =>
+  new Promise((resolve, reject) => {
+    const req = client.request({ ":method": "POST", ":path": `/trizano.node.v1.${method}`, "content-type": "application/json" });
+    let status;
+    let data = "";
+    req.on("response", (h) => (status = h[":status"]));
+    req.setEncoding("utf8");
+    req.on("data", (c) => (data += c));
+    req.on("end", () => (status === 200 ? resolve(JSON.parse(data)) : reject(new Error(`${method}: ${status} ${data}`))));
+    req.on("error", reject);
+    req.end(JSON.stringify(body));
+  });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// settled waits until a session's turn number turn ended or waits on the
+// user, and nothing changed in it for half a second, as a background agent's
+// late report would.
+async function settled(name, turn) {
+  let last;
+  for (;;) {
+    const { sessions } = await call("SessionService/ListSessions", {});
+    const s = sessions.find((x) => x.name === name);
+    const done = Number(s.turnSeq) >= turn && (s.state !== "SESSION_STATE_RUNNING" || s.attention);
+    if (done && last === s.rev) return;
+    last = done ? s.rev : undefined;
+    await sleep(500);
+  }
+}
+
+// A fixed date, so that the repositories' commits are the same every run.
+const date = "2026-01-01T00:00:00Z";
+const git = (dir, ...args) =>
+  execFileSync("git", ["-c", "user.name=parity", "-c", "user.email=parity@example.invalid", ...args], {
+    cwd: dir,
+    env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+  });
+const workspaces = {};
+for (const [key, files] of Object.entries({
+  "demo-app": { "README.md": "# demo-app\n\n一个示例项目。\n", "notes.md": "# 笔记\n\n- 第一条\n" },
+  "demo-docs": { "README.md": "# demo-docs\n\n示例文档。\n" },
+})) {
+  const dir = `${state}/repos/${key}`;
+  mkdirSync(dir, { recursive: true });
+  for (const [f, text] of Object.entries(files)) writeFileSync(`${dir}/${f}`, text);
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", "init");
+  workspaces[key] = (await call("WorkspaceService/CreateWorkspace", { path: dir })).workspace.name;
+}
+
+// The turns of the long session. None may hold a word the fake agent acts on
+// (run, edit, ask, bg, agent, longtool, plan:), as "running" or "task" do.
+const long = [
+  "第一轮：介绍一下这个项目的目录结构。",
+  "## 第二轮\n\n列一下要做的事：\n\n1. 整理配置\n2. 补文档\n3. 清理旧代码\n\n每一项大概要多久？",
+  "第三轮：给我一段示例代码。\n\n```go\nfunc main() {\n\tfmt.Println(\"hello\")\n}\n```\n\n这段代码输出什么？",
+  "第四轮：**加粗**、*斜体*、`行内代码` 和 [链接](https://example.com) 在这里都显示正常吗？",
+  "第五轮：这是一段比较长的话，用来看看长段落在时间线里怎么换行。它没有什么实际内容，只是一句接一句地写下去，直到超过一行的宽度，再超过两行的宽度，好让窄屏和宽屏下的折行都能看得出来。",
+  "第六轮：\n\n| 名称 | 说明 |\n|---|---|\n| hub | 入口 |\n| node | 节点 |\n\n表格对齐吗？",
+  "第七轮：引用一段话。\n\n> 好的代码像好的文章，读起来不费力。\n\n你同意吗？",
+  "第八轮：最后总结一下前面说的内容。",
+];
+
+// The sessions, oldest first; the lists show the newest first, pinned ones
+// on top.
+const sessions = [
+  { title: "已归档的会话", ws: "demo-docs", text: "hello", archived: true },
+  { title: "长会话：多轮对话", ws: "demo-app", turns: long },
+  {
+    title: "这是一个标题特别特别长的会话，用来检查侧边栏和标题栏在空间不够时怎么截断，窄屏下会不会把右边的内容挤出去",
+    ws: "demo-docs",
+    text: "hello",
+  },
+  { title: "Codex 会话", ws: "demo-docs", agent: "codex", text: "你好，介绍一下这个仓库" },
+  { title: "后台任务", ws: "demo-app", text: "bg server" },
+  { title: "后台子智能体", ws: "demo-app", text: "bg-agent" },
+  { title: "子智能体", ws: "demo-app", text: "agent explore" },
+  { title: "长输出", ws: "demo-app", text: "longtool" },
+  { title: "改文件", ws: "demo-app", text: "edit notes" },
+  { title: "提问", ws: "demo-app", text: "ask me" },
+  { title: "计划待确认", ws: "demo-app", text: "plan: 先读代码，再动手" },
+  { title: "待批准", ws: "demo-app", text: "run the build" },
+  { title: "置顶的会话", ws: "demo-docs", text: "hello", pinned: true },
+];
+
+const seeded = {};
+for (const s of sessions) {
+  const [first, ...more] = s.turns ?? [s.text];
+  const { session } = await call("SessionService/CreateSession", {
+    workspace: workspaces[s.ws],
+    agent: s.agent ?? "claude",
+    title: s.title,
+    text: first,
+  });
+  await settled(session.name, 1);
+  for (const [i, text] of more.entries()) {
+    await call("SessionService/SendMessage", { session: session.name, text });
+    await settled(session.name, i + 2);
+  }
+  if (s.archived || s.pinned) {
+    await call("SessionService/UpdateSession", { name: session.name, archived: s.archived, pinned: s.pinned });
+  }
+  seeded[s.title] = session.name.replace("sessions/", "");
+  console.log("seeded:", s.title);
+}
+// at is when the seeding ended, after every session's last change.
+writeFileSync(`${state}/../seed.json`, JSON.stringify({ at: new Date().toISOString(), sessions: seeded }, null, 2));
+client.close();
