@@ -12,30 +12,24 @@ import (
 )
 
 // What the IDE window asks of a node beyond what the panes did: a search of
-// the workspace's files, and the discussion modes of its .trizano.
+// the workspace's files, and the files of its discussion modes.
 
 const (
-	// modesManifest and debateScript are the workspace trizano's own modes,
-	// of which one is valid and one is broken.
+	// modesManifest, triageScript and brokenScript are the workspace trizano's
+	// own modes (discussion.go lists them): a valid one and one that fails.
 	modesManifest = ".trizano/discussion-modes.json"
-	debateScript  = ".trizano/modes/debate.star"
+	triageScript  = ".trizano/modes/triage.star"
 	brokenScript  = ".trizano/modes/broken.star"
 )
 
 const (
-	modesJSON = `{
-  "modes": [
-    { "id": "debate", "title": "辩论", "script": "modes/debate.star" },
-    { "id": "broken", "title": "坏掉的模式", "script": "modes/broken.star" }
-  ]
-}
-`
-	debateStar = "def run(room):\n    room.ask(\"开场陈述\")\n"
-	brokenStar = "def run(room):\n    room.ask(\n"
+	modesJSON  = "{\n  \"modes\": [\n    { \"id\": \"triage\", \"title\": \"故障分诊\", \"script\": \"modes/triage.star\" },\n    { \"id\": \"broken\", \"title\": \"坏掉的模式\", \"script\": \"modes/broken.star\" }\n  ]\n}\n"
+	triageStar = "def run(room):\n    room.ask(\"分派排查\")\n"
 )
 
 func init() {
-	extraFiles = map[string]string{modesManifest: modesJSON, debateScript: debateStar, brokenScript: brokenStar}
+	// The broken script has the line its error names, the twelfth.
+	extraFiles = map[string]string{modesManifest: modesJSON, triageScript: triageStar, brokenScript: strings.Repeat("# 一行\n", 11) + "def run(room): foo\n"}
 }
 
 // extraFiles are files of the workspace trizano besides those of newDisk, which
@@ -97,21 +91,4 @@ func (f files) SearchContent(_ context.Context, req *nodev1.SearchContentRequest
 		}
 	}
 	return res, nil
-}
-
-// ListDiscussionModes lists a built-in mode and the two of the workspace's own.
-func (s sessions) ListDiscussionModes(context.Context, *nodev1.ListDiscussionModesRequest) (*nodev1.ListDiscussionModesResponse, error) {
-	roles := []*nodev1.DiscussionRole{{Id: "speaker", Label: "发言人", MinCount: 1}, {Id: "chair", Label: "主持", IsChair: true, MinCount: 1, MaxCount: 1}}
-	defaults := &nodev1.DiscussionBudget{MaxRounds: 3}
-	return &nodev1.ListDiscussionModesResponse{Modes: []*nodev1.DiscussionModeInfo{
-		{Mode: &nodev1.DiscussionMode{Id: "committee", Title: "委员会", Roles: roles, Defaults: defaults}, Source: "builtin"},
-		{Mode: &nodev1.DiscussionMode{Id: "debate", Title: "辩论", Roles: roles, Defaults: defaults, Script: "modes/debate.star"}, Source: "workspace", Path: modesManifest},
-		{Mode: &nodev1.DiscussionMode{Id: "broken", Title: "坏掉的模式", Script: "modes/broken.star"}, Source: "workspace", Path: modesManifest,
-			Error: "modes/broken.star:2:5: 括号没有闭合"},
-	}}, nil
-}
-
-// PreviewDiscussion runs a mode dry: the stages of its trial run.
-func (s sessions) PreviewDiscussion(context.Context, *nodev1.PreviewDiscussionRequest) (*nodev1.PreviewDiscussionResponse, error) {
-	return &nodev1.PreviewDiscussionResponse{Graph: &nodev1.DiscussionGraph{Stages: []string{"开场陈述", "交叉质询", "总结"}, Width: 400, Height: 300}}, nil
 }

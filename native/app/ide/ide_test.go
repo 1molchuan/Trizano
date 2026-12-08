@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/discussion"
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/filespane"
 	"github.com/1molchuan/trizano/native/app/keys"
@@ -52,6 +53,7 @@ type rig struct {
 	set    *settings.Settings
 	lay    *layout.IDE
 	st     *store.Store
+	c      *ui.Context
 	active *editor.Handle
 	opened []string
 }
@@ -62,6 +64,7 @@ func newRig(t *testing.T, w, h float32) *rig {
 	var c *ui.Context
 	r.tt = ui.NewTester(func() {
 		c = ui.Current()
+		r.c = c
 		r.active = editor.Active()
 		theme.Use()
 		r.st = store.Use()
@@ -90,9 +93,12 @@ func newRig(t *testing.T, w, h float32) *rig {
 				},
 				Composer: func(key state.SessionKey) { ui.Text("输入框") },
 				Terminal: func(p panes.Props) { terminal.Pane(p, th) },
-				Graph:    func(*nodev1.DiscussionGraph, string) {},
+				Graph: func(g *nodev1.DiscussionGraph, title string) {
+					discussion.OpenGraph(c, g, discussion.Target{Title: title})
+				},
 			})
 		})
+		discussion.Host()
 		keys.Root()
 		overlay.Root()
 		toast.Viewport()

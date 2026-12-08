@@ -33,8 +33,14 @@ package newsession
 //     (TestPickersRememberTheChoice).
 // 12. "原版 CLI" in the model picker opens the agent's own CLI in a terminal
 //     and shows it (TestNativeCLI).
-// 13. "讨论室" shows the setup of a discussion room and takes the pickers and
-//     the input away, "单智能体" gives them back (TestDiscussionKind).
+// 13. "讨论室" shows the setup of a discussion room in place of the agent's
+//     pickers, the input waiting for a topic with the room's capsule in its
+//     footer, "单智能体" gives the pickers back, and a route of kind discussion
+//     starts in the room, on the mode it names (TestDiscussionKind).
+// 13a. Enter in a room makes the session of the discussion agent, with the
+//      title trimmed, the participants and the chair, the rounds and the worktree;
+//      the pane shows it; a failure says "无法创建讨论室" and keeps the text; a
+//      room the mode does not allow takes no input and says why (TestStartDiscussion).
 // 14. "终端" opens a shell in the workspace and shows it (TestTerminalButton).
 // 15. "导入本机会话" opens the dialog of the agents' own sessions
 //     (TestImportButton).
@@ -66,6 +72,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/1molchuan/trizano/native/app/composer"
+	"github.com/1molchuan/trizano/native/app/discussion"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
@@ -190,7 +197,7 @@ func newRig(t *testing.T, w, h float32, route nav.Route, before func(m *state.Ap
 			NewSession: func(hints layout.Hints, pane *stage.Pane, made func(state.SessionKey)) {
 				View(r.m, r.rec, hints, pane, made, Hooks{
 					Sidebar:    panes.Sidebar{Away: func() bool { return !r.open.Get() }, Trigger: func() { ui.Button("显示侧栏").OnClick(func() { r.open.Set(true) }) }},
-					Discussion: func() { ui.Text("讨论设置占位") },
+					Discussion: discussion.Hooks{},
 				})
 			},
 		}
@@ -201,6 +208,7 @@ func newRig(t *testing.T, w, h float32, route nav.Route, before func(m *state.Ap
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { stage.View(r.m, r.rec, hooks) })
 		})
 		workspace.Host(r.m, r.rec)
+		discussion.Host()
 		session.Host(r.m, r.rec, session.Hooks{
 			Search: func(state.SessionKey) {}, OpenURL: func(string) {}, ShowTerminal: func(string, string, string) {}, OpenFile: func(state.SessionKey, string) {},
 		})
@@ -546,19 +554,67 @@ func TestNativeCLI(t *testing.T) {
 
 func TestDiscussionKind(t *testing.T) {
 	r := newRig(t, 1200, 800, nav.Route{}, nil)
-	r.has("讨论设置占位", false)
+	r.has("讨论室设置", false)
 	r.click("讨论室")
-	r.has("讨论设置占位", true)
-	if !r.disabled("消息") || r.labelled("权限：每次询问") || r.labelled("导入本机会话") {
+	r.has("讨论室设置", true)
+	r.has("输入讨论议题，发起「圆桌会诊」…", true)
+	r.has("圆桌会诊 · 3 位 · 只读 · 最多 3 轮", true)
+	if r.disabled("消息") || r.labelled("权限：每次询问") || !r.labelled("导入本机会话") {
 		t.Errorf("texts %q", r.tt.Texts())
 	}
 	r.click("单智能体")
-	r.has("讨论设置占位", false)
+	r.has("讨论室设置", false)
 	if r.disabled("消息") || !r.labelled("权限：每次询问") {
 		t.Errorf("texts %q", r.tt.Texts())
 	}
-	r = newRig(t, 1200, 800, nav.Route{Kind: "discussion"}, nil)
-	r.has("讨论设置占位", true)
+	r = newRig(t, 1200, 800, nav.Route{Kind: "discussion", Mode: "oxford"}, nil)
+	r.has("讨论室设置", true)
+	r.has("输入讨论议题，发起「正反辩论」…", true)
+}
+
+func TestStartDiscussion(t *testing.T) {
+	r := newRig(t, 1200, 1400, nav.Route{Kind: "discussion", Worktree: "/tmp/wt-a"}, nil)
+	if err := r.tt.Focus("讨论标题"); err != nil {
+		t.Fatal(err)
+	}
+	r.tt.Type("  我的讨论 ")
+	r.click("每轮结束后由我决定")
+	r.rec.fail = errors.New("没有磁盘空间")
+	r.type_("要不要换原生列表")
+	r.tt.Key(0, ui.KeyEnter)
+	if len(r.rec.created) != 1 || r.sp.FocusedContent().Kind != layout.KindNew || r.draft("new").Text != "要不要换原生列表" {
+		t.Fatalf("created %v, focused %v, draft %q", r.rec.created, r.sp.FocusedContent(), r.draft("new").Text)
+	}
+	if !r.tt.HasText("无法创建讨论室") || !r.tt.HasText("没有磁盘空间") {
+		t.Errorf("texts %q", r.tt.Texts())
+	}
+	r.rec.fail = nil
+	r.tt.Key(0, ui.KeyEnter)
+	if len(r.rec.created) != 2 {
+		t.Fatalf("created %v", r.rec.created)
+	}
+	got := r.rec.created[1]
+	d := got.GetDiscussion()
+	if got.GetAgent() != "discussion" || got.GetTitle() != "我的讨论" || got.GetText() != "要不要换原生列表" || got.GetWorkspace() != "workspaces/trizano" || got.GetWorktreePath() != "/tmp/wt-a" ||
+		d.GetPreset() != "committee" || len(d.GetParticipants()) != 3 || d.GetChairParticipantId() != "p1" || !d.GetHumanCheckpoints() || d.GetMaxRounds() != 16 ||
+		d.GetParticipants()[1].GetAgent() != "codex" || d.GetParticipants()[1].GetRole() != "member" || d.GetParticipants()[1].GetName() != "Codex" {
+		t.Fatalf("request %v", got)
+	}
+	key := r.sp.FocusedContent().SessionKey()
+	if r.sp.FocusedContent().Kind != layout.KindSession || r.m.Session(key) == nil || r.m.Session(key).Info.Peek().GetAgent() != "discussion" {
+		t.Fatalf("focused %v", r.sp.FocusedContent())
+	}
+	if r.draft("new").Text != "" {
+		t.Errorf("draft %q", r.draft("new").Text)
+	}
+	// A room its mode does not allow takes no input, and says why.
+	r = newRig(t, 1200, 1400, nav.Route{Kind: "discussion", Mode: "oxford"}, nil)
+	r.click("参与者 3 角色")
+	r.click("正方")
+	r.has("「裁判」至少需要 1 位（当前 0 位）", true)
+	if !r.disabled("消息") {
+		t.Errorf("texts %q", r.tt.Texts())
+	}
 }
 
 func TestTerminalButton(t *testing.T) {

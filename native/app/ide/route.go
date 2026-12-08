@@ -14,6 +14,14 @@ func Link(node, workspace, session string) nav.Route {
 	return nav.Route{Page: nav.IDE, Node: node, Workspace: strings.TrimPrefix(workspace, "workspaces/"), Session: strings.TrimPrefix(session, "sessions/")}
 }
 
+// LinkTo is Link with a file to open, at a line unless 0, and a discussion
+// mode to preselect in the mode bar.
+func LinkTo(node, workspace, file string, line int, mode string) nav.Route {
+	r := Link(node, workspace, "")
+	r.File, r.Line, r.Mode = file, line, mode
+	return r
+}
+
 // Place is the project the IDE window's route opens (idePlace): the node, the
 // workspace's and the session's resource names, and what to open on entry.
 type Place struct {

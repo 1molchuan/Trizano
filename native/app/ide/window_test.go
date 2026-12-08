@@ -62,6 +62,10 @@ package ide
 //     click goes to (TestModeBar).
 // 23. Changing one change of source control makes no row of the others anew
 //     (TestChangeRowsStay).
+// 25. The discussion rooms' "edit this mode" opens its file at a line in the
+//     IDE window, with the mode in its bar (TestEditMode).
+// 26. Their "write it with the agent" opens the IDE window with the prompt
+//     in the agent panel's new chat, the panel open (TestAuthorMode).
 // 24. The status bar's setting takes the bar away, and the chat's and panel's
 //     settings start them open (TestBarsSettings).
 
@@ -72,6 +76,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/git"
 	"github.com/1molchuan/trizano/native/app/nav"
@@ -677,24 +682,27 @@ func TestSettingsJSON(t *testing.T) {
 
 func TestModeBar(t *testing.T) {
 	r := newRig(t, 1900, 800)
-	r.visit(nav.Route{Page: nav.IDE, Node: "mac-mini", Workspace: "trizano", File: ".trizano/modes/debate.star"})
+	r.visit(nav.Route{Page: nav.IDE, Node: "mac-mini", Workspace: "trizano", File: ".trizano/modes/triage.star"})
 	r.has("✓", true)
-	r.has("辩论", true)
-	r.has("开场陈述", true)
+	r.has("故障分诊", true)
+	r.has("独立盲答", true)
 	r.has("交叉质询", true)
 	r.has("仅影响新建讨论室", true)
 	r.has("查看流程图", true)
+	r.click("查看流程图")
+	r.has("流程预览（示意）", true)
+	r.key(ui.KeyEscape)
 	r.has("去建房试用", true)
 	r.click("去建房试用")
-	if got := r.route(); got.Page != nav.Home || got.Kind != "discussion" || got.Mode != "debate" {
+	if got := r.route(); got.Page != nav.Home || got.Kind != "discussion" || got.Mode != "triage" {
 		t.Fatalf("route %+v", got)
 	}
 	// A broken script shows its error, and a click goes to the line it names.
 	r.visit(nav.Route{Page: nav.IDE, Node: "mac-mini", Workspace: "trizano", File: ".trizano/modes/broken.star"})
-	r.has("⚠ modes/broken.star:2:5: 括号没有闭合", true)
+	r.has("⚠ .trizano/modes/broken.star:12:5: undefined: foo", true)
 	r.has("查看流程图", false)
-	r.click("⚠ modes/broken.star:2:5: 括号没有闭合")
-	if st := r.active.Status.Peek(); st == nil || st.Path != ".trizano/modes/broken.star" || st.Line != 2 || st.Column != 5 {
+	r.click("⚠ .trizano/modes/broken.star:12:5: undefined: foo")
+	if st := r.active.Status.Peek(); st == nil || st.Path != ".trizano/modes/broken.star" || st.Line != 12 || st.Column != 5 {
 		t.Fatalf("the caret goes to the place named: %+v", st)
 	}
 	// No bar for a file that is no mode's.
@@ -734,4 +742,36 @@ func TestBarsSettings(t *testing.T) {
 	// The settings start the chat and the panel open, as the run begins.
 	r.has("收起面板", false)
 	r.has("调整对话宽度", true)
+}
+
+func TestEditMode(t *testing.T) {
+	r := newRig(t, 1900, 800)
+	r.c.Post(func() { EditMode(r.n, "mac-mini", "workspaces/trizano", ".trizano/modes/triage.star", 1, "triage") })
+	r.settle()
+	if got := r.route(); got.Page != nav.IDE || got.File != ".trizano/modes/triage.star" || got.Mode != "triage" {
+		t.Fatalf("route %+v", got)
+	}
+	if got := r.ps.Files(trizanoWs).Active; got != ".trizano/modes/triage.star" {
+		t.Fatalf("open %q", got)
+	}
+	r.has("故障分诊", true)
+}
+
+func TestAuthorMode(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.lay = nil
+	r.c.Post(func() {
+		AuthorMode(r.st, r.n, "mac-mini", "workspaces/trizano", "写一个模式", ".trizano/discussion-modes.json")
+	})
+	r.settle()
+	if got := r.route(); got.Page != nav.IDE || got.File != ".trizano/discussion-modes.json" || got.Session != "" {
+		t.Fatalf("route %+v", got)
+	}
+	r.has("在「trizano」中开始新对话", true)
+	var text string
+	r.c.Post(func() { text = composer.UseDrafts().Of("ide-new:" + trizanoWs).Text })
+	r.settle()
+	if text != "写一个模式" {
+		t.Fatalf("draft %q", text)
+	}
 }

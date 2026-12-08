@@ -15,6 +15,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/composer"
+	"github.com/1molchuan/trizano/native/app/discussion"
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/filespane"
 	"github.com/1molchuan/trizano/native/app/gitpane"
@@ -289,6 +290,7 @@ func View(m *state.App, act state.Actions) {
 	workspace.Host(m, act)
 	notices.Requests(m, act)
 	knowledgepane.Host(m, act, kh)
+	discussion.Host()
 }
 
 // pickFile opens the file picker over the workspace of the session or of the
@@ -384,7 +386,7 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 		NewSession: func(hints layout.Hints, pane *stage.Pane, created func(state.SessionKey)) {
 			newsession.View(m, act, hints, pane, created, newsession.Hooks{
 				Sidebar:    side,
-				Discussion: func() { ui.Text("讨论设置还在迁移中").Style(muted) },
+				Discussion: sh.discussionHooks(),
 			})
 		},
 	}
@@ -453,8 +455,9 @@ func (sh *shell) ideHooks(m *state.App, act state.Actions) ide.Hooks {
 		Timeline: func(key state.SessionKey) { timeline.View(m, act, key, sh.timelineHooks(c, key)) },
 		Composer: func(key state.SessionKey) { sh.composerView(m, act, key) },
 		Terminal: func(p panes.Props) { terminal.Pane(p, th) },
-		// The flowchart of the discussion rooms is still to come.
-		Graph: func(*nodev1.DiscussionGraph, string) { migrating(c) },
+		Graph: func(g *nodev1.DiscussionGraph, title string) {
+			discussion.OpenGraph(c, g, discussion.Target{Title: title})
+		},
 	}
 }
 
@@ -565,9 +568,8 @@ func installPanes(c *ui.Context, files *filespane.Files) {
 }
 
 // timelineHooks are what a session's timeline asks of the window's other
-// parts; those still to come say so.
+// parts.
 func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hooks {
-	later := func() { migrating(c) }
 	show := func(made state.SessionKey) { sh.nav.Go(nav.SessionOf(made)) }
 	drafts, ps := composer.UseDrafts(), panes.Use()
 	return timeline.Hooks{
@@ -597,7 +599,19 @@ func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hoo
 		Handoff:     func(turn int) { session.Handoff(c, key, int32(turn), "", nil) },
 		ShowChanges: func() { ps.Open(scopeOf(key), layout.Diff) },
 		ShowPrompt:  func(item string) { composer.ShowPrompt(key, item) },
-		OpenGraph:   func(*nodev1.DiscussionGraph) { later() },
-		OpenPlan:    func(ws, plan string) { knowledgepane.Open(sh.m, key, ws, knowledge.Plans, plan) },
+		OpenGraph: func(g *nodev1.DiscussionGraph) {
+			discussion.OpenGraph(c, g, discussion.Target{Node: key.Node, Jump: func(item string) { ps.ShowInTimeline(scopeOf(key), item) }})
+		},
+		OpenPlan: func(ws, plan string) { knowledgepane.Open(sh.m, key, ws, knowledge.Plans, plan) },
+	}
+}
+
+// discussionHooks are the IDE's ways in for the discussion rooms: a mode's
+// file to edit, and the agent that writes a mode.
+func (sh *shell) discussionHooks() discussion.Hooks {
+	st := store.Use()
+	return discussion.Hooks{
+		EditMode:   func(node, ws, file string, line int, mode string) { ide.EditMode(sh.nav, node, ws, file, line, mode) },
+		AuthorMode: func(node, ws, prompt, file string) { ide.AuthorMode(st, sh.nav, node, ws, prompt, file) },
 	}
 }
