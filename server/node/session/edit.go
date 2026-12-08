@@ -44,12 +44,24 @@ type editTarget struct {
 // findEditTarget verifies that itemID is the first non-callback user message of
 // its turn and returns the turns that editing or withdrawing it drops.
 func findEditTarget(items []*nodev1.Item, itemID string) (editTarget, error) {
+	if i := slices.IndexFunc(items, func(it *nodev1.Item) bool { return it.Id == itemID }); i >= 0 {
+		if u := items[i].GetUser(); u != nil && len(u.WatchCallbacks) == 0 {
+			tid, _ := turnOf(items[i])
+			if target := findTurnTarget(items, tid); target.item == items[i] {
+				return target, nil
+			}
+		}
+	}
+	return editTarget{}, connect.NewError(connect.CodeInvalidArgument, "只能编辑或撤回每轮的第一条用户消息")
+}
+
+// findTurnTarget returns the truncation target starting at turnID; item is nil
+// when that turn has no user message.
+func findTurnTarget(items []*nodev1.Item, turnID string) editTarget {
 	var turns []string
 	turnPos := make(map[string]int)
 	firstItemPos := make(map[string]int)
-	firstUserID := make(map[string]string)
-	var found *nodev1.Item
-	var foundTurn string
+	firstUser := make(map[string]*nodev1.Item)
 	for i, it := range items {
 		tid, ok := turnOf(it)
 		if !ok {
@@ -61,25 +73,18 @@ func findEditTarget(items []*nodev1.Item, itemID string) (editTarget, error) {
 			firstItemPos[tid] = i
 		}
 		if it.GetUser() != nil {
-			if _, hasUser := firstUserID[tid]; !hasUser {
-				firstUserID[tid] = it.Id
+			if _, hasUser := firstUser[tid]; !hasUser {
+				firstUser[tid] = it
 			}
 		}
-		if it.Id == itemID {
-			found = it
-			foundTurn = tid
-		}
 	}
-	if found == nil || found.GetUser() == nil || len(found.GetUser().WatchCallbacks) > 0 || firstUserID[foundTurn] != itemID {
-		return editTarget{}, connect.NewError(connect.CodeInvalidArgument, "只能编辑或撤回每轮的第一条用户消息")
-	}
-	idx := turnPos[foundTurn]
+	idx := turnPos[turnID]
 	return editTarget{
 		targetIdx:    idx,
 		droppedTurns: slices.Clone(turns[idx:]),
-		item:         found,
-		firstDropPos: firstItemPos[foundTurn],
-	}, nil
+		item:         firstUser[turnID],
+		firstDropPos: firstItemPos[turnID],
+	}
 }
 
 func partitionItems(items []*nodev1.Item, target editTarget) (kept, removed []*nodev1.Item, removedIDs []string) {
@@ -225,6 +230,9 @@ func (s *Session) planTruncationLocked(target editTarget) (nodev1.ConversationTr
 	if target.targetIdx == 0 {
 		return nodev1.ConversationTruncation_CONVERSATION_TRUNCATION_RESET, "", nil
 	}
+	if target.item == nil {
+		return nodev1.ConversationTruncation_CONVERSATION_TRUNCATION_REBUILD, "", nil
+	}
 	if tr, ok := s.mgr.driver(s.data.Agent).(driver.Truncator); ok {
 		if s.handle == "" {
 			return nodev1.ConversationTruncation_CONVERSATION_TRUNCATION_REBUILD, "", nil
@@ -255,6 +263,10 @@ func (s *Session) executeEditLocked(ctx context.Context, spec editSpec) (*nodev1
 	if err != nil {
 		return nil, err
 	}
+	return s.executeTargetLocked(ctx, target, spec)
+}
+
+func (s *Session) executeTargetLocked(ctx context.Context, target editTarget, spec editSpec) (*nodev1.EditMessageResponse, error) {
 	mode, anchor, err := s.planTruncationLocked(target)
 	if err != nil {
 		return nil, err

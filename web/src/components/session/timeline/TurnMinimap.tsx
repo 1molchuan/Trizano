@@ -46,6 +46,7 @@ export function plainSnippet(text: string, maxChars = 72): string {
 /** The turns of the items for the minimap rail, numbered on from the earlier turns not among them. */
 export function extractMinimapTurns(items: Item[], earlier = 0): MinimapTurn[] {
   const byTurn = new Map<string, MinimapTurn>();
+  const hasUser = new Set<string>();
   const order: MinimapTurn[] = [];
   for (const it of items) {
     if (it.parentToolId) continue;
@@ -66,6 +67,7 @@ export function extractMinimapTurns(items: Item[], earlier = 0): MinimapTurn[] {
     }
     switch (it.body.case) {
       case "user":
+        hasUser.add(tid);
         entry.anchorItemId = it.id;
         if (it.body.value.watchCallbacks.length > 0) {
           entry.userSnippet = `回调：${it.body.value.watchCallbacks.map((c) => c.title || c.session).join("、")}`;
@@ -74,6 +76,10 @@ export function extractMinimapTurns(items: Item[], earlier = 0): MinimapTurn[] {
         }
         break;
       case "text":
+        // Userless turns fold earlier work behind TurnFold; anchor on the last non-plan reply, which stays visible.
+        if (!hasUser.has(tid) && !it.body.value.plan) {
+          entry.anchorItemId = it.id;
+        }
         if (it.body.value.text) {
           entry.assistantSnippet = plainSnippet(it.body.value.text, 96);
         }

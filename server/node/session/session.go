@@ -198,6 +198,7 @@ func (s *Session) recover() error {
 		if tid := s.lastUnclosedTurn(); tid != "" {
 			s.turn = tid
 			s.settleRunningTools(nodev1.TurnOutcome_TURN_OUTCOME_INTERRUPTED)
+			s.settleStreaming(false)
 			s.upsert(&nodev1.Item{
 				Id: "end-" + tid,
 				Body: &nodev1.Item_TurnEnd{TurnEnd: &nodev1.TurnEnd{
@@ -285,20 +286,11 @@ func (s *Session) run() {
 					c.done <- err
 					continue
 				}
+				s.drainEvents()
 			}
 			c.done <- c.f()
 		case ev, ok := <-events:
-			s.idle.Reset(timelineIdle)
-			s.agentIdle.Reset(agentIdle)
-			if !ok {
-				s.flushStreamed()
-				s.connExited()
-				continue
-			}
-			if _, ok := ev.(driver.Delta); !ok {
-				s.flushStreamed()
-			}
-			s.apply(ev)
+			s.onEvent(ev, ok)
 		case <-due:
 			s.flushStreamed()
 		case <-idle:
@@ -320,6 +312,36 @@ func (s *Session) run() {
 			// like that of a turn that ended.
 			s.flushStreamed()
 			s.save()
+			return
+		}
+	}
+}
+
+// onEvent takes what the agent reported; ok is false once its process exited.
+func (s *Session) onEvent(ev driver.Event, ok bool) {
+	s.idle.Reset(timelineIdle)
+	s.agentIdle.Reset(agentIdle)
+	if !ok {
+		s.flushStreamed()
+		s.connExited()
+		return
+	}
+	if _, ok := ev.(driver.Delta); !ok {
+		s.flushStreamed()
+	}
+	s.apply(ev)
+}
+
+// drainEvents takes what the agent already reported before a command runs,
+// so that the command sees the session as the agent left it: a send must not
+// open a turn that the end of an earlier one, still waiting here, closes.
+func (s *Session) drainEvents() {
+	for s.conn != nil {
+		select {
+		case ev, ok := <-s.conn.Events():
+			s.onEvent(ev, ok)
+		default:
+			s.flushStreamed()
 			return
 		}
 	}
@@ -650,7 +672,7 @@ func (s *Session) UpdateQueued(ctx context.Context, id string, text *string, mod
 			if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING {
 				serr = s.steerLocked(q.Text, resolved)
 				if errors.Is(serr, driver.ErrSteerQueue) {
-					serr = connect.NewError(connect.CodeFailedPrecondition, "当前讨论阶段暂不支持插话，消息已保留在队列中")
+					serr = connect.NewError(connect.CodeFailedPrecondition, "当前无法插话，消息已保留在队列中")
 				}
 			} else {
 				serr = s.beginTurnLocked(ctx, q.Text, resolved, nil, false)
@@ -763,6 +785,26 @@ func protoAttachments(resolved []driver.Attachment) []*nodev1.Attachment {
 	return out
 }
 
+// openTurnLocked starts the bookkeeping of a new turn, whether a message or
+// the agent itself starts it.
+func (s *Session) openTurnLocked(ctx context.Context) {
+	s.data.TurnSeq++
+	s.turn, s.turnStart, s.lastProgress, s.genStart, s.genElapsed = ids.New(), time.Now(), s.mgr.now(), time.Time{}, 0
+	if s.turnIDBySeq == nil {
+		s.turnIDBySeq = make(map[int64]string)
+	}
+	s.turnIDBySeq[s.data.TurnSeq] = s.turn
+	s.interrupting = false
+	if r, dir := s.reviewTarget(); r != nil {
+		r.OnTurnStart(ctx, s.data.Workspace, dir)
+	}
+	if r, ws, dir := s.checkpointTarget(); r != nil {
+		if err := r.Checkpoint(ctx, ws, dir, s.id, s.turn, false); err != nil {
+			slog.Error("record turn start checkpoint", "session", s.id, "turn", s.turn, "err", err)
+		}
+	}
+}
+
 func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []driver.Attachment, callbacks []*nodev1.WatchCallback, skipMentionRewrite bool) error {
 	var (
 		pinBlock    string
@@ -787,13 +829,7 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 			return connect.NewError(connect.CodeFailedPrecondition, err.Error())
 		}
 	}
-	s.data.TurnSeq++
-	s.turn, s.turnStart, s.lastProgress, s.genStart, s.genElapsed = ids.New(), time.Now(), s.mgr.now(), time.Time{}, 0
-	if s.turnIDBySeq == nil {
-		s.turnIDBySeq = make(map[int64]string)
-	}
-	s.turnIDBySeq[s.data.TurnSeq] = s.turn
-	s.interrupting = false
+	s.openTurnLocked(ctx)
 	var pbAttachments []*nodev1.Attachment
 	for _, a := range resolved {
 		pbAttachments = append(pbAttachments, &nodev1.Attachment{
@@ -836,14 +872,6 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 		}
 	}
 
-	if r, dir := s.reviewTarget(); r != nil {
-		r.OnTurnStart(ctx, s.data.Workspace, dir)
-	}
-	if r, ws, dir := s.checkpointTarget(); r != nil {
-		if err := r.Checkpoint(ctx, ws, dir, s.id, s.turn, false); err != nil {
-			slog.Error("record turn start checkpoint", "session", s.id, "turn", s.turn, "err", err)
-		}
-	}
 	if err := s.conn.Send(driver.Input{ID: userItemID, Text: promptText, Attachments: resolved}); err != nil {
 		s.data.LastTurnOutcome = nodev1.TurnOutcome_TURN_OUTCOME_FAILED
 		s.setState(nodev1.SessionState_SESSION_STATE_FAILED, err.Error())
@@ -1436,6 +1464,11 @@ func (s *Session) apply(ev driver.Event) {
 	case driver.Handle:
 		s.handle = ev.Value
 		s.mgr.persistSession(s.id, s.data, s.handle)
+	case driver.TurnStarted:
+		if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {
+			s.openTurnLocked(context.Background())
+			s.setState(nodev1.SessionState_SESSION_STATE_RUNNING, "")
+		}
 	case driver.TurnEnded:
 		s.turnEnded(ev.Err, ev.Usage, ev.UnconsumedSteers)
 	case driver.Catalog:
@@ -1537,6 +1570,7 @@ func (s *Session) turnEnded(err error, usage driver.Usage, unconsumedSteers []st
 		s.upsert(notice(nodev1.NoticeLevel_NOTICE_LEVEL_ERROR, errMsg))
 	}
 	s.settleRunningTools(end.Outcome)
+	s.settleStreaming(true)
 	s.upsert(&nodev1.Item{Id: "end-" + s.turn, Body: &nodev1.Item_TurnEnd{TurnEnd: end}})
 	ctxUsage := s.usage()
 	ctxUsage.CostUsd += cost
@@ -1709,6 +1743,17 @@ func (s *Session) cancelPrompts() {
 	}
 }
 
+func (s *Session) runningTaskTools() map[string]bool {
+	// Tasks without a tool item (workflows) hold no item open.
+	running := make(map[string]bool)
+	for _, t := range s.tasks {
+		if t.State == nodev1.TaskState_TASK_STATE_RUNNING && t.ToolItem != "" {
+			running[t.ToolItem] = true
+		}
+	}
+	return running
+}
+
 // settleRunningTools closes tool items left RUNNING in the ending turn when it
 // was interrupted or failed, leaving tools bound to still-running Tasks alone.
 func (s *Session) settleRunningTools(outcome nodev1.TurnOutcome) {
@@ -1721,13 +1766,7 @@ func (s *Session) settleRunningTools(outcome nodev1.TurnOutcome) {
 	default:
 		return
 	}
-	// Tasks without a tool item (workflows) hold no item open.
-	runningTaskTools := make(map[string]bool)
-	for _, t := range s.tasks {
-		if t.State == nodev1.TaskState_TASK_STATE_RUNNING && t.ToolItem != "" {
-			runningTaskTools[t.ToolItem] = true
-		}
-	}
+	runningTaskTools := s.runningTaskTools()
 	for _, it := range s.items {
 		if it.Turn != s.turn || it.GetTool().GetStatus() != nodev1.ToolStatus_TOOL_STATUS_RUNNING ||
 			runningTaskTools[it.Id] || runningTaskTools[it.ParentToolId] {
@@ -1736,6 +1775,45 @@ func (s *Session) settleRunningTools(outcome nodev1.TurnOutcome) {
 		cp := proto.Clone(it).(*nodev1.Item)
 		cp.GetTool().Status = settled
 		s.upsert(cp)
+	}
+}
+
+// settleStreaming marks text and reasoning items left streaming in the ending
+// turn as finished, skipping children of still-running task tools. Reasoning
+// duration ends at the next item in the same turn and parent, or at now when
+// useNow is true (left unset on recovery).
+func (s *Session) settleStreaming(useNow bool) {
+	runningTaskTools := s.runningTaskTools()
+	for i, it := range s.items {
+		if it.Turn != s.turn || runningTaskTools[it.ParentToolId] {
+			continue
+		}
+		switch {
+		case it.GetText().GetStreaming():
+			cp := proto.Clone(it).(*nodev1.Item)
+			cp.GetText().Streaming = false
+			s.upsert(cp)
+		case it.GetReasoning().GetStreaming():
+			cp := proto.Clone(it).(*nodev1.Item)
+			r := cp.GetReasoning()
+			r.Streaming = false
+			if r.Duration == nil {
+				var end time.Time
+				for _, next := range s.items[i+1:] {
+					if next.Turn == it.Turn && next.ParentToolId == it.ParentToolId {
+						end = next.CreateTime.AsTime()
+						break
+					}
+				}
+				if end.IsZero() && useNow {
+					end = s.mgr.now()
+				}
+				if !end.IsZero() {
+					r.Duration = durationpb.New(max(end.Sub(it.CreateTime.AsTime()), 0))
+				}
+			}
+			s.upsert(cp)
+		}
 	}
 }
 
@@ -1779,6 +1857,11 @@ func (s *Session) upsertFromDriver(it *nodev1.Item) {
 	if (s.data.ReadOnly || s.turnReadOnly) && s.conn != nil {
 		if p := it.GetPrompt(); p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING {
 			it = s.handleReadOnlyPromptLocked(it, origID)
+		}
+	}
+	if i, exists := s.index[it.Id]; exists {
+		if prev, cur := s.items[i].GetReasoning(), it.GetReasoning(); prev != nil && prev.Streaming && cur != nil && !cur.Streaming && cur.Duration == nil {
+			cur.Duration = durationpb.New(s.mgr.now().Sub(s.items[i].CreateTime.AsTime()))
 		}
 	}
 	s.upsert(it)
@@ -1898,9 +1981,6 @@ func (s *Session) RecordDelegation(ctx context.Context, childNodeID, childSessio
 func (s *Session) upsert(it *nodev1.Item) {
 	i, exists := s.index[it.Id]
 	if exists {
-		if prev, cur := s.items[i].GetReasoning(), it.GetReasoning(); prev != nil && prev.Streaming && cur != nil && !cur.Streaming && cur.Duration == nil {
-			cur.Duration = durationpb.New(s.mgr.now().Sub(s.items[i].CreateTime.AsTime()))
-		}
 		it.Turn, it.CreateTime = s.items[i].Turn, s.items[i].CreateTime
 		s.items[i] = it
 	} else {

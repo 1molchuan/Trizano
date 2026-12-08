@@ -223,7 +223,11 @@ type Usage struct {
 	GenerationDuration time.Duration
 }
 
-// TurnEnded closes the turn Send started. Err is nil when it completed.
+// TurnStarted tells that the agent started a turn on its own without a user
+// message (for example after a background task finishes).
+type TurnStarted struct{}
+
+// TurnEnded closes the turn Send or TurnStarted started. Err is nil when it completed.
 // UnconsumedSteers carries mid-turn steers accepted by the driver that the run
 // ended without delivering, so the session can enqueue them as follow-up turns.
 type TurnEnded struct {
@@ -254,6 +258,7 @@ func (Handle) event()                 {}
 func (Catalog) event()                {}
 func (Selection) event()              {}
 func (Context) event()                {}
+func (TurnStarted) event()            {}
 func (TurnEnded) event()              {}
 func (TaskUpdate) event()             {}
 func (Commands) event()               {}

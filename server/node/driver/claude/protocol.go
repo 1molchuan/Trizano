@@ -21,24 +21,26 @@ type message struct {
 	IsAPIErrorMessage bool `json:"is_api_error_message"`
 
 	// system "init" and "status"
-	Model                  string `json:"model"`
-	PermissionMode         string `json:"permissionMode"`
-	FastModeState          string `json:"fast_mode_state"`
-	FastModeDisabledReason string `json:"fast_mode_disabled_reason"`
+	Model                  string   `json:"model"`
+	PermissionMode         string   `json:"permissionMode"`
+	FastModeState          string   `json:"fast_mode_state"`
+	FastModeDisabledReason string   `json:"fast_mode_disabled_reason"`
+	Capabilities           []string `json:"capabilities"`
 
 	// type "stream_event" an API stream event, see streamEvent; system
 	// "ui_invalidate" a string.
 	Event json.RawMessage `json:"event"`
 
 	// type "result"
-	IsError       bool                  `json:"is_error"`
-	Result        string                `json:"result"`
-	Errors        []string              `json:"errors"`
-	Usage         usage                 `json:"usage"`
-	ModelUsage    map[string]modelUsage `json:"modelUsage"`
-	TotalCostUSD  float64               `json:"total_cost_usd"`
-	DurationAPIMs int64                 `json:"duration_api_ms"`
-	Origin        *struct {
+	IsError          bool                  `json:"is_error"`
+	Result           string                `json:"result"`
+	Errors           []string              `json:"errors"`
+	Usage            usage                 `json:"usage"`
+	ModelUsage       map[string]modelUsage `json:"modelUsage"`
+	TotalCostUSD     float64               `json:"total_cost_usd"`
+	DurationAPIMs    int64                 `json:"duration_api_ms"`
+	UserMessageUUIDs []string              `json:"user_message_uuids"`
+	Origin           *struct {
 		Kind string `json:"kind"`
 	} `json:"origin"`
 

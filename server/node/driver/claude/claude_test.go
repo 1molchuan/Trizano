@@ -1070,15 +1070,18 @@ func TestBgAgentsInterruptWhileWaitingBg(t *testing.T) {
 
 func TestBgShellDoesNotHoldTurnAndIdleNotificationUpdatesCost(t *testing.T) {
 	f, c := newReadyConn()
-	if err := c.Send(driver.Input{Text: "run server"}); err != nil {
+	if err := c.Send(driver.Input{ID: "user-bg", Text: "run server"}); err != nil {
 		t.Fatal(err)
 	}
 	f.next(t)
+	u1 := messageUUID("user-bg")
 
 	// Background shell does NOT hold the turn.
 	ev1 := feed(t, c,
+		[]byte(`{"type":"system","subtype":"init","session_id":"s-bg","capabilities":["msg_lifecycle_v1"]}`),
+		[]byte(`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"sh1","task_type":"local_bash","description":"sleep 12 && echo bg-finished"}]}`),
 		[]byte(`{"type":"system","subtype":"task_started","task_id":"sh1","task_type":"local_bash","is_backgrounded":true}`),
-		[]byte(`{"type":"result","subtype":"success","total_cost_usd":0.20,"usage":{"input_tokens":50,"output_tokens":10}}`),
+		[]byte(fmt.Sprintf(`{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.20,"usage":{"input_tokens":50,"output_tokens":10},"user_message_uuids":[%q]}`, u1)),
 	)
 	ends1 := turnEndsOf(ev1)
 	if len(ends1) != 1 || !approxEq(ends1[0].Usage.CostUSD, 0.20) {
@@ -1086,23 +1089,40 @@ func TestBgShellDoesNotHoldTurnAndIdleNotificationUpdatesCost(t *testing.T) {
 	}
 	f.request(t, "get_context_usage")
 
-	// Shell exits while session is idle -> task-notification result does NOT emit TurnEnded,
-	// and advances c.cost to 0.35.
-	evIdle := feed(t, c,
+	// Shell exits while session is idle -> CLI starts a self-initiated run
+	// (system/init -> TurnStarted) and ends it with incremental cost 0.15.
+	evWake := feed(t, c,
+		[]byte(`{"type":"system","subtype":"task_updated","task_id":"sh1","patch":{"status":"completed"}}`),
 		[]byte(`{"type":"system","subtype":"task_notification","task_id":"sh1","status":"completed"}`),
-		[]byte(`{"type":"result","subtype":"success","origin":{"kind":"task-notification"},"total_cost_usd":0.35}`),
+		[]byte(`{"type":"system","subtype":"background_tasks_changed","tasks":[]}`),
+		[]byte(`{"type":"system","subtype":"init","session_id":"s-bg","capabilities":["msg_lifecycle_v1"]}`),
+		[]byte(`{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m-bg","content":[{"type":"text","text":"DONE"}]}}`),
+		[]byte(`{"type":"result","subtype":"success","is_error":false,"origin":{"kind":"task-notification"},"total_cost_usd":0.35,"usage":{"input_tokens":10,"output_tokens":51}}`),
 	)
-	if len(turnEndsOf(evIdle)) != 0 {
-		t.Fatalf("idle task-notification emitted TurnEnded: %+v", evIdle)
+	var started int
+	for _, ev := range evWake {
+		if _, ok := ev.(driver.TurnStarted); ok {
+			started++
+		}
 	}
+	if started != 1 {
+		t.Fatalf("idle wake TurnStarted count = %d, want 1 (%#v)", started, evWake)
+	}
+	endsWake := turnEndsOf(evWake)
+	if len(endsWake) != 1 || !approxEq(endsWake[0].Usage.CostUSD, 0.15) || endsWake[0].Usage.OutputTokens != 51 {
+		t.Fatalf("idle wake TurnEnded = %+v, want 1 TurnEnded with cost 0.15", endsWake)
+	}
+	f.request(t, "get_context_usage")
 
 	// Next turn bills only delta from 0.35 -> 0.50 = 0.15.
-	if err := c.Send(driver.Input{Text: "next"}); err != nil {
+	if err := c.Send(driver.Input{ID: "user-next", Text: "next"}); err != nil {
 		t.Fatal(err)
 	}
 	f.next(t)
+	u2 := messageUUID("user-next")
 	ev2 := feed(t, c,
-		[]byte(`{"type":"result","subtype":"success","total_cost_usd":0.50,"usage":{"input_tokens":20,"output_tokens":5}}`),
+		[]byte(`{"type":"system","subtype":"init","session_id":"s-bg","capabilities":["msg_lifecycle_v1"]}`),
+		[]byte(fmt.Sprintf(`{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.50,"usage":{"input_tokens":20,"output_tokens":5},"user_message_uuids":[%q]}`, u2)),
 	)
 	ends2 := turnEndsOf(ev2)
 	if len(ends2) != 1 || !approxEq(ends2[0].Usage.CostUSD, 0.15) {
@@ -1195,4 +1215,81 @@ func TestTaskListTodos(t *testing.T) {
 	if len(got) != 1 || got[0].Id != "todos-tu2" || !slices.Equal(texts(got[0]), want[1:]) {
 		t.Fatalf("second turn todos %v", got)
 	}
+}
+
+func TestSteerHoldsTurnUntilClaimed(t *testing.T) {
+	f, c := newReadyConn()
+	if err := c.Send(driver.Input{ID: "user-1", Text: "sleep 20 && echo first-done"}); err != nil {
+		t.Fatal(err)
+	}
+	f.next(t)
+	u1 := messageUUID("user-1")
+
+	feed(t, c,
+		[]byte(`{"type":"system","subtype":"init","session_id":"s-steer","capabilities":["msg_lifecycle_v1"]}`),
+		[]byte(`{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"sleep 20 && echo first-done"}}]}}`),
+	)
+
+	if err := c.Steer(driver.Input{ID: "user-2", Text: "echo second"}); err != nil {
+		t.Fatal(err)
+	}
+	w := f.next(t)
+	if w.Type != "user" || w.Priority != "now" {
+		t.Fatalf("steer wrote %+v, want user priority=now", w)
+	}
+	u2 := messageUUID("user-2")
+
+	// First segment result claims only user-1 -> turn stays open.
+	ev1 := feed(t, c,
+		[]byte(`{"type":"user","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"first-done","is_error":false}]}}`),
+		[]byte(fmt.Sprintf(`{"type":"result","subtype":"success","is_error":false,"stop_reason":"tool_use","terminal_reason":"aborted_tools","duration_api_ms":2499,"total_cost_usd":0.0293675,"usage":{"input_tokens":10,"cache_creation_input_tokens":22770,"cache_read_input_tokens":0,"output_tokens":179},"user_message_uuids":[%q]}`, u1)),
+	)
+	if ends := turnEndsOf(ev1); len(ends) != 0 {
+		t.Fatalf("first segment result emitted TurnEnded early: %+v", ends)
+	}
+
+	// Second segment runs the steered message and claims user-2 -> exactly one TurnEnded with summed usage.
+	ev2 := feed(t, c,
+		[]byte(`{"type":"system","subtype":"init","session_id":"s-steer","capabilities":["msg_lifecycle_v1"]}`),
+		[]byte(`{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m2","content":[{"type":"text","text":"TWO"}]}}`),
+		[]byte(fmt.Sprintf(`{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","terminal_reason":"completed","duration_api_ms":5222,"total_cost_usd":0.0351677,"usage":{"input_tokens":18,"cache_creation_input_tokens":410,"cache_read_input_tokens":45797,"output_tokens":138},"user_message_uuids":[%q]}`, u2)),
+	)
+	for _, ev := range ev2 {
+		if _, ok := ev.(driver.TurnStarted); ok {
+			t.Fatalf("steer continuation emitted unexpected TurnStarted: %#v", ev2)
+		}
+	}
+	ends := turnEndsOf(ev2)
+	if len(ends) != 1 {
+		t.Fatalf("steer TurnEnded count = %d, want 1 (%+v)", len(ends), ends)
+	}
+	u := ends[0].Usage
+	if ends[0].Err != nil ||
+		u.InputTokens != (10+22770)+(18+410+45797) ||
+		u.OutputTokens != 179+138 ||
+		u.CacheReadTokens != 45797 ||
+		u.CacheWriteTokens != 22770+410 ||
+		!approxEq(u.CostUSD, 0.0351677) ||
+		u.GenerationDuration != (2499+5222)*time.Millisecond {
+		t.Fatalf("accumulated usage = %+v, err = %v", u, ends[0].Err)
+	}
+	f.request(t, "get_context_usage")
+}
+
+func TestLegacyCLIResultEndsTurnWithoutLifecycle(t *testing.T) {
+	f, c := newReadyConn()
+	if err := c.Send(driver.Input{ID: "user-legacy", Text: "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	f.next(t)
+
+	ev := feed(t, c,
+		[]byte(`{"type":"system","subtype":"init","session_id":"s-legacy"}`),
+		[]byte(`{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.10,"usage":{"input_tokens":10,"output_tokens":5}}`),
+	)
+	ends := turnEndsOf(ev)
+	if len(ends) != 1 || ends[0].Err != nil || !approxEq(ends[0].Usage.CostUSD, 0.10) {
+		t.Fatalf("legacy CLI TurnEnded = %+v, want 1 TurnEnded with cost 0.10", ends)
+	}
+	f.request(t, "get_context_usage")
 }
