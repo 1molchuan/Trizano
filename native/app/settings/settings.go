@@ -176,16 +176,19 @@ func (s *Setting[T]) stored() string { return jsonOf(reflect.ValueOf(s.sig.Peek(
 
 // apply takes the setting's value from the stored object, or its default where
 // the object has none or one of another type.
-func (s *Setting[T]) apply(stored map[string]json.RawMessage) {
-	v := s.def
+func (s *Setting[T]) apply(stored map[string]json.RawMessage) { s.sig.Set(s.read(stored)) }
+
+// read is the setting's value in the stored object, or its default where the
+// object has none or one of another type.
+func (s *Setting[T]) read(stored map[string]json.RawMessage) T {
 	// A null is of no type the page accepts.
 	if raw, ok := stored[s.key]; ok && string(raw) != "null" {
 		var got T
 		if json.Unmarshal(raw, &got) == nil {
-			v = got
+			return got
 		}
 	}
-	s.sig.Set(v)
+	return s.def
 }
 
 // entry is a Setting without its type, for what goes over all of them.
@@ -200,6 +203,8 @@ type entry interface {
 type Settings struct {
 	st      *store.Store
 	entries []entry
+	// initial is the stored object as New found it.
+	initial map[string]json.RawMessage
 
 	Notifications          *Setting[Notifications]
 	InAppNotifications     *Setting[bool]
@@ -252,7 +257,10 @@ type Settings struct {
 
 // declare adds a setting; the order of the calls is the order they are stored in.
 func declare[T any](s *Settings, key string, def T, same func(a, b T) bool) *Setting[T] {
-	e := &Setting[T]{key: key, def: def, same: same, sig: ui.NewSignalFunc(def, same), owner: s}
+	e := &Setting[T]{key: key, def: def, same: same, owner: s}
+	// The signal starts at what is stored: a view that makes the settings as
+	// it is made writes no signal.
+	e.sig = ui.NewSignalFunc(e.read(s.initial), same)
 	s.entries = append(s.entries, e)
 	return e
 }
@@ -272,6 +280,7 @@ func number(s *Settings, key string, def, lo, hi int) *Setting[int] {
 // New loads the settings from st. Call it while a window's view is made.
 func New(st *store.Store) *Settings {
 	s := &Settings{st: st, prefs: map[string]*ui.Signal[*NewSessionPrefs]{}}
+	s.initial = s.stored()
 	s.Notifications = add(s, "notifications", NotifyBoth, NotifyOff, NotifySystem, NotifySound, NotifyBoth)
 	s.InAppNotifications = add(s, "inAppNotifications", true)
 	s.SessionSort = add(s, "sessionSort", SortActivity, SortActivity, SortCreated)
@@ -315,7 +324,6 @@ func New(st *store.Store) *Settings {
 	s.Editor = add(s, "editor", EditorVSCode, EditorVSCode, EditorCursor, EditorWindsurf, EditorVSCodeInsiders, EditorZed)
 	s.EditorHosts = declare(s, "editorHosts", map[string]string{}, maps.Equal)
 
-	s.load()
 	c := ui.Current()
 	s.st.Local.Watch(func(key string) {
 		if key == storageKey || key == "" {
@@ -346,13 +354,20 @@ func Use() *Settings {
 // load takes every setting from the store, the stored object being what the
 // page writes: anything else is the defaults.
 func (s *Settings) load() {
-	var stored map[string]json.RawMessage
-	if raw, ok := s.st.Local.Get(storageKey); ok && json.Unmarshal([]byte(raw), &stored) != nil {
-		stored = nil
-	}
+	stored := s.stored()
 	for _, e := range s.entries {
 		e.apply(stored)
 	}
+}
+
+// stored is the object the store holds, nil where it holds none or what is
+// no object.
+func (s *Settings) stored() map[string]json.RawMessage {
+	var stored map[string]json.RawMessage
+	if raw, ok := s.st.Local.Get(storageKey); ok && json.Unmarshal([]byte(raw), &stored) != nil {
+		return nil
+	}
+	return stored
 }
 
 // save stores what differs from the defaults, as the page does.

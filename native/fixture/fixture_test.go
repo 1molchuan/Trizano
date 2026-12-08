@@ -1,8 +1,6 @@
 package fixture
 
 import (
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -16,11 +14,7 @@ func TestOpensWithoutOwnedWrites(t *testing.T) {
 		m := state.New()
 		app.View(m, NewInstant(m))
 	}, 1200, 800)
-	// The device settings load when a view first asks for them (the program's
-	// theme does, before the window's), which the tester counts as the view's
-	// writes.
-	w := slices.DeleteFunc(tt.OwnedWrites(), func(at string) bool { return strings.Contains(at, "/app/settings/") })
-	if e := tt.StaticEffects(); len(w)+len(e) != 0 || !tt.HasText("原生界面原型") {
+	if w, e := tt.OwnedWrites(), tt.StaticEffects(); len(w)+len(e) != 0 || !tt.HasText("原生界面原型") {
 		t.Errorf("owned writes %q, static effects %q, texts %q", w, e, tt.Texts())
 	}
 }
