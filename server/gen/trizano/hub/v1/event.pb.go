@@ -200,6 +200,7 @@ type Event struct {
 	//	*Event_NodeEnrollments
 	//	*Event_Roster
 	//	*Event_HubUpdate
+	//	*Event_NotifyChannels
 	Kind          isEvent_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -330,6 +331,15 @@ func (x *Event) GetHubUpdate() *HubUpdateChanged {
 	return nil
 }
 
+func (x *Event) GetNotifyChannels() *NotifyChannelsChanged {
+	if x != nil {
+		if x, ok := x.Kind.(*Event_NotifyChannels); ok {
+			return x.NotifyChannels
+		}
+	}
+	return nil
+}
+
 type isEvent_Kind interface {
 	isEvent_Kind()
 }
@@ -370,6 +380,10 @@ type Event_HubUpdate struct {
 	HubUpdate *HubUpdateChanged `protobuf:"bytes,18,opt,name=hub_update,json=hubUpdate,proto3,oneof"`
 }
 
+type Event_NotifyChannels struct {
+	NotifyChannels *NotifyChannelsChanged `protobuf:"bytes,19,opt,name=notify_channels,json=notifyChannels,proto3,oneof"`
+}
+
 func (*Event_Hello) isEvent_Kind() {}
 
 func (*Event_Node) isEvent_Kind() {}
@@ -387,6 +401,8 @@ func (*Event_NodeEnrollments) isEvent_Kind() {}
 func (*Event_Roster) isEvent_Kind() {}
 
 func (*Event_HubUpdate) isEvent_Kind() {}
+
+func (*Event_NotifyChannels) isEvent_Kind() {}
 
 // RosterChanged tells that the entry's roster changed: clients reload the
 // devices it lists (decentralization-spec S8.6).
@@ -759,7 +775,7 @@ var File_trizano_hub_v1_event_proto protoreflect.FileDescriptor
 
 const file_trizano_hub_v1_event_proto_rawDesc = "" +
 	"\n" +
-	"\x1atrizano/hub/v1/event.proto\x12\x0etrizano.hub.v1\x1a\x19trizano/hub/v1/auth.proto\x1a\x18trizano/hub/v1/hub.proto\x1a\x19trizano/hub/v1/node.proto\x1a\x1btrizano/node/v1/event.proto\"\xe3\x01\n" +
+	"\x1atrizano/hub/v1/event.proto\x12\x0etrizano.hub.v1\x1a\x19trizano/hub/v1/auth.proto\x1a\x18trizano/hub/v1/hub.proto\x1a\x19trizano/hub/v1/node.proto\x1a\x1btrizano/hub/v1/notify.proto\x1a\x1btrizano/node/v1/event.proto\"\xe3\x01\n" +
 	"\fWatchRequest\x12\x14\n" +
 	"\x05since\x18\x01 \x01(\x04R\x05since\x12,\n" +
 	"\x05entry\x18\x02 \x01(\v2\x16.trizano.hub.v1.CursorR\x05entry\x12=\n" +
@@ -772,7 +788,7 @@ const file_trizano_hub_v1_event_proto_rawDesc = "" +
 	"\x04boot\x18\x01 \x01(\tR\x04boot\x12\x10\n" +
 	"\x03seq\x18\x02 \x01(\x04R\x03seq\"<\n" +
 	"\rWatchResponse\x12+\n" +
-	"\x05event\x18\x01 \x01(\v2\x15.trizano.hub.v1.EventR\x05event\"\xcc\x04\n" +
+	"\x05event\x18\x01 \x01(\v2\x15.trizano.hub.v1.EventR\x05event\"\x9e\x05\n" +
 	"\x05Event\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12-\n" +
 	"\x05hello\x18\n" +
@@ -786,7 +802,8 @@ const file_trizano_hub_v1_event_proto_rawDesc = "" +
 	"\x10node_enrollments\x18\x10 \x01(\v2&.trizano.hub.v1.NodeEnrollmentsChangedH\x00R\x0fnodeEnrollments\x127\n" +
 	"\x06roster\x18\x11 \x01(\v2\x1d.trizano.hub.v1.RosterChangedH\x00R\x06roster\x12A\n" +
 	"\n" +
-	"hub_update\x18\x12 \x01(\v2 .trizano.hub.v1.HubUpdateChangedH\x00R\thubUpdateB\x06\n" +
+	"hub_update\x18\x12 \x01(\v2 .trizano.hub.v1.HubUpdateChangedH\x00R\thubUpdate\x12P\n" +
+	"\x0fnotify_channels\x18\x13 \x01(\v2%.trizano.hub.v1.NotifyChannelsChangedH\x00R\x0enotifyChannelsB\x06\n" +
 	"\x04kind\"\x0f\n" +
 	"\rRosterChanged\"F\n" +
 	"\x0fPairingsChanged\x123\n" +
@@ -837,10 +854,11 @@ var file_trizano_hub_v1_event_proto_goTypes = []any{
 	(*NodeEvent)(nil),              // 11: trizano.hub.v1.NodeEvent
 	nil,                            // 12: trizano.hub.v1.WatchRequest.NodesEntry
 	(*HubUpdateChanged)(nil),       // 13: trizano.hub.v1.HubUpdateChanged
-	(*Pairing)(nil),                // 14: trizano.hub.v1.Pairing
-	(*NodeEnrollment)(nil),         // 15: trizano.hub.v1.NodeEnrollment
-	(*Node)(nil),                   // 16: trizano.hub.v1.Node
-	(*v1.Event)(nil),               // 17: trizano.node.v1.Event
+	(*NotifyChannelsChanged)(nil),  // 14: trizano.hub.v1.NotifyChannelsChanged
+	(*Pairing)(nil),                // 15: trizano.hub.v1.Pairing
+	(*NodeEnrollment)(nil),         // 16: trizano.hub.v1.NodeEnrollment
+	(*Node)(nil),                   // 17: trizano.hub.v1.Node
+	(*v1.Event)(nil),               // 18: trizano.node.v1.Event
 }
 var file_trizano_hub_v1_event_proto_depIdxs = []int32{
 	1,  // 0: trizano.hub.v1.WatchRequest.entry:type_name -> trizano.hub.v1.Cursor
@@ -855,18 +873,19 @@ var file_trizano_hub_v1_event_proto_depIdxs = []int32{
 	6,  // 9: trizano.hub.v1.Event.node_enrollments:type_name -> trizano.hub.v1.NodeEnrollmentsChanged
 	4,  // 10: trizano.hub.v1.Event.roster:type_name -> trizano.hub.v1.RosterChanged
 	13, // 11: trizano.hub.v1.Event.hub_update:type_name -> trizano.hub.v1.HubUpdateChanged
-	14, // 12: trizano.hub.v1.PairingsChanged.pairings:type_name -> trizano.hub.v1.Pairing
-	15, // 13: trizano.hub.v1.NodeEnrollmentsChanged.enrollments:type_name -> trizano.hub.v1.NodeEnrollment
-	16, // 14: trizano.hub.v1.NodeChanged.node:type_name -> trizano.hub.v1.Node
-	17, // 15: trizano.hub.v1.NodeEvent.event:type_name -> trizano.node.v1.Event
-	1,  // 16: trizano.hub.v1.WatchRequest.NodesEntry.value:type_name -> trizano.hub.v1.Cursor
-	0,  // 17: trizano.hub.v1.EventService.Watch:input_type -> trizano.hub.v1.WatchRequest
-	2,  // 18: trizano.hub.v1.EventService.Watch:output_type -> trizano.hub.v1.WatchResponse
-	18, // [18:19] is the sub-list for method output_type
-	17, // [17:18] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	14, // 12: trizano.hub.v1.Event.notify_channels:type_name -> trizano.hub.v1.NotifyChannelsChanged
+	15, // 13: trizano.hub.v1.PairingsChanged.pairings:type_name -> trizano.hub.v1.Pairing
+	16, // 14: trizano.hub.v1.NodeEnrollmentsChanged.enrollments:type_name -> trizano.hub.v1.NodeEnrollment
+	17, // 15: trizano.hub.v1.NodeChanged.node:type_name -> trizano.hub.v1.Node
+	18, // 16: trizano.hub.v1.NodeEvent.event:type_name -> trizano.node.v1.Event
+	1,  // 17: trizano.hub.v1.WatchRequest.NodesEntry.value:type_name -> trizano.hub.v1.Cursor
+	0,  // 18: trizano.hub.v1.EventService.Watch:input_type -> trizano.hub.v1.WatchRequest
+	2,  // 19: trizano.hub.v1.EventService.Watch:output_type -> trizano.hub.v1.WatchResponse
+	19, // [19:20] is the sub-list for method output_type
+	18, // [18:19] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_trizano_hub_v1_event_proto_init() }
@@ -877,6 +896,7 @@ func file_trizano_hub_v1_event_proto_init() {
 	file_trizano_hub_v1_auth_proto_init()
 	file_trizano_hub_v1_hub_proto_init()
 	file_trizano_hub_v1_node_proto_init()
+	file_trizano_hub_v1_notify_proto_init()
 	file_trizano_hub_v1_event_proto_msgTypes[3].OneofWrappers = []any{
 		(*Event_Hello)(nil),
 		(*Event_Node)(nil),
@@ -887,6 +907,7 @@ func file_trizano_hub_v1_event_proto_init() {
 		(*Event_NodeEnrollments)(nil),
 		(*Event_Roster)(nil),
 		(*Event_HubUpdate)(nil),
+		(*Event_NotifyChannels)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

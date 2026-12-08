@@ -1,6 +1,6 @@
 export PATH := /usr/local/go/bin:$(HOME)/go/bin:/opt/node24/bin:$(PATH)
 
-.PHONY: gen web dist build release test dev dev-web desktop-go android android-test clean
+.PHONY: gen web dist plugins plugins-release build hub-release release test dev dev-web desktop-go android android-test clean
 
 # Regenerate Go and TS code from proto/.
 gen:
@@ -25,6 +25,13 @@ LDFLAGS = -X github.com/1molchuan/trizano/server/internal/version.Version=$(VERS
 # the programs it installs on ssh nodes.
 node-dist = cd server && CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2) go build -trimpath -ldflags '$(LDFLAGS)' -o ../bin/dist/trizano-h3_$(1)_$(2)$(if $(filter windows,$(1)),.exe) ./cmd/trizano-h3
 
+PLUGINS := $(notdir $(wildcard server/cmd/trizano-notify-*))
+
+# Build notification channel plugins for one platform into bin/plugins-release/.
+plugins-dist = cd server && for p in $(PLUGINS); do \
+	CGO_ENABLED=0 GOOS=$(1) GOARCH=$(2) go build -trimpath -ldflags '$(LDFLAGS)' -o ../bin/plugins-release/$${p}_$(1)_$(2)$(if $(filter windows,$(1)),.exe) ./cmd/$$p || exit 1; \
+done
+
 dist:
 	$(call node-dist,linux,amd64)
 	$(call node-dist,linux,arm64)
@@ -33,9 +40,23 @@ dist:
 	$(call node-dist,windows,amd64)
 	$(call node-dist,windows,arm64)
 
+# Build notification channel plugins for this machine into bin/plugins/.
+plugins:
+	mkdir -p bin/plugins
+	cd server && go build -ldflags '$(LDFLAGS)' -o ../bin/plugins/ $(addprefix ./cmd/,$(PLUGINS))
+
+# Build notification channel plugins for all release platforms into bin/plugins-release/.
+plugins-release:
+	rm -rf bin/plugins-release && mkdir -p bin/plugins-release
+	$(call plugins-dist,linux,amd64)
+	$(call plugins-dist,linux,arm64)
+	$(call plugins-dist,darwin,amd64)
+	$(call plugins-dist,darwin,arm64)
+	$(call plugins-dist,windows,amd64)
+
 # Build into bin/: the hub with the web client embedded, the node program for
-# this machine, and the node programs for ssh nodes.
-build: web dist
+# this machine, the node programs for ssh nodes, and the notification plugins.
+build: web dist plugins
 	cd server && go build -tags embedweb -ldflags '$(LDFLAGS)' -o ../bin/ ./cmd/trizano-carbon
 	cd server && go build -ldflags '$(LDFLAGS)' -o ../bin/ ./cmd/trizano-h3
 
@@ -46,15 +67,17 @@ hub-archive = rm -rf bin/pkg/trizano_$(1)_$(2) && mkdir -p bin/pkg/trizano_$(1)_
 	&& cd .. && cp -r bin/dist bin/pkg/trizano_$(1)_$(2)/dist \
 	&& tar -C bin/pkg -czf bin/release/trizano_$(VERSION)_$(1)_$(2).tar.gz trizano_$(1)_$(2)
 
-# Hub archives for macOS and Linux, standalone node binaries, and setup scripts
-# in bin/release; the release workflow attaches them to the GitHub Release.
-hub-release: web dist
+# Hub archives for macOS and Linux, standalone node binaries, notification
+# plugins, and setup scripts in bin/release; the release workflow attaches
+# them to the GitHub Release.
+hub-release: web dist plugins-release
 	rm -rf bin/release && mkdir -p bin/release
 	$(call hub-archive,linux,amd64)
 	$(call hub-archive,linux,arm64)
 	$(call hub-archive,darwin,arm64)
 	$(call hub-archive,darwin,amd64)
 	cp bin/dist/trizano-h3_* bin/release/
+	cp bin/plugins-release/* bin/release/
 	cp scripts/setup.sh scripts/setup.ps1 bin/release/
 
 # The hub archives and the Android app, in bin/release.
@@ -68,8 +91,8 @@ test:
 
 # Run the hub on 127.0.0.1:47900 with a local node; pair with `make dev-web`,
 # whose origin may use passkeys too.
-dev: dist
-	cd server && go build -o ../bin/ ./cmd/trizano-h3 && go run ./cmd/trizano-carbon --node-bin ../bin/trizano-h3 --node-dist ../bin/dist --origin http://localhost:5733
+dev: dist plugins
+	cd server && go build -o ../bin/ ./cmd/trizano-h3 && go run ./cmd/trizano-carbon --node-bin ../bin/trizano-h3 --node-dist ../bin/dist --notify-plugins ../bin/plugins --origin http://localhost:5733
 
 # Vite on 127.0.0.1:5733, proxying the API to the hub.
 dev-web:

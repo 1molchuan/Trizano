@@ -71,7 +71,7 @@
 </table>
 
 - **Live-probed agent controls**: Models, reasoning effort, fast mode, and permission modes are probed live from each CLI — never hardcoded. You can also launch any agent's native TUI directly inside a persistent terminal.
-- **Pick up from any device**: Start a session at your desk, approve a tool call, queue follow-ups, or steer mid-turn from your phone. Android stays connected without Google Play Services (GMS) and lets you approve or deny directly from notifications.
+- **Pick up from any device**: Start a session at your desk, approve a tool call, queue follow-ups, or steer mid-turn from your phone. Android stays connected without Google Play Services (GMS) and lets you approve or deny directly from notifications. Notices can also go to WeChat, Feishu, Telegram or webhooks (Server酱, DingTalk, WeCom group bots and more); approve with a button or a numbered reply and follow up by quoting the notice. Each channel is a plugin the hub downloads on demand.
 - **Multi-entry failover**: Run multiple Entry machines sharing one signed Roster; if your home machine goes offline, Desktop and Android fail over to a backup Entry automatically.
 - **Passwordless auth**: Web uses WebAuthn passkeys; Desktop and Android use device keys. New devices show a 6-digit pairing code that you approve from any signed-in device or the Hub CLI.
 

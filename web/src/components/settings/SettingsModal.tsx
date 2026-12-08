@@ -28,6 +28,7 @@ import { KeybindingSettings } from "./KeybindingSettings";
 import { MachineSettings } from "./MachineSettings";
 import { useCloseSettings, useOpenSettings } from "./navigation";
 import { NewSessionSettings } from "./NewSessionSettings";
+import { NotifySettings } from "./NotifySettings";
 import { SettingsNav } from "./SettingsNav";
 import { SECTIONS, sectionOf, type SettingsSectionId } from "./settingsIndex";
 import { TerminalSettings } from "./TerminalSettings";
@@ -47,6 +48,7 @@ const PAGES: Record<SettingsSectionId, ComponentType> = {
   editor: EditorSettings,
   machines: MachineSettings,
   devices: DeviceSettings,
+  notify: NotifySettings,
   archived: ArchivedSettings,
   about: AboutSettings,
 };
