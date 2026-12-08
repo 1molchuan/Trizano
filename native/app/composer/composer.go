@@ -7,6 +7,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -15,9 +16,6 @@ const (
 	// One line when empty keeps the timeline tall; 8 lines is about a third of
 	// a laptop window, past which a longer draft scrolls inside the field.
 	minLines, maxLines = 1, 8
-	// Below this width (a phone, a narrow split) there is rarely a hardware
-	// keyboard, so Enter breaks the line and the button sends.
-	narrowWidth = 600
 )
 
 var (
@@ -35,21 +33,8 @@ func View(m *state.App, act state.Actions) {
 	drafts := map[state.SessionKey]*ui.Signal[string]{}
 	touch := ui.NewSignal(false)
 	// narrow says that Enter breaks the line: a narrow window, or a finger used last.
-	narrow := func() bool { return size.Peek().Width < narrowWidth || touch.Peek() }
-	session := ui.NewMemo(func() *state.Session {
-		key := m.Open.Get()
-		for _, n := range m.Nodes.Get() {
-			if n.ID != key.Node {
-				continue
-			}
-			for _, se := range n.Sessions.Get() {
-				if se.Key == key {
-					return se
-				}
-			}
-		}
-		return nil
-	})
+	narrow := func() bool { return size.Peek().Width < screen.WideMin || touch.Peek() }
+	session := ui.NewMemo(func() *state.Session { return m.Session(m.Open.Get()) })
 	ui.DynamicOn(session.Get, func(se *state.Session) {
 		if se == nil {
 			return

@@ -9,15 +9,11 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/composer"
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/sidebar"
 	"github.com/1molchuan/trizano/native/app/timeline"
 	"github.com/1molchuan/trizano/native/state"
 )
-
-// wideMin is the width in DIPs from which the sessions and the open session
-// show side by side: 280 for the list leaves 440 for a timeline, and a phone
-// held upright is under 450.
-const wideMin = 720
 
 // toastTime is how long an error stays up; long enough to read a sentence.
 const toastTime = 8 * time.Second
@@ -36,7 +32,7 @@ var (
 func View(m *state.App, act state.Actions) {
 	c := ui.Current()
 	size := c.Size()
-	wide := ui.NewMemo(func() bool { return size.Get().Width >= wideMin })
+	wide := ui.NewMemo(func() bool { return size.Get().Width >= screen.WideMin })
 	hasOpen := ui.NewMemo(func() bool { return m.Open.Get() != (state.SessionKey{}) })
 
 	ui.WatchFunc(m.Failure.Get, func(err, _ error) {

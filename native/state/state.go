@@ -141,6 +141,23 @@ func (a *App) Timeline(key SessionKey) *Timeline {
 	return t
 }
 
+// Session returns the session a key names, or nil where the client knows
+// none: before its node's sessions arrive, and once it is deleted. It reads
+// the signals on its way, so a memo calling it follows them.
+func (a *App) Session(key SessionKey) *Session {
+	for _, n := range a.Nodes.Get() {
+		if n.ID != key.Node {
+			continue
+		}
+		for _, se := range n.Sessions.Get() {
+			if se.Key == key {
+				return se
+			}
+		}
+	}
+	return nil
+}
+
 // Report shows an error to the user.
 func (a *App) Report(err error) { a.Failure.Set(err) }
 

@@ -21,17 +21,7 @@ var (
 func header(m *state.App, wide *ui.Memo[bool]) {
 	// The session may be gone while its key is still open, deleted from
 	// another client.
-	cur := ui.NewMemo(func() *state.Session {
-		key := m.Open.Get()
-		for _, n := range m.Nodes.Get() {
-			for _, se := range n.Sessions.Get() {
-				if se.Key == key {
-					return se
-				}
-			}
-		}
-		return nil
-	})
+	cur := ui.NewMemo(func() *state.Session { return m.Session(m.Open.Get()) })
 	info := func() *nodev1.Session {
 		if se := cur.Get(); se != nil {
 			return se.Info.Get()
