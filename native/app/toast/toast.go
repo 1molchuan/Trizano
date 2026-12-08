@@ -119,11 +119,20 @@ func Viewport() {
 type Request struct {
 	Title, Description, Action string
 	Destructive                bool
+	// Option is a choice offered with the question, nil for none.
+	Option *Option
+}
+
+// Option is a check box under the question: its label, what it explains,
+// and whether it starts checked.
+type Option struct {
+	Label, Description string
+	Checked            bool
 }
 
 type question struct {
 	Request
-	done func(confirmed bool)
+	done func(confirmed, checked bool)
 }
 
 // hosts are the windows' questions, by their contexts.
@@ -133,9 +142,15 @@ var hosts = map[*ui.Context]*ui.Signal[*question]{}
 // the person confirmed. Enter confirms and Escape cancels. A question
 // asked while another shows answers that one false.
 func Confirm(c *ui.Context, r Request, done func(confirmed bool)) {
+	ConfirmWith(c, r, func(confirmed, _ bool) { done(confirmed) })
+}
+
+// ConfirmWith asks r as Confirm does, and tells done whether its option was
+// checked too (confirmWithOption).
+func ConfirmWith(c *ui.Context, r Request, done func(confirmed, checked bool)) {
 	q := hosts[c]
 	if old := q.Peek(); old != nil {
-		old.done(false)
+		old.done(false, false)
 	}
 	q.Set(&question{r, done})
 }
@@ -167,6 +182,10 @@ var (
 	footSheet = s.Of(s.Direction(s.Vertical), s.Reverse(true), s.Align(s.Stretch))
 	tall      = s.MinHeight(44)
 	none      = s.Of()
+	// The option: mt-2 rounded-xl border bg-muted/45 px-3 py-2.5 text-xs,
+	// its box and words gap-2.5 from the top.
+	option     = s.Of(s.Margin(8, 0, 0, 0), s.Align(s.Start), s.Gap(10), s.Padding(10, 12), s.Radius(theme.RadiusXL), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(theme.Muted.Alpha(0.45)), theme.TextXS, s.Hover(s.Background(theme.Muted.Alpha(0.7))))
+	optionName = s.Of(s.FontWeight(s.Medium), s.TextColor(s.Palette.Text))
 )
 
 // Host shows the questions of Confirm. Call it once in the window's view.
@@ -184,14 +203,14 @@ func Host() {
 			return n
 		}
 	}
-	answer := func(yes bool) {
-		p := q.Peek()
-		q.Set(nil)
-		p.done(yes)
-	}
 	ui.DynamicOn(q.Get, func(p *question) {
 		if p == nil {
 			return
+		}
+		checked := ui.NewSignal(p.Option != nil && p.Option.Checked)
+		answer := func(yes bool) {
+			q.Set(nil)
+			p.done(yes, yes && checked.Peek())
 		}
 		overlay.Cover()
 		ui.Overlay(func() {
@@ -203,6 +222,17 @@ func Host() {
 						ui.Text(p.Title).Style(heading, s.Dynamic(pick(none, centered)))
 						if p.Description != "" {
 							ui.Text(p.Description).Style(explain, s.Dynamic(pick(none, centered)))
+						}
+						if o := p.Option; o != nil {
+							ui.Row().Style(option).Label(o.Label).OnClick(func() { checked.Set(!checked.Peek()) }).Children(func() {
+								ui.Checkbox(checked, "").Label(o.Label)
+								ui.Column().Style(s.Gap(2), s.MinWidth(0), s.Grow(1)).Children(func() {
+									ui.Text(o.Label).Style(optionName)
+									if o.Description != "" {
+										ui.Text(o.Description).Style(s.TextColor(s.Palette.TextMuted))
+									}
+								})
+							})
 						}
 					})
 					ui.Row().Style(foot, s.Dynamic(pick(footWide, footSheet))).Children(func() {
