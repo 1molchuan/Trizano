@@ -40,64 +40,130 @@ native/                      独立 Go 模块，replace ../server（用 server/g
 
 约定：
 
-- **状态只有一个 owner**：模型在主线程；网络 goroutine 只收发，结果经 `Post` 落到信号。纯界面状态（面板布局、草稿、折叠）留在各自的界面包。
-- **视图直接调 connect 客户端**（与网页组件一致），经 `Actions.Do(fn, done)` 在主线程外执行并统一报错；不为每个 RPC 包一层方法。
-- **三处都要能编**：本机、`GOOS=windows`、`GOOS=js GOARCH=wasm`。桌面专有的能力（文件对话框、托盘、通知、嵌入 WebView）放在 `!js` 文件里，浏览器侧给出对应实现或明确不提供。
+- **状态只有一个 owner**：模型在主线程；网络 goroutine 只收发，结果经 `Post` 落到信号。纯界面状态（面板布局、草稿、折叠、设备设置）留在各自的包里，不进 `state`。
+- **视图直接调 connect 客户端**（与网页组件一致），不为每个 RPC 包一层方法。调用经按组件的作用域发起：`scope := act.Scope()`（视图创建时取，随组件销毁而取消），`scope.Do(fn, done)` 在主线程外执行、结束后在主线程回调 `done(err)`，返回的句柄可取消这一次调用；服务端流在 `fn` 里用 `scope.Post` 逐条回报。认证后的 HTTP（上传、图片、Range 读取）从 `act.Hub()` / `act.Node(id)` 取客户端和地址。
+- **时间线按“谁在看”计数**：`act.Watch(key)` 声明一个视图在显示它，全部释放后进入只留最近几条的淘汰队列；分栏、侧边对话、子智能体浮层各自 Watch。节点续不上时重拉所有被 Watch 的时间线。
+- **多处共用的读取要有共用模块**：条目明细（`itemDetails`）、Git 状态、审阅、知识这类被多个视图读的数据，各有一个带合并在途请求和缓存的模块，经 `act.OnNodeEvent` 订阅事件；视图不各自发请求。
+- **导航不在模型里**：当前页面、分栏布局属于外壳（`app/nav`）；显示会话的视图以会话键为参数，不读全局的“当前会话”。
+- **三处都要能编**：本机、`GOOS=windows`、`GOOS=js GOARCH=wasm`。桌面专有的能力（文件对话框、托盘、通知、嵌入 WebView、Ghostty 终端）放在 `!js` 文件里，浏览器侧给出对应实现或明确不提供。
+- **嵌入网页与 HTML 叠层的规矩**：虚拟列表的行里不放 WebView 或 HTML 元素（行滚出即卸载，会反复创建；一条 mermaid 就拉起整个 WebView）。它们只用在独立的面板或对话框里。浏览器里 HTML 元素只能叠在画布之上，会盖住 MyGo 自己的菜单、弹窗和提示，所以任何模态层打开时叠层要隐藏。
 - 网页与安卓各有一份同步逻辑，原生是第三份；迁移期间三份要一起改（CLAUDE.md 已有此约定）。
 
 ## 4. 迁移清单
 
-行数是 `web/src` 现有代码（不含测试），用来估工作量，不是目标。
+行数是 `web/src` 现有代码（不含测试），用来估工作量，不是目标。同一阶段内的包并行；“依赖”列出必须先合并的包。
 
-| 阶段 | 包 | 对应网页 | 行数 |
+### 阶段 0：基础
+
+| 包 | 内容 | 对应网页 | 依赖 |
 |---|---|---|---|
-| 0 基础 | F1 主题、图标、现有界面外观对齐 | `index.css`、`components/ui`（按用到的原语） | 1360 + 4168 |
-| | L1 模型与同步补全、RPC 调用方式 | `state/store.ts`、`sync.ts`、`rpc/` | ~1100 |
-| | B1 hub 同源提供 wasm、浏览器登录 | `components/SignIn.tsx` | 725 |
-| 1 核心 | C1 会话列表全功能（置顶、运行中分组、子会话、归档撤销、终端行、底栏） | `components/sidebar`、`AppSidebar.tsx` | 2687 |
-| | C2 时间线全功能（工作日志折叠、轮次折叠、子智能体、搜索、消息编辑/撤回、明细按需加载） | `session/timeline`、`lib/workLog.ts`、`state/itemDetails.ts` | ~6900 |
-| | C3 输入框全功能（行内标签、命令菜单、模型/模式/选项、附件、待答面板、改动坞） | `session/composer` | 4602 |
-| | C4 会话页外壳（头部、会话操作、分栏、交接、导入、上下文用量） | `session/*.tsx`、`session/context` | ~2800 |
-| | C5 新建会话、工作区对话框、文件选择、命令面板、配对请求、Markdown 全功能 | `NewSession`、`WorkspaceDialog`、`FilePicker`、`CommandPalette`、`PairingRequests`、`Markdown` | ~3200 |
-| 2 面板 | P1 面板框架（停靠、标签、保留/卸载） | `state/panes.ts`、`split.ts` | ~1100 |
-| | P2 改动与 Git（改动列表、对比、提交图、worktree） | `panes/diff`、`lib/git.ts`、`lib/diff.ts` | ~4000 |
-| | P3 文件（树、预览、大文件查看器） | `panes/files` | 2863 |
-| | P4 终端（Ghostty 插件；浏览器里的做法见 §6） | `panes/terminal`、`components/terminal` | 1637 |
-| | P5 知识（计划、待办、笔记、记忆） | `panes/knowledge` | 3056 |
-| | P6 侧边对话、任务、服务、浏览器预览 | `panes/sidechat`、`tasks`、`services`、`browser` | ~2700 |
-| 3 其余页面 | S1 设置（各页）、外观与配色 | `components/settings`、`lib/colorTheme.ts` | ~6300 |
-| | S2 机器图、用量、讨论室（设置、流程图） | `machines`、`usage`、`DiscussionSetup`、`timeline/DiscussionGraphDialog` | ~4300 |
-| 4 IDE | I1 IDE 窗口与工作台、编辑器区、SCM、搜索 | `components/ide`、`components/editor` | 6601 |
-| 5 桌面切换 | D1 `desktop-go` 升到 MyGo 1.0，承载原生界面；单机 hub、托盘、通知、更新、多窗口照旧；删除本地代理里只为 WebView 服务的部分 | `desktop-go/` | 5426（Go） |
-| 6 浏览器切换 | W1 hub 的 `/` 换成 wasm 版；删除 `web/`、`packages/proto-ts`、相关构建与 CI | — | — |
+| F1 | 主题 token、图标、现有界面外观对齐 | `index.css`、`components/ui` | — |
+| L1 | 模型与同步补全；`Scope`、`Watch`、认证 HTTP、`PutSession`、节点事件钩子、重置 | `state/store.ts`、`sync.ts`、`rpc/` | — |
+| B1 | hub 在 `/native/` 提供 wasm（预压缩、缓存）；浏览器 cookie 与 passkey 登录 | `SignIn.tsx`（浏览器部分）、`lib/bootstrap.ts` | — |
+| F2a | 本地存储（桌面文件 / 浏览器 `localStorage`、`sessionStorage`，键与网页一致）、设备设置（40 余项）、已读状态 | `lib/settings.ts`、`prefs.ts`、`seen.ts` | — |
+| K1、K2 | 开工前的验证，不合并（见 §6） | — | — |
+| F2b | 导航与全局交互：路由与深链、全局快捷键表、Esc 分层栈、确认框、带按钮的提示、中文语言包；现有视图改为以会话键为参数 | `main.tsx`、`lib/keybindings.ts`、`state/overlay.ts`、`Toaster.tsx` | F1、L1 |
+| F3 | 配色引擎（8 套预设 + 自定义派生）与全局外观设置生效（界面字号缩放、聊天宽度、代码字体） | `hooks/useTheme.ts`、`lib/colorTheme.ts`、`useSettingsEffects.ts` | F1、F2a |
+| P1 | 分栏树（最多 4 格、拖放落区）与面板框架（停靠、标签、保留/卸载、手机上的全屏面板与边缘滑出） | `state/split.ts`、`panes.ts`、`SplitStage.tsx`、`PaneArea.tsx`、`useSwipeDrawers.ts` | F2b |
+| M1 | Markdown 全功能：文件/终端/子智能体跳转回调、代码块操作、数学、表格、图片与灯箱、mermaid（见 §6） | `Markdown.tsx`、`ImageLightbox.tsx`、`lib/highlight.ts` | F1、K2 |
+| V1 | 对拍台：同一个带假智能体的临时 hub，脚本登录后分别打开 `/` 与 `/native/`，固定视口与深浅色截图并排 | — | B1 |
+
+### 阶段 1：核心
+
+| 包 | 内容 | 对应网页 | 行数 |
+|---|---|---|---|
+| C1 | 会话列表全功能（置顶、运行中分组、子会话、归档撤销、终端行、分组栏、底栏；会话行可拖出） | `components/sidebar`、`AppSidebar.tsx` | 2687 |
+| C2a | 时间线渲染：工作日志分组与折叠、轮次折叠、条目明细按需加载与缓存、各类 Dock 的位置 | `timeline/Timeline.tsx`、`TurnFold`、`lib/workLog.ts`、`state/itemDetails.ts` | ~3500 |
+| C2b | 时间线交互：子智能体浮层与轨迹、搜索、消息编辑/撤回、划词批注 | `SubagentOverlay`、`TimelineSearchBar`、`SelectionMenu`、`AnnotationDock`、`state/annotations.ts` | ~3400 |
+| C3a | 输入框内核：行内标签、`/` 与 `@` 菜单、附件上传/拖入/粘贴图片、草稿、排队、暂存 | `composer/Composer.tsx`、`ComposerEditor`、`CommandMenu`、`lib/composerDoc.ts`、`uploads.ts`、`state/drafts.ts` | ~2600 |
+| C3b | 输入框周边：模型/模式/选项选择器（含乐观更新）、待答面板、待办坞、子智能体坞 | `ModelPicker`、`PendingPromptPanel`、`TodosDock`、`SubagentsDock` | ~2000 |
+| C4 | 会话页外壳：头部、会话操作、交接、导入、脚本、上下文用量、在外部程序打开、手机上的会话标签 | `session/*.tsx`、`session/context`、`lib/openIn.tsx` | ~2800 |
+| C5a | 新建会话 | `NewSession.tsx` | 657 |
+| C5b | 工作区对话框、添加工作区、文件选择 | `WorkspaceDialog`、`AddWorkspaceDialog`、`FilePicker` | ~750 |
+| C5c | 命令面板 | `CommandPalette.tsx`、`lib/commands.ts` | ~870 |
+| C5d | 全局小件：配对请求、节点待更新、入口回退横幅 | `PairingRequests`、`NodeUpdate`、`EntryFallbackBanner` | ~260 |
+| N1 | 通知：会话状态跳变的应用内提示、系统通知、提示音、标题未读数（浏览器用 Web Notification 与 AudioContext） | `NotificationCoordinator.tsx`、`lib/notifications.ts` | ~400 |
+
+### 阶段 2：面板与独立页面
+
+| 包 | 内容 | 对应网页 | 行数 |
+|---|---|---|---|
+| E1 | 编辑器封装：模型池、语言与高亮补齐、审阅逐块接受/拒绝、冲突处理 | `components/editor`、`state/review.ts` | 2780 |
+| P2 | 改动与 Git：改动列表、对比、提交图、worktree、分支菜单、输入框上的改动坞；共用的 Git 状态模块 | `panes/diff`、`lib/git.ts`、`lib/diff.ts`、`ChangesDock` | ~4300 |
+| P3 | 文件：树、预览（含图片、音视频）、大文件查看器、文件编辑、拖入上传 | `panes/files` | 2863（依赖 E1） |
+| P4 | 终端：桌面用 Ghostty 插件接远程连接；浏览器方案见 §6；手机上的按键栏 | `panes/terminal`、`components/terminal` | 1637 |
+| P5 | 知识：计划、待办、笔记、记忆；输入框上的置顶知识条 | `panes/knowledge`、`state/knowledge.ts`、`PinnedKnowledgeBar` | ~3200 |
+| P6a | 侧边对话、任务、服务（端口监视流） | `panes/sidechat`、`tasks`、`services` | ~1000 |
+| P6b | 浏览器预览：嵌入网页面板、端口转发、网页批注桥与批注坞 | `panes/browser`、`state/webAnnotations.ts`、`WebAnnotationDock` | ~1900 |
+| U1 | 用量 | `components/usage`、`lib/rateLimits.ts` | ~1350 |
+| U2 | 机器图（健康监视流） | `components/machines`、`lib/health.ts` | ~1700 |
+
+### 阶段 3：设置与讨论室
+
+| 包 | 内容 | 对应网页 |
+|---|---|---|
+| S1a | 设置：通用、外观、快捷键、聊天、编辑器、终端、IDE | `components/settings`（约一半） |
+| S1b | 设置：节点与智能体、设备、通知、关于与更新 | `components/settings`（约一半） |
+| S2 | 讨论室：设置、模式创建、流程图对话框 | `DiscussionSetup`、`DiscussionModeCreateDialog`、`timeline/DiscussionGraphDialog` |
+
+### 阶段 4：IDE
+
+| 包 | 内容 | 对应网页 |
+|---|---|---|
+| I1 | IDE 工作台：窗口壳与菜单栏、编辑器区、SCM、全局搜索、智能体面板、扩展视图、手机上的提示页 | `components/ide`（依赖 E1、P2、P3） |
+
+### 阶段 5：桌面切换
+
+| 包 | 内容 |
+|---|---|
+| D1 | `desktop-go` 升到 MyGo 1.0，改为承载原生界面。包括：启动页的两种模式（单机 / 远程多 hub 的列表、切换、钉住）、多入口故障切换（搬 `desktop-go/internal/proxy` 的逻辑到 `client`）、自绘标题栏、托盘、系统通知（macOS 的权限查询仍用现有的 purego 代码）、自更新界面、端口转发、用本机程序打开、未保存改动时不回收窗口。现在是**一个窗口内切换页面**（Agents / IDE），不是多个系统窗口，保持如此。删除本地代理里只为 WebView 服务的部分。 |
+
+### 阶段 6：浏览器切换
+
+| 包 | 内容 |
+|---|---|
+| W1 | hub 的 `/` 换成 wasm 版；旧地址（`/s/<节点>/<会话>` 等）转到新的 `#/…` 路由；删除 `web/`、`packages/proto-ts`、相关构建与 CI。 |
 
 每个阶段结束出一版给使用者试（桌面程序 + `/native/`），不等到最后。
 
 ## 5. 怎么做
 
-1. **规格先行**：每个包一份规格（放在仓库外的工作目录），写明拥有的文件、对应的网页文件、要做的、只写哪些测试、不做什么。共用规矩一份，含已踩过的 MyGo 坑。
+1. **规格先行**：每个包一份规格（放在仓库外的工作目录），写明拥有的文件、对应的网页文件、要做的、**一份 10 到 20 条的行为清单**（黑盒：按什么、看到什么，尤其是键盘、焦点、滚动位置、状态迁移）、不做什么。行为清单就是这个包要写的测试，不多写。共用规矩一份，含已踩过的 MyGo 坑。
 2. **子代理并行实现**：每包一个独立 worktree 分支，基于 `feat/native-ui`。难的用 Opus，简单的用 Sonnet。同一阶段内的包文件互不重叠；需要共用的东西（主题 token、图标、模型字段）只往 `theme`、`icon`、`state` 里**加**。
-3. **逐块审查后合并**：删防御性代码和规格之外的测试；合进 `feat/native-ui` 后跑全部检查（gofmt、三目标 vet、测试、wasm 构建）。
-4. **1:1 验收**：每个包交付“网页截图与原生截图并排”的对照（浅色/深色、宽/窄），并列出仍不一致之处及原因。合并后在容器里的真窗口和无头浏览器里，对着带假智能体的临时 hub 走一遍该包的主要流程。
-5. **真机**：每阶段结束交叉编译 Windows、macOS 程序交付试用。
+3. **逐块审查后合并**：删防御性代码和规格之外的测试；合进 `feat/native-ui` 后跑全部检查（gofmt、三目标 vet、测试、wasm 构建与体积预算）。
+4. **1:1 验收**：
+   - 用对拍台（V1）对同一个临时 hub 截网页与原生的并排图（宽/窄、浅/深），参照物是**真实网页**，不接受“按代码推算”。
+   - 行为清单的测试合并后一直跑，防后面的包改坏前面的。
+   - 所有与网页不一致之处登记在 `docs/plans/native-ui-deviations.md`，写明归属的包或“有意不同”；归属包合并时核销。
+   - 合并后在容器里的真窗口和无头浏览器里，对着临时 hub 走一遍该包的主要流程。
+5. **真机**：每阶段结束交叉编译 Windows、macOS 程序交付试用；高风险控件在对应包开工前先出小样在真机上试（§6）。
 
 ## 6. 风险与未决问题
 
+开工前的验证（K1、K2，结果写回本节，代码不合并）：
+
+| 验证 | 要回答的问题 | 影响的包 |
+|---|---|---|
+| K1 行内标签 | `ui/richtext` 的 `Attachment` 自绘芯片能否做出输入框的行内标签；复制/剪切/粘贴怎么保住标签（自带的纯文本会丢）；怎么关掉它内置的加粗/链接等快捷键（与侧栏、命令面板的快捷键冲突）；组字与 `/`、`@` 菜单的配合；浏览器里粘贴图片（MyGo 浏览器后端读不到剪贴板图片，要自己接页面的 paste 事件） | C3a |
+| K2 嵌入与体积 | 桌面：面板里的 WebView 开关后内存是否回落（要真机）；mermaid 怎么得到 SVG（浏览器里直接用页面的 JS 渲染；桌面上用一次性的离屏 WebView 渲染后缓存，还是只在点开时用面板显示）；浏览器：HTML 叠层在模态层打开时隐藏的通用做法；Ghostty 终端接远程连接并随包带上本地库；把编辑器、富文本、Markdown 都编进去之后的 wasm 体积与手机冷启动时间 | M1、P4、P6b、W1 |
+
+其余：
+
 | 问题 | 现状与打算 |
 |---|---|
-| MyGo 还在测试版，接口会变 | 钉版本；升级单独做一个包，跑全部测试和截图对照 |
-| MyGo 基本是一人维护 | 我们只依赖公开接口；遇到框架缺陷先在自己这边绕开并记录（已有清单），必要时向上游提交 |
-| Linux 需要 GTK 4.14+ | Debian 13 / Ubuntu 24.04 起可用；更老的系统靠 Flatpak 带上，D1 阶段决定是否做 |
-| wasm 体积 | 现 34 MB（gzip 7.6 MB）；B1 做预压缩与缓存；功能加全后会更大，设一个预算并在构建时检查 |
-| 浏览器里失去的东西 | 页面查找、翻译、扩展、读屏（MyGo 浏览器目标暂不支持无障碍）。时间线搜索已有自己的实现；其余接受 |
-| 行内标签输入框 | 网页用 Tiptap。MyGo 有 `rich-text-editor`、`token-field`，C3 开工前先做小验证 |
-| 终端在浏览器里 | Ghostty 插件靠运行时加载的本地库，wasm 里不可用。候选：浏览器里用页面的 xterm.js 叠在画布上；或终端模拟搬到节点（已有 `perf/node-vt-proto` 原型）。P4 开工前定 |
-| 嵌入网页类内容在浏览器里 | 画布上叠 HTML 元素，需要跟随滚动与裁剪；第一个用到它的包（C5 的 mermaid）负责做成通用件 |
-| IDE 与 Monaco 的差距 | I1 开工前列出 Monaco 现用功能清单，逐项标注 MyGo 编辑器的对应情况，缺的先报再定 |
-| 多入口与故障切换 | 原型只支持一个入口；D1 之前在 `client` 里补上（桌面现有实现在 `desktop-go/internal/proxy`） |
+| MyGo 还在测试版，接口会变 | 钉版本；升级单独做一个包，跑全部测试和对拍 |
+| MyGo 基本是一人维护 | 我们只依赖公开接口；遇到框架缺陷先在自己这边绕开并记录（共用规矩里有清单），必要时向上游提交 |
+| Linux 需要 GTK 4.14+ | Debian 13 / Ubuntu 24.04 起可用；更老的系统靠 Flatpak 带上，D1 阶段决定是否做。Ghostty 终端另要求 glibc 2.28+、macOS 13+、Windows 10 1809+ |
+| wasm 体积 | 现 34 MB（gzip 7.6 MB）；B1 做预压缩与缓存；K2 量出加全控件后的体积，据此在构建脚本里设预算 |
+| 浏览器里失去的东西 | 页面查找、翻译、扩展、读屏（MyGo 浏览器目标暂不支持无障碍）。时间线搜索有自己的实现；其余接受 |
+| 终端在浏览器里 | Ghostty 插件在 wasm 下不可用（已核实：`vt.Supported` 为 false）。候选：面板里叠页面的 xterm.js（受叠层规矩限制）；或由节点做终端模拟、客户端自绘字符格（已有 `perf/node-vt-proto` 原型，各端通用）。K2 之后、P4 开工前定 |
+| 时间线里的 mermaid | 不能在列表行里放 WebView。行内显示渲染好的 SVG 或位图；怎么渲染由 K2 定 |
+| IDE 与 Monaco 的差距 | 已核实缺：小地图、粘性滚动、JSON Schema 校验与补全、彩虹括号、约 65 种语言的高亮（MyGo 内置约 35 种）。E1 补语言；其余登记为差异，逐项决定补做或接受。大文件与超长行的性能 E1 实测 |
+| 浏览器路由 | MyGo 的路由在浏览器里用 `#/…`，与现有 `/s/…` 路径不同；过渡期在 `/native/` 下无冲突，W1 时旧地址转新地址 |
+| 多入口与故障切换、单机模式 | 原型只支持一个远程入口；D1 补上 |
 | 迁移期间网页继续加功能 | 新功能要在原生这边再做一遍；迁移期间尽量少动网页 |
-| 测试体系 | 网页有约 1.2 万行 vitest；原生用 `ui.NewTester`，只测行为，不逐条搬 |
+| 开发机看不到真机问题 | 开发机的原生窗口跑在容器里、CPU 绘制；Windows、macOS、真显卡、真输入法的问题靠每阶段的试用版和开工前的小样发现 |
 
 ## 7. 不做
 
-安卓端；IDE 插件机制；把 hub 或节点的任何逻辑搬进客户端；为迁移改 proto（缺接口另议）。
+安卓端；IDE 插件机制；把 hub 或节点的任何逻辑搬进客户端；为迁移改 proto（缺接口另议）；把现在的单窗口改成多个系统窗口。
