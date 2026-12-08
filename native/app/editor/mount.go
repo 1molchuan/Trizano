@@ -7,7 +7,9 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
+	"github.com/1molchuan/trizano/native/app/settings"
 )
 
 // ready shows the open file in the mode its state asks, under its conflict's
@@ -22,6 +24,15 @@ func (v *view) ready() {
 		v.p.rev.Get()
 		return key{modeOf(v.disk.Get(), e.DiskText != nil, v.tab.Reviewing(), e.Base != nil, e.BaseExists), e.large}
 	})
+	ui.Show(func() bool { v.p.rev.Get(); return e.SaveError != "" }, func() {
+		ui.Row().Style(bannerBox, saveConflict, s.Gap(8)).Role(ui.RoleAlert).Children(func() {
+			icon.Of(icon.CircleAlert, 14).Style(s.NoShrink(true))
+			ui.Text(func() string { v.p.rev.Get(); return "无法保存 settings.json：" + e.SaveError }).Style(s.MinWidth(0), s.SingleLine(true), s.Grow(1))
+		})
+	})
+	if e.Path == settings.IDEJSONPath {
+		v.followSettings(e)
+	}
 	ui.Show(func() bool { v.p.rev.Get(); return e.Conflict != NoConflict }, func() { v.banner(e) })
 	ui.Box().Style(area).Children(func() {
 		ui.DynamicOn(mode.Get, func(k key) {
@@ -319,6 +330,16 @@ func (v *view) save(force bool, then ...func()) {
 		}
 		for _, fn := range then {
 			fn()
+		}
+	})
+}
+
+// followSettings keeps a clean settings document as the settings change
+// from the settings pages.
+func (v *view) followSettings(e *Entry) {
+	ui.Watch(v.set.IDEJSONBound, func(text, _ string) {
+		if !e.dirty && text != textOf(e.Buffer) {
+			v.p.sync(e, text, "")
 		}
 	})
 }

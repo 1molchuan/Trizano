@@ -106,21 +106,23 @@ func TestInfoChangeUpdatesOneRow(t *testing.T) {
 	}
 }
 
-func TestPagesToComeShowAPlaceholderAndGoBack(t *testing.T) {
+func TestIDERoutesShowTheIDEWindowAndGoBack(t *testing.T) {
 	tt, _, n := win(t, 1200, 800, func() {})
-	for route, title := range map[string]string{
-		"/ide": "IDE", "/ide/mac-mini/trizano?session=s1": "IDE",
-	} {
+	for route, text := range map[string]string{"/ide": "最近的项目", "/ide/mac-mini/trizano?session=s1": "资源管理器"} {
 		n.Go(nav.SessionOf(state.SessionKey{Node: "mac-mini", Session: "s1"}))
 		n.Go(nav.Parse(route))
 		tt.Frame()
-		if !tt.HasText("这个页面还在迁移中") || !tt.HasExactText(title) {
+		if !tt.HasText(text) || tt.HasText("这个页面还在迁移中") {
 			t.Fatalf("%s: %q", route, tt.Texts())
 		}
-		click(t, tt, "返回")
+		n.Back()
 		tt.Frame()
 		at(t, n, "/s/mac-mini/s1")
 	}
+}
+
+func TestNotFoundGoesHome(t *testing.T) {
+	tt, _, n := win(t, 1200, 800, func() {})
 	n.Go(nav.Parse("/nope"))
 	tt.Frame()
 	click(t, tt, "返回首页")

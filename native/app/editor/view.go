@@ -237,6 +237,10 @@ func (v *view) load(reviewing bool) {
 		v.status.Set(loading)
 	}
 	v.cancel()
+	if t.Path == settings.IDEJSONPath {
+		v.take(fileData{mime: "application/json", text: v.set.IDEJSON()})
+		return
+	}
 	var d fileData
 	v.cancel = v.scope.Do(func(ctx context.Context) error {
 		if reviewing {

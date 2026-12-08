@@ -8,6 +8,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/dnd"
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
 )
 
@@ -70,7 +71,7 @@ func (pn *pane) tree() {
 	// A file shown is revealed, and scrolled to.
 	pending := true
 	ui.Watch(pn.active.Get, func(active, _ string) {
-		if active != "" {
+		if active != "" && active != settings.IDEJSONPath {
 			f.reveal(wk, active, false)
 			pending = true
 		}

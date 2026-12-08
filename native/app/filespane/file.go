@@ -45,7 +45,7 @@ func (pn *pane) inEditor(path string) bool {
 	if path == "" {
 		return false
 	}
-	return shouldEdit(editDecision{path: path, phone: pn.phone.Get(), previewFirst: true, editing: pn.ps.FileEditMode(pn.wsKey, path),
+	return shouldEdit(editDecision{path: path, phone: pn.phone.Get(), previewFirst: !pn.ide, editing: pn.ps.FileEditMode(pn.wsKey, path),
 		reviewing: pn.reviewFiles.Get()[path] != nil, dirty: pn.ed.Dirty(pn.wsKey, path)})
 }
 
@@ -66,7 +66,7 @@ func (pn *pane) file(path string) {
 	})
 	dirty := func() bool { return pn.ed.Dirty(pn.wsKey, path) }
 	edits := ui.NewMemo(func() bool {
-		return shouldEdit(editDecision{path: path, phone: pn.phone.Get(), previewFirst: true, editing: pn.ps.FileEditMode(pn.wsKey, path), reviewing: reviewing.Get(), dirty: dirty()})
+		return shouldEdit(editDecision{path: path, phone: pn.phone.Get(), previewFirst: !pn.ide, editing: pn.ps.FileEditMode(pn.wsKey, path), reviewing: reviewing.Get(), dirty: dirty()})
 	})
 	version := pn.f.of(pn.wsKey).version
 	ws := func() *nodev1.Workspace { return pn.p.Workspace.Peek() }
@@ -117,7 +117,7 @@ func (pn *pane) editorTab(path string, reviewing *ui.Memo[bool], preview func())
 		HasNextReviewFile: func() bool { return next() != "" },
 		Fallback:          func(bool) { preview() },
 		OnQuote: func(q editor.Quote) {
-			annotations.Add(pn.p.Scope, fmt.Sprintf("file:%s:%d-%d", q.Path, q.StartLine, q.EndLine), q.Text, "",
+			annotations.Add(pn.at(), fmt.Sprintf("file:%s:%d-%d", q.Path, q.StartLine, q.EndLine), q.Text, "",
 				&annotations.Location{Path: q.Path, StartLine: q.StartLine, EndLine: q.EndLine})
 		},
 		OnNextReviewFile: func() {
@@ -126,10 +126,20 @@ func (pn *pane) editorTab(path string, reviewing *ui.Memo[bool], preview func())
 			}
 		},
 		OnRejectWithReason: func(h editor.RejectedHunk) {
-			annotations.Add(pn.p.Scope, fmt.Sprintf("reject:%s:%d-%d", h.Path, h.StartLine, h.EndLine), quoteOf(h), "已拒绝此处改动",
+			annotations.Add(pn.at(), fmt.Sprintf("reject:%s:%d-%d", h.Path, h.StartLine, h.EndLine), quoteOf(h), "已拒绝此处改动",
 				&annotations.Location{Path: h.Path, StartLine: h.StartLine, EndLine: h.EndLine})
 		},
-		OnUserEdit: func() { pn.ps.SetFileEditMode(pn.wsKey, path, true) },
+		OnUserEdit: func() {
+			pn.ps.SetFileEditMode(pn.wsKey, path, true)
+			if pn.onEdit != nil {
+				pn.onEdit()
+			}
+		},
+		OnCursor: func(line, column int) {
+			if pn.onCursor != nil {
+				pn.onCursor(path, line, column)
+			}
+		},
 	})
 }
 
