@@ -82,14 +82,19 @@ func (a *actions) Open(key state.SessionKey) {
 		return
 	}
 	var items []*state.Item
-	// s2 is long, for scrolling; its first turns are not loaded.
-	turns := 1
+	// s2 is long, for scrolling, and still running; its first turns are not
+	// loaded. s1 waits for an approval, s3 for an answer, and s4 failed.
+	turns, end := 1, map[string]string{"s1": "approval", "s2": "running", "s3": "question", "s4": "failed"}[key.Session]
 	if key.Session == "s2" {
 		turns = 60
 		t.Earlier.Set(3)
 	}
 	for turn := range turns {
-		for _, it := range a.turn(fmt.Sprintf("t%d", turn+1), key.Session == "s1") {
+		e := end
+		if turn < turns-1 {
+			e = ""
+		}
+		for _, it := range a.turn(fmt.Sprintf("t%d", turn+1), e) {
 			items = append(items, state.NewItem(it))
 		}
 	}
@@ -97,10 +102,12 @@ func (a *actions) Open(key state.SessionKey) {
 	t.Loaded.Set(true)
 }
 
-// turn is one finished turn: a message, thinking, tools and a reply; with a
-// prompt still waiting for its answer when pending.
-func (a *actions) turn(turn string, pending bool) []*nodev1.Item {
-	exit := int32(0)
+// turn is one turn: a message, thinking, tools and a reply, ended as end
+// says: "approval" and "question" leave a prompt waiting for its answer,
+// "failed" and "interrupted" end the turn so, "running" is still going, and
+// anything else ends it.
+func (a *actions) turn(turn, end string) []*nodev1.Item {
+	exit, failed := int32(0), int32(1)
 	items := []*nodev1.Item{
 		a.item(turn, &nodev1.Item{Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: "把时间线换成原生列表，然后跑一下测试。"}}}),
 		a.item(turn, &nodev1.Item{Body: &nodev1.Item_Reasoning{Reasoning: &nodev1.Reasoning{Text: "先看现有的列表实现，再决定怎么换。"}}}),
@@ -115,6 +122,10 @@ func (a *actions) turn(turn string, pending bool) []*nodev1.Item {
 				Path: "native/app/timeline/timeline.go", Kind: nodev1.FileChangeKind_FILE_CHANGE_KIND_UPDATE,
 				UnifiedDiff: "@@ -10,3 +10,4 @@\n func View() {\n-\tui.Text(\"timeline\")\n+\tui.List(items, key, row).\n+\t\tFollowEnd()\n }\n",
 				Additions:   2, Deletions: 1,
+			}, {
+				// Too large for a brief item: its diff was left out.
+				Path: "native/fixture/fixture.go", Kind: nodev1.FileChangeKind_FILE_CHANGE_KIND_UPDATE,
+				Additions: 1200, Deletions: 30, DiffBytes: 98304,
 			}}}},
 		}}}),
 		a.item(turn, &nodev1.Item{Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
@@ -131,8 +142,20 @@ func (a *actions) turn(turn string, pending bool) []*nodev1.Item {
 		}}}}),
 		a.item(turn, &nodev1.Item{Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: Reply}}}),
 	}
-	if pending {
-		return append(items, a.item(turn, &nodev1.Item{Body: &nodev1.Item_Prompt{Prompt: &nodev1.Prompt{
+	outcome := nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED
+	switch end {
+	case "approval":
+		items[0].GetUser().Attachments = []*nodev1.Attachment{{Id: "a1", Name: "截图.png", MimeType: "image/png", Size: 48213}}
+		sub := a.item(turn, &nodev1.Item{Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+			Name: "Task", Kind: nodev1.ToolKind_TOOL_KIND_TASK, Title: "调研 MyGo 的虚拟列表",
+			Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED, Output: "ui.List 只创建视野里的行，FollowEnd 跟随末尾。",
+			Detail: &nodev1.ToolCall_Subagent{Subagent: &nodev1.SubagentDetail{SubagentType: "Explore"}},
+		}}})
+		// A step of the subagent, which clients show inside it.
+		child := a.item(turn, &nodev1.Item{ParentToolId: sub.Id, Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+			Name: "Grep", Kind: nodev1.ToolKind_TOOL_KIND_SEARCH, Title: "子智能体内部的搜索", Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED,
+		}}})
+		return append(items, sub, child, a.item(turn, &nodev1.Item{Body: &nodev1.Item_Prompt{Prompt: &nodev1.Prompt{
 			Kind: nodev1.PromptKind_PROMPT_KIND_TOOL_APPROVAL, State: nodev1.PromptState_PROMPT_STATE_PENDING,
 			Title: "运行命令", Body: "rm -rf build/",
 			Options: []*nodev1.PromptOption{
@@ -141,8 +164,37 @@ func (a *actions) turn(turn string, pending bool) []*nodev1.Item {
 				{Id: "deny", Label: "拒绝", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY},
 			},
 		}}}))
+	case "question":
+		return append(items, a.item(turn, &nodev1.Item{Body: &nodev1.Item_Prompt{Prompt: &nodev1.Prompt{
+			Kind: nodev1.PromptKind_PROMPT_KIND_QUESTION, State: nodev1.PromptState_PROMPT_STATE_PENDING, Title: "智能体有问题",
+			Options: []*nodev1.PromptOption{
+				{Id: "submit", Label: "提交", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
+				{Id: "skip", Label: "不回答", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY},
+			},
+			Questions: []*nodev1.PromptQuestion{{Header: "格式", Question: "周报用哪种格式？", Choices: []*nodev1.PromptChoice{
+				{Label: "Markdown"}, {Label: "表格"}, {Label: "纯文本"},
+			}}},
+		}}}))
+	case "running":
+		return append(items,
+			a.item(turn, &nodev1.Item{Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+				Name: "Bash", Kind: nodev1.ToolKind_TOOL_KIND_SHELL, Title: "go test -race ./...", Status: nodev1.ToolStatus_TOOL_STATUS_RUNNING,
+				Output: "=== RUN   TestTimeline\n", Detail: &nodev1.ToolCall_Shell{Shell: &nodev1.ShellDetail{Command: "go test -race ./..."}},
+			}}}),
+			a.item(turn, &nodev1.Item{Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: "测试还在跑，", Streaming: true}}}))
+	case "failed":
+		items = append(items,
+			a.item(turn, &nodev1.Item{Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+				Name: "Bash", Kind: nodev1.ToolKind_TOOL_KIND_SHELL, Title: "go build ./...", Status: nodev1.ToolStatus_TOOL_STATUS_FAILED,
+				Output: "./main.go:12:2: undefined: ui.Lsit\n", Detail: &nodev1.ToolCall_Shell{Shell: &nodev1.ShellDetail{Command: "go build ./...", ExitCode: &failed}},
+			}}}),
+			a.item(turn, &nodev1.Item{Body: &nodev1.Item_Notice{Notice: &nodev1.Notice{Level: nodev1.NoticeLevel_NOTICE_LEVEL_ERROR, Text: "智能体进程退出：exit status 1"}}}))
+		outcome = nodev1.TurnOutcome_TURN_OUTCOME_FAILED
+	case "interrupted":
+		items = append(items, a.item(turn, &nodev1.Item{Body: &nodev1.Item_Notice{Notice: &nodev1.Notice{Level: nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, Text: "上下文快满了，已自动压缩"}}}))
+		outcome = nodev1.TurnOutcome_TURN_OUTCOME_INTERRUPTED
 	}
-	return append(items, a.item(turn, &nodev1.Item{Body: &nodev1.Item_TurnEnd{TurnEnd: &nodev1.TurnEnd{Outcome: nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED}}}))
+	return append(items, a.item(turn, &nodev1.Item{Body: &nodev1.Item_TurnEnd{TurnEnd: &nodev1.TurnEnd{Outcome: outcome}}}))
 }
 
 // item gives a body its place in the timeline.
@@ -156,7 +208,11 @@ func (a *actions) LoadEarlier(key state.SessionKey) {
 	t := a.m.Timeline(key)
 	var earlier []*state.Item
 	for turn := range t.Earlier.Peek() {
-		for _, it := range a.turn(fmt.Sprintf("e%d", turn+1), false) {
+		end := ""
+		if turn == 0 {
+			end = "interrupted"
+		}
+		for _, it := range a.turn(fmt.Sprintf("e%d", turn+1), end) {
 			earlier = append(earlier, state.NewItem(it))
 		}
 	}
