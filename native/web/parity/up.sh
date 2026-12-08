@@ -42,8 +42,9 @@ if stale "$work/stamp/native" native server/gen; then
 fi
 # The web build empties dist, native/ with it.
 if stale "$dist/native/app.wasm.gz" native/web/dist/app.wasm; then
-	mkdir -p "$dist/native"
+	mkdir -p "$dist/native/vendor"
 	cp native/web/dist/index.html native/web/dist/wasm_exec.js "$dist/native/"
+	gzip -1n < native/web/dist/vendor/mermaid.min.js > "$dist/native/vendor/mermaid.min.js.gz"
 	# Fastest: the hub serves it to this machine only.
 	gzip -1n < native/web/dist/app.wasm > "$dist/native/app.wasm.gz"
 fi

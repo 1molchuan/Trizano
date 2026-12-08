@@ -1,6 +1,7 @@
 package theme
 
 import (
+	"io/fs"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -66,6 +67,14 @@ var Editor = func() *editor.Theme {
 	return th
 }()
 
+// FontFiles are the fonts embedded, by their file names, for pages that
+// lay text out as MyGo draws it (the mermaid child's).
+var FontFiles, _ = fs.Sub(fonts, "fonts")
+
+// MarkdownTheme is .chat-markdown's look in text size DIPs on lines line
+// high, a new one each call.
+func MarkdownTheme(size, line float32) *markdown.Theme { return mdTheme(size, line) }
+
 // mdTheme is .chat-markdown's look in text size DIPs on lines line high;
 // its lengths are in ems of size.
 func mdTheme(size, line float32) *markdown.Theme {
@@ -80,9 +89,10 @@ func mdTheme(size, line float32) *markdown.Theme {
 		LineHeight:     line / size,
 		CodeLineHeight: 1.5,
 		Text:           s.Palette.Text,
-		Muted:          s.Palette.TextMuted,
-		Link:           InfoForeground,
-		Strong:         s.Palette.Text,
+		// Muted colors the lists' markers: li::marker is --text-secondary.
+		Muted:  Subtle,
+		Link:   InfoForeground,
+		Strong: s.Palette.Text,
 		// Browsers draw <strong> bolder than the body's 400.
 		StrongWeight:        s.Bold,
 		Code:                s.Palette.Text,
@@ -104,10 +114,17 @@ func mdTheme(size, line float32) *markdown.Theme {
 		TableBorder:         Divider,
 		TableHeader:         InlineCode,
 		TableCellPadding:    [2]float32{10.0 / size, 10.0 / size},
-		Checkbox:            s.Palette.Accent,
+		// The web's task boxes are disabled check boxes, which browsers draw
+		// gray.
+		Checkbox: s.Palette.Text.Alpha(0.3),
 	}
-	for i, em := range [6]float32{1.25, 1.125, 1, 1, 1, 1} {
+	for i, em := range [4]float32{1.25, 1.125, 1, 1} {
 		th.Headings[i] = markdown.HeadingStyle{Size: em, Weight: s.Semibold, Color: s.Palette.Text, Top: 20.0 / size, Bottom: 8.0 / size}
+	}
+	// h5 and h6 are as the preflight leaves them: the text's size and
+	// weight, the paragraphs' room around them.
+	for i := 4; i < 6; i++ {
+		th.Headings[i] = markdown.HeadingStyle{Size: 1, Weight: s.Regular, Color: s.Palette.Text, Top: 12.0 / size, Bottom: 12.0 / size}
 	}
 	return th
 }

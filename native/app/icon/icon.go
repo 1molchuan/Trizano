@@ -47,7 +47,21 @@ var (
 	MessagesSquare = lucide("messages-square")
 	KeyRound       = lucide("key-round")
 	Laptop         = lucide("laptop")
+	Code           = lucide("code")
+	Eye            = lucide("eye")
+	Maximize2      = lucide("maximize-2")
+	Play           = lucide("play")
+	Terminal       = lucide("terminal")
+	Download       = lucide("download")
+	ImageOff       = lucide("image-off")
+	RefreshCw      = lucide("refresh-cw")
+	ZoomIn         = lucide("zoom-in")
+	ZoomOut        = lucide("zoom-out")
 )
+
+// SubagentDone is the triangle a link to a subagent shows once it ended
+// (web/src/components/SubagentMarks.tsx).
+var SubagentDone = svg("web/subagent-done.svg")
 
 // The send button's arrow and the stop button's square, which
 // web/src/components/session/composer/SendButton.tsx draws.

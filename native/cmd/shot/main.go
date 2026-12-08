@@ -5,7 +5,8 @@
 //
 // -confirm draws a question over the page, and -toasts a toast of each kind.
 // -connect draws the pairing screen instead, and -pair that screen with the
-// code of a pairing with a hub it runs for the purpose.
+// code of a pairing with a hub it runs for the purpose. -markdown draws every
+// kind of element of Markdown (markdown.md).
 package main
 
 import (
@@ -49,6 +50,7 @@ func main() {
 	bg := flag.String("bg", "", "a custom background color, #rrggbb")
 	accent := flag.String("accent", "", "a custom accent color, #rrggbb")
 	pairing := flag.Bool("connect", false, "the pairing screen")
+	md := flag.Bool("markdown", false, "every kind of element of Markdown, as markdown.md has them")
 	pair := flag.Bool("pair", false, "the pairing screen showing a code")
 	flag.Parse()
 
@@ -73,6 +75,10 @@ func main() {
 		}
 		c, n = ui.Current(), nav.Use()
 		m := state.New()
+		if *md {
+			markdownPage(m, fixture.NewInstant(m))
+			return
+		}
 		app.View(m, fixture.NewInstant(m))
 	}, float32(*w), float32(*h))
 	if !*pairing && !*pair {
