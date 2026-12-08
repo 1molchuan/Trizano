@@ -39,6 +39,14 @@ const both = (page, settle) => ({
     }
     await settle();
   },
+  // send sends a message to a seeded session through the hub, as another
+  // device would, so that the page sees its turn run and end.
+  async send(title, text) {
+    const res = await page.request.post(`${hub}/nodes/${node}/trizano.node.v1.SessionService/SendMessage`, {
+      data: { session: `sessions/${seed.sessions[title]}`, text },
+    });
+    if (!res.ok()) throw new Error(`send: ${res.status()} ${await res.text()}`);
+  },
   // top scrolls the open session to its top, with the wheel over its middle.
   async top() {
     const { width, height } = page.viewportSize();
@@ -144,8 +152,9 @@ async function shoot(scene, side, size, scheme) {
     viewport: sizes[size],
     colorScheme: scheme,
     storageState: scene.signedOut ? undefined : `${work}/signin.json`,
-    // Granted, the web client does not offer to turn on notifications.
-    permissions: ["notifications"],
+    // Granted, the web client does not offer to turn on notifications; a scene
+    // that is ungranted leaves it "default", when it does.
+    ...(scene.ungranted ? {} : { permissions: ["notifications"] }),
   });
   const page = await context.newPage();
   await page.clock.setFixedTime(now);

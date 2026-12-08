@@ -101,6 +101,8 @@ const sessions = [
   { title: "计划待确认", ws: "demo-app", text: "plan: 先读代码，再动手" },
   { title: "待批准", ws: "demo-app", text: "run the build" },
   { title: "置顶的会话", ws: "demo-docs", text: "hello", pinned: true },
+  // The one the notice scenes make finish a turn, idle as they find it.
+  { title: "通知用的会话", ws: "demo-docs", text: "hello" },
 ];
 
 const seeded = {};

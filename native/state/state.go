@@ -333,6 +333,10 @@ func (a *App) Timeline(key SessionKey) *Timeline {
 	return t
 }
 
+// Opened returns the timeline of a session that was opened, or nil: unlike
+// Timeline it makes none, for what only reads a timeline if there is one.
+func (a *App) Opened(key SessionKey) *Timeline { return a.timelines[key] }
+
 // Session returns the session a key names, or nil where the client knows
 // none: before its node's sessions arrive, and once it is deleted. It reads
 // the signals on its way, so a memo calling it follows them.
