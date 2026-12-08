@@ -2,6 +2,8 @@ package live
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -24,17 +26,25 @@ import (
 
 var key = state.SessionKey{Node: "n1", Session: "s1"}
 
-// fakeHub is a hub of one node, n1, with one session, s1. The test sends
-// the events of its Watch.
+// fakeHub is a hub of one node, n1, of version v0.9.0, with sessions s1 to
+// s9, a terminal, a task, settings and the limits of one agent. The test
+// sends the events of its Watch. It lacks the hub's UsageService and the
+// node's GitService.
 type fakeHub struct {
 	// watches gets the request of each Watch.
 	watches chan *hubv1.WatchRequest
 	// events are what the open Watch sends; a nil one ends it.
 	events chan *hubv1.Event
 
-	mu    sync.Mutex
-	view  *nodev1.GetSessionViewResponse
-	views int
+	mu sync.Mutex
+	// view is s1's; the other sessions' hold a message.
+	view *nodev1.GetSessionViewResponse
+	// views counts the views asked for, by session name.
+	views map[string]int
+	// What the entry's reload answers.
+	pairings []*hubv1.Pairing
+	channels []*hubv1.NotifyChannel
+	update   *hubv1.HubUpdate
 }
 
 func (h *fakeHub) send(evs ...*hubv1.Event) {
@@ -49,12 +59,27 @@ func (h *fakeHub) setView(rev uint64, items ...*nodev1.Item) {
 	h.view = &nodev1.GetSessionViewResponse{Session: session("first", 1, rev), Items: items}
 }
 
+func (h *fakeHub) viewsOf(session string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.views["sessions/"+session]
+}
+
 func (h *fakeHub) handler() http.Handler {
 	hub, node := connect.NewServer(), connect.NewServer()
 	hubv1connect.RegisterEventServiceHandler(hub, hubEvents{h})
 	hubv1connect.RegisterNodeServiceHandler(hub, hubNodes{})
+	hubv1connect.RegisterDeviceServiceHandler(hub, hubDevices{h: h})
+	hubv1connect.RegisterNotifyServiceHandler(hub, hubNotify{h: h})
+	hubv1connect.RegisterAuthServiceHandler(hub, hubAuth{})
+	hubv1connect.RegisterHubServiceHandler(hub, hubUpdates{h: h})
 	nodev1connect.RegisterSessionServiceHandler(node, nodeSessions{h: h})
 	nodev1connect.RegisterWorkspaceServiceHandler(node, nodeWorkspaces{})
+	nodev1connect.RegisterAgentServiceHandler(node, nodeAgents{})
+	nodev1connect.RegisterTerminalServiceHandler(node, nodeTerminals{})
+	nodev1connect.RegisterBrowserServiceHandler(node, nodeBrowser{})
+	nodev1connect.RegisterSystemServiceHandler(node, nodeSystem{})
+	nodev1connect.RegisterUsageServiceHandler(node, nodeUsage{})
 	mux, nodeMux := http.NewServeMux(), http.NewServeMux()
 	connecthttp.Mount(mux, hub)
 	connecthttp.Mount(nodeMux, node)
@@ -86,7 +111,61 @@ type hubNodes struct {
 }
 
 func (hubNodes) ListNodes(context.Context, *hubv1.ListNodesRequest) (*hubv1.ListNodesResponse, error) {
-	return &hubv1.ListNodesResponse{Nodes: []*hubv1.Node{{Name: "nodes/n1", Title: "N1"}}}, nil
+	return &hubv1.ListNodesResponse{Nodes: []*hubv1.Node{{Name: "nodes/n1", Title: "N1", Info: &nodev1.NodeInfo{Version: "v0.9.0"}}}}, nil
+}
+
+func (hubNodes) ListNodeEnrollments(context.Context, *hubv1.ListNodeEnrollmentsRequest) (*hubv1.ListNodeEnrollmentsResponse, error) {
+	return &hubv1.ListNodeEnrollmentsResponse{}, nil
+}
+
+type hubDevices struct {
+	hubv1connect.UnimplementedDeviceServiceHandler
+	h *fakeHub
+}
+
+func (d hubDevices) ListPairings(context.Context, *hubv1.ListPairingsRequest) (*hubv1.ListPairingsResponse, error) {
+	d.h.mu.Lock()
+	defer d.h.mu.Unlock()
+	return &hubv1.ListPairingsResponse{Pairings: d.h.pairings}, nil
+}
+
+func (hubDevices) ListEntries(context.Context, *hubv1.ListEntriesRequest) (*hubv1.ListEntriesResponse, error) {
+	return &hubv1.ListEntriesResponse{}, nil
+}
+
+// ListDevices refuses this device, as after a revoke.
+func (hubDevices) ListDevices(context.Context, *hubv1.ListDevicesRequest) (*hubv1.ListDevicesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnauthenticated, "revoked")
+}
+
+type hubNotify struct {
+	hubv1connect.UnimplementedNotifyServiceHandler
+	h *fakeHub
+}
+
+func (n hubNotify) ListChannels(context.Context, *hubv1.ListChannelsRequest) (*hubv1.ListChannelsResponse, error) {
+	n.h.mu.Lock()
+	defer n.h.mu.Unlock()
+	return &hubv1.ListChannelsResponse{Channels: n.h.channels}, nil
+}
+
+type hubAuth struct {
+	hubv1connect.UnimplementedAuthServiceHandler
+}
+
+func (hubAuth) Me(context.Context, *hubv1.MeRequest) (*hubv1.MeResponse, error) {
+	return &hubv1.MeResponse{Device: &hubv1.Device{Name: "devices/d1"}}, nil
+}
+
+type hubUpdates struct {
+	hubv1connect.UnimplementedHubServiceHandler
+	h *fakeHub
+}
+
+func (u hubUpdates) GetHubUpdate(context.Context, *hubv1.GetHubUpdateRequest) (*hubv1.GetHubUpdateResponse, error) {
+	u.h.mu.Lock()
+	defer u.h.mu.Unlock()
+	return &hubv1.GetHubUpdateResponse{Update: u.h.update}, nil
 }
 
 type nodeWorkspaces struct {
@@ -103,22 +182,78 @@ type nodeSessions struct {
 }
 
 func (nodeSessions) ListSessions(context.Context, *nodev1.ListSessionsRequest) (*nodev1.ListSessionsResponse, error) {
-	return &nodev1.ListSessionsResponse{Sessions: []*nodev1.Session{session("first", 1, 5)}}, nil
+	res := &nodev1.ListSessionsResponse{Sessions: []*nodev1.Session{session("first", 1, 5)}}
+	for i := 2; i <= 9; i++ {
+		res.Sessions = append(res.Sessions, other(fmt.Sprintf("s%d", i)))
+	}
+	return res, nil
 }
 
-func (s nodeSessions) GetSessionView(context.Context, *nodev1.GetSessionViewRequest) (*nodev1.GetSessionViewResponse, error) {
+func (s nodeSessions) GetSessionView(_ context.Context, req *nodev1.GetSessionViewRequest) (*nodev1.GetSessionViewResponse, error) {
 	s.h.mu.Lock()
 	defer s.h.mu.Unlock()
-	s.h.views++
-	return s.h.view, nil
+	s.h.views[req.GetName()]++
+	if req.GetName() == "sessions/s1" {
+		return s.h.view, nil
+	}
+	return &nodev1.GetSessionViewResponse{Session: other(req.GetName()[len("sessions/"):]), Items: []*nodev1.Item{item("u", 1, &nodev1.UserMessage{Text: "hi"})}}, nil
+}
+
+func (nodeSessions) ListTasks(context.Context, *nodev1.ListTasksRequest) (*nodev1.ListTasksResponse, error) {
+	return &nodev1.ListTasksResponse{Tasks: []*nodev1.Task{{Name: "sessions/s1/tasks/k1", State: nodev1.TaskState_TASK_STATE_RUNNING}}}, nil
 }
 
 func (nodeSessions) SendMessage(context.Context, *nodev1.SendMessageRequest) (*nodev1.SendMessageResponse, error) {
 	return nil, connect.NewError(connect.CodePermissionDenied, "no")
 }
 
+type nodeAgents struct {
+	nodev1connect.UnimplementedAgentServiceHandler
+}
+
+func (nodeAgents) ListAgents(context.Context, *nodev1.ListAgentsRequest) (*nodev1.ListAgentsResponse, error) {
+	return &nodev1.ListAgentsResponse{Agents: []*nodev1.Agent{{Id: "claude"}}}, nil
+}
+
+type nodeTerminals struct {
+	nodev1connect.UnimplementedTerminalServiceHandler
+}
+
+func (nodeTerminals) ListTerminals(context.Context, *nodev1.ListTerminalsRequest) (*nodev1.ListTerminalsResponse, error) {
+	return &nodev1.ListTerminalsResponse{Terminals: []*nodev1.Terminal{{Name: "terminals/t1", Title: "zsh"}}}, nil
+}
+
+type nodeBrowser struct {
+	nodev1connect.UnimplementedBrowserServiceHandler
+}
+
+func (nodeBrowser) ListTabs(context.Context, *nodev1.ListTabsRequest) (*nodev1.ListTabsResponse, error) {
+	return &nodev1.ListTabsResponse{}, nil
+}
+
+type nodeSystem struct {
+	nodev1connect.UnimplementedSystemServiceHandler
+}
+
+func (nodeSystem) GetSettings(context.Context, *nodev1.GetSettingsRequest) (*nodev1.GetSettingsResponse, error) {
+	return &nodev1.GetSettingsResponse{Settings: &nodev1.NodeSettings{TitleInstructions: "短一点"}}, nil
+}
+
+type nodeUsage struct {
+	nodev1connect.UnimplementedUsageServiceHandler
+}
+
+func (nodeUsage) GetRateLimits(context.Context, *nodev1.GetRateLimitsRequest) (*nodev1.GetRateLimitsResponse, error) {
+	return &nodev1.GetRateLimitsResponse{Agents: []*nodev1.AgentRateLimits{{Agent: "claude", Plan: "Max"}}}, nil
+}
+
 func session(title string, updated int64, rev uint64) *nodev1.Session {
 	return &nodev1.Session{Name: "sessions/s1", Workspace: "workspaces/w", Title: title, UpdateTime: &timestamppb.Timestamp{Seconds: updated}, Rev: rev}
+}
+
+// other is a session other than s1.
+func other(id string) *nodev1.Session {
+	return &nodev1.Session{Name: "sessions/" + id, Workspace: "workspaces/w", Title: id, UpdateTime: &timestamppb.Timestamp{Seconds: 1}, Rev: 1}
 }
 
 func entryHello(seq uint64, resumed bool) *hubv1.Event {
@@ -129,14 +264,22 @@ func nodeEvent(ev *nodev1.Event) *hubv1.Event {
 	return &hubv1.Event{Kind: &hubv1.Event_NodeEvent{NodeEvent: &hubv1.NodeEvent{Node: "nodes/n1", Event: ev}}}
 }
 
+func nodeHello(seq uint64, resumed bool) *hubv1.Event {
+	return nodeEvent(&nodev1.Event{Seq: seq, Kind: &nodev1.Event_Hello{Hello: &nodev1.Hello{Resumed: resumed, Boot: "nb"}}})
+}
+
 func sessionChanged(seq uint64, title string, updated int64) *hubv1.Event {
 	return nodeEvent(&nodev1.Event{Seq: seq, Kind: &nodev1.Event_Session{Session: &nodev1.SessionChanged{Session: session(title, updated, 5)}}})
 }
 
 // start follows a fake hub that has said hello, until the model has its
-// session.
-func start(t *testing.T) (*fakeHub, *ui.Tester, *state.App, state.Actions) {
-	h := &fakeHub{watches: make(chan *hubv1.WatchRequest, 4), events: make(chan *hubv1.Event, 16)}
+// session. view runs in the window, after Start.
+func start(t *testing.T, view ...func(state.Actions)) (*fakeHub, *ui.Tester, *state.App, state.Actions) {
+	h := &fakeHub{
+		watches: make(chan *hubv1.WatchRequest, 4), events: make(chan *hubv1.Event, 16), views: map[string]int{},
+		pairings: []*hubv1.Pairing{{Pairing: "p0"}}, channels: []*hubv1.NotifyChannel{{Name: "channels/c0"}},
+		update: &hubv1.HubUpdate{CurrentVersion: "0.12.0"},
+	}
 	h.setView(5, item("u1", 1, &nodev1.UserMessage{Text: "hi"}), item("a1", 2, &nodev1.AssistantText{Text: "Hel"}))
 	srv := httptest.NewServer(h.handler())
 	t.Cleanup(srv.Close)
@@ -145,9 +288,12 @@ func start(t *testing.T) (*fakeHub, *ui.Tester, *state.App, state.Actions) {
 	tt := ui.NewTester(func() {
 		m = state.New()
 		act = Start(m, &client.Hub{BaseURL: srv.URL, HTTP: srv.Client()})
+		for _, v := range view {
+			v(act)
+		}
 	}, 400, 300)
 	t.Cleanup(tt.Close)
-	h.send(entryHello(10, false), nodeEvent(&nodev1.Event{Seq: 100, Kind: &nodev1.Event_Hello{Hello: &nodev1.Hello{Boot: "nb"}}}))
+	h.send(entryHello(10, false), nodeHello(100, false))
 	until(t, tt, func() bool { return held(m) != nil })
 	return h, tt, m, act
 }
@@ -173,6 +319,14 @@ func until(t *testing.T, tt *ui.Tester, ok func() bool) {
 		if time.Now().After(deadline) {
 			t.Fatal("timed out")
 		}
+		time.Sleep(time.Millisecond)
+		tt.Frame()
+	}
+}
+
+// settle runs frames for a while, for what was posted to have run.
+func settle(tt *ui.Tester) {
+	for range 50 {
 		time.Sleep(time.Millisecond)
 		tt.Frame()
 	}
@@ -216,11 +370,8 @@ func TestGapReloadsSession(t *testing.T) {
 	h.setView(8, want...)
 	h.send(nodeEvent(&nodev1.Event{Seq: 101, Kind: &nodev1.Event_Items{Items: &nodev1.ItemsChanged{Session: "sessions/s1", Rev: 8, Upsert: want[2:]}}}))
 	until(t, tt, func() bool { return tl.Rev == 8 })
-	h.mu.Lock()
-	views := h.views
-	h.mu.Unlock()
 	got := tl.Items.Peek()
-	if views != 2 || len(got) != len(want) {
+	if views := h.viewsOf("s1"); views != 2 || len(got) != len(want) {
 		t.Fatalf("%d views, %d items", views, len(got))
 	}
 	for i, it := range got {
@@ -258,4 +409,180 @@ func TestSendReportsError(t *testing.T) {
 	if connect.CodeOf(m.Failure.Peek()) != connect.CodePermissionDenied {
 		t.Errorf("failure %v", m.Failure.Peek())
 	}
+}
+
+func TestFollowsNodeExtras(t *testing.T) {
+	h, tt, m, _ := start(t)
+	n := m.Nodes.Peek()[0]
+	if len(n.Agents.Peek()) != 1 || len(n.Terminals.Peek()) != 1 || len(n.Tasks.Peek()) != 1 ||
+		n.Settings.Peek().GetTitleInstructions() != "短一点" || n.RateLimits.Peek()["claude"].GetPlan() != "Max" {
+		t.Fatalf("agents %v, terminals %v, tasks %v, settings %v, limits %v", n.Agents.Peek(), n.Terminals.Peek(), n.Tasks.Peek(), n.Settings.Peek(), n.RateLimits.Peek())
+	}
+	term, task := n.Terminals.Peek()[0], n.Tasks.Peek()[0]
+	h.send(
+		nodeEvent(&nodev1.Event{Seq: 101, Kind: &nodev1.Event_Agents{Agents: &nodev1.AgentsChanged{Agents: []*nodev1.Agent{{Id: "claude"}, {Id: "codex"}}}}}),
+		nodeEvent(&nodev1.Event{Seq: 102, Kind: &nodev1.Event_Terminal{Terminal: &nodev1.TerminalChanged{Terminal: &nodev1.Terminal{Name: "terminals/t1", Title: "vim"}}}}),
+		nodeEvent(&nodev1.Event{Seq: 103, Kind: &nodev1.Event_Task{Task: &nodev1.TaskChanged{Task: &nodev1.Task{Name: "sessions/s1/tasks/k1", State: nodev1.TaskState_TASK_STATE_COMPLETED}}}}),
+		nodeEvent(&nodev1.Event{Seq: 104, Kind: &nodev1.Event_Settings{Settings: &nodev1.SettingsChanged{Settings: &nodev1.NodeSettings{TitleInstructions: "长一点"}}}}),
+		nodeEvent(&nodev1.Event{Seq: 105, Kind: &nodev1.Event_RateLimits{RateLimits: &nodev1.RateLimitsChanged{Limits: &nodev1.AgentRateLimits{Agent: "codex", Plan: "Pro"}}}}),
+	)
+	until(t, tt, func() bool { return len(n.RateLimits.Peek()) == 2 })
+	if m.Nodes.Peek()[0] != n || n.Terminals.Peek()[0] != term || n.Tasks.Peek()[0] != task {
+		t.Error("an update replaced the node, the terminal or the task")
+	}
+	if len(n.Agents.Peek()) != 2 || term.Info.Peek().GetTitle() != "vim" || task.Info.Peek().GetState() != nodev1.TaskState_TASK_STATE_COMPLETED ||
+		n.Settings.Peek().GetTitleInstructions() != "长一点" || n.RateLimits.Peek()["claude"].GetPlan() != "Max" || n.RateLimits.Peek()["codex"].GetPlan() != "Pro" {
+		t.Errorf("agents %v, terminal %v, task %v, settings %v, limits %v", n.Agents.Peek(), term.Info.Peek(), task.Info.Peek(), n.Settings.Peek(), n.RateLimits.Peek())
+	}
+}
+
+func TestFollowsEntryExtras(t *testing.T) {
+	h, tt, m, _ := start(t)
+	if m.Pairings.Peek()[0].GetPairing() != "p0" || m.NotifyChannels.Peek()[0].GetName() != "channels/c0" || m.HubUpdate.Peek().GetCurrentVersion() != "0.12.0" {
+		t.Fatalf("pairings %v, channels %v, update %v", m.Pairings.Peek(), m.NotifyChannels.Peek(), m.HubUpdate.Peek())
+	}
+	h.send(
+		&hubv1.Event{Seq: 11, Kind: &hubv1.Event_Pairings{Pairings: &hubv1.PairingsChanged{Pairings: []*hubv1.Pairing{{Pairing: "p1"}}}}},
+		&hubv1.Event{Seq: 12, Kind: &hubv1.Event_NotifyChannels{NotifyChannels: &hubv1.NotifyChannelsChanged{Channels: []*hubv1.NotifyChannel{{Name: "channels/c1"}}}}},
+		&hubv1.Event{Seq: 13, Kind: &hubv1.Event_HubUpdate{HubUpdate: &hubv1.HubUpdateChanged{Update: &hubv1.HubUpdate{CurrentVersion: "0.12.0", AvailableVersion: "0.13.0"}}}},
+	)
+	until(t, tt, func() bool { return m.HubUpdate.Peek().GetAvailableVersion() == "0.13.0" })
+	if m.Pairings.Peek()[0].GetPairing() != "p1" || m.NotifyChannels.Peek()[0].GetName() != "channels/c1" {
+		t.Errorf("pairings %v, channels %v", m.Pairings.Peek(), m.NotifyChannels.Peek())
+	}
+	h.mu.Lock()
+	h.pairings, h.channels, h.update = []*hubv1.Pairing{{Pairing: "p2"}}, []*hubv1.NotifyChannel{{Name: "channels/c2"}}, &hubv1.HubUpdate{CurrentVersion: "0.13.0"}
+	h.mu.Unlock()
+	h.send(nil, entryHello(20, false))
+	until(t, tt, func() bool { return m.HubUpdate.Peek().GetCurrentVersion() == "0.13.0" })
+	if m.Pairings.Peek()[0].GetPairing() != "p2" || m.NotifyChannels.Peek()[0].GetName() != "channels/c2" {
+		t.Errorf("reloaded pairings %v, channels %v", m.Pairings.Peek(), m.NotifyChannels.Peek())
+	}
+}
+
+func TestDoReportsAndCompletes(t *testing.T) {
+	var sc, inner state.Scope
+	var shown *ui.Signal[bool]
+	_, tt, m, act := start(t, func(act state.Actions) {
+		sc = act.Scope()
+		shown = ui.NewSignal(true)
+		ui.Show(shown.Get, func() { inner = act.Scope() })
+	})
+	list := func(ctx context.Context) error {
+		_, err := act.Node("n1").Sessions.ListSessions(ctx, &nodev1.ListSessionsRequest{})
+		return err
+	}
+	refused := func(ctx context.Context) error {
+		_, err := act.Node("n1").Sessions.SendMessage(ctx, &nodev1.SendMessageRequest{Session: "sessions/s1"})
+		return err
+	}
+
+	calls, failed := 0, error(nil)
+	sc.Do(list, func(err error) { calls++; failed = err })
+	until(t, tt, func() bool { return calls > 0 })
+	settle(tt)
+	if calls != 1 || failed != nil {
+		t.Errorf("done called %d times, with %v", calls, failed)
+	}
+
+	sc.Do(refused, func(err error) { failed = err })
+	until(t, tt, func() bool { return failed != nil })
+	if connect.CodeOf(failed) != connect.CodePermissionDenied || m.Failure.Peek() != nil {
+		t.Errorf("done got %v, failure %v", failed, m.Failure.Peek())
+	}
+
+	sc.Do(refused, nil)
+	until(t, tt, func() bool { return m.Failure.Peek() != nil })
+	if connect.CodeOf(m.Failure.Peek()) != connect.CodePermissionDenied {
+		t.Errorf("failure %v", m.Failure.Peek())
+	}
+
+	// What returns after its component went, or after it was cancelled,
+	// is not told.
+	gone := false
+	proceed, ended := make(chan struct{}), make(chan error, 2)
+	wait := func(ctx context.Context) error {
+		<-proceed
+		ended <- ctx.Err()
+		return nil
+	}
+	inner.Do(wait, func(error) { gone = true })
+	cancel := sc.Do(wait, func(error) { gone = true })
+	shown.Set(false)
+	tt.Frame()
+	cancel()
+	close(proceed)
+	if a, b := <-ended, <-ended; !errors.Is(a, context.Canceled) || !errors.Is(b, context.Canceled) {
+		t.Errorf("contexts %v, %v", a, b)
+	}
+	settle(tt)
+	if gone {
+		t.Error("done ran after its component went or it was cancelled")
+	}
+}
+
+func TestUnauthenticatedSignsOut(t *testing.T) {
+	var sc state.Scope
+	_, tt, m, act := start(t, func(act state.Actions) { sc = act.Scope() })
+	act.Open(key)
+	tl := m.Timeline(key)
+	until(t, tt, tl.Loaded.Peek)
+	sc.Do(func(ctx context.Context) error {
+		_, err := act.Hub().Devices.ListDevices(ctx, &hubv1.ListDevicesRequest{})
+		return err
+	}, nil)
+	until(t, tt, func() bool { return !m.SignedIn.Peek() })
+	if len(m.Nodes.Peek()) != 0 || m.Me.Peek() != nil || len(m.Pairings.Peek()) != 0 || m.HubUpdate.Peek() != nil ||
+		m.Open.Peek() != (state.SessionKey{}) || tl.Loaded.Peek() || len(tl.Items.Peek()) != 0 || m.Stream.Peek() != state.Connecting || m.Epoch.Peek() != 1 {
+		t.Errorf("nodes %v, me %v, pairings %v, update %v, open %v, timeline loaded %v, stream %d, epoch %d",
+			m.Nodes.Peek(), m.Me.Peek(), m.Pairings.Peek(), m.HubUpdate.Peek(), m.Open.Peek(), tl.Loaded.Peek(), m.Stream.Peek(), m.Epoch.Peek())
+	}
+}
+
+func TestUnimplementedIsExplained(t *testing.T) {
+	var sc state.Scope
+	_, tt, _, act := start(t, func(act state.Actions) { sc = act.Scope() })
+	var ofHub, ofNode error
+	sc.Do(func(ctx context.Context) error {
+		_, err := act.Hub().Usage.GetPricing(ctx, &hubv1.GetPricingRequest{})
+		return err
+	}, func(err error) { ofHub = err })
+	sc.Do(func(ctx context.Context) error {
+		_, err := act.Node("n1").Git.GetGitStatus(ctx, &nodev1.GetGitStatusRequest{})
+		return err
+	}, func(err error) { ofNode = err })
+	until(t, tt, func() bool { return ofHub != nil && ofNode != nil })
+	for err, want := range map[error]string{ofHub: "Hub 版本过旧，还不支持这个功能", ofNode: "N1 上的节点版本过旧（v0.9.0），还不支持这个功能"} {
+		if e, ok := errors.AsType[*connect.Error](err); !ok || e.Code() != connect.CodeUnimplemented || e.Message() != want {
+			t.Errorf("%v, want %q", err, want)
+		}
+	}
+}
+
+func TestWatchedTimelinesSurvive(t *testing.T) {
+	h, tt, m, act := start(t)
+	k := func(i int) state.SessionKey { return state.SessionKey{Node: "n1", Session: fmt.Sprintf("s%d", i)} }
+	loaded := func(i int) bool { return m.Timeline(k(i)).Loaded.Peek() }
+	releases := map[int]func(){}
+	for i := 1; i <= 5; i++ {
+		releases[i] = act.Watch(k(i))
+	}
+	until(t, tt, func() bool { return loaded(1) && loaded(2) && loaded(3) && loaded(4) && loaded(5) })
+	releases[1]()
+	releases[2]()
+	for i := 6; i <= 9; i++ {
+		release := act.Watch(k(i))
+		until(t, tt, func() bool { return loaded(i) })
+		release()
+	}
+	for i, want := range []bool{1: false, 2: false, 3: true, 4: true, 5: true, 6: false, 7: true, 8: true, 9: true} {
+		if i > 0 && loaded(i) != want {
+			t.Errorf("s%d loaded %v, want %v", i, loaded(i), want)
+		}
+	}
+	before := []int{h.viewsOf("s3"), h.viewsOf("s4"), h.viewsOf("s5")}
+	h.send(nodeHello(101, false))
+	until(t, tt, func() bool {
+		return h.viewsOf("s3") > before[0] && h.viewsOf("s4") > before[1] && h.viewsOf("s5") > before[2] && loaded(3) && loaded(4) && loaded(5)
+	})
 }

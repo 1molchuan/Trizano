@@ -2,9 +2,12 @@ package live
 
 import (
 	"context"
+	"maps"
 	"slices"
+	"strings"
 
 	"connectrpc.com/connect/v2"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
@@ -36,6 +39,8 @@ type fetch struct {
 	cancel context.CancelFunc
 }
 
+func nodeID(name string) string { return strings.TrimPrefix(name, "nodes/") }
+
 // node returns the model's node of an id, or nil for one the hub removed:
 // the events of its own stream may come after the entry's removal.
 func (l *live) node(id string) *state.Node {
@@ -60,13 +65,13 @@ func (l *live) setNodes(infos []*hubv1.Node) {
 			nodes[i] = state.NewNode(id, info)
 		}
 	}
-	for _, n := range held {
-		if !slices.Contains(nodes, n) {
-			l.forgetNode(n.ID)
-		}
-	}
 	if !slices.Equal(nodes, held) {
 		l.m.Nodes.Set(nodes)
+	}
+	for _, n := range held {
+		if !slices.Contains(nodes, n) {
+			l.nodeGone(n.ID)
+		}
 	}
 }
 
@@ -79,12 +84,31 @@ func (l *live) nodeChanged(info *hubv1.Node) {
 }
 
 func (l *live) nodeRemoved(id string) {
-	l.forgetNode(id)
 	l.m.Nodes.Set(slices.DeleteFunc(slices.Clone(l.m.Nodes.Peek()), func(n *state.Node) bool { return n.ID == id }))
+	l.nodeGone(id)
 }
 
-// nodeEvent applies a node's event other than its hello. What else a node
-// tells (terminals, tasks, browser tabs, limits…) is not in the model.
+// nodeGone forgets the timelines of a node the model no longer has, and
+// tells the hooks.
+func (l *live) nodeGone(id string) {
+	for key := range l.opened {
+		if key.Node == id {
+			l.forget(key)
+		}
+	}
+	for key := range l.fetching {
+		if key.Node == id {
+			l.forget(key)
+		}
+	}
+	for _, fn := range slices.Clone(l.nodeReloads) {
+		(*fn)(id, true)
+	}
+}
+
+// nodeEvent applies a node's event other than its hello, and then tells the
+// hooks of it. What only modules beyond the model keep (reviews, knowledge)
+// is theirs alone.
 func (l *live) nodeEvent(id string, ev *nodev1.Event) {
 	n := l.node(id)
 	if n == nil {
@@ -103,54 +127,122 @@ func (l *live) nodeEvent(id string, ev *nodev1.Event) {
 	case *nodev1.Event_WorkspaceRemoved:
 		n.Workspaces.Set(slices.DeleteFunc(slices.Clone(n.Workspaces.Peek()), func(x *nodev1.Workspace) bool { return x.GetName() == k.WorkspaceRemoved.GetName() }))
 	case *nodev1.Event_Session:
-		l.putSession(n, k.Session.GetSession())
+		n.PutSession(k.Session.GetSession())
 	case *nodev1.Event_SessionRemoved:
-		key := keyOf(id, k.SessionRemoved.GetName())
+		name := k.SessionRemoved.GetName()
+		key := state.KeyOf(id, name)
 		l.forget(key)
 		n.Sessions.Set(slices.DeleteFunc(slices.Clone(n.Sessions.Peek()), func(s *state.Session) bool { return s.Key == key }))
+		dropNamed(n.Tasks, func(task string) bool { return strings.HasPrefix(task, name+"/tasks/") })
 	case *nodev1.Event_Items:
-		l.timelineEvent(keyOf(id, k.Items.GetSession()), ev)
+		l.timelineEvent(state.KeyOf(id, k.Items.GetSession()), ev)
 	case *nodev1.Event_Delta:
-		l.timelineEvent(keyOf(id, k.Delta.GetSession()), ev)
+		l.timelineEvent(state.KeyOf(id, k.Delta.GetSession()), ev)
+	case *nodev1.Event_Agents:
+		n.Agents.Set(k.Agents.GetAgents())
+	case *nodev1.Event_Terminal:
+		putNamed(n.Terminals, k.Terminal.GetTerminal())
+	case *nodev1.Event_TerminalRemoved:
+		dropNamed(n.Terminals, func(name string) bool { return name == k.TerminalRemoved.GetName() })
+	case *nodev1.Event_BrowserTab:
+		putNamed(n.BrowserTabs, k.BrowserTab.GetTab())
+	case *nodev1.Event_BrowserTabRemoved:
+		dropNamed(n.BrowserTabs, func(name string) bool { return name == k.BrowserTabRemoved.GetName() })
+	case *nodev1.Event_Task:
+		putNamed(n.Tasks, k.Task.GetTask())
+	case *nodev1.Event_Commands:
+		// The commands of a timeline not kept come with its view.
+		if tl, ok := l.opened[state.KeyOf(id, k.Commands.GetSession())]; ok {
+			tl.Commands.Set(k.Commands.GetCommands())
+		}
+	case *nodev1.Event_Settings:
+		n.Settings.Set(k.Settings.GetSettings())
+	case *nodev1.Event_RateLimits:
+		limits := maps.Clone(n.RateLimits.Peek())
+		limits[k.RateLimits.GetLimits().GetAgent()] = k.RateLimits.GetLimits()
+		n.RateLimits.Set(limits)
+	}
+	for _, fn := range slices.Clone(l.nodeEvents) {
+		(*fn)(id, ev)
 	}
 }
 
-// putSession takes a session the node sent, unless the model holds a newer
-// copy: sessions are replaced whole.
-func (l *live) putSession(n *state.Node, info *nodev1.Session) {
-	key := keyOf(n.ID, info.GetName())
-	for _, s := range n.Sessions.Peek() {
-		if s.Key == key {
-			if info.GetUpdateTime().AsTime().Compare(s.Info.Peek().GetUpdateTime().AsTime()) >= 0 {
-				s.Info.Set(info)
-			}
+// named is what a node names: a terminal, a browser tab, a task.
+type named interface{ GetName() string }
+
+// putNamed takes a thing a node sent, keeping the one held of its name.
+func putNamed[T named](list *ui.Signal[[]*state.Named[T]], v T) {
+	for _, x := range list.Peek() {
+		if x.Name == v.GetName() {
+			x.Info.Set(v)
 			return
 		}
 	}
-	n.Sessions.Set(append(slices.Clip(n.Sessions.Peek()), state.NewSession(key, info)))
+	list.Set(append(slices.Clip(list.Peek()), state.NewNamed(v)))
+}
+
+// dropNamed takes out the things whose names drop says.
+func dropNamed[T named](list *ui.Signal[[]*state.Named[T]], drop func(name string) bool) {
+	held := list.Peek()
+	if kept := slices.DeleteFunc(slices.Clone(held), func(x *state.Named[T]) bool { return drop(x.Name) }); len(kept) != len(held) {
+		list.Set(kept)
+	}
+}
+
+// setNamed takes all the things of a kind a node has, keeping the one held
+// of each name.
+func setNamed[T named](list *ui.Signal[[]*state.Named[T]], vs []T) {
+	held := list.Peek()
+	byName := make(map[string]*state.Named[T], len(held))
+	for _, x := range held {
+		byName[x.Name] = x
+	}
+	out := make([]*state.Named[T], len(vs))
+	for i, v := range vs {
+		if x, ok := byName[v.GetName()]; ok {
+			x.Info.Set(v)
+			out[i] = x
+		} else {
+			out[i] = state.NewNamed(v)
+		}
+	}
+	if !slices.Equal(out, held) {
+		list.Set(out)
+	}
 }
 
 // nodeReloaded replaces what the model knows of a node, keeping the
-// sessions it still has, and loads the open timeline again if it is the
-// node's. Its other timelines go rather than load again, as each may be
-// large: opening one loads it.
-func (l *live) nodeReloaded(id string, workspaces []*nodev1.Workspace, infos []*nodev1.Session) {
+// sessions, terminals, browser tabs and tasks it still has, loads again the
+// watched timelines of its sessions, and tells the hooks. Its other
+// timelines go rather than load again, as each may be large: watching one
+// loads it.
+func (l *live) nodeReloaded(id string, s *nodeState) {
 	n := l.node(id)
 	if n == nil {
 		return
 	}
-	n.Workspaces.Set(workspaces)
-	fresh := make(map[state.SessionKey]*nodev1.Session, len(infos))
-	for _, info := range infos {
-		fresh[keyOf(id, info.GetName())] = info
+	n.Agents.Set(s.agents.GetAgents())
+	n.Workspaces.Set(s.workspaces.GetWorkspaces())
+	setNamed(n.Terminals, s.terminals.GetTerminals())
+	setNamed(n.BrowserTabs, s.tabs.GetTabs())
+	setNamed(n.Tasks, s.tasks.GetTasks())
+	n.Settings.Set(s.settings.GetSettings())
+	limits := make(map[string]*nodev1.AgentRateLimits, len(s.limits.GetAgents()))
+	for _, r := range s.limits.GetAgents() {
+		limits[r.GetAgent()] = r
+	}
+	n.RateLimits.Set(limits)
+	fresh := make(map[state.SessionKey]*nodev1.Session, len(s.sessions.GetSessions()))
+	for _, info := range s.sessions.GetSessions() {
+		fresh[state.KeyOf(id, info.GetName())] = info
 	}
 	held := n.Sessions.Peek()
 	var sessions []*state.Session
-	for _, s := range held {
-		if info, ok := fresh[s.Key]; ok {
-			s.Info.Set(info)
-			sessions = append(sessions, s)
-			delete(fresh, s.Key)
+	for _, se := range held {
+		if info, ok := fresh[se.Key]; ok {
+			se.Info.Set(info)
+			sessions = append(sessions, se)
+			delete(fresh, se.Key)
 		}
 	}
 	for key, info := range fresh {
@@ -159,23 +251,28 @@ func (l *live) nodeReloaded(id string, workspaces []*nodev1.Workspace, infos []*
 	if !slices.Equal(sessions, held) {
 		n.Sessions.Set(sessions)
 	}
-	open := l.m.Open.Peek()
-	shown := open.Node == id && l.has(open)
 	for key := range l.opened {
-		if key.Node == id && !(shown && key == open) {
+		if key.Node == id && l.watched[key] == 0 {
 			l.forget(key)
 		}
 	}
-	if shown {
-		l.reload(open)
+	for key := range l.watched {
+		if key.Node == id && l.has(key) {
+			l.reload(key)
+		}
+	}
+	for _, fn := range slices.Clone(l.nodeReloads) {
+		(*fn)(id, false)
 	}
 }
 
-// loadMissing loads the open timeline of a node's that the model lacks, as
-// one whose loading failed while the node was away.
+// loadMissing loads the watched timelines of a node's that the model lacks,
+// as one whose loading failed while the node was away.
 func (l *live) loadMissing(id string) {
-	if open := l.m.Open.Peek(); open.Node == id && l.opened[open] == nil && l.has(open) {
-		l.reload(open)
+	for key := range l.watched {
+		if key.Node == id && l.opened[key] == nil && l.has(key) {
+			l.reload(key)
+		}
 	}
 }
 
@@ -185,30 +282,16 @@ func (l *live) has(key state.SessionKey) bool {
 	return n != nil && slices.ContainsFunc(n.Sessions.Peek(), func(s *state.Session) bool { return s.Key == key })
 }
 
-func (l *live) forgetNode(id string) {
-	for key := range l.opened {
-		if key.Node == id {
-			l.forget(key)
-		}
-	}
-	for key := range l.fetching {
-		if key.Node == id {
-			l.forget(key)
-		}
-	}
-}
-
-// forget stops keeping a timeline current, and empties it.
+// forget stops keeping a timeline current, and unloads it.
 func (l *live) forget(key state.SessionKey) {
+	l.released = slices.DeleteFunc(l.released, func(k state.SessionKey) bool { return k == key })
 	if f, ok := l.fetching[key]; ok {
 		f.cancel()
 		delete(l.fetching, key)
 	}
 	if tl, ok := l.opened[key]; ok {
 		delete(l.opened, key)
-		tl.Items.Set(nil)
-		tl.Earlier.Set(0)
-		tl.Loaded.Set(false)
+		tl.Unload()
 	}
 }
 
@@ -278,7 +361,7 @@ func (l *live) load(key state.SessionKey, all bool, gaps int) {
 	}
 	go func() {
 		defer cancel()
-		res, err := l.sessions(key.Node).GetSessionView(ctx, &nodev1.GetSessionViewRequest{Name: sessionName(key), LastTurns: turns, BriefTools: true})
+		res, err := l.Node(key.Node).Sessions.GetSessionView(ctx, &nodev1.GetSessionViewRequest{Name: sessionName(key), LastTurns: turns, BriefTools: true})
 		l.post(func() { l.loaded(key, f, res, err, gaps) })
 	}()
 }
@@ -298,9 +381,11 @@ func (l *live) loaded(key state.SessionKey, f *fetch, res *nodev1.GetSessionView
 	setItems(tl, reconcile(tl.Items.Peek(), res.GetItems()))
 	tl.Rev = res.GetSession().GetRev()
 	tl.Earlier.Set(int(res.GetEarlierTurns()))
+	tl.EarlierChanges.Set(res.GetEarlierChanges())
+	tl.Commands.Set(res.GetCommands())
 	tl.Loaded.Set(true)
 	l.opened[key] = tl
-	l.putSession(l.node(key.Node), res.GetSession())
+	l.node(key.Node).PutSession(res.GetSession())
 	for _, ev := range f.missed {
 		if step(tl, ev) != gap {
 			continue

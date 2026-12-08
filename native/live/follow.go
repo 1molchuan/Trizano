@@ -1,19 +1,19 @@
 package live
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
 	"maps"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect/v2"
 
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
-	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
-	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
 )
 
 const (
@@ -42,9 +42,9 @@ type cursor struct {
 // owns its fields. It reloads what the hub or a node could not replay, and
 // posts what it got to the main thread in the order of the stream.
 type follower struct {
-	l      *live
-	events hubv1connect.EventServiceClient
-	nodes  hubv1connect.NodeServiceClient
+	l *live
+	// ctx ends with the view, or as the hub refuses this device.
+	ctx context.Context
 	// entry is where the model stands in the entry's own events; nil before
 	// the first hello.
 	entry *cursor
@@ -56,32 +56,38 @@ type follower struct {
 	backoff time.Duration
 }
 
-func newFollower(l *live) *follower {
-	c := l.connect(l.hub.BaseURL)
-	return &follower{
-		l: l, events: hubv1connect.NewEventServiceClient(c), nodes: hubv1connect.NewNodeServiceClient(c),
-		cursors: map[string]cursor{}, behind: map[string]bool{}, backoff: minBackoff,
-	}
+func newFollower(l *live, ctx context.Context) *follower {
+	return &follower{l: l, ctx: ctx, cursors: map[string]cursor{}, behind: map[string]bool{}, backoff: minBackoff}
 }
 
-// run watches the hub until the view goes, resuming after each break from
-// where the model stands.
+// post runs fn on the main thread unless the follower ended meanwhile: once
+// the device is signed out, what it got belongs to no model.
+func (f *follower) post(fn func()) {
+	f.l.post(func() {
+		if f.ctx.Err() == nil {
+			fn()
+		}
+	})
+}
+
+// run watches the hub until the view goes or the hub refuses this device,
+// resuming after each break from where the model stands.
 func (f *follower) run() {
 	for {
 		err := f.watch()
-		if f.l.ctx.Err() != nil {
+		if f.ctx.Err() != nil || connect.CodeOf(err) == connect.CodeUnauthenticated {
 			return
 		}
 		// The first break is told; the banner stands for the retries after it.
 		first := f.backoff == minBackoff
-		f.l.post(func() {
+		f.post(func() {
 			f.l.m.Stream.Set(state.Reconnecting)
 			if first {
 				f.l.m.Report(err)
 			}
 		})
 		select {
-		case <-f.l.ctx.Done():
+		case <-f.ctx.Done():
 			return
 		case <-time.After(f.backoff):
 		}
@@ -91,7 +97,7 @@ func (f *follower) run() {
 
 // watch follows one Watch stream until it breaks.
 func (f *follower) watch() error {
-	ctx, cancel := context.WithCancelCause(f.l.ctx)
+	ctx, cancel := context.WithCancelCause(f.ctx)
 	defer cancel(nil)
 	stall := time.AfterFunc(stallTimeout, func() { cancel(errStalled) })
 	defer stall.Stop()
@@ -102,7 +108,7 @@ func (f *follower) watch() error {
 	for name, c := range f.cursors {
 		req.Nodes[name] = &hubv1.Cursor{Boot: c.boot, Seq: c.seq}
 	}
-	stream, err := f.events.Watch(ctx, req)
+	stream, err := f.l.clients.Events.Watch(ctx, req)
 	if err != nil {
 		return err
 	}
@@ -127,26 +133,16 @@ func (f *follower) watch() error {
 }
 
 // apply applies an event and moves the cursors past it; a heartbeat moves
-// none. What else the entry tells (pairings, enrollments, hub updates…) is
-// not in the model.
+// none.
 func (f *follower) apply(ctx context.Context, ev *hubv1.Event) error {
+	m := f.l.m
 	switch k := ev.GetKind().(type) {
 	case *hubv1.Event_Hello:
-		if !k.Hello.GetResumed() {
-			res, err := f.nodes.ListNodes(ctx, &hubv1.ListNodesRequest{})
-			if err != nil {
-				return err
-			}
-			// A node removed meanwhile goes with where the model stood in its events.
-			listed := map[string]bool{}
-			for _, n := range res.GetNodes() {
-				listed[n.GetName()] = true
-			}
-			maps.DeleteFunc(f.cursors, func(name string, _ cursor) bool { return !listed[name] })
-			f.l.post(func() { f.l.setNodes(res.GetNodes()) })
+		if err := f.entryHello(ctx, k.Hello.GetResumed()); err != nil {
+			return err
 		}
 		f.entry = &cursor{boot: k.Hello.GetBoot(), seq: ev.GetSeq()}
-		f.l.post(func() { f.l.m.Stream.Set(state.Live) })
+		f.post(func() { m.Stream.Set(state.Live) })
 		return nil
 	case *hubv1.Event_NodeEvent:
 		name, nev := k.NodeEvent.GetNode(), k.NodeEvent.GetEvent()
@@ -155,44 +151,164 @@ func (f *follower) apply(ctx context.Context, ev *hubv1.Event) error {
 			f.cursors[name] = cursor{boot: h.GetBoot(), seq: nev.GetSeq()}
 			return nil
 		}
-		f.l.post(func() { f.l.nodeEvent(nodeID(name), nev) })
+		f.post(func() { f.l.nodeEvent(nodeID(name), nev) })
 		f.cursors[name] = cursor{boot: f.cursors[name].boot, seq: nev.GetSeq()}
 		return nil
 	case *hubv1.Event_Heartbeat:
 		return nil
 	case *hubv1.Event_Node:
-		f.l.post(func() { f.l.nodeChanged(k.Node.GetNode()) })
+		f.post(func() { f.l.nodeChanged(k.Node.GetNode()) })
 	case *hubv1.Event_NodeRemoved:
 		name := k.NodeRemoved.GetName()
 		delete(f.cursors, name)
 		delete(f.behind, nodeID(name))
-		f.l.post(func() { f.l.nodeRemoved(nodeID(name)) })
+		f.post(func() { f.l.nodeRemoved(nodeID(name)) })
+	case *hubv1.Event_Pairings:
+		f.post(func() { m.Pairings.Set(k.Pairings.GetPairings()) })
+	case *hubv1.Event_NodeEnrollments:
+		f.post(func() { m.NodeEnrollments.Set(k.NodeEnrollments.GetEnrollments()) })
+	case *hubv1.Event_NotifyChannels:
+		f.post(func() { m.NotifyChannels.Set(k.NotifyChannels.GetChannels()) })
+	case *hubv1.Event_HubUpdate:
+		f.post(func() { m.PutHubUpdate(k.HubUpdate.GetUpdate(), false) })
+	case *hubv1.Event_Roster:
+		res, err := f.l.clients.Devices.ListEntries(ctx, &hubv1.ListEntriesRequest{})
+		if err != nil {
+			return err
+		}
+		f.post(func() {
+			m.Entries.Set(res.GetEntries())
+			m.RosterRev.Set(m.RosterRev.Peek() + 1)
+		})
 	}
 	f.entry.seq = ev.GetSeq()
 	return nil
 }
 
+// entryHello loads the roster's entries, as at every hello of the entry,
+// and the entry's own state when it could not replay its events: its nodes,
+// pairings, enrollments, notification channels, update status, and the
+// device signed in. Each node's state goes by that node's hello.
+func (f *follower) entryHello(ctx context.Context, resumed bool) error {
+	h := f.l.clients
+	var (
+		entries  *hubv1.ListEntriesResponse
+		nodes    *hubv1.ListNodesResponse
+		pairings *hubv1.ListPairingsResponse
+		enrolls  *hubv1.ListNodeEnrollmentsResponse
+		channels *hubv1.ListChannelsResponse
+		update   *hubv1.GetHubUpdateResponse
+		me       *hubv1.MeResponse
+		tooOld   bool
+	)
+	loads := []func() error{into(ctx, &entries, h.Devices.ListEntries, &hubv1.ListEntriesRequest{})}
+	if !resumed {
+		loads = append(loads,
+			into(ctx, &nodes, h.Nodes.ListNodes, &hubv1.ListNodesRequest{}),
+			into(ctx, &pairings, h.Devices.ListPairings, &hubv1.ListPairingsRequest{}),
+			into(ctx, &enrolls, h.Nodes.ListNodeEnrollments, &hubv1.ListNodeEnrollmentsRequest{}),
+			into(ctx, &channels, h.Notify.ListChannels, &hubv1.ListChannelsRequest{}),
+			into(ctx, &me, h.Auth.Me, &hubv1.MeRequest{}),
+			func() (err error) {
+				update, err = h.Hub.GetHubUpdate(ctx, &hubv1.GetHubUpdateRequest{})
+				// An entry older than HubService cannot upgrade itself.
+				if connect.CodeOf(err) == connect.CodeUnimplemented {
+					tooOld, err = true, nil
+				}
+				return err
+			},
+		)
+	}
+	if err := all(loads...); err != nil {
+		return err
+	}
+	m := f.l.m
+	f.post(func() { m.Entries.Set(entries.GetEntries()) })
+	if resumed {
+		return nil
+	}
+	// A node removed meanwhile goes with where the model stood in its events.
+	listed := map[string]bool{}
+	for _, n := range nodes.GetNodes() {
+		listed[n.GetName()] = true
+	}
+	maps.DeleteFunc(f.cursors, func(name string, _ cursor) bool { return !listed[name] })
+	f.post(func() {
+		f.l.setNodes(nodes.GetNodes())
+		m.Pairings.Set(pairings.GetPairings())
+		m.NodeEnrollments.Set(enrolls.GetEnrollments())
+		m.NotifyChannels.Set(channels.GetChannels())
+		m.Me.Set(me.GetDevice())
+		if tooOld {
+			m.HubUpdate.Set(nil)
+			m.HubTooOld.Set(true)
+			m.UpgradingTo.Set("")
+		} else {
+			m.PutHubUpdate(update.GetUpdate(), true)
+		}
+	})
+	return nil
+}
+
+// nodeState is what a node's reload got.
+type nodeState struct {
+	agents     *nodev1.ListAgentsResponse
+	workspaces *nodev1.ListWorkspacesResponse
+	sessions   *nodev1.ListSessionsResponse
+	terminals  *nodev1.ListTerminalsResponse
+	tabs       *nodev1.ListTabsResponse
+	tasks      *nodev1.ListTasksResponse
+	settings   *nodev1.GetSettingsResponse
+	limits     *nodev1.GetRateLimitsResponse
+}
+
 // nodeHello reloads a node that could not replay its events, or whose last
-// reload failed; of one that replays them, it loads the open timeline if
-// the model lacks it. A node that fails to reload stays behind, and the
-// stream goes on for the others.
+// reload failed; of one that replays them, it loads the watched timelines
+// the model lacks. A node that fails to reload stays behind, and the stream
+// goes on for the others.
 func (f *follower) nodeHello(ctx context.Context, id string, resumed bool) {
 	if resumed && !f.behind[id] {
-		f.l.post(func() { f.l.loadMissing(id) })
+		f.post(func() { f.l.loadMissing(id) })
 		return
 	}
 	f.behind[id] = true
-	c := f.l.connect(f.l.hub.NodeURL(id))
-	ws, err := nodev1connect.NewWorkspaceServiceClient(c).ListWorkspaces(ctx, &nodev1.ListWorkspacesRequest{})
+	c := f.l.Node(id)
+	var s nodeState
+	err := all(
+		into(ctx, &s.agents, c.Agents.ListAgents, &nodev1.ListAgentsRequest{}),
+		into(ctx, &s.workspaces, c.Workspaces.ListWorkspaces, &nodev1.ListWorkspacesRequest{}),
+		into(ctx, &s.sessions, c.Sessions.ListSessions, &nodev1.ListSessionsRequest{}),
+		into(ctx, &s.terminals, c.Terminals.ListTerminals, &nodev1.ListTerminalsRequest{}),
+		into(ctx, &s.tabs, c.Browser.ListTabs, &nodev1.ListTabsRequest{}),
+		into(ctx, &s.tasks, c.Sessions.ListTasks, &nodev1.ListTasksRequest{}),
+		into(ctx, &s.settings, c.System.GetSettings, &nodev1.GetSettingsRequest{}),
+		into(ctx, &s.limits, c.Usage.GetRateLimits, &nodev1.GetRateLimitsRequest{}),
+	)
 	if err != nil {
-		f.l.post(func() { f.l.m.Report(err) })
-		return
-	}
-	ss, err := nodev1connect.NewSessionServiceClient(c).ListSessions(ctx, &nodev1.ListSessionsRequest{})
-	if err != nil {
-		f.l.post(func() { f.l.m.Report(err) })
+		f.post(func() { f.l.m.Report(err) })
 		return
 	}
 	delete(f.behind, id)
-	f.l.post(func() { f.l.nodeReloaded(id, ws.GetWorkspaces(), ss.GetSessions()) })
+	f.post(func() { f.l.nodeReloaded(id, &s) })
+}
+
+// all runs loads at once and returns the error of the first of them, in
+// their order, that failed.
+func all(loads ...func() error) error {
+	errs := make([]error, len(loads))
+	var wg sync.WaitGroup
+	for i, load := range loads {
+		wg.Go(func() { errs[i] = load() })
+	}
+	wg.Wait()
+	return cmp.Or(errs...)
+}
+
+// into is a load of all's that calls rpc with req and keeps the answer in
+// res.
+func into[Req, Res any](ctx context.Context, res **Res, rpc func(context.Context, *Req) (*Res, error), req *Req) func() error {
+	return func() (err error) {
+		*res, err = rpc(ctx, req)
+		return err
+	}
 }

@@ -3,7 +3,9 @@
 package fixture
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
 )
 
 // Reply is what the fixture's agent answers every message with.
@@ -25,6 +28,7 @@ const Reply = "收到。下面是一个 **示例回复**，用来看流式输出
 type actions struct {
 	m    *state.App
 	c    *ui.Context
+	ctx  context.Context
 	next int
 	// Tick is the pause between the chunks of a streamed reply; zero sends
 	// the reply whole, at once, as tests want.
@@ -33,14 +37,67 @@ type actions struct {
 
 // New fills m with sample nodes, sessions and timelines, and returns actions
 // that change them as a hub would. Replies stream in. Call it while a view is
-// made.
+// made; the model holds the samples as it returns.
 func New(m *state.App) state.Actions { return fill(m, 30*time.Millisecond) }
 
 // NewInstant is New with replies that arrive whole, before Send returns.
 func NewInstant(m *state.App) state.Actions { return fill(m, 0) }
 
 func fill(m *state.App, tick time.Duration) state.Actions {
-	a := &actions{m: m, c: ui.Current(), tick: tick}
+	ctx, cancel := context.WithCancel(context.Background())
+	ui.OnCleanup(cancel)
+	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick}
+	// A hub's samples arrive as the stream connects. A watch's apply, which
+	// runs at once, writes them, as a view's body may not.
+	ui.Watch(func() bool { return m.Stream.Get() == state.Connecting }, func(connecting, _ bool) {
+		if connecting {
+			a.connect()
+		}
+	})
+	return a
+}
+
+var (
+	effort = &nodev1.AgentOption{
+		Id: "effort", Title: "思考力度", Role: nodev1.OptionRole_OPTION_ROLE_REASONING, DefaultValue: "medium",
+		Choices: []*nodev1.OptionChoice{{Id: "low", Title: "低"}, {Id: "medium", Title: "中"}, {Id: "high", Title: "高"}},
+	}
+	fast = &nodev1.AgentOption{
+		Id: "fast", Title: "Fast", Role: nodev1.OptionRole_OPTION_ROLE_SPEED, DefaultValue: "off",
+		Choices: []*nodev1.OptionChoice{{Id: "off", Title: "关"}, {Id: "on", Title: "开"}},
+	}
+	modes = []*nodev1.AgentMode{
+		{Id: "ask", Title: "每次询问", Level: nodev1.ModeLevel_MODE_LEVEL_ASK},
+		{Id: "edits", Title: "自动接受编辑", Level: nodev1.ModeLevel_MODE_LEVEL_ACCEPT_EDITS},
+		{Id: "full", Title: "完全放行", Level: nodev1.ModeLevel_MODE_LEVEL_FULL_ACCESS},
+	}
+	commands = []*nodev1.SlashCommand{
+		{Name: "compact", Description: "压缩上下文"},
+		{Name: "review", Description: "审阅当前改动"},
+		{Name: "init", Description: "生成 AGENTS.md"},
+	}
+	claude      = agent("claude", "Claude Code", []string{"opus", "sonnet", "haiku"}, effort)
+	codex       = agent("codex", "Codex", []string{"gpt-5.5", "gpt-5.5-mini"}, effort, fast)
+	antigravity = agent("antigravity", "Antigravity", []string{"gemini-3-pro", "gemini-3-flash"})
+	opencode    = agent("opencode", "OpenCode", []string{"anthropic/claude-sonnet", "openai/gpt-5.5"})
+)
+
+// agent is a sample agent of the models given, the first the default, and
+// of the options.
+func agent(id, title string, models []string, options ...*nodev1.AgentOption) *nodev1.Agent {
+	a := &nodev1.Agent{
+		Id: id, Title: title, Version: "1.0.0", Modes: modes, DefaultModel: models[0], DefaultMode: modes[0].Id,
+		Options: options, SupportsPlan: true, Commands: commands,
+	}
+	for _, m := range models {
+		a.Models = append(a.Models, &nodev1.AgentModel{Id: m, Title: m})
+	}
+	return a
+}
+
+// connect fills the model as a hub answers a window that connects.
+func (a *actions) connect() {
+	m := a.m
 	mac := state.NewNode("mac-mini", &hubv1.Node{Name: "nodes/mac-mini", Title: "Mac mini", State: hubv1.NodeState_NODE_STATE_ONLINE})
 	vps := state.NewNode("vps", &hubv1.Node{Name: "nodes/vps", Title: "VPS", State: hubv1.NodeState_NODE_STATE_ONLINE})
 	mac.Workspaces.Set([]*nodev1.Workspace{
@@ -70,16 +127,58 @@ func fill(m *state.App, tick time.Duration) state.Actions {
 	home.Sessions.Set([]*state.Session{
 		session("home", "s6", "photos", "claude", "整理相册", nodev1.SessionState_SESSION_STATE_IDLE, false, 26*time.Hour),
 	})
+	mac.Agents.Set([]*nodev1.Agent{claude, codex, antigravity})
+	vps.Agents.Set([]*nodev1.Agent{claude, opencode})
+	home.Agents.Set([]*nodev1.Agent{claude, codex})
+	mac.Terminals.Set([]*state.Terminal{state.NewNamed(&nodev1.Terminal{
+		Name: "terminals/t1", Workspace: "workspaces/trizano", Title: "zsh", Shell: "zsh",
+		State: nodev1.TerminalState_TERMINAL_STATE_RUNNING, CreateTime: timestamppb.New(now.Add(-time.Hour)),
+	})})
+	// s2's test run, in the background.
+	mac.Tasks.Set([]*state.Task{state.NewNamed(&nodev1.Task{
+		Name: "sessions/s2/tasks/k1", Kind: nodev1.TaskKind_TASK_KIND_SHELL, Title: "go test -race ./...",
+		State: nodev1.TaskState_TASK_STATE_RUNNING, Background: true, Stoppable: true, CreateTime: timestamppb.New(now.Add(-2 * time.Minute)),
+	})})
+	window := func(id, name string, minutes int32, used float64, reset time.Duration) *nodev1.RateLimitWindow {
+		return &nodev1.RateLimitWindow{Id: id, Name: name, WindowMinutes: minutes, UsedPercent: used, ResetTime: timestamppb.New(now.Add(reset))}
+	}
+	mac.RateLimits.Set(map[string]*nodev1.AgentRateLimits{
+		"claude": {Agent: "claude", Plan: "Max", Status: nodev1.RateLimitStatus_RATE_LIMIT_STATUS_OK, UpdateTime: timestamppb.New(now),
+			Windows: []*nodev1.RateLimitWindow{window("five_hour", "5 小时", 300, 42, 2*time.Hour), window("weekly", "每周", 7*24*60, 18, 4*24*time.Hour)}},
+		"codex": {Agent: "codex", Plan: "Pro", Status: nodev1.RateLimitStatus_RATE_LIMIT_STATUS_OK, UpdateTime: timestamppb.New(now),
+			Windows: []*nodev1.RateLimitWindow{window("five_hour", "5 小时", 300, 12, 3*time.Hour)}},
+	})
 	m.Nodes.Set([]*state.Node{mac, vps, home})
+	m.Me.Set(&hubv1.Device{Name: "devices/d1", Title: "Trizano Native", Kind: hubv1.DeviceKind_DEVICE_KIND_DEVICE_KEY})
+	m.Pairings.Set([]*hubv1.Pairing{{
+		Pairing: "p1", Title: "Safari · iPad", Kind: hubv1.DeviceKind_DEVICE_KIND_PASSKEY, Code: "482913", Proven: true,
+		ExpireTime: timestamppb.New(now.Add(5 * time.Minute)),
+	}})
+	m.NotifyChannels.Set([]*hubv1.NotifyChannel{{
+		Name: "channels/c1", Title: "Telegram", Enabled: true, Plugin: "telegram", Bot: "@trizano_bot",
+		Events: []hubv1.NoticeKind{hubv1.NoticeKind_NOTICE_KIND_INPUT, hubv1.NoticeKind_NOTICE_KIND_FAILED},
+	}})
+	m.HubUpdate.Set(&hubv1.HubUpdate{CurrentVersion: "0.13.0"})
 	m.Stream.Set(state.Live)
-	return a
 }
 
 func (a *actions) Open(key state.SessionKey) {
 	a.m.Open.Set(key)
+	a.load(key)
+}
+
+// Watch loads the timeline as the frame ends, so that a view's body may
+// call it. The fixture's timelines stay loaded.
+func (a *actions) Watch(key state.SessionKey) func() {
+	a.c.Post(func() { a.load(key) })
+	return func() {}
+}
+
+// load fills a session's timeline unless it is loaded.
+func (a *actions) load(key state.SessionKey) *state.Timeline {
 	t := a.m.Timeline(key)
 	if t.Loaded.Peek() {
-		return
+		return t
 	}
 	var items []*state.Item
 	// s2 is long, for scrolling, and still running; its first turns are not
@@ -88,6 +187,7 @@ func (a *actions) Open(key state.SessionKey) {
 	if key.Session == "s2" {
 		turns = 60
 		t.Earlier.Set(3)
+		t.EarlierChanges.Set(&nodev1.FileChangeTotals{Paths: []string{"native/app/timeline/timeline.go", "native/state/state.go"}, Additions: 120, Deletions: 31})
 	}
 	for turn := range turns {
 		e := end
@@ -107,7 +207,9 @@ func (a *actions) Open(key state.SessionKey) {
 		}
 	}
 	t.Items.Set(items)
+	t.Commands.Set(commands)
 	t.Loaded.Set(true)
+	return t
 }
 
 // turn is one turn: a message, thinking, tools and a reply, ended as end
@@ -284,4 +386,163 @@ func (a *actions) setState(key state.SessionKey, st nodev1.SessionState) {
 			se.Info.Set(info)
 		}
 	}
+}
+
+// Hub has no clients: calling one panics, as this is a test double.
+func (a *actions) Hub() *state.HubClients { return &state.HubClients{} }
+
+// Node answers the calls views make first of a node's sessions and
+// workspaces from the model, changing it as the node's events would. The
+// other clients, and the other methods of these, panic when called.
+func (a *actions) Node(id string) *state.NodeClients {
+	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
+	return &state.NodeClients{Sessions: sessions{a: a, n: n}, Workspaces: workspaces{n: n}}
+}
+
+// scope is the Scope of a component: fn runs at once, on the main thread,
+// as the fixture's clients answer from memory, and done right after it.
+type scope struct {
+	a   *actions
+	ctx context.Context
+}
+
+func (a *actions) Scope() state.Scope {
+	ctx, cancel := context.WithCancel(a.ctx)
+	ui.OnCleanup(cancel)
+	return scope{a, ctx}
+}
+
+func (s scope) Do(fn func(ctx context.Context) error, done func(err error)) func() {
+	ctx, cancel := context.WithCancel(s.ctx)
+	err := fn(ctx)
+	if done != nil {
+		done(err)
+	} else if err != nil {
+		s.a.m.Report(err)
+	}
+	return cancel
+}
+
+func (s scope) Post(fn func()) {
+	s.a.c.Post(func() {
+		if s.ctx.Err() == nil {
+			fn()
+		}
+	})
+}
+
+func (a *actions) PutSession(node string, s *nodev1.Session) {
+	for _, n := range a.m.Nodes.Peek() {
+		if n.ID == node {
+			n.PutSession(s)
+		}
+	}
+}
+
+// The fixture's nodes tell no events and are not reloaded.
+func (a *actions) OnNodeEvent(func(string, *nodev1.Event)) func() { return func() {} }
+func (a *actions) OnNodeReloaded(func(string, bool)) func()       { return func() {} }
+
+// sessions is the SessionService of a node of the fixture's.
+type sessions struct {
+	nodev1connect.SessionServiceClient
+	a *actions
+	n *state.Node
+}
+
+func (s sessions) ListSessions(context.Context, *nodev1.ListSessionsRequest) (*nodev1.ListSessionsResponse, error) {
+	res := &nodev1.ListSessionsResponse{}
+	for _, se := range s.n.Sessions.Peek() {
+		res.Sessions = append(res.Sessions, se.Info.Peek())
+	}
+	return res, nil
+}
+
+// CreateSession makes a session whose timeline holds its first turn alone.
+func (s sessions) CreateSession(_ context.Context, req *nodev1.CreateSessionRequest) (*nodev1.CreateSessionResponse, error) {
+	s.a.next++
+	now := timestamppb.Now()
+	info := &nodev1.Session{
+		Name: fmt.Sprintf("sessions/n%d", s.a.next), Workspace: req.GetWorkspace(), Agent: req.GetAgent(), Title: req.GetTitle(),
+		Model: req.GetModel(), Mode: req.GetMode(), Options: req.GetOptions(), Plan: req.GetPlan(),
+		State: nodev1.SessionState_SESSION_STATE_IDLE, CreateTime: now, UpdateTime: now,
+	}
+	s.n.PutSession(info)
+	key := state.KeyOf(s.n.ID, info.Name)
+	s.a.m.Timeline(key).Loaded.Set(true)
+	if req.GetText() != "" {
+		s.a.Send(key, req.GetText())
+	}
+	return &nodev1.CreateSessionResponse{Session: info}, nil
+}
+
+func (s sessions) UpdateSession(_ context.Context, req *nodev1.UpdateSessionRequest) (*nodev1.UpdateSessionResponse, error) {
+	se := s.a.m.Session(state.KeyOf(s.n.ID, req.GetName()))
+	info := proto.Clone(se.Info.Peek()).(*nodev1.Session)
+	if req.Title != nil {
+		info.Title = req.GetTitle()
+	}
+	if req.Model != nil {
+		info.Model = req.GetModel()
+	}
+	if req.Mode != nil {
+		info.Mode = req.GetMode()
+	}
+	if req.Plan != nil {
+		info.Plan = req.GetPlan()
+	}
+	if req.Pinned != nil {
+		info.Pinned = req.GetPinned()
+	}
+	if req.Archived != nil {
+		info.ArchiveTime = nil
+		if req.GetArchived() {
+			info.ArchiveTime = timestamppb.Now()
+		}
+	}
+	if len(req.GetOptions()) > 0 && info.Options == nil {
+		info.Options = map[string]string{}
+	}
+	for k, v := range req.GetOptions() {
+		info.Options[k] = v
+		if v == "" {
+			delete(info.Options, k)
+		}
+	}
+	info.UpdateTime = timestamppb.Now()
+	se.Info.Set(info)
+	return &nodev1.UpdateSessionResponse{Session: info}, nil
+}
+
+// DeleteSession takes the session out, with its tasks.
+func (s sessions) DeleteSession(_ context.Context, req *nodev1.DeleteSessionRequest) (*nodev1.DeleteSessionResponse, error) {
+	key := state.KeyOf(s.n.ID, req.GetName())
+	s.n.Sessions.Set(slices.DeleteFunc(slices.Clone(s.n.Sessions.Peek()), func(se *state.Session) bool { return se.Key == key }))
+	s.n.Tasks.Set(slices.DeleteFunc(slices.Clone(s.n.Tasks.Peek()), func(t *state.Task) bool {
+		return strings.HasPrefix(t.Name, req.GetName()+"/tasks/")
+	}))
+	return &nodev1.DeleteSessionResponse{}, nil
+}
+
+// GetSessionView answers with the timeline as Open loads it.
+func (s sessions) GetSessionView(_ context.Context, req *nodev1.GetSessionViewRequest) (*nodev1.GetSessionViewResponse, error) {
+	se := s.a.m.Session(state.KeyOf(s.n.ID, req.GetName()))
+	t := s.a.load(se.Key)
+	res := &nodev1.GetSessionViewResponse{
+		Session: se.Info.Peek(), EarlierTurns: int32(t.Earlier.Peek()), EarlierChanges: t.EarlierChanges.Peek(), Commands: t.Commands.Peek(),
+	}
+	for _, it := range t.Items.Peek() {
+		res.Items = append(res.Items, it.Value.Peek())
+	}
+	return res, nil
+}
+
+// workspaces is the WorkspaceService of a node of the fixture's.
+type workspaces struct {
+	nodev1connect.WorkspaceServiceClient
+	n *state.Node
+}
+
+func (w workspaces) ListWorkspaces(context.Context, *nodev1.ListWorkspacesRequest) (*nodev1.ListWorkspacesResponse, error) {
+	return &nodev1.ListWorkspacesResponse{Workspaces: w.n.Workspaces.Peek()}, nil
 }
