@@ -60,6 +60,13 @@ var (
 	emerald = StatusColors{s.LightDark(tw(59.6, 0.145, 163.225), tw(84.5, 0.143, 164.978).Alpha(0.9)), s.LightDark(tw(69.6, 0.17, 162.48), tw(84.5, 0.143, 164.978).Alpha(0.9))}
 )
 
+// The colors of the composer's links (DelegationBadge): a delegation's
+// violet-700 and violet-400, a session's emerald-700 and emerald-400.
+var (
+	Delegation  = s.LightDark(tw(49.1, 0.27, 292.581), tw(70.2, 0.183, 293.541))
+	SessionLink = s.LightDark(tw(50.8, 0.118, 165.612), tw(76.5, 0.177, 163.223))
+)
+
 // Status is a state of a session that the sidebar and the header show.
 type Status uint8
 

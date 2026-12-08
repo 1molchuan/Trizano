@@ -215,7 +215,11 @@ func (sh *shell) show(m *state.App, act state.Actions, p page) {
 	case sessionPage:
 		header(m, sh, p.key)
 		timeline.View(m, act, p.key)
-		composer.View(m, act, p.key)
+		composer.View(m, act, p.key, composer.Slots{Model: composer.Describe}, composer.Hooks{
+			PreviewImage: func(ui.ImageSource, string, int64) {
+				toast.Show(ui.Current(), toast.Toast{Title: "这个功能还在迁移中"})
+			},
+		})
 	case choose:
 		// Only to hold the sidebar's button while the sidebar is away.
 		pageBar(sh, "").Hidden(sh.beside)

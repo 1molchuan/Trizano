@@ -3,8 +3,12 @@
 package fixture
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -33,6 +37,14 @@ type actions struct {
 	// Tick is the pause between the chunks of a streamed reply; zero sends
 	// the reply whole, at once, as tests want.
 	tick time.Duration
+	// stored are the attachments uploaded, by id.
+	stored map[string]stored
+}
+
+// stored is an attachment uploaded to the fixture's nodes.
+type stored struct {
+	name, mimeType string
+	data           []byte
 }
 
 // New fills m with sample nodes, sessions and timelines, and returns actions
@@ -46,7 +58,7 @@ func NewInstant(m *state.App) state.Actions { return fill(m, 0) }
 func fill(m *state.App, tick time.Duration) state.Actions {
 	ctx, cancel := context.WithCancel(context.Background())
 	ui.OnCleanup(cancel)
-	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick}
+	a := &actions{m: m, c: ui.Current(), ctx: ctx, tick: tick, stored: map[string]stored{}}
 	// A hub's samples arrive as the stream connects. A watch's apply, which
 	// runs at once, writes them, as a view's body may not.
 	ui.Watch(func() bool { return m.Stream.Get() == state.Connecting }, func(connecting, _ bool) {
@@ -108,16 +120,19 @@ func (a *actions) connect() {
 	home := state.NewNode("home", &hubv1.Node{Name: "nodes/home", Title: "家里电脑", State: hubv1.NodeState_NODE_STATE_OFFLINE})
 	home.Workspaces.Set([]*nodev1.Workspace{{Name: "workspaces/photos", Title: "photos", Path: "/data/photos"}})
 	now := time.Now()
-	session := func(node, id, workspace, agent, title string, st nodev1.SessionState, attention bool, age time.Duration) *state.Session {
+	session := func(node, id, workspace, agent, title string, st nodev1.SessionState, attention bool, age time.Duration, queued ...*nodev1.QueuedMessage) *state.Session {
 		return state.NewSession(state.SessionKey{Node: node, Session: id}, &nodev1.Session{
 			Name: "sessions/" + id, Workspace: "workspaces/" + workspace, Agent: agent, Title: title,
-			State: st, Attention: attention,
+			State: st, Attention: attention, QueuedMessages: queued,
 			CreateTime: timestamppb.New(now.Add(-age - time.Hour)), UpdateTime: timestamppb.New(now.Add(-age)),
 		})
 	}
 	mac.Sessions.Set([]*state.Session{
 		session("mac-mini", "s1", "trizano", "claude", "原生界面原型", nodev1.SessionState_SESSION_STATE_IDLE, false, time.Minute),
-		session("mac-mini", "s2", "trizano", "codex", "修复时间线滚动", nodev1.SessionState_SESSION_STATE_RUNNING, false, 5*time.Minute),
+		// s2 holds two messages for its turn's end.
+		session("mac-mini", "s2", "trizano", "codex", "修复时间线滚动", nodev1.SessionState_SESSION_STATE_RUNNING, false, 5*time.Minute,
+			&nodev1.QueuedMessage{Id: "q1", Text: "跑完测试后请 [#Claude Code](trizano-delegate://local-self/claude) 审一遍改动", Mode: nodev1.SendMode_SEND_MODE_QUEUE},
+			&nodev1.QueuedMessage{Id: "q2", Attachments: []*nodev1.Attachment{{Id: "a2", Name: "日志.txt", MimeType: "text/plain", Size: 2048}}, Mode: nodev1.SendMode_SEND_MODE_QUEUE}),
 		session("mac-mini", "s3", "notes", "claude", "整理周报", nodev1.SessionState_SESSION_STATE_IDLE, true, 3*time.Hour),
 		session("mac-mini", "s4", "notes", "antigravity", "", nodev1.SessionState_SESSION_STATE_FAILED, false, 30*time.Hour),
 	})
@@ -383,15 +398,49 @@ func (a *actions) setState(key state.SessionKey, st nodev1.SessionState) {
 	}
 }
 
-// Hub has no clients: calling one panics, as this is a test double.
-func (a *actions) Hub() *state.HubClients { return &state.HubClients{} }
+// hubURL is where the fixture's hub is, which no network reaches: its
+// HTTP client answers from memory.
+const hubURL = "http://fixture"
 
-// Node answers the calls views make first of a node's sessions and
-// workspaces from the model, changing it as the node's events would. The
-// other clients, and the other methods of these, panic when called.
+// Hub has an HTTP client alone, which stores attachments in memory (see
+// RoundTrip); calling one of its clients panics, as this is a test double.
+func (a *actions) Hub() *state.HubClients {
+	return &state.HubClients{URL: hubURL, HTTP: &http.Client{Transport: a}}
+}
+
+// Node answers the calls views make of a node's sessions, workspaces and
+// files from the model, changing it as the node's events would. The other
+// clients, and the other methods of these, panic when called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{Sessions: sessions{a: a, n: n}, Workspaces: workspaces{n: n}}
+	return &state.NodeClients{URL: hubURL + "/nodes/" + id, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{n: n}, Files: files{}}
+}
+
+// RoundTrip is the hub's HTTP for the nodes' attachments: a POST to
+// /nodes/{node}/attachments?name= stores one and answers as a node does,
+// a GET of /nodes/{node}/attachments/{id} reads it. A file whose name
+// starts with "fail" is refused, for the views' failed uploads.
+func (a *actions) RoundTrip(req *http.Request) (*http.Response, error) {
+	answer := func(status int, body []byte) (*http.Response, error) {
+		return &http.Response{StatusCode: status, Status: http.StatusText(status), Body: io.NopCloser(bytes.NewReader(body)), Header: http.Header{}, Request: req}, nil
+	}
+	if req.Method == http.MethodGet {
+		at := strings.LastIndex(req.URL.Path, "/")
+		return answer(http.StatusOK, a.stored[req.URL.Path[at+1:]].data)
+	}
+	name := req.URL.Query().Get("name")
+	if strings.HasPrefix(name, "fail") {
+		return answer(http.StatusRequestEntityTooLarge, []byte("附件太大\n"))
+	}
+	data, err := io.ReadAll(req.Body)
+	if err != nil {
+		return nil, err
+	}
+	a.next++
+	id := fmt.Sprintf("att-%d", a.next)
+	a.stored[id] = stored{name, req.Header.Get("Content-Type"), data}
+	body, _ := json.Marshal(map[string]any{"id": id, "name": name, "mimeType": req.Header.Get("Content-Type"), "size": len(data)})
+	return answer(http.StatusOK, body)
 }
 
 // scope is the Scope of a component: fn runs at once, on the main thread,
@@ -528,6 +577,89 @@ func (s sessions) GetSessionView(_ context.Context, req *nodev1.GetSessionViewRe
 	}
 	for _, it := range t.Items.Peek() {
 		res.Items = append(res.Items, it.Value.Peek())
+	}
+	return res, nil
+}
+
+// SendMessage sends as Send does, or with a turn running holds the message
+// in the session's queue unless it steers the turn.
+func (s sessions) SendMessage(_ context.Context, req *nodev1.SendMessageRequest) (*nodev1.SendMessageResponse, error) {
+	se := s.a.m.Session(state.KeyOf(s.n.ID, req.GetSession()))
+	if se.Info.Peek().GetState() != nodev1.SessionState_SESSION_STATE_RUNNING || req.GetMode() == nodev1.SendMode_SEND_MODE_STEER {
+		s.a.Send(se.Key, req.GetText())
+		return &nodev1.SendMessageResponse{}, nil
+	}
+	info := proto.Clone(se.Info.Peek()).(*nodev1.Session)
+	s.a.next++
+	q := &nodev1.QueuedMessage{Id: fmt.Sprintf("q-%d", s.a.next), Text: req.GetText(), Mode: nodev1.SendMode_SEND_MODE_QUEUE}
+	for _, id := range req.GetAttachments() {
+		f := s.a.stored[id]
+		q.Attachments = append(q.Attachments, &nodev1.Attachment{Id: id, Name: f.name, MimeType: f.mimeType, Size: int64(len(f.data))})
+	}
+	info.QueuedMessages, info.UpdateTime = append(info.QueuedMessages, q), timestamppb.Now()
+	se.Info.Set(info)
+	return &nodev1.SendMessageResponse{}, nil
+}
+
+// Interrupt stops the turn and keeps it.
+func (s sessions) Interrupt(_ context.Context, req *nodev1.InterruptRequest) (*nodev1.InterruptResponse, error) {
+	s.a.Interrupt(state.KeyOf(s.n.ID, req.GetSession()))
+	return &nodev1.InterruptResponse{}, nil
+}
+
+// unqueue takes a message out of a session's queue, and returns it and
+// the session as it is then.
+func (s sessions) unqueue(session, id string) (*nodev1.QueuedMessage, *nodev1.Session) {
+	se := s.a.m.Session(state.KeyOf(s.n.ID, session))
+	info := proto.Clone(se.Info.Peek()).(*nodev1.Session)
+	i := slices.IndexFunc(info.QueuedMessages, func(q *nodev1.QueuedMessage) bool { return q.GetId() == id })
+	q := info.QueuedMessages[i]
+	info.QueuedMessages, info.UpdateTime = slices.Delete(info.QueuedMessages, i, i+1), timestamppb.Now()
+	se.Info.Set(info)
+	return q, info
+}
+
+func (s sessions) DeleteQueuedMessage(_ context.Context, req *nodev1.DeleteQueuedMessageRequest) (*nodev1.DeleteQueuedMessageResponse, error) {
+	_, info := s.unqueue(req.GetSession(), req.GetId())
+	return &nodev1.DeleteQueuedMessageResponse{Session: info}, nil
+}
+
+// UpdateQueuedMessage steers the turn with the message, out of the queue.
+func (s sessions) UpdateQueuedMessage(_ context.Context, req *nodev1.UpdateQueuedMessageRequest) (*nodev1.UpdateQueuedMessageResponse, error) {
+	q, _ := s.unqueue(req.GetSession(), req.GetId())
+	key := state.KeyOf(s.n.ID, req.GetSession())
+	s.a.Send(key, q.GetText())
+	return &nodev1.UpdateQueuedMessageResponse{Session: s.a.m.Session(key).Info.Peek()}, nil
+}
+
+// ListSkills answers a skill of every workspace's.
+func (s sessions) ListSkills(context.Context, *nodev1.ListSkillsRequest) (*nodev1.ListSkillsResponse, error) {
+	return &nodev1.ListSkillsResponse{Skills: []*nodev1.Skill{{Name: "trizano-delegation", Description: "委派子任务给其他智能体", Source: "global"}}}, nil
+}
+
+// files is the FileService of a node of the fixture's, whose workspaces
+// all hold sampleFiles.
+type files struct {
+	nodev1connect.FileServiceClient
+}
+
+var sampleFiles = []string{"README.md", "native/app/composer/composer.go", "native/app/timeline/timeline.go", "native/state/state.go", "web/src/lib/composerDoc.ts", "docs/设计说明.md"}
+
+// SearchFiles matches the paths holding the query's runes in order, as a
+// node's fuzzy match does, with the bytes of the runes matched.
+func (files) SearchFiles(_ context.Context, req *nodev1.SearchFilesRequest) (*nodev1.SearchFilesResponse, error) {
+	res := &nodev1.SearchFilesResponse{}
+	for _, p := range sampleFiles {
+		q := []rune(strings.ToLower(req.GetQuery()))
+		var at []int32
+		for b, r := range strings.ToLower(p) {
+			if len(at) < len(q) && r == q[len(at)] {
+				at = append(at, int32(b))
+			}
+		}
+		if len(at) == len(q) && len(res.Matches) < int(req.GetLimit()) {
+			res.Matches = append(res.Matches, &nodev1.FileMatch{Path: p, Positions: at})
+		}
 	}
 	return res, nil
 }

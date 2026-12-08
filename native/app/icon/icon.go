@@ -5,6 +5,7 @@
 package icon
 
 import (
+	"bytes"
 	"embed"
 	"hash/fnv"
 	"strings"
@@ -47,6 +48,12 @@ var (
 	MessagesSquare = lucide("messages-square")
 	KeyRound       = lucide("key-round")
 	Laptop         = lucide("laptop")
+	Paperclip      = lucide("paperclip")
+	Bookmark       = lucide("bookmark")
+	Trash2         = lucide("trash-2")
+	Zap            = lucide("zap")
+	MessageSquare  = lucide("message-square")
+	File           = lucide("file")
 )
 
 // The send button's arrow and the stop button's square, which
@@ -102,6 +109,43 @@ var badges = []s.Color{
 
 // clay is the discussion mark's color: --clay.
 var clay = s.LightDark(s.Hex("#3b82f6"), s.Hex("#5b8ef4"))
+
+// tinted are the marks that say currentColor, which a painter draws in
+// the color given, as the text's is to an element.
+var tinted = func() map[string]bool {
+	m := map[string]bool{}
+	for a := range marks {
+		data, _ := files.ReadFile("brand/" + a + ".svg")
+		m[a] = bytes.Contains(data, []byte("currentColor"))
+	}
+	return m
+}()
+
+// PaintAgent paints the mark of an agent in r as Agent shows it, in text
+// of color current, for what draws itself, as the composer's chips. A mark
+// that says currentColor is drawn in that color alone.
+func PaintAgent(p *ui.Painter, agent string, r ui.Rect, current s.Color) {
+	if mark, ok := marks[agent]; ok && tinted[agent] {
+		p.Icon(mark, r, current)
+		return
+	} else if ok {
+		p.Image(mark, r, ui.Contain)
+		return
+	}
+	switch agent {
+	case "antigravity":
+		p.Image(antigravity, r, ui.Contain)
+		return
+	case "discussion":
+		p.Icon(MessagesSquare, r, clay)
+		return
+	}
+	h := fnv.New32a()
+	h.Write([]byte(agent))
+	p.Fill(r, badges[h.Sum32()%uint32(len(badges))], r.W/4)
+	l := p.ShapeText(string([]rune(strings.ToUpper(agent))[:1]), s.Of(s.FontSize(r.W*13.5/24), s.FontWeight(s.Semibold)), 0)
+	p.Text(l, r.X+(r.W-l.Width)/2, r.Y+(r.H-l.Height)/2, s.Hex("#ffffff"))
+}
 
 // Agent shows the mark of an agent, size DIPs square: its own colors, the
 // text's where it has none, or a letter on a color for an agent without one.
