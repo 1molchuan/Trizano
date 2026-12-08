@@ -43,6 +43,38 @@ var (
 	thumb   = s.Of(s.Width(12), s.Height(12), s.Radius(6), s.Background(s.Palette.Background), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: theme.ShadowXS}))
 )
 
+// menuPhone is an item in a window narrower than sm: min-h-8, text-base;
+// its icons go to size-4.5.
+var menuPhone = s.Of(s.MinHeight(32), s.FontSize(16), s.FixedLineHeight(24))
+
+// narrow returns whether the window being made is narrower than sm, read in
+// a binding.
+func narrow() func() bool {
+	c := ui.Current()
+	return func() bool { return c.Size().Get().Width < sm }
+}
+
+// rowSize is an item's size, larger in a narrow window.
+func rowSize(small func() bool) s.Attr {
+	return s.Dynamic(func() s.Attr {
+		if small() {
+			return menuPhone
+		}
+		return s.Of()
+	})
+}
+
+// glyph is an item's icon, size-4, size-4.5 in a narrow window.
+func glyph(ic *ui.SVG, small func() bool) ui.Element {
+	size := func() s.Length {
+		if small() {
+			return 18
+		}
+		return 16
+	}
+	return icon.Of(ic, 16).Style(s.Width(size), s.Height(size))
+}
+
 // panel styles a menu's panel, w wide, which covers the page while it shows.
 func panel(p ui.Element, w float32) {
 	p.Style(menuPanel, s.Width(w))
@@ -62,9 +94,10 @@ func contextMenu(target ui.Element, w float32, fn func(m *ui.MenuParts)) {
 
 // menuItem is an item: its icon, if any, and its label.
 func menuItem(m *ui.MenuParts, ic *ui.SVG, label string) ui.Element {
-	return m.Item().Style(menuRow).FocusRing(false).Label(label).Children(func() {
+	small := narrow()
+	return m.Item().Style(menuRow, rowSize(small)).FocusRing(false).Label(label).Children(func() {
 		if ic != nil {
-			icon.Of(ic, 16).Style(menuGlyph)
+			glyph(ic, small).Style(menuGlyph)
 		}
 		ui.Text(label).Style(grow)
 	})
@@ -73,9 +106,10 @@ func menuItem(m *ui.MenuParts, ic *ui.SVG, label string) ui.Element {
 // checkItem is an item marked while on, which keeps the menu open as it
 // flips it, as the web's check and radio items do.
 func checkItem[V ui.StringValue](m *ui.MenuParts, label V, on func() bool, flip func(), content func()) ui.Element {
-	return m.Item().Style(menuRow, menuMarked).FocusRing(false).Checked(on).KeepOpen().Label(label).OnClick(flip).Children(func() {
+	small := narrow()
+	return m.Item().Style(menuRow, menuMarked, rowSize(small)).FocusRing(false).Checked(on).KeepOpen().Label(label).OnClick(flip).Children(func() {
 		ui.Box().Style(menuMark).Children(func() {
-			icon.Of(icon.MenuCheck, 16).Hidden(func() bool { return !on() })
+			glyph(icon.MenuCheck, small).Hidden(func() bool { return !on() })
 		})
 		content()
 	})
@@ -83,7 +117,7 @@ func checkItem[V ui.StringValue](m *ui.MenuParts, label V, on func() bool, flip 
 
 // switchItem is an item of a switch, which keeps the menu open.
 func switchItem(m *ui.MenuParts, label string, on func() bool, flip func()) ui.Element {
-	return m.Item().Style(menuRow, menuSwitch).FocusRing(false).Checked(on).KeepOpen().Label(label).OnClick(flip).Children(func() {
+	return m.Item().Style(menuRow, menuSwitch, rowSize(narrow())).FocusRing(false).Checked(on).KeepOpen().Label(label).OnClick(flip).Children(func() {
 		ui.Text(label).Style(grow)
 		ui.Row().Style(s.Dynamic(func() s.Attr {
 			if on() {
@@ -105,13 +139,13 @@ func iconLabel(ic *ui.SVG, label string) {
 // subMenu is an item opening a submenu w wide of the items fn makes: its
 // label, what head adds after it, and the submenu's arrow.
 func subMenu(m *ui.MenuParts, label string, w float32, head func(), fn func(sub *ui.MenuParts)) *ui.MenuParts {
-	sub := m.Submenu()
-	sub.Trigger.Style(menuRow).FocusRing(false).Label(label).Children(func() {
+	sub, small := m.Submenu(), narrow()
+	sub.Trigger.Style(menuRow, rowSize(small)).FocusRing(false).Label(label).Children(func() {
 		ui.Text(label).Style(grow)
 		if head != nil {
 			head()
 		}
-		icon.Of(icon.ChevronRight, 16).Style(menuArrow)
+		glyph(icon.ChevronRight, small).Style(menuArrow)
 	})
 	sub.Popup(func(p ui.Element) {
 		panel(p, w)

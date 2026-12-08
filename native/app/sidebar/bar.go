@@ -193,7 +193,7 @@ func (sb *side) filterMenu() {
 			keys, folded := sb.folderKeys(), sb.view.State().Folded
 			return len(keys) > 0 && !slices.ContainsFunc(keys, func(k string) bool { return !folded[k] })
 		}
-		mb.Item().Style(menuRow).FocusRing(false).KeepOpen().OnClick(func() { sb.view.SetAllFolded(sb.folderKeys(), !allFolded()) }).Children(func() {
+		mb.Item().Style(menuRow, rowSize(narrow())).FocusRing(false).KeepOpen().OnClick(func() { sb.view.SetAllFolded(sb.folderKeys(), !allFolded()) }).Children(func() {
 			ui.Text(func() string {
 				if allFolded() {
 					return "全部展开"
@@ -202,7 +202,7 @@ func (sb *side) filterMenu() {
 			}).Style(grow)
 		})
 		unread := ui.NewMemoFunc(sb.unread, slices.Equal[[]model.Placed])
-		mb.Item().Style(menuRow).FocusRing(false).Label("全部标为已读").Disabled(func() bool { return len(unread.Get()) == 0 }).OnClick(func() {
+		mb.Item().Style(menuRow, rowSize(narrow())).FocusRing(false).Label("全部标为已读").Disabled(func() bool { return len(unread.Get()) == 0 }).OnClick(func() {
 			for _, p := range unread.Peek() {
 				sb.seen.Mark(p.S.Key, p.Info.GetRev())
 			}
