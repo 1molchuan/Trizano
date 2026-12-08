@@ -263,8 +263,7 @@ const (
 var (
 	// The dialog: bg-white/48 (bg-black/28 dark) behind; w-[min(94vw,1200px)]
 	// rounded-2xl, the popover's face, overflow-hidden.
-	scrim    = s.LightDark(s.RGBA(255, 255, 255, 0.48), s.RGBA(0, 0, 0, 0.28))
-	backdrop = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(scrim), s.Align(s.Center), s.Padding(16))
+	backdrop = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.DialogScrim), s.Align(s.Center), s.Padding(16))
 	panel    = s.Of(s.MaxWidth(1200), s.Radius(theme.Radius2XL), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(theme.Popover), theme.ShadowLG, s.Overflow(s.Clip))
 	// The head: border-b of the divider on card/90, px-4 py-2.5, gap-3.
 	boxHead  = s.Of(s.Gap(12), s.Padding(10, 16), s.Align(s.Center), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider), s.Background(theme.Card.Alpha(0.9)))

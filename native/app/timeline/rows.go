@@ -81,7 +81,7 @@ var (
 	plain        = s.Of(theme.TextSM, s.FixedLineHeight(24), s.Padding(2, 0))
 	// The handoff a session came of: a card, max-w-2xl, mb-5.
 	handoffBox = s.Of(s.Width(s.Fill), s.MaxWidth(672), s.AlignSelf(s.Center), s.Margin(0, 0, 20, 0), s.Padding(10, 16), s.Radius(theme.RadiusCard), s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border), s.Background(theme.Card), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, 0.04)}), theme.TextXS)
+		s.BorderColor(s.Palette.Border), s.Background(theme.Card), theme.ShadowCard, theme.TextXS)
 	handoffLink = s.Of(s.Gap(4), s.Padding(2, 6), s.Radius(theme.RadiusSM), pointer, s.Hover(s.Background(s.Palette.SurfaceHover)))
 	preview     = s.Of(s.Margin(10, 0, 0, 0), s.MaxHeight(256), s.Padding(10), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(theme.Divider),
 		s.Background(s.Palette.Background.Alpha(0.8)), s.FontSize(11), s.LineHeight(1.625), codeFont, muted)

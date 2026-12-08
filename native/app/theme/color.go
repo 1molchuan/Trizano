@@ -53,8 +53,14 @@ var (
 	// shadow-2xl/40, below the settings' dialog.
 	ShadowSM  = s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, 0.05)}, s.BoxShadow{Y: 1, Blur: 2, Spread: -1, Color: s.RGBA(0, 0, 0, 0.05)})
 	Shadow2XL = s.Shadow(s.BoxShadow{Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, 0.4)})
-	// Scrim is bg-black/32, under the settings' dialog.
-	Scrim = s.RGBA(0, 0, 0, 0.32)
+	// Scrim is bg-black/32, under the settings' dialog and a sheet; DialogScrim
+	// is a dialog's, bg-white/48 (bg-black/28 in the dark); CommandScrim the
+	// command palette's and file picker's, bg-black/16 (bg-black/32 in the dark).
+	Scrim        = s.RGBA(0, 0, 0, 0.32)
+	DialogScrim  = s.LightDark(s.RGBA(255, 255, 255, 0.48), s.RGBA(0, 0, 0, 0.28))
+	CommandScrim = s.LightDark(s.RGBA(0, 0, 0, 0.16), s.RGBA(0, 0, 0, 0.32))
+	// ShadowCard is the faint shadow of a card (.surface-card).
+	ShadowCard = s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, 0.04)})
 )
 
 // tw is a color of Tailwind v4's palette, which it gives in oklch: l in
@@ -136,11 +142,6 @@ var (
 // amber-500 at 18% (amber-300 dark).
 var (
 	SidebarUndo  = dyn(func(v Vars, _ bool) s.Color { return v.Color("--foreground").Alpha(0.07).Over(v.Color("--sidebar")) })
-	WarningBadge = dyn(func(v Vars, dark bool) s.Color {
-		if dark {
-			return v.Color("--warning").Alpha(0.16)
-		}
-		return v.Color("--warning").Alpha(0.08)
-	})
+	WarningBadge = tint("--warning")
 	WaitingBadge = s.LightDark(tw(76.9, 0.188, 70.08).Alpha(0.18), tw(87.9, 0.169, 91.605).Alpha(0.18))
 )

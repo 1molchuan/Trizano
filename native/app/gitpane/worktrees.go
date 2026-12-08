@@ -375,8 +375,7 @@ func sessionCapsule(p panes.Props, se *nodev1.Session, active bool) {
 var (
 	// The question (AlertDialog): on bg-white/48 (bg-black/28 dark), p-4,
 	// max-w-lg rounded-2xl; under sm it sticks to the bottom.
-	scrim      = s.LightDark(s.RGBA(255, 255, 255, 0.48), s.RGBA(0, 0, 0, 0.28))
-	backdrop   = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(scrim), s.Align(s.Center), s.Padding(16))
+	backdrop   = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.DialogScrim), s.Align(s.Center), s.Padding(16))
 	dialogBox  = s.Of(s.Width(s.Fill), s.MaxWidth(512), s.Radius(theme.Radius2XL), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(theme.Popover), theme.ShadowLG, s.Overflow(s.Clip))
 	dialogHead = s.Of(s.Gap(8), s.Padding(24))
 	heading    = s.Of(s.FontSize(20), s.FixedLineHeight(20), s.FontWeight(s.Semibold))

@@ -37,8 +37,7 @@ var startRow = EditablePrice{InputPerMillion: "3", OutputPerMillion: "15", Cache
 // a quarter of the room left above it, max-w-2xl rounded-2xl; under sm a sheet
 // stuck to the bottom, as wide as the window, rounded at the top.
 var (
-	scrim     = s.LightDark(s.RGBA(255, 255, 255, 0.48), s.RGBA(0, 0, 0, 0.28))
-	backdrop  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(scrim), s.Align(s.Center))
+	backdrop  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.DialogScrim), s.Align(s.Center))
 	padded    = s.Padding(16)
 	sheetRoom = s.Padding(48, 0, 0, 0)
 	popup     = s.Of(s.Width(s.Fill), s.MinWidth(0), s.BorderColor(s.Palette.Border), s.Background(theme.Popover), theme.ShadowLG, s.Overflow(s.Clip))

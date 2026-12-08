@@ -143,7 +143,7 @@ func drawersOf() *drawers {
 var (
 	drawerLayer = s.Of(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0), s.Direction(s.Horizontal))
 	drawerFade  = ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: ui.Animation{Duration: enterTime, Ease: ui.EaseInOut}})
-	backdropBox = s.Of(s.Position(s.Absolute), s.ZIndex(-1), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0), s.Background(theme.Backdrop))
+	backdropBox = s.Of(s.Position(s.Absolute), s.ZIndex(-1), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0), s.Background(theme.Scrim))
 	backdropIn  = s.Of(drawerFade, s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)))
 	panelBox    = s.Of(s.Height(s.Fill), s.MinWidth(0), theme.ShadowLG)
 	panelLeft   = s.Of(drawerFade, s.Enter(s.Opacity(0), s.X(-enterShift)), s.Exit(s.Opacity(0), s.X(-enterShift)))

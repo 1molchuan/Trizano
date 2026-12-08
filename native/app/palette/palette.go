@@ -84,8 +84,7 @@ const (
 )
 
 var (
-	scrim = s.LightDark(s.RGBA(0, 0, 0, 0.16), s.RGBA(0, 0, 0, 0.32))
-	box   = s.Of(s.MinHeight(0), s.Radius(theme.Radius2XL), s.Background(theme.Popover), s.BorderWidth(1), s.BorderColor(s.Palette.Border), theme.ShadowLG, s.Overflow(s.Clip))
+	box = s.Of(s.MinHeight(0), s.Radius(theme.Radius2XL), s.Background(theme.Popover), s.BorderWidth(1), s.BorderColor(s.Palette.Border), theme.ShadowLG, s.Overflow(s.Clip))
 	// The field: h-12 border-b px-4 gap-2.5, text-[15px]; its icon size-4,
 	// muted.
 	field = s.Of(s.Height(48), s.NoShrink(true), s.Gap(10), s.Padding(0, 16), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider), s.FontSize(15))
@@ -160,7 +159,7 @@ func (p *palette) dialog(backdrop, panel ui.Element) {
 		}
 	})
 	size := p.c.Size()
-	backdrop.Style(s.Background(scrim), s.Justify(s.Start), s.Dynamic(func() s.Attr { return s.Padding(size.Get().Height*topShare, 0, 0, 0) }))
+	backdrop.Style(s.Background(theme.CommandScrim), s.Justify(s.Start), s.Dynamic(func() s.Attr { return s.Padding(size.Get().Height*topShare, 0, 0, 0) }))
 	panel.Label("命令面板").Style(box, s.Dynamic(func() s.Attr { return s.Width(min(maxWidth, size.Get().Width*widthShare)) })).
 		// The page's shortcuts are off under a dialog, so its own one closes it here.
 		OnKey(func(k ui.KeyEvent) bool {

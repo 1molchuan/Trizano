@@ -14,6 +14,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/1molchuan/trizano/native/app/theme"
 )
 
 //go:embed logo.svg lucide/*.svg web/*.svg brand/*.svg brand/antigravity.png
@@ -165,7 +167,7 @@ func PaintAgent(p *ui.Painter, agent string, r ui.Rect, current s.Color) {
 	h.Write([]byte(agent))
 	p.Fill(r, badges[h.Sum32()%uint32(len(badges))], r.W/4)
 	l := p.ShapeText(string([]rune(strings.ToUpper(agent))[:1]), s.Of(s.FontSize(r.W*13.5/24), s.FontWeight(s.Semibold)), 0)
-	p.Text(l, r.X+(r.W-l.Width)/2, r.Y+(r.H-l.Height)/2, s.Hex("#ffffff"))
+	p.Text(l, r.X+(r.W-l.Width)/2, r.Y+(r.H-l.Height)/2, theme.White)
 }
 
 // Agent shows the mark of an agent, size DIPs square: its own colors, the
@@ -186,6 +188,6 @@ func Agent(agent string, size float32) ui.Element {
 	letter := string([]rune(strings.ToUpper(agent))[:1])
 	return ui.Box().Style(box, s.Radius(size/4), s.Background(badges[h.Sum32()%uint32(len(badges))]), s.Align(s.Center), s.Justify(s.Center)).
 		Children(func() {
-			ui.Text(letter).Style(s.FontSize(size*13.5/24), s.FontWeight(s.Semibold), s.TextColor(s.Hex("#ffffff")), s.FixedLineHeight(size))
+			ui.Text(letter).Style(s.FontSize(size*13.5/24), s.FontWeight(s.Semibold), s.TextColor(theme.White), s.FixedLineHeight(size))
 		})
 }

@@ -25,7 +25,7 @@ var (
 	h2 = s.Of(theme.TextSM, s.FontWeight(s.Medium))
 	// surface is .surface-card with rounded-card: the card's face, a border
 	// and a faint shadow.
-	surface = s.Of(theme.CardBox, s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, 0.04)}))
+	surface = s.Of(theme.CardBox, theme.ShadowCard)
 )
 
 // from reports whether the window is as wide as width, for a binding.

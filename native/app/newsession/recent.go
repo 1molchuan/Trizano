@@ -26,7 +26,7 @@ var (
 	// A card: .surface-card rounded-card p-3 gap-1.5, its border and face
 	// strengthened by a hover.
 	card = s.Of(s.Gap(6), s.Padding(12), s.Radius(theme.RadiusCard), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(theme.Card), s.MinWidth(0), s.Cursor(s.CursorPointer),
-		s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, 0.04)}), s.Hover(s.BorderColor(s.Palette.BorderStrong)))
+		theme.ShadowCard, s.Hover(s.BorderColor(s.Palette.BorderStrong)))
 	cardWide = s.Of(s.Grow(1), s.Basis(0))
 	cardHead = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8))
 	cardName = s.Of(oneLine, s.Grow(1), s.FontSize(13), s.FixedLineHeight(20), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text))
