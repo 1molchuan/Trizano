@@ -77,7 +77,11 @@ export default [
       await w.see("第一轮：介绍一下这个项目的目录结构。");
     },
     native: async (n) => {
-      await n.open("长会话：多轮对话");
+      // Past the first six of its folder, it is under 更多.
+      await n.home();
+      await n.click("更多");
+      await n.click("长会话：多轮对话");
+      await n.see("消息");
       await n.click(/显示更早的 \d+ 轮对话/);
       await n.top();
       await n.see("第一轮：介绍一下这个项目的目录结构。");
@@ -96,6 +100,81 @@ export default [
       await n.open("置顶的会话");
       await n.click("消息");
       await n.type("第一行\n第二行，稍微长一点的一行文字\n第三行");
+    },
+  },
+  {
+    name: "sidebar-menu",
+    title: "侧栏的筛选与分组菜单，打开“分组”",
+    web: async (w, { wide }) => {
+      await w.home();
+      if (!wide) await w.page.getByRole("button", { name: "Toggle Sidebar" }).click();
+      await w.page.getByRole("button", { name: "筛选与分组" }).click();
+      await w.page.getByRole("menuitem", { name: "分组" }).hover();
+      await w.see("工作区");
+    },
+    native: async (n) => {
+      await n.home();
+      await n.click("筛选与分组");
+      await n.click("分组");
+      await n.see("工作区");
+    },
+  },
+  {
+    name: "sidebar-time",
+    title: "侧栏按时间分组",
+    web: async (w, { wide }) => {
+      await w.home();
+      if (!wide) await w.page.getByRole("button", { name: "Toggle Sidebar" }).click();
+      await w.page.getByRole("button", { name: "筛选与分组" }).click();
+      await w.page.getByRole("menuitem", { name: "分组" }).hover();
+      await w.page.getByRole("menuitemradio", { name: "时间" }).click();
+      await w.page.keyboard.press("Escape");
+      await w.page.keyboard.press("Escape");
+      await w.see("今天");
+    },
+    native: async (n) => {
+      await n.home();
+      await n.click("筛选与分组");
+      await n.click("分组");
+      await n.click("时间");
+      await n.page.keyboard.press("Escape");
+      await n.page.keyboard.press("Escape");
+      await n.see("今天");
+    },
+  },
+  {
+    name: "sidebar-archived",
+    title: "侧栏列出已归档的会话",
+    web: async (w, { wide }) => {
+      await w.home();
+      if (!wide) await w.page.getByRole("button", { name: "Toggle Sidebar" }).click();
+      await w.page.getByRole("button", { name: "筛选与分组" }).click();
+      await w.page.getByRole("menuitemcheckbox", { name: "已归档" }).click();
+      await w.page.keyboard.press("Escape");
+      await w.see("已归档的会话");
+    },
+    native: async (n) => {
+      await n.home();
+      await n.click("筛选与分组");
+      await n.click("已归档");
+      await n.page.keyboard.press("Escape");
+      await n.see("已归档的会话");
+    },
+  },
+  {
+    name: "sidebar-context",
+    title: "侧栏会话行的右键菜单",
+    web: async (w, { wide }) => {
+      await w.home();
+      if (!wide) await w.page.getByRole("button", { name: "Toggle Sidebar" }).click();
+      await w.page.getByText("改文件").filter({ visible: true }).first().click({ button: "right" });
+      await w.see("复制会话 ID");
+    },
+    native: async (n) => {
+      await n.home();
+      const { bounds: b } = await n.see("改文件");
+      await n.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { button: "right" });
+      await n.see("复制会话 ID");
     },
   },
 ];

@@ -25,6 +25,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/timeline"
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 // sidebarOpenKey is where the web keeps whether the sidebar shows, "true"
@@ -36,13 +37,11 @@ var (
 	panes  = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Grow(1), s.MinHeight(0))
 	// The sidebar is a pane of its own color, a line at its right while the
 	// page shows beside it.
-	sideBox  = s.Of(s.MinHeight(0), s.Background(theme.Sidebar))
-	side     = s.Of(sideBox, s.Width(theme.SidebarWidth), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(theme.SidebarBorder))
-	sideAll  = s.Of(sideBox, s.Grow(1), s.MinWidth(0))
-	main     = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
-	empty    = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.TextColor(s.Palette.TextMuted))
-	footer   = s.Of(s.Height(32), s.Padding(0, 8), s.Gap(6), s.Justify(s.End), s.BorderWidth(1, 0, 0, 0), s.BorderColor(theme.SidebarBorder), theme.Text2XS, s.TextColor(s.Palette.TextMuted))
-	streamOK = s.Background(s.Palette.Success)
+	sideBox = s.Of(s.MinHeight(0), s.Background(theme.Sidebar))
+	side    = s.Of(sideBox, s.Width(theme.SidebarWidth), s.NoShrink(true), s.BorderWidth(0, 1, 0, 0), s.BorderColor(theme.SidebarBorder))
+	sideAll = s.Of(sideBox, s.Grow(1), s.MinWidth(0))
+	main    = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+	empty   = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.TextColor(s.Palette.TextMuted))
 	// A page without its view yet, as the web's NotFound: its words muted,
 	// a button under them, centered, gap-3 p-4.
 	notice = s.Of(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(16))
@@ -189,8 +188,7 @@ func View(m *state.App, act state.Actions) {
 				}
 				return sh.page.Get().kind != choose
 			}).Children(func() {
-				sidebar.View(m, act)
-				stream(m)
+				sidebar.View(m, act, sh.sidebarHooks(c))
 			})
 			ui.Column().Style(main).Hidden(func() bool { return !sh.wide.Get() && sh.page.Get().kind == choose }).Children(func() {
 				ui.DynamicOn(sh.page.Get, func(p page) { sh.show(m, act, p) })
@@ -266,27 +264,24 @@ func step(m *state.App, n *nav.Nav, by int) {
 	}
 }
 
-// stream is the state of the connection to the hub, at the foot of the
-// sidebar as the web's footer has it: a dot, and words while it is down.
-func stream(m *state.App) {
-	ui.Row().Style(footer).Children(func() {
-		ui.Box().Style(theme.Dot, s.Dynamic(func() s.Attr {
-			switch m.Stream.Get() {
-			case state.Live:
-				return streamOK
-			case state.Reconnecting:
-				return s.Background(s.Palette.Warning)
+// sidebarHooks are the sidebar's ways into what other packages do; those
+// still to come say so.
+func (sh *shell) sidebarHooks(c *ui.Context) sidebar.Hooks {
+	later := func() { toast.Show(c, toast.Toast{Title: "这个功能还在迁移中"}) }
+	return sidebar.Hooks{
+		Shown: func() bool {
+			if sh.wide.Get() {
+				return sh.beside()
 			}
-			return s.Background(s.Palette.TextMuted)
-		}))
-		ui.Text(func() string {
-			switch m.Stream.Get() {
-			case state.Connecting:
-				return "连接中…"
-			case state.Reconnecting:
-				return "重连中…"
-			}
-			return ""
-		}).Hidden(func() bool { return m.Stream.Get() == state.Live })
-	})
+			return sh.page.Get().kind == choose
+		},
+		AddWorkspace:   func(string) { later() },
+		OpenBeside:     func(state.SessionKey) { later() },
+		SplitFull:      func(state.SessionKey) bool { return false },
+		OpenIn:         func(string, string) { later() },
+		Knowledge:      func(string, *nodev1.Workspace) { later() },
+		Import:         func(string, *nodev1.Workspace) { later() },
+		Scripts:        func(string, *nodev1.Workspace) { later() },
+		TerminalWindow: func(string, string) { later() },
+	}
 }

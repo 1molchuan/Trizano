@@ -1,237 +1,306 @@
-// Package sidebar lists the sessions of every node, and goes to the one clicked.
+// Package sidebar is the window's sidebar, the web client's AppSidebar.tsx
+// and components/sidebar: the brand and the pages atop, the bar choosing how
+// the sessions group, sort and filter, the sessions of every node in a
+// virtual list as model.Build places them, and the settings, the connection
+// and the undo of an archive at its foot.
+//
+// What a row shows of a session binds to that session's signals, so a
+// change in one session remakes no row unless it moves in the list. The
+// RPCs go through the sidebar's Scope, so that they end with the sidebar
+// rather than with a row, which goes as its session is archived or scrolls
+// away. What other packages do (their dialogs, the split, the editor) comes
+// through Hooks.
 package sidebar
 
 import (
-	"cmp"
+	"context"
 	"fmt"
-	"slices"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/nav"
+	"github.com/1molchuan/trizano/native/app/screen"
+	"github.com/1molchuan/trizano/native/app/seen"
+	"github.com/1molchuan/trizano/native/app/settings"
+	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
-// tick is how often relative times are recomputed; they are in whole minutes,
-// so half a minute keeps them within half a unit of the truth.
-const tick = 30 * time.Second
-
-// dimOpacity fades the rows of a node that is offline, and the marks of
-// sessions with nothing to tell, yet keeps them readable: opacity-55.
-const dimOpacity = 0.55
-
-// The room between the web's sections: gap-3 between nodes, and mb-1.5
-// below a workspace's sessions.
-const nodeGap, workspaceGap = 12, 6
-
-// row is one line of the list. It is comparable and holds the identity of what
-// it shows, so a list keyed by it keeps the lines of what did not come or go.
-type row struct {
-	kind    kind
-	node    *state.Node
-	ws      *nodev1.Workspace // set for workspace and session rows
-	session *state.Session    // set for session rows
-	// top is the room above the row: the gap after the section before it.
-	top float32
+// Hooks are what the sidebar asks of other packages.
+type Hooks struct {
+	// Shown says the sidebar is on screen, beside the page or as the list
+	// of a narrow window: archiving offers its undo there, else in a toast.
+	Shown func() bool
+	// AddWorkspace adds a workspace on the node, or on one the person picks
+	// when node is "".
+	AddWorkspace func(node string)
+	// OpenBeside opens the session in a pane beside the focused one;
+	// SplitFull says the split has room for no more but the session's own.
+	OpenBeside func(key state.SessionKey)
+	SplitFull  func(key state.SessionKey) bool
+	// OpenIn opens a directory of the node in the editor the settings name.
+	OpenIn func(node, path string)
+	// Knowledge shows the workspace's knowledge, Import imports the node's
+	// CLI sessions into it, Scripts edits its scripts.
+	Knowledge, Import, Scripts func(node string, ws *nodev1.Workspace)
+	// TerminalWindow opens the terminal (its resource name) in a window of
+	// its own.
+	TerminalWindow func(node, terminal string)
 }
 
-type kind uint8
-
-const (
-	nodeRow kind = iota
-	workspaceRow
-	sessionRow
-)
+// side is one window's sidebar.
+type side struct {
+	m     *state.App
+	act   state.Actions
+	hooks Hooks
+	c     *ui.Context
+	nav   *nav.Nav
+	set   *settings.Settings
+	seen  *seen.Seen
+	view  *model.View
+	undo  *model.Undo
+	scope state.Scope
+	// minute and second tick for the rows showing how long ago and how
+	// long for.
+	minute, second *clock
+	// focused is the session the page shows, isOpen whether a row's is it.
+	focused *ui.Memo[state.SessionKey]
+	isOpen  *ui.Selector[state.SessionKey]
+	// renaming is the *state.Session or *state.Terminal whose row shows its
+	// rename field, nil for none; editing tells a row whether it is its.
+	renaming *ui.Signal[any]
+	editing  *ui.Selector[any]
+}
 
 var (
-	list = s.Of(s.Grow(1), s.MinHeight(0), s.Padding(2, 0, 8, 0))
-	// Each row keeps px-2 from the sidebar's edges; its own content is inset
-	// by --sidebar-row-content-inset, 10.
-	rowBox   = s.Of(s.Padding(0, 8))
-	nodeHead = s.Of(s.Height(28), s.Gap(4), s.Padding(0, 10), theme.TextXS, s.TextColor(s.Palette.TextMuted))
-	wsHead   = s.Of(s.Height(32), s.Gap(8), s.Padding(0, 10), s.Radius(theme.RadiusLG), s.FontSize(13))
-	sessLine = s.Of(s.Height(32), s.Gap(8), s.Padding(0, 8, 0, 10), s.Radius(theme.RadiusLG), s.FontSize(13), s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(s.Palette.SurfaceHover)))
-	current = s.Of(sessLine, s.Background(theme.SidebarSelected), s.Hover(s.Background(theme.SidebarSelected)))
-	one     = s.Of(s.SingleLine(true), s.MinWidth(0))
-	grow    = s.Of(one, s.Grow(1))
-	small   = s.Of(theme.TextXS, s.NoShrink(true))
-	// The mark's box, size-4, holds the dot of a state on its corner, ringed
-	// in the sidebar's color.
-	mark      = s.Of(s.Width(16), s.Height(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center))
-	markDot   = s.Of(s.Width(10), s.Height(10), s.Radius(5), s.BorderWidth(2), s.BorderColor(theme.Sidebar), s.Position(s.Absolute), s.Right(-4), s.Bottom(-4))
+	// The head: --workspace-topbar-height, px-3, the brand and the toggle
+	// apart.
+	head      = s.Of(s.Height(theme.TopBar), s.NoShrink(true), s.Padding(0, 12), s.Gap(8), s.Justify(s.SpaceBetween))
+	brandLink = s.Of(s.Gap(8), s.Padding(4), s.Radius(theme.RadiusLG), s.MinWidth(0), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover)))
+	// text-[15px] semibold, tracking-tight (-0.025em).
+	brandName = s.Of(s.FontSize(15), s.FontWeight(s.Semibold), s.LetterSpacing(-0.375), s.SingleLine(true), s.MinWidth(0))
+	logo      = s.Of(s.Width(20), s.Height(20), s.NoShrink(true))
+	// The toggle: size-7, muted until hovered.
+	trigger = s.Of(theme.Ghost, theme.ButtonIconSM, toneMuted, s.Hover(s.TextColor(s.Palette.Text), s.Background(s.Palette.SurfaceHover)))
+	// The pages: mx-2 mt-1 gap-0.5, each h-8 rounded-lg px-2.5 text-[13px].
+	pagesBox = s.Of(s.Margin(4, 8, 0, 8), s.Gap(2), s.NoShrink(true))
+	pageItem = s.Of(s.Height(32), s.Gap(8), s.Radius(theme.RadiusLG), s.Padding(0, inset), s.FontSize(13), s.Cursor(s.CursorPointer))
+	pageOff  = s.Of(pageItem, s.TextColor(s.Palette.Text.Alpha(0.85)), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
+	pageOn   = s.Of(pageItem, s.Background(theme.SidebarSelected), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text))
+	// The search's keys, text-[11px], shown while it is hovered.
+	pageKeys = s.Of(s.FontSize(11), toneMuted, s.Opacity(0), s.GroupHover(s.Opacity(1)))
+	count11  = s.Of(s.FontSize(11), toneMuted, s.FontFeatures("tnum"))
+	// The line under the pages: mx-3 mt-2, border-sidebar-border/80.
+	rule = s.Of(s.Height(1), s.NoShrink(true), s.Margin(8, 12, 0, 12), s.Background(theme.SidebarBorder.Alpha(0.8)))
+	// A tip, as the web's Hint: rounded-md border bg-popover text-xs
+	// shadow-md/5, px-2 py-1, at most w-64.
+	tipBox = s.Of(s.Padding(4, 8), s.Radius(theme.RadiusMD), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(theme.Popover),
+		s.TextColor(s.Palette.Text), theme.TextXS, s.MaxWidth(256), s.Gap(2),
+		s.Shadow(s.BoxShadow{Y: 4, Blur: 6, Spread: -1, Color: s.RGBA(0, 0, 0, 0.05)}, s.BoxShadow{Y: 2, Blur: 4, Spread: -2, Color: s.RGBA(0, 0, 0, 0.05)}))
 	toneMuted = s.TextColor(s.Palette.TextMuted)
 	toneText  = s.TextColor(s.Palette.Text)
-	toneTold  = s.Of(toneText, s.FontWeight(s.Medium))
+	one       = s.Of(s.SingleLine(true), s.MinWidth(0))
+	grow      = s.Of(one, s.Grow(1))
 )
 
-// View makes the sidebar.
-func View(m *state.App, act state.Actions) {
+// inset is --sidebar-row-content-inset, where the rows' content starts.
+const inset = 10
+
+// View makes the sidebar in the column around it.
+func View(m *state.App, act state.Actions, hooks Hooks) {
 	c := ui.Current()
-	now := ui.NewSignal(time.Now())
-	var again func()
-	again = func() {
-		now.Set(time.Now())
-		c.After(tick, again)
+	n := nav.Use()
+	sb := &side{
+		m: m, act: act, hooks: hooks, c: c, nav: n, set: settings.Use(), seen: seen.Use(),
+		view: model.UseView(), undo: model.UseUndo(), scope: act.Scope(),
+		minute: newClock(c, time.Minute), second: newClock(c, time.Second),
+		renaming: ui.NewSignal[any](nil),
 	}
-	c.After(tick, again)
-	rows := ui.NewMemoFunc(func() []row { return rowsOf(m) }, slices.Equal[[]row])
-	nv := nav.Use()
-	isOpen := ui.NewSelector(ui.NewMemo(func() state.SessionKey { return nv.Current().Key() }))
-	ui.List(rows, func(r row) row { return r }, func(r row, _ ui.ListRow) {
-		ui.Column().Style(s.Padding(r.top, 0, 0, 0)).Children(func() {
-			switch r.kind {
-			case nodeRow:
-				nodeLine(r)
-			case workspaceRow:
-				workspaceLine(r)
-			case sessionRow:
-				sessionLine(r, nv, now, isOpen)
-			}
-		})
-	}).Label("会话").EstimatedRowHeight(32).RowStyle(rowBox).Style(list)
-}
+	sb.focused = ui.NewMemo(func() state.SessionKey { return n.Current().Key() })
+	sb.isOpen = ui.NewSelector(sb.focused)
+	sb.editing = ui.NewSelector(sb.renaming)
 
-// rowsOf flattens the nodes into rows: a node, then each workspace that has
-// listed sessions, then those sessions, newest first.
-func rowsOf(m *state.App) []row {
-	var out []row
-	for i, n := range m.Nodes.Get() {
-		r := row{kind: nodeRow, node: n}
-		if i > 0 {
-			r.top = workspaceGap + nodeGap
-		}
-		out = append(out, r)
-		var listed []*state.Session
-		for _, se := range n.Sessions.Get() {
-			if info := se.Info.Get(); info.ArchiveTime == nil && info.Parent == nil {
-				listed = append(listed, se)
-			}
-		}
-		slices.SortStableFunc(listed, func(a, b *state.Session) int {
-			return cmp.Compare(b.Info.Get().UpdateTime.AsTime().UnixNano(), a.Info.Get().UpdateTime.AsTime().UnixNano())
-		})
-		workspaces := slices.Clone(n.Workspaces.Get())
-		slices.SortStableFunc(workspaces, func(a, b *nodev1.Workspace) int {
-			return cmp.Compare(a.CreateTime.AsTime().UnixNano(), b.CreateTime.AsTime().UnixNano())
-		})
-		first := true
-		for _, w := range workspaces {
-			start := len(out)
-			r := row{kind: workspaceRow, node: n, ws: w}
-			if !first {
-				r.top = workspaceGap
-			}
-			out = append(out, r)
-			for _, se := range listed {
-				if se.Info.Get().Workspace == w.Name {
-					out = append(out, row{kind: sessionRow, node: n, ws: w, session: se})
-				}
-			}
-			if len(out) == start+1 {
-				out = out[:start]
-				continue
-			}
-			first = false
-		}
-	}
-	return out
-}
+	sb.header()
+	sb.pages()
+	ui.Box().Style(rule)
+	sb.sectionBar()
+	sb.list()
+	sb.footer()
 
-func online(n *state.Node) bool { return n.Info.Get().State == hubv1.NodeState_NODE_STATE_ONLINE }
-
-// nodeLine is a node's head: its title, faded while offline, and whether it
-// connects or is offline.
-func nodeLine(r row) {
-	n := r.node
-	offline := func() bool { return n.Info.Get().State == hubv1.NodeState_NODE_STATE_OFFLINE }
-	ui.Row().Style(nodeHead).Children(func() {
-		ui.Text(func() string { return n.Info.Get().Title }).Style(one, s.Opacity(func() float32 {
-			if offline() {
-				return 0.6
+	keys.Handle(keys.SessionNew, sb.startSession)
+	// Mod+Z undoes the archive on offer, unless the keys are a field's own
+	// undo or a terminal's.
+	ui.Show(func() bool { return sb.undo.Pending.Get() != nil }, func() {
+		ui.Shortcut(ui.Cmd, ui.KeyZ, func() {
+			if !keys.FocusInTerminal() && !c.FocusTakesText() {
+				sb.undoArchive()
 			}
-			return 1
-		}))
-		ui.Spacer()
-		ui.Show(func() bool { return n.Info.Get().State == hubv1.NodeState_NODE_STATE_CONNECTING }, func() {
-			icon.Spinner(12, "连接中")
 		})
-		ui.Text("离线").Style(s.Opacity(0.7), s.NoShrink(true)).Hidden(func() bool { return !offline() })
 	})
 }
 
-// workspaceLine is a workspace's head: its folder, open, and its title.
-func workspaceLine(r row) {
-	n := r.node
-	ui.Row().Style(wsHead).Children(func() {
-		ui.Box().Style(mark, toneMuted).Children(func() { icon.Of(icon.FolderOpen, 14) })
-		ui.Text(r.ws.Title).Style(grow, s.TextColor(func() s.Color {
-			if online(n) {
-				return s.Palette.Text.Alpha(0.8)
-			}
-			return s.Palette.TextMuted
-		}))
+// header is the brand, going Home, and the toggle putting the sidebar away,
+// which a narrow window, where the list is a page, has no use for.
+func (sb *side) header() {
+	ui.Row().Style(head).Children(func() {
+		ui.Row().Style(brandLink).Label("Trizano").OnClick(func() { sb.nav.Go(nav.Route{}) }).Children(func() {
+			ui.Image(icon.Logo).Style(logo)
+			ui.Text("Trizano").Style(brandName)
+		})
+		hint(ui.Button("").Label("收起侧边栏").Style(trigger).Hidden(func() bool { return sb.c.Size().Get().Width < screen.WideMin }).
+			OnClick(func() { keys.Run(keys.SidebarToggle) }).Children(func() { icon.Of(icon.PanelLeft, 16) }), "收起侧边栏 (⌘B)")
 	})
 }
 
-// sessionLine is a session: the agent's mark with the dot of work going on,
-// the title, and what it waits on or how long ago it changed.
-func sessionLine(r row, nv *nav.Nav, now *ui.Signal[time.Time], isOpen *ui.Selector[state.SessionKey]) {
-	se, n := r.session, r.node
-	status := func() theme.Status { return StatusOf(se.Info.Get()) }
-	// told is a state said in words at the end of the row; the others show
-	// as the dot.
-	told := func() bool { st := status(); return st != 0 && st != theme.Working && online(n) }
-	quiet := func() bool { return online(n) && status() == 0 && !isOpen.Is(se.Key) }
+// pages are the pages the web's nav stack goes to, and the search, which
+// opens the command palette.
+func (sb *side) pages() {
+	at := func(p nav.Page) func() bool { return func() bool { return sb.nav.Current().Page == p } }
+	to := func(p nav.Page) func() { return func() { sb.nav.Go(nav.Route{Page: p}) } }
+	counts := func() (online, all int) {
+		for _, n := range sb.m.Nodes.Get() {
+			if n.Info.Get().GetState() == hubv1.NodeState_NODE_STATE_ONLINE {
+				online++
+			}
+			all++
+		}
+		return online, all
+	}
+	ui.Column().Style(pagesBox).Label("快捷导航").Children(func() {
+		pageRow(icon.SquarePen, "新会话", at(nav.Home), to(nav.Home), nil)
+		pageRow(icon.Search, "搜索", nil, func() { keys.Run(keys.PaletteToggle) }, func() {
+			ui.Text(keys.Label(keys.KeysOf(keys.PaletteToggle))).Style(pageKeys)
+		})
+		pageRow(icon.BarChart3, "用量统计", at(nav.Usage), to(nav.Usage), nil)
+		pageRow(icon.Server, "机器节点", at(nav.Machines), to(nav.Machines), func() {
+			n := ui.Text(func() string { on, all := counts(); return fmt.Sprintf("%d/%d", on, all) }).Style(count11).
+				Hidden(func() bool { on, all := counts(); return on == all })
+			n.Tooltip(func() string { on, all := counts(); return fmt.Sprintf("%d 台离线", all-on) })
+		})
+	})
+}
+
+// pageRow is an item of the pages: its icon, its name, and what follows it.
+func pageRow(ic *ui.SVG, label string, active func() bool, run func(), after func()) {
 	ui.Row().Group().Style(s.Dynamic(func() s.Attr {
-		if isOpen.Is(se.Key) {
-			return current
+		if active != nil && active() {
+			return pageOn
 		}
-		return sessLine
-	}), s.Opacity(func() float32 {
-		if !online(n) {
-			return dimOpacity
+		return pageOff
+	})).Label(label).OnClick(run).Children(func() {
+		icon.Of(ic, 16).Style(toneMuted)
+		ui.Text(label).Style(grow)
+		if after != nil {
+			after()
 		}
-		return 1
-	})).OnClick(func() { nv.Go(nav.SessionOf(se.Key)) }).Children(func() {
-		ui.Box().Style(mark, s.Opacity(func() float32 {
-			if quiet() {
-				return dimOpacity
-			}
-			return 1
-		}), s.GroupHover(s.Opacity(1))).Children(func() {
-			icon.Agent(se.Info.Get().Agent, 16)
-			ui.Show(func() bool { return online(n) && status() == theme.Working }, func() {
-				Dot(theme.Working).Style(markDot)
-			})
-		})
-		ui.Text(func() string { return Title(se.Info.Get()) }).Style(grow, s.Dynamic(func() s.Attr {
-			switch {
-			case !online(n) || quiet():
-				return toneMuted
-			case told():
-				return toneTold
-			}
-			return toneText
-		}))
-		ui.Text(func() string {
-			if told() {
-				return theme.Statuses[status()].Label
-			}
-			return Ago(se.Info.Get().UpdateTime.AsTime(), now.Get())
-		}).Style(small, s.Dynamic(func() s.Attr {
-			if told() {
-				return s.Of(s.FontWeight(s.Medium), s.TextColor(theme.Statuses[status()].Text))
-			}
-			return toneMuted
-		}))
 	})
+}
+
+// startSession opens the new session page, in the place of the session the
+// page shows, as the web's useStartSession.
+func (sb *side) startSession() {
+	to := nav.Route{}
+	if key := sb.nav.Current().Key(); key != (state.SessionKey{}) {
+		if se := sb.m.Session(key); se != nil {
+			to.Node, to.Workspace = key.Node, se.Info.Peek().GetWorkspace()
+		}
+	}
+	sb.nav.Go(to)
+}
+
+// openSettings shows the settings at section over the page, as the web's
+// useOpenSettings: in place of settings already shown.
+func (sb *side) openSettings(section string) {
+	r := sb.nav.Current()
+	shown := r.Settings != ""
+	r.Settings = section
+	if shown {
+		sb.nav.Replace(r)
+	} else {
+		sb.nav.Go(r)
+	}
+}
+
+// attempt makes an RPC, then calls then; on failure it tells title and
+// why, as the web's attempt.
+func (sb *side) attempt(title string, fn func(ctx context.Context) error, then func()) {
+	sb.scope.Do(fn, func(err error) {
+		if err != nil {
+			toast.Show(sb.c, toast.Toast{Title: title, Description: toast.Message(err), Tone: toast.Error})
+			return
+		}
+		if then != nil {
+			then()
+		}
+	})
+}
+
+// copyText copies text, and says so with done, as the web's copyText.
+func (sb *side) copyText(text, done string) {
+	sb.c.WriteClipboardThen(text, func(err error) {
+		if err != nil {
+			toast.Show(sb.c, toast.Toast{Title: "无法复制", Description: err.Error(), Tone: toast.Error})
+			return
+		}
+		toast.Show(sb.c, toast.Toast{Title: done, Description: text, Tone: toast.Success, Duration: copiedFor})
+	})
+}
+
+// copiedFor is how long the toasts of a copy and of a new title show, as
+// the web's 2500.
+const copiedFor = 2500 * time.Millisecond
+
+// hint gives el the web's Hint of label.
+func hint[V ui.StringValue](el ui.Element, label V) {
+	ui.TooltipBase(el, label, func(tip ui.Element) {
+		tip.Style(tipBox)
+		ui.Text(label)
+	})
+}
+
+// clock is a time that moves on by every while a row shows it, as the
+// web's shared clocks of a minute and a second.
+type clock struct {
+	c     *ui.Context
+	every time.Duration
+	ticks *ui.Signal[int]
+	users int
+	stop  func()
+}
+
+func newClock(c *ui.Context, every time.Duration) *clock {
+	return &clock{c: c, every: every, ticks: ui.NewSignal(0)}
+}
+
+// use has the clock tick for as long as the component calling it lasts.
+func (k *clock) use() {
+	if k.users++; k.users == 1 {
+		k.stop = k.c.After(k.every, k.tick)
+	}
+	ui.OnCleanup(func() {
+		if k.users--; k.users == 0 {
+			k.stop()
+		}
+	})
+}
+
+func (k *clock) tick() {
+	k.ticks.Set(k.ticks.Peek() + 1)
+	k.stop = k.c.After(k.every, k.tick)
+}
+
+// now is the window's time, read in a binding that follows the ticks.
+func (k *clock) now() time.Time {
+	k.ticks.Get()
+	return k.c.Now()
 }
 
 // pulse is the fade of the dot of work going on, as status-pulse: held, then
@@ -242,7 +311,7 @@ var pulse = []ui.Keyframe{{Value: 1}, {At: 800 * time.Millisecond, Value: 1}, {A
 func Dot(st theme.Status) ui.Element {
 	dot := ui.Box().Style(theme.Dot, s.Background(theme.Statuses[st].Dot))
 	if theme.Statuses[st].Pulse {
-		dot.Style(ui.LiveOpacity(ui.Keyframes(pulse, ui.KeyframeOptions{Repeat: ui.RepeatForever, NonMotion: true})))
+		dot.Style(livePulse())
 	}
 	return dot
 }

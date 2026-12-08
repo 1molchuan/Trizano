@@ -252,7 +252,9 @@ type Settings struct {
 
 // declare adds a setting; the order of the calls is the order they are stored in.
 func declare[T any](s *Settings, key string, def T, same func(a, b T) bool) *Setting[T] {
-	e := &Setting[T]{key: key, def: def, same: same, sig: ui.NewSignalFunc(def, same), owner: s}
+	// The signal follows the store, which loading it as the first view
+	// asks for the settings writes.
+	e := &Setting[T]{key: key, def: def, same: same, sig: ui.NewSignalFunc(def, same).OwnedWrite(), owner: s}
 	s.entries = append(s.entries, e)
 	return e
 }

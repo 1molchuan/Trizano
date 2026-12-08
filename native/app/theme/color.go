@@ -71,6 +71,9 @@ const (
 	Working
 	Failed
 	Completed
+	// ParentHandling waits on the person, but the running parent session
+	// that delegated it handles the question.
+	ParentHandling
 )
 
 // Statuses are the states' words and colors.
@@ -87,4 +90,22 @@ var Statuses = map[Status]struct {
 	Working:   {"工作中", sky, true},
 	Failed:    {"失败", red, false},
 	Completed: {"已完成", emerald, false},
+	// muted-foreground, its dot at 70%.
+	ParentHandling: {"主代理审批中", StatusColors{s.Palette.TextMuted, s.Palette.TextMuted.Alpha(0.7)}, true},
 }
+
+// More tokens of the sidebar's: --info-surface; the undo bar's face,
+// --sidebar-foreground at 7% over --sidebar; the "待更新" badge's,
+// --warning at 8% (16% dark); and the count of a parent's children waiting,
+// amber-500 at 18% (amber-300 dark).
+var (
+	InfoSurface  = prop("--info-surface")
+	SidebarUndo  = dyn(func(v Vars, _ bool) s.Color { return v.Color("--foreground").Alpha(0.07).Over(v.Color("--sidebar")) })
+	WarningBadge = dyn(func(v Vars, dark bool) s.Color {
+		if dark {
+			return v.Color("--warning").Alpha(0.16)
+		}
+		return v.Color("--warning").Alpha(0.08)
+	})
+	WaitingBadge = s.LightDark(tw(76.9, 0.188, 70.08).Alpha(0.18), tw(87.9, 0.169, 91.605).Alpha(0.18))
+)
