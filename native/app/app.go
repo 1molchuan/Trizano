@@ -199,7 +199,7 @@ func View(m *state.App, act state.Actions) {
 	// Going somewhere closes the drawer, as the web's AppSidebar does.
 	ui.Watch(n.Current, func(nav.Route, nav.Route) { sh.drawer.Set(false) })
 	knowledge.Keep(m, act)
-	kh := knowledgeHooks(c, n)
+	kh := knowledgeHooks(c, m, act, n)
 	knowledgepane.Register(kh)
 
 	ui.WatchFunc(m.Failure.Get, func(err, _ error) {

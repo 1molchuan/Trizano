@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -12,17 +14,46 @@ import (
 	"github.com/1molchuan/trizano/native/app/seen"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
+	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
-// knowledgeHooks are what the knowledge asks of views still to come: a new
-// session says so, and the hub's update is the settings' 关于.
-func knowledgeHooks(c *ui.Context, n *nav.Nav) knowledgepane.Hooks {
+// knowledgeHooks are what the knowledge asks of the window's other parts:
+// a session of a todo or a plan starts with what the node's new sessions
+// remember (createKnowledgeSession), and the hub's update is the settings'
+// 关于.
+func knowledgeHooks(c *ui.Context, m *state.App, act state.Actions, n *nav.Nav) knowledgepane.Hooks {
+	set, scope := settings.Use(), act.Scope()
 	return knowledgepane.Hooks{
-		NewSession: func(_, _, _, _ string, done func(*nodev1.Session)) {
-			migrating(c)
-			done(nil)
+		NewSession: func(node, workspace, text, branch string, done func(*nodev1.Session)) {
+			nodes := m.Nodes.Peek()
+			agents := nodes[slices.IndexFunc(nodes, func(n *state.Node) bool { return n.ID == node })].Agents.Peek()
+			choice := settings.Resolve(set.Prefs(node).Peek(), agents)
+			if choice == nil {
+				toast.Show(c, toast.Toast{Title: "无法创建会话", Description: "这台机器上没有可用的智能体", Tone: toast.Error})
+				done(nil)
+				return
+			}
+			failure := "无法创建会话"
+			if branch != "" {
+				failure = "无法创建 worktree 会话"
+			}
+			var res *nodev1.CreateSessionResponse
+			scope.Do(func(ctx context.Context) (err error) {
+				res, err = act.Node(node).Sessions.CreateSession(ctx, &nodev1.CreateSessionRequest{
+					Workspace: workspace, Agent: choice.Agent, Model: choice.Model, Mode: choice.Mode, Plan: choice.Plan, Options: choice.Options,
+					Text: text, WorktreeBranch: branch,
+				})
+				return err
+			}, func(err error) {
+				if err != nil {
+					toast.Show(c, toast.Toast{Title: failure, Description: toast.Message(err), Tone: toast.Error})
+					done(nil)
+					return
+				}
+				done(res.GetSession())
+			})
 		},
 		HubUpdate: func() {
 			r := n.Current()
