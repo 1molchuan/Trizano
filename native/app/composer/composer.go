@@ -23,6 +23,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/dnd"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
+	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/settings"
@@ -32,12 +33,9 @@ import (
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
-// Hooks are what the composer asks of packages still to come.
-type Hooks struct {
-	// PreviewImage shows an attached image large, as the web's
-	// ImageLightbox: its picture, name and size.
-	PreviewImage func(img ui.ImageSource, name string, size int64)
-}
+// Hooks are what the composer asks of the packages it does not import:
+// nothing yet.
+type Hooks struct{}
 
 // Slots are the parts other packages make around the composer, where the
 // web's SessionComposer puts them, each given the session; a nil one takes
@@ -152,12 +150,14 @@ type raw struct {
 
 // composer is the state of a session's composer.
 type composer struct {
-	m      *state.App
-	act    state.Actions
-	se     *state.Session
-	c      *ui.Context
-	scope  state.Scope
-	hooks  Hooks
+	m     *state.App
+	act   state.Actions
+	se    *state.Session
+	c     *ui.Context
+	scope state.Scope
+	hooks Hooks
+	// box shows the attached images large.
+	box    *markdown.Lightbox
 	drafts *Drafts
 	// draft is the session's draft, which the editor and the attachments
 	// write as they change, and follow as others change it.
@@ -190,7 +190,7 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 	set := settings.Use()
 	touch := ui.NewSignal(false)
 	k := &composer{
-		m: m, act: act, se: se, c: c, scope: act.Scope(), hooks: hooks, drafts: UseDrafts(),
+		m: m, act: act, se: se, c: c, scope: act.Scope(), hooks: hooks, box: markdown.NewLightbox(act), drafts: UseDrafts(),
 		scopeKey: scopeOf(se.Key.Node, se.Key.Session),
 		running:  ui.NewMemo(func() bool { return se.Info.Get().GetState() == nodev1.SessionState_SESSION_STATE_RUNNING }),
 		sending:  ui.NewSignal(false), stops: ui.NewSignal(0), armed: ui.NewSignal(false),

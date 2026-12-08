@@ -266,9 +266,7 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 		Header:   func(key state.SessionKey, pane *stage.Pane, trailing func()) { header(m, sh, key, pane, trailing) },
 		Timeline: func(key state.SessionKey) { timeline.View(m, act, key, timelineHooks(c)) },
 		Composer: func(key state.SessionKey) {
-			composer.View(m, act, key, composer.Slots{Model: composer.Describe}, composer.Hooks{
-				PreviewImage: func(ui.ImageSource, string, int64) { migrating(c) },
-			})
+			composer.View(m, act, key, composer.Slots{Model: composer.Describe}, composer.Hooks{})
 		},
 		NewSession: func(_ layout.Hints, pane *stage.Pane, _ func(state.SessionKey)) { sh.newSession(pane) },
 	}
@@ -361,8 +359,6 @@ func timelineHooks(c *ui.Context) timeline.Hooks {
 		Handoff:      func(int) { later() },
 		ShowChanges:  later,
 		ShowPrompt:   func(string) { later() },
-		OpenImage:    func(string, *nodev1.Attachment) { later() },
-		Download:     func(string, *nodev1.Attachment) { later() },
 		OpenGraph:    func(*nodev1.DiscussionGraph) { later() },
 		OpenPlan:     func(string, string) { later() },
 	}

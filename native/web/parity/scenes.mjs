@@ -79,11 +79,7 @@ export default [
       await w.see("第一轮：介绍一下这个项目的目录结构。");
     },
     native: async (n) => {
-      // Past the first six of its folder, it is under 更多.
-      await n.home();
-      await n.click("更多");
-      await n.click("长会话：多轮对话");
-      await n.see("消息");
+      await n.open("长会话：多轮对话");
       await n.click(/显示更早的 \d+ 轮对话/);
       await n.top();
       await n.see("第一轮：介绍一下这个项目的目录结构。");
@@ -402,10 +398,8 @@ export default [
     },
   },
 
-  // The add-workspace dialog opens from the sidebar's button; the native
-  // client's sidebar has none yet, so it opens it by trizanoWorkspace
-  // (native/app/workspace/parity.go). With one machine online, both go
-  // straight to its directories, at its home.
+  // The add-workspace dialog opens from the sidebar's button. With one
+  // machine online, both go straight to its directories, at its home.
   {
     name: "workspace-add",
     title: "添加工作区对话框，机器的主目录",
@@ -420,8 +414,8 @@ export default [
       await w.page.getByLabel("筛选子目录").click();
       await w.type("claude");
     },
-    native: async (n) => {
-      await addWorkspaceNative(n);
+    native: async (n, o) => {
+      await addWorkspaceNative(n, o);
       await n.click("筛选子目录");
       await n.type("claude");
     },
@@ -435,8 +429,8 @@ export default [
       await w.type("zz");
       await w.see("没有匹配的子目录");
     },
-    native: async (n) => {
-      await addWorkspaceNative(n);
+    native: async (n, o) => {
+      await addWorkspaceNative(n, o);
       await n.click("筛选子目录");
       await n.type("zz");
       await n.see("没有匹配的子目录");
@@ -450,8 +444,8 @@ export default [
       await w.click("新建文件夹");
       await w.see("创建");
     },
-    native: async (n) => {
-      await addWorkspaceNative(n);
+    native: async (n, o) => {
+      await addWorkspaceNative(n, o);
       await n.click("新建文件夹");
       await n.see("创建");
     },
@@ -464,8 +458,8 @@ export default [
       await w.page.getByRole("button", { name: "编辑路径" }).click();
       await w.see("使用这个目录");
     },
-    native: async (n) => {
-      await addWorkspaceNative(n);
+    native: async (n, o) => {
+      await addWorkspaceNative(n, o);
       await n.click("编辑路径");
       await n.see("路径");
     },
@@ -480,8 +474,8 @@ export default [
       await w.page.keyboard.press("Enter");
       await w.see("打开该工作区");
     },
-    native: async (n) => {
-      await addWorkspaceNative(n);
+    native: async (n, o) => {
+      await addWorkspaceNative(n, o);
       await n.click("编辑路径");
       await n.type("~/../repos/demo-app");
       await n.page.keyboard.press("Enter");
@@ -668,8 +662,9 @@ export default [
       await w.page.getByRole("menuitem", { name: "分组" }).hover();
       await w.see("工作区");
     },
-    native: async (n) => {
+    native: async (n, { wide }) => {
       await n.home();
+      if (!wide) await n.click("显示侧栏");
       await n.click("筛选与分组");
       await n.click("分组");
       await n.see("工作区");
@@ -688,8 +683,9 @@ export default [
       await w.page.keyboard.press("Escape");
       await w.see("今天");
     },
-    native: async (n) => {
+    native: async (n, { wide }) => {
       await n.home();
+      if (!wide) await n.click("显示侧栏");
       await n.click("筛选与分组");
       await n.click("分组");
       await n.click("时间");
@@ -709,8 +705,9 @@ export default [
       await w.page.keyboard.press("Escape");
       await w.see("已归档的会话");
     },
-    native: async (n) => {
+    native: async (n, { wide }) => {
       await n.home();
+      if (!wide) await n.click("显示侧栏");
       await n.click("筛选与分组");
       await n.click("已归档");
       await n.page.keyboard.press("Escape");
@@ -726,8 +723,9 @@ export default [
       await w.page.getByText("改文件").filter({ visible: true }).first().click({ button: "right" });
       await w.see("复制会话 ID");
     },
-    native: async (n) => {
+    native: async (n, { wide }) => {
       await n.home();
+      if (!wide) await n.click("显示侧栏");
       const { bounds: b } = await n.see("改文件");
       await n.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { button: "right" });
       await n.see("复制会话 ID");
@@ -744,10 +742,11 @@ async function addWorkspace(w, { wide }) {
   await w.see("使用这个目录");
 }
 
-async function addWorkspaceNative(n) {
+async function addWorkspaceNative(n, { wide }) {
   await n.home();
+  if (!wide) await n.click("显示侧栏");
   // The machine's state has come once the list shows its sessions.
   await n.see("置顶的会话");
-  await n.page.evaluate(() => trizanoWorkspace("add"));
+  await n.click("添加工作区");
   await n.see("使用这个目录");
 }

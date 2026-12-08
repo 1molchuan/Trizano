@@ -18,26 +18,51 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/state"
 )
 
-// target is what the lightbox shows (ImageLightboxTarget): the image's
-// address, its name and path, where it downloads from ("" for nowhere),
-// and how to open it in the files pane (nil for not).
-type target struct {
-	src, title, subtitle, download string
-	openInFiles                    func()
+// Preview is what a Lightbox shows (ImageLightboxTarget).
+type Preview struct {
+	// Src is the image's address: a data: URL, a file of a node's
+	// ("/nodes/…", loaded through the hub with the device's ticket) or a
+	// page of the web. Image is the image itself where it is at hand
+	// already, which is then not loaded.
+	Src   string
+	Image ui.ImageSource
+	// Title names it, and Subtitle says more under it: its path, its size.
+	Title, Subtitle string
+	// Download is the address it downloads from, "" for nowhere.
+	Download string
+	// OpenInFiles opens it in the files pane, nil for not.
+	OpenInFiles func()
 }
+
+// Lightbox shows an image large, in a dialog that zooms it (ImageLightbox).
+type Lightbox struct {
+	c       *ui.Context
+	act     state.Actions
+	preview *ui.Signal[*Preview]
+}
+
+// NewLightbox makes the lightbox of the view being made, closed. The images
+// of nodes load through act's hub.
+func NewLightbox(act state.Actions) *Lightbox {
+	l := &Lightbox{c: ui.Current(), act: act, preview: ui.NewSignal[*Preview](nil)}
+	l.mount()
+	return l
+}
+
+// Show opens the lightbox on p.
+func (l *Lightbox) Show(p *Preview) { l.preview.Set(p) }
 
 // open previews the image at path p, which loads from src.
 func (v *view) open(p, src string, files bool, line int) {
-	t := &target{src: src, title: baseName(p), subtitle: p, download: v.o.Media(p, true)}
+	t := &Preview{Src: src, Title: baseName(p), Subtitle: p, Download: v.o.Media(p, true)}
 	if files {
-		t.openInFiles = func() { v.o.OpenFile(p, line) }
+		t.OpenInFiles = func() { v.o.OpenFile(p, line) }
 	}
-	v.show(t)
+	v.box.Show(t)
 }
-
-func (v *view) show(t *target) { v.preview.Set(t) }
 
 // picture is an image of the text: its address and description.
 type picture struct{ dest, alt string }
@@ -111,24 +136,24 @@ func (v *view) picture(p picture) {
 			title = baseName(path)
 		}
 	}
-	t := &target{src: src, title: title, download: dl}
+	t := &Preview{Src: src, Title: title, Download: dl}
 	if local {
-		t.subtitle = path
+		t.Subtitle = path
 		if v.o.OpenFile != nil && strings.Contains(src, "/raw?") {
-			t.openInFiles = func() { v.o.OpenFile(path, line) }
+			t.OpenInFiles = func() { v.o.OpenFile(path, line) }
 		}
 	}
 	ui.Errored(func(error, func()) {
 		// The web's broken image, which still opens the lightbox.
-		ui.Text(p.alt).Style(broken).Tooltip("点击放大预览").OnClick(func() { v.show(t) })
+		ui.Text(p.alt).Style(broken).Tooltip("点击放大预览").OnClick(func() { v.box.Show(t) })
 	}, func() {
-		img := ui.NewAsync(nil, func(ctx context.Context, _ struct{}) (ui.ImageSource, error) { return v.cached(ctx, src) })
+		img := ui.NewAsync(nil, func(ctx context.Context, _ struct{}) (ui.ImageSource, error) { return v.box.cached(ctx, src) })
 		ui.Box().Style(pictureBox, s.Dynamic(func() s.Attr {
 			w, h := imageSize(img.Get())
 			// As wide as it is, narrowed to the text and to 380 high,
 			// keeping its shape.
 			return s.Of(s.Width(min(w, pictureHigh*w/h)+2), s.AspectRatio(w/h))
-		})).Label(p.alt).Tooltip("点击放大预览").OnClick(func() { v.show(t) }).Children(func() {
+		})).Label(p.alt).Tooltip("点击放大预览").OnClick(func() { v.box.Show(t) }).Children(func() {
 			ui.Image(img).Fit(ui.Contain).Style(fill)
 		})
 	})
@@ -154,29 +179,29 @@ type loading struct {
 }
 
 // cached loads the image at src once for the program, unless that failed.
-func (v *view) cached(ctx context.Context, src string) (ui.ImageSource, error) {
+func (l *Lightbox) cached(ctx context.Context, src string) (ui.ImageSource, error) {
 	got, had := loaded.LoadOrStore(src, &loading{done: make(chan struct{})})
-	l := got.(*loading)
+	ld := got.(*loading)
 	if !had {
 		go func() {
-			l.img, l.err = v.load(context.Background(), src)
-			if l.err != nil {
+			ld.img, ld.err = l.load(context.Background(), src)
+			if ld.err != nil {
 				loaded.Delete(src)
 			}
-			close(l.done)
+			close(ld.done)
 		}()
 	}
 	select {
-	case <-l.done:
-		return l.img, l.err
+	case <-ld.done:
+		return ld.img, ld.err
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
 }
 
 // load loads and decodes the image at src.
-func (v *view) load(ctx context.Context, src string) (ui.ImageSource, error) {
-	data, err := v.fetch(ctx, src)
+func (l *Lightbox) load(ctx context.Context, src string) (ui.ImageSource, error) {
+	data, err := fetch(ctx, l.act, src)
 	if err != nil {
 		return nil, err
 	}
@@ -188,14 +213,14 @@ func (v *view) load(ctx context.Context, src string) (ui.ImageSource, error) {
 
 // fetch reads what src addresses: a data: URL's bytes, a node's file through
 // the hub with the device's ticket, or a page of the web.
-func (v *view) fetch(ctx context.Context, src string) ([]byte, error) {
+func fetch(ctx context.Context, act state.Actions, src string) ([]byte, error) {
 	if rest, ok := strings.CutPrefix(src, "data:"); ok {
 		_, b64, _ := strings.Cut(rest, ",")
 		return base64.StdEncoding.DecodeString(b64)
 	}
 	client, u := http.DefaultClient, src
 	if strings.HasPrefix(src, "/nodes/") {
-		hub := v.o.Act.Hub()
+		hub := act.Hub()
 		client, u = hub.HTTP, hub.URL+src
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
@@ -272,15 +297,15 @@ type shot struct {
 	err error
 }
 
-// lightbox shows the image the view previews, in a dialog that zooms it
-// (ImageLightbox). Escape, the close button and a click beside it close it.
-func (v *view) lightbox() {
-	c := ui.Current()
-	ui.DynamicOn(v.preview.Get, func(t *target) {
+// mount makes the dialog, which shows while there is an image to preview.
+// Escape, the close button and a click beside it close it.
+func (l *Lightbox) mount() {
+	c := l.c
+	ui.DynamicOn(l.preview.Get, func(t *Preview) {
 		if t == nil {
 			return
 		}
-		close := func() { v.preview.Set(nil) }
+		close := func() { l.preview.Set(nil) }
 		size := c.Size()
 		attempt := ui.NewSignal(0)
 		got := ui.NewSignalFunc[*shot](nil, nil)
@@ -290,13 +315,17 @@ func (v *view) lightbox() {
 		ctx, cancel := context.WithCancel(context.Background())
 		ui.OnCleanup(cancel)
 		ui.Watch(attempt.Get, func(n, _ int) {
+			if t.Image != nil {
+				got.Set(&shot{img: t.Image})
+				return
+			}
 			got.Set(nil)
 			go func() {
 				var sh shot
 				if n == 0 {
-					sh.img, sh.err = v.cached(ctx, t.src)
+					sh.img, sh.err = l.cached(ctx, t.Src)
 				} else {
-					sh.img, sh.err = v.load(ctx, retryURL(t.src, n))
+					sh.img, sh.err = l.load(ctx, retryURL(t.Src, n))
 				}
 				c.Post(func() {
 					if ctx.Err() == nil && attempt.Peek() == n {
@@ -324,21 +353,21 @@ func (v *view) lightbox() {
 			ui.Column().Style(panel, s.Width(func() float32 { return min(size.Get().Width*0.94, 1200) })).Label("图片预览").OnClick(func() {}).Children(func() {
 				ui.Row().Style(boxHead).Children(func() {
 					ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-						title := t.title
+						title := t.Title
 						if title == "" {
 							title = "图片预览"
 						}
 						ui.Text(title).Style(boxTitle)
-						ui.Row().Style(boxSub).Hidden(func() bool { return t.subtitle == "" && !ok() }).Children(func() {
+						ui.Row().Style(boxSub).Hidden(func() bool { return t.Subtitle == "" && !ok() }).Children(func() {
 							ui.Show(ok, func() {
 								w, h := imageSize(got.Peek().img)
 								ui.Textf("%d × %d", int(w), int(h)).Style(s.NoShrink(true), s.FontFeatures(`"tnum"`))
-								if t.subtitle != "" {
+								if t.Subtitle != "" {
 									ui.Text("·")
 								}
 							})
-							if t.subtitle != "" {
-								ui.Text(t.subtitle).Style(oneLine)
+							if t.Subtitle != "" {
+								ui.Text(t.Subtitle).Style(oneLine)
 							}
 						})
 					})
@@ -354,17 +383,17 @@ func (v *view) lightbox() {
 								OnClick(func() { zoomTo(func(z float64) float64 { return min(zoomMax, math.Round((z+zoomStep)*100)/100) }) }).
 								Children(func() { icon.Of(icon.ZoomIn, 14) })
 						})
-						if t.openInFiles != nil {
+						if t.OpenInFiles != nil {
 							ui.ButtonBase().Style(boxWord).Label("文件面板").Tooltip("在文件面板打开").OnClick(func() {
 								close()
-								t.openInFiles()
+								t.OpenInFiles()
 							}).Children(func() {
 								icon.Of(icon.FolderOpen, 14)
 								ui.Text("文件面板").Hidden(func() bool { return !wide() })
 							})
 						}
-						if t.download != "" {
-							ui.ButtonBase().Style(boxWord).Label("下载").Tooltip("下载图片").OnClick(func() { v.save(t) }).Children(func() {
+						if t.Download != "" {
+							ui.ButtonBase().Style(boxWord).Label("下载").Tooltip("下载图片").OnClick(func() { Download(l.c, l.act, t.Title, t.Download) }).Children(func() {
 								icon.Of(icon.Download, 14)
 								ui.Text("下载").Hidden(func() bool { return !wide() })
 							})
@@ -390,9 +419,9 @@ func (v *view) lightbox() {
 							ui.Column().Style(failBox).Children(func() {
 								icon.Of(icon.ImageOff, 32).Style(s.TextColor(s.Palette.TextMuted.Alpha(0.7)))
 								ui.Text("无法加载图片").Style(theme.TextSM, s.FontWeight(s.Medium))
-								alt := t.subtitle
+								alt := t.Subtitle
 								if alt == "" {
-									alt = t.src
+									alt = t.Src
 								}
 								ui.Text(alt).Style(failPath)
 								ui.ButtonBase().Style(retry).OnClick(func() { attempt.Set(attempt.Peek() + 1) }).Children(func() {
@@ -402,7 +431,7 @@ func (v *view) lightbox() {
 							})
 						default:
 							w, h := imageSize(sh.img)
-							img = ui.Image(func() ui.ImageSource { return sh.img }).Fit(ui.Contain).Label(t.title).Style(shown, s.Height(s.Auto), s.AspectRatio(w/h), s.Dynamic(func() s.Attr {
+							img = ui.Image(func() ui.ImageSource { return sh.img }).Fit(ui.Contain).Label(t.Title).Style(shown, s.Height(s.Auto), s.AspectRatio(w/h), s.Dynamic(func() s.Attr {
 								z := zoom.Get()
 								if fitted(z) {
 									// max-h-[76vh] max-w-full, at most its own size.

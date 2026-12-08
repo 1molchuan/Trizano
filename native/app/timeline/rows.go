@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline/worklog"
@@ -138,7 +139,7 @@ func (v *view) user(sl *slot) {
 			if len(files) > 0 {
 				ui.Row().Style(s.When(expanded, chips), s.When(func() bool { return !expanded.Get() }, strip)).Children(func() {
 					for _, a := range files {
-						ui.Row().Style(fileChip).Label(a.GetName()).OnClick(func() { v.h.Download(v.key.Node, a) }).Children(func() {
+						ui.Row().Style(fileChip).Label(a.GetName()).OnClick(func() { markdown.Download(v.c, v.act, a.GetName(), v.attachment(a)+"?download=1") }).Children(func() {
 							icon.Of(icon.FileText, 14).Style(subtle)
 							ui.Text(a.GetName()).Style(oneLine)
 							ui.Text(formatBytes(a.GetSize())).Style(muted, s.NoShrink(true))
@@ -258,7 +259,9 @@ func (v *view) thumb(a *nodev1.Attachment, expanded *ui.Signal[bool]) {
 	img := v.image(a)
 	wide := func() bool { return v.c.Size().Get().Width >= theme.LaneBreak }
 	ui.Box().Style(s.When(func() bool { return !expanded.Get() }, thumb), s.When(expanded, thumbBig)).Label(a.GetName()).
-		OnClick(func() { v.h.OpenImage(v.key.Node, a) }).Children(func() {
+		OnClick(func() {
+			v.box.Show(&markdown.Preview{Src: v.attachment(a), Title: a.GetName(), Subtitle: formatBytes(a.GetSize()), Download: v.attachment(a) + "?download=1"})
+		}).Children(func() {
 		ui.Image(img).Fit(ui.Cover).Style(s.Width(func() s.Length {
 			switch {
 			case expanded.Get():
@@ -280,6 +283,12 @@ func (v *view) thumb(a *nodev1.Attachment, expanded *ui.Signal[bool]) {
 }
 
 // image loads an attachment's image once for the timeline.
+// attachment is where the hub serves an attachment of the session's node
+// (attachmentUrl), from the hub's own address.
+func (v *view) attachment(a *nodev1.Attachment) string {
+	return "/nodes/" + v.key.Node + "/attachments/" + url.PathEscape(a.GetId())
+}
+
 func (v *view) image(a *nodev1.Attachment) *ui.Signal[ui.ImageSource] {
 	u := v.act.Node(v.key.Node).URL + "/attachments/" + url.PathEscape(a.GetId())
 	if sig, ok := v.images[u]; ok {

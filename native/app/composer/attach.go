@@ -3,6 +3,7 @@ package composer
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/theme"
 )
 
@@ -87,9 +89,17 @@ func (k *composer) chip(a *Attachment) {
 		ui.Box().Style(thumb).Tooltip(a.Name).Children(func() {
 			ui.Button("").Label("预览 "+a.Name).Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0), s.BorderWidth(0), s.Background(s.Transparent), s.Cursor(s.CursorZoomIn)).
 				OnClick(func() {
-					if src := img.Peek(); src != nil {
-						k.hooks.PreviewImage(src, a.Name, a.Size)
+					// The image at hand, or the node's; one the node has
+					// downloads from it.
+					p := &markdown.Preview{Title: a.Name, Subtitle: formatBytes(a.Size)}
+					if a.Uploaded != nil {
+						p.Src = "/nodes/" + k.se.Key.Node + "/attachments/" + url.PathEscape(a.Uploaded.ID)
+						p.Download = p.Src + "?download=1"
 					}
+					if a.Image != nil {
+						p.Image = a.Image
+					}
+					k.box.Show(p)
 				}).
 				Children(func() {
 					ui.Image(img).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill), s.Opacity(faded))

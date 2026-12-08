@@ -56,6 +56,8 @@ package timeline
 //     (TestShowcase).
 // 25. A finger resting on long text and then moving scrolls rather than
 //     selects, as on a phone (TestFingerScrollsFromText).
+// 26. An attached image opens large, named, with its size and a download;
+//     Escape closes it (TestAttachedImageOpensLarge).
 
 import (
 	"context"
@@ -191,8 +193,6 @@ func open(t *testing.T, session string, w, ht float32) *h {
 		Handoff:      func(turn int) { log("Handoff")(turn) },
 		ShowChanges:  func() { log("ShowChanges")() },
 		ShowPrompt:   func(item string) { log("ShowPrompt")(item) },
-		OpenImage:    func(string, *nodev1.Attachment) { log("OpenImage")() },
-		Download:     func(string, *nodev1.Attachment) { log("Download")() },
 		OpenGraph:    func(*nodev1.DiscussionGraph) { log("OpenGraph")() },
 		OpenPlan:     func(string, string) { log("OpenPlan")() },
 	}
@@ -453,6 +453,18 @@ func TestReplyFoot(t *testing.T) {
 	if strings.Join(x.hooks, ";") != "Fork 1" {
 		t.Errorf("hooks %q", x.hooks)
 	}
+}
+
+func TestAttachedImageOpensLarge(t *testing.T) {
+	x := open(t, "mac-mini/s1", 900, 800)
+	x.click(t, "截图.png")
+	x.has(t, "47.1 KB")
+	if err := x.tt.Click("下载"); err != nil {
+		t.Fatalf("%v; texts %q", err, x.tt.Texts())
+	}
+	x.tt.Key(0, ui.KeyEscape)
+	x.tt.Frame()
+	x.lacks(t, "47.1 KB")
 }
 
 func TestLongUserMessage(t *testing.T) {

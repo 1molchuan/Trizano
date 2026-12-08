@@ -50,6 +50,8 @@ package composer
 //     goes as text comes.                                         TestPlaceholder
 // 24. A finger scrolling long text leaves the caret where it was.
 //     TestFingerScroll
+// 25. An attached image opens large, until its close button.
+//     TestAttachedImageOpensLarge
 
 import (
 	"bytes"
@@ -632,6 +634,26 @@ func TestPastedImage(t *testing.T) {
 	h.tt.Key(ui.Cmd, ui.KeyV)
 	if a := h.attachments(); len(a) != 1 || !strings.HasPrefix(a[0].Name, "image-") || a[0].Uploaded == nil || a[0].Image == nil {
 		t.Fatalf("attachments %+v", a)
+	}
+}
+
+func TestAttachedImageOpensLarge(t *testing.T) {
+	h := setup(t, 800, nil)
+	h.tt.DropFiles(h.center(), tempFile(t, "shot.png", pngOf(8, 8)))
+	h.tt.Frame()
+	if err := h.tt.Click("预览 shot.png"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if !h.tt.HasText("8 × 8") {
+		t.Fatalf("no image large in %q", h.tt.Texts())
+	}
+	if err := h.tt.Click("关闭预览"); err != nil {
+		t.Fatal(err)
+	}
+	h.tt.Frame()
+	if h.tt.HasText("8 × 8") {
+		t.Fatalf("still large: %q", h.tt.Texts())
 	}
 }
 

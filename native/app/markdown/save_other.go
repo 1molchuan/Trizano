@@ -8,23 +8,25 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/1molchuan/trizano/native/app/toast"
+	"github.com/1molchuan/trizano/native/state"
 )
 
-// save downloads the image into the person's Downloads folder, as a
-// browser does without asking, under a name of its own.
-func (v *view) save(t *target) {
-	c := v.c
-	name := t.title
+// Download saves what src addresses (as Preview.Src) into the person's
+// Downloads folder, as a browser does without asking, under name or one
+// near it, and says where.
+func Download(c *ui.Context, act state.Actions, name, src string) {
 	go func() {
-		data, err := v.fetch(context.Background(), t.download)
+		data, err := fetch(context.Background(), act, src)
 		var to string
 		if err == nil {
 			to, err = saveAs(name, data)
 		}
 		c.Post(func() {
 			if err != nil {
-				toast.Show(c, toast.Toast{Title: "无法下载图片", Description: err.Error(), Tone: toast.Error})
+				toast.Show(c, toast.Toast{Title: "无法下载 " + name, Description: err.Error(), Tone: toast.Error})
 				return
 			}
 			toast.Show(c, toast.Toast{Title: "已下载", Description: to, Tone: toast.Success})

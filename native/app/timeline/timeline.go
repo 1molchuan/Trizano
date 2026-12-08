@@ -51,9 +51,6 @@ type Hooks struct {
 	ShowChanges func()
 	// ShowPrompt brings the pending prompt of an item to the composer.
 	ShowPrompt func(item string)
-	// OpenImage shows an attachment's image large; Download saves an
-	// attachment.
-	OpenImage, Download func(node string, a *nodev1.Attachment)
 	// OpenGraph opens a discussion's tree in its dialog.
 	OpenGraph func(*nodev1.DiscussionGraph)
 	// OpenPlan shows a plan of a workspace's knowledge.
@@ -171,6 +168,8 @@ type view struct {
 	lane  *ui.Memo[float32]
 	now   *ui.Signal[time.Time]
 	md    map[look]*markdown.Options
+	// box shows the attached images large.
+	box *markdown.Lightbox
 	// scope makes the calls of the timeline's own.
 	scope state.Scope
 	// images are the attachments' images loaded, by URL.
@@ -207,6 +206,7 @@ func show(m *state.App, act state.Actions, t *state.Timeline, hooks Hooks) {
 	xs.Size, xs.LineHeight = 12, 16
 	muted.Size, muted.LineHeight, muted.Color = 14, 20, s.Palette.TextMuted
 	v.md = map[look]*markdown.Options{lookReply: &md, lookXS: &xs, lookMuted: &muted}
+	v.box = markdown.NewLightbox(act)
 	v.info = ui.NewMemo(func() *nodev1.Session {
 		if se := m.Session(t.Key); se != nil {
 			return se.Info.Get()

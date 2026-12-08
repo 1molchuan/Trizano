@@ -98,8 +98,8 @@ type view struct {
 	o  *Options
 	c  *ui.Context
 	md *markdown.ViewElement
-	// preview is the image the lightbox shows, nil while it is closed.
-	preview *ui.Signal[*target]
+	// box is the lightbox the view's images open in.
+	box *Lightbox
 }
 
 // View shows finished Markdown, src a string or a signal, memo or function
@@ -124,15 +124,15 @@ func build(o *Options, show func(*markdown.Options) *markdown.ViewElement) ui.El
 	l := ui.NewMemo(func() look {
 		return look{size, line, o.Color, set.CodeFontSize.Get(), theme.CodeFontStack(set.CodeFontFamily.Get()), set.CodeWrap.Get()}
 	})
-	v := &view{o: o, c: ui.Current(), preview: ui.NewSignal[*target](nil)}
+	v := &view{o: o, c: ui.Current()}
 	return ui.Column().Style(s.MinWidth(0)).Children(func() {
+		v.box = NewLightbox(o.Act)
 		ui.DynamicOn(l.Get, func(l look) {
 			v.md = show(v.options(l))
 			// A finger going down a long text scrolls what is around it,
 			// rather than select (timeline.pans).
 			v.md.Element.Style(s.MinWidth(0)).DragAxis(s.Horizontal)
 		})
-		v.lightbox()
 	})
 }
 
@@ -168,7 +168,7 @@ func (v *view) follow(dest string) {
 	case strings.HasPrefix(dest, "#"):
 		v.md.ScrollToAnchor(dest)
 	case strings.HasPrefix(dest, "/nodes/") && isImagePath(dest):
-		v.show(&target{src: dest, title: baseName(strings.SplitN(dest, "?", 2)[0]), download: download(dest)})
+		v.box.Show(&Preview{Src: dest, Title: baseName(strings.SplitN(dest, "?", 2)[0]), Download: download(dest)})
 	case strings.HasPrefix(strings.ToLower(dest), "http://") || strings.HasPrefix(strings.ToLower(dest), "https://"):
 		v.openWeb(dest)
 	case ui.SafeToOpen(dest):
