@@ -56,9 +56,14 @@ package composer
 // 22. Under the subagent overlay a delegated session takes follow-ups, as
 //     its placeholder says, one gone says so, and a native subagent can only
 //     be stopped, while it runs.                                  TestSubagentComposer
+// 23. A discussion room's footer holds, in place of the agent's pickers, the
+//     capsule of its mode and size and "立即总结", which sends /summarize,
+//     steering the turn that runs; it waits while the room is idle with no
+//     entry; a failure says so.                                    TestDiscussionFooter
 
 import (
 	"context"
+	"errors"
 	"image"
 	"maps"
 	"slices"
@@ -885,4 +890,35 @@ func TestSubagentComposer(t *testing.T) {
 	if tt.HasExactText("停止") {
 		t.Fatal("a subagent ended can still be stopped")
 	}
+}
+
+func TestDiscussionFooter(t *testing.T) {
+	r := setupAround(t, 1200)
+	room := fixture.Room(r.a.Actions, r.m)
+	r.show(room)
+	r.has(t, "圆桌会诊 · 2 人", "立即总结")
+	if _, ok := r.tt.AccessNamed("权限：每次询问"); ok || r.tt.HasText("Claude") {
+		t.Errorf("an agent's pickers in a room: %q", r.tt.Texts())
+	}
+	r.click(t, "立即总结")
+	if len(r.a.sent) != 1 || r.a.sent[0].GetText() != "/summarize" || r.a.sent[0].GetSession() != "sessions/d1" || r.a.sent[0].GetMode() != nodev1.SendMode_SEND_MODE_UNSPECIFIED {
+		t.Fatalf("sent %v", r.a.sent)
+	}
+	// A room at work is steered; one that has said nothing and rests is not asked.
+	r.change(room, func(i *nodev1.Session) { i.State = nodev1.SessionState_SESSION_STATE_RUNNING })
+	r.click(t, "立即总结")
+	if len(r.a.sent) != 2 || r.a.sent[1].GetMode() != nodev1.SendMode_SEND_MODE_STEER {
+		t.Fatalf("sent %v", r.a.sent)
+	}
+	r.change(room, func(i *nodev1.Session) { i.State = nodev1.SessionState_SESSION_STATE_IDLE })
+	r.m.Timeline(room).Items.Set(nil)
+	r.tt.Frame()
+	if a, _ := r.tt.AccessNamed("立即总结"); !a.Disabled {
+		t.Error("it asks for the summary of nothing")
+	}
+	r.m.Timeline(room).Items.Set(append(r.m.Timeline(room).Items.Peek(), state.NewItem(&nodev1.Item{Id: "x", Body: &nodev1.Item_Discussion{Discussion: &nodev1.DiscussionEntry{Text: "发言"}}})))
+	r.tt.Frame()
+	r.a.failSend = errors.New("节点忙")
+	r.click(t, "立即总结")
+	r.has(t, "发送失败", "节点忙")
 }

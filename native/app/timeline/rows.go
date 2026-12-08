@@ -364,8 +364,8 @@ func (v *view) assistant(sl *slot) {
 			ui.Row().Style(foot).Children(func() {
 				v.copyButton("复制", it.Text.Peek)
 				turn := func() int { return v.ctx.Get().indices[turnOf(it.Value.Get())] }
-				// The overlay forks nothing.
-				if !v.o.inner {
+				// The overlay forks nothing, nor does a discussion room.
+				if !v.o.inner && v.info.Peek().GetAgent() != discussionAgent {
 					ui.ButtonBase().Style(copyLook).Label(func() string { return fmt.Sprintf("从第 %d 轮分叉出新会话", turn()) }).
 						OnClick(func() { v.h.Fork(turn()) }).Children(func() { icon.Of(icon.GitFork, 12) })
 				}

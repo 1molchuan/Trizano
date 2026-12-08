@@ -53,6 +53,11 @@ func Around(m *state.App, act state.Actions, h AroundHooks) Slots {
 	return Slots{
 		Above: func(se *state.Session) { Docks(m, se, h.OpenSubagent, h.Dock) },
 		Model: func(se *state.Session, f Footer) {
+			// A room has no agent of its own to pick a model of.
+			if se.Info.Peek().GetAgent() == "discussion" {
+				discussionFooter(m, act, se)
+				return
+			}
 			sessionModel(m, act, se, f, func(agent string) { h.Handoff(se, agent) })
 		},
 		Mode:    func(se *state.Session, f Footer) { sessionMode(m, act, se, f) },

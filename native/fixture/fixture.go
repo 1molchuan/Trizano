@@ -51,6 +51,8 @@ type actions struct {
 	// which Emit and Reload call.
 	events  []*func(string, *nodev1.Event)
 	reloads []*func(string, bool)
+	// modes are the workspace's discussion modes (discussion.go).
+	modes []*nodev1.DiscussionModeInfo
 	// watched counts the views that watch each timeline.
 	watched map[state.SessionKey]int
 	// systems are the nodes' SystemServices, by node id (machines.go).

@@ -158,6 +158,24 @@ const sessions = [
   // The one whose panes show demo-app's knowledge, with a note and a plan
   // pinned.
   { title: "项目知识", ws: "demo-app", text: "hello" },
+  // A discussion room of the two fake agents that has run its rounds: its
+  // timeline holds the progress, the entries and the tree. Its title leaves
+  // out the word the new session page's switch is clicked by.
+  {
+    title: "要不要换原生列表",
+    ws: "demo-app",
+    agent: "discussion",
+    text: "要不要把时间线换成原生列表？",
+    discussion: {
+      preset: "committee",
+      maxRounds: 2,
+      chairParticipantId: "p1",
+      participants: [
+        { id: "p1", name: "Claude Code", agent: "claude", role: "member" },
+        { id: "p2", name: "Codex", agent: "codex", role: "member" },
+      ],
+    },
+  },
 ];
 
 const seeded = {};
@@ -168,6 +186,7 @@ for (const s of sessions) {
     agent: s.agent ?? "claude",
     title: s.title,
     text: first,
+    discussion: s.discussion,
   });
   await settled(session.name, 1);
   for (const text of s.queue ?? []) {
