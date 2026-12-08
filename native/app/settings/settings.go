@@ -169,6 +169,12 @@ func (s *Setting[T]) Set(v T) {
 // IsDefault reports whether the setting is what the page starts with.
 func (s *Setting[T]) IsDefault() bool { return s.same(s.sig.Peek(), s.def) }
 
+// Default is what the setting starts as.
+func (s *Setting[T]) Default() T { return s.def }
+
+// pristine is IsDefault, following the setting.
+func (s *Setting[T]) pristine() bool { return s.same(s.sig.Get(), s.def) }
+
 func (s *Setting[T]) storeKey() string { return s.key }
 
 // stored is the setting as the page writes it, as JSON.
@@ -195,6 +201,7 @@ func (s *Setting[T]) read(stored map[string]json.RawMessage) T {
 type entry interface {
 	storeKey() string
 	IsDefault() bool
+	pristine() bool
 	stored() string
 	apply(map[string]json.RawMessage)
 }
@@ -387,6 +394,16 @@ func (s *Settings) save() {
 		return
 	}
 	s.st.Local.Set(storageKey, "{"+b.String()+"}")
+}
+
+// Pristine reports whether every setting is its default, following them.
+func (s *Settings) Pristine() bool {
+	for _, e := range s.entries {
+		if !e.pristine() {
+			return false
+		}
+	}
+	return true
 }
 
 // Reset puts every setting back to its default.

@@ -36,15 +36,6 @@ var (
 	Stop = svg("web/stop.svg")
 )
 
-// The editors' marks of web/src/lib/openIn.tsx: VS Code's in its own
-// colors, for ui.Image, Cursor's and Zed's in the text's, for Of.
-var (
-	VSCode         = svg("web/vscode.svg")
-	VSCodeInsiders = svg("web/vscode-insiders.svg")
-	Cursor         = svg("web/cursor.svg")
-	Zed            = svg("web/zed.svg")
-)
-
 // Logo is Trizano's mark, the web client's favicon.svg, in its own colors:
 // show it with ui.Image.
 var Logo = svg("logo.svg")

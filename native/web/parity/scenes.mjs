@@ -207,9 +207,9 @@ export default [
       await w.page.keyboard.press("Control+k");
       await w.page.getByRole("combobox").waitFor();
     },
-    native: async (n) => {
+    native: async (n, o) => {
       await n.home();
-      await n.see("置顶的会话");
+      await arrived(n, o);
       // The new session's field has the focus on Home and keeps the keys of its formats.
       await n.page.mouse.click(n.page.viewportSize().width / 2, 24);
       await n.page.keyboard.press("Control+k");
@@ -278,9 +278,9 @@ export default [
       await w.page.getByRole("combobox").waitFor();
       await w.type("zzqqxx");
     },
-    native: async (n) => {
+    native: async (n, o) => {
       await n.home();
-      await n.see("置顶的会话");
+      await arrived(n, o);
       // The new session's field has the focus on Home and keeps the keys of its formats.
       await n.page.mouse.click(n.page.viewportSize().width / 2, 24);
       await n.page.keyboard.press("Control+k");
@@ -792,11 +792,11 @@ export default [
       p.cut();
       await w.see("当前入口暂时连不上");
     },
-    native: async (n, { hub }) => {
-      const p = await outage(n, hub);
+    native: async (n, o) => {
+      const p = await outage(n, o.hub);
       await n.page.goto(`${p.url}/native/`);
       await n.page.waitForFunction(() => typeof trizanoAutomation === "function", null, { timeout: 15_000 });
-      await n.see("置顶的会话");
+      await arrived(n, o);
       p.cut();
       // The banner comes ten seconds after the stream is seen to be down.
       await n.page.waitForTimeout(10_000);
@@ -938,6 +938,62 @@ export default [
       await n.see(/共发现 [1-9]/);
     },
   },
+
+  // The settings over the page: both open them at a section by the URL, the
+  // web's ?settings= over Home, which the native router reads the same.
+  { name: "settings-general", title: "设置：通用页", ...settingsScene("general") },
+  { name: "settings-appearance", title: "设置：外观页，配色预设与自定义配色", ...settingsScene("appearance") },
+  {
+    name: "settings-accent",
+    title: "设置：外观页，选了自定义强调色",
+    web: async (w, size) => {
+      await settingsScene("appearance").web(w, size);
+      await w.page.getByRole("button", { name: "系统强调色：翠绿" }).click();
+      await w.still();
+    },
+    native: async (n, size) => {
+      await settingsScene("appearance").native(n, size);
+      await n.click("系统强调色：翠绿");
+      await n.still();
+    },
+  },
+  { name: "settings-chat", title: "设置：聊天页，机器的自动命名", ...settingsScene("chat") },
+  { name: "settings-keys", title: "设置：快捷键页", ...settingsScene("keybindings") },
+  { name: "settings-ide", title: "设置：IDE 页", ...settingsScene("ide") },
+  { name: "settings-editor", title: "设置：编辑器页，机器的 SSH 主机", ...settingsScene("editor") },
+  {
+    name: "settings-search",
+    title: "设置：搜索“字号”，结果按页分组（窄屏没有导航，只有页面选择）",
+    web: async (w, size) => {
+      await settingsScene("general").web(w, size);
+      if (!size.wide) return;
+      await w.page.getByLabel("搜索设置").click();
+      await w.type("字号");
+    },
+    native: async (n, size) => {
+      await settingsScene("general").native(n, size);
+      if (!size.wide) return;
+      await n.click("搜索设置");
+      await n.type("字号");
+    },
+  },
+  {
+    name: "settings-nomatch",
+    title: "设置：搜索找不到的字",
+    web: async (w, size) => {
+      await settingsScene("general").web(w, size);
+      if (!size.wide) return;
+      await w.page.getByLabel("搜索设置").click();
+      await w.type("没有这一项");
+    },
+    native: async (n, size) => {
+      await settingsScene("general").native(n, size);
+      if (!size.wide) return;
+      await n.click("搜索设置");
+      await n.type("没有这一项");
+    },
+  },
+  { name: "settings-soon", title: "设置：还在迁移中的页（机器）", ...settingsScene("machines") },
 ];
 
 const BUILD_BOX = { hostname: "build-box", user: "ci", os: "linux", arch: "amd64" };
@@ -991,6 +1047,34 @@ async function contextPopoverNative(n) {
   await n.see("显示上下文");
   await n.page.keyboard.press("Enter");
   await n.see("环境");
+}
+
+// settingsScene opens the settings at a section over Home.
+function settingsScene(section) {
+  return {
+    web: async (w) => {
+      await w.home();
+      await w.page.evaluate((s) => (location.href = `/?settings=${s}`), section);
+      await w.see("恢复设备默认设置");
+      await w.still();
+    },
+    native: async (n) => {
+      await n.home();
+      // The machines' state comes as the stream connects.
+      await n.page.waitForTimeout(1500);
+      await n.page.evaluate((s) => (location.hash = `#/?settings=${s}`), section);
+      await n.see("恢复设备默认设置");
+      await n.still();
+    },
+  };
+}
+
+// arrived waits for the hub's state to reach the native client on Home: wide,
+// the sidebar lists its sessions; narrow, where the sidebar is a drawer, a
+// moment after the page is up, as the web's scenes wait.
+async function arrived(n, { wide }) {
+  if (wide) await n.see("置顶的会话");
+  else await n.page.waitForTimeout(3000);
 }
 
 // addWorkspace opens the web client's add-workspace dialog; narrow, the

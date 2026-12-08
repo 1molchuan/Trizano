@@ -14,6 +14,8 @@ var (
 	Sidebar               = prop("--sidebar")
 	SidebarSelected       = prop("--sidebar-selected")
 	SidebarBorder         = prop("--sidebar-border")
+	SidebarForeground     = prop("--sidebar-foreground")
+	SidebarAccent         = prop("--sidebar-accent")
 	Card                  = prop("--card")
 	Popover               = prop("--popover")
 	Muted                 = prop("--muted")
@@ -39,6 +41,12 @@ var (
 	ShadowColor = prop("--shadow-color")
 	// ShadowLG is shadow-lg/5, below popovers, toasts and dialogs.
 	ShadowLG = s.Shadow(s.BoxShadow{Y: 10, Blur: 15, Spread: -3, Color: s.RGBA(0, 0, 0, 0.05)}, s.BoxShadow{Y: 4, Blur: 6, Spread: -4, Color: s.RGBA(0, 0, 0, 0.05)})
+	// ShadowSM is shadow-sm/5, below a switch's knob; Shadow2XL is
+	// shadow-2xl/40, below the settings' dialog.
+	ShadowSM  = s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, 0.05)}, s.BoxShadow{Y: 1, Blur: 2, Spread: -1, Color: s.RGBA(0, 0, 0, 0.05)})
+	Shadow2XL = s.Shadow(s.BoxShadow{Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, 0.4)})
+	// Scrim is bg-black/32, under the settings' dialog.
+	Scrim = s.RGBA(0, 0, 0, 0.32)
 )
 
 // tw is a color of Tailwind v4's palette, which it gives in oklch: l in

@@ -43,11 +43,11 @@ func glyph(svg *ui.SVG) func(float32) ui.Element {
 
 // editors are the editors offered, in the menu's order (EDITORS).
 var editors = []editor{
-	{settings.EditorVSCode, "VS Code", "vscode", image(icon.VSCode)},
-	{settings.EditorCursor, "Cursor", "cursor", glyph(icon.Cursor)},
-	{settings.EditorWindsurf, "Windsurf", "windsurf", glyph(icon.Waves)},
-	{settings.EditorVSCodeInsiders, "VS Code Insiders", "vscode-insiders", image(icon.VSCodeInsiders)},
-	{settings.EditorZed, "Zed", "zed", glyph(icon.Zed)},
+	{settings.EditorVSCode, "VS Code", "vscode", image(icon.Editors["vscode"].Image)},
+	{settings.EditorCursor, "Cursor", "cursor", glyph(icon.Editors["cursor"].Icon)},
+	{settings.EditorWindsurf, "Windsurf", "windsurf", glyph(icon.Editors["windsurf"].Icon)},
+	{settings.EditorVSCodeInsiders, "VS Code Insiders", "vscode-insiders", image(icon.Editors["vscode-insiders"].Image)},
+	{settings.EditorZed, "Zed", "zed", glyph(icon.Editors["zed"].Icon)},
 }
 
 // editorOf is the editor of the id; one this build no longer has, as a

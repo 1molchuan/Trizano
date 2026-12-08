@@ -34,8 +34,8 @@ package palette
 //     workspace chosen.                            TestWorkspacesOfOnlineMachinesStartSessions
 // 12. A settings row is titled by its page ("外观 · 主题预设", the page's own
 //     title alone when they are the same) and found by its keywords; it
-//     opens the settings over the page, in place of the settings already
-//     shown.                                       TestSettingsRowsOpenSettingsOverThePage
+//     opens the settings over the page at its row, in place of the settings
+//     already shown.                               TestSettingsRowsOpenSettingsOverThePage
 // 13. 新会话 goes to a session in the workspace of the one shown, to Home
 //     chosen with nothing off a session's page.    TestNewSessionStartsInTheWorkspaceShown
 // 14. The theme's row names the other theme and sets it.
@@ -497,11 +497,11 @@ func TestSettingsRowsOpenSettingsOverThePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.tt.Frame()
-	e.at("/s/mac-mini/s1?settings=appearance")
+	e.at("/s/mac-mini/s1?row=theme&settings=appearance")
 	e.open()
 	e.typed("会话通知")
 	e.key(0, ui.KeyEnter)
-	e.at("/s/mac-mini/s1?settings=general")
+	e.at("/s/mac-mini/s1?row=notifications&settings=general")
 	e.n.Back()
 	e.tt.Frame()
 	e.at("/s/mac-mini/s1")

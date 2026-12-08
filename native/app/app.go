@@ -26,6 +26,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/seen"
 	"github.com/1molchuan/trizano/native/app/session"
 	"github.com/1molchuan/trizano/native/app/settings"
+	"github.com/1molchuan/trizano/native/app/settingsui"
 	"github.com/1molchuan/trizano/native/app/sidebar"
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/app/stage"
@@ -83,31 +84,25 @@ const (
 	idePage
 	usagePage
 	machinesPage
-	settingsPage
 	notFound
 )
 
 // placeholders are the titles of the pages still to come.
 var placeholders = map[kind]string{
-	terminalPage: "终端", idePage: "IDE", machinesPage: "机器", settingsPage: "设置",
+	terminalPage: "终端", idePage: "IDE", machinesPage: "机器",
 }
 
 // page is what a route shows.
 type page struct{ kind kind }
 
-// kinds are what the routes of each page show, but for the settings over
-// them.
+// kinds are what the routes of each page show; the settings show over
+// them (settingsui).
 var kinds = map[nav.Page]kind{
 	nav.Home: stagePage, nav.Session: stagePage, nav.Terminal: terminalPage, nav.IDE: idePage,
 	nav.Usage: usagePage, nav.Machines: machinesPage, nav.NotFound: notFound,
 }
 
-func pageOf(r nav.Route) page {
-	if r.Settings != "" {
-		return page{kind: settingsPage}
-	}
-	return page{kind: kinds[r.Page]}
-}
+func pageOf(r nav.Route) page { return page{kind: kinds[r.Page]} }
 
 // shell is the frame of the window around its pages.
 type shell struct {
@@ -153,18 +148,13 @@ func (sh *shell) trigger() {
 }
 
 // back leaves a page still to come: to the page before, or with none, as
-// for a link opened, to the page under the settings, or Home.
+// for a link opened, Home.
 func (sh *shell) back() {
 	if sh.nav.CanGoBack() {
 		sh.nav.Back()
 		return
 	}
-	r := sh.nav.Current()
-	if r.Settings == "" {
-		r = nav.Route{}
-	}
-	r.Settings = ""
-	sh.nav.Replace(r)
+	sh.nav.Replace(nav.Route{})
 }
 
 // Window shows the window's view while m is signed in, and signIn while it
@@ -244,6 +234,7 @@ func View(m *state.App, act state.Actions) {
 	keys.Handle(keys.NavBack, n.Back)
 	keys.Handle(keys.NavForward, n.Forward)
 	palette.View(m, act, paletteHooks(c))
+	settingsui.View(m, act, settingsHooks(c))
 	keys.Handle(keys.FilePicker, func() { pickFile(c, m, n) })
 	keys.Root()
 	overlay.Root()
