@@ -104,10 +104,10 @@ const native = (page) => {
     throw new Error(`no element ${label} in the native client`);
   };
   const center = ({ bounds: b }) => [b.x + b.width / 2, b.y + b.height / 2];
-  // settle waits until the window drew what the last step changed. Spinners
-  // and the caret do not keep it from settling; what asks for a frame on and
-  // on would fail it after 3 s.
-  const settle = () => ask("idle", { timeout: 3000 });
+  // settle waits until the window drew what the last step changed. What asks
+  // for a frame on and on, as the pulse of a session that runs, never lets it
+  // go idle: then a moment is all there is to wait for.
+  const settle = () => ask("idle", { timeout: 1500 }).catch(() => page.waitForTimeout(300));
   const self = {
     ...both(page, settle),
     // ask sends a request of the automation protocol, as tree or act, and

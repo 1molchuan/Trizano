@@ -50,8 +50,8 @@ export default [
     },
     native: async (n) => {
       await n.open("改文件");
-      await n.click(/^▸ Write /);
-      await n.click(/^▸ .*notes\.md/);
+      await n.click(/^Write /);
+      await n.click(/notes\.md/);
     },
   },
   {
@@ -64,7 +64,7 @@ export default [
     },
     native: async (n) => {
       await n.open("长输出");
-      await n.click(/^▸ Bash /);
+      await n.click(/^Bash /);
     },
   },
   {
@@ -78,7 +78,7 @@ export default [
     },
     native: async (n) => {
       await n.open("长会话：多轮对话");
-      await n.click(/加载更早的 \d+ 轮/);
+      await n.click(/显示更早的 \d+ 轮对话/);
       await n.top();
       await n.see("第一轮：介绍一下这个项目的目录结构。");
     },
