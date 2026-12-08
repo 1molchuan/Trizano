@@ -90,7 +90,7 @@ func View(m *state.App, hooks Hooks) {
 		}
 		text, body := Text(kind, se, items), Body(kind, se, items, location(m, node, se.GetWorkspace()))
 		to := WhereTo(Delivery{
-			Visible: !hidden.Peek(), Focused: active.Peek(),
+			Visible: !hidden.Peek(), Focused: focused(c),
 			OnScreen: n.Current().Key() == key || hooks.Shown(key),
 			Mode:     string(set.Notifications.Peek()), InApp: set.InAppNotifications.Peek(), Permission: e.permission(),
 		})

@@ -15,6 +15,9 @@ import (
 // says of the desktop client.
 func SystemSupported() bool { return true }
 
+// focused says the window is the one in front.
+func focused(c *ui.Context) bool { return c.WindowActive().Peek() }
+
 func platformEnv(c *ui.Context) env {
 	// denied is that macOS refused a notification; it asks on the first.
 	// The query it has for it is not used (differences list): a refusal is

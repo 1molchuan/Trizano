@@ -37,6 +37,11 @@ func construct(text, body, tag string) (n js.Value, err error) {
 	return js.Global().Get("Notification").New(text, map[string]any{"body": body, "tag": tag, "icon": "/favicon.svg"}), nil
 }
 
+// focused says the page has the focus, as the web's document.hasFocus:
+// MyGo's window counts as active only once its canvas was pressed, which a
+// page just opened was not.
+func focused(*ui.Context) bool { return js.Global().Get("document").Call("hasFocus").Bool() }
+
 func platformEnv(c *ui.Context) env {
 	g := js.Global()
 	return env{
