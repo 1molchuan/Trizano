@@ -29,6 +29,8 @@ import (
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
+	"github.com/1molchuan/trizano/native/app/usage"
+	"github.com/1molchuan/trizano/native/app/workspace"
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -39,9 +41,6 @@ type Hooks struct {
 	// Shown says the sidebar is on screen, beside the page or as the list
 	// of a narrow window: archiving offers its undo there, else in a toast.
 	Shown func() bool
-	// AddWorkspace adds a workspace on the node, or on one the person picks
-	// when node is "".
-	AddWorkspace func(node string)
 	// OpenBeside opens the session in a pane beside the focused one;
 	// SplitFull says the split has room for no more but the session's own.
 	OpenBeside func(key state.SessionKey)
@@ -147,17 +146,32 @@ func View(m *state.App, act state.Actions, hooks Hooks) {
 	})
 }
 
-// header is the brand, going Home, and the toggle putting the sidebar away,
-// which a narrow window, where the list is a page, has no use for.
+// header is the brand, going Home, the accounts' quota ring, and the toggle
+// putting the sidebar away, which a narrow window, where the list is a
+// page, has no use for.
 func (sb *side) header() {
 	ui.Row().Style(head).Children(func() {
 		ui.Row().Style(brandLink).Label("Trizano").OnClick(func() { sb.nav.Go(nav.Route{}) }).Children(func() {
 			ui.Image(icon.Logo).Style(logo)
 			ui.Text("Trizano").Style(brandName)
 		})
-		hint(ui.Button("").Label("收起侧边栏").Style(trigger).Hidden(func() bool { return sb.c.Size().Get().Width < screen.WideMin }).
-			OnClick(func() { keys.Run(keys.SidebarToggle) }).Children(func() { icon.Of(icon.PanelLeft, 16) }), "收起侧边栏 (⌘B)")
+		ui.Row().Style(s.Gap(4), s.NoShrink(true)).Children(func() {
+			usage.QuotaRing(sb.m, sb.act, usage.RingOptions{Size: 26, Side: ui.SideBottom, Align: s.End})
+			hint(ui.Button("").Label("收起侧边栏").Style(trigger).Hidden(func() bool { return sb.c.Size().Get().Width < screen.WideMin }).
+				OnClick(func() { keys.Run(keys.SidebarToggle) }).Children(func() { icon.Of(icon.PanelLeft, 16) }), "收起侧边栏 (⌘B)")
+		})
 	})
+}
+
+// addWorkspace adds a workspace, on the node or on one the person picks
+// when node is "", and opens a new session in it.
+func (sb *side) addWorkspace(node string) {
+	created := func(node, ws string) { sb.nav.Go(nav.Route{Node: node, Workspace: ws}) }
+	if node == "" {
+		workspace.Add(sb.c, created)
+		return
+	}
+	workspace.Directory(sb.c, node, func(ws string) { created(node, ws) })
 }
 
 // pages are the pages the web's nav stack goes to, and the search, which
@@ -179,7 +193,7 @@ func (sb *side) pages() {
 		pageRow(icon.Search, "搜索", nil, func() { keys.Run(keys.PaletteToggle) }, func() {
 			ui.Text(keys.Label(keys.KeysOf(keys.PaletteToggle))).Style(pageKeys)
 		})
-		pageRow(icon.BarChart3, "用量统计", at(nav.Usage), to(nav.Usage), nil)
+		pageRow(icon.ChartColumn, "用量统计", at(nav.Usage), to(nav.Usage), nil)
 		pageRow(icon.Server, "机器节点", at(nav.Machines), to(nav.Machines), func() {
 			n := ui.Text(func() string { on, all := counts(); return fmt.Sprintf("%d/%d", on, all) }).Style(count11).
 				Hidden(func() bool { on, all := counts(); return on == all })

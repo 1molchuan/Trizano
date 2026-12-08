@@ -14,7 +14,9 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/nav"
+	"github.com/1molchuan/trizano/native/app/notify"
 	"github.com/1molchuan/trizano/native/app/overlay"
+	"github.com/1molchuan/trizano/native/app/palette"
 	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/seen"
 	"github.com/1molchuan/trizano/native/app/settings"
@@ -24,6 +26,8 @@ import (
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline"
 	"github.com/1molchuan/trizano/native/app/toast"
+	"github.com/1molchuan/trizano/native/app/usage"
+	"github.com/1molchuan/trizano/native/app/workspace"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -65,7 +69,7 @@ const (
 
 // placeholders are the titles of the pages still to come.
 var placeholders = map[kind]string{
-	newSession: "新建会话", terminalPage: "终端", idePage: "IDE", usagePage: "用量", machinesPage: "机器", settingsPage: "设置",
+	newSession: "新建会话", terminalPage: "终端", idePage: "IDE", machinesPage: "机器", settingsPage: "设置",
 }
 
 // page is what a route shows: its kind, and the session of a session page.
@@ -201,10 +205,34 @@ func View(m *state.App, act state.Actions) {
 	keys.Handle(keys.SessionNext, func() { step(m, n, 1) })
 	keys.Handle(keys.NavBack, n.Back)
 	keys.Handle(keys.NavForward, n.Forward)
+	palette.View(m, act, paletteHooks(c))
+	keys.Handle(keys.FilePicker, func() { pickFile(c, m, n) })
 	keys.Root()
 	overlay.Root()
 	toast.Viewport()
 	toast.Host()
+	// No view shows a session beside the page yet: the split and the side
+	// chat are still to come.
+	notify.View(m, notify.Hooks{Shown: func(state.SessionKey) bool { return false }})
+	workspace.Host(m, act)
+}
+
+// pickFile opens the file picker over the workspace of the session or of the
+// IDE window shown, as the web's FilePicker does. What a picked file opens
+// in is the files pane's and the editor's, which are not here yet.
+func pickFile(c *ui.Context, m *state.App, n *nav.Nav) {
+	r := n.Current()
+	node, ws := r.Node, ""
+	switch {
+	case r.Page == nav.Session && m.Session(r.Key()) != nil:
+		node, ws = r.Key().Node, m.Session(r.Key()).Info.Peek().GetWorkspace()
+	case r.Page == nav.IDE && r.Workspace != "":
+		ws = "workspaces/" + r.Workspace
+	default:
+		toast.Show(c, toast.Toast{Title: "先打开一个会话或项目"})
+		return
+	}
+	workspace.PickFile(c, node, ws, nil, func(string, bool) { toast.Show(c, toast.Toast{Title: "这个功能还在迁移中"}) })
 }
 
 // show makes a page.
@@ -214,6 +242,8 @@ func (sh *shell) show(m *state.App, act state.Actions, p page) {
 		header(m, sh, p.key)
 		timeline.View(m, act, p.key)
 		composer.View(m, act, p.key)
+	case usagePage:
+		usage.View(m, act, usage.Hooks{Trigger: sh.trigger, Save: usage.SaveDownload})
 	case choose:
 		// Only to hold the sidebar's button while the sidebar is away.
 		pageBar(sh, "").Hidden(sh.beside)
@@ -275,7 +305,6 @@ func (sh *shell) sidebarHooks(c *ui.Context) sidebar.Hooks {
 			}
 			return sh.page.Get().kind == choose
 		},
-		AddWorkspace:   func(string) { later() },
 		OpenBeside:     func(state.SessionKey) { later() },
 		SplitFull:      func(state.SessionKey) bool { return false },
 		OpenIn:         func(string, string) { later() },

@@ -71,8 +71,8 @@ const (
 	Working
 	Failed
 	Completed
-	// ParentHandling waits on the person, but the running parent session
-	// that delegated it handles the question.
+	// ParentHandling is a session waiting on a running parent that answers
+	// for it.
 	ParentHandling
 )
 
@@ -90,7 +90,7 @@ var Statuses = map[Status]struct {
 	Working:   {"工作中", sky, true},
 	Failed:    {"失败", red, false},
 	Completed: {"已完成", emerald, false},
-	// muted-foreground, its dot at 70%.
+	// text-muted-foreground and a dot of it at 70%.
 	ParentHandling: {"主代理审批中", StatusColors{s.Palette.TextMuted, s.Palette.TextMuted.Alpha(0.7)}, true},
 }
 

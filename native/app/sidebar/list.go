@@ -259,7 +259,7 @@ func (sb *side) list() {
 			case moreRow:
 				sb.moreRow(r)
 			case addRow:
-				ui.Row().Style(addBox).OnClick(func() { sb.hooks.AddWorkspace(r.node.ID) }).Children(func() {
+				ui.Row().Style(addBox).OnClick(func() { sb.addWorkspace(r.node.ID) }).Children(func() {
 					icon.Of(icon.Plus, 14)
 					ui.Text("添加工作区目录")
 				})
@@ -341,7 +341,7 @@ func (sb *side) nodeHead(r row) {
 		})
 		ui.Row().Style(s.Dynamic(sb.hoverOnly)).Children(func() {
 			hint(ui.Button("").Label("添加工作区").Style(hoverButton).Disabled(func() bool { return !online(n) }).
-				OnClick(func() { sb.hooks.AddWorkspace(n.ID) }).Children(func() { icon.Of(icon.FolderPlus, 16) }), "添加工作区")
+				OnClick(func() { sb.addWorkspace(n.ID) }).Children(func() { icon.Of(icon.FolderPlus, 16) }), "添加工作区")
 		})
 	})
 }

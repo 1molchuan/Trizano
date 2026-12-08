@@ -96,7 +96,7 @@ func (sb *side) sectionBar() {
 		ui.Spacer()
 		ui.Row().Style(s.Gap(2)).Children(func() {
 			sb.filterMenu()
-			hint(ui.ButtonBase().Label("添加工作区").Style(barButton).OnClick(func() { sb.hooks.AddWorkspace("") }).
+			hint(ui.ButtonBase().Label("添加工作区").Style(barButton).OnClick(func() { sb.addWorkspace("") }).
 				Children(func() { icon.Of(icon.FolderPlus, 14) }), "添加工作区")
 		})
 	})

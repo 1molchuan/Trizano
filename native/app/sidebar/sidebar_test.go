@@ -139,7 +139,6 @@ func (b *bench) testHooks() Hooks {
 	note := func(name string) { b.hooks = append(b.hooks, name) }
 	return Hooks{
 		Shown:          b.shown.Get,
-		AddWorkspace:   func(node string) { note("add " + node) },
 		OpenBeside:     func(k state.SessionKey) { note("beside " + k.Session) },
 		SplitFull:      func(state.SessionKey) bool { return false },
 		OpenIn:         func(node, path string) { note("open " + path) },

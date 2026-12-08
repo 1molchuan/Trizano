@@ -91,7 +91,8 @@ func TestInfoChangeUpdatesOneRow(t *testing.T) {
 	tt, m, _ := win(t, 1200, 800, func() {})
 	se := m.Nodes.Peek()[0].Sessions.Peek()[2]
 	info := proto.Clone(se.Info.Peek()).(*nodev1.Session)
-	info.Title, info.State = "整理月报", nodev1.SessionState_SESSION_STATE_FAILED
+	// Running is no notice; a failure would toast, which is new nodes.
+	info.Title, info.State = "整理月报", nodev1.SessionState_SESSION_STATE_RUNNING
 	before := tt.Stats()
 	se.Info.Set(info)
 	tt.Frame()
@@ -106,7 +107,7 @@ func TestInfoChangeUpdatesOneRow(t *testing.T) {
 func TestPagesToComeShowAPlaceholderAndGoBack(t *testing.T) {
 	tt, _, n := win(t, 1200, 800, func() {})
 	for route, title := range map[string]string{
-		"/t/mac-mini/t1": "终端", "/ide": "IDE", "/ide/mac-mini/trizano?session=s1": "IDE", "/usage": "用量", "/machines": "机器",
+		"/t/mac-mini/t1": "终端", "/ide": "IDE", "/ide/mac-mini/trizano?session=s1": "IDE", "/machines": "机器",
 		"/s/mac-mini/s2?settings=general": "设置", "/?node=vps&workspace=workspaces%2Fsite": "新建会话",
 	} {
 		n.Go(nav.SessionOf(state.SessionKey{Node: "mac-mini", Session: "s1"}))
@@ -124,6 +125,15 @@ func TestPagesToComeShowAPlaceholderAndGoBack(t *testing.T) {
 	click(t, tt, "返回首页")
 	tt.Frame()
 	at(t, n, "/")
+}
+
+func TestUsageRouteShowsTheUsagePage(t *testing.T) {
+	tt, _, n := win(t, 1200, 800, func() {})
+	n.Go(nav.Parse("/usage"))
+	tt.Frame()
+	if !tt.HasExactText("多智能体用量统计") || tt.HasText("这个页面还在迁移中") {
+		t.Fatalf("%q", tt.Texts())
+	}
 }
 
 func TestNarrowWindowTakesTurns(t *testing.T) {

@@ -102,6 +102,345 @@ export default [
       await n.type("第一行\n第二行，稍微长一点的一行文字\n第三行");
     },
   },
+  // The command palette: both clients open it with Ctrl+K, over a session or
+  // over the list, and the field is found by its label (the web draws its
+  // placeholder in CSS, not as text).
+  {
+    name: "palette",
+    title: "命令面板，在会话页打开，未输入",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+k");
+      await w.page.getByRole("combobox").waitFor();
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+k");
+      await n.see("搜索会话、操作和设置");
+    },
+  },
+  {
+    name: "palette-home",
+    title: "命令面板，在会话列表页打开，未输入",
+    web: async (w) => {
+      await w.home();
+      await w.page.waitForTimeout(1500);
+      // The new session's field has the focus on Home and keeps the keys of its formats.
+      await w.page.mouse.click(w.page.viewportSize().width / 2, 24);
+      await w.page.keyboard.press("Control+k");
+      await w.page.getByRole("combobox").waitFor();
+    },
+    native: async (n) => {
+      await n.home();
+      await n.see("置顶的会话");
+      // The new session's field has the focus on Home and keeps the keys of its formats.
+      await n.page.mouse.click(n.page.viewportSize().width / 2, 24);
+      await n.page.keyboard.press("Control+k");
+      await n.see("搜索会话、操作和设置");
+    },
+  },
+  {
+    name: "palette-query",
+    title: "命令面板，输入“设置”：操作和设置两组",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+k");
+      await w.page.getByRole("combobox").waitFor();
+      await w.type("设置");
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+k");
+      await n.see("搜索会话、操作和设置");
+      await n.type("设置");
+    },
+  },
+  {
+    name: "palette-sessions",
+    title: "命令面板，输入“会话”：会话、操作、工作区三组，向下移一行",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+k");
+      await w.page.getByRole("combobox").waitFor();
+      await w.type("会话");
+      await w.page.keyboard.press("ArrowDown");
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+k");
+      await n.see("搜索会话、操作和设置");
+      await n.type("会话");
+      await n.page.keyboard.press("ArrowDown");
+    },
+  },
+  {
+    name: "palette-panes",
+    title: "命令面板，输入“窗格”：会话页多出的窗格行",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.keyboard.press("Control+k");
+      await w.page.getByRole("combobox").waitFor();
+      await w.type("窗格");
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.page.keyboard.press("Control+k");
+      await n.see("搜索会话、操作和设置");
+      await n.type("窗格");
+    },
+  },
+  {
+    name: "palette-nomatch",
+    title: "命令面板，输入找不到的字",
+    web: async (w) => {
+      await w.home();
+      await w.page.waitForTimeout(1500);
+      // The new session's field has the focus on Home and keeps the keys of its formats.
+      await w.page.mouse.click(w.page.viewportSize().width / 2, 24);
+      await w.page.keyboard.press("Control+k");
+      await w.page.getByRole("combobox").waitFor();
+      await w.type("zzqqxx");
+    },
+    native: async (n) => {
+      await n.home();
+      await n.see("置顶的会话");
+      // The new session's field has the focus on Home and keeps the keys of its formats.
+      await n.page.mouse.click(n.page.viewportSize().width / 2, 24);
+      await n.page.keyboard.press("Control+k");
+      await n.see("搜索会话、操作和设置");
+      await n.type("zzqqxx");
+    },
+  },
+  {
+    name: "notice",
+    title: "看着另一个会话，通知用的会话结束了一轮：弹出提示，标题带待处理数",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.send("通知用的会话", "hello");
+      await w.see("通知用的会话 已完成");
+      await w.page.waitForFunction(() => document.title === "(3) Trizano");
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.send("通知用的会话", "hello");
+      await n.see("通知用的会话 已完成");
+      await n.page.waitForFunction(() => document.title === "(3) Trizano");
+    },
+  },
+  {
+    name: "notice-offer",
+    title: "没有通知权限：提示开启系统通知",
+    ungranted: true,
+    web: async (w) => {
+      await w.home();
+      await w.see("开启浏览器系统通知");
+    },
+    native: async (n) => {
+      await n.home();
+      await n.see("开启浏览器系统通知");
+    },
+  },
+  {
+    name: "usage",
+    title: "用量统计页",
+    web: async (w) => {
+      await w.home();
+      await w.page.evaluate(() => (location.href = "/usage"));
+      await w.see("每日趋势");
+    },
+    native: async (n) => {
+      await n.home();
+      await n.page.evaluate(() => (location.hash = "#/usage"));
+      await n.see("每日趋势");
+    },
+  },
+  {
+    name: "usage-pricing",
+    title: "用量统计页，打开自定义价格",
+    web: async (w) => {
+      await w.home();
+      await w.page.evaluate(() => (location.href = "/usage"));
+      await w.see("每日趋势");
+      // Narrow, the button is its icon alone.
+      await w.page.locator("button:has(.lucide-coins)").click();
+      await w.see("模型单价配置");
+    },
+    native: async (n) => {
+      await n.home();
+      await n.page.evaluate(() => (location.hash = "#/usage"));
+      await n.see("每日趋势");
+      await n.click("自定义价格");
+      await n.see("模型单价配置（USD / 1M Tokens）");
+    },
+  },
+  {
+    name: "usage-rule",
+    title: "用量统计页，自定义价格里加一条规则",
+    web: async (w) => {
+      await w.home();
+      await w.page.evaluate(() => (location.href = "/usage"));
+      await w.see("每日趋势");
+      await w.page.locator("button:has(.lucide-coins)").click();
+      await w.see("模型单价配置");
+      await w.click("新增规则");
+      await w.page.getByPlaceholder("模型前缀，如 gpt-5").fill("gpt-5");
+    },
+    native: async (n) => {
+      await n.home();
+      await n.page.evaluate(() => (location.hash = "#/usage"));
+      await n.see("每日趋势");
+      await n.click("自定义价格");
+      await n.see("模型单价配置（USD / 1M Tokens）");
+      await n.click("新增规则");
+      await n.click("模型前缀，如 gpt-5");
+      await n.type("gpt-5");
+    },
+  },
+  {
+    name: "usage-bottom",
+    title: "用量统计页，滚到底",
+    web: async (w) => {
+      await w.home();
+      await w.page.evaluate(() => (location.href = "/usage"));
+      await w.see("每日趋势");
+      await w.page.mouse.move(800, 400);
+      // Turns of the wheel a long way down reach the bottom.
+      for (let i = 0; i < 5; i++) {
+        await w.page.mouse.wheel(0, 1000);
+        await w.page.waitForTimeout(300);
+      }
+    },
+    native: async (n) => {
+      await n.home();
+      await n.page.evaluate(() => (location.hash = "#/usage"));
+      await n.see("每日趋势");
+      await n.page.mouse.move(800, 400);
+      // Turns of the wheel a long way down reach the bottom.
+      for (let i = 0; i < 5; i++) {
+        await n.page.mouse.wheel(0, 1000);
+        await n.page.waitForTimeout(300);
+      }
+    },
+  },
+
+  // The add-workspace dialog opens from the sidebar's button; the native
+  // client's sidebar has none yet, so it opens it by trizanoWorkspace
+  // (native/app/workspace/parity.go). With one machine online, both go
+  // straight to its directories, at its home.
+  {
+    name: "workspace-add",
+    title: "添加工作区对话框，机器的主目录",
+    web: addWorkspace,
+    native: addWorkspaceNative,
+  },
+  {
+    name: "workspace-filter",
+    title: "添加工作区：筛选子目录",
+    web: async (w, size) => {
+      await addWorkspace(w, size);
+      await w.page.getByLabel("筛选子目录").click();
+      await w.type("claude");
+    },
+    native: async (n) => {
+      await addWorkspaceNative(n);
+      await n.click("筛选子目录");
+      await n.type("claude");
+    },
+  },
+  {
+    name: "workspace-nomatch",
+    title: "添加工作区：筛选不到子目录",
+    web: async (w, size) => {
+      await addWorkspace(w, size);
+      await w.page.getByLabel("筛选子目录").click();
+      await w.type("zz");
+      await w.see("没有匹配的子目录");
+    },
+    native: async (n) => {
+      await addWorkspaceNative(n);
+      await n.click("筛选子目录");
+      await n.type("zz");
+      await n.see("没有匹配的子目录");
+    },
+  },
+  {
+    name: "workspace-folder",
+    title: "添加工作区：新建文件夹的表单",
+    web: async (w, size) => {
+      await addWorkspace(w, size);
+      await w.click("新建文件夹");
+      await w.see("创建");
+    },
+    native: async (n) => {
+      await addWorkspaceNative(n);
+      await n.click("新建文件夹");
+      await n.see("创建");
+    },
+  },
+  {
+    name: "workspace-path",
+    title: "添加工作区：编辑路径",
+    web: async (w, size) => {
+      await addWorkspace(w, size);
+      await w.page.getByRole("button", { name: "编辑路径" }).click();
+      await w.see("使用这个目录");
+    },
+    native: async (n) => {
+      await addWorkspaceNative(n);
+      await n.click("编辑路径");
+      await n.see("路径");
+    },
+  },
+  {
+    name: "workspace-existing",
+    title: "添加工作区：进入已是工作区的目录",
+    web: async (w, size) => {
+      await addWorkspace(w, size);
+      await w.page.getByRole("button", { name: "编辑路径" }).click();
+      await w.type("~/../repos/demo-app");
+      await w.page.keyboard.press("Enter");
+      await w.see("打开该工作区");
+    },
+    native: async (n) => {
+      await addWorkspaceNative(n);
+      await n.click("编辑路径");
+      await n.type("~/../repos/demo-app");
+      await n.page.keyboard.press("Enter");
+      await n.see("打开该工作区");
+    },
+  },
+  {
+    name: "file-picker-empty",
+    title: "跳转到文件：什么都没输入",
+    web: async (w) => {
+      await w.open("改文件");
+      await w.page.keyboard.press("Control+p");
+      await w.see("输入文件名查找");
+    },
+    native: async (n) => {
+      await n.open("改文件");
+      await n.page.keyboard.press("Control+p");
+      await n.see("输入文件名查找");
+    },
+  },
+  {
+    name: "file-picker",
+    title: "跳转到文件：输入文件名",
+    web: async (w) => {
+      await w.open("改文件");
+      await w.page.keyboard.press("Control+p");
+      await w.page.getByRole("combobox", { name: "按名称查找文件" }).waitFor();
+      await w.type("md");
+      await w.see("notes.md");
+    },
+    native: async (n) => {
+      await n.open("改文件");
+      await n.page.keyboard.press("Control+p");
+      await n.see("按名称查找文件");
+      await n.type("md");
+      await n.see("notes.md");
+    },
+  },
   {
     name: "sidebar-menu",
     title: "侧栏的筛选与分组菜单，打开“分组”",
@@ -178,3 +517,20 @@ export default [
     },
   },
 ];
+
+// addWorkspace opens the web client's add-workspace dialog; narrow, the
+// sidebar with its button is behind a button.
+async function addWorkspace(w, { wide }) {
+  await w.home();
+  if (!wide) await w.page.getByRole("button", { name: "Toggle Sidebar" }).click();
+  await w.page.getByRole("button", { name: "添加工作区", exact: true }).first().click();
+  await w.see("使用这个目录");
+}
+
+async function addWorkspaceNative(n) {
+  await n.home();
+  // The machine's state has come once the list shows its sessions.
+  await n.see("置顶的会话");
+  await n.page.evaluate(() => trizanoWorkspace("add"));
+  await n.see("使用这个目录");
+}
