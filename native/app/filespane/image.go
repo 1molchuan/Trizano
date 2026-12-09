@@ -16,8 +16,8 @@ import (
 func toastMessage(err error) string { return toast.Message(err) }
 
 // loadImage reads and decodes the image a node serves at url (a path of the
-// hub), through the hub with the device's ticket.
-func loadImage(ctx context.Context, act state.Actions, url string) (ui.ImageSource, error) {
+// hub), through the hub with the device's ticket, for c's window.
+func loadImage(ctx context.Context, c *ui.Context, act state.Actions, url string) (ui.ImageSource, error) {
 	hub := act.Hub()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, hub.URL+url, nil)
 	if err != nil {
@@ -35,5 +35,5 @@ func loadImage(ctx context.Context, act state.Actions, url string) (ui.ImageSour
 	if err != nil {
 		return nil, err
 	}
-	return picture.Decode(data)
+	return picture.Decode(c, data)
 }

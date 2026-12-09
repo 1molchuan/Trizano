@@ -330,7 +330,7 @@ func (v *view) image(a *nodev1.Attachment) *ui.Signal[ui.ImageSource] {
 		if err != nil {
 			return err
 		}
-		bm, err = picture.Decode(data)
+		bm, err = picture.Decode(v.c, data)
 		return err
 	}, func(err error) {
 		if err != nil {

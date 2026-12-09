@@ -206,7 +206,7 @@ func (l *Lightbox) load(ctx context.Context, src string) (ui.ImageSource, error)
 	if err != nil {
 		return nil, err
 	}
-	return pic.Decode(data)
+	return pic.Decode(l.c, data)
 }
 
 // fetch reads what src addresses: a data: URL's bytes, a node's file through
