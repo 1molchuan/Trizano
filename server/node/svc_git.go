@@ -206,6 +206,22 @@ func (s gitService) PushBranch(ctx context.Context, req *nodev1.PushBranchReques
 	return &nodev1.PushBranchResponse{Output: out, Status: st}, nil
 }
 
+func (s gitService) BlameFile(ctx context.Context, req *nodev1.BlameFileRequest) (*nodev1.BlameFileResponse, error) {
+	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
+	if err != nil {
+		return nil, err
+	}
+	return git.Blame(ctx, dir, req.Path, req.Rev)
+}
+
+func (s gitService) ReadGitFile(ctx context.Context, req *nodev1.ReadGitFileRequest) (*nodev1.ReadGitFileResponse, error) {
+	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
+	if err != nil {
+		return nil, err
+	}
+	return git.ReadFile(ctx, dir, req.Path, req.Rev)
+}
+
 func (s gitService) ListWorktrees(ctx context.Context, req *nodev1.ListWorktreesRequest) (*nodev1.ListWorktreesResponse, error) {
 	dir, err := s.resolveGitDir(ctx, req.Workspace, "")
 	if err != nil {

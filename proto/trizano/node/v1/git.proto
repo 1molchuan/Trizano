@@ -34,6 +34,13 @@ service GitService {
   // The files a diff touches, without their patches: what GetGitDiff answers
   // for the whole tree, never cut short.
   rpc GetGitDiffSummary(GetGitDiffSummaryRequest) returns (GetGitDiffSummaryResponse);
+  // Who last changed each line of a file: the file on disk, or at rev. Fails
+  // with FAILED_PRECONDITION for a file git does not track yet and for one
+  // over 1 MiB. Lines changed and not committed yet have no commit.
+  rpc BlameFile(BlameFileRequest) returns (BlameFileResponse);
+  // The text of a file as the index or a commit holds it. Fails with
+  // FAILED_PRECONDITION for a file over 1 MiB.
+  rpc ReadGitFile(ReadGitFileRequest) returns (ReadGitFileResponse);
 }
 
 message GitStatus {
@@ -332,4 +339,62 @@ message GetGitDiffSummaryResponse {
   // Sums over files.
   int32 insertions = 2;
   int32 deletions = 3;
+}
+
+message BlameFileRequest {
+  string workspace = 1;
+  string worktree = 2;
+  // Relative to GitStatus.root.
+  string path = 3;
+  // A commit, branch or tag; the file on disk when empty.
+  string rev = 4;
+}
+
+message BlameFileResponse {
+  // Full commit of HEAD when blamed.
+  string head = 1;
+  // Lowercase hex SHA-256 of the bytes blamed, as ReadFile gives it for the
+  // file on disk; the client maps the lines of its buffer onto these.
+  string sha256 = 2;
+  // Runs of lines with one origin, in order, covering the file.
+  repeated BlameRange ranges = 3;
+  // The commits the ranges name, each once.
+  repeated BlameCommit commits = 4;
+}
+
+message BlameRange {
+  // The run's first line, from 0, and how many lines it has.
+  int32 start = 1;
+  int32 count = 2;
+  // The lines are not committed, as when the file is added to the index
+  // only; commit is then 0 and means nothing.
+  bool uncommitted = 3;
+  // Index into BlameFileResponse.commits.
+  int32 commit = 4;
+}
+
+message BlameCommit {
+  string sha = 1;
+  string author = 2;
+  string author_email = 3;
+  google.protobuf.Timestamp author_time = 4;
+  string subject = 5;
+}
+
+message ReadGitFileRequest {
+  string workspace = 1;
+  string worktree = 2;
+  // Relative to GitStatus.root.
+  string path = 3;
+  // A commit, branch or tag, such as "HEAD"; the index when empty.
+  string rev = 4;
+}
+
+message ReadGitFileResponse {
+  // The file is not there: new in the work tree, or HEAD names no commit
+  // yet. Not an error; text is empty.
+  bool exists = 1;
+  // Not UTF-8 text; text is empty.
+  bool binary = 2;
+  string text = 3;
 }

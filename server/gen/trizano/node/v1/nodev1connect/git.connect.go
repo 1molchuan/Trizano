@@ -51,6 +51,10 @@ const (
 	// GitServiceGetGitDiffSummaryProcedure is the procedure name of the GitService's GetGitDiffSummary
 	// RPC.
 	GitServiceGetGitDiffSummaryProcedure = "/trizano.node.v1.GitService/GetGitDiffSummary"
+	// GitServiceBlameFileProcedure is the procedure name of the GitService's BlameFile RPC.
+	GitServiceBlameFileProcedure = "/trizano.node.v1.GitService/BlameFile"
+	// GitServiceReadGitFileProcedure is the procedure name of the GitService's ReadGitFile RPC.
+	GitServiceReadGitFileProcedure = "/trizano.node.v1.GitService/ReadGitFile"
 )
 
 var (
@@ -145,6 +149,20 @@ var (
 			Procedure:  GitServiceGetGitDiffSummaryProcedure,
 		}
 	})
+	gitServiceBlameFileSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("BlameFile"),
+			Procedure:  GitServiceBlameFileProcedure,
+		}
+	})
+	gitServiceReadGitFileSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("ReadGitFile"),
+			Procedure:  GitServiceReadGitFileProcedure,
+		}
+	})
 )
 
 // GitServiceClient is a client for the trizano.node.v1.GitService service.
@@ -170,6 +188,13 @@ type GitServiceClient interface {
 	// The files a diff touches, without their patches: what GetGitDiff answers
 	// for the whole tree, never cut short.
 	GetGitDiffSummary(context.Context, *v1.GetGitDiffSummaryRequest) (*v1.GetGitDiffSummaryResponse, error)
+	// Who last changed each line of a file: the file on disk, or at rev. Fails
+	// with FAILED_PRECONDITION for a file git does not track yet and for one
+	// over 1 MiB. Lines changed and not committed yet have no commit.
+	BlameFile(context.Context, *v1.BlameFileRequest) (*v1.BlameFileResponse, error)
+	// The text of a file as the index or a commit holds it. Fails with
+	// FAILED_PRECONDITION for a file over 1 MiB.
+	ReadGitFile(context.Context, *v1.ReadGitFileRequest) (*v1.ReadGitFileResponse, error)
 }
 
 // NewGitServiceClient constructs a client for the trizano.node.v1.GitService service. Multiple
@@ -201,6 +226,13 @@ type GitServiceHandler interface {
 	// The files a diff touches, without their patches: what GetGitDiff answers
 	// for the whole tree, never cut short.
 	GetGitDiffSummary(context.Context, *v1.GetGitDiffSummaryRequest) (*v1.GetGitDiffSummaryResponse, error)
+	// Who last changed each line of a file: the file on disk, or at rev. Fails
+	// with FAILED_PRECONDITION for a file git does not track yet and for one
+	// over 1 MiB. Lines changed and not committed yet have no commit.
+	BlameFile(context.Context, *v1.BlameFileRequest) (*v1.BlameFileResponse, error)
+	// The text of a file as the index or a commit holds it. Fails with
+	// FAILED_PRECONDITION for a file over 1 MiB.
+	ReadGitFile(context.Context, *v1.ReadGitFileRequest) (*v1.ReadGitFileResponse, error)
 }
 
 // RegisterGitServiceHandler registers svc as the trizano.node.v1.GitService implementation on
@@ -221,6 +253,8 @@ func RegisterGitServiceHandler(server *connect.Server, svc GitServiceHandler) {
 		connect.Method{Spec: gitServiceListWorktreesSpec(), Handler: adapter.listWorktrees},
 		connect.Method{Spec: gitServiceRemoveWorktreeSpec(), Handler: adapter.removeWorktree},
 		connect.Method{Spec: gitServiceGetGitDiffSummarySpec(), Handler: adapter.getGitDiffSummary},
+		connect.Method{Spec: gitServiceBlameFileSpec(), Handler: adapter.blameFile},
+		connect.Method{Spec: gitServiceReadGitFileSpec(), Handler: adapter.readGitFile},
 	)
 }
 
@@ -277,6 +311,14 @@ func (UnimplementedGitServiceHandler) RemoveWorktree(context.Context, *v1.Remove
 
 func (UnimplementedGitServiceHandler) GetGitDiffSummary(context.Context, *v1.GetGitDiffSummaryRequest) (*v1.GetGitDiffSummaryResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.GetGitDiffSummary is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) BlameFile(context.Context, *v1.BlameFileRequest) (*v1.BlameFileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.BlameFile is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) ReadGitFile(context.Context, *v1.ReadGitFileRequest) (*v1.ReadGitFileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.ReadGitFile is not implemented")
 }
 
 type gitServiceClient struct {
@@ -382,6 +424,22 @@ func (c *gitServiceClient) RemoveWorktree(ctx context.Context, req *v1.RemoveWor
 func (c *gitServiceClient) GetGitDiffSummary(ctx context.Context, req *v1.GetGitDiffSummaryRequest) (*v1.GetGitDiffSummaryResponse, error) {
 	var res v1.GetGitDiffSummaryResponse
 	if err := c.client.CallUnary(ctx, gitServiceGetGitDiffSummarySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) BlameFile(ctx context.Context, req *v1.BlameFileRequest) (*v1.BlameFileResponse, error) {
+	var res v1.BlameFileResponse
+	if err := c.client.CallUnary(ctx, gitServiceBlameFileSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) ReadGitFile(ctx context.Context, req *v1.ReadGitFileRequest) (*v1.ReadGitFileResponse, error) {
+	var res v1.ReadGitFileResponse
+	if err := c.client.CallUnary(ctx, gitServiceReadGitFileSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -539,6 +597,30 @@ func (h gitServiceHandler) getGitDiffSummary(ctx context.Context, _ connect.Spec
 		return err
 	}
 	res, err := h.svc.GetGitDiffSummary(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) blameFile(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BlameFileRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BlameFile(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) readGitFile(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ReadGitFileRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ReadGitFile(ctx, &req)
 	if err != nil {
 		return err
 	}
