@@ -49,6 +49,7 @@ func (s fileService) WriteFile(ctx context.Context, req *nodev1.WriteFileRequest
 		return nil, err
 	}
 	fileIndex.Invalidate(dir)
+	s.n.languages.Saved(req.Workspace, res.File.Path, req.Text)
 	return res, nil
 }
 
