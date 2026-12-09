@@ -44,6 +44,8 @@ package sidebar
 // 23. A change in one session remakes no row.
 // 24. An empty list says why, and with no machine offers to add one.
 // 25. An action that fails says what and why.
+// 26. While the sidebar is away, its clocks and pulses draw no frame, and as
+//     it shows again its rows tell the time they would have.
 
 import (
 	"os"
@@ -383,6 +385,22 @@ func TestRowsSayWhatWaitsAndHowLong(t *testing.T) {
 	b.tt.Frame()
 	b.wantNo("2时")
 	b.want("1m 36s")
+}
+
+func TestAwayRowsDrawNothing(t *testing.T) {
+	b := open(t, true, nil)
+	b.want("1m 35s")
+	b.shown.Set(false)
+	b.tt.Frame()
+	frames := b.tt.Stats().Frames
+	b.tt.Advance(3 * time.Second)
+	if n := b.tt.Stats().Frames - frames; n != 0 {
+		t.Errorf("away for 3 s, the sidebar drew %d frames", n)
+	}
+	b.want("1m 35s")
+	b.shown.Set(true)
+	b.tt.Frame()
+	b.want("1m 38s")
 }
 
 func TestRowsShowPlaceAndBranchBySetting(t *testing.T) {

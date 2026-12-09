@@ -352,10 +352,11 @@ func (sb *side) nodeHead(r row) {
 				hint(ui.Text("待更新").Style(badge), func() string { return notices.PendingUpdate(info()) })
 			})
 			ui.Spacer()
-			ui.Show(func() bool { return info().GetState() == hubv1.NodeState_NODE_STATE_CONNECTING }, func() { icon.Spinner(12, "连接中") })
+			// Away, it would turn for no one.
+			ui.Show(func() bool { return info().GetState() == hubv1.NodeState_NODE_STATE_CONNECTING && sb.hooks.Shown() }, func() { icon.Spinner(12, "连接中") })
 			ui.Text("离线").Style(s.Opacity(0.7), s.NoShrink(true)).Hidden(func() bool { return info().GetState() != hubv1.NodeState_NODE_STATE_OFFLINE })
 			if r.agg != model.AggNone {
-				aggregateDot(r.agg)
+				sb.aggregateDot(r.agg)
 			}
 		})
 		polled := health.For(sb.m, sb.act).Poll(n).Health
@@ -412,9 +413,9 @@ var aggregates = map[model.AggregateStatus]struct {
 }
 
 // aggregateDot is the dot of what a folded head holds that is most urgent.
-func aggregateDot(a model.AggregateStatus) ui.Element {
+func (sb *side) aggregateDot(a model.AggregateStatus) ui.Element {
 	g := aggregates[a]
-	box := ui.Box().Style(s.Padding(2), s.NoShrink(true)).Label(g.title).Children(func() { Dot(g.status) })
+	box := ui.Box().Style(s.Padding(2), s.NoShrink(true)).Label(g.title).Children(func() { statusDot(g.status, sb.hooks.Shown) })
 	hint(box, g.title)
 	return box
 }
@@ -450,7 +451,7 @@ func (sb *side) folderHead(r row) {
 				}
 			})
 			if r.agg != model.AggNone {
-				aggregateDot(r.agg).Style(s.Margin(0, 2, 0, 0), s.Dynamic(func() s.Attr {
+				sb.aggregateDot(r.agg).Style(s.Margin(0, 2, 0, 0), s.Dynamic(func() s.Attr {
 					if sb.coarse() {
 						return s.Invisible(true)
 					}
