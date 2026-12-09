@@ -71,6 +71,10 @@ var (
 	// The arrow showing a row's children, over its mark.
 	toggleBox = s.Of(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Direction(s.Horizontal), s.Align(s.Center))
 	toggleBtn = s.Of(s.Width(16), s.Height(16), s.Radius(theme.RadiusSM), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), toneMuted, s.Hover(toneText))
+	// On a touch screen the arrow is apart, before the count: 24 wide and
+	// as high as the line, near the web's touch target (pointer-coarse
+	// makes its 16 a 32 square), within the line's 32.
+	toggleTap = s.Of(s.Width(24), s.Height(32), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), toneMuted, s.Hover(toneText))
 	// The rename field: h-7 rounded-md bg-sidebar px-2 text-sm, ringed.
 	renameRow   = s.Of(s.Height(32), s.Direction(s.Horizontal), s.Align(s.Center))
 	renameField = s.Of(s.Height(28), s.Grow(1), s.MinWidth(0), s.Padding(0, 8), s.Radius(theme.RadiusMD), s.Background(theme.Sidebar), theme.TextSM,
@@ -268,7 +272,15 @@ func (sb *side) sessionLine(r row, depth int) {
 		line.Children(func() {
 			markHover := s.GroupHover(s.Opacity(1))
 			if r.toggle {
-				markHover = s.Of(s.GroupHover(s.Opacity(0)), s.When(sb.coarse, s.Opacity(0)))
+				// The arrow takes the mark's place while the row is hovered
+				// or the arrow has the keyboard; on a touch screen, where
+				// nothing hovers, it shows apart and the mark stays.
+				markHover = s.Dynamic(func() s.Attr {
+					if sb.coarse() {
+						return s.GroupHover(s.Opacity(1))
+					}
+					return s.Of(s.GroupHover(s.Opacity(0)), s.GroupFocusWithin(s.Opacity(0)))
+				})
 			}
 			ui.Box().Style(mark16, s.Opacity(func() float32 {
 				if quiet() {
@@ -311,6 +323,9 @@ func (sb *side) sessionLine(r row, depth int) {
 					})
 				})
 			})
+			if r.toggle {
+				ui.Show(sb.coarse, func() { sb.arrow(r, toggleTap) })
+			}
 			ui.Row().Style(meta, s.Dynamic(func() s.Attr {
 				if confirming.Get() {
 					return s.Invisible(true)
@@ -368,14 +383,10 @@ func (sb *side) sessionLine(r row, depth int) {
 			sb.sessionHint(r, status)
 		})
 		if r.toggle {
-			ui.Row().Style(toggleBox, s.Left(float32(inset+depth*indent))).Children(func() {
-				label := "展开子会话"
-				turn := s.Rotate(0)
-				if r.open {
-					label, turn = "折叠子会话", s.Rotate(90)
-				}
-				ui.ButtonBase().Label(label).Style(toggleBtn, s.Dynamic(sb.hoverOnly)).OnClick(func() { sb.view.SetParentExpanded(se.Key, !r.open) }).
-					Children(func() { icon.Of(icon.ChevronRight, 14).Style(turn) })
+			ui.Show(func() bool { return !sb.coarse() }, func() {
+				ui.Row().Style(toggleBox, s.Left(float32(inset+depth*indent))).Children(func() {
+					sb.arrow(r, s.Of(toggleBtn, s.Dynamic(sb.hoverOnly)))
+				})
 			})
 		}
 		ui.Row().Style(action, s.Dynamic(func() s.Attr {
@@ -404,6 +415,27 @@ func (sb *side) sessionLine(r row, depth int) {
 		})
 	})
 	contextMenu(li, 208, func(m *ui.MenuParts) { sb.sessionMenu(m, se) })
+}
+
+// arrow is the button showing or folding a row's children. The row is made
+// anew as they show or fold: the keyboard that pressed it has its new one.
+func (sb *side) arrow(r row, look s.Attr) {
+	key := r.session.Key
+	label, turn := "展开子会话", s.Rotate(0)
+	if r.open {
+		label, turn = "折叠子会话", s.Rotate(90)
+	}
+	var btn ui.Element
+	btn = ui.ButtonBase().Label(label).Style(look).OnClick(func() {
+		if btn.Focused() {
+			sb.refocus = key
+		}
+		sb.view.SetParentExpanded(key, !r.open)
+	}).Children(func() { icon.Of(icon.ChevronRight, 14).Style(turn) })
+	if sb.refocus == key {
+		sb.refocus = state.SessionKey{}
+		btn.AutoFocus()
+	}
 }
 
 // sessionHint is what a row keeps off its line: its state, place, branch,
