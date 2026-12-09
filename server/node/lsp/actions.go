@@ -28,6 +28,11 @@ import (
 // to; else on disk, written as a person's edit is, unless the file changed
 // since it was read or another client holds other text of it.
 
+// keptActions is how many of a lease's lists of code actions can be applied:
+// the questions a client asks by itself as the caret rests may come between
+// the one the user asked and its doing.
+const keptActions = 4
+
 // errFileOps refuses an edit that would create, rename or delete files,
 // which the node does not offer servers (no resourceOperations).
 var errFileOps = connect.NewError(connect.CodeFailedPrecondition, "这个代码操作要新建、改名或删除文件，Trizano 暂不支持")
@@ -108,7 +113,8 @@ func (m *Manager) CodeActions(ctx context.Context, req *nodev1.CodeActionsReques
 	err = m.do(ctx, func() error {
 		m.lists++
 		res.List = m.lists
-		q.l.actions = &actionList{id: m.lists, d: q.d, r: q.r, version: req.Version, items: items}
+		q.l.actions = append(q.l.actions, &actionList{id: m.lists, d: q.d, r: q.r, version: req.Version, items: items})
+		q.l.actions = q.l.actions[max(0, len(q.l.actions)-keptActions):]
 		return nil
 	})
 	return res, err
@@ -211,8 +217,12 @@ func (m *Manager) ApplyCodeAction(ctx context.Context, req *nodev1.ApplyCodeActi
 		if err != nil {
 			return err
 		}
-		list := l.actions
-		if list == nil || list.id != req.List || list.d != d || list.version != d.version || d.srv.run != list.r || req.Index < 0 || int(req.Index) >= len(list.items) {
+		i := slices.IndexFunc(l.actions, func(a *actionList) bool { return a.id == req.List })
+		if i < 0 {
+			return connect.Errorf(connect.CodeFailedPrecondition, "这组代码操作已经过期")
+		}
+		list := l.actions[i]
+		if list.d != d || list.version != d.version || d.srv.run != list.r || req.Index < 0 || int(req.Index) >= len(list.items) {
 			return connect.Errorf(connect.CodeFailedPrecondition, "这组代码操作已经过期")
 		}
 		if list.r.applying != nil {

@@ -2459,7 +2459,7 @@ type CodeActionsResponse struct {
 	// Those the server prefers first, then as it gave them; none it said are
 	// disabled.
 	Actions []*CodeAction `protobuf:"bytes,1,rep,name=actions,proto3" json:"actions,omitempty"`
-	// Names this list for ApplyCodeAction; only the lease's last list applies.
+	// Names this list for ApplyCodeAction; the lease's last 4 lists apply.
 	List          uint64 `protobuf:"varint,2,opt,name=list,proto3" json:"list,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

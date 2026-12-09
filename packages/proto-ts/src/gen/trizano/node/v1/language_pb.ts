@@ -1119,7 +1119,7 @@ export type CodeActionsResponse = Message<"trizano.node.v1.CodeActionsResponse">
   actions: CodeAction[];
 
   /**
-   * Names this list for ApplyCodeAction; only the lease's last list applies.
+   * Names this list for ApplyCodeAction; the lease's last 4 lists apply.
    *
    * @generated from field: uint64 list = 2;
    */
@@ -1600,7 +1600,7 @@ export const LanguageService: GenService<{
     output: typeof CodeActionsResponseSchema;
   },
   /**
-   * Does an action of the lease's last CodeActions: the node has the server
+   * Does an action of one of the lease's last CodeActions: the node has the server
    * fill it in if it left that for later, lands its edit, then has the
    * server run its command, landing the edits the server asks for meanwhile
    * (workspace/applyEdit). The edits of documents the lease has open come

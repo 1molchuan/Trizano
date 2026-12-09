@@ -182,7 +182,7 @@ type LanguageServiceClient interface {
 	// gave of that range, as it gave them. FAILED_PRECONDITION when the server
 	// offers none (LanguageServerStatus.code_actions).
 	CodeActions(context.Context, *v1.CodeActionsRequest) (*v1.CodeActionsResponse, error)
-	// Does an action of the lease's last CodeActions: the node has the server
+	// Does an action of one of the lease's last CodeActions: the node has the server
 	// fill it in if it left that for later, lands its edit, then has the
 	// server run its command, landing the edits the server asks for meanwhile
 	// (workspace/applyEdit). The edits of documents the lease has open come
@@ -257,7 +257,7 @@ type LanguageServiceHandler interface {
 	// gave of that range, as it gave them. FAILED_PRECONDITION when the server
 	// offers none (LanguageServerStatus.code_actions).
 	CodeActions(context.Context, *v1.CodeActionsRequest) (*v1.CodeActionsResponse, error)
-	// Does an action of the lease's last CodeActions: the node has the server
+	// Does an action of one of the lease's last CodeActions: the node has the server
 	// fill it in if it left that for later, lands its edit, then has the
 	// server run its command, landing the edits the server asks for meanwhile
 	// (workspace/applyEdit). The edits of documents the lease has open come

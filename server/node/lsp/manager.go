@@ -95,13 +95,14 @@ type space struct {
 
 // lease is one client's WatchLanguage stream.
 type lease struct {
-	id      string
-	space   *space
-	enc     PosEncoding
-	out     *outbox
-	opens   map[*document]int
-	list    *completionList
-	actions *actionList
+	id    string
+	space *space
+	enc   PosEncoding
+	out   *outbox
+	opens map[*document]int
+	list  *completionList
+	// actions are its last lists of code actions, the newest last.
+	actions []*actionList
 }
 
 // NewManager starts a manager. settings gives the node's current settings,
