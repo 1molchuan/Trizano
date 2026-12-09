@@ -38,9 +38,10 @@ func TestEveryDeviceSettingHasARow(t *testing.T) {
 			t.Errorf("no row %q for %s", kebab(f.Name), f.Name)
 		}
 	}
-	// The web's 42, and the editor's blame and change marks, which it has not.
-	if n != 44 {
-		t.Errorf("%d device settings, want 44", n)
+	// The web's 42, and the editor's blame and change marks and what closing
+	// an unsaved tab does, which it has not.
+	if n != 45 {
+		t.Errorf("%d device settings, want 45", n)
 	}
 }
 
