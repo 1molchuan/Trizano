@@ -191,6 +191,7 @@ func TestDiagnosticsOfAnotherText(t *testing.T) {
 	b.at(2, 1)
 	b.tt.Type("\n")
 	b.synced()
+	b.until("the server said the text has none", func() bool { return len(b.sp.DiagnosticsOf(mainPath)) == 0 })
 	b.at(1, 1)
 	fixture.SeedDiagnostics(b.act, node, workspace, mainPath, seeded)
 	b.until("the server said it", func() bool { return len(b.sp.DiagnosticsOf(mainPath)) == 1 })

@@ -208,6 +208,8 @@ func (ls *session) diagnostics(ends *lineEnds) {
 	})
 	ends.add(rankProblems, ls.worstOf)
 	ui.Watch(func() int { return st.CursorPos().Line }, func(int, int) { ends.refresh() })
+	// A hover asked for at the caret is of no use once it moved.
+	ui.Watch(st.Selection, func(editor.Selection, editor.Selection) { ls.stopHover() })
 }
 
 // lineDiagnostics are the diagnostics shown on a line, worst first.
