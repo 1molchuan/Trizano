@@ -59,9 +59,12 @@ package session_test
 //     session spent (TestSourcesOutputsAndCost).
 // 22. A change of the title changes the title's text and makes nothing
 //     (TestTitleChangeMakesNothing).
+// 23. While a title is written, its sparkle and its text pulse in the header
+//     and in the sidebar's row (TestTitlePulsesWhileWritten).
 
 import (
 	"context"
+	"image"
 	"os"
 	"slices"
 	"strings"
@@ -623,4 +626,36 @@ func TestTitleChangeMakesNothing(t *testing.T) {
 	if made := e.tt.Stats().Made - before.Made; made != 0 || !e.tt.HasText("改了名字") {
 		t.Fatalf("made %d, texts %q", made, e.tt.Texts())
 	}
+}
+
+func TestTitlePulsesWhileWritten(t *testing.T) {
+	e := open(t, 1200, 800, s1)
+	// The title is told by the node's stream, in the window's own turn.
+	info := proto.Clone(e.info(s1)).(*nodev1.Session)
+	info.TitleGenerating = true
+	e.c.Post(func() { e.m.Session(s1).Info.Set(info) })
+	e.tt.Frame()
+	sparkle, ok := e.tt.Find("正在自动生成标题")
+	if !ok {
+		t.Fatalf("no sparkle in %q", e.tt.Texts())
+	}
+	// The header's sparkle is at its rest, then at half its opacity a second
+	// on.
+	before := e.tt.Image()
+	e.tt.Advance(time.Second)
+	after := e.tt.Image()
+	if sample(before, sparkle) == sample(after, sparkle) {
+		t.Error("the sparkle does not pulse")
+	}
+}
+
+// sample is what the pixels in r add up to.
+func sample(img *image.RGBA, r ui.Rect) (sum uint64) {
+	for y := int(r.Y); y < int(r.Y+r.H); y++ {
+		for x := int(r.X); x < int(r.X+r.W); x++ {
+			c := img.RGBAAt(x, y)
+			sum += uint64(c.R) + uint64(c.G) + uint64(c.B)
+		}
+	}
+	return sum
 }

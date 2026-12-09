@@ -80,12 +80,6 @@ var (
 	termOff = s.Of(termBase, toneMuted)
 )
 
-// titlePulse is the pulse of a title being written, animate-pulse; made as
-// it starts, for none to run while no title is written.
-func titlePulse() s.Attr {
-	return ui.LiveOpacity(ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: time.Second, Value: 0.5}, {At: 2 * time.Second, Value: 1}}, ui.KeyframeOptions{Repeat: ui.RepeatForever, NonMotion: true}))
-}
-
 // said is whether a state is one a person has to act on, said in words at
 // the end of a row; the others show as the dot on its mark.
 func said(st theme.Status) bool { return st >= theme.Waiting && st <= theme.Plan || st == theme.Failed }
@@ -278,7 +272,7 @@ func (sb *side) sessionLine(r row, depth int) {
 			})
 			ui.Column().Style(titleCol).Children(func() {
 				generating := func() bool { return online(n) && !archived() && info().GetTitleGenerating() }
-				ui.Row().Style(titleRow, s.Dynamic(func() s.Attr {
+				ui.Row().Style(titleRow, theme.Pulse(0.8, generating), s.Dynamic(func() s.Attr {
 					var tone s.Attr
 					switch st := status.Get(); {
 					case !online(n) || archived():
@@ -289,9 +283,6 @@ func (sb *side) sessionLine(r row, depth int) {
 						tone = toneMuted
 					default:
 						tone = toneText
-					}
-					if generating() {
-						return s.Of(tone, titlePulse())
 					}
 					return tone
 				})).Children(func() {
