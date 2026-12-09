@@ -32,10 +32,17 @@ type Status struct {
 type Handle struct {
 	// Status is nil while no editor shows.
 	Status *ui.Signal[*Status]
+	// Vim is the status of the Vim mode of the editor shown, nil while the mode
+	// is off or none shows.
+	Vim *ui.Signal[*VimStatus]
 	// Edits counts the changes of the text of the file shown, and is 0 while
 	// none shows.
 	Edits *ui.Signal[uint64]
 	cur   *control
+	// curVim is the Vim mode of the view shown, and vimBar says a status bar
+	// has the place of its command bar.
+	curVim *vimMode
+	vimBar bool
 	// menu opens the status bar's menu of encodings, nil while there is no
 	// status bar; menus tells so, for what offers it.
 	menu  func()
@@ -70,7 +77,7 @@ func Active() *Handle {
 	c := ui.Current()
 	h, ok := handles[c]
 	if !ok {
-		h = &Handle{Status: ui.NewSignalFunc[*Status](nil, func(a, b *Status) bool { return a == b || a != nil && b != nil && *a == *b }), Edits: ui.NewSignal(uint64(0)), menus: ui.NewSignal(false)}
+		h = &Handle{Status: ui.NewSignalFunc[*Status](nil, func(a, b *Status) bool { return a == b || a != nil && b != nil && *a == *b }), Vim: ui.NewSignal[*VimStatus](nil), Edits: ui.NewSignal(uint64(0)), menus: ui.NewSignal(false)}
 		handles[c] = h
 		screen.OnClose(c, func() { handlesMu.Lock(); delete(handles, c); handlesMu.Unlock() })
 	}

@@ -43,8 +43,8 @@ func TestEveryDeviceSettingHasARow(t *testing.T) {
 	// asks, the longest side of an image looked at large, the user's
 	// shortcuts and whether the completions offer snippets, which it has
 	// not.
-	if n != 50 {
-		t.Errorf("%d device settings, want 50", n)
+	if n != 51 {
+		t.Errorf("%d device settings, want 51", n)
 	}
 }
 

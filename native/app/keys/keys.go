@@ -87,6 +87,8 @@ const (
 	ProblemNext     Command = "go.nextProblem"
 	ProblemPrevious Command = "go.previousProblem"
 	LanguageRestart Command = "view.restartLanguageServer"
+	// The editor's Vim mode, which the IDE handles.
+	VimToggle Command = "editor.vimToggle"
 )
 
 // When is where a shortcut works: anywhere, outside a terminal, in one, or
@@ -159,6 +161,7 @@ var Bindings = []Binding{
 	{ProblemNext, "f8", "下一个问题", "转到", InEditor},
 	{ProblemPrevious, "shift+f8", "上一个问题", "转到", InEditor},
 	{LanguageRestart, "", "重启语言服务器", "查看", NotTerminal},
+	{VimToggle, "", "切换 Vim 模式", "编辑", NotTerminal},
 }
 
 // mac is a Mac, where mod is Command: the desktop's, or a browser's there.

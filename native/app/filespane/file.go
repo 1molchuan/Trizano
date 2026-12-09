@@ -132,6 +132,7 @@ func (pn *pane) editorTab(path string, reviewing *ui.Memo[bool], preview func())
 			// The reason is written in the session's composer, which takes the keyboard.
 			pn.c.Post(func() { composer.FocusInput(pn.at()) })
 		},
+		OnClose: func() { pn.closeTabs([]string{path}) },
 		OnUserEdit: func() {
 			pn.ps.SetFileEditMode(pn.wsKey, path, true)
 			if pn.onEdit != nil {

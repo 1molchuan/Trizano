@@ -85,6 +85,9 @@ type Tab struct {
 	OnRejectWithReason func(RejectedHunk)
 	// OnUserEdit is called as the user types in the file.
 	OnUserEdit func()
+	// OnClose closes the tab, as Vim's :q does; it asks about unsaved edits as
+	// closing it otherwise does.
+	OnClose func()
 	// OnCursor gets the caret's line and column, from 1, as the editor shows
 	// and as the caret moves.
 	OnCursor func(line, column int)

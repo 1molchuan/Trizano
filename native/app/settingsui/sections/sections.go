@@ -153,6 +153,7 @@ var Entries = []Entry{
 	{"editor-minimap", "小地图", "ide", []string{"内置编辑器", "小地图", "minimap", "缩略图"}},
 	{"editor-sticky-scroll", "粘性滚动", "ide", []string{"内置编辑器", "粘性滚动", "sticky", "大纲"}},
 	{"editor-blame", "行内 Git blame", "ide", []string{"内置编辑器", "blame", "git", "作者", "提交"}},
+	{"editor-vim", "Vim 模式", "ide", []string{"内置编辑器", "vim", "键位", "普通模式", "插入模式", "modal"}},
 	{"editor-change-marks", "行号旁的改动标记", "ide", []string{"内置编辑器", "改动标记", "git", "色条", "gutter"}},
 	{"ide-discard-backup", "丢弃改动前备份", "ide", []string{"git", "源代码管理", "放弃改动", "丢弃", "备份", "恢复", "保留天数"}},
 	{"ide-close-unsaved", "关闭未保存的标签时", "ide", []string{"内置编辑器", "未保存", "关闭标签", "保存", "放弃", "settings.json"}},
