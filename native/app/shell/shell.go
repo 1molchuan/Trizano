@@ -181,6 +181,11 @@ type Shell interface {
 	// SetUnsaved tells whether any editor has edits that are not saved, as it
 	// changes; the shell asks before the app quits with them.
 	SetUnsaved(bool)
+	// SetSaveAll gives the shell what saves every file with unsaved edits,
+	// nil to take it back: the shell calls it on the main thread, as it asks
+	// to quit with edits not saved and is told to save them first, and done
+	// says which files are still unsaved once every write ended.
+	SetSaveAll(save func(done func(unsaved []string)))
 
 	// CheckUpdate looks for an update; SetAutoUpdate sets the automatic
 	// checks and downloads that are not nil; Restart restarts onto an update

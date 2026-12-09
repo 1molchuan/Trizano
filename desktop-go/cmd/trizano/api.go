@@ -174,6 +174,8 @@ func (s *shell) OpenTerminal(node, terminal string) {
 
 func (s *shell) SetUnsaved(unsaved bool) { s.unsaved.Store(unsaved) }
 
+func (s *shell) SetSaveAll(save func(done func(unsaved []string))) { s.saveAll = save }
+
 func (s *shell) CheckUpdate() {
 	updater.CheckForUpdates()
 	s.notify()

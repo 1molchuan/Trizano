@@ -130,6 +130,8 @@ func (sh *Shell) OpenTerminal(node, terminal string) { sh.call("OpenTerminal "+n
 
 func (sh *Shell) SetUnsaved(unsaved bool) { sh.call("SetUnsaved "+strconv.FormatBool(unsaved), nil) }
 
+func (sh *Shell) SetSaveAll(func(done func(unsaved []string))) { sh.call("SetSaveAll", nil) }
+
 func (sh *Shell) StopLocal() {
 	sh.call("StopLocal", func(st *appshell.State) { st.Endpoint.Running = false })
 }

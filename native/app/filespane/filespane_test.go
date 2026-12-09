@@ -20,8 +20,16 @@ package filespane
 //  6. A tab's menu closes the others or those to its right, and copies the
 //     file's path (TestTabMenu).
 //  7. A file with unsaved edits shows a dot in its tab; closing it asks first,
-//     keeps it when declined and drops the edits when confirmed
-//     (TestUnsavedTabAsksBeforeClosing).
+//     keeps it when cancelled, drops the edits when they are given up
+//     (TestUnsavedTabAsksBeforeClosing) and saves them, then closes, when asked
+//     to (TestClosingAnUnsavedTabCanSaveItFirst); a file that cannot be saved
+//     stays open, with what went wrong
+//     (TestATabThatCannotBeSavedStaysOpenAndSaysSo). Closing several tabs
+//     asks once for all of them (TestClosingSeveralTabsAsksOnceForAllTheirEdits,
+//     TestClosingSeveralTabsCanSaveThemAll); the setting of closing unsaved
+//     tabs answers the question before it is asked
+//     (TestSettingAnswersTheQuestionOfClosingUnsavedTabs); "全部保存"'s keys
+//     save every file with unsaved edits (TestSaveAllSavesEveryFileWithUnsavedEdits).
 //  8. The path row's segments show their folder in the tree; past three
 //     segments the middle folds into "…", whose menu lists them
 //     (TestBreadcrumb).
@@ -405,32 +413,153 @@ func TestTabMenu(t *testing.T) {
 	}
 }
 
-func TestUnsavedTabAsksBeforeClosing(t *testing.T) {
-	r := newRig(t, 1400, 800)
-	r.open("src/main.go")
+// edited opens a file in the editor with a line typed into it: its tab has
+// unsaved edits.
+func (r *rig) edited(path string) {
+	r.t.Helper()
+	r.ps.OpenFile(scopeOf(s1), trizanoWs, path, 0)
+	r.settle()
 	r.click("在编辑器中编辑")
-	if err := r.tt.Focus("src/main.go"); err != nil {
-		t.Fatal(err)
+	if err := r.tt.Focus(path); err != nil {
+		r.t.Fatal(err)
 	}
 	r.tt.Type("// edited\n")
 	r.settle()
+}
+
+// onDisk is a file of the workspace as the node holds it.
+func (r *rig) onDisk(path string) string {
+	text, _ := fixture.File(r.act, "mac-mini", "workspaces/trizano", path)
+	return text
+}
+
+func TestUnsavedTabAsksBeforeClosing(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	r.edited("src/main.go")
 	if rect, ok := r.tt.Find("未保存"); !ok || rect.W == 0 {
 		t.Fatalf("no dot: %v %v", rect, ok)
 	}
 	r.click("关闭 main.go")
-	r.has("放弃对「main.go」的未保存修改？", true)
+	r.has("是否保存对「main.go」的修改？", true)
 	r.tt.Key(0, ui.KeyEscape)
 	r.settle()
+	r.has("是否保存对「main.go」的修改？", false)
 	if len(r.files().Tabs) != 1 {
-		t.Fatal("declined, the tab closed")
+		t.Fatal("cancelled, the tab closed")
 	}
 	r.click("关闭 main.go")
-	r.click("放弃并关闭")
+	r.click("放弃")
 	if len(r.files().Tabs) != 0 {
 		t.Fatalf("files %+v", r.files())
 	}
-	if text, _ := fixture.File(r.act, "mac-mini", "workspaces/trizano", "src/main.go"); strings.Contains(text, "edited") {
+	if strings.Contains(r.onDisk("src/main.go"), "edited") {
 		t.Fatal("the edit was saved")
+	}
+}
+
+func TestClosingAnUnsavedTabCanSaveItFirst(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	r.edited("src/main.go")
+	r.click("关闭 main.go")
+	r.click("保存")
+	if len(r.files().Tabs) != 0 || !strings.Contains(r.onDisk("src/main.go"), "edited") {
+		t.Fatalf("files %+v, disk %q", r.files(), r.onDisk("src/main.go"))
+	}
+}
+
+func TestATabThatCannotBeSavedStaysOpenAndSaysSo(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	r.edited("src/main.go")
+	fixture.SetFile(r.act, "mac-mini", "workspaces/trizano", "src/main.go", "changed elsewhere\n")
+	r.settle()
+	r.click("关闭 main.go")
+	r.click("保存")
+	r.has("「main.go」未能保存", true)
+	if len(r.files().Tabs) != 1 || r.files().Active != "src/main.go" || r.onDisk("src/main.go") != "changed elsewhere\n" {
+		t.Fatalf("files %+v, disk %q", r.files(), r.onDisk("src/main.go"))
+	}
+}
+
+// editedThree opens three files, the first two with unsaved edits.
+func (r *rig) editedThree() {
+	r.edited("src/main.go")
+	r.edited("src/long.go")
+	r.ps.OpenFile(scopeOf(s1), trizanoWs, "README.md", 0)
+	r.settle()
+}
+
+func TestClosingSeveralTabsAsksOnceForAllTheirEdits(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	r.editedThree()
+	if err := r.tt.RightClick("README.md"); err != nil {
+		t.Fatal(err)
+	}
+	r.click("关闭其他")
+	r.has("是否保存 2 个文件的修改？", true)
+	r.has("src/main.go", true)
+	r.has("src/long.go", true)
+	r.tt.Key(0, ui.KeyEscape)
+	r.settle()
+	if len(r.files().Tabs) != 3 {
+		t.Fatalf("cancelled, files %+v", r.files())
+	}
+	if err := r.tt.RightClick("README.md"); err != nil {
+		t.Fatal(err)
+	}
+	r.click("关闭其他")
+	r.click("全部放弃")
+	if f := r.files(); len(f.Tabs) != 1 || f.Tabs[0] != "README.md" || strings.Contains(r.onDisk("src/main.go"), "edited") {
+		t.Fatalf("files %+v", f)
+	}
+}
+
+func TestClosingSeveralTabsCanSaveThemAll(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	r.editedThree()
+	if err := r.tt.RightClick("README.md"); err != nil {
+		t.Fatal(err)
+	}
+	r.click("关闭其他")
+	r.click("全部保存")
+	if f := r.files(); len(f.Tabs) != 1 || !strings.Contains(r.onDisk("src/main.go"), "edited") || !strings.Contains(r.onDisk("src/long.go"), "edited") {
+		t.Fatalf("files %+v", f)
+	}
+}
+
+func TestSettingAnswersTheQuestionOfClosingUnsavedTabs(t *testing.T) {
+	for _, c := range []struct {
+		way   settings.CloseUnsaved
+		saved bool
+	}{{settings.CloseSave, true}, {settings.CloseDiscard, false}} {
+		r := newRig(t, 1400, 800)
+		r.open()
+		r.set.IDECloseUnsaved.Set(c.way)
+		t.Cleanup(func() { r.set.IDECloseUnsaved.Set(settings.CloseAsk) })
+		r.edited("src/main.go")
+		r.click("关闭 main.go")
+		r.has("是否保存对「main.go」的修改？", false)
+		if len(r.files().Tabs) != 0 || strings.Contains(r.onDisk("src/main.go"), "edited") != c.saved {
+			t.Fatalf("%s: files %+v, disk %q", c.way, r.files(), r.onDisk("src/main.go"))
+		}
+	}
+}
+
+func TestSaveAllSavesEveryFileWithUnsavedEdits(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	r.editedThree()
+	r.tt.Key(ui.Ctrl|ui.Alt, ui.KeyS)
+	r.settle()
+	if !strings.Contains(r.onDisk("src/main.go"), "edited") || !strings.Contains(r.onDisk("src/long.go"), "edited") || r.tt.HasText("未保存") {
+		t.Fatalf("disk %q, %q", r.onDisk("src/main.go"), r.onDisk("src/long.go"))
+	}
+	if len(r.files().Tabs) != 3 {
+		t.Fatalf("files %+v", r.files())
 	}
 }
 

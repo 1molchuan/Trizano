@@ -106,6 +106,7 @@ func Host(m *state.App, act state.Actions, hooks Hooks) *Files {
 	hosts[m] = f
 	hostsMu.Unlock()
 	panes.Register(layout.Files, f.view)
+	f.hostClose()
 	// What was listed of a hub is no more as the model resets; what a node
 	// tells it took its whole state again leaves its folders to list again.
 	ui.Watch(m.Epoch.Get, func(int, int) { f.reset() })

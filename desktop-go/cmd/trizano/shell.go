@@ -91,10 +91,16 @@ type shell struct {
 	// unsaved says an editor has edits that are not saved; it is set on the
 	// main thread, and read by the update that waits for the tasks too.
 	unsaved atomic.Bool
-	// discard asks whether to quit with them, which tests replace; asking
-	// is true while it does, on the main thread.
-	discard      func() bool
-	asking       bool
+	// ask asks what to do with them, which tests replace; asking is true
+	// while it does, on the main thread.
+	ask    func() quitAnswer
+	asking bool
+	// saveAll is what the window saves them with (SetSaveAll), set and called
+	// on the main thread; saveFailed tells which files could not be saved
+	// and quit quits again once they were, which tests replace.
+	saveAll      func(done func(unsaved []string))
+	saveFailed   func(unsaved []string)
+	quit         func()
 	shutdownOnce sync.Once
 }
 

@@ -62,7 +62,7 @@ func main() {
 	}))
 
 	s := &shell{updateLabel: "检查更新…", updateEnabled: true, dataDir: dataDir, render: render}
-	s.show, s.discard = s.showWindow, confirmDiscard
+	s.show, s.ask, s.saveFailed, s.quit = s.showWindow, askUnsaved, showUnsaved, mygo.App.Quit
 	exitCode := 0
 
 	// The window is never destroyed: closing it hides it, and the process
@@ -206,13 +206,30 @@ func (s *shell) closeMain(e *mygo.CloseEvent, hide func()) {
 	}
 }
 
+// quitAnswer is what the person says of the edits that are not saved as the
+// app quits.
+type quitAnswer int
+
+const (
+	quitCancel quitAnswer = iota
+	quitDiscard
+	quitSave
+)
+
 // beforeQuit is what a quit goes through, whether the tray's, the menu's or
 // an update's: first the edits that are not saved, then the tasks that run.
 func (s *shell) beforeQuit(e *mygo.QuitEvent) {
 	// The system ends the session whatever is asked.
 	if !e.SessionEnding && s.unsaved.Load() {
-		// The dialog keeps the loop going, so a second quit may come in.
-		if s.asking || !s.discardEdits() {
+		switch s.answer() {
+		case quitDiscard:
+		case quitSave:
+			// The quit goes on, if they are all saved, as a quit of its own.
+			e.PreventDefault()
+			s.show()
+			s.saveThenQuit()
+			return
+		default:
 			e.PreventDefault()
 			s.explicitQuit.Store(false)
 			s.show()
@@ -225,24 +242,68 @@ func (s *shell) beforeQuit(e *mygo.QuitEvent) {
 	s.quitting = true
 }
 
-// discardEdits asks whether to quit with the edits that are not saved.
-func (s *shell) discardEdits() bool {
+// answer asks what to do with the edits that are not saved. The dialog keeps
+// the loop going, so a second quit may come in: it is a refusal.
+func (s *shell) answer() quitAnswer {
+	if s.asking {
+		return quitCancel
+	}
 	s.asking = true
 	defer func() { s.asking = false }()
-	return s.discard()
+	return s.ask()
 }
 
-// confirmDiscard is the dialog of that question.
-func confirmDiscard() bool {
+// saveThenQuit has the window save every file with edits not saved, and quits
+// once they all are; with some that could not be, the app stays and says which.
+func (s *shell) saveThenQuit() {
+	s.saveAll(func(unsaved []string) {
+		if len(unsaved) > 0 {
+			s.explicitQuit.Store(false)
+			s.saveFailed(unsaved)
+			return
+		}
+		s.quit()
+	})
+}
+
+// askUnsaved is the dialog of that question: saving first is the default.
+func askUnsaved() quitAnswer {
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Type:          mygo.MessageWarning,
-		Title:         "有未保存的修改，仍要退出吗？",
-		Message:       "退出后，未保存的编辑内容将会丢失。",
-		Buttons:       []string{"退出", "取消"},
-		DefaultButton: 1,
-		CancelButton:  1,
+		Title:         "有未保存的修改，要先保存再退出吗？",
+		Message:       "选择“不保存退出”，未保存的编辑内容将会丢失。",
+		Buttons:       []string{"全部保存后退出", "不保存退出", "取消"},
+		DefaultButton: 0,
+		CancelButton:  2,
 	})
-	return err == nil && res.Button == 0
+	switch {
+	case err != nil:
+		return quitCancel
+	case res.Button == 0:
+		return quitSave
+	case res.Button == 1:
+		return quitDiscard
+	}
+	return quitCancel
+}
+
+// maxListed is how many files showUnsaved names: a dialog of a few lines, and
+// the window has the rest.
+const maxListed = 8
+
+// showUnsaved says which files could not be saved, so that the app stays.
+func showUnsaved(unsaved []string) {
+	listed := unsaved[:min(len(unsaved), maxListed)]
+	text := strings.Join(listed, "\n")
+	if len(unsaved) > len(listed) {
+		text += fmt.Sprintf("\n……共 %d 个", len(unsaved))
+	}
+	mygo.Dialog.Message(mygo.MessageOptions{
+		Type:    mygo.MessageWarning,
+		Title:   "有文件未能保存，已取消退出",
+		Message: text + "\n\n这些标签已保留，请在编辑器里处理后再退出。",
+		Buttons: []string{"好"},
+	})
 }
 
 // showWindow shows and focuses the main window.

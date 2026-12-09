@@ -27,7 +27,7 @@ func (w *window) welcomeCommands() []IdeCommand {
 			ToggleMinimap:  func() { w.set.EditorMinimap.Set(!w.set.EditorMinimap.Peek()) },
 			OpenShortcuts:  func() { keys.Run(keys.ShortcutsShow) }, OpenSettings: func() { keys.Run(keys.SettingsOpen) },
 			// Without a project, these do nothing: their commands are disabled.
-			NewFile: func() {}, SaveFile: func() {}, CloseTab: func() {}, CloseAllTabs: func() {}, EditorAction: func(string) {},
+			NewFile: func() {}, SaveFile: func() {}, SaveAllFiles: func() {}, CloseTab: func() {}, CloseAllTabs: func() {}, EditorAction: func(string) {},
 			ShowView: func(keys.IdeView) {}, ToggleSidebar: func() {}, TogglePanel: func() {}, ToggleAux: func() {},
 			ToggleMarkdownPreview: func() {}, NavBack: func() {}, NavForward: func() {}, OpenFilePicker: func() {},
 			RunFileScript: func(*nodev1.ProjectScript) {}, RunWorkspaceScript: func(*nodev1.ProjectScript) {}, NewTerminal: func() {}, OpenSettingsJSON: func() {},
@@ -63,6 +63,7 @@ func (b *bench) buildCommands() []IdeCommand {
 		Actions: keys.IdeActions{
 			NewFile: b.newFile, OpenProject: func() { b.picking.Set(true) }, OpenFolder: b.addWorkspace,
 			SaveFile:      func() { b.part.Save() },
+			SaveAllFiles:  func() { keys.Run(keys.FileSaveAll) },
 			CloseTab:      func() { b.part.CloseTabs([]string{active}) },
 			CloseAllTabs:  b.part.CloseAll,
 			EditorAction:  h.Trigger,

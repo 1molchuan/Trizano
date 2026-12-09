@@ -43,6 +43,7 @@ const (
 	PaletteToggle  Command = "palette.toggle"
 	FilePicker     Command = "file.picker"
 	FileSave       Command = "file.save"
+	FileSaveAll    Command = "file.saveAll"
 	FileRun        Command = "file.run"
 	SettingsOpen   Command = "settings.open"
 	ShortcutsShow  Command = "shortcuts.show"
@@ -124,6 +125,7 @@ var Bindings = []Binding{
 	{SplitDown, "mod+alt+shift+d", "向下分屏", "窗格", NotTerminal},
 	{SplitClose, "mod+alt+x", "关闭当前面板", "窗格", NotTerminal},
 	{FileSave, "mod+s", "保存当前文件", "窗格", NotTerminal},
+	{FileSaveAll, "mod+alt+s", "保存全部文件", "窗格", NotTerminal},
 	{FileRun, "mod+r", "运行当前文件脚本", "窗格", NotTerminal},
 	{ComposerModel, "mod+shift+m", "模型选择器", "输入框", NotTerminal},
 	{ComposerMode, "mod+shift+a", "权限模式", "输入框", NotTerminal},
@@ -210,35 +212,45 @@ func Match(ev ui.KeyEvent, keys string) bool {
 var (
 	macSymbols = map[string]string{"mod": "⌘", "ctrl": "⌃", "alt": "⌥", "shift": "⇧", "meta": "⌘"}
 	names      = map[string]string{"mod": "Ctrl", "ctrl": "Ctrl", "alt": "Alt", "shift": "Shift", "meta": "Win"}
-	keyNames   = map[string]string{"arrowleft": "←", "arrowright": "→", "arrowup": "↑", "arrowdown": "↓"}
+	keyNames   = map[string]string{"arrowleft": "←", "arrowright": "→", "arrowup": "↑", "arrowdown": "↓", "pageup": "PageUp", "pagedown": "PageDown"}
 )
 
 // Caps is the keys as caps: ["⌘", "⇧", "["] on a Mac, ["Ctrl", "Shift", "["]
-// elsewhere.
+// elsewhere; a chord, its keys with a space, is the caps of its keys one
+// after the other.
 func Caps(keys string) []string {
-	parts := strings.Split(keys, "+")
-	key := parts[len(parts)-1]
-	symbols := names
-	if mac {
-		symbols = macSymbols
-	}
 	var out []string
-	for _, p := range parts[:len(parts)-1] {
-		out = append(out, symbols[p])
+	for _, chord := range strings.Fields(keys) {
+		parts := strings.Split(chord, "+")
+		key := parts[len(parts)-1]
+		symbols := names
+		if mac {
+			symbols = macSymbols
+		}
+		for _, p := range parts[:len(parts)-1] {
+			out = append(out, symbols[p])
+		}
+		name, ok := keyNames[key]
+		if !ok {
+			name = strings.ToUpper(key[:1]) + key[1:]
+		}
+		out = append(out, name)
 	}
-	name, ok := keyNames[key]
-	if !ok {
-		name = strings.ToUpper(key[:1]) + key[1:]
-	}
-	return append(out, name)
+	return out
 }
 
-// Label is the keys as "⌘⇧[" on a Mac and "Ctrl+Shift+[" elsewhere.
+// Label is the keys as "⌘⇧[" on a Mac and "Ctrl+Shift+[" elsewhere; the keys
+// of a chord are told apart by a space.
 func Label(keys string) string {
-	if mac {
-		return strings.Join(Caps(keys), "")
+	chords := strings.Fields(keys)
+	for i, chord := range chords {
+		if mac {
+			chords[i] = strings.Join(Caps(chord), "")
+		} else {
+			chords[i] = strings.Join(Caps(chord), "+")
+		}
 	}
-	return strings.Join(Caps(keys), "+")
+	return strings.Join(chords, " ")
 }
 
 // editorKeys are left to an editor with the focus: find and replace,
