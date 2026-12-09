@@ -74,6 +74,7 @@ var ideEntries = []jsonEntry{
 	boolEntry("ide.auxDefaultVisible", func(s *Settings) *Setting[bool] { return s.IDEAuxDefaultVisible }),
 	boolEntry("ide.panelDefaultVisible", func(s *Settings) *Setting[bool] { return s.IDEPanelDefaultVisible }),
 	enumEntry("ide.closeUnsaved", func(s *Settings) *Setting[CloseUnsaved] { return s.IDECloseUnsaved }),
+	boolEntry("explorer.confirmDelete", func(s *Settings) *Setting[bool] { return s.IDEConfirmFileDelete }),
 	{key: "editor.tabSize",
 		show: func(s *Settings) any { return s.EditorTabSize.Peek() },
 		parse: func(s *Settings, raw json.RawMessage) (func(), error) {

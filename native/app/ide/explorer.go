@@ -38,10 +38,19 @@ func (b *bench) newFile() {
 // explorer is the workspace's files: its tree under a row of its name, and
 // the path of a new file where one is asked for (ExplorerView).
 func (b *bench) explorer() {
+	// folder says the path asked for is of a folder.
+	folder := ui.NewSignal(false)
+	ui.Watch(b.creating.Get, func(now, _ *string) {
+		if now == nil {
+			folder.Set(false)
+		}
+	})
 	viewHeader("资源管理器", func() {
-		viewButton(icon.FilePlus, "新建文件", b.newFile)
+		viewButton(icon.FilePlus, "新建文件", func() { folder.Set(false); b.newFile() })
+		viewButton(icon.FolderPlus, "新建文件夹", func() { folder.Set(true); b.newFile() })
 		viewButton(icon.RefreshCw, "刷新", func() { b.files.Refresh(b.wsKey) })
 		viewButton(icon.ChevronsDownUp, "全部折叠", func() { b.files.CollapseAll(b.wsKey) })
+		b.explorerMenu()
 	})
 	ui.Row().Style(rootName).Tooltip(b.ws.Peek().GetPath()).Children(func() {
 		ui.Text(func() string { return strings.ToUpper(b.ws.Get().GetTitle()) }).Style(oneLine)
@@ -51,8 +60,17 @@ func (b *bench) explorer() {
 			return
 		}
 		path := ui.NewSignal(*dir)
-		ui.TextInputBase(path).Placeholder("新文件的路径，如 src/main.ts").OnSubmit(func() {
-			b.createFile(strings.TrimLeft(strings.TrimSpace(path.Peek()), "/"))
+		ui.TextInputBase(path).Placeholder(func() string {
+			if folder.Peek() {
+				return "新文件夹的路径，如 src/utils"
+			}
+			return "新文件的路径，如 src/main.ts"
+		}()).OnSubmit(func() {
+			if p := strings.TrimLeft(strings.TrimSpace(path.Peek()), "/"); folder.Peek() {
+				b.createFolder(p)
+			} else {
+				b.createFile(p)
+			}
 		}).Label("新文件的路径").OnKey(func(k ui.KeyEvent) bool {
 			if k.Key == ui.KeyEscape {
 				b.creating.Set(nil)

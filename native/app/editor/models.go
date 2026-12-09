@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/1molchuan/trizano/native/app/lsp"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -103,6 +104,11 @@ type Entry struct {
 	// marks is what the file's git is, once a plain editor looked.
 	marks *fileGit
 	used  int
+	// doc is the file in its workspace's language session, once a plain
+	// editor opened it; trailing is what shows at the end of its caret's
+	// line.
+	doc      *lsp.Doc
+	trailing string
 }
 
 // indentation is the size of a tab and whether indenting inserts spaces.
@@ -210,6 +216,7 @@ func (p *Models) register(e *Entry) *Entry {
 		}
 		if oldest != nil {
 			delete(p.entries, modelKey(oldest.WsKey, oldest.Path))
+			oldest.closeDoc()
 		}
 	}
 	p.tick++
@@ -318,8 +325,9 @@ func (p *Models) OnSaved(fn func(wsKey, path string)) (stop func()) {
 
 // Close drops the file's buffer and what was not saved of it.
 func (p *Models) Close(wsKey, path string) {
-	if _, ok := p.entries[modelKey(wsKey, path)]; ok {
+	if e, ok := p.entries[modelKey(wsKey, path)]; ok {
 		delete(p.entries, modelKey(wsKey, path))
+		e.closeDoc()
 		p.emit()
 	}
 }
@@ -499,5 +507,13 @@ func (p *Models) saveEach(es []*Entry, done func(unsaved []string, err error)) {
 				done(left, first)
 			}
 		})
+	}
+}
+
+// closeDoc closes the file in its language session, as it leaves the pool.
+func (e *Entry) closeDoc() {
+	if e.doc != nil {
+		e.doc.Close()
+		e.doc = nil
 	}
 }

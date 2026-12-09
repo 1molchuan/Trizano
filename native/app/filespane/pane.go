@@ -88,6 +88,8 @@ type pane struct {
 	// of the row they are over.
 	dropping *ui.Signal[bool]
 	dropDir  *ui.Signal[string]
+	// treeRoot is the tree, which takes the keyboard back as a rename ends.
+	treeRoot ui.Element
 	// rendered is the Markdown file the preview shows rendered, nil with
 	// none.
 	rendered *ui.Signal[*Rendered]

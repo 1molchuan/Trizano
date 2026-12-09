@@ -140,6 +140,13 @@ type view struct {
 	reveals int // the RevealHunk taken
 	// pendingHunk asks the review to show its first change once it has one.
 	pendingHunk bool
+
+	// ends is the end of the caret's line of the plain editor shown, and
+	// blameDetail the hover of its commit, nil without blame; lang is its
+	// language service, nil for none.
+	ends        *lineEnds
+	blameDetail func(line int) string
+	lang        *session
 }
 
 // View shows a file of a workspace: read from the node, or from the pool

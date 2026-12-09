@@ -40,7 +40,7 @@ func (p *page) discardBackup() {
 		}
 		return n
 	}
-	p.section("", "源代码管理", func() { p.personalizeAmong(days.nodes, open, count) }, func() {
+	p.section("", "源代码管理", func() { p.personalizeAmong("源代码管理", days.nodes, open, count) }, func() {
 		ui.Show(func() bool { return len(days.nodes()) == 0 }, func() { empty("没有在线的、支持这项的机器") }, func() {
 			p.backupRow("ide-discard-backup", "丢弃改动前备份", "放弃改动或删除未跟踪文件前，先把它们备份在这台机器上，保留期内可在“恢复已丢弃的文件”里找回。",
 				"", days.common, days.setAll, nil)

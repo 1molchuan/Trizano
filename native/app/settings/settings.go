@@ -42,6 +42,8 @@
 //	blame at its end)
 //	editorChangeMarks → EditorChangeMarks (nor this one: the marks of the
 //	lines changed against the index, beside the line numbers)
+//	editorLanguageServices → EditorLanguageServices (nor this one: whether
+//	the IDE asks the nodes' language servers about its files)
 //	ideActivityBarLocation → IDEActivityBarLocation
 //	ideSideBarLocation → IDESideBarLocation
 //	ideStatusBarVisible → IDEStatusBarVisible
@@ -50,6 +52,10 @@
 //	idePanelDefaultVisible → IDEPanelDefaultVisible
 //	ideCloseUnsaved → IDECloseUnsaved (the web has no such setting: what
 //	closing a tab with unsaved edits does)
+//	ideConfirmFileDelete → IDEConfirmFileDelete (nor this one: whether deleting in
+//	the file tree asks first)
+//	idePreviewImageSide → IDEPreviewImageSide (nor this one: the longest side
+//	of an image looked at large)
 //	editor → Editor                        editorHosts → EditorHosts
 //	keybindings → Keybindings (nor this one: the user's changes to the
 //	shortcuts, VS Code's keybindings.json, [{"key","command","when"}])
@@ -110,6 +116,9 @@ type (
 	Scrollback int
 	// TabSize is the spaces of an editor's tab.
 	TabSize int
+	// ImageSide is the longest side, in pixels, an image looked at large is
+	// decoded to, which a larger one is shrunk to; 0 is no limit.
+	ImageSide int
 )
 
 const (
@@ -274,6 +283,7 @@ type Settings struct {
 	EditorStickyScroll     *Setting[bool]
 	EditorBlame            *Setting[bool]
 	EditorChangeMarks      *Setting[bool]
+	EditorLanguageServices *Setting[bool]
 	IDEActivityBarLocation *Setting[ActivityBarLocation]
 	IDESideBarLocation     *Setting[SideBarLocation]
 	IDEStatusBarVisible    *Setting[bool]
@@ -281,6 +291,8 @@ type Settings struct {
 	IDEAuxDefaultVisible   *Setting[bool]
 	IDEPanelDefaultVisible *Setting[bool]
 	IDECloseUnsaved        *Setting[CloseUnsaved]
+	IDEConfirmFileDelete   *Setting[bool]
+	IDEPreviewImageSide    *Setting[ImageSide]
 	// Editor is the editor "open in editor" starts.
 	Editor *Setting[Editor]
 	// EditorHosts maps a node id to the host name this device's ssh config
@@ -354,6 +366,7 @@ func New(st *store.Store) *Settings {
 	s.EditorStickyScroll = add(s, "editorStickyScroll", true)
 	s.EditorBlame = add(s, "editorBlame", true)
 	s.EditorChangeMarks = add(s, "editorChangeMarks", true)
+	s.EditorLanguageServices = add(s, "editorLanguageServices", true)
 	s.IDEActivityBarLocation = add(s, "ideActivityBarLocation", BarTop, BarTop, BarDefault, BarHidden)
 	s.IDESideBarLocation = add(s, "ideSideBarLocation", SideLeft, SideLeft, SideRight)
 	s.IDEStatusBarVisible = add(s, "ideStatusBarVisible", true)
@@ -361,6 +374,10 @@ func New(st *store.Store) *Settings {
 	s.IDEAuxDefaultVisible = add(s, "ideAuxDefaultVisible", true)
 	s.IDEPanelDefaultVisible = add(s, "idePanelDefaultVisible", false)
 	s.IDECloseUnsaved = add(s, "ideCloseUnsaved", CloseAsk, CloseAsk, CloseSave, CloseDiscard)
+	s.IDEConfirmFileDelete = add(s, "ideConfirmFileDelete", true)
+	// 4096 holds a 12-megapixel photo whole and costs 64 MB decoded; 8192 holds a
+	// 50-megapixel one (256 MB); 2048 is for a machine short of memory.
+	s.IDEPreviewImageSide = add[ImageSide](s, "idePreviewImageSide", 4096, 2048, 4096, 8192, 0)
 	s.Editor = add(s, "editor", EditorVSCode, EditorVSCode, EditorCursor, EditorWindsurf, EditorVSCodeInsiders, EditorZed)
 	s.EditorHosts = declare(s, "editorHosts", map[string]string{}, maps.Equal)
 	s.Keybindings = declare(s, "keybindings", []Keybinding(nil), slices.Equal)

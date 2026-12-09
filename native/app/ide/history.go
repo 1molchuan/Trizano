@@ -42,6 +42,14 @@ func (s Stack) Push(loc Location) Stack {
 			}
 		}
 	}
+	return s.jump(loc)
+}
+
+// jump pushes a place, however near the last, and drops what was forward.
+func (s Stack) jump(loc Location) Stack {
+	if s.Index >= 0 && s.Entries[s.Index] == loc {
+		return s
+	}
 	next := append(append([]Location(nil), s.Entries[:s.Index+1]...), loc)
 	if len(next) > maxLocations {
 		next = next[len(next)-maxLocations:]
@@ -102,6 +110,42 @@ func sameEntries(a, b Stack) bool {
 func (h *History) Record(wsKey string, loc Location) {
 	s := h.of(wsKey)
 	s.Set(s.Peek().Push(loc))
+}
+
+// Jump records a place gone to on purpose, as a definition: a place of its
+// own, however near the last.
+func (h *History) Jump(wsKey string, loc Location) {
+	s := h.of(wsKey)
+	s.Set(s.Peek().jump(loc))
+}
+
+// Moved makes the places follow files renamed or moved (rebase gives the path a
+// file is at now, "" for one deleted, ok false for one that stayed): the
+// places of deleted files go.
+func (h *History) Moved(wsKey string, rebase func(path string) (string, bool)) {
+	sig := h.of(wsKey)
+	st := sig.Peek()
+	var entries []Location
+	index := st.Index
+	for i, loc := range st.Entries {
+		to, ok := rebase(loc.Path)
+		if ok && to == "" {
+			if i <= st.Index {
+				index--
+			}
+			continue
+		}
+		if ok {
+			loc.Path = to
+		}
+		entries = append(entries, loc)
+	}
+	if len(entries) == 0 {
+		index = -1
+	} else {
+		index = max(index, 0)
+	}
+	sig.Set(Stack{entries, index})
 }
 
 // Back and Forward step the workspace's history, returning the place to go

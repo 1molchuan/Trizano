@@ -13,6 +13,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/panes"
+	"github.com/1molchuan/trizano/native/app/picture"
 	"github.com/1molchuan/trizano/native/app/theme"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -291,7 +292,11 @@ func (pn *pane) textView(path string, source func() bool, text func() string, re
 // lightbox on a click (ImagePreview).
 func (pn *pane) imageView(src func() string, name, download string) {
 	box := markdown.NewLightbox(pn.p.Act)
-	loaded := ui.NewAsync(src, func(ctx context.Context, u string) (ui.ImageSource, error) { return loadImage(ctx, pn.c, pn.p.Act, u) })
+	// What is set as the file opens; a changed setting is for the next.
+	side := int(pn.set.IDEPreviewImageSide.Peek())
+	loaded := ui.NewAsync(src, func(ctx context.Context, u string) (*picture.Picture, error) {
+		return loadImage(ctx, pn.c, pn.p.Act, u, side)
+	})
 	ui.Errored(func(err error, _ func()) {
 		panes.Empty(icon.ImageOff, errorWords(err), "", nil)
 	}, func() {
@@ -302,7 +307,7 @@ func (pn *pane) imageView(src func() string, name, download string) {
 				box.Show(&markdown.Preview{Src: src(), Image: loaded.Get(), Title: name, Download: download})
 			}).Children(func() {
 				// At its own size, as large as the pane lets it be.
-				ui.Image(loaded).Fit(ui.Contain).Style(s.MaxWidth(s.Percent(100)), s.MaxHeight(s.Percent(100))).Label(name)
+				ui.Image(func() ui.ImageSource { return loaded.Get().Source }).Fit(ui.Contain).Style(s.MaxWidth(s.Percent(100)), s.MaxHeight(s.Percent(100))).Label(name)
 			})
 		})
 	})

@@ -40,6 +40,22 @@ const (
 	// FileServiceWriteExternalFileProcedure is the procedure name of the FileService's
 	// WriteExternalFile RPC.
 	FileServiceWriteExternalFileProcedure = "/trizano.node.v1.FileService/WriteExternalFile"
+	// FileServiceRenameFileProcedure is the procedure name of the FileService's RenameFile RPC.
+	FileServiceRenameFileProcedure = "/trizano.node.v1.FileService/RenameFile"
+	// FileServiceMoveFilesProcedure is the procedure name of the FileService's MoveFiles RPC.
+	FileServiceMoveFilesProcedure = "/trizano.node.v1.FileService/MoveFiles"
+	// FileServiceCopyFilesProcedure is the procedure name of the FileService's CopyFiles RPC.
+	FileServiceCopyFilesProcedure = "/trizano.node.v1.FileService/CopyFiles"
+	// FileServiceCountFilesProcedure is the procedure name of the FileService's CountFiles RPC.
+	FileServiceCountFilesProcedure = "/trizano.node.v1.FileService/CountFiles"
+	// FileServiceDeleteFilesProcedure is the procedure name of the FileService's DeleteFiles RPC.
+	FileServiceDeleteFilesProcedure = "/trizano.node.v1.FileService/DeleteFiles"
+	// FileServiceListTrashProcedure is the procedure name of the FileService's ListTrash RPC.
+	FileServiceListTrashProcedure = "/trizano.node.v1.FileService/ListTrash"
+	// FileServiceRestoreFilesProcedure is the procedure name of the FileService's RestoreFiles RPC.
+	FileServiceRestoreFilesProcedure = "/trizano.node.v1.FileService/RestoreFiles"
+	// FileServiceEmptyTrashProcedure is the procedure name of the FileService's EmptyTrash RPC.
+	FileServiceEmptyTrashProcedure = "/trizano.node.v1.FileService/EmptyTrash"
 )
 
 var (
@@ -92,6 +108,62 @@ var (
 			Procedure:  FileServiceWriteExternalFileProcedure,
 		}
 	})
+	fileServiceRenameFileSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_file_proto.Services().ByName("FileService").Methods().ByName("RenameFile"),
+			Procedure:  FileServiceRenameFileProcedure,
+		}
+	})
+	fileServiceMoveFilesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_file_proto.Services().ByName("FileService").Methods().ByName("MoveFiles"),
+			Procedure:  FileServiceMoveFilesProcedure,
+		}
+	})
+	fileServiceCopyFilesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_file_proto.Services().ByName("FileService").Methods().ByName("CopyFiles"),
+			Procedure:  FileServiceCopyFilesProcedure,
+		}
+	})
+	fileServiceCountFilesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_file_proto.Services().ByName("FileService").Methods().ByName("CountFiles"),
+			Procedure:  FileServiceCountFilesProcedure,
+		}
+	})
+	fileServiceDeleteFilesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_file_proto.Services().ByName("FileService").Methods().ByName("DeleteFiles"),
+			Procedure:  FileServiceDeleteFilesProcedure,
+		}
+	})
+	fileServiceListTrashSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_file_proto.Services().ByName("FileService").Methods().ByName("ListTrash"),
+			Procedure:  FileServiceListTrashProcedure,
+		}
+	})
+	fileServiceRestoreFilesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_file_proto.Services().ByName("FileService").Methods().ByName("RestoreFiles"),
+			Procedure:  FileServiceRestoreFilesProcedure,
+		}
+	})
+	fileServiceEmptyTrashSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_file_proto.Services().ByName("FileService").Methods().ByName("EmptyTrash"),
+			Procedure:  FileServiceEmptyTrashProcedure,
+		}
+	})
 )
 
 // FileServiceClient is a client for the trizano.node.v1.FileService service.
@@ -122,6 +194,31 @@ type FileServiceClient interface {
 	// Fails with FAILED_PRECONDITION when the file on disk is not the one the
 	// caller read.
 	WriteExternalFile(context.Context, *v1.WriteExternalFileRequest) (*v1.WriteExternalFileResponse, error)
+	// Renames a file or directory of a workspace within its directory. A name
+	// already taken is ALREADY_EXISTS; nothing is overwritten. A symlink is
+	// renamed itself, not what it leads to.
+	RenameFile(context.Context, *v1.RenameFileRequest) (*v1.RenameFileResponse, error)
+	// Moves files and directories into a directory of the same workspace. One
+	// whose name is taken there makes the whole request ALREADY_EXISTS before
+	// anything moves; a directory into itself is INVALID_ARGUMENT.
+	MoveFiles(context.Context, *v1.MoveFilesRequest) (*v1.MoveFilesResponse, error)
+	// Copies files and directories into a directory of the same workspace, as
+	// "name copy.ext", "name copy 2.ext" when the name is taken there.
+	CopyFiles(context.Context, *v1.CopyFilesRequest) (*v1.CopyFilesResponse, error)
+	// Tells what deleting paths would take along, and for how long it can be
+	// undone.
+	CountFiles(context.Context, *v1.CountFilesRequest) (*v1.CountFilesResponse, error)
+	// Deletes files and directories of a workspace into the node's trash, where
+	// they stay for NodeSettings.trash_retention_days. Any client can restore
+	// them.
+	DeleteFiles(context.Context, *v1.DeleteFilesRequest) (*v1.DeleteFilesResponse, error)
+	// Lists what a workspace's trash holds, newest first.
+	ListTrash(context.Context, *v1.ListTrashRequest) (*v1.ListTrashResponse, error)
+	// Puts trashed entries back where they were deleted from. One whose place
+	// is taken is skipped and said so; nothing is overwritten.
+	RestoreFiles(context.Context, *v1.RestoreFilesRequest) (*v1.RestoreFilesResponse, error)
+	// Removes trashed entries for good.
+	EmptyTrash(context.Context, *v1.EmptyTrashRequest) (*v1.EmptyTrashResponse, error)
 }
 
 // NewFileServiceClient constructs a client for the trizano.node.v1.FileService service. Multiple
@@ -158,6 +255,31 @@ type FileServiceHandler interface {
 	// Fails with FAILED_PRECONDITION when the file on disk is not the one the
 	// caller read.
 	WriteExternalFile(context.Context, *v1.WriteExternalFileRequest) (*v1.WriteExternalFileResponse, error)
+	// Renames a file or directory of a workspace within its directory. A name
+	// already taken is ALREADY_EXISTS; nothing is overwritten. A symlink is
+	// renamed itself, not what it leads to.
+	RenameFile(context.Context, *v1.RenameFileRequest) (*v1.RenameFileResponse, error)
+	// Moves files and directories into a directory of the same workspace. One
+	// whose name is taken there makes the whole request ALREADY_EXISTS before
+	// anything moves; a directory into itself is INVALID_ARGUMENT.
+	MoveFiles(context.Context, *v1.MoveFilesRequest) (*v1.MoveFilesResponse, error)
+	// Copies files and directories into a directory of the same workspace, as
+	// "name copy.ext", "name copy 2.ext" when the name is taken there.
+	CopyFiles(context.Context, *v1.CopyFilesRequest) (*v1.CopyFilesResponse, error)
+	// Tells what deleting paths would take along, and for how long it can be
+	// undone.
+	CountFiles(context.Context, *v1.CountFilesRequest) (*v1.CountFilesResponse, error)
+	// Deletes files and directories of a workspace into the node's trash, where
+	// they stay for NodeSettings.trash_retention_days. Any client can restore
+	// them.
+	DeleteFiles(context.Context, *v1.DeleteFilesRequest) (*v1.DeleteFilesResponse, error)
+	// Lists what a workspace's trash holds, newest first.
+	ListTrash(context.Context, *v1.ListTrashRequest) (*v1.ListTrashResponse, error)
+	// Puts trashed entries back where they were deleted from. One whose place
+	// is taken is skipped and said so; nothing is overwritten.
+	RestoreFiles(context.Context, *v1.RestoreFilesRequest) (*v1.RestoreFilesResponse, error)
+	// Removes trashed entries for good.
+	EmptyTrash(context.Context, *v1.EmptyTrashRequest) (*v1.EmptyTrashResponse, error)
 }
 
 // RegisterFileServiceHandler registers svc as the trizano.node.v1.FileService implementation on
@@ -172,6 +294,14 @@ func RegisterFileServiceHandler(server *connect.Server, svc FileServiceHandler) 
 		connect.Method{Spec: fileServiceSearchContentSpec(), Handler: adapter.searchContent},
 		connect.Method{Spec: fileServiceReadExternalFileSpec(), Handler: adapter.readExternalFile},
 		connect.Method{Spec: fileServiceWriteExternalFileSpec(), Handler: adapter.writeExternalFile},
+		connect.Method{Spec: fileServiceRenameFileSpec(), Handler: adapter.renameFile},
+		connect.Method{Spec: fileServiceMoveFilesSpec(), Handler: adapter.moveFiles},
+		connect.Method{Spec: fileServiceCopyFilesSpec(), Handler: adapter.copyFiles},
+		connect.Method{Spec: fileServiceCountFilesSpec(), Handler: adapter.countFiles},
+		connect.Method{Spec: fileServiceDeleteFilesSpec(), Handler: adapter.deleteFiles},
+		connect.Method{Spec: fileServiceListTrashSpec(), Handler: adapter.listTrash},
+		connect.Method{Spec: fileServiceRestoreFilesSpec(), Handler: adapter.restoreFiles},
+		connect.Method{Spec: fileServiceEmptyTrashSpec(), Handler: adapter.emptyTrash},
 	)
 }
 
@@ -204,6 +334,38 @@ func (UnimplementedFileServiceHandler) ReadExternalFile(context.Context, *v1.Rea
 
 func (UnimplementedFileServiceHandler) WriteExternalFile(context.Context, *v1.WriteExternalFileRequest) (*v1.WriteExternalFileResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.FileService.WriteExternalFile is not implemented")
+}
+
+func (UnimplementedFileServiceHandler) RenameFile(context.Context, *v1.RenameFileRequest) (*v1.RenameFileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.FileService.RenameFile is not implemented")
+}
+
+func (UnimplementedFileServiceHandler) MoveFiles(context.Context, *v1.MoveFilesRequest) (*v1.MoveFilesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.FileService.MoveFiles is not implemented")
+}
+
+func (UnimplementedFileServiceHandler) CopyFiles(context.Context, *v1.CopyFilesRequest) (*v1.CopyFilesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.FileService.CopyFiles is not implemented")
+}
+
+func (UnimplementedFileServiceHandler) CountFiles(context.Context, *v1.CountFilesRequest) (*v1.CountFilesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.FileService.CountFiles is not implemented")
+}
+
+func (UnimplementedFileServiceHandler) DeleteFiles(context.Context, *v1.DeleteFilesRequest) (*v1.DeleteFilesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.FileService.DeleteFiles is not implemented")
+}
+
+func (UnimplementedFileServiceHandler) ListTrash(context.Context, *v1.ListTrashRequest) (*v1.ListTrashResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.FileService.ListTrash is not implemented")
+}
+
+func (UnimplementedFileServiceHandler) RestoreFiles(context.Context, *v1.RestoreFilesRequest) (*v1.RestoreFilesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.FileService.RestoreFiles is not implemented")
+}
+
+func (UnimplementedFileServiceHandler) EmptyTrash(context.Context, *v1.EmptyTrashRequest) (*v1.EmptyTrashResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.FileService.EmptyTrash is not implemented")
 }
 
 type fileServiceClient struct {
@@ -261,6 +423,70 @@ func (c *fileServiceClient) ReadExternalFile(ctx context.Context, req *v1.ReadEx
 func (c *fileServiceClient) WriteExternalFile(ctx context.Context, req *v1.WriteExternalFileRequest) (*v1.WriteExternalFileResponse, error) {
 	var res v1.WriteExternalFileResponse
 	if err := c.client.CallUnary(ctx, fileServiceWriteExternalFileSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *fileServiceClient) RenameFile(ctx context.Context, req *v1.RenameFileRequest) (*v1.RenameFileResponse, error) {
+	var res v1.RenameFileResponse
+	if err := c.client.CallUnary(ctx, fileServiceRenameFileSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *fileServiceClient) MoveFiles(ctx context.Context, req *v1.MoveFilesRequest) (*v1.MoveFilesResponse, error) {
+	var res v1.MoveFilesResponse
+	if err := c.client.CallUnary(ctx, fileServiceMoveFilesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *fileServiceClient) CopyFiles(ctx context.Context, req *v1.CopyFilesRequest) (*v1.CopyFilesResponse, error) {
+	var res v1.CopyFilesResponse
+	if err := c.client.CallUnary(ctx, fileServiceCopyFilesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *fileServiceClient) CountFiles(ctx context.Context, req *v1.CountFilesRequest) (*v1.CountFilesResponse, error) {
+	var res v1.CountFilesResponse
+	if err := c.client.CallUnary(ctx, fileServiceCountFilesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *fileServiceClient) DeleteFiles(ctx context.Context, req *v1.DeleteFilesRequest) (*v1.DeleteFilesResponse, error) {
+	var res v1.DeleteFilesResponse
+	if err := c.client.CallUnary(ctx, fileServiceDeleteFilesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *fileServiceClient) ListTrash(ctx context.Context, req *v1.ListTrashRequest) (*v1.ListTrashResponse, error) {
+	var res v1.ListTrashResponse
+	if err := c.client.CallUnary(ctx, fileServiceListTrashSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *fileServiceClient) RestoreFiles(ctx context.Context, req *v1.RestoreFilesRequest) (*v1.RestoreFilesResponse, error) {
+	var res v1.RestoreFilesResponse
+	if err := c.client.CallUnary(ctx, fileServiceRestoreFilesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *fileServiceClient) EmptyTrash(ctx context.Context, req *v1.EmptyTrashRequest) (*v1.EmptyTrashResponse, error) {
+	var res v1.EmptyTrashResponse
+	if err := c.client.CallUnary(ctx, fileServiceEmptyTrashSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -346,6 +572,102 @@ func (h fileServiceHandler) writeExternalFile(ctx context.Context, _ connect.Spe
 		return err
 	}
 	res, err := h.svc.WriteExternalFile(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h fileServiceHandler) renameFile(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RenameFileRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RenameFile(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h fileServiceHandler) moveFiles(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.MoveFilesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.MoveFiles(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h fileServiceHandler) copyFiles(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CopyFilesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CopyFiles(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h fileServiceHandler) countFiles(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CountFilesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CountFiles(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h fileServiceHandler) deleteFiles(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteFilesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DeleteFiles(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h fileServiceHandler) listTrash(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListTrashRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListTrash(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h fileServiceHandler) restoreFiles(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RestoreFilesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RestoreFiles(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h fileServiceHandler) emptyTrash(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.EmptyTrashRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.EmptyTrash(ctx, &req)
 	if err != nil {
 		return err
 	}

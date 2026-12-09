@@ -179,11 +179,14 @@ message NodeSettings {
   // start, the one idle longest is stopped.
   int32 max_language_servers = 7;
   // A language server whose processes hold more resident memory is stopped;
-  // 0 is 2 GiB.
+  // 0 is 4 GiB.
   int64 language_server_memory_limit = 8;
   // How many days the files DiscardFiles discards are kept for
   // RestoreDiscardBackup; 0 keeps none. Unset is 7.
   optional int32 discard_backup_days = 9;
+  // How many days FileService's trash keeps what DeleteFiles deletes, at
+  // least 1. Unset is 7.
+  optional int32 trash_retention_days = 10;
 }
 
 // LanguageServerSettings changes a language server of the node's table or

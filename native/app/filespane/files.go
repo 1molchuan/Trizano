@@ -29,6 +29,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/panes"
+	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -65,6 +66,8 @@ type workspaceView struct {
 	expanded *ui.Signal[[]string]
 	cursor   *ui.Signal[string]
 	version  *ui.Signal[int]
+	// renaming is the path of the row being renamed in place, "" for none.
+	renaming *ui.Signal[string]
 }
 
 // Files is a window's files panes.
@@ -82,6 +85,13 @@ type Files struct {
 	// held are files read before their tab opened, for the preview to show
 	// instead of reading them again.
 	held map[string]*nodev1.ReadExternalFileResponse
+	// set is the device's settings; clip what copy or cut took of the tree;
+	// onMoved are told of files renamed, moved or deleted.
+	set  *settings.Settings
+	clip *clipboard
+	// trashing is the workspace whose trash is shown, nil for none.
+	trashing *ui.Signal[*target]
+	onMoved  []*func(wsKey string, moves []Move)
 }
 
 var (
@@ -100,13 +110,14 @@ func For(m *state.App) *Files {
 // once, in the window's view: the folders' listings load in its scope, which
 // ends with it.
 func Host(m *state.App, act state.Actions, hooks Hooks) *Files {
-	f := &Files{m: m, act: act, c: ui.Current(), scope: act.Scope(), ps: panes.Use(), hooks: hooks,
+	f := &Files{m: m, act: act, c: ui.Current(), scope: act.Scope(), ps: panes.Use(), hooks: hooks, set: settings.Use(),
 		views: map[string]*workspaceView{}, loading: map[string]bool{}, held: map[string]*nodev1.ReadExternalFileResponse{}}
 	hostsMu.Lock()
 	hosts[m] = f
 	hostsMu.Unlock()
 	panes.Register(layout.Files, f.view)
 	f.hostClose()
+	f.hostTrash()
 	// What was listed of a hub is no more as the model resets; what a node
 	// tells it took its whole state again leaves its folders to list again.
 	ui.Watch(m.Epoch.Get, func(int, int) { f.reset() })
@@ -139,6 +150,7 @@ func (f *Files) of(wsKey string) *workspaceView {
 			expanded: ui.NewSignalFunc[[]string](nil, slices.Equal),
 			cursor:   ui.NewSignal(""),
 			version:  ui.NewSignal(0),
+			renaming: ui.NewSignal(""),
 		}
 		f.views[wsKey] = v
 	}

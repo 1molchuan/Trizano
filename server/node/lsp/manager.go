@@ -39,8 +39,9 @@ const (
 	// do not say: a few languages in a couple of workspaces.
 	defaultMaxServers = 4
 	// defaultMemoryLimit is the resident memory a server may hold when the
-	// settings do not say; gopls and tsserver on large projects stay below.
-	defaultMemoryLimit = 2 << 30
+	// settings do not say: gopls held 1.9 GiB of a module of this
+	// repository's size, so twice that.
+	defaultMemoryLimit = 4 << 30
 	// historySize is how many earlier versions of a document diagnostics
 	// may still be about, as huncrow keeps.
 	historySize = 16

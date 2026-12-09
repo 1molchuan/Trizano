@@ -43,7 +43,10 @@ func TestDiscardBackupRowIsUnified(t *testing.T) {
 	editSettings(e.m, "ubuntu", func(ns *nodev1.NodeSettings) { ns.DiscardBackupDays = nil })
 	editSettings(e.m, "vps", func(ns *nodev1.NodeSettings) { ns.DiscardBackupDays = nil })
 	e.settle()
-	e.lacks("个性化 · 1", "个性化")
+	// The sections beside it keep their buttons; this one has none.
+	if _, ok := e.tt.AccessByRole(ui.RoleButton, "个性化：源代码管理"); ok {
+		t.Fatal("个性化 shows with one machine left to back up")
+	}
 }
 
 func TestDiscardBackupUnifiedWritesFollowersOnly(t *testing.T) {
@@ -76,7 +79,7 @@ func TestDiscardBackupUnifiedWritesFollowersOnly(t *testing.T) {
 func TestDiscardBackupPersonalizes(t *testing.T) {
 	e := fleetWindow(t, "/?settings=ide")
 	e.scroll(2000)
-	e.press(ui.RoleButton, "个性化")
+	e.press(ui.RoleButton, "个性化：源代码管理")
 	for _, name := range []string{"Mac mini", "VPS", "Windows 台式机", "Ubuntu (WSL)"} {
 		if _, ok := e.tt.AccessByRole(ui.RoleSwitch, "启用 "+name+" 丢弃改动前备份"); !ok {
 			t.Errorf("no switch of %s", name)

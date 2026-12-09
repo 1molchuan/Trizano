@@ -14,6 +14,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
+	"github.com/1molchuan/trizano/native/app/lsp"
 	"github.com/1molchuan/trizano/native/app/menu"
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/review"
@@ -115,6 +116,12 @@ type bench struct {
 	panelMounted *ui.Signal[bool]
 	// restoring is the dialog of the files discarded, open.
 	restoring *ui.Signal[bool]
+	// ls is the workspace's language session; panelTab is the bottom
+	// panel's tab shown; pending is a place to put the caret at once its
+	// file shows (language.go).
+	ls       *lsp.Space
+	panelTab *ui.Signal[string]
+	pending  *Location
 }
 
 var (
@@ -129,7 +136,7 @@ var (
 // workbench makes the IDE window on a workspace of a node.
 func (w *window) workbench(node, wsName string) {
 	b := &bench{window: w, node: node, wsName: wsName, wsKey: layout.WsKey(node, wsName),
-		cursor: ui.NewSignal(Location{}), sidebarLive: ui.NewSignal(0.0), auxLive: ui.NewSignal(0.0), panelLive: ui.NewSignal(0.0), bodyHeight: ui.NewSignal(float32(0)), panelMounted: ui.NewSignal(false), creating: ui.NewSignal[*string](nil), restoring: ui.NewSignal(false)}
+		cursor: ui.NewSignal(Location{}), sidebarLive: ui.NewSignal(0.0), auxLive: ui.NewSignal(0.0), panelLive: ui.NewSignal(0.0), bodyHeight: ui.NewSignal(float32(0)), panelMounted: ui.NewSignal(false), creating: ui.NewSignal[*string](nil), restoring: ui.NewSignal(false), panelTab: ui.NewSignal(tabTerminal)}
 	b.place = ui.NewMemo(func() Place {
 		p, _ := PlaceOf(w.n.Current())
 		return p
@@ -176,6 +183,7 @@ func (w *window) workbench(node, wsName string) {
 		},
 		ShowTerminal: func(name string) {
 			b.ps.SetTerminal(b.wsKey, name)
+			b.panelTab.Set(tabTerminal)
 			b.lay.Panel.Set(true)
 		},
 	})
@@ -183,6 +191,8 @@ func (w *window) workbench(node, wsName string) {
 	b.commands = b.commandsOf
 
 	b.effects()
+	b.language()
+	b.followFileOps()
 	title := func() string {
 		if ws := b.ws.Get(); ws != nil {
 			return ws.GetTitle() + " · " + w.nodeTitle(node)
@@ -360,6 +370,7 @@ func (b *bench) newTerminal() {
 		}
 	}
 	mounted := b.panelMounted.Peek()
+	b.panelTab.Set(tabTerminal)
 	b.lay.Panel.Set(true)
 	if mounted || had {
 		b.c.Post(func() { keys.Run(keys.TerminalNew) })
@@ -477,7 +488,9 @@ func (b *bench) statusItems() {
 			ui.Text("智能体正在工作")
 		})
 	})
+	b.problemCounts()
 	ui.Box().Style(s.Grow(1))
+	b.serverItem()
 	st := editor.Active().Status
 	shown := func() bool {
 		v := st.Get()

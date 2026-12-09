@@ -43,7 +43,7 @@ func sampleFiles() map[string]string {
 		fmt.Fprintf(long, "func line%03d() int { return %d }\n", i, i)
 	}
 	return map[string]string{
-		"README.md": readmeMd, "Makefile": makefile, "docs/guide.md": guideMd, "docs/outline.md": outlineMd, "docs/shot.png": "\x89PNG shot", "docs/spec.pdf": "%PDF-1.4 spec",
+		"README.md": readmeMd, "Makefile": makefile, "docs/guide.md": guideMd, "docs/outline.md": outlineMd, "docs/shot.png": "\x89PNG shot", "docs/poster.png": "\x89PNG poster", "docs/spec.pdf": "%PDF-1.4 spec",
 		"docs/report.docx": "PK docx", "assets/clip.mp4": "mp4", "assets/song.mp3": "mp3", "bin/tool.bin": "\x00\x01\x02 tool", "src/util/helpers.go": utilGo,
 		"src/util/strings.go": "package util\n", "src/long.go": long.String(), "node_modules/left-pad/index.js": "module.exports = 1\n",
 		"big/a.txt": "a\n", "big/b.txt": "b\n",
@@ -134,8 +134,29 @@ func samplePNG() []byte {
 	return b.Bytes()
 }
 
+// posterPNG is an image of 6000 by 3600, over the longest side a picture looked at
+// large is shown at (4096): a PNG of it is a few tens of kilobytes.
+func posterPNG() []byte {
+	img := image.NewNRGBA(image.Rect(0, 0, 6000, 3600))
+	for y := range 3600 {
+		for x := range 6000 {
+			c := color.NRGBA{R: uint8(x * 255 / 6000), G: uint8(60 + y*120/3600), B: 200, A: 255}
+			if x/300%2 == y/300%2 {
+				c.B = 90
+			}
+			img.SetNRGBA(x, y, c)
+		}
+	}
+	var b bytes.Buffer
+	png.Encode(&b, img)
+	return b.Bytes()
+}
+
 // bytesOf are the bytes a file is served as: a PNG's, an image, else the text.
 func bytesOf(p, text string) []byte {
+	if p == "docs/poster.png" {
+		return posterPNG()
+	}
 	if strings.EqualFold(path.Ext(p), ".png") {
 		return samplePNG()
 	}

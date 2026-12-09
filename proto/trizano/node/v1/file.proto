@@ -40,6 +40,31 @@ service FileService {
   // Fails with FAILED_PRECONDITION when the file on disk is not the one the
   // caller read.
   rpc WriteExternalFile(WriteExternalFileRequest) returns (WriteExternalFileResponse);
+  // Renames a file or directory of a workspace within its directory. A name
+  // already taken is ALREADY_EXISTS; nothing is overwritten. A symlink is
+  // renamed itself, not what it leads to.
+  rpc RenameFile(RenameFileRequest) returns (RenameFileResponse);
+  // Moves files and directories into a directory of the same workspace. One
+  // whose name is taken there makes the whole request ALREADY_EXISTS before
+  // anything moves; a directory into itself is INVALID_ARGUMENT.
+  rpc MoveFiles(MoveFilesRequest) returns (MoveFilesResponse);
+  // Copies files and directories into a directory of the same workspace, as
+  // "name copy.ext", "name copy 2.ext" when the name is taken there.
+  rpc CopyFiles(CopyFilesRequest) returns (CopyFilesResponse);
+  // Tells what deleting paths would take along, and for how long it can be
+  // undone.
+  rpc CountFiles(CountFilesRequest) returns (CountFilesResponse);
+  // Deletes files and directories of a workspace into the node's trash, where
+  // they stay for NodeSettings.trash_retention_days. Any client can restore
+  // them.
+  rpc DeleteFiles(DeleteFilesRequest) returns (DeleteFilesResponse);
+  // Lists what a workspace's trash holds, newest first.
+  rpc ListTrash(ListTrashRequest) returns (ListTrashResponse);
+  // Puts trashed entries back where they were deleted from. One whose place
+  // is taken is skipped and said so; nothing is overwritten.
+  rpc RestoreFiles(RestoreFilesRequest) returns (RestoreFilesResponse);
+  // Removes trashed entries for good.
+  rpc EmptyTrash(EmptyTrashRequest) returns (EmptyTrashResponse);
 }
 
 message FileInfo {
@@ -218,4 +243,127 @@ message LineMatch {
 message IntRange {
   int32 start = 1;
   int32 end = 2;
+}
+
+message RenameFileRequest {
+  string workspace = 1;
+  string path = 2;
+  // The new name, one path segment.
+  string new_name = 3;
+}
+
+message RenameFileResponse {
+  // Where the file is now, relative to the workspace.
+  string path = 1;
+}
+
+message MoveFilesRequest {
+  string workspace = 1;
+  repeated string paths = 2;
+  // The directory they go to; the workspace itself when empty.
+  string dest_dir = 3;
+}
+
+message MoveFilesResponse {
+  // Where each of the request's paths is now, in its order.
+  repeated string paths = 1;
+}
+
+message CopyFilesRequest {
+  string workspace = 1;
+  repeated string paths = 2;
+  // The directory the copies go to; the workspace itself when empty.
+  string dest_dir = 3;
+}
+
+message CopyFilesResponse {
+  // Where each of the request's copies is, in its order.
+  repeated string paths = 1;
+}
+
+message CountFilesRequest {
+  string workspace = 1;
+  repeated string paths = 2;
+}
+
+message CountFilesResponse {
+  // How many files and directories lie inside the directories among paths,
+  // not counting paths themselves.
+  int32 items = 1;
+  // How many days the trash keeps what DeleteFiles deletes.
+  int32 retention_days = 2;
+}
+
+message DeleteFilesRequest {
+  string workspace = 1;
+  repeated string paths = 2;
+  // Names the device deleting, for the trash list. Empty when unknown.
+  string device = 3;
+}
+
+message DeleteFilesResponse {
+  // The trash entry of each of the request's paths, in its order.
+  repeated string ids = 1;
+}
+
+message TrashEntry {
+  string id = 1;
+  string workspace = 2;
+  // Where it was deleted from, relative to the workspace.
+  string path = 3;
+  google.protobuf.Timestamp delete_time = 4;
+  string device = 5;
+  bool directory = 6;
+  // Bytes of the file, or of all the files in the directory.
+  int64 size = 7;
+  // For a directory, how many files and directories it held, not counting
+  // itself.
+  int32 items = 8;
+}
+
+message ListTrashRequest {
+  string workspace = 1;
+}
+
+message ListTrashResponse {
+  repeated TrashEntry entries = 1;
+  // Bytes the entries listed take up.
+  int64 total_size = 2;
+  // How many days the trash keeps its entries.
+  int32 retention_days = 3;
+}
+
+message RestoreFilesRequest {
+  repeated string ids = 1;
+}
+
+message RestoreFilesResponse {
+  // Where each restored entry is, relative to its workspace.
+  repeated RestoredFile restored = 1;
+  repeated SkippedFile skipped = 2;
+}
+
+message RestoredFile {
+  string id = 1;
+  string workspace = 2;
+  string path = 3;
+}
+
+message SkippedFile {
+  string id = 1;
+  string workspace = 2;
+  string path = 3;
+  // Why, in words for the user: its place is taken, or its workspace is gone.
+  string reason = 4;
+}
+
+message EmptyTrashRequest {
+  string workspace = 1;
+  // Only these entries; the whole trash of the workspace when empty.
+  repeated string ids = 2;
+}
+
+message EmptyTrashResponse {
+  // How many entries were removed.
+  int32 removed = 1;
 }
