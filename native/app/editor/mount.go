@@ -89,7 +89,11 @@ func (v *view) code(e *Entry) {
 	}, func(line, col int) {
 		st.GoTo(editor.Pos{Line: line, Col: col})
 		el.Focus()
-	})
+	}, func(line int) {
+		st.GoTo(editor.Pos{Line: line})
+		el.Focus()
+		st.ScrollTo(line)
+	}, st.Version)
 	v.lines(func(line int) {
 		st.GoTo(editor.Pos{Line: line})
 		// GoTo in an effect wakes no binding of the caret until a method of
@@ -133,11 +137,12 @@ func (v *view) diff(e *Entry, mode Mode) {
 		r.centerPending()
 	})
 
-	v.follow(e, func() uint64 { d.Stats(); return e.Buffer.Version() })
+	version := func() uint64 { d.Stats(); return e.Buffer.Version() }
+	v.follow(e, version)
 	v.handle(e, func(cmd editor.Command) {
 		d.Focus()
 		d.Run(cmd)
-	}, func(line, _ int) { r.center(line) })
+	}, func(line, _ int) { r.center(line) }, r.center, version)
 	v.lines(r.center)
 	if mode != DiskDiff {
 		r.mount()
@@ -268,9 +273,11 @@ func runDefault(d *editor.DiffState, k ui.KeyEvent) bool {
 }
 
 // handle makes the view the window's editor in use (Active) while it shows.
-func (v *view) handle(e *Entry, run func(editor.Command), reveal func(line, col int)) {
+func (v *view) handle(e *Entry, run func(editor.Command), reveal func(line, col int), top func(line int), version func() uint64) {
 	Active().take(&control{
-		run: run,
+		run:   run,
+		text:  func() string { return textOf(e.Buffer) },
+		goTop: func(line int) { top(max(1, min(line, e.Buffer.LineCount())) - 1) },
 		tabSize: func(n int) {
 			ind := v.indentationOf(e)
 			e.indent = &indentation{n, ind.spaces}
@@ -296,7 +303,7 @@ func (v *view) handle(e *Entry, run func(editor.Command), reveal func(line, col 
 			l := max(1, min(line, e.Buffer.LineCount())) - 1
 			reveal(l, byteColumn(e.Buffer.Line(l), col))
 		},
-	}, func() *Status {
+	}, version, func() *Status {
 		pos := v.cursor.Get()
 		v.opts.Get()
 		ind := v.indentationOf(e)

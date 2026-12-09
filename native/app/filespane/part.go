@@ -75,6 +75,20 @@ func (pt *Part) File() {
 	})
 }
 
+// Rendered is a Markdown file as the preview shows it rendered.
+type Rendered struct {
+	Path string
+	// Text is the file's text, which a binding reading it follows.
+	Text func() string
+	// ScrollTo scrolls the preview to the heading of a slug, and reports
+	// whether the text has one.
+	ScrollTo func(anchor string) bool
+}
+
+// Rendered is the file the preview shows rendered, nil with none: in the
+// IDE, a Markdown file in its preview mode, which no editor holds.
+func (pt *Part) Rendered() *Rendered { return pt.pn.rendered.Get() }
+
 // Save saves the open file.
 func (pt *Part) Save() { pt.pn.save(pt.pn.active.Peek()) }
 

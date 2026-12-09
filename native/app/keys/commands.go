@@ -48,11 +48,13 @@ type IdeCommand struct {
 // IdeContext is what the IDE's commands depend on.
 type IdeContext struct {
 	HasWorkspace, HasActiveTab, HasEditor, IsMarkdown bool
-	TabCount                                          int
-	CanBack, CanForward                               bool
-	Sidebar, Panel, Aux, CodeWrap, Minimap            bool
-	FileScripts, WorkspaceScripts                     []*nodev1.ProjectScript
-	Actions                                           IdeActions
+	// HasOutline says the open file has headings to go to.
+	HasOutline                             bool
+	TabCount                               int
+	CanBack, CanForward                    bool
+	Sidebar, Panel, Aux, CodeWrap, Minimap bool
+	FileScripts, WorkspaceScripts          []*nodev1.ProjectScript
+	Actions                                IdeActions
 }
 
 // IdeActions are what the IDE's commands do.
@@ -67,6 +69,9 @@ type IdeActions struct {
 	NavBack, NavForward, OpenFilePicker                        func()
 	RunFileScript, RunWorkspaceScript                          func(*nodev1.ProjectScript)
 	NewTerminal, OpenShortcuts, OpenSettings, OpenSettingsJSON func()
+	// FocusOutline puts the keyboard in the outline, GoToHeading lists the
+	// open file's headings to go to.
+	FocusOutline, GoToHeading func()
 }
 
 // ScriptSourceLabels name where a script comes from, as its badge.
@@ -112,6 +117,7 @@ func IdeCommands(ctx IdeContext) []IdeCommand {
 		{ID: "view.review", Menu: "view", Group: 2, Title: "待审阅", Keywords: []string{"review", "改动"}, Disabled: noWorkspace, Run: view(ViewReview)},
 		{ID: "view.git", Menu: "view", Group: 2, Title: "源代码管理", Keys: KeysOf(PaneDiff), Keywords: []string{"git", "scm", "更改"}, Disabled: noWorkspace, Run: view(ViewGit)},
 		{ID: "view.extensions", Menu: "view", Group: 2, Title: "扩展", Keywords: []string{"extensions", "插件", "脚本"}, Disabled: noWorkspace, Run: view(ViewExtensions)},
+		{ID: "view.outline", Menu: "view", Group: 2, Title: "聚焦大纲", Keywords: []string{"outline", "标题", "结构"}, Disabled: noWorkspace, Run: a.FocusOutline},
 		{ID: "view.sidebar", Menu: "view", Group: 3, Title: "主侧栏", Keys: KeysOf(SidebarToggle), Checked: ctx.Sidebar, Disabled: noWorkspace, Run: a.ToggleSidebar},
 		{ID: "view.panel", Menu: "view", Group: 3, Title: "底部面板", Keys: KeysOf(PaneTerminal), Checked: ctx.Panel, Disabled: noWorkspace, Run: a.TogglePanel},
 		{ID: "view.aux", Menu: "view", Group: 3, Title: "对话面板", Keys: KeysOf(PaneToggleArea), Checked: ctx.Aux, Disabled: noWorkspace, Run: a.ToggleAux},
@@ -122,6 +128,7 @@ func IdeCommands(ctx IdeContext) []IdeCommand {
 		{ID: "go.back", Menu: "go", Group: 1, Title: "返回", Keys: KeysOf(NavBack), Keywords: []string{"后退", "back"}, Disabled: noWorkspace || !ctx.CanBack, Run: a.NavBack},
 		{ID: "go.forward", Menu: "go", Group: 1, Title: "前进", Keys: KeysOf(NavForward), Keywords: []string{"forward"}, Disabled: noWorkspace || !ctx.CanForward, Run: a.NavForward},
 		{ID: "go.file", Menu: "go", Group: 2, Title: "转到文件", Keys: KeysOf(FilePicker), Keywords: []string{"跳转", "文件"}, Disabled: noWorkspace, Run: a.OpenFilePicker},
+		{ID: "go.heading", Menu: "go", Group: 2, Title: "转到文件中的标题…", Keywords: []string{"heading", "outline", "symbol", "标题", "大纲", "符号"}, Disabled: !ctx.HasOutline, Run: a.GoToHeading},
 		{ID: "go.line", Menu: "go", Group: 2, Title: "转到行", Keys: "ctrl+g", Keywords: []string{"跳转行", "goto line"}, Disabled: noEditor, Run: editor("editor.action.gotoLine")},
 
 		{ID: "run.file", Menu: "run", Group: 1, Title: runFile, Keys: KeysOf(FileRun), Keywords: []string{"脚本", "run"}, Disabled: noWorkspace || len(ctx.FileScripts) == 0, Run: func() {

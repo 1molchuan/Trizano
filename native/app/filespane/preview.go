@@ -269,10 +269,18 @@ func (pn *pane) textView(path string, source func() bool, text func() string, re
 			editor.Preview(path, text, func() editor.Reveal { return pn.reveal.Get() })
 			return
 		}
+		shown := &Rendered{Path: path, Text: text}
 		opts := &markdown.Options{
 			OpenFile: func(ref string, line int) { openLink(path, ref, line) },
 			Media:    resolve, App: pn.p.M, Act: pn.p.Act,
+			Scroll: func(to func(string) bool) { shown.ScrollTo = to },
 		}
+		ui.Watch(func() int { return 0 }, func(int, int) { pn.rendered.Set(shown) })
+		ui.OnCleanup(func() {
+			if pn.rendered.Peek() == shown {
+				pn.rendered.Set(nil)
+			}
+		})
 		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(mdBox).Children(func() { markdown.View(text, opts) })
 		})

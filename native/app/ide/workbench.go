@@ -90,6 +90,7 @@ type bench struct {
 	// creating is the path being asked for of a new file, nil for none.
 	creating *ui.Signal[*string]
 	part     *filespane.Part
+	outline  *outlineState
 	tree     *git.Tree
 	rv       *review.Entry
 	// cursor is where the caret of the file shown was last, for the status
@@ -170,6 +171,7 @@ func (w *window) workbench(node, wsName string) {
 			b.lay.Panel.Set(true)
 		},
 	})
+	b.outline = newOutline(b)
 	b.commands = b.commandsOf
 
 	b.effects()
@@ -201,6 +203,7 @@ func (w *window) workbench(node, wsName string) {
 		b.bodyColumn(panelPlace, props)
 		b.auxSide()
 	})
+	ui.DialogBase(b.outline.picking, b.outline.dialog)
 	ui.Show(w.set.IDEStatusBarVisible.Get, func() { w.statusBar(b.statusItems) })
 }
 
