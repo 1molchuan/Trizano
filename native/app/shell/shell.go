@@ -152,6 +152,15 @@ type Shell interface {
 	// failure the connect screen shows.
 	TakeReason() (notice, failure string)
 
+	// OpenTerminal shows the node's terminal in a window of its own, the
+	// one it is already shown in if it is; it may be called from any
+	// goroutine.
+	OpenTerminal(node, terminal string)
+
+	// SetUnsaved tells whether any editor has edits that are not saved, as it
+	// changes; the shell asks before the app quits with them.
+	SetUnsaved(bool)
+
 	// CheckUpdate looks for an update; SetAutoUpdate sets the automatic
 	// checks and downloads that are not nil; Restart restarts onto an update
 	// that is ready, as asked.

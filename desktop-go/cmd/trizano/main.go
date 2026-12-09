@@ -53,7 +53,7 @@ func main() {
 	}))
 
 	s := &shell{updateLabel: "检查更新…", updateEnabled: true}
-	s.show = s.showWindow
+	s.show, s.discard = s.showWindow, confirmDiscard
 	exitCode := 0
 
 	// The window is never destroyed: closing it hides it, and the process
@@ -66,12 +66,7 @@ func main() {
 		}
 	})
 	mygo.App.OnNotificationClick(s.onNotificationClick)
-	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
-		if s.updater != nil && s.updater.interceptQuit(e) {
-			return
-		}
-		s.quitting = true
-	})
+	mygo.App.OnBeforeQuit(s.beforeQuit)
 	mygo.App.OnQuit(s.shutdown)
 
 	desktop.Prepare()
@@ -146,20 +141,15 @@ func (s *shell) start(dataDir string) error {
 	return nil
 }
 
-// createWindow makes the main window on the main thread, hidden until the
-// client has painted, and restores its previous bounds via StateKey.
-func (s *shell) createWindow() {
+// windowOptions are those of a window of the app, with the title bar the
+// client draws under the system's window buttons.
+func windowOptions(width, height int) mygo.WindowOptions {
 	opts := mygo.WindowOptions{
 		Title:           appName,
-		Width:           1340,
-		Height:          860,
-		MinWidth:        900,
-		MinHeight:       620,
-		Hidden:          true,
+		Width:           width,
+		Height:          height,
 		BackgroundColor: windowBackgroundColor,
-		StateKey:        "main",
 	}
-	// The client draws the title bar under the system's window buttons.
 	if runtime.GOOS == "darwin" {
 		opts.TitleBarStyle = mygo.TitleBarHiddenInset
 	} else {
@@ -167,10 +157,22 @@ func (s *shell) createWindow() {
 		// The height of the client's own headers' bar.
 		opts.TitleBarHeight = 36
 	}
+	return opts
+}
+
+// createWindow makes the main window on the main thread, hidden until the
+// client has painted, and restores its previous bounds via StateKey.
+func (s *shell) createWindow() {
+	opts := windowOptions(1340, 860)
+	opts.MinWidth, opts.MinHeight = 900, 620
+	opts.Hidden = true
+	opts.StateKey = "main"
 	win := desktop.NewWindow(opts, &desktop.Program{
 		Saved: s.saved,
 		Shell: s,
 		Host:  &desktop.Host{Opened: s.opened, SignedOut: s.signedOut, Summary: s.updateTrayState},
+		// A terminal's window is the web popup's size, and keeps no place.
+		Popout: windowOptions(960, 640),
 	})
 	// MyGo fires OnReadyToShow once per window, so a tray hide never pops the
 	// window back up.
@@ -179,14 +181,57 @@ func (s *shell) createWindow() {
 		win.Focus()
 		mygo.App.Focus()
 	})
-	win.OnClose(func(e *mygo.CloseEvent) {
-		if !s.quitting && s.tray != nil {
-			e.PreventDefault()
-			win.Hide()
-		}
-	})
+	win.OnClose(func(e *mygo.CloseEvent) { s.closeMain(e, win.Hide) })
 	theme.BindWindowButtons(win)
 	s.win.Store(win)
+}
+
+// closeMain hides the main window as it is closed, into the tray, unless the
+// app quits; it asks nothing, for the app and its editors stay.
+func (s *shell) closeMain(e *mygo.CloseEvent, hide func()) {
+	if !s.quitting && s.tray != nil {
+		e.PreventDefault()
+		hide()
+	}
+}
+
+// beforeQuit is what a quit goes through, whether the tray's, the menu's or
+// an update's: first the edits that are not saved, then the tasks that run.
+func (s *shell) beforeQuit(e *mygo.QuitEvent) {
+	// The system ends the session whatever is asked.
+	if !e.SessionEnding && s.unsaved.Load() {
+		// The dialog keeps the loop going, so a second quit may come in.
+		if s.asking || !s.discardEdits() {
+			e.PreventDefault()
+			s.explicitQuit.Store(false)
+			s.show()
+			return
+		}
+	}
+	if s.updater != nil && s.updater.interceptQuit(e) {
+		return
+	}
+	s.quitting = true
+}
+
+// discardEdits asks whether to quit with the edits that are not saved.
+func (s *shell) discardEdits() bool {
+	s.asking = true
+	defer func() { s.asking = false }()
+	return s.discard()
+}
+
+// confirmDiscard is the dialog of that question.
+func confirmDiscard() bool {
+	res, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Type:          mygo.MessageWarning,
+		Title:         "有未保存的修改，仍要退出吗？",
+		Message:       "退出后，未保存的编辑内容将会丢失。",
+		Buttons:       []string{"退出", "取消"},
+		DefaultButton: 1,
+		CancelButton:  1,
+	})
+	return err == nil && res.Button == 0
 }
 
 // showWindow shows and focuses the main window.

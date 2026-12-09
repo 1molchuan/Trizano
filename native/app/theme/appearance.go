@@ -90,7 +90,14 @@ func Use() *ui.Signal[Mode] { return UseIn(store.Use(), settings.Use()) }
 
 // UseIn is Use over a store and the settings it holds, for a window that keeps
 // its choices apart from the device's, as a screenshot does.
-func UseIn(st *store.Store, set *settings.Settings) *ui.Signal[Mode] {
+func UseIn(st *store.Store, set *settings.Settings) *ui.Signal[Mode] { return useIn(st, set, true) }
+
+// UseBeside is Use for a window that comes and goes beside the first: it
+// follows the same choices, but the program's appearance (Current) and the
+// window buttons stay the first window's, which outlasts it.
+func UseBeside() *ui.Signal[Mode] { return useIn(store.Use(), settings.Use(), false) }
+
+func useIn(st *store.Store, set *settings.Settings, first bool) *ui.Signal[Mode] {
 	c := ui.Current()
 	a := &Appearance{
 		Mode:    ui.NewSignal(readMode(st)),
@@ -114,7 +121,9 @@ func UseIn(st *store.Store, set *settings.Settings) *ui.Signal[Mode] {
 		v, _ := Derive(a.Variant.Get(), a.Custom.Get(), a.Dark.Get())
 		return terminalOf(v)
 	})
-	current.Store(a)
+	if first {
+		current.Store(a)
+	}
 
 	// What another page of the same origin changed is read again.
 	st.Local.Watch(func(key string) {
@@ -160,7 +169,9 @@ func UseIn(st *store.Store, set *settings.Settings) *ui.Signal[Mode] {
 		}
 	})
 	ui.Watch(set.UIFontSize.Get, func(n, _ int) { c.SetZoom(float32(n) / baseFontSize) })
-	bindWindowButtons(a.Dark)
+	if first {
+		bindWindowButtons(a.Dark)
+	}
 	return a.Mode
 }
 

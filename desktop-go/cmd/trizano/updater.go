@@ -28,6 +28,9 @@ type shellUpdater struct {
 	poll     time.Duration
 	relaunch func()
 	changed  func()
+	// unsaved says an editor has edits that are not saved, which a restart
+	// that nobody is there to confirm does not throw away.
+	unsaved func() bool
 
 	mu                sync.Mutex
 	installed         bool
@@ -51,6 +54,7 @@ func newShellUpdater(s *shell) *shellUpdater {
 		},
 		poll:     waitPoll,
 		relaunch: func() { mygo.App.Relaunch() },
+		unsaved:  s.unsaved.Load,
 	}
 	u.changed = func() {
 		u.syncMenus()
@@ -250,7 +254,8 @@ func (u *shellUpdater) startWaitRestart(initial int) {
 			if ctx.Err() != nil {
 				return
 			}
-			if n == 0 {
+			// The tasks are done, and the restart waits for the edits.
+			if n == 0 && !u.unsaved() {
 				u.forceRelaunch()
 				return
 			}

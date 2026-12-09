@@ -42,6 +42,9 @@ type Program struct {
 	// Shell is what the window's screens ask of the desktop app, nil for a
 	// program with none.
 	Shell shell.Shell
+	// Popout is what a terminal's window is made with, but for its content:
+	// the system's title and size, and a title bar the page draws.
+	Popout mygo.WindowOptions
 }
 
 // Host is how a desktop app's shell follows its window. Its functions run
@@ -62,6 +65,7 @@ type Handle struct {
 	n      *nav.Nav
 	hub    *ui.Signal[*client.Hub]
 	status *ui.Signal[string]
+	pops   *popouts
 }
 
 // SetHub has the window sign in to hub, or, with nil, show the screen that
@@ -71,6 +75,12 @@ func (h *Handle) SetHub(hub *client.Hub) { h.c.Post(func() { h.hub.Set(hub) }) }
 // Status shows what the program is doing before the window has a hub, in
 // place of the screen that pairs with one; "" brings the screen back.
 func (h *Handle) Status(text string) { h.c.Post(func() { h.status.Set(text) }) }
+
+// OpenTerminal shows the terminal, a node's terminal by its id, in a window of
+// its own, or brings the one it has to the front.
+func (h *Handle) OpenTerminal(node, terminal string) {
+	h.c.Post(func() { h.pops.Show(node, terminal) })
+}
 
 // OpenSession takes the window to the session's page.
 func (h *Handle) OpenSession(key state.SessionKey) {
@@ -100,7 +110,7 @@ func (p *Program) view() {
 		return
 	}
 	c := ui.Current()
-	h := &Handle{c: c, n: nav.Use(), hub: ui.NewSignalFunc(p.Saved(), nil), status: ui.NewSignal("")}
+	h := &Handle{c: c, n: nav.Use(), hub: ui.NewSignalFunc(p.Saved(), nil), status: ui.NewSignal(""), pops: &popouts{wins: map[[2]string]popup{}}}
 	if p.Host != nil {
 		p.Host.Opened(h)
 		ui.WatchFunc(func() Summary { return SummaryOf(m) }, func(s, _ Summary) { p.Host.Summary(s) }, Summary.Equal)
@@ -114,10 +124,16 @@ func (p *Program) view() {
 			return
 		}
 		setHub(hub)
-		app.Window(m, live.Start(m, hub), func() {
+		act := live.Start(m, hub)
+		h.pops.open = openWindow(p.Popout, m, act)
+		// The terminals' windows show what this hub's events tell, and go
+		// with it: as the window turns to another hub, or is signed out.
+		ui.OnCleanup(func() { c.Post(h.pops.CloseAll) })
+		app.Window(m, act, func() {
 			if p.Host != nil {
 				p.Host.SignedOut()
 			}
+			c.Post(h.pops.CloseAll)
 			pairing()
 		})
 	})
