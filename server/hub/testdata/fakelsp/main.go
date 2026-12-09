@@ -6,7 +6,19 @@
 //   - hover: the word at the position, in Markdown;
 //   - definition: where "func <word>" is, in any open document;
 //   - completion: "alpha" replacing the word before the position and "beta",
-//     resolved with documentation and an import.
+//     resolved with documentation and an import;
+//   - document symbols: a class for each "class <name> {" up to the next
+//     line "}", a function for each "func <name>", a method within a
+//     class; flat, with the names of their containers, when
+//     $FAKELSP_SYMBOLS=flat;
+//   - code actions, for each "found ERROR" diagnostic the client passes:
+//     "Replace ERROR with OK", preferred, with its edit; "Fix ERROR
+//     everywhere", resolved with the edits of ERROR in the document and in
+//     each file a line "ALSO <path>" names, on disk beside it; then always
+//     "Run a command" (fake.noop), "Add a header" (fake.header, which asks
+//     the client to apply an edit putting "// header" first), "Create a
+//     file" (an edit making new.fk), and "Organize imports" when there are
+//     lines "import <name>" out of order.
 //
 // A document that holds "CRASH" makes it exit; one that holds "EATMEM <n>"
 // makes it take n MiB, after which it shows a warning "ate <n> MiB".
@@ -24,6 +36,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -49,10 +62,13 @@ type span struct {
 }
 
 var (
+	// pending is the request waiting for the client's answer to ours.
+	pending  *message
 	out      = bufio.NewWriter(os.Stdout)
 	logFile  *os.File
 	encoding = os.Getenv("FAKELSP_ENCODING")
 	docs     = map[string]string{}
+	versions = map[string]int64{}
 	eaten    [][]byte
 )
 
@@ -83,7 +99,16 @@ func main() {
 			fail(err)
 		}
 		if msg.Method == "" {
-			continue // A response to a request of ours.
+			// The answer to our workspace/applyEdit: the command that asked
+			// for it is done.
+			var res struct {
+				Result json.RawMessage `json:"result"`
+			}
+			json.Unmarshal(body, &res)
+			record("applyEdit/answer", res.Result)
+			reply(*pending, nil)
+			pending = nil
+			continue
 		}
 		record(msg.Method, msg.Params)
 		handle(msg)
@@ -164,10 +189,13 @@ func handle(msg message) {
 	switch msg.Method {
 	case "initialize":
 		caps := map[string]any{
-			"textDocumentSync":   map[string]any{"openClose": true, "change": 2, "save": map[string]any{"includeText": true}},
-			"completionProvider": map[string]any{"triggerCharacters": []string{"."}, "resolveProvider": true},
-			"hoverProvider":      true,
-			"definitionProvider": true,
+			"textDocumentSync":       map[string]any{"openClose": true, "change": 2, "save": map[string]any{"includeText": true}},
+			"completionProvider":     map[string]any{"triggerCharacters": []string{"."}, "resolveProvider": true},
+			"hoverProvider":          true,
+			"definitionProvider":     true,
+			"documentSymbolProvider": true,
+			"codeActionProvider":     map[string]any{"codeActionKinds": []string{"quickfix", "refactor.rewrite", "source.organizeImports"}, "resolveProvider": true},
+			"executeCommandProvider": map[string]any{"commands": []string{"fake.noop", "fake.header"}},
 		}
 		if encoding != "" {
 			caps["positionEncoding"] = encoding
@@ -182,7 +210,7 @@ func handle(msg message) {
 			os.Exit(0)
 		}
 	case "textDocument/didOpen":
-		docs[uri] = p.TextDocument.Text
+		docs[uri], versions[uri] = p.TextDocument.Text, p.TextDocument.Version
 		changed(uri, p.TextDocument.Version)
 	case "textDocument/didChange":
 		text := docs[uri]
@@ -193,7 +221,7 @@ func handle(msg message) {
 			}
 			text = text[:offset(text, c.Range.Start)] + c.Text + text[offset(text, c.Range.End):]
 		}
-		docs[uri] = text
+		docs[uri], versions[uri] = text, p.TextDocument.Version
 		changed(uri, p.TextDocument.Version)
 	case "textDocument/didClose":
 		delete(docs, uri)
@@ -229,11 +257,187 @@ func handle(msg message) {
 		item["documentation"] = map[string]string{"kind": "markdown", "value": fmt.Sprintf("docs for %v", item["label"])}
 		item["additionalTextEdits"] = []map[string]any{{"range": span{}, "newText": "import x\n"}}
 		reply(msg, item)
+	case "textDocument/documentSymbol":
+		reply(msg, symbols(uri, docs[uri]))
+	case "textDocument/codeAction":
+		var params struct {
+			Context struct {
+				Diagnostics []struct {
+					Range   span   `json:"range"`
+					Message string `json:"message"`
+				} `json:"diagnostics"`
+			} `json:"context"`
+		}
+		json.Unmarshal(msg.Params, &params)
+		var actions []map[string]any
+		for _, d := range params.Context.Diagnostics {
+			if d.Message == "found ERROR" {
+				actions = append(actions,
+					map[string]any{"title": "Replace ERROR with OK", "kind": "quickfix", "isPreferred": true,
+						"edit": map[string]any{"changes": map[string]any{uri: []map[string]any{{"range": d.Range, "newText": "OK"}}}}},
+					map[string]any{"title": "Fix ERROR everywhere", "kind": "quickfix", "data": map[string]string{"uri": uri}})
+			}
+		}
+		actions = append(actions,
+			map[string]any{"title": "Run a command", "kind": "refactor.rewrite", "command": map[string]any{"title": "Run", "command": "fake.noop", "arguments": []string{uri}}},
+			map[string]any{"title": "Add a header", "kind": "refactor.rewrite", "command": map[string]any{"title": "Add", "command": "fake.header", "arguments": []string{uri}}},
+			map[string]any{"title": "Create a file", "kind": "refactor.rewrite", "edit": map[string]any{"documentChanges": []map[string]any{
+				{"kind": "create", "uri": uri[:strings.LastIndexByte(uri, '/')+1] + "new.fk"}}}})
+		if edit := organize(docs[uri]); edit != nil {
+			actions = append(actions, map[string]any{"title": "Organize imports", "kind": "source.organizeImports",
+				"edit": map[string]any{"changes": map[string]any{uri: []map[string]any{edit}}}})
+		}
+		reply(msg, actions)
+	case "codeAction/resolve":
+		var action struct {
+			Data struct {
+				URI string `json:"uri"`
+			} `json:"data"`
+		}
+		json.Unmarshal(msg.Params, &action)
+		var item map[string]any
+		json.Unmarshal(msg.Params, &item)
+		item["edit"] = map[string]any{"documentChanges": everywhere(action.Data.URI)}
+		reply(msg, item)
+	case "workspace/executeCommand":
+		var params struct {
+			Command   string   `json:"command"`
+			Arguments []string `json:"arguments"`
+		}
+		json.Unmarshal(msg.Params, &params)
+		if params.Command != "fake.header" {
+			reply(msg, nil)
+			break
+		}
+		pending = &msg
+		send(message{ID: json.RawMessage(`"apply"`), Method: "workspace/applyEdit", Params: mustJSON(map[string]any{"edit": map[string]any{
+			"changes": map[string]any{params.Arguments[0]: []map[string]any{{"range": span{}, "newText": "// header\n"}}}}})})
 	default:
 		if msg.ID != nil {
 			reply(msg, nil)
 		}
 	}
+}
+
+func mustJSON(v any) json.RawMessage {
+	raw, _ := json.Marshal(v)
+	return raw
+}
+
+// symbol is a class or a function of a document.
+type symbol struct {
+	Name     string    `json:"name"`
+	Kind     int       `json:"kind"`
+	Range    span      `json:"range"`
+	Select   span      `json:"selectionRange"`
+	Children []*symbol `json:"children,omitempty"`
+}
+
+// symbols are the document symbols of text, a tree or, as
+// $FAKELSP_SYMBOLS=flat asks, SymbolInformations.
+func symbols(uri, text string) any {
+	var top []*symbol
+	var class *symbol
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		name, kind := "", 0
+		switch {
+		case strings.HasPrefix(l, "class ") && strings.HasSuffix(l, "{"):
+			name, kind = strings.Fields(l)[1], 5
+		case strings.Contains(l, "func "):
+			rest := l[strings.Index(l, "func ")+5:]
+			name, kind = rest[:strings.IndexAny(rest+"(", "( ")], 12
+		case l == "}" && class != nil:
+			class.Range.End = position{Line: i, Character: 1}
+			class = nil
+			continue
+		default:
+			continue
+		}
+		col := strings.Index(l, name)
+		s := &symbol{Name: name, Kind: kind, Range: span{position{i, 0}, position{i, len(l)}}, Select: span{position{i, col}, position{i, col + len(name)}}}
+		switch {
+		case kind == 5:
+			class = s
+			top = append(top, s)
+		case class != nil:
+			s.Kind = 6
+			class.Children = append(class.Children, s)
+		default:
+			top = append(top, s)
+		}
+	}
+	if os.Getenv("FAKELSP_SYMBOLS") != "flat" {
+		return top
+	}
+	var flat []map[string]any
+	var walk func(list []*symbol, container string)
+	walk = func(list []*symbol, container string) {
+		for _, s := range list {
+			info := map[string]any{"name": s.Name, "kind": s.Kind, "location": map[string]any{"uri": uri, "range": s.Range}}
+			if container != "" {
+				info["containerName"] = container
+			}
+			flat = append(flat, info)
+			walk(s.Children, s.Name)
+		}
+	}
+	walk(top, "")
+	return flat
+}
+
+// everywhere are the edits of ERROR to OK in the document at uri, of its
+// version, and in the files its lines "ALSO <path>" name, on disk.
+func everywhere(uri string) []map[string]any {
+	text := docs[uri]
+	out := []map[string]any{{"textDocument": map[string]any{"uri": uri, "version": versions[uri]}, "edits": replaceErrors(text)}}
+	for _, l := range strings.Split(text, "\n") {
+		if other, ok := strings.CutPrefix(l, "ALSO "); ok {
+			otherURI := uri[:strings.LastIndexByte(uri, '/')+1] + other
+			data, err := os.ReadFile(strings.TrimPrefix(otherURI, "file://"))
+			if err != nil {
+				fail(err)
+			}
+			out = append(out, map[string]any{"textDocument": map[string]any{"uri": otherURI, "version": nil}, "edits": replaceErrors(string(data))})
+		}
+	}
+	return out
+}
+
+func replaceErrors(text string) []map[string]any {
+	var edits []map[string]any
+	for i := 0; ; i += 5 {
+		j := strings.Index(text[i:], "ERROR")
+		if j < 0 {
+			return edits
+		}
+		i += j
+		edits = append(edits, map[string]any{"range": span{at(text, i), at(text, i+5)}, "newText": "OK"})
+	}
+}
+
+// organize is the edit sorting the lines "import <name>" of text, nil when
+// they are in order.
+func organize(text string) map[string]any {
+	lines := strings.Split(text, "\n")
+	first, last := -1, -1
+	for i, l := range lines {
+		if strings.HasPrefix(l, "import ") {
+			if first < 0 {
+				first = i
+			}
+			last = i
+		}
+	}
+	if first < 0 {
+		return nil
+	}
+	imports := slices.Clone(lines[first : last+1])
+	slices.Sort(imports)
+	if slices.Equal(imports, lines[first:last+1]) {
+		return nil
+	}
+	return map[string]any{"range": span{position{first, 0}, position{last, len(lines[last])}}, "newText": strings.Join(imports, "\n")}
 }
 
 // changed publishes the diagnostics of a document and does what it says.

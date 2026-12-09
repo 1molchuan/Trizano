@@ -19,6 +19,7 @@ import (
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/node/files"
 )
 
 // fakeLSP is the fake language server, built once for the package.
@@ -114,6 +115,8 @@ type harness struct {
 	log   string
 	mu    sync.Mutex
 	ns    *nodev1.NodeSettings
+	// meddle runs before the node writes a file, as another writer would.
+	meddle func(path string)
 }
 
 // newHarness runs a manager whose servers are the fake: "fake" for .fk
@@ -126,7 +129,7 @@ func newHarness(t *testing.T, env ...string) *harness {
 		"fake":  {Command: fakeLSP, Languages: []string{"fakelang"}, FileTypes: []string{".fk"}, Env: env},
 		"fake2": {Command: fakeLSP, Languages: []string{"fakelang2"}, FileTypes: []string{".fk2"}, Env: env},
 	}}
-	h.m = NewManager(h.settings, h.clock)
+	h.m = NewManager(h.settings, h.write, h.clock)
 	t.Cleanup(h.m.Close)
 	return h
 }
@@ -135,6 +138,15 @@ func (h *harness) settings() *nodev1.NodeSettings {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.ns
+}
+
+// write writes a file of the workspace as the node does for code actions.
+func (h *harness) write(_ context.Context, _, path, text, sha string) error {
+	if h.meddle != nil {
+		h.meddle(path)
+	}
+	_, _, err := files.Write(h.root, path, text, "", sha, false)
+	return err
 }
 
 func (h *harness) set(f func(*nodev1.NodeSettings)) {

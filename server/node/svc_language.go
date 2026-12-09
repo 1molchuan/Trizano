@@ -13,6 +13,21 @@ import (
 
 type languageService struct{ n *Node }
 
+// writeForLanguages writes a file a code action edits that no client has
+// open, as a person's save through WriteFile is written: the review takes
+// it as theirs.
+func (n *Node) writeForLanguages(ctx context.Context, workspace, path, text, sha string) error {
+	dir, err := n.workspaces.Path(workspace)
+	if err != nil {
+		return err
+	}
+	if _, err := n.review.WriteFile(ctx, workspace, dir, path, text, "", sha, false); err != nil {
+		return err
+	}
+	fileIndex.Invalidate(dir)
+	return nil
+}
+
 func (s languageService) WatchLanguage(ctx context.Context, req *nodev1.WatchLanguageRequest, stream nodev1connect.LanguageServiceWatchLanguageServerStream) error {
 	dir, err := s.n.workspaces.Path(req.Workspace)
 	if err != nil {
@@ -51,4 +66,16 @@ func (s languageService) Hover(ctx context.Context, req *nodev1.HoverRequest) (*
 
 func (s languageService) Definition(ctx context.Context, req *nodev1.DefinitionRequest) (*nodev1.DefinitionResponse, error) {
 	return s.n.languages.Definition(ctx, req)
+}
+
+func (s languageService) DocumentSymbols(ctx context.Context, req *nodev1.DocumentSymbolsRequest) (*nodev1.DocumentSymbolsResponse, error) {
+	return s.n.languages.DocumentSymbols(ctx, req)
+}
+
+func (s languageService) CodeActions(ctx context.Context, req *nodev1.CodeActionsRequest) (*nodev1.CodeActionsResponse, error) {
+	return s.n.languages.CodeActions(ctx, req)
+}
+
+func (s languageService) ApplyCodeAction(ctx context.Context, req *nodev1.ApplyCodeActionRequest) (*nodev1.ApplyCodeActionResponse, error) {
+	return s.n.languages.ApplyCodeAction(ctx, req)
 }

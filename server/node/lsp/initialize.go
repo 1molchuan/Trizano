@@ -26,6 +26,8 @@ type initializeResult struct {
 		HoverProvider      json.RawMessage `json:"hoverProvider"`
 		DefinitionProvider json.RawMessage `json:"definitionProvider"`
 		DiagnosticProvider json.RawMessage `json:"diagnosticProvider"`
+		SymbolProvider     json.RawMessage `json:"documentSymbolProvider"`
+		CodeActionProvider json.RawMessage `json:"codeActionProvider"`
 	} `json:"capabilities"`
 	ServerInfo serverInfo `json:"serverInfo"`
 }
@@ -60,6 +62,12 @@ type capabilities struct {
 	pull       bool
 	pullID     string
 	pullAcross bool // interFileDependencies: a save may change other files' diagnostics.
+	symbols    bool
+	actions    bool
+	// actionKinds are the kinds of code action it said it offers, and
+	// resolveAction whether it fills actions in on codeAction/resolve.
+	actionKinds   []string
+	resolveAction bool
 }
 
 // decodeCapabilities reads the server's initialize result, which is
@@ -92,6 +100,17 @@ func decodeCapabilities(result initializeResult) (capabilities, error) {
 	}
 	caps.hover = providerEnabled(c.HoverProvider)
 	caps.definition = providerEnabled(c.DefinitionProvider)
+	caps.symbols = providerEnabled(c.SymbolProvider)
+	if caps.actions = providerEnabled(c.CodeActionProvider); caps.actions && bytes.HasPrefix(bytes.TrimSpace(c.CodeActionProvider), []byte("{")) {
+		var opts struct {
+			Kinds   []string `json:"codeActionKinds"`
+			Resolve bool     `json:"resolveProvider"`
+		}
+		if err := json.Unmarshal(c.CodeActionProvider, &opts); err != nil {
+			return caps, fmt.Errorf("decode codeActionProvider: %w", err)
+		}
+		caps.actionKinds, caps.resolveAction = opts.Kinds, opts.Resolve
+	}
 	caps.pull, caps.pullID, caps.pullAcross, err = decodeDiagnosticProvider(c.DiagnosticProvider)
 	return caps, err
 }
@@ -114,6 +133,11 @@ func initializeParams(root string, options json.RawMessage) (map[string]any, err
 				"workspaceFolders":      true,
 				"diagnostics":           map[string]any{"refreshSupport": true},
 				"didChangeWatchedFiles": map[string]any{"dynamicRegistration": true},
+				// Edits of text only: no resourceOperations, as files are not
+				// created, renamed or deleted for a server.
+				"applyEdit":      true,
+				"workspaceEdit":  map[string]any{"documentChanges": true},
+				"executeCommand": map[string]any{},
 			},
 			"window": map[string]any{"workDoneProgress": true},
 			"textDocument": map[string]any{
@@ -133,6 +157,19 @@ func initializeParams(root string, options json.RawMessage) (map[string]any, err
 				},
 				"hover":      map[string]any{"contentFormat": []string{"markdown", "plaintext"}},
 				"definition": map[string]any{"linkSupport": true},
+				"documentSymbol": map[string]any{
+					"hierarchicalDocumentSymbolSupport": true,
+					"symbolKind":                        map[string]any{"valueSet": symbolKinds},
+				},
+				"codeAction": map[string]any{
+					"codeActionLiteralSupport": map[string]any{"codeActionKind": map[string]any{"valueSet": []string{
+						"", "quickfix", "refactor", "refactor.extract", "refactor.inline", "refactor.rewrite", "source", "source.organizeImports", "source.fixAll",
+					}}},
+					"isPreferredSupport": true,
+					"disabledSupport":    true,
+					"dataSupport":        true,
+					"resolveSupport":     map[string]any{"properties": []string{"edit"}},
+				},
 			},
 		},
 	}
