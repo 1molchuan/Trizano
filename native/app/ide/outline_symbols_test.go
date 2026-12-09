@@ -68,16 +68,16 @@ func codeRig(t *testing.T, before func(state.Actions)) *rig {
 	return r
 }
 
-// waitFor runs the window's time, as the node's answers come, until cond
-// holds.
+// waitFor runs the window's time, as the node's answers come off the main
+// thread, until cond holds, for ten seconds at most of the clock's: a busy
+// machine answers late.
 func (r *rig) waitFor(what string, cond func() bool) {
 	r.t.Helper()
-	for range 400 {
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
 		r.tt.Advance(50 * time.Millisecond)
 		if cond() {
 			return
 		}
-		time.Sleep(time.Millisecond)
 	}
 	r.t.Fatalf("%s never; texts %q", what, r.tt.Texts())
 }

@@ -48,10 +48,10 @@ type langNode struct {
 	delay      time.Duration
 	busy, most int
 	// list numbers the completions and code actions given, labels are the
-	// last completions' and actions the last code actions.
+	// last completions' and actions the last code actions, by list.
 	list    uint64
 	labels  []string
-	actions []fixtureAction
+	actions map[uint64][]fixtureAction
 	// old answers the outline's and the code actions' calls with
 	// Unimplemented (OldLanguageNode).
 	old bool
@@ -101,7 +101,7 @@ func (l *langs) of(node string) *langNode {
 		l.nodes[node] = &langNode{servers: []*nodev1.LanguageServerStatus{gopls(), {
 			Name: "pyright", Languages: []string{"python"}, State: nodev1.LanguageServerState_LANGUAGE_SERVER_STATE_MISSING,
 			Error: "找不到 pyright-langserver", InstallHint: "npm install -g pyright", MemoryLimitBytes: 2 << 30,
-		}}, docs: map[langKey]*langDoc{}, seeded: map[langKey][]*nodev1.Diagnostic{}, leases: map[string]*langLease{}}
+		}}, docs: map[langKey]*langDoc{}, seeded: map[langKey][]*nodev1.Diagnostic{}, leases: map[string]*langLease{}, actions: map[uint64][]fixtureAction{}}
 	}
 	return l.nodes[node]
 }

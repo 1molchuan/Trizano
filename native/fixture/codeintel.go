@@ -195,9 +195,16 @@ func (s languageService) CodeActions(_ context.Context, req *nodev1.CodeActionsR
 		return nil, err
 	}
 	s.n.list++
-	s.n.actions = actionsOf(text, req.GetRange(), req.GetOnly())
+	actions := actionsOf(text, req.GetRange(), req.GetOnly())
+	// The last four lists apply, as the node keeps them.
+	for id := range s.n.actions {
+		if id+4 <= s.n.list {
+			delete(s.n.actions, id)
+		}
+	}
+	s.n.actions[s.n.list] = actions
 	res := &nodev1.CodeActionsResponse{List: s.n.list}
-	for _, a := range s.n.actions {
+	for _, a := range actions {
 		res.Actions = append(res.Actions, a.action)
 	}
 	return res, nil
@@ -212,10 +219,11 @@ func (s languageService) ApplyCodeAction(_ context.Context, req *nodev1.ApplyCod
 	if err != nil {
 		return nil, err
 	}
-	if req.GetList() != s.n.list {
+	list, ok := s.n.actions[req.GetList()]
+	if !ok {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "这组代码操作已经过期")
 	}
-	a := s.n.actions[req.GetIndex()]
+	a := list[req.GetIndex()]
 	s.n.calls = append(s.n.calls, fmt.Sprintf("apply %s %s", k.path, a.action.GetTitle()))
 	res := &nodev1.ApplyCodeActionResponse{}
 	if edits := a.edits(d.text()); len(edits) > 0 {

@@ -57,17 +57,23 @@ var actionGroups = []struct{ kind, name string }{{"refactor", "重构"}, {"sourc
 type fixes struct {
 	ls *session
 	// list is the last answer, of the buffer's version at, for the lines
-	// from first to last; bulb says it holds quick fixes, 2 when the server
-	// prefers one, and top is where the bulb shows.
+	// from first to last, of the kinds only (all for nil); bulb says the
+	// caret's line has quick fixes, 2 when the server prefers one, and top
+	// is where the bulb shows.
 	list        *nodev1.CodeActionsResponse
 	at          uint64
 	first, last int
+	only        []string
 	bulb        *ui.Signal[int]
 	top         *ui.Signal[float32]
 	// open says the menu shows.
 	open *ui.Signal[bool]
 	// stop drops the answer awaited, later the question to come.
 	stop, later func()
+	// busy says what the user asked for is under way, its question or its
+	// doing: the questions asked as the caret rests wait, for the node keeps
+	// only the last list of a lease, which the action is of.
+	busy bool
 }
 
 // Actions are the code actions of the plain editor of a window shown last,
@@ -159,11 +165,11 @@ func (ls *session) codeActions() {
 		}
 		return k
 	}, func(k, _ key) {
-		a.stop()
-		a.later()
-		if a.open.Peek() {
+		if a.busy || a.open.Peek() {
 			return
 		}
+		a.stop()
+		a.later()
 		a.bulb.Set(0)
 		if k.on {
 			a.later = ls.v.c.After(actionsDelay, func() { a.ask(k.line, k.line, nil, false, func() {}) })
@@ -220,21 +226,24 @@ func (a *fixes) ask(first, last int, only []string, asked bool, then func()) {
 	}, func(err error) {
 		if err != nil {
 			if asked {
+				a.busy = false
 				ls.failed(err, true)
 			} else if err != errStale {
 				ls.sp.Quietly("CodeActions", err)
 			}
 			return
 		}
-		a.list, a.at, a.first, a.last = res, version, first, last
-		bulb := 0
-		for _, it := range res.GetActions() {
-			if kindOf(it.GetKind(), "quickfix") {
-				bulb = max(bulb, map[bool]int{false: 1, true: 2}[it.GetPreferred()])
+		a.list, a.at, a.first, a.last, a.only = res, version, first, last, only
+		if only == nil {
+			bulb := 0
+			for _, it := range res.GetActions() {
+				if kindOf(it.GetKind(), "quickfix") {
+					bulb = max(bulb, map[bool]int{false: 1, true: 2}[it.GetPreferred()])
+				}
 			}
+			a.bulb.Set(bulb)
+			a.place()
 		}
-		a.bulb.Set(bulb)
-		a.place()
 		then()
 	})
 }
@@ -258,17 +267,19 @@ func (a *fixes) show() {
 	sel := st.Selection()
 	first, last := st.Buffer.Pos(min(sel.Anchor, sel.Head)).Line, st.Buffer.Pos(max(sel.Anchor, sel.Head)).Line
 	open := func() {
+		a.busy = false
 		if len(a.list.GetActions()) == 0 {
 			toast.Show(a.ls.v.c, toast.Toast{Title: "这里没有可用的代码操作"})
 			return
 		}
 		a.open.Set(true)
 	}
-	if a.list != nil && a.at == st.Buffer.Version() && a.first == first && a.last == last {
+	if a.list != nil && a.only == nil && a.at == st.Buffer.Version() && a.first == first && a.last == last {
 		a.place()
 		open()
 		return
 	}
+	a.busy = true
 	a.later()
 	a.ask(first, last, nil, true, open)
 }
@@ -277,13 +288,17 @@ func (a *fixes) show() {
 // of those found.
 func (a *fixes) run(kind, none string) {
 	buf := a.ls.e.Buffer
+	a.busy = true
+	a.later()
 	a.ask(0, buf.LineCount()-1, []string{kind}, true, func() {
 		switch list := a.list.GetActions(); len(list) {
 		case 0:
+			a.busy = false
 			toast.Show(a.ls.v.c, toast.Toast{Title: none})
 		case 1:
 			a.apply(a.list, 0, a.at)
 		default:
+			a.busy = false
 			a.open.Set(true)
 		}
 	})
@@ -353,10 +368,14 @@ func (a *fixes) menu(m *ui.MenuParts, list *nodev1.CodeActionsResponse, at uint6
 func (a *fixes) apply(list *nodev1.CodeActionsResponse, i int, at uint64) {
 	ls := a.ls
 	var res *nodev1.ApplyCodeActionResponse
+	a.busy = true
+	a.later()
 	ls.ask(at, func(ctx context.Context, doc *nodev1.DocumentRef, _ int64, _ editor.Snapshot) (err error) {
 		res, err = ls.sp.Client().ApplyCodeAction(ctx, &nodev1.ApplyCodeActionRequest{Doc: doc, List: list.GetList(), Index: int32(i)})
 		return err
 	}, func(err error) {
+		// Before the edits, which the caret's line is asked of again after.
+		a.busy = false
 		if err == errStale {
 			toast.Show(ls.v.c, toast.Toast{Title: "文件在此期间改动了，没有应用这个操作", Tone: toast.Warning})
 			return
