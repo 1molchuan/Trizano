@@ -32,8 +32,11 @@ func releaseWhenQuiet() {
 	for range time.Tick(quietTick) {
 		metrics.Read(samples)
 		allocated, free := samples[0].Value.Uint64(), samples[1].Value.Uint64()
-		if allocated-last < quietAlloc && free > freeFloor {
-			debug.FreeOSMemory()
+		if allocated-last < quietAlloc {
+			if free > freeFloor {
+				debug.FreeOSMemory()
+			}
+			trimNative()
 		}
 		last = allocated
 	}
