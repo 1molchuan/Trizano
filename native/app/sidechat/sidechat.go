@@ -28,24 +28,13 @@ import (
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
-// Prompt is the panel over the input of what the side agent asks or wants
-// approved (usePromptSlots): the composer's, still to come.
-type Prompt struct {
-	// Pending says whether the side session has something to answer.
-	Pending func(side *state.Session) bool
-	// Attached makes the panel, whose answers go through the draft of
-	// draftScope.
-	Attached func(side *state.Session, draftScope string)
-}
-
-// Hooks are what the pane's Markdown and prompts ask of the panes and
-// dialogs still to come; each is given the pane's session, whose panes the
-// files and commands the side chat names open in.
+// Hooks are what the pane's Markdown asks of the panes still to come; each
+// is given the pane's session, whose panes the files and commands the side
+// chat names open in, and the side session, whose worktree names them.
 type Hooks struct {
-	OpenFile   func(p panes.Props, path string, line int)
+	OpenFile   func(p panes.Props, side state.SessionKey, path string, line int)
 	RunCommand func(p panes.Props, command string, insert bool)
-	Media      func(p panes.Props, path string, download bool) string
-	Prompt     Prompt
+	Media      func(side state.SessionKey, path string, download bool) string
 }
 
 // Install registers the pane, with the hooks the shell makes.
@@ -141,6 +130,13 @@ func view(p panes.Props, hooks Hooks) {
 		return side.Get() != nil && side.Get().Info.Get().GetState() == nodev1.SessionState_SESSION_STATE_RUNNING
 	})
 	info := func() *nodev1.Session { return side.Get().Info.Get() }
+	waiting := ui.NewMemo(func() bool { return side.Get() != nil && composer.Waiting(p.M, keyOf())() })
+	md := &markdown.Options{
+		OpenFile:   func(path string, line int) { hooks.OpenFile(p, keyOf(), path, line) },
+		RunCommand: func(command string, insert bool) { hooks.RunCommand(p, command, insert) },
+		Media:      func(path string, download bool) string { return hooks.Media(keyOf(), path, download) },
+		App:        p.M, Act: p.Act,
+	}
 	busy, stops := ui.NewSignal(false), ui.NewSignal(0)
 	inFlight := false
 	end := func() {}
@@ -291,17 +287,11 @@ func view(p panes.Props, hooks Hooks) {
 					case loading:
 						ui.Box().Style(wait).Children(func() { icon.Spinner(16, "加载中") })
 					default:
-						md := &markdown.Options{
-							OpenFile:   func(path string, line int) { hooks.OpenFile(p, path, line) },
-							RunCommand: func(command string, insert bool) { hooks.RunCommand(p, command, insert) },
-							Media:      func(path string, download bool) string { return hooks.Media(p, path, download) },
-							App:        p.M, Act: p.Act,
-						}
-						end = timelineView(p, state.KeyOf(node, sh.name), md, running, func() bool { return hooks.Prompt.Pending(side.Get()) })
+						end = timelineView(p, state.KeyOf(node, sh.name), md, running, waiting.Get)
 					}
 				})
 			})
-			(&chat{p: p, hooks: hooks, ps: ps, text: text, busy: busy, stops: stops, running: running, side: side, name: name, send: send, stop: stop, dscope: dscope}).footer()
+			(&chat{p: p, md: md, ps: ps, waiting: waiting, text: text, busy: busy, stops: stops, running: running, side: side, name: name, send: send, stop: stop, dscope: dscope}).footer()
 		})
 	})
 }
@@ -309,7 +299,8 @@ func view(p panes.Props, hooks Hooks) {
 // chat is a view of the pane, whose footer the input and the excerpts are.
 type chat struct {
 	p       panes.Props
-	hooks   Hooks
+	md      *markdown.Options
+	waiting *ui.Memo[bool]
 	ps      *layout.Panes
 	text    *ui.Signal[string]
 	busy    *ui.Signal[bool]

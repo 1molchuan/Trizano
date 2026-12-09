@@ -598,11 +598,12 @@ func installPanes(files *filespane.Files, browser *browserpane.Browser) {
 		Media:      media,
 	})
 	sidechat.Install(sidechat.Hooks{
-		OpenFile:   open,
+		// The files its messages name are those of the side session's worktree, shown in the panes beside it.
+		OpenFile: func(p panes.Props, side state.SessionKey, path string, line int) {
+			files.OpenAs(p.Key, side, path, line)
+		},
 		RunCommand: run,
-		Media:      media,
-		// The panel of what the side agent asks is the composer's, still to come.
-		Prompt: sidechat.Prompt{Pending: func(*state.Session) bool { return false }, Attached: func(*state.Session, string) {}},
+		Media:      files.Media,
 	})
 	servicespane.Install(servicespane.Hooks{
 		OpenInBrowser: func(p panes.Props, workspace, url, title string, done func()) {

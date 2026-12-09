@@ -53,9 +53,15 @@ func absolute(node *hubv1.Node, path string) string {
 // the workspace goes to the files pane's tree, one outside it opens read
 // only; a path naming no file opens nothing. A session in a worktree names
 // its files relative to it.
-func (f *Files) Open(key state.SessionKey, path string, line int) {
+func (f *Files) Open(key state.SessionKey, path string, line int) { f.OpenAs(key, key, path, line) }
+
+// OpenAs opens a path in the panes of the session key, as the session names
+// it: a side chat's session, in a worktree of its own, names the files its
+// messages speak of by it, which open in the panes of the session beside it
+// (useSessionHandlers' onOpenFile).
+func (f *Files) OpenAs(key, names state.SessionKey, path string, line int) {
 	path = strings.TrimSpace(path)
-	se := f.m.Session(key)
+	se := f.m.Session(names)
 	if path == "" || se == nil {
 		return
 	}

@@ -103,5 +103,26 @@ func timelineView(p panes.Props, key state.SessionKey, md *markdown.Options, run
 			}
 		})
 	}).FollowEnd().EstimatedRowHeight(32).OnWidth(func(w float32) { limit.Set((w - 24) * 0.88) }).Style(scroll).Label("侧栏对话消息")
+	// The reader's place is kept while the pane is away, as the web's
+	// sideAnchors: back, the list shows the row it had at its top.
+	c := ui.Current()
+	if at, ok := left[key]; ok {
+		c.Post(func() {
+			if i := slices.IndexFunc(rows.Peek(), func(r row) bool { return r.item != nil && r.item.ID == at }); i >= 0 {
+				l.ScrollTo(i, s.Start)
+			}
+		})
+	}
+	ui.OnCleanup(func() {
+		delete(left, key)
+		first, _ := l.Visible()
+		if all := rows.Peek(); !l.AtEnd() && first < len(all) && all[first].item != nil {
+			left[key] = all[first].item.ID
+		}
+	})
 	return l.ScrollToEnd
 }
+
+// left is where the reader left each side session scrolled up, by the id of
+// the row at the top of the view; one left at its end keeps none.
+var left = map[state.SessionKey]string{}
