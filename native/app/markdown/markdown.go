@@ -305,7 +305,7 @@ func (v *view) linkIcon(dest string, size float32) (markdown.InlineObject, bool)
 				p.Icon(icon.SubagentDone, box, theme.InfoForeground)
 				return
 			}
-			icon.PaintSubagentSpinner(p, box, theme.InfoForeground, looping())
+			icon.PaintSubagentSpinner(p, box, theme.InfoForeground, looping.Get())
 		},
 	}, true
 }

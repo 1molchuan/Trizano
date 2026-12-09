@@ -285,25 +285,34 @@ func hint[V ui.StringValue](el ui.Element, label V) {
 }
 
 // clock is a time that moves on by every while a row shows it, as the
-// web's shared clocks of a minute and a second. While the sidebar is out of
-// sight (shown) its ticks move no row, whose text would lay out and paint
-// for nothing each second: missed tells the next tick in sight to.
+// web's shared clocks of a minute and a second, and by a minute at most often
+// while the window's looping animations rest (theme.Ticks), moving on at once
+// as they move again. While the sidebar is out of sight (shown) its ticks
+// move no row, whose text would lay out and paint for nothing each second:
+// missed tells the next tick in sight to.
 type clock struct {
-	c      *ui.Context
-	every  time.Duration
-	ticks  *ui.Signal[int]
-	users  int
-	stop   func()
-	shown  func() bool
-	missed bool
+	c       *ui.Context
+	every   time.Duration
+	ticks   *ui.Signal[int]
+	users   int
+	stop    func()
+	shown   func() bool
+	looping ui.Reader[bool]
+	missed  bool
 }
 
 func newClock(c *ui.Context, every time.Duration, shown func() bool) *clock {
-	k := &clock{c: c, every: every, ticks: ui.NewSignal(0), shown: shown}
+	k := &clock{c: c, every: every, ticks: ui.NewSignal(0), shown: shown, looping: theme.Looping(c)}
 	ui.Watch(shown, func(on, _ bool) {
 		if on && k.missed {
 			k.missed = false
 			k.ticks.Set(k.ticks.Peek() + 1)
+		}
+	})
+	ui.Watch(k.looping.Get, func(on, _ bool) {
+		if on && k.users > 0 {
+			k.stop()
+			k.tick()
 		}
 	})
 	return k
@@ -312,7 +321,7 @@ func newClock(c *ui.Context, every time.Duration, shown func() bool) *clock {
 // use has the clock tick for as long as the component calling it lasts.
 func (k *clock) use() {
 	if k.users++; k.users == 1 {
-		k.stop = k.c.After(k.every, k.tick)
+		k.stop = k.c.After(theme.Ticks(k.looping, k.every), k.tick)
 	}
 	ui.OnCleanup(func() {
 		if k.users--; k.users == 0 {
@@ -327,7 +336,7 @@ func (k *clock) tick() {
 	} else {
 		k.missed = true
 	}
-	k.stop = k.c.After(k.every, k.tick)
+	k.stop = k.c.After(theme.Ticks(k.looping, k.every), k.tick)
 }
 
 // now is the window's time, read in a binding that follows the ticks.

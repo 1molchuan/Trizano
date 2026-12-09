@@ -401,16 +401,24 @@ func statusPill(m *state.App, key state.SessionKey, n *state.Node, se *state.Ses
 			return
 		}
 		// The time shows while the node is online and tells when the turn
-		// began, one tick a second.
+		// began, one tick a second, or a minute while the window's looping
+		// animations rest (theme.Ticks).
+		looping := theme.Looping(c)
 		ui.Show(func() bool { return online(n) && se.Info.Get().GetTurnStartTime() != nil }, func() {
 			ui.Watch(func() *timestamppb.Timestamp { return se.Info.Get().GetTurnStartTime() }, func(start, _ *timestamppb.Timestamp) {
 				var stop func()
 				var tick func()
 				tick = func() {
 					label.Set(look.Label + " " + format.LiveDuration(c.Now().Sub(start.AsTime())))
-					stop = c.After(time.Second, tick)
+					stop = c.After(theme.Ticks(looping, time.Second), tick)
 				}
 				tick()
+				ui.Watch(looping.Get, func(on, was bool) {
+					if on && !was {
+						stop()
+						tick()
+					}
+				})
 				ui.OnCleanup(func() {
 					stop()
 					label.Set(look.Label)

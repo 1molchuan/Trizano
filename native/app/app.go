@@ -247,7 +247,8 @@ func View(m *state.App, act state.Actions) {
 		ShowTerminal: ps.OpenTerminal,
 		OpenFile:     func(key state.SessionKey, path string) { sh.files.Open(key, path, 0) },
 	})
-	n.View(func() {
+	// The window's looping animations rest while no one uses it.
+	theme.Attend(n.View(func() {
 		ui.Row().Style(window, row).Children(func() {
 			ui.Column().Style(side, s.Width(func() s.Length { return s.Px(live.Get()) })).Hidden(func() bool { return !sh.beside() }).Children(func() {
 				sidebar.View(m, act, sh.sidebarHooks(c))
@@ -268,7 +269,7 @@ func View(m *state.App, act state.Actions) {
 				sidebar.View(m, act, sh.sidebarHooks(c))
 			})
 		})
-	})
+	}))
 
 	keys.Handle(keys.SidebarToggle, sh.toggle)
 	keys.Handle(keys.SessionPrev, func() { step(m, n, -1) })

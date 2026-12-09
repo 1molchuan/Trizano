@@ -42,11 +42,87 @@ func Veil(opacity float32) s.Attr {
 // Looping animations (a dot of work going on pulsing, a line shimmering, a
 // spinner turning) step at LoopRate frames a second rather than at the
 // display's, a window's all on the same ticks, and only while the window is
-// active and in sight: in the background, hidden or away in the tray each
-// rests as it starts. Drawn on the CPU each frame sends the window to the
-// screen, and at the display's rate they kept a core in ten busy while a
-// session ran.
+// active, in sight and attended (Attend): in the background, hidden, away in
+// the tray or left alone each rests as it starts. Drawn on the CPU each frame
+// sends the window to the screen, and at the display's rate they kept a core
+// in ten busy while a session ran.
 const LoopRate = 12
+
+// LoopIdle is how long a window goes without input before its looping
+// animations rest, as in the background: the window then draws no frame
+// while nothing in it changes, which lets MyGo's Metal renderer give back,
+// two seconds on, the drawables and textures any frame keeps (about 100 MB
+// of a 4608×2880 window). 0 leaves them moving while the window is active and
+// in sight.
+const LoopIdle = 10 * time.Second
+
+// attendeds are whether each window had input in the last LoopIdle (Attend).
+var attendeds = map[*ui.Context]*ui.Signal[bool]{}
+
+func attendedOf(c *ui.Context) *ui.Signal[bool] {
+	a, ok := attendeds[c]
+	if !ok {
+		a = ui.NewSignal(true)
+		attendeds[c] = a
+	}
+	return a
+}
+
+// inSight reads whether the window of c is active and in sight.
+func inSight(c *ui.Context) func() bool {
+	active, hidden := c.WindowActive(), screen.Hidden(c)
+	return func() bool { return active.Get() && !hidden.Get() }
+}
+
+// Attend has the looping animations of the window rest once it has gone
+// LoopIdle without input in el, which holds what the window shows: a key
+// pressed or text typed with the focus in it, or a press on it, as
+// ui.Element.ObserveInput tells them. It does not tell the pointer's moves,
+// the wheel, or the input of what opens over the window (menus, dialogs, the
+// palette): a person only scrolling sees them rest. The window turning
+// active or coming in sight counts as input. Call it once, as the window's
+// view is made.
+func Attend(el ui.Element) ui.Element {
+	if LoopIdle == 0 {
+		return el
+	}
+	c := ui.Current()
+	attended := attendedOf(c)
+	var last time.Time
+	var cancel func()
+	// wait has the animations rest once LoopIdle has passed since last.
+	var wait func()
+	wait = func() {
+		cancel = c.After(LoopIdle-c.Now().Sub(last), func() {
+			if c.Now().Sub(last) < LoopIdle {
+				wait()
+				return
+			}
+			cancel = nil
+			attended.Set(false)
+		})
+	}
+	touched := func() {
+		last = c.Now()
+		if cancel == nil {
+			if !attended.Peek() {
+				attended.Set(true)
+			}
+			wait()
+		}
+	}
+	ui.Watch(inSight(c), func(in, _ bool) {
+		if in {
+			touched()
+		}
+	})
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
+		}
+	})
+	return el.ObserveInput(func(ui.InputEvent) { touched() })
+}
 
 // loopStep is the time between a window's ticks.
 const loopStep = time.Second / LoopRate
@@ -55,11 +131,26 @@ const loopStep = time.Second / LoopRate
 // the clock, so that the window's looping animations move in the same frames.
 func NextTick(t time.Time) time.Time { return t.Truncate(loopStep).Add(loopStep) }
 
-// Looping reads whether the looping animations of the window of c move: it
-// is active and in sight.
-func Looping(c *ui.Context) func() bool {
-	active, hidden := c.WindowActive(), screen.Hidden(c)
-	return func() bool { return active.Get() && !hidden.Get() }
+// Looping is whether the looping animations of the window of c move: it is
+// active, in sight and attended (Attend). It is the one place that says.
+func Looping(c *ui.Context) ui.Reader[bool] {
+	return looping{c.WindowActive(), screen.Hidden(c), attendedOf(c)}
+}
+
+type looping struct{ active, hidden, attended ui.Reader[bool] }
+
+func (l looping) Get() bool  { return l.active.Get() && !l.hidden.Get() && l.attended.Get() }
+func (l looping) Peek() bool { return l.active.Peek() && !l.hidden.Peek() && l.attended.Peek() }
+
+// Ticks is how often what moves on every d (a clock of seconds) does now:
+// every d while the window's looping animations move (l, Looping), and else
+// every minute at most often, so that a window left alone draws no frame
+// most of the time. Watch l to move on at once as they move again.
+func Ticks(l ui.Reader[bool], d time.Duration) time.Duration {
+	if l.Peek() {
+		return d
+	}
+	return max(d, time.Minute)
 }
 
 // Loop is the value of a looping animation, made in a view, while on says it
@@ -93,7 +184,7 @@ func Loop(on func() bool, rest float32, at func(d time.Duration) (float32, time.
 		}
 		cancel = c.After(next.Sub(now), func() { tick(next) })
 	}
-	ui.Watch(func() bool { return looping() && (on == nil || on()) }, func(run, _ bool) {
+	ui.Watch(func() bool { return looping.Get() && (on == nil || on()) }, func(run, _ bool) {
 		stop()
 		v.Jump(rest)
 		if run {
