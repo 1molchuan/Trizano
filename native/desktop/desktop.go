@@ -153,6 +153,7 @@ func Main(options mygo.WindowOptions, p *Program) {
 
 // Prepare does what a program does before its window exists.
 func Prepare() {
+	tuneGC()
 	mygo.App.SetLanguages(theme.Locale)
 	registerScheme()
 }
