@@ -50,3 +50,9 @@ func cpuSeconds() float64 {
 	ticks := func(f syscall.Filetime) float64 { return float64(uint64(f.HighDateTime)<<32 | uint64(f.LowDateTime)) }
 	return (ticks(kernel) + ticks(user)) / 1e7 // Filetime counts 100 ns
 }
+
+// memoryOf is p as the Task Manager counts it: its private working set, and
+// its private commit.
+func memoryOf(p map[string]uint64) Memory {
+	return Memory{Resident: p["PrivateWorkingSetSize"], Committed: p["PrivateUsage"]}
+}

@@ -110,34 +110,43 @@ type Adapter struct {
 	NonLocalBudget  uint64 `json:"nonLocalBudget"`
 }
 
+// Memory is the process's memory as the Task Manager counts it: Resident is
+// its private pages in memory (the private working set), the 内存 column of
+// its 进程 tab; Committed its private commit (提交大小), which also counts what
+// is committed and never touched, as a driver's pools, and the copy-on-write
+// pages of its images not written to. Compare Resident. Linux has no commit:
+// there, Resident is smaps' Private_Clean and Private_Dirty, which counts the
+// pages of files no other process maps, the executable's among them, that
+// Windows counts as shared, and Committed is 0.
+type Memory struct {
+	Resident  uint64 `json:"resident"`
+	Committed uint64 `json:"committed,omitempty"`
+}
+
 // Regions is the process's memory from a walk of its address space (Windows:
-// VirtualQuery; Linux: /proc/self/smaps), for what the Go runtime does not
-// tell: its largest parts, each named as far as the walk can tell.
+// VirtualQuery and QueryWorkingSetEx; Linux: /proc/self/smaps), for what the
+// Go runtime does not tell: each part's committed bytes and what of them is
+// resident, private to the process, as Memory counts them.
 //
-// Private, Image and Mapped are the committed bytes of each type. On Windows
-// they are private memory (what PrivateUsage counts), the images of
-// executables and libraries, and views of sections (memory shared with other
-// processes, the GPU's memory the process sees). On Linux they are anonymous
-// memory, files' pages resident (libraries, fonts, the executable), and
-// shared memory.
-//
-// Go is the private memory in the Go heap's arenas and Rest that of all else:
-// the runtime's own beside its heap (classes: total less heap), the system
-// heaps, thread stacks, and what libraries and drivers allocate themselves,
-// a window drawn on the CPU's frame among them (window: pixels, 4 bytes each).
+// Go is the Go heap's arenas (4 MiB reservations on Windows, one after the
+// other); Other all other private allocations, whose largest are listed, and
+// Sizes them by how much is resident; Stacks the threads' stacks (by their
+// guard pages); Images the executables and libraries, by module, with the
+// copy-on-write pages not written to (committed, not resident); Mapped the
+// views of files and sections, by file. Shared is what is resident and shared
+// with other processes. A window drawn on the CPU's frame is an allocation
+// of pixels × 4 bytes (window: pixels).
 type Regions struct {
-	Private uint64 `json:"private"`
-	Image   uint64 `json:"image"`
-	Mapped  uint64 `json:"mapped"`
-	Go      uint64 `json:"go"`
-	Rest    uint64 `json:"rest"`
-	// Largest are the largest allocations of private memory, largest first:
-	// on Windows each a reservation (by its allocation base), on Linux each
-	// an anonymous mapping.
-	Largest []Region `json:"largest"`
-	// Modules are the modules loaded, those keeping the most private memory
-	// first: Windows' images, Linux's mapped files.
-	Modules []Module `json:"modules"`
+	Go          Part     `json:"go"`
+	Other       Part     `json:"other"`
+	Sizes       Sizes    `json:"sizes"`
+	Stacks      Part     `json:"stacks"`
+	Images      Part     `json:"images"`
+	CopyOnWrite uint64   `json:"copyOnWrite"`
+	Mapped      Part     `json:"mapped"`
+	Largest     []Region `json:"largest"`
+	Modules     []Module `json:"modules"`
+	Files       []Module `json:"files"`
 	// Threads is the process's threads, and Handles its kernel handles
 	// (Windows) or open files (Linux); GDI and USER are its GDI and USER
 	// objects (Windows).
@@ -147,34 +156,74 @@ type Regions struct {
 	USER    int `json:"user,omitempty"`
 }
 
+// Part is a part of the process's memory: committed (Linux: the size of what
+// can be written to), resident and private, resident and shared, in how many
+// allocations.
+type Part struct {
+	Committed uint64 `json:"committed"`
+	Resident  uint64 `json:"resident"`
+	Shared    uint64 `json:"shared,omitempty"`
+	Count     int    `json:"count,omitempty"`
+}
+
+// add counts an allocation in p.
+func (p *Part) add(committed, resident, shared uint64) {
+	p.Committed += committed
+	p.Resident += resident
+	p.Shared += shared
+	p.Count++
+}
+
+// Sizes are the other private allocations by what of each is resident: from
+// 8 MiB, from 1 MiB, and under.
+type Sizes struct {
+	Large  Part `json:"large"`
+	Medium Part `json:"medium"`
+	Small  Part `json:"small"`
+}
+
+// add counts g by its size.
+func (s *Sizes) add(g Region) {
+	p := &s.Small
+	switch {
+	case g.Resident >= 8<<20:
+		p = &s.Large
+	case g.Resident >= 1<<20:
+		p = &s.Medium
+	}
+	p.add(g.Committed, g.Resident, 0)
+}
+
 // Region is an allocation of private memory: where it starts, what of it is
-// committed (Linux: resident) and reserved, and its pages' protections (r,
-// rw, rx, rwx; wc for copy on write; guard for a stack's guard page). What is
-// what it is as far as the walk tells: "go" (the Go heap's arenas), "heap" (a
-// system heap, GetProcessHeaps), "stack" (a thread's, by its guard page),
-// Linux's [heap] and [stack], or "" for what a library or a driver allocated
-// itself.
+// committed and resident, its whole size reserved, and its pages'
+// protections: r, rw, rx, rwx; wc for copy on write; guard for a stack's
+// guard page; nocache, and wcomb for write-combined, as a GPU's memory the
+// process writes to is. What is what it is as far as the walk tells: "heap"
+// for a system heap (GetProcessHeaps), Linux's name of the mapping ([heap],
+// [anon:…]), or "" for what a library or a driver allocated itself.
 type Region struct {
 	Base      string `json:"base"`
 	Committed uint64 `json:"committed"`
+	Resident  uint64 `json:"resident"`
 	Reserved  uint64 `json:"reserved,omitempty"`
 	Protect   string `json:"protect"`
 	What      string `json:"what,omitempty"`
 }
 
-// Module is a module loaded, by name (Linux: path): its image committed
-// (Linux: resident), what of it is written to, private to the process
-// (Windows: read-write pages; Linux: Private_Dirty), and, on Windows, what is
-// copy on write, not written to yet.
+// Module is a module loaded, or a file mapped, by name: what of it is
+// committed, resident and private, resident and shared, and, of a module's
+// image, copy on write and not written to.
 type Module struct {
 	Name        string `json:"name"`
 	Committed   uint64 `json:"committed"`
-	Writable    uint64 `json:"writable"`
+	Resident    uint64 `json:"resident"`
+	Shared      uint64 `json:"shared"`
 	CopyOnWrite uint64 `json:"copyOnWrite,omitempty"`
 }
 
-// largestRegions and largestModules are how many of each the report lists.
-const largestRegions, largestModules = 30, 40
+// largestRegions, largestModules and largestFiles are how many of each the
+// report lists.
+const largestRegions, largestModules, largestFiles = 30, 40, 20
 
 // goArenas returns a range of addresses that holds the Go heap's arenas and
 // little else: around a heap object, as far either way as the heap has, with
@@ -240,7 +289,11 @@ type Report struct {
 	// own.
 	Process        map[string]uint64 `json:"process"`
 	ProcessAfterGC map[string]uint64 `json:"processAfterGC"`
-	Since          Since             `json:"since"`
+	// Memory is the process's memory as the Task Manager counts it, from
+	// Process, and MemoryAfterGC from ProcessAfterGC.
+	Memory        Memory `json:"memory"`
+	MemoryAfterGC Memory `json:"memoryAfterGC"`
+	Since         Since  `json:"since"`
 	// GPU are the system's GPUs, each with what this process uses of its memory
 	// (Windows alone).
 	GPU     []Adapter `json:"gpu,omitempty"`
@@ -300,6 +353,7 @@ func Export() (string, error) {
 	// The profile shows the live data, which only a collection leaves.
 	debug.FreeOSMemory()
 	r.HeapAfterGC, r.Classes, r.ProcessAfterGC = heap(), classes(), process()
+	r.Memory, r.MemoryAfterGC = memoryOf(r.Process), memoryOf(r.ProcessAfterGC)
 	last.at, last.cpu = now, cpu
 	data, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
