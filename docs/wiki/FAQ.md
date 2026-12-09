@@ -140,14 +140,13 @@ It lets multiple **Antigravity** or **Codex** sessions on the same machine share
 
 ## 4. Desktop App & Emergency Recovery
 
-### Will the desktop app fail to start if port `47801` is already taken?
+### Are my settings kept when the desktop app upgrades from the WebView version to the native one?
 
-**No, it still starts—but local UI preferences will appear reset temporarily.**
+**Sign-in and saved Hubs are; UI preferences reset to defaults once.**
 
-On launch, the desktop app runs a local proxy on `127.0.0.1:47801` for its embedded WebView. If `47801` is occupied, it falls back to a random available port.
+The desktop window used to be a web page in a system WebView, and its preferences (theme, fonts, shortcuts, sidebar width, read marks, split layout) lived in that WebView's `localStorage`. The native app draws its own UI and cannot read them, so they start at their defaults after the upgrade and you set them again. Everything the shell keeps in the app data directory carries over: the device key and pairing, the saved Hubs and the current Entry, standalone-mode sessions, the window position and size, and the notification mode.
 
-- **Side effect**: The WebView origin changes from `http://127.0.0.1:47801` to `http://127.0.0.1:<random-port>`. Because browser `localStorage` is isolated per origin, frontend preferences (theme, split layout, pane memory) cannot be read from the new origin and appear reset. **Your login credentials and saved Hubs are unaffected**—they live in the app data directory and device key store.
-- **Fix**: Stop whichever process is holding port `47801` (such as another running Trizano desktop instance), then fully quit and relaunch the desktop app; your UI preferences will return.
+The old fixed local port `47801` is gone: the native window talks to the Hub directly and needs no local proxy, so nothing on the machine needs to be stopped to start the desktop app.
 
 ### Where are Hub and Node logs and data directories located?
 

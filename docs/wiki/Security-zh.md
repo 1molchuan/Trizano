@@ -94,7 +94,7 @@ hub 的鉴权中间件（`server/hub/hub.go`）采用默认拒绝策略：除明
   - 属主通道 `~/.trizano/node/run/node.sock`（`0600`）：服务 `attach`、`stop`、`trizano-h3 admin`，只有经此通道进来的请求带有属主标记，才能调用 `SystemService.Shutdown` 或首次设定名册根。
   - 智能体编排通道 `~/.trizano/node/orch/s.sock`（`0600`）：独立 `OrchHandler()` 只开放 `POST /internal/orch/{method}`（请求体上限 `2 MiB`），主通道与反向连接均不挂载该路由；同时守护进程把自身复制到 `orch/trizano-h3`（`0700`），沙箱内运行的智能体只需挂载 `orch/` 目录即可使用编排 CLI，触碰不到 `run/node.sock`、`state.db` 或 `node_key.pem`。
 - **智能体会话 HMAC token（`server/node/session/token.go`）**：节点每次启动生成 32 字节随机内存密钥，为每个会话签发 `mc_<base64url(session|hop)>.<HMAC-SHA256>`。独占进程时通过 `TRIZANO_SESSION` / `TRIZANO_SESSION_TOKEN` 注入进程环境；合用进程时两项变量从共享进程环境剥离——Codex 经 `config.shell_environment_policy.set` 按对话注入，同时会话层在 `orch/s/<会话 id>/` 下写入权限 `0700` 的每会话包装脚本（连接关闭时删除、节点启动时清空）供 Antigravity 在沙箱内调用。每次调用 `/internal/orch/*` 都经恒定时间校验，防止子进程伪造其他会话身份或篡改跨节点跳数（上限 `MaxCrossNodeHops = 1`）；只读会话与讨论室参与者还会被禁止发起任何写类编排操作。
-- **桌面端本地代理**：`127.0.0.1:47801` 仅放行与自身匹配的 `Host` 和 `Origin`（防 DNS rebinding 与跨站请求），`/_desktop/*` 控制端点额外要求校验每次启动随机生成的 `X-Trizano-Desktop-Secret`。
+- **桌面端**：原生窗口与外壳在同一进程里直接连 hub，没有本地代理、控制接口和固定的 loopback 端口可被攻击（WebView 版有一个 `127.0.0.1:47801` 代理，校验 `Host`/`Origin` 和每次启动的随机 secret）。剩下的 loopback 监听只有单机模式的 hub（默认 `127.0.0.1:47910`，开启局域网访问才是 `0.0.0.0`）和预览转发的同号 `127.0.0.1:<端口>`。
 
 ## 威胁模型：防什么、不防什么
 

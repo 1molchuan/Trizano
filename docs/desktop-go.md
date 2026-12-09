@@ -1,104 +1,95 @@
-# 桌面端改用 MyGo
+# 桌面端（MyGo 原生界面）
 
-状态：2026-12-04 定稿，开始实施。起因是用户在 Mac 上试过 MyGo 原型后说：“mac 上面感觉没啥大问题 可以考虑桌面端都使用 mygo”。调研由 Antigravity 完成，原稿和实测在仓库外的 `/root/1molchuan-work/mygo-desktop/`（`agy-draft.md`、`try/`）。
+状态：2026-12 起，桌面端的界面是 MyGo 1.0（`v1.0.0-beta.6`）自己绘制的原生界面，不再有 WebView 里的网页。界面本身的迁移计划和差异台账在 [plans/native-ui.md](plans/native-ui.md) 与 [plans/native-ui-deviations.md](plans/native-ui-deviations.md)，这一页讲桌面程序（外壳）本身：它由什么组成、数据放在哪、怎么出包、哪些只能在真机上验证。
 
-## 1. 结论
+## 1. 现在是什么样
 
-**只换外壳，界面不动**（路线 A）：macOS、Windows、Linux 的桌面端都改成 MyGo 窗口里放一个 WebView，跑现有网页界面（含 IDE 窗口的 Monaco）。Tauri 那层约 4100 行 Rust 用 Go 重写，预计 1800–2200 行，因为能直接复用 `server/gen` 的 proto 类型、`server/hub`、`server/hub/webui` 的内嵌资源和 Go 标准库。
+一个进程、一个 MyGo 窗口，窗口里是 `native/` 模块的界面（与浏览器里 `/native/` 的 wasm 版同一份代码）。窗口直接用 `connect` 客户端连 hub，不经过本地代理，也不再有 `/_desktop/*` 控制接口和固定的 loopback 端口。系统相关的事（托盘、系统通知和角标、自动更新、单机 hub、端口转发）由外壳 `desktop-go/cmd/trizano` 做，界面通过 `native/desktop` 里的接口和它对话。
 
-**IDE 编辑区原生化（路线 B，第 14 节的混合窗口）暂不做**：网页 IDE 已有约 4500 行，后面还有 LSP、任务钩子、插件视图，原生化等于在 Go 里再写一遍、两份长期维护，工作量是路线 A 的 3–5 倍，而且要用 MyGo 里变动最快的 `ui/editor`。等确有实测证据表明 Monaco 是桌面瓶颈、且 MyGo 的编辑器稳定之后再议。`desktop-native/` 原型完成了它的验证任务，W4 合并时删除（留在 git 历史里）。
+两种模式没变：
 
-收益：
+- **单机（standalone）**：`internal/standalone` 在进程内起 hub，并拉起随包附带的本机 `trizano-h3`；窗口连这个 hub，配对码由外壳直接批准。这个 hub 同时内嵌旧网页（`/`）和原生的浏览器版（`/native/`），做法与 `make hub-release` 一致，所以局域网里的手机和别的设备打开本机端点的地址就能用。
+- **远程（remote）**：连已有的 hub，可以存多个并切换；多入口、Hello 验证与钉扎、票据换发都在 `native/client`。
 
-- 去掉 Rust、Cargo、`@tauri-apps/cli` 和 Linux 上的 GTK/WebKit 开发头；仓库只剩 Go 和 TypeScript。
-- `CGO_ENABLED=0` 在 Linux 上几秒编出三个平台；Windows 安装包也能在 Linux 上出，CI 从三台 runner 减到两台（Ubuntu 出 Linux 和 Windows，macOS 只出 `.dmg`）。
-- 单机模式把 hub 直接编进桌面进程（`hub.New`），少一个 26 MB 的 `molchuan` 附带程序和一份重复内嵌的 20 MB 网页；`molchuan-node` 仍是独立程序，因为节点要比桌面端活得久、要把自己复制到 `orch/`、hub 按它的哈希替换构建。
-- 桌面端的核心逻辑能在开发机上跑 `go test`（`cargo test` 现在跑不了）。
-- 顺带拿到 Windows 任务栏角标和通知点击回调，这两样 Tauri 版没有。
-
-风险：MyGo 建于 2026-09-26，v0.x，主要是一个人在维护，接口还在变。路线 A 只用它最薄的一层（窗口、WebView、托盘、通知、单实例、窗口状态），`go.mod` 锁版本。
-
-## 2. 依据（MyGo v0.11.1，main `e577a4d`，均对照源码核实）
-
-- 真的不用 cgo：macOS、Linux 经 `purego` 动态加载系统库，Windows 经 `syscall` 和 COM，连 `WebView2Loader.dll` 都不带。WebView 分别是 WKWebView、WebView2、WebKitGTK 4.1（回退 4.0）。
-- Linux 运行时需要 `libgtk-3-0`、`libwebkit2gtk-4.1-0`，托盘需要 `libayatana-appindicator3-1`；缺 WebKitGTK 时 `mygo.WebViewAvailable()` 为假。
-- 能接住的：加载 `http://127.0.0.1` 和预载脚本、托盘与关闭到托盘、角标、单实例、窗口状态记忆、外部链接、文件上传和拖放、剪贴板（macOS 要保留编辑菜单）、开发者工具、Cookie 与 localStorage。
-- 要补的三处：
-  1. 通知权限查询和预申请：桌面端没有独立接口。macOS 用 `purego/objc` 调 `UNUserNotificationCenter`（约 60 行）；Windows 和 Linux 没有系统级权限，直接返回已授权（Tauri 版在这两个平台上也是如此）。
-  2. 标题栏拖动：`*mygo.Window` 没有导出 `StartDrag()`，由页面 CSS `--app-region: drag` 触发。网页顶栏都带 `data-tauri-drag-region`，预载脚本注入一行 `[data-tauri-drag-region] { --app-region: drag; }` 即可，网页不用改。
-  3. 数据目录：MyGo 默认按应用名放，要显式沿用 Tauri 的 `top.onemolchuan.code.desktop` 目录，才能继承 `device_key.pem` 和 `hubs.json`。Bundle ID 也保持 `top.onemolchuan.code.desktop`，macOS 上 WebView 的 localStorage 才能延续；Windows 和 Linux 的界面偏好可能重置一次，登录不受影响（票据在 `hubs.json`）。
-- 实测：最小程序（窗口 + WebView + 托盘）三个平台交叉编译各约 3 秒、7 MB；`mygo build` 在 Linux 上直接出了 `.app`、GUI 版 `.exe`、`.deb`、`.rpm`。`.dmg` 需要 macOS 的 `hdiutil`；Windows 安装程序用 `makensis`，Ubuntu 上 `apt-get install nsis` 即可。WebView 的实际渲染在开发机上没测（缺 WebKitGTK，没装系统包）。
-
-## 3. 取舍
-
-- Windows 通知第一版用 MyGo 的托盘气球（系统会转成 Toast），在 home2 上看外观，不行再补 WinRT Toast。
-- Linux 出 `.deb`、`.rpm`、`.tar.gz`，不再出 AppImage：它也不捆绑 WebKitGTK，照样依赖系统库，没有额外价值。
-- 签名维持现状：macOS ad-hoc、Windows 不签。`mygo build` 留了 Developer ID 公证和 `.pfx` 签名的钩子，有证书时再开。
-- 不做应用内自动更新（现状也没有）。
-- 版本号只放 `desktop-go/mygo.json` 一处；切换正式发布时同步改 CLAUDE.md 的“发版”一节和发版流程。
-- `/_desktop/*` 的 HTTP JSON 契约不变，`web/src/lib/desktop.ts` 和安卓都不用改；不改 `proto/`。
-
-## 4. 目录
-
-新建独立 Go 模块 `desktop-go/`（`github.com/1molchuan/1molchuan-code/desktop-go`），`replace github.com/1molchuan/1molchuan-code/server => ../server`。MyGo 和 purego 不进 `server/go.mod`，`molchuan`、`molchuan-node` 的构建不受影响。
+## 2. 目录
 
 ```
-desktop-go/
-  go.mod  mygo.json
-  cmd/trizano/        主程序：MyGo 窗口、托盘、通知、角标、单实例（W4）
-  internal/store/     数据目录、设备密钥、hubs.json（W1）
-  internal/desktop/   各包共用的接口：NativeHooks 等（W1 定义）
-  internal/proxy/     本地回环服务、/_desktop、反向代理、多入口（W2）
-  internal/forward/   预览端口转发（W2）
-  internal/standalone/ 同进程 hub 与本机节点（W3）
-  scripts/            打包和资源组装（W5）
+desktop-go/                       独立 Go 模块，replace 引用 ../server 和 ../native
+  mygo.json                       应用标识、版本、更新公钥、各平台打包选项
+  cmd/trizano/                    外壳：窗口、托盘、通知、更新、单机/远程模式的接线
+  internal/store/                 数据目录、设备密钥、hubs.json，以及给 native/client 用的保管库
+  internal/standalone/            进程内 hub 与本机节点
+  internal/forward/               预览端口转发（127.0.0.1:<端口> 经 hub 的 PreviewService.Dial 隧道）
+  internal/desktop/               standalone 与 forward 的接口定义
+  scripts/                        build.sh（出包）、stage-resources.sh（各平台节点程序）、nsis/（安装脚本补丁）
+native/                           界面与连接层（见 CLAUDE.md 的“native/ 模块”）
+  desktop/                        桌面程序共用的窗口入口、托盘数据、通知点击解析、mermaid 子进程；浏览器版不含
 ```
 
-## 5. 工作包
+依赖方向是 `desktop-go → native → server`：`native` 保持“能编成 wasm 的纯客户端”，桌面独有的包都在 `!js` 文件里，不进浏览器版的体积。
 
-分支都基于 `feat/ide`。W1 先做（它定下模块骨架和各包共用的接口），合并后 W2–W5 四路并行，W4 负责把它们接成可运行的程序。
+## 3. 运行要求
 
-### W1 骨架、存储与设备密钥（`feat/desktop-go-store`）
+| 平台 | 要求 |
+|---|---|
+| macOS | 13 或更高（终端用 Ghostty，要 13），Apple Silicon |
+| Windows | Windows 10 或更高，x64；不再需要 WebView2 才能出界面 |
+| Linux | GTK 4.14 或更高（Debian 13、Ubuntu 24.04 起），x64；托盘走 D-Bus 的 StatusNotifierItem，不再依赖 `libayatana-appindicator3-1`；更老的发行版装不上 deb/rpm（包管理器按依赖拒绝，不会装坏） |
 
-- 范围：`desktop-go/go.mod`、`internal/store/`、`internal/desktop/`。
-- 内容：`DataDir()` 返回 Tauri 的目录；设备密钥 `LoadOrCreate`、SPKI 公钥、ASN.1 DER 签名（标准库 `crypto/ecdsa`）；`HubStore` 对齐 `desktop/src-tauri/src/store.rs` 的全部方法和 `hubs.json` 字段（含 v0.4.5 旧格式迁移）。在 `internal/desktop/` 定义 W2–W4 共用的接口：`NativeHooks`（打开外部链接、角标、通知、通知权限查询和申请、聚焦窗口、托盘里的本地网页地址），以及各包的入口签名。
-- 测试：读一份现有 Tauri 写的 `hubs.json` 再写回不丢字段；设备密钥的签名能被 `server/hub/auth` 验过；多入口的切换、钉扎、更新入口列表。
+WebKitGTK 6.0 仍在 deb/rpm 的依赖里，因为 mermaid 出图、PDF 与 Word 文档预览、网页预览这几处要用系统 WebView；它们只在用到时才起，缺了只影响这几处。GNOME 没装 AppIndicator 扩展时没有托盘图标，这时关窗口不会把窗口藏起来（否则找不回来）。
 
-### W2 本地代理与端口转发（`feat/desktop-go-proxy`）
+## 4. 数据与升级
 
-- 范围：`internal/proxy/`、`internal/forward/`。
-- 内容：对齐 `proxy.rs` 和 `forward.rs` 的行为——`127.0.0.1:47801`（被占用时随机端口）、Host/Origin 校验、启动随机 secret、`server/hub/webui` 提供内嵌资源、全部 `/_desktop/*` 接口、`/molchuan.*` 和 `/nodes/*` 的 HTTP 与 WebSocket 反代并注入票据、远端入口的 Hello 校验与钉扎、多入口 250 ms 竞速与故障切换、`X-Molchuan-Token` 换发落盘、Watch 流里名册变化时刷新入口列表。端口转发直接用 `nodev1.DialRequest`/`DialResponse`，不再手写 protobuf。
-- 测试（`httptest`，不需要界面）：secret、Host、Origin 拦截；Hello 校验和钉扎；一个入口断开后切到另一个；票据换发落盘；端口转发的 TCP 与 WebSocket 往返。
+数据目录沿用早先 Tauri 版的 `top.onemolchuan.code.desktop`：
 
-### W3 同进程单机模式（`feat/desktop-go-standalone`）
+| 东西 | 位置 |
+|---|---|
+| 设备密钥（所有 hub 共用一把 P-256） | `device_key.pem` |
+| 已存的 hub、令牌、钉扎的 hub 公钥、入口列表、模式、单机设置 | `hubs.json` |
+| 单机模式的 hub 和节点数据 | `standalone-hub/`、`standalone-node/` |
+| 窗口位置和大小 | `window-state.json`（`StateKey: "main"`） |
+| 更新偏好 | `updater.json` |
+| 界面设置 | `storage.json` |
 
-- 范围：`internal/standalone/`。
-- 内容：进程内 `hub.New` 加 `http.Server`（监听 `127.0.0.1` 或 `0.0.0.0`），本机节点用安装包里的 `molchuan-node`，跨平台节点包指向资源目录的 `dist/`；自动批准配对直接走进程内的管理接口，不再起 `molchuan approve`；停止节点用 `server/node` 的现有函数；清理 Tauri 版留下的 `hub.lock`、`hub.pid`。
-- 测试：起进程内 hub 并应答；用设备密钥完成一次配对；停止后端口和锁都释放。
+从 v0.13 的 WebView 版覆盖安装后：登录和配对、已存的 hub、单机模式的会话、窗口位置都原样保留，不会出现配对页；通知方式从 `hubs.json` 带过来一次。**网页里的界面设置（主题、字体、快捷键、侧栏宽度、已读状态等）存在 WebView 的 localStorage 里，原生读不了，升级后回到默认值。** 要迁移得在主进程里起一次 WebView（常驻多一百多 MB），为少点几下设置不值得，所以接受重置（Tauri 换 MyGo 那次也出现过同样的情况）。
 
-### W4 MyGo 外壳（`feat/desktop-go-shell`）
+## 5. 外壳行为
 
-- 范围：`cmd/trizano/`；删除 `desktop-native/`。
-- 内容：单实例；标准菜单（保住 macOS 的复制粘贴快捷键）；主窗口 `StateKey`、加载本地代理地址、macOS 隐藏标题栏；预载脚本注入 `window.__MOLCHUAN_DESKTOP_INFO__` 和拖动样式；关闭窗口隐藏到托盘，退出前停端口转发和单机 hub；托盘菜单（打开 Trizano、状态、本地网页端、重新加载、退出）；通知（前端的 `tag` 映射到通知 ID，点击聚焦窗口）和 macOS 权限查询；角标；启动前检查 `mygo.WebViewAvailable()`，缺 WebView 时给出中文提示。
-- 验收：三个平台 `CGO_ENABLED=0` 编译和 `go vet` 通过；Mac 真机按第 6 节清单走一遍。
+- **关窗口只隐藏**：关到托盘后窗口只隐藏、不再像 WebView 版那样 3 分钟后销毁，因为界面的数据模型和事件流跟着窗口走，销毁就断流；代价是隐藏时仍占着窗口的内存（隐藏一小时后的真实数字见 §7 的真机项）。系统通知和角标直接用界面里的通知模块，旧的 `internal/notify`（第二条事件流）不再需要。
+- **托盘**：打开、状态行、最多 5 条“等你处理”、本地 Web 端、检查更新、退出；数据读自界面的模型。
+- **单实例**、macOS 点 Dock 图标重开窗口、Windows 窗口按钮随主题明暗。
+- **自动更新**：MyGo 的 updater 插件，公钥、GitHub 仓库、应用标识不变，已装的 v0.13 能自动更新到原生版；第一次发布先标成 GitHub 预发布，已装的程序会跳过预发布。有任务在跑时重启更新要三选一（仍要重启 / 等任务结束后重启 / 取消）。deb/rpm 装的不自更新。
+- **预览端口转发**：`internal/forward` 监听同号 `127.0.0.1:<端口>`，每个本地 TCP 连接经 hub 的 `PreviewService.Dial` 打开一条隧道；端口被占用直接报错，不换端口。
+- **打开本机文件、外部链接**由界面直接做（`filespane`、`c.OpenURL`），外壳不再提供。
 
-### W5 打包与 CI（`feat/desktop-go-bundle`）
+## 6. 出包与 CI
 
-- 范围：`desktop-go/mygo.json`、`desktop-go/scripts/`、新 workflow `.github/workflows/desktop-go.yml`（并存期独立，不碰 `desktop.yml`）、Makefile 的 `desktop-go` 目标。
-- 内容：图标用 `desktop/src-tauri/icons/`；资源布局：本平台的 `molchuan-node` 和 `dist/` 下的六个节点；macOS 允许访问 loopback 的 `NSAppTransportSecurity`；Ubuntu runner 编网页、节点和 `mygo build` 出 Linux 包与 Windows 安装程序，macOS runner 出 `.app` 和 `.dmg`。
-- 验收：workflow 跑通，产物能在 Mac 和 home2 上安装启动。
+```bash
+make desktop-go                                   # 本机平台
+make desktop-go DESKTOP_PLATFORM=linux/amd64,windows/amd64
+```
 
-## 6. 并存与切换
+`make desktop-go` 先跑 `make native-web`（旧网页加原生浏览器版，放进 `server/hub/webui/dist`，进程内的 hub 用 `-tags embedweb` 内嵌它们），再调 `desktop-go/scripts/build.sh`：放好 mermaid 和 Word 页的第三方文件（`native/web/prepare-embeds.sh`，来自 `web/node_modules`，缺了会出空白页，所以构建前必须就位）、组装六个平台的 `trizano-h3`（`stage-resources.sh`）、调 `mygo build`（版本 `v1.0.0-beta.6`，`go run` 取）。Windows 安装包经 `scripts/nsis/makensis` 补丁后编译，补丁的匹配次数和 MyGo 写出的不一致时构建直接失败。
 
-- 并存期 `desktop/`（Tauri）不动，MyGo 版用独立 workflow 出测试包，不进正式 Release。两者读写同一个数据目录，不要同时运行（会抢 `47801` 端口和 `hub.lock`）。
-- 切换门槛，三个平台都过：首次单机建站和配对；远端多入口 hub 与断线切换；终端；预览端口转发和批注；文件上传、拖放；粘贴图片和文本；关闭到托盘、二次启动唤起；通知和点击聚焦；角标；macOS 标题栏拖动和双击缩放。Linux 桌面用户少，至少在一台 Ubuntu 桌面上过一遍。
-- 首个正式版改发 MyGo 版，稳定一两个小版本后，单独删 `desktop/`、去掉 `desktop.yml` 里的 Rust 部分，同步 CLAUDE.md 和 `docs/tech-route.md`。
-- 2026-12-04 用户在 Mac 上用过 MyGo 测试版后决定提前切换：“之后都统一用 mygo”。v0.7.0 起 Release 的桌面安装包默认是 MyGo 版（`desktop.yml` 调用 `desktop-go.yml`），Tauri 版改名带 `trizano-tauri` 前缀，作为备用继续出包；什么时候删 `desktop/` 另行决定。
+`mygo.json` 的字段在 1.0 里没有改名；相对旧版改了两处：`macos.minimumSystemVersion` 为 `13.0`，Linux 的 `depends` 去掉了 `libayatana-appindicator3-1`（GTK 和 WebKitGTK 的依赖由 MyGo 自己写进包里）。`NSAllowsLocalNetworking` 保留：预览转发的 WebView 要访问 `http://127.0.0.1:<端口>`。
 
-## 7. 按需 WebView 生命周期与 Go 侧通知
+CI 是 `.github/workflows/desktop-go.yml`（main 上改到 `desktop-go/**` 或 `native/**` 时自动跑，也可手动触发，`desktop.yml` 发版时调用它）：Ubuntu 上装好依赖、`make native-web`、`native` 和 `desktop-go` 的 vet 与测试，再交叉出 Linux（deb、rpm、tar.gz + `install.sh`）和 Windows 安装包；macOS 上同样 `make native-web` 后出 `.dmg`。版本号只在 `desktop-go/mygo.json` 一处（发版时与安卓的 `versionName` 一起改）。
 
-托盘常驻时，Chromium/WebKit 底座的 renderer 与 GPU 进程原本会持续占约 300+ MB 内存。为此桌面端将界面改为按需存在，并把系统通知与角标的唯一所有权收敛到 Go 外壳：
+实测的体积（2026-12-09，在 Linux 开发机上用 `build.sh` 交叉出包，brotli 质量 9；CI 用 11，brotli 那份会略小一点）：Windows 安装包 86.6 MB（解开后 `Trizano.exe` 125.5 MB），Linux deb 116.8 MB（程序 123.8 MB），macOS arm64 的 `.app` 266.6 MB（含六个平台的节点程序）。程序比不带内嵌网页时大约 50 MB，主要是 hub 内嵌的两个网页端：原生浏览器版的 wasm 以 gzip（14.9 MB）和 brotli（10.7 MB）两份存放，另有旧网页和 mermaid 等。Linux 容器（虚拟屏幕）里的常驻内存：连接页 Rss 约 110 MB；单机模式进入主界面后约 175 MB，含进程内 hub，不含 `trizano-h3`。这些不是真机数字，Windows 与 macOS 的内存要真机测。
 
-- **通知唯一 owner（`internal/notify/`）**：Go 外壳通过 `server/gen` Connect Go 客户端，复用 `internal/proxy` 的上游路由（`UpstreamClient()`，单机与远端多入口/票据/Hello 钉扎完全一致）维持一条轻量的 `EventService.Watch` 流，仅缓存节点、工作区与会话元数据。规则与 `web/src/lib/notifications.ts` 对齐（需要输入 / 完成 / 失败、委派子会话抑制、角标与运行计数）；仅在 `attention` 由假变真时按需调一次 `GetSessionView(lastTurns=1)` 取出待回答提示标题后即丢弃。
-- **偏好与提示音**：网页在桌面端跳过 `desktopNotify`、`desktopSetBadge` 与 Web Audio，仅保留前台应用内提示（toast）；通知偏好在启动与改动时经 `POST /_desktop/notify/settings` 同步并落盘进 `internal/store`（`hubs.json`），提示音改由系统通知自带声音（`Silent` 控制）发出。移除 `BackgroundThrottling: mygo.ThrottlingOff`。
-- **延迟销毁与重建（`cmd/trizano/reaper.go`、`main.go`、`tray.go`）**：关窗先 `Hide()`；网页编辑器脏状态变化时经 `POST /_desktop/dirty` 通知 Go（不轮询）。隐藏满 3 分钟且无未保存编辑器改动时调用 `win.Destroy()` 释放整棵 WebView 进程树，进程靠 `mygo.App.OnWindowAllClosed` 保持常驻。点击托盘图标、托盘菜单中动态列出的「等你处理」会话（最多 5 条）或系统通知时，若窗口已销毁则按 `Hidden: true` + `OnReadyToShow` + `StateKey: "main"` 重建恢复位置大小，并直达对应 `/s/<node>/<session>` 路由。
+## 7. 只能在真机上验证的
+
+容器里（Debian 13、GTK 4.18、虚拟屏幕）验证过：全新数据目录出连接页、预置单机 `hubs.json` 自动拉起本机端点并进入主界面、远程配对后重启直接进入、本机端点的 `/` 与 `/native/` 都能打开。下面这些没有真机验证过，清单在 [plans/native-ui-deviations.md](plans/native-ui-deviations.md) 的“待补”里逐条登记：
+
+- 窗口隐藏后的内存和 CPU（这个数字决定“不销毁窗口”是否站得住）。
+- 三平台的托盘、系统通知（含点击跳转）、角标；macOS 的通知权限弹窗和退出后点通知拉起应用。
+- 自绘标题栏的拖动、双击最大化、系统按钮让位（macOS 红绿灯、Windows 右上角三键、Linux 按钮）。
+- 更新：从 v0.13 覆盖安装、自动更新到新版、有任务时的三选一。
+- 多入口断一个再连；新窗口里的终端；退出前未保存改动的确认框。
+- Windows 与 macOS 上的 mermaid 出图子进程、PDF 与 Word 预览、端口转发预览。
+- 中文输入法在启动页地址框和配对码框里的候选框位置。
+
+## 8. 历史
+
+- **Tauri → MyGo 外壳（2026-12-04，v0.7.0 起）**：Tauri 那层约 4100 行 Rust 用 Go 重写，窗口里放 WebView 跑同一份网页；`internal/proxy` 在 `127.0.0.1:47801` 起本地服务提供网页、`/_desktop/*` 控制接口和反向代理，`internal/notify` 另跑一条事件流负责通知，隐藏 3 分钟后销毁窗口回收约 330 MB 的 WebView。好处是去掉 Rust 和 Linux 上的 GTK/WebKit 开发头，三个平台 `CGO_ENABLED=0` 交叉编译，Windows 安装包也能在 Linux 上出。数据目录与应用标识沿用 Tauri 版。Tauri 版 `desktop/` 随后删除。
+- **WebView → 原生界面（2026-12）**：WebView 版实测 505 MB（Windows，开着 IDE；WebView 空载约 220 MB，Monaco 约 133 MB，优化不掉），原生界面原型在 Windows 上 88 MB，于是把界面迁到 MyGo 1.0 自绘。外壳的大部分代码（托盘、更新、单机模式、转发、macOS 通知权限）原样沿用，多入口与 Hello 验证搬进 `native/client`；`internal/proxy`、`internal/notify`、`/_desktop/*`、47801 端口、销毁重建窗口的逻辑都删掉了。路线上否决过的做法：把 `desktop-go` 的内部包并进 `native`（会让浏览器版的每个文件都要加构建标签）、把三个模块合并（MyGo 会进 `server/go.mod`）。macOS 最低版本从 12 提到 13，Linux 从 GTK 3 + WebKitGTK 4.1 提到 GTK 4.14，不出 Flatpak。

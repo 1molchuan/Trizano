@@ -103,7 +103,7 @@ Web and Android maintain parallel, structurally equivalent synchronizers with ma
 | Watch loop, cursor management, three-level resync, timeline fetches | `web/src/state/sync.ts` | `android/app/src/main/kotlin/top/onemolchuan/code/state/Store.kt` |
 | `ItemsChanged` / `ItemDelta` `rev` validation, merging, `newerSession` check | `web/src/state/timeline.ts` | `android/app/src/main/kotlin/top/onemolchuan/code/state/Timeline.kt` |
 | Global state store and derived views | `web/src/state/store.ts` (zustand + `oncePerTask`) | `android/app/src/main/kotlin/top/onemolchuan/code/state/Store.kt` (`MutableStateFlow`) |
-| Multi-Entry failover and `Hello` racing | Handled by desktop proxy in `desktop-go/internal/proxy/upstream.go`; browser uses a single Entry | `android/app/src/main/kotlin/top/onemolchuan/code/state/Failover.kt` and `net/Hub.kt` |
+| Multi-Entry failover and `Hello` racing | Handled by the native client's connection layer on desktop (`native/client/group_other.go`); the browser uses a single Entry | `android/app/src/main/kotlin/top/onemolchuan/code/state/Failover.kt` and `net/Hub.kt` |
 | Unit tests | `web/src/state/sync.test.ts`, `sync.nodes.test.ts`, `sync.isolation.test.ts`, `timeline.test.ts` | `android/app/src/test/kotlin/top/onemolchuan/code/TimelineTest.kt`, `FailoverTest.kt`, `HubContractTest.kt` |
 
 Intentional platform-specific differences:

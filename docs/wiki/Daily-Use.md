@@ -6,6 +6,8 @@ This guide covers the features you will use every day—from timelines, message 
 
 > [!NOTE]
 > The Trizano UI is currently in Chinese. Labels below show the English meaning followed by the exact Chinese text displayed in the interface.
+>
+> The screenshots on this page were taken from the web client. The desktop app draws the same UI natively, so it looks the same apart from the small differences tracked in `docs/plans/native-ui-deviations.md`.
 
 ---
 
@@ -156,7 +158,7 @@ When building web apps on a remote host, you do not need to set up manual SSH po
 
 ## Notifications
 
-- **Web and Desktop**: Whenever any Session awaits an approval, finishes a Turn, or encounters an error, Trizano fires OS notifications, optional sound alerts, in-app toasts, and tab-title / Dock / taskbar badges according to your settings. Closing the desktop window hides it to the system tray and destroys the idle WebView after 3 minutes (when no unsaved editor changes remain) to free memory while the Go shell keeps delivering notifications, badges, and a dynamic list of waiting sessions in the tray menu; clicking a tray entry or notification recreates the window on demand and jumps straight to that Session.
+- **Web and Desktop**: Whenever any Session awaits an approval, finishes a Turn, or encounters an error, Trizano fires OS notifications, optional sound alerts, in-app toasts, and tab-title / Dock / taskbar badges according to your settings. Closing the desktop window only hides it to the system tray; the app keeps delivering notifications, badges, and a dynamic list of waiting sessions in the tray menu, and clicking a tray entry or notification brings the window back and jumps straight to that Session.
 - **Android**: Because Trizano does not rely on Google Play Services (GMS), signing in starts a lightweight foreground service (persistent status bar entry: **Connected to hub** / 「已连接 hub」) to hold the event stream open. When the app is backgrounded, approvals and Turn completions raise instant notifications. **Approval notifications include inline Deny / Allow actions** so you can approve directly from the notification shade (allowing requires unlocking the device); handling an approval on any client immediately clears the notification everywhere.
 - **IM channels**: Add them under **Settings → Connections → Notification channels** (「通知渠道」). The hub sends them itself, so no client needs to be open.
   - **Every kind of channel is a plugin**: pick one when adding a channel. The first time an official plugin is used, the hub downloads it from the plugin release of its own version (tagged `notify-v<version>`, published apart from the installers) and checks it against that release's SHA256SUMS. Offline, drop the matching `trizano-notify-<name>_<os>_<arch>` file into `<data dir>/plugins/<version>/`. Third-party plugins are added by their executable path under **Custom plugins** at the bottom of the page.

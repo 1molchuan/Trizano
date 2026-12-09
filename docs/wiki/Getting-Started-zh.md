@@ -33,14 +33,14 @@ Trizano 就像一间「编码智能体控制室」：你在一块统一的界面
 
 1. 前往 GitHub Releases 页面下载对应系统的桌面端安装包：
 
-| 平台 | 安装包 |
-|---|---|
-| macOS (Apple Silicon / arm64) | `.dmg` 镜像 |
-| Windows (x64) | `*-setup-*.exe` 安装程序 |
-| Linux (x64) | `.deb`、`.rpm` 或 `.tar.gz` |
+| 平台 | 安装包 | 系统要求 |
+|---|---|---|
+| macOS (Apple Silicon / arm64) | `.dmg` 镜像 | macOS 13 或更高 |
+| Windows (x64) | `*-setup-*.exe` 安装程序 | Windows 10 或更高 |
+| Linux (x64) | `.deb`、`.rpm` 或 `.tar.gz` | GTK 4.14 或更高（Debian 13、Ubuntu 24.04 起） |
 
 > [!NOTE]
-> Linux 运行桌面端需要系统装有 WebKitGTK 4.1（Debian/Ubuntu 包名 `libwebkit2gtk-4.1-0`，Fedora 包名 `webkit2gtk4.1`）和托盘库 `libayatana-appindicator3-1`；Windows 需要已安装 Microsoft Edge WebView2 运行时。
+> 桌面端自己绘制界面，启动不需要 WebView。Linux 的 `.deb`、`.rpm` 依赖 GTK 4.14 和 WebKitGTK 6.0（后者只用于图表、PDF、Word 和网页预览），Ubuntu 22.04 这类更老的发行版装不上；托盘走 D-Bus（StatusNotifierItem），GNOME 上要装 AppIndicator 扩展，没有扩展就没有托盘图标，这时关窗口不会隐藏到托盘。从 WebView 版桌面端升级，登录和已存的 Hub 都在，界面偏好回到默认值。
 
 2. 安装并打开 Trizano，启动页默认选中左侧的 **「本机独立端点」**。
 3. 端口默认为 `47910`（被占用时会自动向后顺延寻找可用端口，最多尝试 25 个）；如果希望同一局域网下的其他设备也能访问，可打开 **「局域网访问」** 开关。
