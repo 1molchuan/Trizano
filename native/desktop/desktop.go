@@ -123,6 +123,7 @@ func (p *Program) view() {
 	h := &Handle{c: c, n: nav.Use(), hub: ui.NewSignalFunc(p.Saved(), nil), status: ui.NewSignal(""), pops: &popouts{wins: map[[2]string]popup{}}}
 	diag.Source("popouts", func() any { return len(h.pops.wins) })
 	diag.Source("window", func() any { return reportWindow(c, p.win) })
+	releaseWhenAway(c)
 	if p.Host != nil {
 		p.Host.Opened(h)
 		ui.WatchFunc(func() Summary { return SummaryOf(m) }, func(s, _ Summary) { p.Host.Summary(s) }, Summary.Equal)
