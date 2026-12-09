@@ -146,7 +146,7 @@ func (v *view) user(sl *slot) {
 			if len(files) > 0 {
 				ui.Row().Style(s.When(expanded, chips), s.When(func() bool { return !expanded.Get() }, strip)).Children(func() {
 					for _, a := range files {
-						ui.Row().Style(fileChip).Label(a.GetName()).OnClick(func() { markdown.Download(v.c, v.act, a.GetName(), v.attachment(a)+"?download=1") }).Children(func() {
+						ui.Row().Style(fileChip).Label(a.GetName()).Tooltip(a.GetName()).OnClick(func() { markdown.Download(v.c, v.act, a.GetName(), v.attachment(a)+"?download=1") }).Children(func() {
 							icon.Seti(a.GetName(), 14, 12)
 							ui.Text(a.GetName()).Style(oneLine)
 							ui.Text(format.Bytes(a.GetSize())).Style(muted, s.NoShrink(true))
@@ -194,7 +194,7 @@ func (v *view) user(sl *slot) {
 
 // expand is the button that opens a message's strip of images or files.
 func (v *view) expand(expanded *ui.Signal[bool], label string) {
-	ui.Button("").Style(expander, s.NoShrink(true)).Label(label).Hidden(expanded).OnClick(func() { expanded.Set(true); v.toggled() }).Children(func() {
+	ui.Button("").Style(expander, s.NoShrink(true)).Label(label).Tooltip(label).Hidden(expanded).OnClick(func() { expanded.Set(true); v.toggled() }).Children(func() {
 		icon.Of(icon.ChevronDown, 14)
 		ui.Text("展开")
 	})
@@ -273,7 +273,7 @@ func (v *view) pins(pinned []*nodev1.PinnedKnowledge) {
 func (v *view) thumb(a *nodev1.Attachment, expanded *ui.Signal[bool]) {
 	img := v.image(a)
 	wide := func() bool { return v.c.Size().Get().Width >= theme.LaneBreak }
-	ui.Box().Style(s.When(func() bool { return !expanded.Get() }, thumb), s.When(expanded, thumbBig)).Label(a.GetName()).
+	ui.Box().Style(s.When(func() bool { return !expanded.Get() }, thumb), s.When(expanded, thumbBig)).Label(a.GetName()).Tooltip(a.GetName()).
 		OnClick(func() {
 			v.box.Show(&markdown.Preview{Src: v.attachment(a), Title: a.GetName(), Subtitle: format.Bytes(a.GetSize()), Download: v.attachment(a) + "?download=1"})
 		}).Children(func() {
@@ -366,7 +366,8 @@ func (v *view) assistant(sl *slot) {
 				turn := func() int { return v.ctx.Get().indices[turnOf(it.Value.Get())] }
 				// The overlay forks nothing, nor does a discussion room.
 				if !v.o.inner && v.info.Peek().GetAgent() != discussionAgent {
-					ui.ButtonBase().Style(copyLook).Label(func() string { return fmt.Sprintf("从第 %d 轮分叉出新会话", turn()) }).
+					forkTip := func() string { return fmt.Sprintf("从第 %d 轮分叉出新会话", turn()) }
+					ui.ButtonBase().Style(copyLook).Label(forkTip).Tooltip(forkTip).
 						OnClick(func() { v.h.Fork(turn()) }).Children(func() { icon.Of(icon.GitFork, 12) })
 				}
 				if ts := it.Value.Peek().GetCreateTime(); ts != nil {

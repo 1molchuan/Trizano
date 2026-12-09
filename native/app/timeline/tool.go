@@ -246,7 +246,7 @@ func retry(h *details.Handle) {
 func (v *view) diffCard(h *details.Handle, c *nodev1.FileChange, i int) {
 	ui.Column().Style(diffCard).Children(func() {
 		ui.Row().Style(diffHead).Children(func() {
-			ui.ButtonBase().Style(pathLink).Label("在文件窗格中打开 " + c.GetPath()).OnClick(func() { v.h.OpenFile(c.GetPath(), 0) }).Children(func() {
+			ui.ButtonBase().Style(pathLink).Label("在文件窗格中打开 " + c.GetPath()).Tooltip("在文件窗格中打开 " + c.GetPath()).OnClick(func() { v.h.OpenFile(c.GetPath(), 0) }).Children(func() {
 				ui.Text(c.GetPath()).Style(oneLine)
 			})
 			diffStat(func() worklog.Stat { return worklog.ChangeStat(c) }, true)
