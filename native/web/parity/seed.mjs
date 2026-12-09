@@ -157,6 +157,18 @@ const sessions = [
   ...readFileSync(new URL("../../cmd/shot/markdown.md", import.meta.url), "utf8")
     .split("\n<!-- part -->\n")
     .map((text, i) => ({ title: `Markdown 示例${"一二三"[i]}`, ws: "demo-app", text: text.trim() })),
+  // Math: inline, display, one too wide for a phone, and one that is wrong.
+  {
+    title: "数学公式",
+    ws: "demo-app",
+    text: [
+      "行内公式 $E = mc^2$ 和 $\\sum_{i=1}^n \\frac{1}{i^2}$，还有 $x_i \\in \\mathbb{R}$。",
+      "$$\n\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}\n$$",
+      "$$\n\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix} \\begin{pmatrix} x \\\\ y \\end{pmatrix} = \\begin{pmatrix} ax + by \\\\ cx + dy \\end{pmatrix}\n$$",
+      "$$\na_1 + a_2 + a_3 + a_4 + a_5 + a_6 + a_7 + a_8 + a_9 + a_{10} + a_{11} + a_{12} + a_{13} + a_{14} + a_{15}\n$$",
+      "写错的公式保留源码：$\\frac{1}{$ 和 $\\undefinedcommand$。",
+    ].join("\n\n"),
+  },
   { title: "置顶的会话", ws: "demo-docs", text: "hello", pinned: true },
   // The one the notice scenes make finish a turn, idle as they find it.
   { title: "通知用的会话", ws: "demo-docs", text: "hello" },

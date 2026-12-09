@@ -104,6 +104,11 @@ type view struct {
 	md *markdown.ViewElement
 	// box is the lightbox the view's images open in.
 	box *Lightbox
+	// size is the text's, and look the view's now, as its blocks of math
+	// are made in them.
+	size float32
+	look look
+	math mathState
 }
 
 // View shows finished Markdown, src a string or a signal, memo or function
@@ -128,11 +133,19 @@ func build(o *Options, show func(*markdown.Options) *markdown.ViewElement) ui.El
 	l := ui.NewMemo(func() look {
 		return look{size, line, o.Color, set.CodeFontSize.Get(), theme.CodeFontStack(set.CodeFontFamily.Get()), set.CodeWrap.Get()}
 	})
-	v := &view{o: o, c: ui.Current()}
+	v := &view{o: o, c: ui.Current(), size: size, math: mathState{
+		epoch: ui.NewSignal(0), waiting: map[*setting]bool{}, failed: map[failedKey]markdown.InlineObject{}, stop: func() {},
+	}}
+	// A formula typeset after the view showed its TeX makes the view anew.
+	type shown struct {
+		look
+		formulas int
+	}
 	return ui.Column().Style(s.MinWidth(0)).Children(func() {
 		v.box = NewLightbox(o.Act)
-		ui.DynamicOn(l.Get, func(l look) {
-			v.md = show(v.options(l))
+		ui.OnCleanup(func() { v.math.gone = true; v.math.stop() })
+		ui.DynamicOn(func() shown { return shown{l.Get(), v.math.epoch.Get()} }, func(k shown) {
+			v.md = show(v.options(k.look))
 			// A finger going down a long text scrolls what is around it,
 			// rather than select (timeline.pans).
 			v.md.Element.Style(s.MinWidth(0)).DragAxis(s.Horizontal)
@@ -145,6 +158,7 @@ func build(o *Options, show func(*markdown.Options) *markdown.ViewElement) ui.El
 
 // options are the MyGo options of the view in a look.
 func (v *view) options(l look) *markdown.Options {
+	v.look = l
 	return &markdown.Options{
 		Theme:      themeOf(l),
 		Extensions: extensions,
@@ -156,6 +170,8 @@ func (v *view) options(l look) *markdown.Options {
 		LinkIcon:   v.linkIcon,
 		Preview:    v.tip,
 		Block:      v.block,
+		InlineMath: v.inlineMath,
+		Math:       v.mathDisplay,
 	}
 }
 

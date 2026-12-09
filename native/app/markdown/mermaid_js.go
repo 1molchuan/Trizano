@@ -33,15 +33,15 @@ func await(p js.Value) (js.Value, error) {
 	return (<-ch)()
 }
 
-// loadMermaid adds mermaid's script to the page and waits for it.
-func loadMermaid() error {
+// loadScript adds a script to the page and waits for it.
+func loadScript(src string) error {
 	doc := js.Global().Get("document")
 	script := doc.Call("createElement", "script")
-	script.Set("src", mermaidScript)
+	script.Set("src", src)
 	loading := js.Global().Get("Promise").New(js.FuncOf(func(_ js.Value, a []js.Value) any {
 		script.Set("onload", a[0])
 		script.Set("onerror", js.FuncOf(func(js.Value, []js.Value) any {
-			a[1].Invoke("无法载入 " + mermaidScript)
+			a[1].Invoke("无法载入 " + src)
 			return nil
 		}))
 		return nil
@@ -56,7 +56,7 @@ var render = func(code string, dark bool) (string, error) {
 	loader.Lock()
 	defer loader.Unlock()
 	if !loader.loaded {
-		if err := loadMermaid(); err != nil {
+		if err := loadScript(mermaidScript); err != nil {
 			return "", err
 		}
 		loader.loaded = true

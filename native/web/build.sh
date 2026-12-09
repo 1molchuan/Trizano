@@ -15,9 +15,12 @@ fi
 # What the desktop program embeds, in place (prepare-embeds.sh), then the
 # browser build's own copies of it.
 web/prepare-embeds.sh
+# mermaid's build, and MathJax's for formulas, kept in web/mathjax (it is not
+# among the web client's dependencies): the page loads each as the first
+# diagram or formula asks for it (app/markdown/mermaid_js.go, math_js.go).
 mermaid=../web/node_modules/mermaid/dist/mermaid.min.js
 mkdir -p web/dist/vendor
-cp "$mermaid" web/dist/vendor/
+cp "$mermaid" web/mathjax/tex-svg.js web/dist/vendor/
 # The Word document page's libraries: the hub serves them beside the browser
 # build.
 mkdir -p web/dist/embed/vendor

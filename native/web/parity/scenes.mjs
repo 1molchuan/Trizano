@@ -405,6 +405,20 @@ export default [
     },
   })),
   {
+    name: "math",
+    title: "数学公式：行内、块、过宽的块和写错的公式",
+    web: async (w) => {
+      await w.open("数学公式");
+      await w.page.locator(".katex").first().waitFor();
+    },
+    native: async (n) => {
+      await n.open("数学公式");
+      // MathJax loads as the first formula shows, and the window waits for
+      // nothing meanwhile.
+      await n.page.waitForTimeout(5000);
+    },
+  },
+  {
     name: "markdown-image",
     title: "Markdown 示例三：点开图片的灯箱",
     web: async (w) => {
