@@ -7,7 +7,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/1molchuan/trizano/native/app/knowledge"
 	"github.com/1molchuan/trizano/native/app/knowledgepane"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
@@ -109,21 +108,4 @@ func folderRoots(m *state.App, n *nav.Nav, node, workspace string) []state.Sessi
 		}
 	}
 	return out
-}
-
-// launcherKnowledge follows the knowledge of the workspace of the session the
-// panes show, as the launcher's card counts it; the knowledge loads while the
-// launcher lasts.
-func launcherKnowledge(m *state.App, p panes.Props) func() panes.KnowledgeCounts {
-	e := knowledge.For(m).Watch(p.Key.Node, p.Session.Info.Peek().GetWorkspace()).Knowledge
-	return func() panes.KnowledgeCounts {
-		k := e.Get()
-		open := 0
-		for _, t := range k.Todos {
-			if !t.GetDone() {
-				open++
-			}
-		}
-		return panes.KnowledgeCounts{Loaded: k.Loaded, Notes: len(k.Notes), OpenTodos: open, Plans: len(k.Plans)}
-	}
 }

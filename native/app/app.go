@@ -386,9 +386,8 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 					}
 				})
 			},
-			OpenURL:   func(p panes.Props, url string) { sh.openURL(p.Scope, p.Key.Node, p.Workspace.Peek().GetName(), url) },
-			Servers:   func(p panes.Props) func() []panes.Server { return browserpane.Servers(m, act, p) },
-			Knowledge: func(p panes.Props) func() panes.KnowledgeCounts { return launcherKnowledge(m, p) },
+			OpenURL: func(p panes.Props, url string) { sh.openURL(p.Scope, p.Key.Node, p.Workspace.Peek().GetName(), url) },
+			Servers: func(p panes.Props) func() []panes.Server { return browserpane.Servers(m, act, p) },
 			OpenServer: func(p panes.Props, srv panes.Server) {
 				sh.browser.Open(p.Scope, p.Key.Node, srv.Workspace, srv.URL, browserpane.OpenOptions{Title: srv.Name}, func() {})
 			},

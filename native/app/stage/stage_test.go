@@ -52,9 +52,6 @@ package stage
 //     they go (TestPanesFoldTheSidebarOnALaptop).
 // 21. Entering a split of several panes sends a session's panes away
 //     (TestEnteringASplitSendsPanesAway).
-// 22. The launcher's knowledge card tells the notes and the todos not done,
-//     or the plans while every todo is done, and nothing before the
-//     knowledge is loaded (TestLauncherKnowledgeCardCounts).
 // 23. A dev server whose name is too long for its row shows it cut short,
 //     the workspace beside it still showing (TestLauncherLongServerNameKeepsWorkspace).
 // 24. A maximized Git pane viewing the session's own work tree has the
@@ -152,8 +149,6 @@ type rig struct {
 	drawer *ui.Signal[bool]
 	urls   []string
 	spy    *spy
-	// counts is what the launcher's knowledge card counts.
-	counts *ui.Signal[panes.KnowledgeCounts]
 }
 
 func newRig(t *testing.T, w, h float32, extra func()) *rig {
@@ -171,7 +166,6 @@ func newRig(t *testing.T, w, h float32, extra func()) *rig {
 		act := r.spy
 		r.sp, r.ps = layout.UseSplit(), panes.Use()
 		r.open, r.drawer = ui.NewSignal(true), ui.NewSignal(false)
-		r.counts = ui.NewSignal(panes.KnowledgeCounts{Loaded: true, Notes: 3, OpenTodos: 4, Plans: 2})
 		Keep(r.m, act)
 		hooks := Hooks{
 			Hooks: panes.Hooks{
@@ -184,7 +178,6 @@ func newRig(t *testing.T, w, h float32, extra func()) *rig {
 				Servers: func(panes.Props) func() []panes.Server {
 					return func() []panes.Server { return []panes.Server{{Name: longServer, Port: 5173, Secondary: "trizano"}} }
 				},
-				Knowledge: func(panes.Props) func() panes.KnowledgeCounts { return r.counts.Get },
 			},
 			Header: func(key state.SessionKey, pane *Pane, trailing func()) {
 				ui.Row().Style(s.Height(theme.TopBar)).Children(func() {
@@ -759,19 +752,6 @@ func TestEnteringASplitSendsPanesAway(t *testing.T) {
 	if !r.ps.View(scope1).Away {
 		t.Error("the panes stay beside a pane of a split")
 	}
-}
-
-func TestLauncherKnowledgeCardCounts(t *testing.T) {
-	r := newRig(t, 1600, 900, func() {})
-	r.go_(s1)
-	r.click("打开右侧面板")
-	r.has("3 笔记 · 4 项目待办", true)
-	r.counts.Set(panes.KnowledgeCounts{Loaded: true, Notes: 3, Plans: 2})
-	r.tt.Frame()
-	r.has("3 笔记 · 2 计划", true)
-	r.counts.Set(panes.KnowledgeCounts{Notes: 3, Plans: 2})
-	r.tt.Frame()
-	r.has("3 笔记 · 2 计划", false)
 }
 
 func TestLauncherLongServerNameKeepsWorkspace(t *testing.T) {
