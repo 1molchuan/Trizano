@@ -1,12 +1,9 @@
 package settingsui
 
 import (
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/icon"
-	"github.com/1molchuan/trizano/native/app/keys"
-	"github.com/1molchuan/trizano/native/app/palette"
 	"github.com/1molchuan/trizano/native/app/theme"
 )
 
@@ -56,47 +53,4 @@ func ide(p *page) {
 		selectRow(p, "ide-close-unsaved", "关闭未保存的标签时", "关闭有未保存修改的标签时先询问，或直接保存、直接放弃；退出应用和关闭网页时始终询问。", set.IDECloseUnsaved, "询问", "直接保存", "直接放弃")
 	})
 	p.discardBackup()
-}
-
-// The shortcuts' groups in order, and where each works.
-var (
-	bindingGroups = []string{"通用", "会话", "窗格", "输入框", "终端"}
-	whenText      = map[keys.When]string{keys.Always: "任何时候", keys.NotTerminal: "终端外", keys.InTerminal: "终端内"}
-)
-
-var (
-	// The note atop the shortcuts: px-3 (px-4 from sm), text-xs muted; a
-	// group's title mb-3.
-	note       = s.Of(theme.TextXS, muted)
-	groupTitle = s.Of(sectionTitle, s.Margin(0, 0, 12, 0))
-	// A shortcut: py-2.5 gap-4, text-sm; its keys in a column of 9rem and
-	// where it works in one of 6rem from sm, hidden under it.
-	bindingRow  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(16), s.PaddingY(10), theme.TextSM)
-	bindingKeys = s.Of(s.Direction(s.Horizontal), s.NoShrink(true))
-	bindingWhen = s.Of(s.Width(96), s.NoShrink(true), theme.TextXS, muted)
-)
-
-// keybindings is the table of the shortcuts, read only (KeybindingSettings).
-func keybindings(p *page) {
-	pad := pick(p.sm, padWide, padNarrow)
-	p.rows["keybindings"] = ui.Column().Style(s.Gap(32), s.When(p.flashes("keybindings"), flash)).Children(func() {
-		ui.Text("浏览器自己占用 Ctrl+N、Ctrl+T、Ctrl+W 和 Mac 上的 ⌘⇧[、⌘⇧] 等，所以这里不用它们。").Style(note, pad)
-		for _, g := range bindingGroups {
-			ui.Column().Children(func() {
-				ui.Text(g).Style(groupTitle, pad)
-				p.group(func() {
-					for _, b := range keys.Bindings {
-						if b.Group != g {
-							continue
-						}
-						ui.Row().Style(bindingRow, pad).Children(func() {
-							ui.Text(b.Title).Style(navTitle)
-							ui.Row().Style(bindingKeys, pick(p.sm, s.Width(144), s.Width(s.Auto))).Children(func() { palette.Kbd(b.Keys) })
-							ui.Text(whenText[b.When]).Style(bindingWhen).Hidden(func() bool { return !p.sm() })
-						})
-					}
-				})
-			})
-		}
-	})
 }
