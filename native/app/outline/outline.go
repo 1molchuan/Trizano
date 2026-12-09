@@ -1,16 +1,17 @@
 // Package outline is the structure of a document as a tree: what the IDE's
-// outline view shows. A tree knows nothing of where it came from, so a
-// language server's document symbols can fill the same nodes later; for now
-// Markdown makes the only kind, the heading.
+// outline view shows. A tree knows nothing of where it came from: Markdown
+// makes headings, a language server's document symbols make symbols of
+// code.
 package outline
 
 // Kind is what a node stands for.
 type Kind uint8
 
 const (
-	// Heading is a Markdown heading, of Node.Level. Kinds of code (functions,
-	// classes, variables) join it here once a language server names them.
+	// Heading is a Markdown heading, of Node.Level.
 	Heading Kind = iota + 1
+	// Symbol is a symbol of code a language server names, of Node.Symbol.
+	Symbol
 )
 
 // Node is a part of a document.
@@ -19,14 +20,20 @@ type Node struct {
 	Kind Kind
 	// Level is a heading's, from 1 to 6.
 	Level int
+	// Symbol is a symbol's kind, LSP's SymbolKind: 1 File to 26
+	// TypeParameter, 0 for none; Detail is what the server says of it, as a
+	// function's signature.
+	Symbol int32
+	Detail string
 	// Start and End are the byte offsets of the node's whole extent: a
 	// heading's runs to the next heading of its level or above, or to the
-	// end of the text. Line is the one from 1 the node starts on, EndLine
-	// the one its last byte is on.
+	// end of the text. Line is the one from 1 the node starts on, a symbol's
+	// name's line, which going to it goes to; EndLine the one its last byte
+	// is on.
 	Start, End    int
 	Line, EndLine int
 	// Anchor is the slug the rendered text's heading goes by, which a
-	// preview scrolls to.
+	// preview scrolls to; a symbol's names it among the others.
 	Anchor   string
 	Children []*Node
 }

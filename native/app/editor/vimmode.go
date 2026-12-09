@@ -51,7 +51,6 @@ type vimMode struct {
 // asks, and tells the handle of the window of its status.
 func (v *view) vimOf(e *Entry, st *editor.State) *vimMode {
 	vm := &vimMode{v: v, e: e, st: st, snap: ui.NewSignalFunc[*VimStatus](nil, func(a, b *VimStatus) bool { return a == b || a != nil && b != nil && *a == *b }), cleared: func() {}}
-	st.OnInput = vm.input
 	ui.Watch(v.set.EditorVim.Get, func(on, _ bool) { vm.enable(on) })
 	Active().takeVim(vm)
 	ui.OnCleanup(func() { vm.cleared() })

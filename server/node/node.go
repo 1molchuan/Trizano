@@ -193,7 +193,7 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 	n.browser = browser.NewManager(layout.BrowserProfile(), n.attachments, n.publish)
 	n.rateLimits = newRateLimits(n.sessions, n.publish)
 	n.sessions.SetRateLimits(n.rateLimits)
-	n.languages = lsp.NewManager(n.Settings, lsp.RealClock{})
+	n.languages = lsp.NewManager(n.Settings, n.writeForLanguages, lsp.RealClock{})
 	go n.watchLanguageChanges()
 	return n, nil
 }

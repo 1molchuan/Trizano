@@ -42,6 +42,9 @@ type diagEntry struct {
 	version     int64
 	sha         string
 	utf8, utf16 []*nodev1.Diagnostic
+	// wire are the diagnostics as the server gave them, which code actions
+	// are asked of.
+	wire []wireDiagnostic
 }
 
 type wireDiagnostic struct {
@@ -51,6 +54,17 @@ type wireDiagnostic struct {
 	Source   string          `json:"source"`
 	Code     json.RawMessage `json:"code"`
 	Tags     []int           `json:"tags"`
+	// raw is the diagnostic as the server wrote it, data and all.
+	raw json.RawMessage
+}
+
+func (w *wireDiagnostic) UnmarshalJSON(b []byte) error {
+	type plain wireDiagnostic
+	if err := json.Unmarshal(b, (*plain)(w)); err != nil {
+		return err
+	}
+	w.raw = slices.Clone(b)
+	return nil
 }
 
 func diagKey(s *server, path string) string { return "d/" + s.spec.Name + "\x00" + path }
@@ -130,7 +144,7 @@ func (m *Manager) applyDiagnostics(r *run, abs string, version *int64, items []w
 func (m *Manager) storeDiagnostics(r *run, p string, d *document, snap snapshot, items []wireDiagnostic) {
 	s := r.srv
 	sum := sha256.Sum256([]byte(snap.text))
-	e := &diagEntry{path: p, doc: d, version: snap.version, sha: hex.EncodeToString(sum[:])}
+	e := &diagEntry{path: p, doc: d, version: snap.version, sha: hex.EncodeToString(sum[:]), wire: items}
 	for _, enc := range []PosEncoding{PositionUTF8, PositionUTF16} {
 		v := view{text: snap.text, server: r.caps.enc, client: enc}
 		out := make([]*nodev1.Diagnostic, len(items))

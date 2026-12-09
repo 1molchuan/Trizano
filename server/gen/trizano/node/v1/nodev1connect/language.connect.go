@@ -48,6 +48,15 @@ const (
 	LanguageServiceHoverProcedure = "/trizano.node.v1.LanguageService/Hover"
 	// LanguageServiceDefinitionProcedure is the procedure name of the LanguageService's Definition RPC.
 	LanguageServiceDefinitionProcedure = "/trizano.node.v1.LanguageService/Definition"
+	// LanguageServiceDocumentSymbolsProcedure is the procedure name of the LanguageService's
+	// DocumentSymbols RPC.
+	LanguageServiceDocumentSymbolsProcedure = "/trizano.node.v1.LanguageService/DocumentSymbols"
+	// LanguageServiceCodeActionsProcedure is the procedure name of the LanguageService's CodeActions
+	// RPC.
+	LanguageServiceCodeActionsProcedure = "/trizano.node.v1.LanguageService/CodeActions"
+	// LanguageServiceApplyCodeActionProcedure is the procedure name of the LanguageService's
+	// ApplyCodeAction RPC.
+	LanguageServiceApplyCodeActionProcedure = "/trizano.node.v1.LanguageService/ApplyCodeAction"
 )
 
 var (
@@ -114,6 +123,27 @@ var (
 			Procedure:  LanguageServiceDefinitionProcedure,
 		}
 	})
+	languageServiceDocumentSymbolsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_language_proto.Services().ByName("LanguageService").Methods().ByName("DocumentSymbols"),
+			Procedure:  LanguageServiceDocumentSymbolsProcedure,
+		}
+	})
+	languageServiceCodeActionsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_language_proto.Services().ByName("LanguageService").Methods().ByName("CodeActions"),
+			Procedure:  LanguageServiceCodeActionsProcedure,
+		}
+	})
+	languageServiceApplyCodeActionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_language_proto.Services().ByName("LanguageService").Methods().ByName("ApplyCodeAction"),
+			Procedure:  LanguageServiceApplyCodeActionProcedure,
+		}
+	})
 )
 
 // LanguageServiceClient is a client for the trizano.node.v1.LanguageService service.
@@ -142,6 +172,26 @@ type LanguageServiceClient interface {
 	ResolveCompletion(context.Context, *v1.ResolveCompletionRequest) (*v1.ResolveCompletionResponse, error)
 	Hover(context.Context, *v1.HoverRequest) (*v1.HoverResponse, error)
 	Definition(context.Context, *v1.DefinitionRequest) (*v1.DefinitionResponse, error)
+	// The symbols of a document as a tree: its types, functions, variables and
+	// what they hold. FAILED_PRECONDITION when the server gives none
+	// (LanguageServerStatus.document_symbols).
+	DocumentSymbols(context.Context, *v1.DocumentSymbolsRequest) (*v1.DocumentSymbolsResponse, error)
+	// What the server offers to do in a range of a document: fixes of its
+	// diagnostics there, refactorings, actions on the whole file such as
+	// organizing its imports. The node passes the server the diagnostics it
+	// gave of that range, as it gave them. FAILED_PRECONDITION when the server
+	// offers none (LanguageServerStatus.code_actions).
+	CodeActions(context.Context, *v1.CodeActionsRequest) (*v1.CodeActionsResponse, error)
+	// Does an action of one of the lease's last CodeActions: the node has the server
+	// fill it in if it left that for later, lands its edit, then has the
+	// server run its command, landing the edits the server asks for meanwhile
+	// (workspace/applyEdit). The edits of documents the lease has open come
+	// back, for the client to make in its buffers; the node writes the other
+	// files as WriteFile does, as a person's edits, and skips a file changed
+	// since it read it, or open elsewhere with other text. An edit that would
+	// create, rename or delete files is refused with FAILED_PRECONDITION
+	// before anything is written; so is a list whose document changed since.
+	ApplyCodeAction(context.Context, *v1.ApplyCodeActionRequest) (*v1.ApplyCodeActionResponse, error)
 }
 
 // NewLanguageServiceClient constructs a client for the trizano.node.v1.LanguageService service.
@@ -197,6 +247,26 @@ type LanguageServiceHandler interface {
 	ResolveCompletion(context.Context, *v1.ResolveCompletionRequest) (*v1.ResolveCompletionResponse, error)
 	Hover(context.Context, *v1.HoverRequest) (*v1.HoverResponse, error)
 	Definition(context.Context, *v1.DefinitionRequest) (*v1.DefinitionResponse, error)
+	// The symbols of a document as a tree: its types, functions, variables and
+	// what they hold. FAILED_PRECONDITION when the server gives none
+	// (LanguageServerStatus.document_symbols).
+	DocumentSymbols(context.Context, *v1.DocumentSymbolsRequest) (*v1.DocumentSymbolsResponse, error)
+	// What the server offers to do in a range of a document: fixes of its
+	// diagnostics there, refactorings, actions on the whole file such as
+	// organizing its imports. The node passes the server the diagnostics it
+	// gave of that range, as it gave them. FAILED_PRECONDITION when the server
+	// offers none (LanguageServerStatus.code_actions).
+	CodeActions(context.Context, *v1.CodeActionsRequest) (*v1.CodeActionsResponse, error)
+	// Does an action of one of the lease's last CodeActions: the node has the server
+	// fill it in if it left that for later, lands its edit, then has the
+	// server run its command, landing the edits the server asks for meanwhile
+	// (workspace/applyEdit). The edits of documents the lease has open come
+	// back, for the client to make in its buffers; the node writes the other
+	// files as WriteFile does, as a person's edits, and skips a file changed
+	// since it read it, or open elsewhere with other text. An edit that would
+	// create, rename or delete files is refused with FAILED_PRECONDITION
+	// before anything is written; so is a list whose document changed since.
+	ApplyCodeAction(context.Context, *v1.ApplyCodeActionRequest) (*v1.ApplyCodeActionResponse, error)
 }
 
 // RegisterLanguageServiceHandler registers svc as the trizano.node.v1.LanguageService
@@ -213,6 +283,9 @@ func RegisterLanguageServiceHandler(server *connect.Server, svc LanguageServiceH
 		connect.Method{Spec: languageServiceResolveCompletionSpec(), Handler: adapter.resolveCompletion},
 		connect.Method{Spec: languageServiceHoverSpec(), Handler: adapter.hover},
 		connect.Method{Spec: languageServiceDefinitionSpec(), Handler: adapter.definition},
+		connect.Method{Spec: languageServiceDocumentSymbolsSpec(), Handler: adapter.documentSymbols},
+		connect.Method{Spec: languageServiceCodeActionsSpec(), Handler: adapter.codeActions},
+		connect.Method{Spec: languageServiceApplyCodeActionSpec(), Handler: adapter.applyCodeAction},
 	)
 }
 
@@ -269,6 +342,18 @@ func (UnimplementedLanguageServiceHandler) Hover(context.Context, *v1.HoverReque
 
 func (UnimplementedLanguageServiceHandler) Definition(context.Context, *v1.DefinitionRequest) (*v1.DefinitionResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.LanguageService.Definition is not implemented")
+}
+
+func (UnimplementedLanguageServiceHandler) DocumentSymbols(context.Context, *v1.DocumentSymbolsRequest) (*v1.DocumentSymbolsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.LanguageService.DocumentSymbols is not implemented")
+}
+
+func (UnimplementedLanguageServiceHandler) CodeActions(context.Context, *v1.CodeActionsRequest) (*v1.CodeActionsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.LanguageService.CodeActions is not implemented")
+}
+
+func (UnimplementedLanguageServiceHandler) ApplyCodeAction(context.Context, *v1.ApplyCodeActionRequest) (*v1.ApplyCodeActionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.LanguageService.ApplyCodeAction is not implemented")
 }
 
 type languageServiceClient struct {
@@ -342,6 +427,30 @@ func (c *languageServiceClient) Hover(ctx context.Context, req *v1.HoverRequest)
 func (c *languageServiceClient) Definition(ctx context.Context, req *v1.DefinitionRequest) (*v1.DefinitionResponse, error) {
 	var res v1.DefinitionResponse
 	if err := c.client.CallUnary(ctx, languageServiceDefinitionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *languageServiceClient) DocumentSymbols(ctx context.Context, req *v1.DocumentSymbolsRequest) (*v1.DocumentSymbolsResponse, error) {
+	var res v1.DocumentSymbolsResponse
+	if err := c.client.CallUnary(ctx, languageServiceDocumentSymbolsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *languageServiceClient) CodeActions(ctx context.Context, req *v1.CodeActionsRequest) (*v1.CodeActionsResponse, error) {
+	var res v1.CodeActionsResponse
+	if err := c.client.CallUnary(ctx, languageServiceCodeActionsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *languageServiceClient) ApplyCodeAction(ctx context.Context, req *v1.ApplyCodeActionRequest) (*v1.ApplyCodeActionResponse, error) {
+	var res v1.ApplyCodeActionResponse
+	if err := c.client.CallUnary(ctx, languageServiceApplyCodeActionSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -447,6 +556,42 @@ func (h languageServiceHandler) definition(ctx context.Context, _ connect.Spec, 
 		return err
 	}
 	res, err := h.svc.Definition(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h languageServiceHandler) documentSymbols(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DocumentSymbolsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DocumentSymbols(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h languageServiceHandler) codeActions(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CodeActionsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CodeActions(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h languageServiceHandler) applyCodeAction(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ApplyCodeActionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ApplyCodeAction(ctx, &req)
 	if err != nil {
 		return err
 	}

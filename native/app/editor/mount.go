@@ -86,6 +86,15 @@ func (v *view) code(e *Entry) {
 		}
 	}
 	vm := v.vimOf(e, st)
+	// The editor's input events have one owner: the bulb of the code actions
+	// follows the scrolling, and Vim takes the text typed.
+	lang := v.lang
+	st.OnInput = func(ev editor.InputEvent) bool {
+		if lang != nil {
+			lang.acts.input(ev)
+		}
+		return vm.input(ev)
+	}
 	el := editor.View(st).Style(fill).OnKey(func(k ui.KeyEvent) bool { return vm.key(k) || v.own(k, Normal, st, nil) || keys.Dispatch(k) })
 	vm.focus = func() { el.Focus() }
 	keys.Editor(el)

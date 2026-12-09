@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
@@ -75,5 +77,80 @@ func TestLanguageThroughHub(t *testing.T) {
 	}
 	if _, err := lang.CloseDocument(th.ctx, &nodev1.CloseDocumentRequest{Doc: doc}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestSymbolsAndQuickFixThroughHub lists a Go file's symbols through the
+// hub, then applies a quick fix that edits it and a file no one has open:
+// the open one's edits come back, the other is written as a person's edit,
+// which the review takes as the baseline.
+func TestSymbolsAndQuickFixThroughHub(t *testing.T) {
+	bin := tools(t)
+	build(t, filepath.Join(bin, "gopls"+exe), "./testdata/fakelsp")
+	th := startHub(t, bin, hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	api := th.client("/nodes/" + th.local)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "other.go"), []byte("package main\n\nvar x = ERROR\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	review := nodev1connect.NewReviewServiceClient(api)
+	if _, err := review.GetReview(th.ctx, &nodev1.GetReviewRequest{Workspace: ws.Workspace.Name}); err != nil {
+		t.Fatal(err)
+	}
+	lang := nodev1connect.NewLanguageServiceClient(api)
+	ctx, cancel := context.WithCancel(th.ctx)
+	defer cancel()
+	stream, err := lang.WatchLanguage(ctx, &nodev1.WatchLanguageRequest{Workspace: ws.Workspace.Name, Encoding: nodev1.PositionEncoding_POSITION_ENCODING_UTF8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	first, err := stream.Receive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := &nodev1.DocumentRef{Lease: first.GetLease(), Path: "main.go"}
+	opened, err := lang.OpenDocument(th.ctx, &nodev1.OpenDocumentRequest{Doc: doc, Text: "package main\n\nfunc main() { ERROR }\n\nALSO other.go\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var problem *nodev1.Diagnostic
+	for problem == nil {
+		msg, err := stream.Receive()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := msg.GetDiagnostics(); d.GetPath() == "main.go" && len(d.GetItems()) > 0 {
+			problem = d.Items[0]
+		}
+	}
+
+	symbols, err := lang.DocumentSymbols(th.ctx, &nodev1.DocumentSymbolsRequest{Doc: doc, Version: opened.Version})
+	if err != nil || len(symbols.Symbols) != 1 || symbols.Symbols[0].Name != "main" || symbols.Symbols[0].Kind != 12 || symbols.Symbols[0].Selection.Start.Line != 2 {
+		t.Fatalf("symbols %v, %v", symbols, err)
+	}
+	actions, err := lang.CodeActions(th.ctx, &nodev1.CodeActionsRequest{Doc: doc, Version: opened.Version, Range: problem.Range})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fix := slices.IndexFunc(actions.Actions, func(a *nodev1.CodeAction) bool { return a.Title == "Fix ERROR everywhere" })
+	res, err := lang.ApplyCodeAction(th.ctx, &nodev1.ApplyCodeActionRequest{Doc: doc, List: actions.List, Index: int32(fix)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Edits) != 1 || res.Edits[0].Path != "main.go" || res.Edits[0].Edits[0].Text != "OK" || !slices.Equal(res.Written, []string{"other.go"}) || len(res.Skipped) != 0 {
+		t.Errorf("applied %v", res)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "other.go")); string(data) != "package main\n\nvar x = OK\n" {
+		t.Errorf("other.go %q", data)
+	}
+	rev, err := review.GetReview(th.ctx, &nodev1.GetReviewRequest{Workspace: ws.Workspace.Name})
+	if err != nil || len(rev.Review.Files) != 0 {
+		t.Errorf("review %v, %v", rev, err)
 	}
 }

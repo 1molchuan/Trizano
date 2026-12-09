@@ -68,6 +68,8 @@ type run struct {
 	progressTimer Timer
 	lastProgress  time.Time
 	memory        Timer
+	// applying is the code action under way, nil while none is.
+	applying *applying
 }
 
 func (s *server) ready() *run {
@@ -103,6 +105,7 @@ func (m *Manager) statusEvent(s *server) *nodev1.WatchLanguageResponse {
 		}
 		if r.ready {
 			st.CompletionTriggers, st.Completion, st.Hover, st.Definition = r.caps.triggers, r.caps.completion, r.caps.hover, r.caps.definition
+			st.DocumentSymbols, st.CodeActions, st.CodeActionKinds = r.caps.symbols, r.caps.actions, r.caps.actionKinds
 		}
 	}
 	return &nodev1.WatchLanguageResponse{Event: &nodev1.WatchLanguageResponse_Status{Status: st}}
@@ -182,6 +185,7 @@ func (m *Manager) start(s *server) {
 		},
 		configuration: func(section string) any { return configurationSection(settings, section) },
 		refresh:       func() { m.post(func() { m.refresh(r) }) },
+		applyEdit:     func(params json.RawMessage) any { return m.serverEdit(r, params) },
 	})
 	s.run, s.version, s.rss = r, "", 0
 	msg := "" // A restart after a crash keeps saying why.

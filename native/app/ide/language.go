@@ -59,6 +59,7 @@ func (b *bench) language() {
 	editor.ServeNavigation(editor.Navigation{GoTo: func(_ string, at editor.Place) { b.goTo(Location{at.Path, at.Line, at.Column}) }})
 	keys.Handle(keys.ProblemNext, func() { b.stepProblem(true) })
 	keys.Handle(keys.ProblemPrevious, func() { b.stepProblem(false) })
+	b.codeActions()
 	keys.Handle(keys.LanguageRestart, func() {
 		if b.serverOf() != nil {
 			b.restartServer(func() {})

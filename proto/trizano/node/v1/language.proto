@@ -21,8 +21,8 @@ option java_multiple_files = true;
 // text writes the document: the language server sees its unsaved text. A
 // change from another client names a base_version that is no longer current
 // and fails with FAILED_PRECONDITION; that client sends its whole text again,
-// which makes it the writer. Questions (Complete, Hover, Definition) name the
-// version they are about and fail with FAILED_PRECONDITION when it is not
+// which makes it the writer. Questions (Complete, Hover, Definition,
+// DocumentSymbols, CodeActions) name the version they are about and fail with FAILED_PRECONDITION when it is not
 // the current one. When the writer closes the document while others keep it
 // open, the language server sees the file on disk again.
 //
@@ -58,6 +58,26 @@ service LanguageService {
   rpc ResolveCompletion(ResolveCompletionRequest) returns (ResolveCompletionResponse);
   rpc Hover(HoverRequest) returns (HoverResponse);
   rpc Definition(DefinitionRequest) returns (DefinitionResponse);
+  // The symbols of a document as a tree: its types, functions, variables and
+  // what they hold. FAILED_PRECONDITION when the server gives none
+  // (LanguageServerStatus.document_symbols).
+  rpc DocumentSymbols(DocumentSymbolsRequest) returns (DocumentSymbolsResponse);
+  // What the server offers to do in a range of a document: fixes of its
+  // diagnostics there, refactorings, actions on the whole file such as
+  // organizing its imports. The node passes the server the diagnostics it
+  // gave of that range, as it gave them. FAILED_PRECONDITION when the server
+  // offers none (LanguageServerStatus.code_actions).
+  rpc CodeActions(CodeActionsRequest) returns (CodeActionsResponse);
+  // Does an action of one of the lease's last CodeActions: the node has the server
+  // fill it in if it left that for later, lands its edit, then has the
+  // server run its command, landing the edits the server asks for meanwhile
+  // (workspace/applyEdit). The edits of documents the lease has open come
+  // back, for the client to make in its buffers; the node writes the other
+  // files as WriteFile does, as a person's edits, and skips a file changed
+  // since it read it, or open elsewhere with other text. An edit that would
+  // create, rename or delete files is refused with FAILED_PRECONDITION
+  // before anything is written; so is a list whose document changed since.
+  rpc ApplyCodeAction(ApplyCodeActionRequest) returns (ApplyCodeActionResponse);
 }
 
 // How Position.character counts.
@@ -148,6 +168,13 @@ message LanguageServerStatus {
   bool completion = 13;
   bool hover = 14;
   bool definition = 15;
+  // It gives document symbols (DocumentSymbols) and code actions
+  // (CodeActions); false on a node older than them.
+  bool document_symbols = 16;
+  bool code_actions = 17;
+  // The kinds of code action it says it offers, e.g. "quickfix",
+  // "source.organizeImports"; empty when it did not say.
+  repeated string code_action_kinds = 18;
 }
 
 message LanguageServerProgress {
@@ -341,4 +368,88 @@ message DefinitionResponse {
 message Location {
   string path = 1;
   Range range = 2;
+}
+
+message DocumentSymbolsRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+}
+
+message DocumentSymbolsResponse {
+  // In the order of the document. A server that lists its symbols flat has
+  // them nested by the names of their containers, as far as these tell.
+  repeated DocumentSymbol symbols = 1;
+}
+
+message DocumentSymbol {
+  string name = 1;
+  // LSP's SymbolKind: 1 File to 26 TypeParameter; 0 when none.
+  int32 kind = 2;
+  // e.g. a function's signature; empty when the server gave none.
+  string detail = 3;
+  // All of it, as a function with its body.
+  Range range = 4;
+  // Its name, within range.
+  Range selection = 5;
+  repeated DocumentSymbol children = 6;
+}
+
+message CodeActionsRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Range range = 3;
+  // Only actions of these kinds or of kinds under them ("source" takes
+  // "source.organizeImports"); all when empty.
+  repeated string only = 4;
+}
+
+message CodeActionsResponse {
+  // Those the server prefers first, then as it gave them; none it said are
+  // disabled.
+  repeated CodeAction actions = 1;
+  // Names this list for ApplyCodeAction; the lease's last 4 lists apply.
+  uint64 list = 2;
+}
+
+message CodeAction {
+  string title = 1;
+  // LSP's CodeActionKind, e.g. "quickfix", "refactor.extract",
+  // "source.organizeImports"; empty when the server gave none.
+  string kind = 2;
+  // The server holds it the best fix of a diagnostic.
+  bool preferred = 3;
+}
+
+message ApplyCodeActionRequest {
+  // The document of the CodeActions that gave the list.
+  DocumentRef doc = 1;
+  // CodeActionsResponse.list.
+  uint64 list = 2;
+  // The action's index in CodeActionsResponse.actions.
+  int32 index = 3;
+}
+
+message ApplyCodeActionResponse {
+  // The edits of documents the lease has open, for the client to make.
+  repeated DocumentEdits edits = 1;
+  // The files the node wrote.
+  repeated string written = 2;
+  // The files the node left as they were, and why.
+  repeated SkippedEdit skipped = 3;
+}
+
+// DocumentEdits are edits of an open document.
+message DocumentEdits {
+  string path = 1;
+  // The version of the document whose text the edits' ranges are in.
+  int64 version = 2;
+  // In the order of the text, none overlapping.
+  repeated TextEdit edits = 3;
+}
+
+// SkippedEdit is a file an action's edits were not made in.
+message SkippedEdit {
+  string path = 1;
+  // Why, in words for the user.
+  string reason = 2;
 }

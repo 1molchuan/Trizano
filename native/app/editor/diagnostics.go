@@ -48,6 +48,8 @@ type session struct {
 	docs *ui.Signal[bool]
 	// focus gives the editor the keyboard.
 	focus func()
+	// acts are its code actions (codeactions.go).
+	acts *fixes
 }
 
 // errStale is a question about a text the buffer has moved on from, which a
@@ -125,6 +127,7 @@ func (ls *session) ask(version uint64, call func(ctx context.Context, doc *nodev
 // definitions where the server finds them and the window goes to places.
 func (ls *session) mount() {
 	ls.diagnostics(ls.v.ends)
+	ls.codeActions()
 	st := ls.st
 	ui.Watch(func() bool {
 		s := ls.status()

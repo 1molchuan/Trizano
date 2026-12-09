@@ -60,10 +60,16 @@ var shutdownWait = 2 * time.Second
 
 var errClosed = connect.NewError(connect.CodeUnavailable, "节点的语言服务已关闭")
 
+// Writer writes a file of a workspace with text, as FileService.WriteFile
+// does, failing with FAILED_PRECONDITION when the file's bytes on disk do not
+// hash as sha.
+type Writer func(ctx context.Context, workspace, path, text, sha string) error
+
 // Manager runs the node's language servers.
 type Manager struct {
 	clock    Clock
 	settings func() *nodev1.NodeSettings
+	write    Writer
 	cmds     chan func()
 	quit     chan struct{}
 	stopped  chan struct{}
@@ -95,14 +101,18 @@ type lease struct {
 	out   *outbox
 	opens map[*document]int
 	list  *completionList
+	// actions are its last lists of code actions, the newest last.
+	actions []*actionList
 }
 
 // NewManager starts a manager. settings gives the node's current settings,
-// which name the servers and the limits.
-func NewManager(settings func() *nodev1.NodeSettings, clock Clock) *Manager {
+// which name the servers and the limits; write writes the files code actions
+// edit that no client has open.
+func NewManager(settings func() *nodev1.NodeSettings, write Writer, clock Clock) *Manager {
 	m := &Manager{
 		clock:    clock,
 		settings: settings,
+		write:    write,
 		// Room for a burst of notifications, so a server's reader rarely
 		// waits on the loop.
 		cmds:    make(chan func(), 64),

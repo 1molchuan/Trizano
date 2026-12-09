@@ -36,6 +36,8 @@ type rpcOptions struct {
 	configuration func(section string) any
 	// refresh is called on workspace/diagnostic/refresh.
 	refresh func()
+	// applyEdit answers workspace/applyEdit, off the reading goroutine.
+	applyEdit func(params json.RawMessage) any
 }
 
 type rpcRequest struct {
@@ -215,6 +217,11 @@ func (c *rpcClient) readLoop(r *bufio.Reader, options rpcOptions) {
 		switch {
 		case msg.Method == "":
 			c.receiveResponse(msg)
+		case msg.ID != nil && msg.Method == "workspace/applyEdit":
+			// Landing an edit writes files and waits for the manager: not on
+			// this goroutine, which the answers the manager may wait for
+			// come through.
+			go func() { c.answer(msg.ID, options.applyEdit(msg.Params)) }()
 		case msg.ID != nil:
 			if err := c.replyTo(msg, options); err != nil {
 				c.fail(err)
@@ -245,9 +252,17 @@ func (c *rpcClient) receiveResponse(msg rpcMessage) {
 	}
 }
 
-// replyTo answers a request from the server. Edits the server would apply
-// itself (workspace/applyEdit) are refused: no request that leads to one is
-// passed on.
+// answer answers a request from the server with result.
+func (c *rpcClient) answer(id json.RawMessage, result any) {
+	raw, err := json.Marshal(result)
+	if err != nil {
+		c.fail(err)
+		return
+	}
+	c.enqueue(rpcMessage{Version: "2.0", ID: id, Result: raw}, 0, nil)
+}
+
+// replyTo answers a request from the server.
 func (c *rpcClient) replyTo(msg rpcMessage, options rpcOptions) error {
 	reply := rpcMessage{Version: "2.0", ID: msg.ID}
 	switch msg.Method {
@@ -264,8 +279,6 @@ func (c *rpcClient) replyTo(msg rpcMessage, options rpcOptions) error {
 			return err
 		}
 		reply.Result = result
-	case "workspace/applyEdit":
-		reply.Result = json.RawMessage(`{"applied":false,"failureReason":"Trizano does not apply edits from the server"}`)
 	case "window/workDoneProgress/create", "client/registerCapability", "client/unregisterCapability",
 		"window/showMessageRequest", "workspace/diagnostic/refresh":
 		reply.Result = json.RawMessage("null")

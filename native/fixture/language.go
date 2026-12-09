@@ -47,9 +47,14 @@ type langNode struct {
 	refuse     bool
 	delay      time.Duration
 	busy, most int
-	// list numbers the completions given, and labels are the last ones'.
-	list   uint64
-	labels []string
+	// list numbers the completions and code actions given, labels are the
+	// last completions' and actions the last code actions, by list.
+	list    uint64
+	labels  []string
+	actions map[uint64][]fixtureAction
+	// old answers the outline's and the code actions' calls with
+	// Unimplemented (OldLanguageNode).
+	old bool
 }
 
 type langKey struct{ workspace, path string }
@@ -96,7 +101,7 @@ func (l *langs) of(node string) *langNode {
 		l.nodes[node] = &langNode{servers: []*nodev1.LanguageServerStatus{gopls(), {
 			Name: "pyright", Languages: []string{"python"}, State: nodev1.LanguageServerState_LANGUAGE_SERVER_STATE_MISSING,
 			Error: "找不到 pyright-langserver", InstallHint: "npm install -g pyright", MemoryLimitBytes: 2 << 30,
-		}}, docs: map[langKey]*langDoc{}, seeded: map[langKey][]*nodev1.Diagnostic{}, leases: map[string]*langLease{}}
+		}}, docs: map[langKey]*langDoc{}, seeded: map[langKey][]*nodev1.Diagnostic{}, leases: map[string]*langLease{}, actions: map[uint64][]fixtureAction{}}
 	}
 	return l.nodes[node]
 }
@@ -104,7 +109,8 @@ func (l *langs) of(node string) *langNode {
 // gopls is the status of the sample's Go server, ready.
 func gopls() *nodev1.LanguageServerStatus {
 	return &nodev1.LanguageServerStatus{Name: "gopls", Languages: []string{"go"}, State: nodev1.LanguageServerState_LANGUAGE_SERVER_STATE_READY,
-		Version: "v0.17.1", ResidentBytes: 182 << 20, MemoryLimitBytes: 2 << 30, CompletionTriggers: []string{"."}, Completion: true, Hover: true, Definition: true}
+		Version: "v0.17.1", ResidentBytes: 182 << 20, MemoryLimitBytes: 2 << 30, CompletionTriggers: []string{"."}, Completion: true, Hover: true, Definition: true,
+		DocumentSymbols: true, CodeActions: true, CodeActionKinds: []string{"quickfix", "refactor.extract", "refactor.inline", "source.organizeImports", "source.fixAll"}}
 }
 
 // serverOf is the server of a path, "" for none.
