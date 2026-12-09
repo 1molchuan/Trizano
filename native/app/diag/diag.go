@@ -83,6 +83,28 @@ type Adapter struct {
 	NonLocalBudget  uint64 `json:"nonLocalBudget"`
 }
 
+// Regions is the process's committed memory by type, from a walk of its address
+// space: Private (what PrivateUsage counts), Mapped (sections: memory shared
+// with other processes, and the GPU's memory the process sees) and Image
+// (executables and libraries); and the private allocations that commit the
+// most, by base address: the Go heap's arenas (at 0xc000000000 and up), the
+// system heaps (Heap), which libraries allocate from, and what libraries and
+// drivers allocate for themselves (Windows alone).
+type Regions struct {
+	Private uint64   `json:"private"`
+	Mapped  uint64   `json:"mapped"`
+	Image   uint64   `json:"image"`
+	Largest []Region `json:"largest"`
+}
+
+// Region is an allocation of private memory.
+type Region struct {
+	Base      string `json:"base"`
+	Committed uint64 `json:"committed"`
+	Reserved  uint64 `json:"reserved"`
+	Heap      bool   `json:"heap,omitempty"`
+}
+
 // Report is the report's JSON.
 type Report struct {
 	Time       string `json:"time"`
@@ -102,7 +124,8 @@ type Report struct {
 	Process map[string]uint64 `json:"process"`
 	// GPU are the system's GPUs, each with what this process uses of its memory
 	// (Windows alone).
-	GPU []Adapter `json:"gpu,omitempty"`
+	GPU     []Adapter `json:"gpu,omitempty"`
+	Regions *Regions  `json:"regions,omitempty"`
 	// MyGoLog are the last lines MyGo logged (TapLog): what became of its GPU
 	// renderer among them, that it drew without the GPU, in software, or with
 	// it again.
@@ -137,7 +160,7 @@ func Export() (string, error) {
 	}
 	r := Report{
 		Time: now.Format(time.RFC3339), GoVersion: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
-		Goroutines: runtime.NumGoroutine(), Heap: heap(), Process: process(), GPU: gpu(), MyGoLog: mygoLog.lines(), Open: map[string]any{},
+		Goroutines: runtime.NumGoroutine(), Heap: heap(), Process: process(), GPU: gpu(), Regions: regions(), MyGoLog: mygoLog.lines(), Open: map[string]any{},
 	}
 	mu.Lock()
 	names := make([]string, 0, len(sources))
