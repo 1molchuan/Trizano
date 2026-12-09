@@ -613,8 +613,9 @@ func (v *view) top(sl *slot, lr ui.ListRow) {
 	isSticky := func() bool { return isUser() && !open.Get() }
 	// The rows after the message being edited fade, as what the edit drops.
 	dimmed := func() bool { e := v.editRow(); return e > 0 && lr.Index() > e }
-	ui.Column().Style(rowBox, s.Padding(func() s.Edges { return s.Pad(0, v.lane.Get()) }), s.When(isSticky, sticky), s.When(dimmed, faded)).Children(func() {
+	ui.Column().Style(rowBox, s.Padding(func() s.Edges { return s.Pad(0, v.lane.Get()) }), s.When(isSticky, sticky)).Children(func() {
 		ui.Column().Style(column, s.When(isUser, s.PaddingTop(8))).Children(func() { v.row(sl) })
+		ui.Show(dimmed, func() { ui.Box().Style(faded).PassThrough(true) })
 	})
 }
 

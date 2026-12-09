@@ -25,7 +25,7 @@ var (
 	// surface, fading out, rounded-xl.
 	flashBox = s.Of(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Radius(theme.RadiusXL),
 		s.Background(theme.InfoSurface.Alpha(0.7)), s.Shadow(s.BoxShadow{Spread: 2, Color: s.Palette.Focus}))
-	faded = s.Opacity(fade)
+	faded = theme.Veil(fade)
 	// lit is the row of a quote the pointer is on in the dock
 	// (bg-info-surface/55 ring-1 ring-ring/50), rounded-lg.
 	lit = s.Of(s.Radius(theme.RadiusLG), s.Background(theme.InfoSurface.Alpha(0.55)), s.Shadow(s.BoxShadow{Spread: 1, Color: s.Palette.Focus.Alpha(0.5)}))

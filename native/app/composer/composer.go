@@ -102,10 +102,11 @@ const (
 var (
 	// The composer keeps to the chat's column in the lane's gutters, pb-2.5
 	// above the window's edge.
-	lane = s.Align(s.Center)
+	lane   = s.Align(s.Center)
+	column = s.Of(s.Width(s.Fill), s.MaxWidth(theme.ChatMax))
 	// A composer that is off (Start.Disabled) is at 60%: opacity-60.
-	column = s.Of(s.Width(s.Fill), s.MaxWidth(theme.ChatMax), s.Disabled(s.Opacity(0.6)))
-	muted  = s.TextColor(s.Palette.TextMuted)
+	off   = theme.Veil(0.6)
+	muted = s.TextColor(s.Palette.TextMuted)
 	// card is the frame (rounded-composer, shadow-composer), cardTop the
 	// part of it above, cardJoined the frame under such a part, and
 	// cardOver the frame while something is dragged over it (ring-2
@@ -350,6 +351,7 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 				k.insertAtCaret("@" + v.Path + " ")
 			})
 		put(slots.Below, se)
+		ui.Show(k.off, func() { ui.Box().Style(off).PassThrough(true) })
 	})
 	overlay.Use(overlay.Composer, k.escape, func() bool { return k.editing() || k.running.Get() || k.ed.Focused() })
 	k.followEdit()

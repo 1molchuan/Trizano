@@ -29,6 +29,16 @@ func ScrimMotion(color s.Color, a ui.Animation) s.Attr {
 		s.Enter(s.Opacity(1), s.Background(clear)), s.Exit(s.Opacity(1), s.Background(clear)))
 }
 
+// Veil is the look of a box laid last over an element on the page's
+// background (s.Palette.Background) that shows the element as at opacity: the
+// background over it at the rest, as s.Opacity over the background would. An
+// element with children faded by its opacity paints as a group, into a layer
+// as large as it, for which a window drawn on the CPU keeps a scratch image as
+// large for good. A fade takes no input: give the box PassThrough.
+func Veil(opacity float32) s.Attr {
+	return s.Of(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0), s.Background(s.Palette.Background.Alpha(1-opacity)))
+}
+
 // Looping animations (a dot of work going on pulsing, a line shimmering, a
 // spinner turning) step at LoopRate frames a second rather than at the
 // display's, a window's all on the same ticks, and only while the window is
