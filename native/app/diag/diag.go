@@ -8,6 +8,7 @@
 package diag
 
 import (
+	"cmp"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -15,10 +16,12 @@ import (
 	"runtime/debug"
 	"runtime/metrics"
 	"runtime/pprof"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 )
 
 // Profiling says the program samples its heap for the report's heap.pprof,
@@ -107,28 +110,88 @@ type Adapter struct {
 	NonLocalBudget  uint64 `json:"nonLocalBudget"`
 }
 
-// Regions is the process's committed memory by type, from a walk of its address
-// space: Private (what PrivateUsage counts), Mapped (sections: memory shared
-// with other processes, and the GPU's memory the process sees) and Image
-// (executables and libraries); and the private allocations that commit the
-// most, by base address: the Go heap's arenas (at 0xc000000000 and up), the
-// system heaps (Heap), which libraries allocate from, and what libraries and
-// drivers allocate for themselves (Windows alone).
+// Regions is the process's memory from a walk of its address space (Windows:
+// VirtualQuery; Linux: /proc/self/smaps), for what the Go runtime does not
+// tell: its largest parts, each named as far as the walk can tell.
+//
+// Private, Image and Mapped are the committed bytes of each type. On Windows
+// they are private memory (what PrivateUsage counts), the images of
+// executables and libraries, and views of sections (memory shared with other
+// processes, the GPU's memory the process sees). On Linux they are anonymous
+// memory, files' pages resident (libraries, fonts, the executable), and
+// shared memory.
+//
+// Go is the private memory in the Go heap's arenas and Rest that of all else:
+// the runtime's own beside its heap (classes: total less heap), the system
+// heaps, thread stacks, and what libraries and drivers allocate themselves,
+// a window drawn on the CPU's frame among them (window: pixels, 4 bytes each).
 type Regions struct {
-	Private uint64   `json:"private"`
-	Mapped  uint64   `json:"mapped"`
-	Image   uint64   `json:"image"`
+	Private uint64 `json:"private"`
+	Image   uint64 `json:"image"`
+	Mapped  uint64 `json:"mapped"`
+	Go      uint64 `json:"go"`
+	Rest    uint64 `json:"rest"`
+	// Largest are the largest allocations of private memory, largest first:
+	// on Windows each a reservation (by its allocation base), on Linux each
+	// an anonymous mapping.
 	Largest []Region `json:"largest"`
-	// Modules are the executables and libraries loaded, by name.
-	Modules []string `json:"modules"`
+	// Modules are the modules loaded, those keeping the most private memory
+	// first: Windows' images, Linux's mapped files.
+	Modules []Module `json:"modules"`
+	// Threads is the process's threads, and Handles its kernel handles
+	// (Windows) or open files (Linux); GDI and USER are its GDI and USER
+	// objects (Windows).
+	Threads int `json:"threads"`
+	Handles int `json:"handles"`
+	GDI     int `json:"gdi,omitempty"`
+	USER    int `json:"user,omitempty"`
 }
 
-// Region is an allocation of private memory.
+// Region is an allocation of private memory: where it starts, what of it is
+// committed (Linux: resident) and reserved, and its pages' protections (r,
+// rw, rx, rwx; wc for copy on write; guard for a stack's guard page). What is
+// what it is as far as the walk tells: "go" (the Go heap's arenas), "heap" (a
+// system heap, GetProcessHeaps), "stack" (a thread's, by its guard page),
+// Linux's [heap] and [stack], or "" for what a library or a driver allocated
+// itself.
 type Region struct {
 	Base      string `json:"base"`
 	Committed uint64 `json:"committed"`
-	Reserved  uint64 `json:"reserved"`
-	Heap      bool   `json:"heap,omitempty"`
+	Reserved  uint64 `json:"reserved,omitempty"`
+	Protect   string `json:"protect"`
+	What      string `json:"what,omitempty"`
+}
+
+// Module is a module loaded, by name (Linux: path): its image committed
+// (Linux: resident), what of it is written to, private to the process
+// (Windows: read-write pages; Linux: Private_Dirty), and, on Windows, what is
+// copy on write, not written to yet.
+type Module struct {
+	Name        string `json:"name"`
+	Committed   uint64 `json:"committed"`
+	Writable    uint64 `json:"writable"`
+	CopyOnWrite uint64 `json:"copyOnWrite,omitempty"`
+}
+
+// largestRegions and largestModules are how many of each the report lists.
+const largestRegions, largestModules = 30, 40
+
+// goArenas returns a range of addresses that holds the Go heap's arenas and
+// little else: around a heap object, as far either way as the heap has, with
+// an arena to spare. The runtime reserves its arenas one after the other, up
+// from a base it picks at random.
+func goArenas() (lo, hi uintptr) {
+	p := uintptr(unsafe.Pointer(new(uint64)))
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	reach := uintptr(ms.HeapSys) + 64<<20
+	return p - min(p, reach), p + reach
+}
+
+// top keeps the n largest of xs by size.
+func top[T any](xs []T, n int, size func(T) uint64) []T {
+	slices.SortFunc(xs, func(a, b T) int { return cmp.Compare(size(b), size(a)) })
+	return xs[:min(len(xs), n)]
 }
 
 // Since is what passed since the program started or made the last report: wall
