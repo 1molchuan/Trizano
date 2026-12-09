@@ -31,11 +31,33 @@ type baseline struct {
 	exists bool
 }
 
-// disk is the files' texts and their baselines.
+// disk is the files' texts and their baselines. A file that is not plain
+// UTF-8 has an entry in encodings too.
 type disk struct {
-	texts map[fileKey]string
-	bases map[fileKey]baseline
-	revs  map[[2]string]uint64
+	texts     map[fileKey]string
+	bases     map[fileKey]baseline
+	revs      map[[2]string]uint64
+	encodings map[fileKey]*encoded
+}
+
+// encoded is how a sample file is on disk: the encoding it is in, and whether
+// bytes of it are damaged, which reading shows as replacement characters.
+type encoded struct {
+	encoding string
+	lossy    bool
+}
+
+// encodedFiles are the sample files in other encodings, by path in the
+// workspace trizano: what the node's file service would make of old files
+// from a Windows machine.
+var encodedFiles = map[string]struct {
+	text string
+	encoded
+}{
+	"docs/legacy-gbk.txt":    {"这是一个用 GBK 保存的旧文件。\n第二行也是中文。\n", encoded{encoding: "gb18030"}},
+	"docs/legacy-utf16.txt":  {"UTF-16 小端，带字节序标记。\nsecond line\n", encoded{encoding: "utf-16le"}},
+	"docs/legacy-bom.txt":    {"带 BOM 的 UTF-8 文件。\n", encoded{encoding: "utf-8-bom"}},
+	"docs/legacy-broken.txt": {"这个文件里有 \ufffd 无法识别的字节。\n", encoded{encoding: "utf-8", lossy: true}},
 }
 
 // The sample files, of mac-mini's workspace trizano: a plain file, one with
@@ -135,7 +157,10 @@ func newDisk() disk {
 			ws("logs/huge.log"): strings.Repeat("2026-12-08T10:00:00Z info a line of the log, again and again\n", readLimit/60+100),
 		},
 		bases: map[fileKey]baseline{ws("src/server.go"): {serverBase, true}, ws("src/feature.go"): {}},
-		revs:  map[[2]string]uint64{},
+		revs:  map[[2]string]uint64{}, encodings: map[fileKey]*encoded{},
+	}
+	for p, f := range encodedFiles {
+		d.texts[ws(p)], d.encodings[ws(p)] = f.text, &f.encoded
 	}
 	for p, text := range sampleFiles() {
 		d.texts[ws(p)] = text
@@ -182,7 +207,57 @@ func (f files) ReadFile(_ context.Context, req *nodev1.ReadFileRequest) (*nodev1
 	case len(text) > readLimit:
 		return &nodev1.ReadFileResponse{MimeType: "text/plain; charset=utf-8", Text: text[:readLimit], Truncated: true}, nil
 	}
-	return &nodev1.ReadFileResponse{MimeType: "text/plain; charset=utf-8", Text: text, Sha256: shaOf(text)}, nil
+	res := &nodev1.ReadFileResponse{MimeType: "text/plain; charset=utf-8", Text: text, Sha256: shaOf(text), Encoding: "utf-8"}
+	if e := f.a.disk.encodings[f.key(req.GetWorkspace(), req.GetPath())]; e != nil {
+		res.Encoding, res.Lossy = e.encoding, e.lossy
+	}
+	if as := req.GetEncoding(); as != "" && as != res.Encoding {
+		// Read as what it is not: the characters that do not fit are lost, or
+		// come out as others.
+		res.Encoding = as
+		res.Text, res.Lossy = misread(text, as)
+	}
+	return res, nil
+}
+
+// misread is the text of a file read as an encoding it is not in: every
+// character that is not ASCII is replaced, by U+FFFD where the encoding is
+// UTF-8 (lossy), by another character elsewhere.
+func misread(text, encoding string) (string, bool) {
+	utf8 := strings.HasPrefix(encoding, "utf-8")
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r < 0x80:
+			return r
+		case utf8:
+			return '\ufffd'
+		}
+		return 'Ã'
+	}, text), utf8
+}
+
+// encodingNames are how the node's error calls the encodings.
+var encodingNames = map[string]string{"utf-8": "UTF-8", "utf-8-bom": "UTF-8 with BOM", "utf-16le": "UTF-16 LE", "utf-16be": "UTF-16 BE",
+	"gb18030": "GB18030", "big5": "Big5", "shift-jis": "Shift JIS", "latin-1": "ISO-8859-1"}
+
+// holds fails as the node does for the first character the encoding cannot
+// hold; the fixture's encodings but Latin-1 hold everything.
+func holds(text, encoding string) error {
+	if encoding != "latin-1" {
+		return nil
+	}
+	line, col := 1, 1
+	for _, r := range text {
+		switch {
+		case r > 0xff:
+			return connect.Errorf(connect.CodeInvalidArgument, "%s 无法表示字符 %q（第 %d 行第 %d 列），未保存", encodingNames[encoding], r, line, col)
+		case r == '\n':
+			line, col = line+1, 1
+		default:
+			col++
+		}
+	}
+	return nil
 }
 
 // WriteFile refuses to write over a file changed since it was read, as the
@@ -195,6 +270,14 @@ func (f files) WriteFile(_ context.Context, req *nodev1.WriteFileRequest) (*node
 	}
 	if !req.GetForce() && (ok && req.GetExpectedSha256() != shaOf(held) || !ok && req.GetExpectedSha256() != "") {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "文件已被修改")
+	}
+	if err := holds(req.GetText(), req.GetEncoding()); err != nil {
+		return nil, err
+	}
+	if as := req.GetEncoding(); as != "" {
+		f.a.disk.encodings[k] = &encoded{encoding: as}
+	} else if e := f.a.disk.encodings[k]; e != nil {
+		e.lossy = false
 	}
 	f.a.disk.texts[k] = req.GetText()
 	f.a.disk.changed(k)

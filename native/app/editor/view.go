@@ -218,7 +218,9 @@ func (e *Entry) viewSet() bool { return e != nil && e.view.set }
 // fileData is what the node says of a file, read or reviewed.
 type fileData struct {
 	binary, truncated   bool
+	lossy               bool
 	mime, text, sha     string
+	encoding            string
 	baseText, baseSha   string
 	baseExists, reviews bool
 }
@@ -242,6 +244,10 @@ func (v *view) load(reviewing bool) {
 		return
 	}
 	var d fileData
+	pickedEncoding := ""
+	if e != nil && e.picked {
+		pickedEncoding = e.Encoding
+	}
 	v.cancel = v.scope.Do(func(ctx context.Context) error {
 		if reviewing {
 			res, err := v.act.Node(t.Node).Review.GetReviewFile(ctx, &nodev1.GetReviewFileRequest{Workspace: t.Workspace, Path: t.Path})
@@ -249,8 +255,9 @@ func (v *view) load(reviewing bool) {
 				baseText: res.GetBaseText(), baseSha: res.GetBaseSha256(), baseExists: res.GetBaseExists(), reviews: true}
 			return err
 		}
-		res, err := v.act.Node(t.Node).Files.ReadFile(ctx, &nodev1.ReadFileRequest{Workspace: t.Workspace, Path: t.Path})
-		d = fileData{binary: res.GetBinary(), truncated: res.GetTruncated(), mime: res.GetMimeType(), text: res.GetText(), sha: res.GetSha256()}
+		res, err := v.act.Node(t.Node).Files.ReadFile(ctx, &nodev1.ReadFileRequest{Workspace: t.Workspace, Path: t.Path, Encoding: pickedEncoding})
+		d = fileData{binary: res.GetBinary(), truncated: res.GetTruncated(), mime: res.GetMimeType(), text: res.GetText(), sha: res.GetSha256(),
+			encoding: res.GetEncoding(), lossy: res.GetLossy()}
 		return err
 	}, func(err error) {
 		if err != nil {
@@ -283,13 +290,18 @@ func (v *view) take(d fileData) {
 	e := v.p.get(t.WsKey, t.Path)
 	if e == nil {
 		e = &Entry{Node: t.Node, Workspace: t.Workspace, WsKey: t.WsKey, Path: t.Path, Buffer: editor.NewBuffer(d.text), Sha: d.sha,
-			detected: editor.DetectIndent(d.text)}
+			Encoding: d.encoding, Lossy: d.lossy, detected: editor.DetectIndent(d.text)}
 		v.p.register(e)
 	} else if !e.dirty {
 		if d.text != textOf(e.Buffer) || d.sha != e.Sha {
 			v.p.sync(e, d.text, d.sha)
 		}
+		// The review's file has no encoding to tell.
+		if !d.reviews {
+			e.Encoding, e.Lossy = d.encoding, d.lossy
+		}
 	} else if d.sha != e.Sha {
+		e.DiskEncoding, e.DiskLossy = d.encoding, d.lossy
 		v.p.conflict(e, DiskChanged, &d.text, d.sha)
 	}
 	if d.reviews {

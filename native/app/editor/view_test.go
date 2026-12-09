@@ -670,7 +670,7 @@ func TestRevealLine(t *testing.T) {
 
 func TestActiveHandle(t *testing.T) {
 	b := open(t, "src/main.go", false, false)
-	want := editor.Status{WsKey: wsKey, Path: "src/main.go", Line: 1, Column: 1, TabSize: 2, InsertSpaces: false, EOL: "LF", Language: "go"}
+	want := editor.Status{WsKey: wsKey, Path: "src/main.go", Line: 1, Column: 1, TabSize: 2, InsertSpaces: false, EOL: "LF", Language: "go", Encoding: "utf-8"}
 	if st := b.status(); st != want {
 		t.Fatalf("status %+v", st)
 	}
@@ -680,7 +680,7 @@ func TestActiveHandle(t *testing.T) {
 	b.h.SetLanguage("python")
 	b.h.SetEOL("CRLF")
 	b.tt.Frame()
-	want = editor.Status{WsKey: wsKey, Path: "src/main.go", Line: 9, Column: 23, TabSize: 4, InsertSpaces: true, EOL: "CRLF", Language: "python"}
+	want = editor.Status{WsKey: wsKey, Path: "src/main.go", Line: 9, Column: 23, TabSize: 4, InsertSpaces: true, EOL: "CRLF", Language: "python", Encoding: "utf-8"}
 	if st := b.status(); st != want {
 		t.Fatalf("status %+v", st)
 	}

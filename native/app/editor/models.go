@@ -63,6 +63,16 @@ type Entry struct {
 	DiskText *string
 	DiskSha  string
 
+	// Encoding is the encoding the file is in, as ReadFile names it, "" for
+	// a file not read from the node, such as the settings document; Lossy
+	// says bytes of it were not valid in it and are replacement characters
+	// in the buffer, which saving loses.
+	Encoding string
+	Lossy    bool
+	// DiskEncoding and DiskLossy are those of DiskText.
+	DiskEncoding string
+	DiskLossy    bool
+
 	// SaveError is why the settings document was not saved, "" when it was.
 	SaveError string
 
@@ -74,6 +84,9 @@ type Entry struct {
 	// buffer is clean again once it holds that text, and MarkSaved, which
 	// marks the text as it is now, could not say so.
 	written *string
+	// picked says the user chose the encoding, which saves and reads then
+	// name; until then the node is left to keep the one the file has.
+	picked bool
 	// large turns highlighting and wrapping off.
 	large bool
 	// language is the language picked for the file, "" while detected.
@@ -311,10 +324,45 @@ func (p *Models) Close(wsKey, path string) {
 // with, but for a FailedPrecondition, which puts the file in a save
 // conflict. Edits made while it saves stay unsaved.
 func (p *Models) Save(wsKey, path string, done func(error)) {
-	p.save(p.entries[modelKey(wsKey, path)], false, done)
+	e := p.entries[modelKey(wsKey, path)]
+	p.save(e, false, e.sentEncoding(), done)
 }
 
-func (p *Models) save(e *Entry, force bool, done func(error)) {
+// SaveAs writes an open file in an encoding, which is then the file's. A
+// character it cannot hold is the error done gets, and the file stays as it
+// was, unsaved.
+func (p *Models) SaveAs(wsKey, path, encoding string, done func(error)) {
+	p.save(p.entries[modelKey(wsKey, path)], false, encoding, done)
+}
+
+// Reopen reads an open file again as an encoding, which is then the file's,
+// its text taking the place of the buffer's, unsaved edits and all.
+func (p *Models) Reopen(wsKey, path, encoding string, done func(error)) {
+	e := p.entries[modelKey(wsKey, path)]
+	var res *nodev1.ReadFileResponse
+	p.scope.Do(func(ctx context.Context) (err error) {
+		res, err = p.act.Node(e.Node).Files.ReadFile(ctx, &nodev1.ReadFileRequest{Workspace: e.Workspace, Path: e.Path, Encoding: encoding})
+		return err
+	}, func(err error) {
+		if err == nil {
+			p.sync(e, res.GetText(), res.GetSha256())
+			e.Encoding, e.Lossy, e.picked = res.GetEncoding(), res.GetLossy(), true
+			p.emit()
+		}
+		done(err)
+	})
+}
+
+// sentEncoding is the encoding a save names: the user's pick, else none, which
+// leaves the file in the one it has.
+func (e *Entry) sentEncoding() string {
+	if e.picked {
+		return e.Encoding
+	}
+	return ""
+}
+
+func (p *Models) save(e *Entry, force bool, encoding string, done func(error)) {
 	if e.Path == settings.IDEJSONPath {
 		p.saveSettings(e, done)
 		return
@@ -326,7 +374,7 @@ func (p *Models) save(e *Entry, force bool, done func(error)) {
 	var res *nodev1.WriteFileResponse
 	p.scope.Do(func(ctx context.Context) (err error) {
 		res, err = p.act.Node(e.Node).Files.WriteFile(ctx, &nodev1.WriteFileRequest{
-			Workspace: e.Workspace, Path: e.Path, Text: text, ExpectedSha256: expected, Force: force,
+			Workspace: e.Workspace, Path: e.Path, Text: text, ExpectedSha256: expected, Force: force, Encoding: encoding,
 		})
 		return err
 	}, func(err error) {
@@ -342,6 +390,10 @@ func (p *Models) save(e *Entry, force bool, done func(error)) {
 		}
 		e.Sha = res.GetSha256()
 		e.written = &text
+		e.Lossy = false
+		if encoding != "" {
+			e.Encoding, e.picked = encoding, true
+		}
 		e.Conflict, e.DiskText, e.DiskSha = NoConflict, nil, ""
 		p.refresh(e)
 		p.emit()

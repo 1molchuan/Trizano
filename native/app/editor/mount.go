@@ -34,6 +34,7 @@ func (v *view) ready() {
 		v.followSettings(e)
 	}
 	ui.Show(func() bool { v.p.rev.Get(); return e.Conflict != NoConflict }, func() { v.banner(e) })
+	ui.Show(func() bool { v.p.rev.Get(); return e.Lossy }, func() { v.lossyBanner(e) })
 	ui.Box().Style(area).Children(func() {
 		ui.DynamicOn(mode.Get, func(k key) {
 			if k.mode == Normal {
@@ -292,14 +293,19 @@ func (v *view) handle(e *Entry, run func(editor.Command), reveal func(line, col 
 	}, func() *Status {
 		pos := v.cursor.Get()
 		v.opts.Get()
+		v.p.rev.Get()
 		ind := v.indentationOf(e)
 		eol := "LF"
 		if e.Buffer.LineEnding() == "\r\n" {
 			eol = "CRLF"
 		}
+		// Reopening the file in another encoding replaces the buffer before the
+		// caret has been put back in it.
+		line := min(pos.Line, e.Buffer.LineCount()-1)
+		text := e.Buffer.Line(line)
 		return &Status{
-			WsKey: e.WsKey, Path: e.Path, Line: pos.Line + 1, Column: column16(e.Buffer.Line(pos.Line), pos.Col),
-			TabSize: ind.tabSize, InsertSpaces: ind.spaces, EOL: eol, Language: e.languageOf(),
+			WsKey: e.WsKey, Path: e.Path, Line: line + 1, Column: column16(text, min(pos.Col, len(text))),
+			TabSize: ind.tabSize, InsertSpaces: ind.spaces, EOL: eol, Language: e.languageOf(), Encoding: e.Encoding, Lossy: e.Lossy,
 		}
 	})
 }
@@ -324,7 +330,8 @@ func (v *view) quote(st *editor.State) {
 // save writes the file (mod+S), telling what failed; then runs after it,
 // whatever came of it.
 func (v *view) save(force bool, then ...func()) {
-	v.p.save(v.entryOrNil(), force, func(err error) {
+	e := v.entryOrNil()
+	v.p.save(e, force, e.sentEncoding(), func(err error) {
 		if err != nil {
 			toastError(v.c, "保存失败", err)
 		}
