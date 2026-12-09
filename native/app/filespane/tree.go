@@ -161,15 +161,16 @@ func (pn *pane) tree() {
 			} else if dirName(c.path) != "" {
 				move(dirName(c.path))
 			}
-		case k.Key == ui.KeyEnter:
+		case k.Key == ui.KeyEnter && !enterRenames:
 			activate(list[cur], false)
 		default:
-			return false
+			return pn.treeKey(k, list[cur])
 		}
 		return true
 	}
 
 	root := ui.Column().Style(s.Grow(1), s.MinHeight(0)).Role(ui.RoleTree).Label("文件树").Focusable().FocusRing(false).OnFocus(focused.Set).OnKey(onKey)
+	pn.treeRoot = root
 	root.Children(func() {
 		list = ui.List(rows, func(r row) string {
 			if r.more {
@@ -183,7 +184,9 @@ func (pn *pane) tree() {
 			}
 			pn.treeRow(r, isActive, isCursor, focused, activate)
 		}).RowHeight(28).Label("文件").Style(treeList)
+		pn.takeDrops(list.Element, "")
 		contextMenu(list.Element, 0, func(m *ui.MenuParts) {
+			pn.opsItems(m, "", true)
 			pn.fileItems(m, "", true, func() { pn.pickUpload("") })
 		})
 	})
@@ -222,10 +225,8 @@ func (pn *pane) treeRow(r row, isActive, isCursor *ui.Selector[string], focused 
 	el.Role(ui.RoleTreeItem).Label(r.path).Tooltip(r.path).Level(r.depth + 1).AccessSelected(func() bool { return isActive.Is(r.path) })
 	if r.dir {
 		el.Expanded(open)
-	} else {
-		ws := func() string { return pn.p.Workspace.Peek().GetName() }
-		el.Drag(dnd.File{Node: pn.node, Workspace: ws(), Path: r.path})
 	}
+	el.Drag(dnd.File{Node: pn.node, Workspace: pn.target().workspace, Path: r.path, Dir: r.dir})
 	el.OnPointer(func(ev ui.PointerEvent) {
 		if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks == 2 && !r.dir {
 			pn.openFile(r.path, 0)
@@ -236,6 +237,7 @@ func (pn *pane) treeRow(r row, isActive, isCursor *ui.Selector[string], focused 
 	if !r.dir {
 		into = dirName(r.path)
 	}
+	pn.takeDrops(el, into)
 	el.OnFileDragOver(func(in bool) {
 		switch {
 		case in:
@@ -256,9 +258,10 @@ func (pn *pane) treeRow(r row, isActive, isCursor *ui.Selector[string], focused 
 				icon.Seti(r.path, 16, 14)
 			}
 		})
-		ui.Text(name).Style(rowName)
+		ui.Show(func() bool { return v.renaming.Get() == r.path }, func() { pn.renameField(r.path, r.dir) }, func() { ui.Text(name).Style(rowName) })
 	})
 	contextMenu(el, 0, func(m *ui.MenuParts) {
+		pn.opsItems(m, r.path, r.dir)
 		pn.fileItems(m, r.path, r.dir, func() { pn.pickUpload(into) })
 	})
 }

@@ -50,6 +50,7 @@ func (pn *pane) filesMenu() {
 			}
 		})
 		menuItem(mb, icon.RefreshCw, "刷新").OnClick(func() { pn.f.refresh(pn.wsKey) })
+		menuItem(mb, icon.Trash2, "回收区…").OnClick(func() { pn.f.OpenTrash(pn.node, pn.wsKey, pn.target().workspace) })
 	}, ui.Placement{Align: s.End})
 }
 
