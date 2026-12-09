@@ -7,7 +7,9 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/diag"
 	"github.com/1molchuan/trizano/native/app/editor"
+	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/nav"
+	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/state"
 )
 
@@ -39,4 +41,5 @@ func reportOpen(m *state.App, n *nav.Nav) {
 		return map[string]any{"nodes": len(m.Nodes.Peek()), "sessions": sessions, "sessionInfoWireBytes": infoBytes, "loadedTimelines": len(loaded), "timelines": loaded}
 	})
 	diag.Source("editorModels", func() any { return editor.For(m).Len() })
+	diag.Source("handlers", func() any { return map[string]int{"keys": keys.Handlers(), "overlay": overlay.Layers()} })
 }

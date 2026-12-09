@@ -10,6 +10,8 @@ package diag
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -24,21 +26,27 @@ import (
 	"unsafe"
 )
 
-// Profiling says the program samples its heap for the report's heap.pprof,
-// as TRIZANO_MEMPROFILE=1 in the environment it starts in asks: it samples
-// none else. The runtime makes its table of samples, 1.4 MiB, as it samples
-// its first allocation, before any package starts, and keeps it; what stops
-// is the samples that add to it as the program runs, a few hundred KiB more.
-// Only GODEBUG=memprofilerate=0 in the environment, or a program that never
-// reads the samples, keeps the table from being made.
+// Profiling says the program samples its heap for the report's heap.pprof
+// and allocation sites (Report.Sites), as TRIZANO_MEMPROFILE=1 in the
+// environment it starts in asks: it samples none else. The runtime makes its
+// table of samples, 1.4 MiB, as it samples its first allocation, before any
+// package starts, and keeps it; what stops is the samples that add to it as
+// the program runs, a few hundred KiB more. Only GODEBUG=memprofilerate=0 in
+// the environment, or a program that never reads the samples, keeps the
+// table from being made.
 var Profiling = os.Getenv("TRIZANO_MEMPROFILE") == "1"
 
-// The rate is set as the program starts.
+// The rate is set as the program starts: none, or a sample every 64 KiB,
+// finer than the runtime's 512, for the report's allocation sites.
 func init() {
-	if !Profiling {
-		runtime.MemProfileRate = 0
+	runtime.MemProfileRate = 0
+	if Profiling {
+		runtime.MemProfileRate = 64 << 10
 	}
 }
+
+// started is when the program started, about.
+var started = time.Now()
 
 // last is when the last report was made, or the program started, and the CPU
 // seconds the process had used then.
@@ -68,15 +76,26 @@ func Source(name string, fn func() any) {
 	sources[name] = fn
 }
 
+// Drop takes away what name told, which let go of what it held.
+func Drop(name string) {
+	mu.Lock()
+	defer mu.Unlock()
+	delete(sources, name)
+}
+
 // Heap is the Go runtime's MemStats, of the fields that tell where its
 // memory is.
 type Heap struct {
 	HeapAlloc, HeapInuse, HeapIdle, HeapReleased, HeapSys uint64
 	StackInuse, MSpanInuse, MCacheInuse, GCSys, OtherSys  uint64
 	Sys, TotalAlloc, Mallocs, Frees                       uint64
-	NumGC                                                 uint32
-	GCCPUFraction                                         float64
-	NextGC                                                uint64
+	// HeapObjects are the objects allocated and not freed: after a
+	// collection, those live. A leak grows them first, while the bytes
+	// grow in steps, as tables double.
+	HeapObjects   uint64
+	NumGC         uint32
+	GCCPUFraction float64
+	NextGC        uint64
 }
 
 func heap() Heap {
@@ -85,7 +104,7 @@ func heap() Heap {
 	return Heap{
 		HeapAlloc: m.HeapAlloc, HeapInuse: m.HeapInuse, HeapIdle: m.HeapIdle, HeapReleased: m.HeapReleased, HeapSys: m.HeapSys,
 		StackInuse: m.StackInuse, MSpanInuse: m.MSpanInuse, MCacheInuse: m.MCacheInuse, GCSys: m.GCSys, OtherSys: m.OtherSys,
-		Sys: m.Sys, TotalAlloc: m.TotalAlloc, Mallocs: m.Mallocs, Frees: m.Frees,
+		Sys: m.Sys, TotalAlloc: m.TotalAlloc, Mallocs: m.Mallocs, Frees: m.Frees, HeapObjects: m.HeapObjects,
 		NumGC: m.NumGC, GCCPUFraction: m.GCCPUFraction, NextGC: m.NextGC,
 	}
 }
@@ -285,11 +304,15 @@ type Quantiles struct {
 
 // Report is the report's JSON.
 type Report struct {
-	Time       string `json:"time"`
-	GoVersion  string `json:"goVersion"`
-	OS         string `json:"os"`
-	Arch       string `json:"arch"`
-	Goroutines int    `json:"goroutines"`
+	Time string `json:"time"`
+	// Started is when the program started, and Uptime the seconds since:
+	// two reports hours apart tell how fast what they count grows.
+	Started    string  `json:"started"`
+	Uptime     float64 `json:"uptime"`
+	GoVersion  string  `json:"goVersion"`
+	OS         string  `json:"os"`
+	Arch       string  `json:"arch"`
+	Goroutines int     `json:"goroutines"`
 	// Heap is read as the report starts, HeapAfterGC after a collection that gave
 	// the free heap back to the system (debug.FreeOSMemory): the live data the heap
 	// profile shows, and what the heap needs at least.
@@ -318,6 +341,85 @@ type Report struct {
 	MyGoLog []string `json:"mygoLog"`
 	// Open is what the window has open, by what each Source tells.
 	Open map[string]any `json:"open"`
+	// Sites are where the objects live after the collection were allocated,
+	// those with the most first, while Profiling: of two reports, what grows.
+	Sites []Site `json:"sites,omitempty"`
+}
+
+// Site is where objects were allocated, by the calls that made them, the
+// allocating one first, and how many of them live, and their bytes, as the
+// heap's samples tell (scaled up as pprof does).
+type Site struct {
+	Stack   string `json:"stack"`
+	Objects int64  `json:"objects"`
+	Bytes   int64  `json:"bytes"`
+}
+
+// sitesListed is how many sites the report lists, and siteFrames how many
+// calls of each it names.
+const sitesListed, siteFrames = 20, 3
+
+// sites are the sites of the live objects of the last collection's heap
+// profile.
+func sites() []Site {
+	// The records may grow as they are read: read again, with room for more.
+	var records []runtime.MemProfileRecord
+	n, ok := runtime.MemProfile(nil, true)
+	for !ok {
+		records = make([]runtime.MemProfileRecord, n+64)
+		n, ok = runtime.MemProfile(records, true)
+	}
+	by := map[string]*Site{}
+	rate := float64(runtime.MemProfileRate)
+	for _, rec := range records[:n] {
+		objects, bytes := rec.InUseObjects(), rec.InUseBytes()
+		if objects == 0 {
+			continue
+		}
+		// A sample stands for the allocations of its size it was one of.
+		scale := 1 / (1 - math.Exp(-float64(bytes)/float64(objects)/rate))
+		stack := siteOf(rec.Stack())
+		st := by[stack]
+		if st == nil {
+			st = &Site{Stack: stack}
+			by[stack] = st
+		}
+		st.Objects += int64(float64(objects) * scale)
+		st.Bytes += int64(float64(bytes) * scale)
+	}
+	out := make([]Site, 0, len(by))
+	for _, st := range by {
+		out = append(out, *st)
+	}
+	return top(out, sitesListed, func(s Site) uint64 { return uint64(s.Objects) }, func(s Site) uint64 { return uint64(s.Bytes) })
+}
+
+// siteOf names the first siteFrames calls of pcs outside the runtime, each
+// by its function and line, the package by its last element; the runtime's
+// own allocations, by their first call.
+func siteOf(pcs []uintptr) string {
+	frames := runtime.CallersFrames(pcs)
+	name := func(f runtime.Frame) string {
+		return fmt.Sprintf("%s:%d", f.Function[strings.LastIndexByte(f.Function, '/')+1:], f.Line)
+	}
+	var first string
+	var names []string
+	for len(names) < siteFrames {
+		f, more := frames.Next()
+		if first == "" {
+			first = name(f)
+		}
+		if !strings.HasPrefix(f.Function, "runtime.") {
+			names = append(names, name(f))
+		}
+		if !more {
+			break
+		}
+	}
+	if len(names) == 0 {
+		return first
+	}
+	return strings.Join(names, " < ")
 }
 
 // classes reads the runtime's memory classes.
@@ -349,7 +451,8 @@ func Export() (string, uint64, error) {
 	cpu := cpuSeconds()
 	r := Report{
 		Since: Since{Wall: now.Sub(last.at).Seconds(), CPU: cpu - last.cpu, Frames: mygoLog.frames()},
-		Time:  now.Format(time.RFC3339), GoVersion: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
+		Time:  now.Format(time.RFC3339), Started: started.Format(time.RFC3339), Uptime: now.Sub(started).Seconds(),
+		GoVersion: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
 		Goroutines: runtime.NumGoroutine(), Heap: heap(), Process: process(), GPU: gpu(), Regions: regions(), MyGoLog: mygoLog.lines(), Open: map[string]any{},
 	}
 	mu.Lock()
@@ -369,6 +472,9 @@ func Export() (string, uint64, error) {
 	debug.FreeOSMemory()
 	r.HeapAfterGC, r.Classes, r.ProcessAfterGC = heap(), classes(), process()
 	r.Memory, r.MemoryAfterGC = memoryOf(r.Process), memoryOf(r.ProcessAfterGC)
+	if Profiling {
+		r.Sites = sites()
+	}
 	last.at, last.cpu = now, cpu
 	data, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {

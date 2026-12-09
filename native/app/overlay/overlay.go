@@ -63,6 +63,15 @@ func win() *window {
 	return w
 }
 
+// Layers is how many layers the windows have: as many as open.
+func Layers() int {
+	n := 0
+	for _, w := range windows {
+		n += len(w.layers.Peek())
+	}
+	return n
+}
+
 // Use adds a layer of level for as long as the component calling it lasts:
 // Escape calls close while it is on top. A layer that is to close only
 // while it is open is made in a Show. active, unless nil, says whether the

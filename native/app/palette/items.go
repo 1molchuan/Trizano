@@ -159,7 +159,7 @@ func (p *palette) generalItems() []*item {
 func (p *palette) memoryReport() *item {
 	hint := "不含堆采样：要带上，设环境变量 TRIZANO_MEMPROFILE=1 后重启"
 	if diag.Profiling {
-		hint = "含堆采样 heap.pprof"
+		hint = "含堆采样：heap.pprof 与存活对象最多的分配点"
 	}
 	return &item{id: "diag-memory", title: "导出内存报告", hint: hint, icon: svg(icon.MemoryStick), keywords: []string{"内存", "诊断", "memory", "diagnostics"}, run: func() {
 		dir, resident, err := diag.Export()

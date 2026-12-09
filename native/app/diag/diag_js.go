@@ -13,5 +13,8 @@ func Enabled() bool { return false }
 // Source does nothing.
 func Source(string, func() any) {}
 
+// Drop does nothing.
+func Drop(string) {}
+
 // Export writes nothing.
 func Export() (string, uint64, error) { return "", 0, nil }

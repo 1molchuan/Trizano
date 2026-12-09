@@ -123,6 +123,10 @@ func (p *Program) view() {
 	h := &Handle{c: c, n: nav.Use(), hub: ui.NewSignalFunc(p.Saved(), nil), status: ui.NewSignal(""), pops: &popouts{wins: map[[2]string]popup{}}}
 	diag.Source("popouts", func() any { return len(h.pops.wins) })
 	diag.Source("window", func() any { return reportWindow(c, p.win) })
+	diag.Source("windows", func() any {
+		keeping, closed := screen.Windows()
+		return map[string]int{"keepingState": keeping, "closed": closed}
+	})
 	releaseWhenAway(c)
 	if p.Host != nil {
 		p.Host.Opened(h)
@@ -139,6 +143,8 @@ func (p *Program) view() {
 		setHub(hub)
 		act := live.Start(m, hub)
 		trimWhenHidden(c, act.(live.Trimmer).Trim)
+		diag.Source("live", func() any { return act.(live.Trimmer).Tables() })
+		ui.OnCleanup(func() { diag.Drop("live") })
 		h.pops.open = openWindow(p.Popout, m, act)
 		// The terminals' windows show what this hub's events tell, and go
 		// with it: as the window turns to another hub, or is signed out.

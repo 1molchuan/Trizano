@@ -56,7 +56,8 @@ const LoopRate = 12
 // in sight.
 const LoopIdle = 10 * time.Second
 
-// attendeds are whether each window had input in the last LoopIdle (Attend).
+// attendeds are whether each window had input in the last LoopIdle (Attend),
+// until it closes.
 var attendeds = map[*ui.Context]*ui.Signal[bool]{}
 
 func attendedOf(c *ui.Context) *ui.Signal[bool] {
@@ -64,6 +65,7 @@ func attendedOf(c *ui.Context) *ui.Signal[bool] {
 	if !ok {
 		a = ui.NewSignal(true)
 		attendeds[c] = a
+		screen.OnClose(c, func() { delete(attendeds, c) })
 	}
 	return a
 }
