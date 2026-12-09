@@ -46,6 +46,7 @@ func ide(p *page) {
 		p.switchRow("ide-aux-default-visible", "默认显示对话栏", "打开 IDE 窗口时默认展开智能体对话栏。", set.IDEAuxDefaultVisible)
 		p.switchRow("ide-panel-default-visible", "默认显示终端面板", "打开 IDE 窗口时默认展开底部终端面板。", set.IDEPanelDefaultVisible)
 	})
+	p.fileOps()
 	p.section("", "内置编辑器", nil, func() {
 		selectRow(p, "editor-tab-size", "缩进宽度", "每个制表位对应的空格数。文件已有缩进时按文件自己的来，这里只在看不出来时生效。", set.EditorTabSize, "2 格", "4 格", "8 格")
 		p.switchRow("editor-insert-spaces", "使用空格缩进", "按 Tab 键时插入空格，关闭则插入制表符。同样只在看不出文件用哪种缩进时生效。", set.EditorInsertSpaces)

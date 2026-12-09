@@ -30,7 +30,7 @@ func local(st *store.Store) string {
 }
 
 // defaults is every setting with the default of lib/settings.ts, as JSON; but
-// editorBlame, editorChangeMarks and ideCloseUnsaved, which the web has not.
+// editorBlame, editorChangeMarks, ideCloseUnsaved and ideConfirmFileDelete, which the web has not.
 var defaults = map[string]string{
 	"notifications": `"both"`, "inAppNotifications": `true`, "sessionSort": `"activity"`, "hideChildSessions": `false`,
 	"sidebarGroup": `"machine"`, "sidebarShowTime": `true`, "sidebarShowWorkspace": `false`, "sidebarShowMachine": `false`,
@@ -42,7 +42,7 @@ var defaults = map[string]string{
 	"diffWordDiff": `true`, "diffCollapsed": `false`, "editorTabSize": `2`, "editorInsertSpaces": `true`,
 	"editorMinimap": `false`, "editorStickyScroll": `true`, "editorBlame": `true`, "editorChangeMarks": `true`, "ideActivityBarLocation": `"top"`, "ideSideBarLocation": `"left"`,
 	"ideStatusBarVisible": `true`, "ideMenuBarVisibility": `"classic"`, "ideAuxDefaultVisible": `true`,
-	"idePanelDefaultVisible": `false`, "ideCloseUnsaved": `"ask"`, "editor": `"vscode"`, "editorHosts": `{}`,
+	"idePanelDefaultVisible": `false`, "ideCloseUnsaved": `"ask"`, "ideConfirmFileDelete": `true`, "editor": `"vscode"`, "editorHosts": `{}`,
 }
 
 func TestDefaultsAreTheWebPages(t *testing.T) {

@@ -50,6 +50,8 @@
 //	idePanelDefaultVisible → IDEPanelDefaultVisible
 //	ideCloseUnsaved → IDECloseUnsaved (the web has no such setting: what
 //	closing a tab with unsaved edits does)
+//	ideConfirmFileDelete → IDEConfirmFileDelete (nor this one: whether deleting in
+//	the file tree asks first)
 //	editor → Editor                        editorHosts → EditorHosts
 //
 // lib/prefs.ts, which remembers per node what a new session was last started
@@ -268,6 +270,7 @@ type Settings struct {
 	IDEAuxDefaultVisible   *Setting[bool]
 	IDEPanelDefaultVisible *Setting[bool]
 	IDECloseUnsaved        *Setting[CloseUnsaved]
+	IDEConfirmFileDelete   *Setting[bool]
 	// Editor is the editor "open in editor" starts.
 	Editor *Setting[Editor]
 	// EditorHosts maps a node id to the host name this device's ssh config
@@ -346,6 +349,7 @@ func New(st *store.Store) *Settings {
 	s.IDEAuxDefaultVisible = add(s, "ideAuxDefaultVisible", true)
 	s.IDEPanelDefaultVisible = add(s, "idePanelDefaultVisible", false)
 	s.IDECloseUnsaved = add(s, "ideCloseUnsaved", CloseAsk, CloseAsk, CloseSave, CloseDiscard)
+	s.IDEConfirmFileDelete = add(s, "ideConfirmFileDelete", true)
 	s.Editor = add(s, "editor", EditorVSCode, EditorVSCode, EditorCursor, EditorWindsurf, EditorVSCodeInsiders, EditorZed)
 	s.EditorHosts = declare(s, "editorHosts", map[string]string{}, maps.Equal)
 

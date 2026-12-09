@@ -155,6 +155,8 @@ var Entries = []Entry{
 	{"editor-blame", "行内 Git blame", "ide", []string{"内置编辑器", "blame", "git", "作者", "提交"}},
 	{"editor-change-marks", "行号旁的改动标记", "ide", []string{"内置编辑器", "改动标记", "git", "色条", "gutter"}},
 	{"ide-close-unsaved", "关闭未保存的标签时", "ide", []string{"内置编辑器", "未保存", "关闭标签", "保存", "放弃", "settings.json"}},
+	{"ide-confirm-file-delete", "删除前确认", "ide", []string{"文件", "文件树", "删除", "确认", "回收区"}},
+	{"ide-trash-days", "回收区保留天数", "ide", []string{"文件", "文件树", "删除", "回收区", "保留天数", "恢复"}},
 	{"editor", "首选编辑器", "editor", []string{"编辑器", "VS Code", "Cursor", "Windsurf", "Zed", "打开"}},
 	{"editor-hosts", "SSH 主机", "machines", []string{"机器", "编辑器", "ssh", "主机", "Remote-SSH"}},
 	{"machines", "机器", "machines", []string{"机器", "智能体", "节点", "添加机器", "移除", "ssh"}},
