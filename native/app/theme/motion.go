@@ -52,9 +52,9 @@ const LoopRate = 12
 // animations rest, as in the background: the window then draws no frame
 // while nothing in it changes, which lets MyGo's Metal renderer give back,
 // two seconds on, the drawables and textures any frame keeps (about 100 MB
-// of a 4608×2880 window). 0 leaves them moving while the window is active and
-// in sight.
-const LoopIdle = 10 * time.Second
+// of a 4608×2880 window). 0, as the person chose, leaves them moving while
+// the window is active and in sight.
+const LoopIdle = 0 * time.Second
 
 // attendeds are whether each window had input in the last LoopIdle (Attend),
 // until it closes.
