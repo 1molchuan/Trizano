@@ -5,7 +5,7 @@ import (
 	"unsafe"
 )
 
-// counters is PROCESS_MEMORY_COUNTERS_EX.
+// counters is PROCESS_MEMORY_COUNTERS_EX2 (Windows 10 1809 and later).
 type counters struct {
 	cb                         uint32
 	PageFaultCount             uint32
@@ -18,12 +18,16 @@ type counters struct {
 	PagefileUsage              uintptr
 	PeakPagefileUsage          uintptr
 	PrivateUsage               uintptr
+	PrivateWorkingSetSize      uintptr
+	SharedCommitUsage          uint64
 }
 
 var getProcessMemoryInfo = syscall.NewLazyDLL("psapi.dll").NewProc("GetProcessMemoryInfo")
 
-// process is what GetProcessMemoryInfo tells, in bytes: the working set, the peak one,
-// and the private commit that the task manager's "memory" is.
+// process is what GetProcessMemoryInfo tells, in bytes: the working set and its
+// peak; the private working set, which the task manager's "memory" column shows; the
+// private commit (PrivateUsage, its "commit size"), which counts memory committed
+// and never touched too; and the commit of sections the process shares.
 func process() map[string]uint64 {
 	var c counters
 	c.cb = uint32(unsafe.Sizeof(c))
@@ -34,5 +38,6 @@ func process() map[string]uint64 {
 	return map[string]uint64{
 		"WorkingSetSize": uint64(c.WorkingSetSize), "PeakWorkingSetSize": uint64(c.PeakWorkingSetSize),
 		"PrivateUsage": uint64(c.PrivateUsage), "PagefileUsage": uint64(c.PagefileUsage),
+		"PrivateWorkingSetSize": uint64(c.PrivateWorkingSetSize), "SharedCommitUsage": c.SharedCommitUsage,
 	}
 }

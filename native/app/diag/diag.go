@@ -63,6 +63,26 @@ func heap() Heap {
 	}
 }
 
+// Adapter is a GPU as DXGI tells it, with how much of its memory this process
+// uses (IDXGIAdapter3::QueryVideoMemoryInfo): the swap chain, textures and
+// buffers of the window's renderer, and what the driver allocates for them.
+// Local is the memory the GPU takes as its own, which for an integrated GPU is
+// system memory; NonLocal is system memory a discrete GPU reaches. Usage counts
+// this process alone; budgets are what the system lets it have.
+type Adapter struct {
+	Name string `json:"name"`
+	// Software is Windows' software rasterizer (WARP), which Direct3D draws
+	// with where there is no GPU.
+	Software        bool   `json:"software"`
+	DedicatedVideo  uint64 `json:"dedicatedVideo"`
+	DedicatedSystem uint64 `json:"dedicatedSystem"`
+	SharedSystem    uint64 `json:"sharedSystem"`
+	LocalUsage      uint64 `json:"localUsage"`
+	LocalBudget     uint64 `json:"localBudget"`
+	NonLocalUsage   uint64 `json:"nonLocalUsage"`
+	NonLocalBudget  uint64 `json:"nonLocalBudget"`
+}
+
 // Report is the report's JSON.
 type Report struct {
 	Time       string `json:"time"`
@@ -80,6 +100,13 @@ type Report struct {
 	// Process is what the system says the process holds, in bytes; the names are the
 	// system's own.
 	Process map[string]uint64 `json:"process"`
+	// GPU are the system's GPUs, each with what this process uses of its memory
+	// (Windows alone).
+	GPU []Adapter `json:"gpu,omitempty"`
+	// MyGoLog are the last lines MyGo logged (TapLog): what became of its GPU
+	// renderer among them, that it drew without the GPU, in software, or with
+	// it again.
+	MyGoLog []string `json:"mygoLog"`
 	// Open is what the window has open, by what each Source tells.
 	Open map[string]any `json:"open"`
 }
@@ -110,7 +137,7 @@ func Export() (string, error) {
 	}
 	r := Report{
 		Time: now.Format(time.RFC3339), GoVersion: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
-		Goroutines: runtime.NumGoroutine(), Heap: heap(), Process: process(), Open: map[string]any{},
+		Goroutines: runtime.NumGoroutine(), Heap: heap(), Process: process(), GPU: gpu(), MyGoLog: mygoLog.lines(), Open: map[string]any{},
 	}
 	mu.Lock()
 	names := make([]string, 0, len(sources))
