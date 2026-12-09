@@ -1,6 +1,6 @@
 export PATH := /usr/local/go/bin:$(HOME)/go/bin:/opt/node24/bin:$(PATH)
 
-.PHONY: gen web native-web dist plugins plugins-release build hub-release release test dev dev-web desktop-go android android-test clean
+.PHONY: gen web native-web native-embeds dist plugins plugins-release build hub-release release test dev dev-web desktop-go android android-test clean
 
 # Regenerate Go and TS code from proto/.
 gen:
@@ -25,6 +25,12 @@ native-web: web
 	gzip -9n < native/web/dist/vendor/mermaid.min.js > server/hub/webui/dist/native/vendor/mermaid.min.js.gz
 	gzip -9n < native/web/dist/app.wasm > server/hub/webui/dist/native/app.wasm.gz
 	go run -C native/web/brotli . -q $(BROTLI_QUALITY) < native/web/dist/app.wasm > server/hub/webui/dist/native/app.wasm.br
+
+# Put in place what the desktop program embeds and the repository leaves out
+# (mermaid, the Word page's libraries), without building the browser client;
+# native-web does it too.
+native-embeds:
+	native/web/prepare-embeds.sh
 
 VERSION ?= $(shell \
 	if tag=$$(git describe --tags --match 'v*' --exact-match 2>/dev/null); then \
@@ -115,9 +121,10 @@ dev: dist plugins
 dev-web:
 	pnpm --filter @trizano/web dev
 
-# Build the MyGo desktop app with the web client and bundled node binaries.
-# Set DESKTOP_PLATFORM (e.g. linux/amd64,windows/amd64) to cross-build.
-desktop-go: web
+# Build the MyGo desktop app with the bundled node binaries. Its in-process
+# hub embeds both web clients, as hub-release does, hence native-web. Set
+# DESKTOP_PLATFORM (e.g. linux/amd64,windows/amd64) to cross-build.
+desktop-go: native-web
 	./desktop-go/scripts/build.sh $(if $(DESKTOP_PLATFORM),-platform $(DESKTOP_PLATFORM))
 
 # The Android client, shrunk like a release; needs ANDROID_HOME or

@@ -14,7 +14,7 @@ Trizano 由三类角色组成：常驻对外的 **hub（`trizano-carbon`）**、
 flowchart TB
     subgraph Clients["客户端（只连 hub）"]
         Web["Web 浏览器 (web/)"]
-        Desktop["桌面端：MyGo (desktop-go/)"]
+        Desktop["桌面端：MyGo 原生界面 (desktop-go/、native/)"]
         Android["Android 原生端 (android/)"]
     end
 
@@ -32,7 +32,7 @@ flowchart TB
     end
 
     Web -->|"HTTPS: Connect + 3 条 WS"| Hub
-    Desktop -->|"47801 本地代理 → hub / 进程内 hub"| Hub
+    Desktop -->|"Connect 直连 → hub / 进程内 hub"| Hub
     Android -->|"HTTPS: Connect binary + WS"| Hub
 
     Hub -->|"RemoteDialer: ssh / wsl.exe → attach (h2c)"| SSHNode
@@ -42,8 +42,8 @@ flowchart TB
 - **hub（`trizano-carbon`）**：对外唯一入口，默认监听 `127.0.0.1:47900`（外网靠反向代理或隧道提供 HTTPS）。负责身份密钥、设备授权与票据、多入口名册、内嵌静态 Web、节点监督与代理、事件流转发、跨节点委派桥和用量汇总；hub 本身不直接运行编码智能体，纯入口部署可通过 `--no-local-node` 关闭本机节点。详见 [部署与运维](Deployment-zh.md) 与 [多入口与容灾](Multi-Entry-zh.md)。
 - **节点（`trizano-h3`）**：每台运行智能体的机器一个守护进程，不对外监听 TCP 端口，只暴露本机属主通道 `run/node.sock` 与智能体编排通道 `orch/s.sock`。负责智能体进程、PTY/tmux/ConPTY 终端、文件、审阅基线、Git/worktree、端口与预览、托管浏览器和主机遥测。详见 [节点内部机制](Node-Internals-zh.md) 与 [节点工作台服务](Node-Services-zh.md)。
 - **三种客户端**：
-  - **Web（`web/`）**：React 19 + Vite + Tailwind v4 + zustand，构建产物 `server/hub/webui/dist` 通过 `-tags embedweb` 内嵌进 hub，也被桌面端复用。
-  - **桌面端（`desktop-go/`，MyGo）**：在本地 `127.0.0.1:47801`（被占用时回退随机端口）起代理并加载同一份 Web 资源，standalone 模式在进程内直接运行 hub（仅附带 `trizano-h3` 二进制）。
+  - **Web（`web/`）**：React 19 + Vite + Tailwind v4 + zustand，构建产物 `server/hub/webui/dist` 通过 `-tags embedweb` 内嵌进 hub（与原生客户端的浏览器版 `/native/` 并存）。
+  - **桌面端（`desktop-go/` 外壳加 `native/` 界面，MyGo 1.0）**：由 MyGo 自己绘制的原生窗口（不起 WebView），直接连 hub；同一份 `native/` 代码还编成 WebAssembly，由 hub 在 `/native/` 提供给浏览器。standalone 模式下外壳在进程内直接运行 hub（它同时内嵌两个网页端，仅附带 `trizano-h3` 二进制）。
   - **Android（`android/`）**：Kotlin + Jetpack Compose 原生客户端，无 GMS 依赖，后台由前台服务维持事件流并推送通知。详见 [客户端内部实现](Client-Internals-zh.md)。
 
 ## 契约与代码生成
@@ -116,7 +116,8 @@ hub 对节点 API 采用无解码反向代理，因此向 `trizano.node.v1` 新�
 | `web/` | React + Vite + Tailwind v4 Web 前端（fork 自 t3code `v0.0.22`，保留 UI 原语，重写全部业务），构建输出到 `server/hub/webui/dist` |
 | `packages/proto-ts/` | `make gen` 生成的 TypeScript Protobuf / Connect 代码包 |
 | `android/` | Kotlin + Jetpack Compose 原生安卓客户端（单 `app` 模块，包名 `top.onemolchuan.code`，minSdk 31） |
-| `desktop-go/` | 桌面端（MyGo，独立 Go 模块），提供 47801 本地代理、进程内 standalone hub 与系统托盘 |
+| `native/` | 原生客户端的界面与连接层（MyGo 1.0，独立 Go 模块），也编成 WebAssembly 供 `/native/` 使用 |
+| `desktop-go/` | 桌面端外壳（MyGo，独立 Go 模块）：窗口、系统托盘、通知、自动更新与进程内 standalone hub |
 | `deploy/` | macOS launchd、Linux systemd 用户级服务模板与反代/隧道部署说明 |
 | `docs/` | 设计文档、专题规范与本套 wiki 源文件（`docs/wiki/`） |
 
@@ -158,7 +159,7 @@ hub 对节点 API 采用无解码反向代理，因此向 `trizano.node.v1` 新�
 7. **会话存活与恢复**：结构化驱动持久化 `native_handle`，节点重启后用各 CLI 原生恢复机制续接；Unix 节点安装 tmux 时，终端运行在专用 tmux socket 下，可跨守护进程升级存活。
 8. **身份钉扎与跨入口票据授权**：hub 持有 P-256 身份密钥，浏览器用 passkey（依赖 HTTPS secure context），桌面与安卓用设备密钥并钉扎入口公钥；登录后颁发 `tt1.` 签名票据，同一名册内各入口通用。详见 [安全模型](Security-zh.md)。
 9. **Web 前端复用 t3code 设计系统、重写业务层**：基于 t3code `v0.0.22` 保留 `components/ui` 原语与 CSS token 结构，彻底重写业务组件以直接消费 `packages/proto-ts` 契约，并替换全部品牌资源。
-10. **桌面端采用 MyGo（`desktop-go/`）**：不捆绑 Chromium 以控制安装包体积；本地 `47801` 代理复用同一份 Web 前端与 `/_desktop/*` 控制接口。直接引用 `server` 模块在进程内运行 standalone hub（只需附带 `trizano-h3`），数据目录沿用 `top.onemolchuan.code.desktop`（兼容早期桌面版本），支持全平台 `CGO_ENABLED=0` 交叉编译。
+10. **桌面端采用 MyGo（`desktop-go/`）**：不捆绑 Chromium 以控制安装包体积；窗口由 MyGo 1.0 原生绘制（`native/` 客户端，不起 WebView），直接连 hub，没有本地代理和控制接口。外壳直接引用 `server` 模块在进程内运行 standalone hub（只需附带 `trizano-h3`），数据目录沿用 `top.onemolchuan.code.desktop`（兼容早期桌面版本），支持全平台 `CGO_ENABLED=0` 交叉编译。
 
 ## 扩展接口与模块边界
 

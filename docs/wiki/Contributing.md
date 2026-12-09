@@ -40,13 +40,16 @@ All automated tests run locally against fake agent CLIs and simulators under `se
 make test
 ```
 
-`make test` does not include Web unit tests (`vitest`), MyGo desktop tests, or Android tests. Run the relevant suite whenever you touch those modules:
+`make test` does not include Web unit tests (`vitest`), the native client and MyGo desktop tests, or Android tests. Run the relevant suite whenever you touch those modules:
 
 ```bash
 # Web unit tests
 pnpm --filter @trizano/web test
 
-# MyGo desktop client (vet across Linux, Windows, macOS + race tests)
+# Native client (vet for the host, Windows, macOS, and WebAssembly; needs `native/web/prepare-embeds.sh` or `make native-embeds` once only to build the desktop program)
+cd native && go vet ./... && GOOS=windows go vet ./... && GOOS=js GOARCH=wasm go vet ./... && go test ./...
+
+# MyGo desktop shell (vet across Linux, Windows, macOS + race tests)
 cd desktop-go && go vet ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./... && go test -race ./...
 
 # Android unit tests (or `make android-test` to run HubContractTest against bin/trizano-carbon)

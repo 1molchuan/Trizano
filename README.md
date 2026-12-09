@@ -102,7 +102,7 @@ You can also add any ACP-compatible agent in Settings. Sessions can be forked; a
 | Client | Platforms & Releases | Auth & Failover | Highlights |
 |---|---|---|---|
 | **Web** | Any modern browser (Chrome 132+, Safari 18.4+) | WebAuthn passkey (single origin) | Zero install; full workbench (timeline, tmux terminal, review, IDE, up to 4 split panes, machines, usage) + remote Chromium preview |
-| **Desktop (MyGo)** | macOS Apple Silicon (`trizano-<ver>-arm64.dmg`)<br />Windows x64 (`trizano-setup-<ver>-amd64.exe`)<br />Linux x64 (`.deb`, `.rpm`, `.tar.gz` + `install.sh`) | Local P-256 device key + multi-entry failover | Full workbench, built-in **Local Standalone Endpoint** (in-process Hub + local Node), system tray, native notifications, local port-forward preview |
+| **Desktop (MyGo)** | macOS 13+ Apple Silicon (`trizano-<ver>-arm64.dmg`)<br />Windows 10+ x64 (`trizano-setup-<ver>-amd64.exe`)<br />Linux x64 with GTK 4.14+, i.e. Debian 13 / Ubuntu 24.04 or newer (`.deb`, `.rpm`, `.tar.gz` + `install.sh`) | Local P-256 device key + multi-entry failover | Full workbench, built-in **Local Standalone Endpoint** (in-process Hub + local Node), system tray, native notifications, local port-forward preview; a native UI drawn by MyGo (no WebView), the same code the Hub serves to browsers at `/native/` |
 | **Android** | Android 12+ / API 31+ (`trizano_<ver>_android.apk`, no GMS) | Biometric hardware key + multi-entry failover | Background foreground-service notifications with approve/deny actions, chat/queue/steer, message edit & withdraw, Discussion Rooms, fork & import, read-only files/diffs, touch-annotated preview, machines & usage |
 
 ## Architecture
@@ -152,7 +152,8 @@ Full documentation lives on the [Trizano Wiki](https://github.com/1molchuan/Triz
 | `server/` | Go backend: Hub (`cmd/trizano-carbon`, `hub/`), Node (`cmd/trizano-h3`, `node/`), and agent drivers (`node/driver/`) |
 | `web/` | Web client (React 19 + Vite + Tailwind v4), forked from t3code `v0.0.22` |
 | `android/` | Native Android client (Kotlin + Jetpack Compose) |
-| `desktop-go/` | Desktop client (MyGo), embeds the same Web UI and can run the Hub in-process |
+| `native/` | Native client UI and connection layer (MyGo 1.0); one codebase for the desktop window and the browser build at `/native/` |
+| `desktop-go/` | Desktop app shell (MyGo): window, tray, notifications, updater, and an in-process Hub |
 | `deploy/` | `launchd` and `systemd` service templates for Hub and Nodes |
 | `docs/` | Wiki sources (`docs/wiki/`), visual assets (`docs/assets/`), and design docs |
 
@@ -165,10 +166,10 @@ pnpm install
 make test       # go vet (including GOOS=windows), go test -race, and web typecheck
 make dev        # terminal 1: Hub on 127.0.0.1:47900 with a local Node
 make dev-web    # terminal 2: Vite dev server on localhost:5733 proxying API to the Hub
-make build      # Hub with embedded Web UI, local Node, and 6-platform Node dist binaries in bin/
+make build      # Hub with embedded Web UI and native browser build, local Node, and 6-platform Node dist binaries in bin/
 ```
 
-Tests run against fake CLIs in `server/hub/testdata/` and do not invoke real agents. Edit contracts only in `proto/`, then run `make gen` and commit the generated files. See [Development Guide](https://github.com/1molchuan/Trizano/wiki/Development).
+Tests run against fake CLIs in `server/hub/testdata/` and do not invoke real agents. The `native/` and `desktop-go/` modules have their own `go vet` and `go test` (see the Development Guide); `make desktop-go` packages the desktop app. Edit contracts only in `proto/`, then run `make gen` and commit the generated files. See [Development Guide](https://github.com/1molchuan/Trizano/wiki/Development).
 
 </details>
 

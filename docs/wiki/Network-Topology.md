@@ -13,7 +13,7 @@ flowchart LR
     subgraph Clients["Clients"]
         Web["Browser (Web UI)"]
         Android["Android Client"]
-        Desktop["Desktop App (Local Proxy 127.0.0.1:47801)"]
+        Desktop["Desktop App (native UI, direct Connect)"]
     end
 
     Proxy["HTTPS Reverse Proxy / Tunnel (Tailscale Serve · Cloudflare Tunnel · Caddy)"]
@@ -109,16 +109,12 @@ All three bridges follow the same conventions:
 
 Each client maintains a single server-streaming RPC to the Hub: `trizano.hub.v1.EventService/Watch`, carrying its Entry cursor and per-Node `{boot, seq}` cursors. The Hub buffers only Entry-level events (Node online/offline, pairings, enrollments, Roster changes) and opens one `node.v1.EventService/Watch` stream to each online Node, wrapping incoming events as `node_event` messages and emitting a `heartbeat` every 10 s when idle. See [Event Sync](Event-Sync.md) for cursor resume, replay windows, and tiered catch-up.
 
-## Desktop Local Proxy (`47801`)
+## Desktop App Connections
 
-The desktop app (`desktop-go/internal/proxy/proxy.go`, `upstream.go`) embeds the same web frontend and serves it from a local loopback HTTP server loaded by the WebView:
+The desktop app (`desktop-go/` shell + `native/` UI) draws its window natively and connects to the Hub from the same process with a Connect client (`native/client`): there is no local HTTP proxy and no `/_desktop/*` control API (the WebView-based versions served the UI from `127.0.0.1:47801`).
 
-- **Port strategy**: Prefers `127.0.0.1:47801` so the WebView keeps a stable origin for `localStorage` preferences. If `47801` is busy, it falls back to an ephemeral port rather than failing to launch.
-- **Window isolation**: Every request's `Host` must match the proxy's own listen address, and any `Origin` header must match `http://127.0.0.1:<port>`, or the proxy returns `403`—blocking DNS rebinding and cross-site requests.
-- **Three responsibilities**:
-  1. Serves the embedded static web assets.
-  2. Exposes `/_desktop/*` control endpoints (mode switching, standalone embedded Hub lifecycle, device-key signing, native notifications and badges, local preview port forwarding), all requiring the per-launch random `X-Trizano-Desktop-Secret` header.
-  3. Reverse-proxies `/trizano.*` and `/nodes/*` (including the three WebSocket bridges) to the active Entry, injects the locally stored `tt1.` ticket, strips `Set-Cookie` and `X-Trizano-Token` from responses (saving renewed tickets locally), and handles `Hello` verification and multi-Entry failover.
+- **Signing in**: The client holds the stored `tt1.` ticket itself, verifies `Hello` and the pinned public key before the first ticket goes to any Entry, races Entries with a 250 ms stagger and fails over to the next, and saves renewed tickets back to `hubs.json`.
+- **Standalone mode**: The embedded Hub listens on `127.0.0.1:47910` (optionally `0.0.0.0`) and serves both web clients (`/` and `/native/`), so a phone or another computer on the LAN can open the same address when LAN access is on.
 
 The desktop app also bundles a preview port forwarder (`desktop-go/internal/forward`): opening a remote dev-server preview binds the exact same `127.0.0.1:<port>` locally (failing rather than remapping if occupied, so CORS and OAuth redirect URLs remain consistent), tunneling each local TCP connection over a `PreviewService/Dial` WebSocket to the Hub.
 
@@ -156,7 +152,6 @@ All default TCP ports and Unix sockets used by Trizano at runtime:
 |---|---|---|---|
 | `127.0.0.1:47900` | `trizano-carbon` (Hub) | TCP loopback | Default Hub web UI and API port; configurable with `--listen` (`server/cmd/trizano-carbon/main.go`) |
 | `127.0.0.1:47910` | Desktop standalone embedded Hub | TCP loopback (optional `0.0.0.0`) | Default port for desktop standalone mode; configurable in settings, increments automatically if busy (`desktop-go/internal/store/store.go`) |
-| `127.0.0.1:47801` | Desktop local proxy | TCP loopback | Default WebView proxy port; falls back to a random port if busy (`desktop-go/internal/desktop/desktop.go`) |
 | `127.0.0.1:5733` | Vite dev server | TCP loopback | Development only (`make dev-web`); proxies `/trizano.hub.v1.` and `/nodes/` to `47900` (`web/vite.config.ts`) |
 | `127.0.0.1:<port>` | Desktop / Android preview forwarder | TCP loopback | Bound on demand to match the remote dev server port, tunneled via `PreviewService/Dial` |
 | `~/.trizano/hub/admin.sock` | `trizano-carbon` (Hub) | Unix socket | Owner admin channel inside the `0700` data directory; serves `DeviceService` and `NodeService` (`server/hub/hub.go`) |

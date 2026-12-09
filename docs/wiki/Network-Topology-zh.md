@@ -13,7 +13,7 @@ flowchart LR
     subgraph Clients["客户端"]
         Web["浏览器 (Web UI)"]
         Android["安卓客户端"]
-        Desktop["桌面端 (本地代理 127.0.0.1:47801)"]
+        Desktop["桌面端 (原生界面，直连 Connect)"]
     end
 
     Proxy["HTTPS 反代 / 隧道（Tailscale Serve · Cloudflare Tunnel · Caddy）"]
@@ -109,16 +109,12 @@ hub 不为节点 API 编写逐个方法转发代码，而是在 `server/hub/node
 
 客户端全局只向 hub 打开一条服务端流 `trizano.hub.v1.EventService/Watch`，随请求带上入口游标和各节点的 `{boot, seq}` 游标。hub 自身只缓存入口级事件（节点上下线、配对、注册请求、名册变动），同时为每个在线节点向节点侧另开一条 `node.v1.EventService/Watch`，把节点事件包装成 `node_event` 转发给客户端，空闲时每 10 秒发送一次 `heartbeat`。游标续传、回放窗口与分级重拉详见 [事件与同步](Event-Sync-zh.md)。
 
-## 桌面端 47801 本地代理
+## 桌面端的连接
 
-桌面端（`desktop-go/internal/proxy/proxy.go`、`upstream.go`）内嵌同一份 Web 前端，并在 loopback 上启动本地 HTTP 服务，WebView 直接加载该本地地址：
+桌面端（`desktop-go/` 外壳加 `native/` 界面）自己绘制窗口，在同一个进程里用 Connect 客户端（`native/client`）直接连 hub：没有本地 HTTP 代理，也没有 `/_desktop/*` 控制接口（WebView 版曾在 `127.0.0.1:47801` 提供界面）。
 
-- **端口策略**：优先绑定 `127.0.0.1:47801`（保持固定的 origin 以持久化 Web 端 `localStorage` 设置），若 `47801` 已被占用则自动退回随机可用端口，不会启动失败。
-- **窗口隔离**：校验每个请求的 `Host` 必须等于自身监听地址，存在 `Origin` 头时必须等于自身 `http://127.0.0.1:<port>`，否则返回 `403`，阻断 DNS rebinding 与跨站访问。
-- **三项职责**：
-  1. 提供内嵌的 Web 静态资源。
-  2. 提供 `/_desktop/*` 控制接口（模式切换、standalone 内置 hub 启停、设备密钥签名、原生通知与角标、本机预览端口转发等），所有调用必须携带每次启动随机生成的请求头 `X-Trizano-Desktop-Secret`。
-  3. 将 `/trizano.*` 和 `/nodes/*`（含三条 WebSocket）反向代理到当前入口，自动注入本地保存的 `tt1.` 票据、剥离响应中的 `Set-Cookie` 与 `X-Trizano-Token`（续期票据由代理拦截保存），并在多入口模式下负责 `Hello` 验签与故障切换。
+- **登录**：客户端自己保存 `tt1.` 票据；第一次向任何入口发票据前先验 `Hello` 和钉扎的公钥，多入口按 250 ms 错开竞速、连不上就换下一个，续期换发的票据写回 `hubs.json`。
+- **单机模式**：内置 hub 监听 `127.0.0.1:47910`（可选 `0.0.0.0`），同时提供两个网页端（`/` 和 `/native/`），开启局域网访问后，手机或局域网里的另一台电脑打开同一个地址就能用。
 
 桌面端还内置了预览端口转发器（`desktop-go/internal/forward`）：打开开发服务器预览时在客户端本机监听同号 `127.0.0.1:<port>`（占用即报错、不换端口，以保持 CORS / OAuth 回调一致），每条本地 TCP 连接打开一条到 hub 的 `PreviewService/Dial` WebSocket 隧道。
 
@@ -156,7 +152,6 @@ sequenceDiagram
 |---|---|---|---|
 | `127.0.0.1:47900` | `trizano-carbon`（hub） | TCP loopback | hub 默认 Web UI 与 API 端口，可通过 `--listen` 修改（`server/cmd/trizano-carbon/main.go`） |
 | `127.0.0.1:47910` | 桌面端 standalone 内置 hub | TCP loopback（可选 `0.0.0.0`） | 桌面端单机模式内置 hub 默认端口，可在设置中调整，被占时顺延探测（`desktop-go/internal/store/store.go`） |
-| `127.0.0.1:47801` | 桌面端本地代理 | TCP loopback | 桌面端 WebView 本地代理默认端口，被占时自动退回随机端口（`desktop-go/internal/desktop/desktop.go`） |
 | `127.0.0.1:5733` | Vite 开发服务器 | TCP loopback | 仅开发期 `make dev-web` 使用，代理 `/trizano.hub.v1.` 和 `/nodes/` 到 `47900`（`web/vite.config.ts`） |
 | `127.0.0.1:<port>` | 桌面端 / 安卓预览转发器 | TCP loopback | 预览远端开发服务器时按需监听的同号端口，经 `PreviewService/Dial` 隧道转发 |
 | `~/.trizano/hub/admin.sock` | `trizano-carbon`（hub） | Unix socket | 属主管理通道，位于 `0700` 数据目录内，挂载 `DeviceService` 与 `NodeService`（`server/hub/hub.go`） |
