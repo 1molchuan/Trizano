@@ -72,9 +72,13 @@ package ide
 //     does, so that showing it again makes nothing; after that it goes
 //     (TestPanelLetsGoOfItsTerminals).
 // 28. "关闭全部标签" asks once for the unsaved edits of all the tabs, not about
-//     each, and closes them all once they are given up (TestCloseAllTabsAsksOnce).
+//     each, and closes them all once they are saved or given up
+//     (TestCloseAllTabsAsksOnce); "全部保存" is in the file menu.
 // 29. A turn's "查看改动" in the chat shows source control in the IDE window, not
 //     the panes of the session (TestShowChangesInSourceControl).
+// 30. The editor's commands are in the menus: the common ones in the menu, the
+//     rest in submenus ("行操作", "转换", "折叠"), with the keys of MyGo's
+//     table but for those the window takes (TestMenusOfTheEditorsCommands).
 
 import (
 	"strings"
@@ -805,6 +809,41 @@ func TestPanelLetsGoOfItsTerminals(t *testing.T) {
 		t.Error("showing the panel after the time made nothing, the terminals were kept")
 	}
 	r.has("终端 1", true)
+}
+
+func TestMenusOfTheEditorsCommands(t *testing.T) {
+	r := newRig(t, 1200, 800)
+	r.openProject()
+	r.ps.ShowFile(trizanoWs, "src/main.go", 0)
+	r.settle()
+	r.click("文件")
+	r.has("全部保存", true)
+	r.tt.Hover("编辑")
+	r.settle()
+	// What is common is listed, the rest is in submenus; the keys are MyGo's.
+	for _, text := range []string{"查找下一个", "切换行注释", "切换块注释", "增加缩进", "行操作", "转换", "Ctrl+/"} {
+		r.has(text, true)
+	}
+	r.has("向上移动行", false)
+	r.click("行操作")
+	for _, text := range []string{"向上移动行", "向下复制行", "删除行", "合并行", "排序行", "删除行尾空白", "Alt+↑"} {
+		r.has(text, true)
+	}
+	// Ctrl+Shift+A is the permission mode's, and Ctrl+L the chat's quote.
+	r.has("Ctrl+Shift+A", false)
+	r.tt.Hover("选择")
+	r.settle()
+	r.has("选择整行", true)
+	r.has("扩大选区", true)
+	r.has("Ctrl+L", false)
+	r.tt.Hover("查看")
+	r.settle()
+	r.click("折叠")
+	r.has("全部折叠", true)
+	r.has("递归折叠", true)
+	r.tt.Hover("转到")
+	r.settle()
+	r.has("转到配对括号", true)
 }
 
 func TestCloseAllTabsAsksOnce(t *testing.T) {

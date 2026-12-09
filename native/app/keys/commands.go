@@ -35,8 +35,12 @@ type IdeCommand struct {
 	ID   string
 	Menu IdeMenu
 	// Group is the command's group in its menu: a separator shows where it
-	// changes.
+	// changes. A command with a Sub is in that submenu of the menu, which
+	// stands in the group of its first command; Part is the command's group
+	// in the submenu.
 	Group              int
+	Sub                string
+	Part               int
 	Title, Hint, Badge string
 	Keywords           []string
 	Keys               string
@@ -60,7 +64,8 @@ type IdeContext struct {
 // IdeActions are what the IDE's commands do.
 type IdeActions struct {
 	NewFile, OpenProject, OpenFolder, SaveFile, SaveAllFiles, CloseTab, CloseAllTabs func()
-	// EditorAction runs an action of the editor, by its Monaco id.
+	// EditorAction runs an action of the editor, by its Monaco id or by the
+	// name of a command of MyGo's editor.
 	EditorAction                                               func(id string)
 	OpenPalette                                                func()
 	ShowView                                                   func(IdeView)
@@ -110,7 +115,7 @@ func IdeCommands(ctx IdeContext) []IdeCommand {
 
 		{ID: "selection.selectAll", Menu: "selection", Group: 1, Title: "全选", Keys: "mod+a", Disabled: noEditor, Run: editor("editor.action.selectAll")},
 		{ID: "selection.nextMatch", Menu: "selection", Group: 2, Title: "选择下一个相同词", Keys: "mod+d", Disabled: noEditor, Run: editor("editor.action.addSelectionToNextFindMatch")},
-		{ID: "selection.cursorBelow", Menu: "selection", Group: 2, Title: "向下添加光标", Keys: cursorBelowKeys, Disabled: noEditor, Run: editor("editor.action.insertCursorBelow")},
+		{ID: "selection.cursorBelow", Menu: "selection", Group: 3, Title: "向下添加光标", Keys: cursorBelowKeys, Disabled: noEditor, Run: editor("editor.action.insertCursorBelow")},
 
 		{ID: "view.palette", Menu: "view", Group: 1, Title: "命令面板", Keys: KeysOf(PaletteToggle), NoPalette: true, Run: a.OpenPalette},
 		{ID: "view.files", Menu: "view", Group: 2, Title: "资源管理器", Keys: KeysOf(PaneFiles), Keywords: []string{"文件树", "explorer"}, Disabled: noWorkspace, Run: view(ViewFiles)},
@@ -138,6 +143,7 @@ func IdeCommands(ctx IdeContext) []IdeCommand {
 			}
 		}},
 	}
+	cmds = append(cmds, editorIdeCommands(noEditor, a.EditorAction)...)
 	for _, sc := range ctx.WorkspaceScripts {
 		keywords := []string{"任务", "脚本"}
 		badge, ok := ScriptSourceLabels[sc.GetSource()]

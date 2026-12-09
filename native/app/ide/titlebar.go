@@ -82,16 +82,40 @@ func (w *window) titleBar(place *Place, centre, nav, actions func()) {
 // checkable are the commands the menus show with a check.
 var checkable = []string{"view.sidebar", "view.panel", "view.aux", "view.wordWrap", "view.minimap"}
 
-// byMenu are the commands of each menu, in the order they came.
+// byMenu are the commands of each menu, by group, in the order they came in
+// a group.
 func byMenu(cmds []IdeCommand, id keys.IdeMenu) []IdeCommand {
-	return slices.DeleteFunc(slices.Clone(cmds), func(c IdeCommand) bool { return c.Menu != id })
+	own := slices.DeleteFunc(slices.Clone(cmds), func(c IdeCommand) bool { return c.Menu != id })
+	slices.SortStableFunc(own, func(a, b IdeCommand) int { return a.Group - b.Group })
+	return own
 }
 
-// menuItems are a menu's commands, a separator where their group changes.
+// subWidth is a submenu's width.
+const subWidth = 260
+
+// menuItems are a menu's commands, a separator where their group changes. The
+// commands of a submenu are listed in it, where its first stands.
 func menuItems(m *ui.MenuParts, cmds []IdeCommand) {
-	for i, c := range cmds {
-		if i > 0 && cmds[i-1].Group != c.Group {
+	opened := map[string]bool{}
+	var shown []IdeCommand
+	for _, c := range cmds {
+		switch {
+		case c.Sub == "":
+			shown = append(shown, c)
+		case !opened[c.Sub]:
+			opened[c.Sub] = true
+			shown = append(shown, c)
+		}
+	}
+	for i, c := range shown {
+		if i > 0 && shown[i-1].Group != c.Group {
 			menu.Separator(m)
+		}
+		if c.Sub != "" {
+			menu.Sub(m, c.Sub, subWidth, func(sub *ui.MenuParts) {
+				menuItems(sub, subsOf(cmds, c.Sub))
+			})
+			continue
 		}
 		content := func() {
 			menu.Truncated(c.Title)
@@ -108,6 +132,16 @@ func menuItems(m *ui.MenuParts, cmds []IdeCommand) {
 		}
 		m.Item().Style(menu.Row()).FocusRing(false).Label(c.Title).Disabled(c.Disabled).OnClick(c.Run).Children(content)
 	}
+}
+
+// subsOf are the commands of a submenu, by their group in it.
+func subsOf(cmds []IdeCommand, sub string) []IdeCommand {
+	in := slices.DeleteFunc(slices.Clone(cmds), func(c IdeCommand) bool { return c.Sub != sub })
+	slices.SortStableFunc(in, func(a, b IdeCommand) int { return a.Part - b.Part })
+	for i := range in {
+		in[i].Sub, in[i].Group = "", in[i].Part
+	}
+	return in
 }
 
 // menuBar is the menus in a row, each opening its popup; with one open the

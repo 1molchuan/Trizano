@@ -2,6 +2,7 @@ package keys
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -81,6 +82,69 @@ func TestIdeCommandsOnTheWelcomePageKeepOnlyTheGlobalOnes(t *testing.T) {
 	for _, id := range []string{"file.new", "file.save", "edit.undo", "go.file", "terminal.new"} {
 		if !all[id].Disabled {
 			t.Errorf("%s is enabled", id)
+		}
+	}
+}
+
+func TestEditorCommandsAreInTheMenusWithTheKeysOfMyGosTable(t *testing.T) {
+	all := byID(IdeCommands(context(&calls{})))
+	for _, c := range []struct {
+		id, menu, sub, keys string
+	}{
+		{"editor.toggleComment", "edit", "", "mod+/"},
+		{"editor.moveLinesDown", "edit", "行操作", "alt+arrowdown"},
+		{"editor.uppercase", "edit", "转换", ""},
+		{"editor.selectAllMatches", "selection", "", "mod+shift+l"},
+		{"editor.foldAll", "view", "折叠", "mod+k mod+0"},
+		{"editor.moveToBracket", "go", "", "mod+shift+\\"},
+	} {
+		cmd, ok := all[c.id]
+		if !ok || cmd.Menu != IdeMenu(c.menu) || cmd.Sub != c.sub || cmd.Disabled || cmd.Title == "" {
+			t.Errorf("%s: %+v", c.id, cmd)
+		}
+		// The keys of MyGo's table on a PC are Control's; on a Mac, Zed's.
+		if !mac && cmd.Keys != c.keys {
+			t.Errorf("%s: keys %q, want %q", c.id, cmd.Keys, c.keys)
+		}
+	}
+}
+
+func TestEditorCommandsWhoseKeysTheWindowTakesShowNone(t *testing.T) {
+	all := byID(IdeCommands(context(&calls{})))
+	// Select line is the chat's quote on every platform.
+	if k := all["editor.selectLine"].Keys; k != "" {
+		t.Errorf("select line shows %q", k)
+	}
+	for _, c := range all {
+		if first, _, _ := strings.Cut(c.Keys, " "); c.Keys != "" && strings.HasPrefix(c.ID, "editor.") && windowTakes(first) {
+			t.Errorf("%s shows %q, which the window takes", c.ID, c.Keys)
+		}
+	}
+	// A PC's block comment is Ctrl+Shift+A, the permission mode's.
+	if !mac && all["editor.toggleBlockComment"].Keys != "" {
+		t.Errorf("block comment shows %q", all["editor.toggleBlockComment"].Keys)
+	}
+	// What a Mac's table binds that the window takes: find previous, fold and unfold.
+	for _, k := range []string{"mod+shift+g", "mod+alt+[", "mod+alt+]", "mod+shift+a", "mod+l", "mod+s"} {
+		if !windowTakes(k) {
+			t.Errorf("the window leaves %s to the editor", k)
+		}
+	}
+	for _, k := range []string{"mod+f", "mod+/", "mod+k", "mod+d", "ctrl+g"} {
+		if windowTakes(k) {
+			t.Errorf("the window takes %s from the editor", k)
+		}
+	}
+}
+
+func TestSaveAllIsInTheFileMenuWithItsKeys(t *testing.T) {
+	all := byID(IdeCommands(context(&calls{})))
+	if c := all["file.saveAll"]; c.Menu != "file" || c.Keys != "mod+alt+s" || c.Disabled || c.Title != "全部保存" {
+		t.Errorf("%+v", c)
+	}
+	for _, b := range Bindings {
+		if b.Command != FileSaveAll && b.Keys == "mod+alt+s" {
+			t.Errorf("%s has the keys of save all", b.Command)
 		}
 	}
 }

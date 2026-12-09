@@ -85,11 +85,15 @@ var actions = map[string]editor.Command{
 	"editor.action.gotoLine":                    editor.GoToLine,
 }
 
-// Trigger runs an action of the editor by its Monaco id, with the focus in
-// it.
+// Trigger runs an action of the editor by its Monaco id, or a command of
+// MyGo's editor by its name, with the focus in it.
 func (h *Handle) Trigger(action string) {
 	if h.cur != nil {
-		h.cur.run(actions[action])
+		cmd, ok := actions[action]
+		if !ok {
+			cmd, _ = editor.CommandNamed(action)
+		}
+		h.cur.run(cmd)
 	}
 }
 
