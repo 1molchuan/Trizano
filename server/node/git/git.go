@@ -35,9 +35,17 @@ func runCapped(ctx context.Context, dir string, n int, args ...string) ([]byte, 
 
 // runEnv is runCapped with more environment, like another index file.
 func runEnv(ctx context.Context, dir string, env []string, n int, args ...string) ([]byte, error) {
+	return runIn(ctx, dir, env, nil, n, args...)
+}
+
+// runIn is runEnv with git's standard input.
+func runIn(ctx context.Context, dir string, env []string, stdin []byte, n int, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotepath=false", "-c", "color.ui=false"}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_LITERAL_PATHSPECS=1", "LC_ALL=C"), env...)
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
 	out := &capped{n: n}
 	cmd.Stdout = out
 	var stderr bytes.Buffer

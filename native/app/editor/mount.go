@@ -83,6 +83,7 @@ func (v *view) code(e *Entry) {
 	})
 	ui.Watch(st.CursorPos, func(pos, _ editor.Pos) { v.moved(e, pos) })
 	v.follow(e, st.Version)
+	v.git(e, st)
 	v.handle(e, func(cmd editor.Command) {
 		el.Focus()
 		st.Run(cmd)

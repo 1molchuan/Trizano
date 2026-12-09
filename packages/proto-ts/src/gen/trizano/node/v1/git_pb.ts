@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file trizano/node/v1/git.proto.
  */
 export const file_trizano_node_v1_git: GenFile = /*@__PURE__*/
-  fileDesc("Chl0cml6YW5vL25vZGUvdjEvZ2l0LnByb3RvEg90cml6YW5vLm5vZGUudjEi3AEKCUdpdFN0YXR1cxISCgpyZXBvc2l0b3J5GAEgASgIEgwKBHJvb3QYAiABKAkSDgoGcHJlZml4GAMgASgJEg4KBmJyYW5jaBgEIAEoCRIMCgRoZWFkGAUgASgJEhAKCHVwc3RyZWFtGAYgASgJEg0KBWFoZWFkGAcgASgFEg4KBmJlaGluZBgIIAEoBRInCgVmaWxlcxgJIAMoCzIYLnRyaXphbm8ubm9kZS52MS5HaXRGaWxlEhIKCmluc2VydGlvbnMYCiABKAUSEQoJZGVsZXRpb25zGAsgASgFIrsBCgdHaXRGaWxlEgwKBHBhdGgYASABKAkSEQoJZnJvbV9wYXRoGAIgASgJEioKBnN0YWdlZBgDIAEoDjIaLnRyaXphbm8ubm9kZS52MS5HaXRDaGFuZ2USLAoIdW5zdGFnZWQYBCABKA4yGi50cml6YW5vLm5vZGUudjEuR2l0Q2hhbmdlEhIKCmluc2VydGlvbnMYBSABKAUSEQoJZGVsZXRpb25zGAYgASgFEg4KBmJpbmFyeRgHIAEoCCI6ChNHZXRHaXRTdGF0dXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCSJCChRHZXRHaXRTdGF0dXNSZXNwb25zZRIqCgZzdGF0dXMYASABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIrEBChFHZXRHaXREaWZmUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCRIsCgVzY29wZRgDIAEoDjIdLnRyaXphbm8ubm9kZS52MS5HaXREaWZmU2NvcGUSDgoGY29tbWl0GAQgASgJEhkKEWlnbm9yZV93aGl0ZXNwYWNlGAUgASgIEhAKCHdvcmt0cmVlGAYgASgJEhAKCGJhc2VfcmVmGAcgASgJIj0KEkdldEdpdERpZmZSZXNwb25zZRIUCgx1bmlmaWVkX2RpZmYYASABKAkSEQoJdHJ1bmNhdGVkGAIgASgIIpIBCgZDb21taXQSCwoDc2hhGAEgASgJEhEKCXNob3J0X3NoYRgCIAEoCRIPCgdzdWJqZWN0GAMgASgJEg4KBmF1dGhvchgEIAEoCRIoCgR0aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIMCgRyZWZzGAYgAygJEg8KB3BhcmVudHMYByADKAkidQoSTGlzdENvbW1pdHNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRILCgNyZWYYAiABKAkSDQoFbGltaXQYAyABKAUSEAoId29ya3RyZWUYBCABKAkSEAoIYWxsX3JlZnMYBSABKAgSDAoEc2tpcBgGIAEoBSJRChNMaXN0Q29tbWl0c1Jlc3BvbnNlEigKB2NvbW1pdHMYASADKAsyFy50cml6YW5vLm5vZGUudjEuQ29tbWl0EhAKCGhhc19tb3JlGAIgASgIInoKBkJyYW5jaBIMCgRuYW1lGAEgASgJEg4KBnJlbW90ZRgCIAEoCBIPCgdjdXJyZW50GAMgASgIEhAKCHVwc3RyZWFtGAQgASgJEi8KC2NvbW1pdF90aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCI6ChNMaXN0QnJhbmNoZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCSJBChRMaXN0QnJhbmNoZXNSZXNwb25zZRIpCghicmFuY2hlcxgBIAMoCzIXLnRyaXphbm8ubm9kZS52MS5CcmFuY2giWgoTU3dpdGNoQnJhbmNoUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDgoGYnJhbmNoGAIgASgJEg4KBmNyZWF0ZRgDIAEoCBIQCgh3b3JrdHJlZRgEIAEoCSJCChRTd2l0Y2hCcmFuY2hSZXNwb25zZRIqCgZzdGF0dXMYASABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzImMKEVN0YWdlRmlsZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVwYXRocxgCIAMoCRILCgNhbGwYAyABKAgSDQoFcGF0Y2gYBCABKAkSEAoId29ya3RyZWUYBSABKAkiQAoSU3RhZ2VGaWxlc1Jlc3BvbnNlEioKBnN0YXR1cxgBIAEoCzIaLnRyaXphbm8ubm9kZS52MS5HaXRTdGF0dXMiZQoTVW5zdGFnZUZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcGF0aHMYAiADKAkSCwoDYWxsGAMgASgIEg0KBXBhdGNoGAQgASgJEhAKCHdvcmt0cmVlGAUgASgJIkIKFFVuc3RhZ2VGaWxlc1Jlc3BvbnNlEioKBnN0YXR1cxgBIAEoCzIaLnRyaXphbm8ubm9kZS52MS5HaXRTdGF0dXMiSQoTRGlzY2FyZEZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcGF0aHMYAiADKAkSEAoId29ya3RyZWUYAyABKAkiQgoURGlzY2FyZEZpbGVzUmVzcG9uc2USKgoGc3RhdHVzGAEgASgLMhoudHJpemFuby5ub2RlLnYxLkdpdFN0YXR1cyJbChRDb21taXRDaGFuZ2VzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDwoHbWVzc2FnZRgCIAEoCRINCgVhbWVuZBgDIAEoCBIQCgh3b3JrdHJlZRgEIAEoCSJsChVDb21taXRDaGFuZ2VzUmVzcG9uc2USJwoGY29tbWl0GAEgASgLMhcudHJpemFuby5ub2RlLnYxLkNvbW1pdBIqCgZzdGF0dXMYAiABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIk4KEVB1c2hCcmFuY2hSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIUCgxzZXRfdXBzdHJlYW0YAiABKAgSEAoId29ya3RyZWUYAyABKAkiUAoSUHVzaEJyYW5jaFJlc3BvbnNlEg4KBm91dHB1dBgBIAEoCRIqCgZzdGF0dXMYAiABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIpwCCghXb3JrdHJlZRIMCgRwYXRoGAEgASgJEg4KBmJyYW5jaBgCIAEoCRIMCgRoZWFkGAMgASgJEhQKDGhlYWRfc3ViamVjdBgEIAEoCRItCgloZWFkX3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEgwKBG1haW4YBiABKAgSDgoGbG9ja2VkGAcgASgIEhMKC2xvY2tfcmVhc29uGAggASgJEhAKCHBydW5hYmxlGAkgASgIEhAKCHVwc3RyZWFtGAogASgJEg0KBWFoZWFkGAsgASgFEg4KBmJlaGluZBgMIAEoBRIVCg1jaGFuZ2VkX2ZpbGVzGA0gASgFEhIKCndvcmtzcGFjZXMYDiADKAkiKQoUTGlzdFdvcmt0cmVlc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJIl8KFUxpc3RXb3JrdHJlZXNSZXNwb25zZRIsCgl3b3JrdHJlZXMYASADKAsyGS50cml6YW5vLm5vZGUudjEuV29ya3RyZWUSGAoQZGVmYXVsdF9iYXNlX3JlZhgCIAEoCSJiChVSZW1vdmVXb3JrdHJlZVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhAKCHdvcmt0cmVlGAIgASgJEg0KBWZvcmNlGAMgASgIEhUKDWRlbGV0ZV9icmFuY2gYBCABKAgiGAoWUmVtb3ZlV29ya3RyZWVSZXNwb25zZSKqAQoYR2V0R2l0RGlmZlN1bW1hcnlSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCRIsCgVzY29wZRgDIAEoDjIdLnRyaXphbm8ubm9kZS52MS5HaXREaWZmU2NvcGUSDgoGY29tbWl0GAQgASgJEhAKCGJhc2VfcmVmGAUgASgJEhkKEWlnbm9yZV93aGl0ZXNwYWNlGAYgASgIIpEBCgtHaXREaWZmRmlsZRIMCgRwYXRoGAEgASgJEhEKCWZyb21fcGF0aBgCIAEoCRIqCgZjaGFuZ2UYAyABKA4yGi50cml6YW5vLm5vZGUudjEuR2l0Q2hhbmdlEhIKCmluc2VydGlvbnMYBCABKAUSEQoJZGVsZXRpb25zGAUgASgFEg4KBmJpbmFyeRgGIAEoCCJvChlHZXRHaXREaWZmU3VtbWFyeVJlc3BvbnNlEisKBWZpbGVzGAEgAygLMhwudHJpemFuby5ub2RlLnYxLkdpdERpZmZGaWxlEhIKCmluc2VydGlvbnMYAiABKAUSEQoJZGVsZXRpb25zGAMgASgFKu8BCglHaXRDaGFuZ2USGgoWR0lUX0NIQU5HRV9VTlNQRUNJRklFRBAAEhcKE0dJVF9DSEFOR0VfTU9ESUZJRUQQARIUChBHSVRfQ0hBTkdFX0FEREVEEAISFgoSR0lUX0NIQU5HRV9ERUxFVEVEEAMSFgoSR0lUX0NIQU5HRV9SRU5BTUVEEAQSFQoRR0lUX0NIQU5HRV9DT1BJRUQQBRIbChdHSVRfQ0hBTkdFX1RZUEVfQ0hBTkdFRBAGEhgKFEdJVF9DSEFOR0VfVU5UUkFDS0VEEAcSGQoVR0lUX0NIQU5HRV9DT05GTElDVEVEEAgqgQEKDEdpdERpZmZTY29wZRIeChpHSVRfRElGRl9TQ09QRV9VTlNQRUNJRklFRBAAEhkKFUdJVF9ESUZGX1NDT1BFX1NUQUdFRBABEhsKF0dJVF9ESUZGX1NDT1BFX1VOU1RBR0VEEAISGQoVR0lUX0RJRkZfU0NPUEVfQlJBTkNIEAMyywkKCkdpdFNlcnZpY2USWwoMR2V0R2l0U3RhdHVzEiQudHJpemFuby5ub2RlLnYxLkdldEdpdFN0YXR1c1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuR2V0R2l0U3RhdHVzUmVzcG9uc2USVQoKR2V0R2l0RGlmZhIiLnRyaXphbm8ubm9kZS52MS5HZXRHaXREaWZmUmVxdWVzdBojLnRyaXphbm8ubm9kZS52MS5HZXRHaXREaWZmUmVzcG9uc2USWAoLTGlzdENvbW1pdHMSIy50cml6YW5vLm5vZGUudjEuTGlzdENvbW1pdHNSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLkxpc3RDb21taXRzUmVzcG9uc2USWwoMTGlzdEJyYW5jaGVzEiQudHJpemFuby5ub2RlLnYxLkxpc3RCcmFuY2hlc1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuTGlzdEJyYW5jaGVzUmVzcG9uc2USWwoMU3dpdGNoQnJhbmNoEiQudHJpemFuby5ub2RlLnYxLlN3aXRjaEJyYW5jaFJlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuU3dpdGNoQnJhbmNoUmVzcG9uc2USVQoKU3RhZ2VGaWxlcxIiLnRyaXphbm8ubm9kZS52MS5TdGFnZUZpbGVzUmVxdWVzdBojLnRyaXphbm8ubm9kZS52MS5TdGFnZUZpbGVzUmVzcG9uc2USWwoMVW5zdGFnZUZpbGVzEiQudHJpemFuby5ub2RlLnYxLlVuc3RhZ2VGaWxlc1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuVW5zdGFnZUZpbGVzUmVzcG9uc2USWwoMRGlzY2FyZEZpbGVzEiQudHJpemFuby5ub2RlLnYxLkRpc2NhcmRGaWxlc1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuRGlzY2FyZEZpbGVzUmVzcG9uc2USXgoNQ29tbWl0Q2hhbmdlcxIlLnRyaXphbm8ubm9kZS52MS5Db21taXRDaGFuZ2VzUmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5Db21taXRDaGFuZ2VzUmVzcG9uc2USVQoKUHVzaEJyYW5jaBIiLnRyaXphbm8ubm9kZS52MS5QdXNoQnJhbmNoUmVxdWVzdBojLnRyaXphbm8ubm9kZS52MS5QdXNoQnJhbmNoUmVzcG9uc2USXgoNTGlzdFdvcmt0cmVlcxIlLnRyaXphbm8ubm9kZS52MS5MaXN0V29ya3RyZWVzUmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5MaXN0V29ya3RyZWVzUmVzcG9uc2USYQoOUmVtb3ZlV29ya3RyZWUSJi50cml6YW5vLm5vZGUudjEuUmVtb3ZlV29ya3RyZWVSZXF1ZXN0GicudHJpemFuby5ub2RlLnYxLlJlbW92ZVdvcmt0cmVlUmVzcG9uc2USagoRR2V0R2l0RGlmZlN1bW1hcnkSKS50cml6YW5vLm5vZGUudjEuR2V0R2l0RGlmZlN1bW1hcnlSZXF1ZXN0GioudHJpemFuby5ub2RlLnYxLkdldEdpdERpZmZTdW1tYXJ5UmVzcG9uc2VCvQEKE2NvbS50cml6YW5vLm5vZGUudjFCCEdpdFByb3RvUAFaPmdpdGh1Yi5jb20vMW1vbGNodWFuL3RyaXphbm8vc2VydmVyL2dlbi90cml6YW5vL25vZGUvdjE7bm9kZXYxogIDVE5YqgIPVHJpemFuby5Ob2RlLlYxygIPVHJpemFub1xOb2RlXFYx4gIbVHJpemFub1xOb2RlXFYxXEdQQk1ldGFkYXRh6gIRVHJpemFubzo6Tm9kZTo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("Chl0cml6YW5vL25vZGUvdjEvZ2l0LnByb3RvEg90cml6YW5vLm5vZGUudjEi3AEKCUdpdFN0YXR1cxISCgpyZXBvc2l0b3J5GAEgASgIEgwKBHJvb3QYAiABKAkSDgoGcHJlZml4GAMgASgJEg4KBmJyYW5jaBgEIAEoCRIMCgRoZWFkGAUgASgJEhAKCHVwc3RyZWFtGAYgASgJEg0KBWFoZWFkGAcgASgFEg4KBmJlaGluZBgIIAEoBRInCgVmaWxlcxgJIAMoCzIYLnRyaXphbm8ubm9kZS52MS5HaXRGaWxlEhIKCmluc2VydGlvbnMYCiABKAUSEQoJZGVsZXRpb25zGAsgASgFIrsBCgdHaXRGaWxlEgwKBHBhdGgYASABKAkSEQoJZnJvbV9wYXRoGAIgASgJEioKBnN0YWdlZBgDIAEoDjIaLnRyaXphbm8ubm9kZS52MS5HaXRDaGFuZ2USLAoIdW5zdGFnZWQYBCABKA4yGi50cml6YW5vLm5vZGUudjEuR2l0Q2hhbmdlEhIKCmluc2VydGlvbnMYBSABKAUSEQoJZGVsZXRpb25zGAYgASgFEg4KBmJpbmFyeRgHIAEoCCI6ChNHZXRHaXRTdGF0dXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCSJCChRHZXRHaXRTdGF0dXNSZXNwb25zZRIqCgZzdGF0dXMYASABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIrEBChFHZXRHaXREaWZmUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCRIsCgVzY29wZRgDIAEoDjIdLnRyaXphbm8ubm9kZS52MS5HaXREaWZmU2NvcGUSDgoGY29tbWl0GAQgASgJEhkKEWlnbm9yZV93aGl0ZXNwYWNlGAUgASgIEhAKCHdvcmt0cmVlGAYgASgJEhAKCGJhc2VfcmVmGAcgASgJIj0KEkdldEdpdERpZmZSZXNwb25zZRIUCgx1bmlmaWVkX2RpZmYYASABKAkSEQoJdHJ1bmNhdGVkGAIgASgIIpIBCgZDb21taXQSCwoDc2hhGAEgASgJEhEKCXNob3J0X3NoYRgCIAEoCRIPCgdzdWJqZWN0GAMgASgJEg4KBmF1dGhvchgEIAEoCRIoCgR0aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIMCgRyZWZzGAYgAygJEg8KB3BhcmVudHMYByADKAkidQoSTGlzdENvbW1pdHNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRILCgNyZWYYAiABKAkSDQoFbGltaXQYAyABKAUSEAoId29ya3RyZWUYBCABKAkSEAoIYWxsX3JlZnMYBSABKAgSDAoEc2tpcBgGIAEoBSJRChNMaXN0Q29tbWl0c1Jlc3BvbnNlEigKB2NvbW1pdHMYASADKAsyFy50cml6YW5vLm5vZGUudjEuQ29tbWl0EhAKCGhhc19tb3JlGAIgASgIInoKBkJyYW5jaBIMCgRuYW1lGAEgASgJEg4KBnJlbW90ZRgCIAEoCBIPCgdjdXJyZW50GAMgASgIEhAKCHVwc3RyZWFtGAQgASgJEi8KC2NvbW1pdF90aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCI6ChNMaXN0QnJhbmNoZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCSJBChRMaXN0QnJhbmNoZXNSZXNwb25zZRIpCghicmFuY2hlcxgBIAMoCzIXLnRyaXphbm8ubm9kZS52MS5CcmFuY2giWgoTU3dpdGNoQnJhbmNoUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDgoGYnJhbmNoGAIgASgJEg4KBmNyZWF0ZRgDIAEoCBIQCgh3b3JrdHJlZRgEIAEoCSJCChRTd2l0Y2hCcmFuY2hSZXNwb25zZRIqCgZzdGF0dXMYASABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzImMKEVN0YWdlRmlsZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVwYXRocxgCIAMoCRILCgNhbGwYAyABKAgSDQoFcGF0Y2gYBCABKAkSEAoId29ya3RyZWUYBSABKAkiQAoSU3RhZ2VGaWxlc1Jlc3BvbnNlEioKBnN0YXR1cxgBIAEoCzIaLnRyaXphbm8ubm9kZS52MS5HaXRTdGF0dXMiZQoTVW5zdGFnZUZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcGF0aHMYAiADKAkSCwoDYWxsGAMgASgIEg0KBXBhdGNoGAQgASgJEhAKCHdvcmt0cmVlGAUgASgJIkIKFFVuc3RhZ2VGaWxlc1Jlc3BvbnNlEioKBnN0YXR1cxgBIAEoCzIaLnRyaXphbm8ubm9kZS52MS5HaXRTdGF0dXMiSQoTRGlzY2FyZEZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcGF0aHMYAiADKAkSEAoId29ya3RyZWUYAyABKAkiQgoURGlzY2FyZEZpbGVzUmVzcG9uc2USKgoGc3RhdHVzGAEgASgLMhoudHJpemFuby5ub2RlLnYxLkdpdFN0YXR1cyJbChRDb21taXRDaGFuZ2VzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDwoHbWVzc2FnZRgCIAEoCRINCgVhbWVuZBgDIAEoCBIQCgh3b3JrdHJlZRgEIAEoCSJsChVDb21taXRDaGFuZ2VzUmVzcG9uc2USJwoGY29tbWl0GAEgASgLMhcudHJpemFuby5ub2RlLnYxLkNvbW1pdBIqCgZzdGF0dXMYAiABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIk4KEVB1c2hCcmFuY2hSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIUCgxzZXRfdXBzdHJlYW0YAiABKAgSEAoId29ya3RyZWUYAyABKAkiUAoSUHVzaEJyYW5jaFJlc3BvbnNlEg4KBm91dHB1dBgBIAEoCRIqCgZzdGF0dXMYAiABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIpwCCghXb3JrdHJlZRIMCgRwYXRoGAEgASgJEg4KBmJyYW5jaBgCIAEoCRIMCgRoZWFkGAMgASgJEhQKDGhlYWRfc3ViamVjdBgEIAEoCRItCgloZWFkX3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEgwKBG1haW4YBiABKAgSDgoGbG9ja2VkGAcgASgIEhMKC2xvY2tfcmVhc29uGAggASgJEhAKCHBydW5hYmxlGAkgASgIEhAKCHVwc3RyZWFtGAogASgJEg0KBWFoZWFkGAsgASgFEg4KBmJlaGluZBgMIAEoBRIVCg1jaGFuZ2VkX2ZpbGVzGA0gASgFEhIKCndvcmtzcGFjZXMYDiADKAkiKQoUTGlzdFdvcmt0cmVlc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJIl8KFUxpc3RXb3JrdHJlZXNSZXNwb25zZRIsCgl3b3JrdHJlZXMYASADKAsyGS50cml6YW5vLm5vZGUudjEuV29ya3RyZWUSGAoQZGVmYXVsdF9iYXNlX3JlZhgCIAEoCSJiChVSZW1vdmVXb3JrdHJlZVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhAKCHdvcmt0cmVlGAIgASgJEg0KBWZvcmNlGAMgASgIEhUKDWRlbGV0ZV9icmFuY2gYBCABKAgiGAoWUmVtb3ZlV29ya3RyZWVSZXNwb25zZSKqAQoYR2V0R2l0RGlmZlN1bW1hcnlSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCRIsCgVzY29wZRgDIAEoDjIdLnRyaXphbm8ubm9kZS52MS5HaXREaWZmU2NvcGUSDgoGY29tbWl0GAQgASgJEhAKCGJhc2VfcmVmGAUgASgJEhkKEWlnbm9yZV93aGl0ZXNwYWNlGAYgASgIIpEBCgtHaXREaWZmRmlsZRIMCgRwYXRoGAEgASgJEhEKCWZyb21fcGF0aBgCIAEoCRIqCgZjaGFuZ2UYAyABKA4yGi50cml6YW5vLm5vZGUudjEuR2l0Q2hhbmdlEhIKCmluc2VydGlvbnMYBCABKAUSEQoJZGVsZXRpb25zGAUgASgFEg4KBmJpbmFyeRgGIAEoCCJvChlHZXRHaXREaWZmU3VtbWFyeVJlc3BvbnNlEisKBWZpbGVzGAEgAygLMhwudHJpemFuby5ub2RlLnYxLkdpdERpZmZGaWxlEhIKCmluc2VydGlvbnMYAiABKAUSEQoJZGVsZXRpb25zGAMgASgFIlIKEEJsYW1lRmlsZVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhAKCHdvcmt0cmVlGAIgASgJEgwKBHBhdGgYAyABKAkSCwoDcmV2GAQgASgJIo0BChFCbGFtZUZpbGVSZXNwb25zZRIMCgRoZWFkGAEgASgJEg4KBnNoYTI1NhgCIAEoCRIrCgZyYW5nZXMYAyADKAsyGy50cml6YW5vLm5vZGUudjEuQmxhbWVSYW5nZRItCgdjb21taXRzGAQgAygLMhwudHJpemFuby5ub2RlLnYxLkJsYW1lQ29tbWl0Ik8KCkJsYW1lUmFuZ2USDQoFc3RhcnQYASABKAUSDQoFY291bnQYAiABKAUSEwoLdW5jb21taXR0ZWQYAyABKAgSDgoGY29tbWl0GAQgASgFIoIBCgtCbGFtZUNvbW1pdBILCgNzaGEYASABKAkSDgoGYXV0aG9yGAIgASgJEhQKDGF1dGhvcl9lbWFpbBgDIAEoCRIvCgthdXRob3JfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHc3ViamVjdBgFIAEoCSJUChJSZWFkR2l0RmlsZVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhAKCHdvcmt0cmVlGAIgASgJEgwKBHBhdGgYAyABKAkSCwoDcmV2GAQgASgJIkMKE1JlYWRHaXRGaWxlUmVzcG9uc2USDgoGZXhpc3RzGAEgASgIEg4KBmJpbmFyeRgCIAEoCBIMCgR0ZXh0GAMgASgJKu8BCglHaXRDaGFuZ2USGgoWR0lUX0NIQU5HRV9VTlNQRUNJRklFRBAAEhcKE0dJVF9DSEFOR0VfTU9ESUZJRUQQARIUChBHSVRfQ0hBTkdFX0FEREVEEAISFgoSR0lUX0NIQU5HRV9ERUxFVEVEEAMSFgoSR0lUX0NIQU5HRV9SRU5BTUVEEAQSFQoRR0lUX0NIQU5HRV9DT1BJRUQQBRIbChdHSVRfQ0hBTkdFX1RZUEVfQ0hBTkdFRBAGEhgKFEdJVF9DSEFOR0VfVU5UUkFDS0VEEAcSGQoVR0lUX0NIQU5HRV9DT05GTElDVEVEEAgqgQEKDEdpdERpZmZTY29wZRIeChpHSVRfRElGRl9TQ09QRV9VTlNQRUNJRklFRBAAEhkKFUdJVF9ESUZGX1NDT1BFX1NUQUdFRBABEhsKF0dJVF9ESUZGX1NDT1BFX1VOU1RBR0VEEAISGQoVR0lUX0RJRkZfU0NPUEVfQlJBTkNIEAMy+QoKCkdpdFNlcnZpY2USWwoMR2V0R2l0U3RhdHVzEiQudHJpemFuby5ub2RlLnYxLkdldEdpdFN0YXR1c1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuR2V0R2l0U3RhdHVzUmVzcG9uc2USVQoKR2V0R2l0RGlmZhIiLnRyaXphbm8ubm9kZS52MS5HZXRHaXREaWZmUmVxdWVzdBojLnRyaXphbm8ubm9kZS52MS5HZXRHaXREaWZmUmVzcG9uc2USWAoLTGlzdENvbW1pdHMSIy50cml6YW5vLm5vZGUudjEuTGlzdENvbW1pdHNSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLkxpc3RDb21taXRzUmVzcG9uc2USWwoMTGlzdEJyYW5jaGVzEiQudHJpemFuby5ub2RlLnYxLkxpc3RCcmFuY2hlc1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuTGlzdEJyYW5jaGVzUmVzcG9uc2USWwoMU3dpdGNoQnJhbmNoEiQudHJpemFuby5ub2RlLnYxLlN3aXRjaEJyYW5jaFJlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuU3dpdGNoQnJhbmNoUmVzcG9uc2USVQoKU3RhZ2VGaWxlcxIiLnRyaXphbm8ubm9kZS52MS5TdGFnZUZpbGVzUmVxdWVzdBojLnRyaXphbm8ubm9kZS52MS5TdGFnZUZpbGVzUmVzcG9uc2USWwoMVW5zdGFnZUZpbGVzEiQudHJpemFuby5ub2RlLnYxLlVuc3RhZ2VGaWxlc1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuVW5zdGFnZUZpbGVzUmVzcG9uc2USWwoMRGlzY2FyZEZpbGVzEiQudHJpemFuby5ub2RlLnYxLkRpc2NhcmRGaWxlc1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuRGlzY2FyZEZpbGVzUmVzcG9uc2USXgoNQ29tbWl0Q2hhbmdlcxIlLnRyaXphbm8ubm9kZS52MS5Db21taXRDaGFuZ2VzUmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5Db21taXRDaGFuZ2VzUmVzcG9uc2USVQoKUHVzaEJyYW5jaBIiLnRyaXphbm8ubm9kZS52MS5QdXNoQnJhbmNoUmVxdWVzdBojLnRyaXphbm8ubm9kZS52MS5QdXNoQnJhbmNoUmVzcG9uc2USXgoNTGlzdFdvcmt0cmVlcxIlLnRyaXphbm8ubm9kZS52MS5MaXN0V29ya3RyZWVzUmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5MaXN0V29ya3RyZWVzUmVzcG9uc2USYQoOUmVtb3ZlV29ya3RyZWUSJi50cml6YW5vLm5vZGUudjEuUmVtb3ZlV29ya3RyZWVSZXF1ZXN0GicudHJpemFuby5ub2RlLnYxLlJlbW92ZVdvcmt0cmVlUmVzcG9uc2USagoRR2V0R2l0RGlmZlN1bW1hcnkSKS50cml6YW5vLm5vZGUudjEuR2V0R2l0RGlmZlN1bW1hcnlSZXF1ZXN0GioudHJpemFuby5ub2RlLnYxLkdldEdpdERpZmZTdW1tYXJ5UmVzcG9uc2USUgoJQmxhbWVGaWxlEiEudHJpemFuby5ub2RlLnYxLkJsYW1lRmlsZVJlcXVlc3QaIi50cml6YW5vLm5vZGUudjEuQmxhbWVGaWxlUmVzcG9uc2USWAoLUmVhZEdpdEZpbGUSIy50cml6YW5vLm5vZGUudjEuUmVhZEdpdEZpbGVSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLlJlYWRHaXRGaWxlUmVzcG9uc2VCvQEKE2NvbS50cml6YW5vLm5vZGUudjFCCEdpdFByb3RvUAFaPmdpdGh1Yi5jb20vMW1vbGNodWFuL3RyaXphbm8vc2VydmVyL2dlbi90cml6YW5vL25vZGUvdjE7bm9kZXYxogIDVE5YqgIPVHJpemFuby5Ob2RlLlYxygIPVHJpemFub1xOb2RlXFYx4gIbVHJpemFub1xOb2RlXFYxXEdQQk1ldGFkYXRh6gIRVHJpemFubzo6Tm9kZTo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message trizano.node.v1.GitStatus
@@ -1113,6 +1113,227 @@ export const GetGitDiffSummaryResponseSchema: GenMessage<GetGitDiffSummaryRespon
   messageDesc(file_trizano_node_v1_git, 31);
 
 /**
+ * @generated from message trizano.node.v1.BlameFileRequest
+ */
+export type BlameFileRequest = Message<"trizano.node.v1.BlameFileRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: string worktree = 2;
+   */
+  worktree: string;
+
+  /**
+   * Relative to GitStatus.root.
+   *
+   * @generated from field: string path = 3;
+   */
+  path: string;
+
+  /**
+   * A commit, branch or tag; the file on disk when empty.
+   *
+   * @generated from field: string rev = 4;
+   */
+  rev: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.BlameFileRequest.
+ * Use `create(BlameFileRequestSchema)` to create a new message.
+ */
+export const BlameFileRequestSchema: GenMessage<BlameFileRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 32);
+
+/**
+ * @generated from message trizano.node.v1.BlameFileResponse
+ */
+export type BlameFileResponse = Message<"trizano.node.v1.BlameFileResponse"> & {
+  /**
+   * Full commit of HEAD when blamed.
+   *
+   * @generated from field: string head = 1;
+   */
+  head: string;
+
+  /**
+   * Lowercase hex SHA-256 of the bytes blamed, as ReadFile gives it for the
+   * file on disk; the client maps the lines of its buffer onto these.
+   *
+   * @generated from field: string sha256 = 2;
+   */
+  sha256: string;
+
+  /**
+   * Runs of lines with one origin, in order, covering the file.
+   *
+   * @generated from field: repeated trizano.node.v1.BlameRange ranges = 3;
+   */
+  ranges: BlameRange[];
+
+  /**
+   * The commits the ranges name, each once.
+   *
+   * @generated from field: repeated trizano.node.v1.BlameCommit commits = 4;
+   */
+  commits: BlameCommit[];
+};
+
+/**
+ * Describes the message trizano.node.v1.BlameFileResponse.
+ * Use `create(BlameFileResponseSchema)` to create a new message.
+ */
+export const BlameFileResponseSchema: GenMessage<BlameFileResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 33);
+
+/**
+ * @generated from message trizano.node.v1.BlameRange
+ */
+export type BlameRange = Message<"trizano.node.v1.BlameRange"> & {
+  /**
+   * The run's first line, from 0, and how many lines it has.
+   *
+   * @generated from field: int32 start = 1;
+   */
+  start: number;
+
+  /**
+   * @generated from field: int32 count = 2;
+   */
+  count: number;
+
+  /**
+   * The lines are not committed, as when the file is added to the index
+   * only; commit is then 0 and means nothing.
+   *
+   * @generated from field: bool uncommitted = 3;
+   */
+  uncommitted: boolean;
+
+  /**
+   * Index into BlameFileResponse.commits.
+   *
+   * @generated from field: int32 commit = 4;
+   */
+  commit: number;
+};
+
+/**
+ * Describes the message trizano.node.v1.BlameRange.
+ * Use `create(BlameRangeSchema)` to create a new message.
+ */
+export const BlameRangeSchema: GenMessage<BlameRange> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 34);
+
+/**
+ * @generated from message trizano.node.v1.BlameCommit
+ */
+export type BlameCommit = Message<"trizano.node.v1.BlameCommit"> & {
+  /**
+   * @generated from field: string sha = 1;
+   */
+  sha: string;
+
+  /**
+   * @generated from field: string author = 2;
+   */
+  author: string;
+
+  /**
+   * @generated from field: string author_email = 3;
+   */
+  authorEmail: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp author_time = 4;
+   */
+  authorTime?: Timestamp | undefined;
+
+  /**
+   * @generated from field: string subject = 5;
+   */
+  subject: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.BlameCommit.
+ * Use `create(BlameCommitSchema)` to create a new message.
+ */
+export const BlameCommitSchema: GenMessage<BlameCommit> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 35);
+
+/**
+ * @generated from message trizano.node.v1.ReadGitFileRequest
+ */
+export type ReadGitFileRequest = Message<"trizano.node.v1.ReadGitFileRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: string worktree = 2;
+   */
+  worktree: string;
+
+  /**
+   * Relative to GitStatus.root.
+   *
+   * @generated from field: string path = 3;
+   */
+  path: string;
+
+  /**
+   * A commit, branch or tag, such as "HEAD"; the index when empty.
+   *
+   * @generated from field: string rev = 4;
+   */
+  rev: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.ReadGitFileRequest.
+ * Use `create(ReadGitFileRequestSchema)` to create a new message.
+ */
+export const ReadGitFileRequestSchema: GenMessage<ReadGitFileRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 36);
+
+/**
+ * @generated from message trizano.node.v1.ReadGitFileResponse
+ */
+export type ReadGitFileResponse = Message<"trizano.node.v1.ReadGitFileResponse"> & {
+  /**
+   * The file is not there: new in the work tree, or HEAD names no commit
+   * yet. Not an error; text is empty.
+   *
+   * @generated from field: bool exists = 1;
+   */
+  exists: boolean;
+
+  /**
+   * Not UTF-8 text; text is empty.
+   *
+   * @generated from field: bool binary = 2;
+   */
+  binary: boolean;
+
+  /**
+   * @generated from field: string text = 3;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.ReadGitFileResponse.
+ * Use `create(ReadGitFileResponseSchema)` to create a new message.
+ */
+export const ReadGitFileResponseSchema: GenMessage<ReadGitFileResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 37);
+
+/**
  * @generated from enum trizano.node.v1.GitChange
  */
 export enum GitChange {
@@ -1337,6 +1558,29 @@ export const GitService: GenService<{
     methodKind: "unary";
     input: typeof GetGitDiffSummaryRequestSchema;
     output: typeof GetGitDiffSummaryResponseSchema;
+  },
+  /**
+   * Who last changed each line of a file: the file on disk, or at rev. Fails
+   * with FAILED_PRECONDITION for a file git does not track yet and for one
+   * over 1 MiB. Lines changed and not committed yet have no commit.
+   *
+   * @generated from rpc trizano.node.v1.GitService.BlameFile
+   */
+  blameFile: {
+    methodKind: "unary";
+    input: typeof BlameFileRequestSchema;
+    output: typeof BlameFileResponseSchema;
+  },
+  /**
+   * The text of a file as the index or a commit holds it. Fails with
+   * FAILED_PRECONDITION for a file over 1 MiB.
+   *
+   * @generated from rpc trizano.node.v1.GitService.ReadGitFile
+   */
+  readGitFile: {
+    methodKind: "unary";
+    input: typeof ReadGitFileRequestSchema;
+    output: typeof ReadGitFileResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_trizano_node_v1_git, 0);

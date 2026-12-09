@@ -90,6 +90,8 @@ var ideEntries = []jsonEntry{
 	boolEntry("editor.insertSpaces", func(s *Settings) *Setting[bool] { return s.EditorInsertSpaces }),
 	boolEntry("editor.minimap.enabled", func(s *Settings) *Setting[bool] { return s.EditorMinimap }),
 	boolEntry("editor.stickyScroll.enabled", func(s *Settings) *Setting[bool] { return s.EditorStickyScroll }),
+	boolEntry("git.blame.editorDecoration.enabled", func(s *Settings) *Setting[bool] { return s.EditorBlame }),
+	boolEntry("scm.diffDecorations.enabled", func(s *Settings) *Setting[bool] { return s.EditorChangeMarks }),
 	{key: "editor.fontSize",
 		show: func(s *Settings) any { return s.CodeFontSize.Peek() },
 		parse: func(s *Settings, raw json.RawMessage) (func(), error) {

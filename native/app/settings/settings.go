@@ -38,6 +38,10 @@
 //	diffWordDiff → DiffWordDiff            diffCollapsed → DiffCollapsed
 //	editorTabSize → EditorTabSize          editorInsertSpaces → EditorInsertSpaces
 //	editorMinimap → EditorMinimap          editorStickyScroll → EditorStickyScroll
+//	editorBlame → EditorBlame (the web has no such setting: the caret line's
+//	blame at its end)
+//	editorChangeMarks → EditorChangeMarks (nor this one: the marks of the
+//	lines changed against the index, beside the line numbers)
 //	ideActivityBarLocation → IDEActivityBarLocation
 //	ideSideBarLocation → IDESideBarLocation
 //	ideStatusBarVisible → IDEStatusBarVisible
@@ -248,6 +252,8 @@ type Settings struct {
 	EditorInsertSpaces     *Setting[bool]
 	EditorMinimap          *Setting[bool]
 	EditorStickyScroll     *Setting[bool]
+	EditorBlame            *Setting[bool]
+	EditorChangeMarks      *Setting[bool]
 	IDEActivityBarLocation *Setting[ActivityBarLocation]
 	IDESideBarLocation     *Setting[SideBarLocation]
 	IDEStatusBarVisible    *Setting[bool]
@@ -323,6 +329,8 @@ func New(st *store.Store) *Settings {
 	s.EditorInsertSpaces = add(s, "editorInsertSpaces", true)
 	s.EditorMinimap = add(s, "editorMinimap", false)
 	s.EditorStickyScroll = add(s, "editorStickyScroll", true)
+	s.EditorBlame = add(s, "editorBlame", true)
+	s.EditorChangeMarks = add(s, "editorChangeMarks", true)
 	s.IDEActivityBarLocation = add(s, "ideActivityBarLocation", BarTop, BarTop, BarDefault, BarHidden)
 	s.IDESideBarLocation = add(s, "ideSideBarLocation", SideLeft, SideLeft, SideRight)
 	s.IDEStatusBarVisible = add(s, "ideStatusBarVisible", true)

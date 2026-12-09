@@ -1,6 +1,8 @@
 package ide
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/editor"
@@ -53,7 +55,7 @@ func (b *bench) buildCommands() []IdeCommand {
 	if active != "" && !filespane.IsExternal(active) {
 		fileScripts = filespane.ScriptsForFile(list, active)
 	}
-	return keys.IdeCommands(keys.IdeContext{
+	cmds := keys.IdeCommands(keys.IdeContext{
 		HasWorkspace: true, HasActiveTab: active != "", HasEditor: st != nil && st.WsKey == key && st.Path == active,
 		IsMarkdown: icon.IsMarkdown(active), HasOutline: len(b.outline.nodes.Peek()) > 0, TabCount: len(files.Tabs), CanBack: b.hist.of(key).Peek().CanBack(), CanForward: b.hist.of(key).Peek().CanForward(),
 		Sidebar: b.lay.Sidebar.Peek(), Panel: b.lay.Panel.Peek(), Aux: b.lay.Aux.Peek(), CodeWrap: b.set.CodeWrap.Peek(), Minimap: b.set.EditorMinimap.Peek(),
@@ -90,4 +92,22 @@ func (b *bench) buildCommands() []IdeCommand {
 			FocusOutline:     b.outline.focus, GoToHeading: b.outline.goTo,
 		},
 	})
+	return append(cmds, changeCommands(st == nil || st.WsKey != key || st.Path != active, h.Trigger)...)
+}
+
+// changeCommands are the editor's commands of the lines changed against the
+// index, which MyGo's editor has and marks beside the line numbers: to the
+// next and the previous change, and to put a change back. Their keys are the
+// editor's own, which no shortcut of the window takes.
+func changeCommands(noEditor bool, trigger func(id string)) []IdeCommand {
+	next, previous, revert := "alt+f5", "alt+shift+f5", "ctrl+alt+z"
+	if strings.HasPrefix(keys.Label("mod+a"), "⌘") {
+		next, previous, revert = "mod+f8", "mod+shift+f8", "mod+alt+z"
+	}
+	run := func(id string) func() { return func() { trigger(id) } }
+	return []IdeCommand{
+		{ID: "go.nextChange", Menu: "go", Group: 3, Title: "下一处改动", Keys: next, Keywords: []string{"change", "diff", "git", "改动"}, Disabled: noEditor, Run: run("editor.action.dirtydiff.next")},
+		{ID: "go.previousChange", Menu: "go", Group: 3, Title: "上一处改动", Keys: previous, Keywords: []string{"change", "diff", "git", "改动"}, Disabled: noEditor, Run: run("editor.action.dirtydiff.previous")},
+		{ID: "edit.revertChange", Menu: "edit", Group: 3, Title: "还原此处改动", Keys: revert, Keywords: []string{"revert", "git", "回滚", "撤销改动"}, Disabled: noEditor, Run: run("git.revertChange")},
+	}
 }
