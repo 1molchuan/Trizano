@@ -25,7 +25,7 @@ var (
 	// scrolled past a third of a screen.
 	hoverScroll = s.Of(s.MaxHeight(320))
 	// The way to a problem's quick fixes: a link in the accent's color.
-	fixLinkBox = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Cursor(s.CursorPointer), theme.TextXS, s.TextColor(s.Palette.Accent),
+	fixLinkBox = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.AlignSelf(s.Start), s.Gap(4), s.Cursor(s.CursorPointer), theme.TextXS, s.TextColor(s.Palette.Accent),
 		s.Hover(s.Opacity(0.8)))
 )
 
