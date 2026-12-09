@@ -203,6 +203,36 @@ func CloseTabs(c *ui.Context, ed *editor.Models, ps *layout.Panes, wsKey string,
 	})
 }
 
+// CloseAllTabs closes every tab of a workspace's files, asking once for all
+// the unsaved edits they hold, not about each (closeAllFileTabs).
+func CloseAllTabs(c *ui.Context, ed *editor.Models, ps *layout.Panes, wsKey string) {
+	tabs := slices.Clone(ps.Files(wsKey).Tabs)
+	dirty := 0
+	for _, path := range tabs {
+		if !IsExternal(path) && slices.Contains(ed.DirtyPaths(wsKey), path) {
+			dirty++
+		}
+	}
+	closeAll := func() {
+		for _, path := range tabs {
+			if !IsExternal(path) {
+				ed.Close(wsKey, path)
+			}
+			ps.CloseFile(wsKey, path)
+		}
+	}
+	if dirty == 0 {
+		closeAll()
+		return
+	}
+	toast.Confirm(c, toast.Request{Title: "放弃 " + itoa(dirty) + " 个文件的未保存修改并关闭全部标签？", Description: "关闭后，未保存的编辑内容将会丢失。",
+		Action: "全部放弃并关闭", Destructive: true}, func(yes bool) {
+		if yes {
+			closeAll()
+		}
+	})
+}
+
 // save saves the file; a conflict with the disk the editor shows itself.
 func (pn *pane) save(path string) {
 	pn.ed.Save(pn.wsKey, path, func(err error) {

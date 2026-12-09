@@ -517,7 +517,7 @@ func (sh *shell) terminalHooks() terminal.Hooks {
 	return terminal.Hooks{
 		Trigger:  sh.trigger,
 		Away:     sh.away,
-		OpenFile: func(p panes.Props, path string, line int) { sh.files.Open(p.Key, path, line) },
+		OpenFile: func(p panes.Props, path string, line int) { sh.files.OpenFor(p, path, line) },
 		PopOut:   func(string, string) { migrating(c) },
 	}
 }
@@ -645,10 +645,12 @@ func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hoo
 			}
 			ps.RunTerminalCommand(scopeOf(key), layout.WsKey(key.Node, sh.m.Session(key).Info.Peek().GetWorkspace()), command, mode)
 		},
-		Fork:        func(turn int) { session.Fork(c, key, int32(turn), show) },
-		Handoff:     func(turn int) { session.Handoff(c, key, int32(turn), "", nil) },
-		ShowChanges: func() { ps.Open(scopeOf(key), layout.Diff) },
-		ShowPrompt:  func(item string) { composer.ShowPrompt(key, item) },
+		Fork:    func(turn int) { session.Fork(c, key, int32(turn), show) },
+		Handoff: func(turn int) { session.Handoff(c, key, int32(turn), "", nil) },
+		ShowChanges: func() {
+			ps.ShowChanges(scopeOf(key), layout.WsKey(key.Node, sh.m.Session(key).Info.Peek().GetWorkspace()))
+		},
+		ShowPrompt: func(item string) { composer.ShowPrompt(key, item) },
 		OpenGraph: func(g *nodev1.DiscussionGraph) {
 			discussion.OpenGraph(c, g, discussion.Target{Node: key.Node, Jump: func(item string) { ps.ShowInTimeline(scopeOf(key), item) }})
 		},

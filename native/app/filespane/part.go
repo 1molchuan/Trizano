@@ -134,7 +134,7 @@ func (f *Files) PickedFolder(wsKey string) string {
 // CloseTabs closes tabs one after the other, asking about those with unsaved
 // edits (closeFileTab); CloseAll closes every tab (closeAllFileTabs).
 func (pt *Part) CloseTabs(paths []string) { pt.pn.closeTabs(paths) }
-func (pt *Part) CloseAll()                { pt.pn.closeTabs(pt.pn.tabs.Peek()) }
+func (pt *Part) CloseAll()                { CloseAllTabs(pt.pn.c, pt.pn.ed, pt.pn.ps, pt.pn.wsKey) }
 
 // RunScript runs a script on a file in a terminal of its own, after saving
 // the file's unsaved edits.

@@ -920,6 +920,19 @@ func (p *Panes) ShowInTimeline(scope, itemID string) {
 // ConsumeTimelineJump tells that the conversation took its jump.
 func (p *Panes) ConsumeTimelineJump(scope string) { p.timelineJumps.drop(scope) }
 
+// ShowChanges opens the diff pane of the scope on the session's changes (a
+// turn's "查看改动"); in the IDE window, its source control, which a jump to
+// no file asks for.
+func (p *Panes) ShowChanges(scope, wsKey string) {
+	p.SetDiffScope(wsKey, "session")
+	if !p.inIDE(wsKey) {
+		p.Open(scope, Diff)
+		return
+	}
+	prev, _ := p.diffJumps.peek(wsKey)
+	p.diffJumps.set(wsKey, DiffJump{Nonce: prev.Nonce + 1})
+}
+
 // ShowDiffLine opens the diff pane of the scope at the line of path, a path as
 // the pane shows it; in the IDE window, its source control.
 func (p *Panes) ShowDiffLine(scope, wsKey, path string, line int) {

@@ -138,6 +138,10 @@ func (b *bench) scm() {
 		}
 		jump, _ := b.ps.DiffJump(b.wsKey)
 		b.ps.ConsumeDiffJump(b.wsKey)
+		// A jump to no file only asked for source control.
+		if jump.Path == "" {
+			return
+		}
 		st := status.Peek()
 		rel := jump.Path
 		for _, f := range st.GetFiles() {

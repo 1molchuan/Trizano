@@ -53,17 +53,26 @@ var hints = []struct{ title, keys string }{
 func (b *bench) bodyColumn(place *panes.Placement, props panes.Props) {
 	l := b.lay
 	col := ui.Column().Style(bodyBox)
+	// Once shown, the terminals stay made for as long as a retained pane
+	// does after it is folded away, then go.
+	unmount := func() {}
 	ui.Watch(l.Panel.Get, func(on, _ bool) {
-		if on {
+		unmount()
+		unmount = func() {}
+		switch {
+		case on:
 			b.panelMounted.Set(true)
+		case b.panelMounted.Peek():
+			unmount = b.c.After(panes.RetainFor, func() { b.panelMounted.Set(false) })
 		}
 	})
+	ui.OnCleanup(func() { unmount() })
 	height := func(offset float32) float64 {
 		return clamp(l.PanelHeight.Peek()-float64(offset), panelMin, float64(col.Size().Peek().Height)*panelShare)
 	}
 	col.Children(func() {
 		b.editorArea()
-		// Once shown, the terminals stay made while the panel is folded.
+		// The terminals stay made while the panel is folded, for a while.
 		ui.Show(b.panelMounted.Get, func() {
 			ui.Column().Style(s.NoShrink(true)).Hidden(func() bool { return !l.Panel.Get() }).Children(func() {
 				panes.Handle(false, "调整终端面板高度", func(offset float32) { b.panelLive.Set(height(offset)) }, func(offset float32) {

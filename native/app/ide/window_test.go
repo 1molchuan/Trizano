@@ -68,6 +68,13 @@ package ide
 //     in the agent panel's new chat, the panel open (TestAuthorMode).
 // 24. The status bar's setting takes the bar away, and the chat's and panel's
 //     settings start them open (TestBarsSettings).
+// 27. The terminal panel folded away stays made for as long as a retained pane
+//     does, so that showing it again makes nothing; after that it goes
+//     (TestPanelLetsGoOfItsTerminals).
+// 28. "关闭全部标签" asks once for the unsaved edits of all the tabs, not about
+//     each, and closes them all once they are given up (TestCloseAllTabsAsksOnce).
+// 29. A turn's "查看改动" in the chat shows source control in the IDE window, not
+//     the panes of the session (TestShowChangesInSourceControl).
 
 import (
 	"strings"
@@ -79,7 +86,9 @@ import (
 	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/git"
+	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
+	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -773,5 +782,77 @@ func TestAuthorMode(t *testing.T) {
 	r.settle()
 	if text != "写一个模式" {
 		t.Fatalf("draft %q", text)
+	}
+}
+
+func TestPanelLetsGoOfItsTerminals(t *testing.T) {
+	r := newRig(t, 1200, 800)
+	r.openProject()
+	r.click("终端面板")
+	r.has("终端 1", true)
+	r.click("收起面板")
+	r.tt.Advance(panes.RetainFor - 10*time.Second)
+	before := r.tt.Stats().Made
+	r.click("终端面板")
+	if made := r.tt.Stats().Made - before; made != 0 {
+		t.Errorf("showing the panel again within the time made %d nodes", made)
+	}
+	r.click("收起面板")
+	r.tt.Advance(panes.RetainFor + time.Second)
+	before = r.tt.Stats().Made
+	r.click("终端面板")
+	if r.tt.Stats().Made == before {
+		t.Error("showing the panel after the time made nothing, the terminals were kept")
+	}
+	r.has("终端 1", true)
+}
+
+func TestCloseAllTabsAsksOnce(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.openProject()
+	for _, path := range []string{"src/main.go", "Makefile"} {
+		r.ps.ShowFile(trizanoWs, path, 0)
+		r.settle()
+		// The editor's name is its text once it holds some.
+		for _, a := range r.tt.AccessAll() {
+			if a.Role == ui.RoleTextField && a.Bounds.W > 300 && a.Bounds.H > 300 {
+				r.tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
+				r.settle()
+				break
+			}
+		}
+		r.type_("// edited\n")
+	}
+	r.click("文件")
+	r.click("关闭全部标签")
+	r.has("放弃 2 个文件的未保存修改并关闭全部标签？", true)
+	r.tt.Key(0, ui.KeyEscape)
+	r.settle()
+	if n := len(r.ps.Files(trizanoWs).Tabs); n != 2 {
+		t.Fatalf("declined, %d tabs are left", n)
+	}
+	r.click("文件")
+	r.click("关闭全部标签")
+	r.click("全部放弃并关闭")
+	if n := len(r.ps.Files(trizanoWs).Tabs); n != 0 {
+		t.Errorf("%d tabs are left", n)
+	}
+}
+
+func TestShowChangesInSourceControl(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.visit(nav.Route{Page: nav.IDE, Node: "mac-mini", Workspace: "trizano", Session: "s1"})
+	r.has("提交说明", false)
+	r.ps.ShowChanges("mac-mini/sessions/s1", trizanoWs)
+	r.settle()
+	r.has("提交说明", true)
+	if r.ps.CurrentPane("mac-mini/sessions/s1") == layout.Diff {
+		t.Error("the session's Git pane opened")
+	}
+	if _, jump := r.ps.DiffJump(trizanoWs); jump {
+		t.Error("the jump waits")
+	}
+	if r.ps.DiffScope(trizanoWs) != "session" {
+		t.Errorf("the diff compares %q", r.ps.DiffScope(trizanoWs))
 	}
 }

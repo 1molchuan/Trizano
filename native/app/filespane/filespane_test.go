@@ -122,6 +122,8 @@ type rig struct {
 	set    *settings.Settings
 	f      *Files
 	opened []string
+	// ide stands for the IDE window's panel: the workspace, and no session.
+	ide panes.Props
 }
 
 func newRig(t *testing.T, w, h float32) *rig {
@@ -137,6 +139,8 @@ func newRig(t *testing.T, w, h float32) *rig {
 		r.set.CodeFontSize.Set(13)
 		r.m, r.n, r.ps = state.New(), nav.Use(), panes.Use()
 		r.act = fixture.NewInstant(r.m)
+		r.ide = panes.Props{M: r.m, Act: r.act, Scope: "ide:" + trizanoWs, Key: state.SessionKey{Node: "mac-mini"},
+			Workspace: ui.NewMemo(func() *nodev1.Workspace { return r.m.Nodes.Peek()[0].Workspaces.Peek()[0] })}
 		scripts.Keep(r.m, r.act)
 		editor.Host(r.m, r.act, editor.Hooks{ReloadScripts: func(string, string) {}, Dirty: func(bool) {}})
 		r.f = Host(r.m, r.act, Hooks{
@@ -807,4 +811,20 @@ func TestDocxWithoutWebView(t *testing.T) {
 	r.open("docs/report.docx")
 	r.has("无法预览此文件。", true)
 	r.element("用本机默认程序打开")
+}
+
+func TestOpenForTheIDEPanel(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.tt.Frame()
+	leave := r.ps.ShowIDE(trizanoWs, r.ide.Scope)
+	defer leave()
+	r.f.OpenFor(r.ide, "/Users/me/.claude/CLAUDE.md", 0)
+	r.settle()
+	if r.files().Active != "/Users/me/.claude/CLAUDE.md" {
+		t.Fatalf("files %+v", r.files())
+	}
+	r.f.OpenFor(r.ide, "/Users/me/trizano/src/main.go", 12)
+	if f := r.files(); f.Active != "src/main.go" || f.Line != 12 {
+		t.Fatalf("files %+v", f)
+	}
 }
