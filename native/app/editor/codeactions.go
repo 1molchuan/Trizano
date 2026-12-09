@@ -142,15 +142,22 @@ func (ls *session) codeActions() {
 		}
 	})
 	st := ls.st
+	// The problems the server finds come after the text, and bring their
+	// fixes: the last set told of the file stands for them.
 	type key struct {
 		line    int
 		version uint64
 		rev     int
 		on      bool
+		sets    int
+		last    *nodev1.DocumentDiagnostics
 	}
 	ui.Watch(func() key {
-		ls.sp.DiagnosticsOf(ls.e.Path)
-		return key{st.CursorPos().Line, st.Version(), ls.doc.Rev.Get(), ls.offers("")}
+		k := key{line: st.CursorPos().Line, version: st.Version(), rev: ls.doc.Rev.Get(), on: ls.offers("")}
+		if sets := ls.sp.DiagnosticsOf(ls.e.Path); len(sets) > 0 {
+			k.sets, k.last = len(sets), sets[len(sets)-1]
+		}
+		return k
 	}, func(k, _ key) {
 		a.stop()
 		a.later()
