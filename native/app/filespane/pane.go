@@ -87,6 +87,9 @@ type pane struct {
 	// of the row they are over.
 	dropping *ui.Signal[bool]
 	dropDir  *ui.Signal[string]
+	// rendered is the Markdown file the preview shows rendered, nil with
+	// none.
+	rendered *ui.Signal[*Rendered]
 	// uploadDir is the folder the file chooser's files go to.
 	uploadDir string
 	// ide says the IDE window lays the pane out: files open in the editor
@@ -115,7 +118,7 @@ func (f *Files) newPane(p panes.Props) *pane {
 	ps := panes.Use()
 	pn := &pane{f: f, p: p, c: ui.Current(), ps: ps, set: settings.Use(), scope: p.Act.Scope(), wsKey: p.WsKey(), node: p.Key.Node, ed: editor.For(p.M),
 		floatingOn: ui.NewSignal(false), width: ui.NewSignal(float32(0)), dragged: ui.NewSignal(float32(0)),
-		dropping: ui.NewSignal(false), dropDir: ui.NewSignal("")}
+		dropping: ui.NewSignal(false), dropDir: ui.NewSignal(""), rendered: ui.NewSignal[*Rendered](nil)}
 	pn.session = func() *state.Session { return p.Session }
 	pn.at = func() string { return p.Scope }
 	files := func() layout.FilesState { return ps.Files(pn.wsKey) }

@@ -63,6 +63,10 @@ type Options struct {
 	// view makes it, whose SelectedTexts and Selecting tell what the person
 	// selects, as the timeline offers what to do with it.
 	Text func(ui.Element)
+	// Scroll, when set, is given each time the view makes its text a function
+	// that scrolls to the heading of a slug (with or without its "#"), and
+	// reports whether the text has one.
+	Scroll func(to func(anchor string) bool)
 }
 
 // extensions are the web's remark-gfm and remark-math: GitHub's tables,
@@ -151,6 +155,9 @@ func build(o *Options, show func(*markdown.Options) *markdown.ViewElement) ui.El
 			v.md.Element.Style(s.MinWidth(0)).DragAxis(s.Horizontal)
 			if o.Text != nil {
 				o.Text(v.md.Element)
+			}
+			if o.Scroll != nil {
+				o.Scroll(v.md.ScrollToAnchor)
 			}
 		})
 	})
