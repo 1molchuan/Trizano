@@ -262,6 +262,9 @@ func Write(dir, path, text, encoding, expectedSHA string, force bool) (*nodev1.W
 		return nil, nil, connect.NewError(connect.CodeInvalidArgument, "文件路径不能为空")
 	}
 
+	if rel, err = linkTarget(root, rel); err != nil {
+		return nil, nil, err
+	}
 	perm := fs.FileMode(0o644)
 	existed := false
 	info, err := root.Stat(rel)
@@ -316,6 +319,41 @@ func Write(dir, path, text, encoding, expectedSHA string, force bool) (*nodev1.W
 	}, data, nil
 }
 
+// maxLinks is how many symlinks a write follows to the file it is for, as
+// the kernel's limit of 40.
+const maxLinks = 40
+
+// linkTarget is the file rel stands for when written: rel itself, or, when
+// that is a symlink, the file it leads to, through any number of links. The
+// write goes there, so the link stays a link. A target that does not exist is
+// made. os.Root does not follow an absolute link, so one that leads into the
+// workspace is made relative here.
+func linkTarget(root *os.Root, rel string) (string, error) {
+	for range maxLinks {
+		info, err := root.Lstat(rel)
+		if errors.Is(err, fs.ErrNotExist) || err == nil && info.Mode()&fs.ModeSymlink == 0 {
+			return rel, nil
+		}
+		if err != nil {
+			return "", fileError(err)
+		}
+		to, err := root.Readlink(rel)
+		if err != nil {
+			return "", fileError(err)
+		}
+		if filepath.IsAbs(to) {
+			to, err = filepath.Rel(root.Name(), to)
+		} else {
+			to = filepath.Join(filepath.Dir(rel), to)
+		}
+		if err != nil || !filepath.IsLocal(to) {
+			return "", connect.Errorf(connect.CodeInvalidArgument, "%s 是指向工作区之外的符号链接，不能写入", slash(rel))
+		}
+		rel = to
+	}
+	return "", connect.Errorf(connect.CodeFailedPrecondition, "%s 的符号链接层数过多", slash(rel))
+}
+
 // diskEncoding is the encoding of the file at rel, found out from its start.
 func diskEncoding(root *os.Root, rel string) (string, error) {
 	f, err := root.Open(rel)
@@ -358,6 +396,9 @@ func WriteBytes(root *os.Root, rel string, data []byte, perm fs.FileMode, preser
 		}
 	}
 	if _, err := f.Write(data); err != nil {
+		return fileError(err)
+	}
+	if err := f.Sync(); err != nil {
 		return fileError(err)
 	}
 	if err := f.Close(); err != nil {
