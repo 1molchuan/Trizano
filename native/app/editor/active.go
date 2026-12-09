@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/1molchuan/trizano/native/app/screen"
+	"github.com/1molchuan/trizano/native/app/snippets"
 )
 
 // Status is what the status bar shows of the editor in use (EditorStatus):
@@ -51,6 +52,10 @@ type control struct {
 	revealPoint func(line, column int)
 	goTop       func(line int)
 	text        func() string
+	// snippet puts a snippet in place of the selection, and says whether the
+	// file has snippets at all.
+	snippet func(snippets.Snippet)
+	snips   func() bool
 }
 
 var (
@@ -189,6 +194,19 @@ func (h *Handle) take(ctl *control, version func() uint64, status func() *Status
 			h.Edits.Set(0)
 		}
 	})
+}
+
+// CanInsertSnippet says the file shown takes code snippets, as one of a
+// workspace the editor makes does: not a large file, a setting's document or
+// one outside the workspace.
+func (h *Handle) CanInsertSnippet() bool { return h.cur != nil && h.cur.snips() }
+
+// InsertSnippet puts a snippet in the file shown, in place of the selection,
+// which it wraps when its body has the selection in it.
+func (h *Handle) InsertSnippet(sn snippets.Snippet) {
+	if h.cur != nil {
+		h.cur.snippet(sn)
+	}
 }
 
 // IsMarkdown says a language id, as Status.Language has it, is Markdown's:

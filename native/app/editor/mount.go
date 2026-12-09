@@ -10,6 +10,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/settings"
+	"github.com/1molchuan/trizano/native/app/snippets"
 )
 
 // ready shows the open file in the mode its state asks, under its conflict's
@@ -28,6 +29,12 @@ func (v *view) ready() {
 		ui.Row().Style(bannerBox, saveConflict, s.Gap(8)).Role(ui.RoleAlert).Children(func() {
 			icon.Of(icon.CircleAlert, 14).Style(s.NoShrink(true))
 			ui.Text(func() string { v.p.rev.Get(); return "无法保存 settings.json：" + e.SaveError }).Style(s.MinWidth(0), s.SingleLine(true), s.Grow(1))
+		})
+	})
+	ui.Show(func() bool { v.p.rev.Get(); return e.Notice != "" }, func() {
+		ui.Row().Style(bannerBox, saveConflict, s.Gap(8)).Role(ui.RoleAlert).Children(func() {
+			icon.Of(icon.CircleAlert, 14).Style(s.NoShrink(true))
+			ui.Text(func() string { v.p.rev.Get(); return "片段文件有问题：" + e.Notice }).Style(s.MinWidth(0), s.SingleLine(true), s.Grow(1))
 		})
 	})
 	if e.Path == settings.IDEJSONPath {
@@ -51,8 +58,11 @@ func (v *view) code(e *Entry) {
 	st := &editor.State{Buffer: e.Buffer, GutterDigits: 4, NoScrollPastEnd: true, Label: e.Path, RenderFindBar: v.findBar, RenderGoToLine: goToBar}
 	v.ends = &lineEnds{st: st, buf: e.Buffer, out: &e.trailing}
 	v.lang = v.language(e, st)
+	v.snips = v.snippetsOf(e, st)
+	var comp *completer
 	if !e.large {
-		st.OnCompletion = newCompleter(st, e.Buffer, v.lang).request
+		comp = newCompleter(st, e.Buffer, v.lang, v.snips)
+		st.OnCompletion = comp.request
 	}
 	v.hovers(e, st, v.lang)
 	contextMenu(st, v.lang)
@@ -73,6 +83,12 @@ func (v *view) code(e *Entry) {
 	keys.Editor(el)
 	if v.lang != nil {
 		v.lang.focus = func() { el.Focus() }
+	}
+	if comp != nil {
+		comp.focus = func() { el.Focus() }
+	}
+	if v.snips != nil {
+		v.snips.focus = func() { el.Focus() }
 	}
 	if e.view.set {
 		y := e.view.y
@@ -118,6 +134,7 @@ func (v *view) code(e *Entry) {
 // diff is the file against its baseline, or against the disk, inline,
 // editable.
 func (v *view) diff(e *Entry, mode Mode) {
+	v.snips = nil
 	old := e.Base
 	if mode == DiskDiff {
 		old = editor.NewBuffer(*e.DiskText)
@@ -293,9 +310,11 @@ func runDefault(d *editor.DiffState, k ui.KeyEvent) bool {
 // handle makes the view the window's editor in use (Active) while it shows.
 func (v *view) handle(e *Entry, run func(editor.Command), reveal func(line, col int), top func(line int), version func() uint64) {
 	Active().take(&control{
-		run:   run,
-		text:  func() string { return textOf(e.Buffer) },
-		goTop: func(line int) { top(max(1, min(line, e.Buffer.LineCount())) - 1) },
+		run:     run,
+		text:    func() string { return textOf(e.Buffer) },
+		snips:   func() bool { return v.snips != nil },
+		snippet: func(sn snippets.Snippet) { v.snips.insert(sn) },
+		goTop:   func(line int) { top(max(1, min(line, e.Buffer.LineCount())) - 1) },
 		tabSize: func(n int) {
 			ind := v.indentationOf(e)
 			e.indent = &indentation{n, ind.spaces}

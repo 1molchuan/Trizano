@@ -15,6 +15,7 @@
 package editor
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -28,6 +29,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/settings"
+	"github.com/1molchuan/trizano/native/app/snippets"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
@@ -143,10 +145,11 @@ type view struct {
 
 	// ends is the end of the caret's line of the plain editor shown, and
 	// blameDetail the hover of its commit, nil without blame; lang is its
-	// language service, nil for none.
+	// language service, nil for none; snips is the snippets it offers.
 	ends        *lineEnds
 	blameDetail func(line int) string
 	lang        *session
+	snips       *snippetSource
 }
 
 // View shows a file of a workspace: read from the node, or from the pool
@@ -246,8 +249,12 @@ func (v *view) load(reviewing bool) {
 		v.status.Set(loading)
 	}
 	v.cancel()
-	if t.Path == settings.IDEJSONPath {
+	switch t.Path {
+	case settings.IDEJSONPath:
 		v.take(fileData{mime: "application/json", text: v.set.IDEJSON()})
+		return
+	case settings.SnippetsPath:
+		v.take(fileData{mime: "application/json", text: cmp.Or(v.set.UserSnippets(), snippets.Example)})
 		return
 	}
 	var d fileData
@@ -321,6 +328,7 @@ func (v *view) take(d fileData) {
 	}
 	e.large = large
 	v.applyLanguage(e)
+	v.p.check(e)
 	v.p.emit()
 	v.status.Set(ready)
 }

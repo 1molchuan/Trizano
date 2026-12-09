@@ -13,9 +13,9 @@ import (
 	"github.com/1molchuan/trizano/native/app/store"
 )
 
-// ideSettingsURI is the path the IDE window's settings file is opened under,
-// as in web/src/lib/ideSettings.ts.
-const ideSettingsURI = "trizano-settings://settings.json"
+// settingsScheme begins the path of a document the device keeps, as the IDE
+// window's settings file (web/src/lib/ideSettings.ts) and the user's snippets.
+const settingsScheme = "trizano-settings://"
 
 // Mode is how the pane area places the panes now, which decides what is on
 // screen: beside the chat in columns, floating over it, or as a phone's sheet.
@@ -720,9 +720,9 @@ func (p *Panes) PreviewFile(wsKey, path string) {
 		return
 	}
 	p.dropMarkdownModes(wsKey, replaced)
-	// The IDE settings file is one buffer for every workspace.
+	// The device's documents are one buffer for every workspace.
 	open := slices.Contains(p.filesOf(wsKey).Tabs, replaced)
-	if replaced == ideSettingsURI {
+	if strings.HasPrefix(replaced, settingsScheme) {
 		open = false
 		for _, k := range p.files.keys() {
 			if other, _ := p.files.peek(k); slices.Contains(other.Tabs, replaced) {
