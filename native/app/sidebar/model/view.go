@@ -7,6 +7,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/screen"
+
 	"github.com/1molchuan/trizano/native/state"
 )
 
@@ -76,14 +78,15 @@ var (
 	views   = map[*ui.Context]*View{}
 )
 
-// UseView returns the view state of the window whose view is being made.
-// Windows are few and last as long as the program, so none is dropped.
+// UseView returns the view state of the window whose view is being made,
+// dropped as the window closes.
 func UseView() *View {
 	viewsMu.Lock()
 	defer viewsMu.Unlock()
 	c := ui.Current()
 	if _, ok := views[c]; !ok {
 		views[c] = NewView()
+		screen.OnClose(c, func() { viewsMu.Lock(); delete(views, c); viewsMu.Unlock() })
 	}
 	return views[c]
 }

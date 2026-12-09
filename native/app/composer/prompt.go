@@ -13,6 +13,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/app/palette"
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -120,6 +121,7 @@ func askOf() *ui.Signal[ask] {
 	if !ok {
 		a = ui.NewSignal(ask{})
 		asks[c] = a
+		screen.OnClose(c, func() { delete(asks, c) })
 	}
 	return a
 }

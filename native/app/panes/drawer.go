@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/overlay"
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/theme"
 )
 
@@ -136,6 +137,7 @@ func drawersOf() *drawers {
 	if !ok {
 		r = &drawers{c: c}
 		drawerWins[c] = r
+		screen.OnClose(c, func() { delete(drawerWins, c) })
 	}
 	return r
 }

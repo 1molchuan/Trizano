@@ -9,6 +9,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/overlay"
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/terminal"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -85,6 +86,9 @@ func openWindow(options mygo.WindowOptions, m *state.App, act state.Actions) fun
 // home" has nothing to go back to.
 func popoutView(m *state.App, act state.Actions, node, id string, closeWindow func()) {
 	c := ui.Current()
+	// What keeps something for each window lets go of this one's as it
+	// closes.
+	ui.OnCleanup(func() { screen.Close(c) })
 	theme.UseBeside()
 	n := nav.Use()
 	to := nav.Route{Page: nav.Terminal, Node: node, Terminal: id}

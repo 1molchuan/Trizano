@@ -6,6 +6,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/screen"
+
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
@@ -45,14 +47,15 @@ var (
 	undos   = map[*ui.Context]*Undo{}
 )
 
-// UseUndo returns the Undo of the window whose view is being made. Windows
-// are few and last as long as the program, so none is dropped.
+// UseUndo returns the Undo of the window whose view is being made, dropped
+// as the window closes.
 func UseUndo() *Undo {
 	undosMu.Lock()
 	defer undosMu.Unlock()
 	c := ui.Current()
 	if _, ok := undos[c]; !ok {
 		undos[c] = NewUndo(c.Post)
+		screen.OnClose(c, func() { undosMu.Lock(); delete(undos, c); undosMu.Unlock() })
 	}
 	return undos[c]
 }

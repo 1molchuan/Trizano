@@ -4,6 +4,8 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -53,6 +55,7 @@ func Active() *Handle {
 	if !ok {
 		h = &Handle{Status: ui.NewSignalFunc[*Status](nil, func(a, b *Status) bool { return a == b || a != nil && b != nil && *a == *b })}
 		handles[c] = h
+		screen.OnClose(c, func() { handlesMu.Lock(); delete(handles, c); handlesMu.Unlock() })
 	}
 	return h
 }

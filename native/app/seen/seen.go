@@ -15,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -42,14 +43,15 @@ var (
 	windows   = map[*ui.Context]*Seen{}
 )
 
-// Use returns the record of the window whose view is being made. Windows are
-// few and last as long as the program, so none is dropped.
+// Use returns the record of the window whose view is being made, dropped as
+// the window closes.
 func Use() *Seen {
 	windowsMu.Lock()
 	defer windowsMu.Unlock()
 	c := ui.Current()
 	if _, ok := windows[c]; !ok {
 		windows[c] = New(store.Use())
+		screen.OnClose(c, func() { windowsMu.Lock(); delete(windows, c); windowsMu.Unlock() })
 	}
 	return windows[c]
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/store"
 )
 
@@ -147,8 +148,8 @@ var (
 	splits   = map[*ui.Context]*Split{}
 )
 
-// UseSplit returns the split of the window whose view is being made. Windows
-// are few and last as long as the program, so none is dropped.
+// UseSplit returns the split of the window whose view is being made, dropped
+// as the window closes.
 func UseSplit() *Split {
 	splitsMu.Lock()
 	defer splitsMu.Unlock()
@@ -156,6 +157,7 @@ func UseSplit() *Split {
 	if _, ok := splits[c]; !ok {
 		splits[c] = NewSplit(store.Use(), afterOf())
 		onPageHide(splits[c].Flush)
+		screen.OnClose(c, func() { splitsMu.Lock(); delete(splits, c); splitsMu.Unlock() })
 	}
 	return splits[c]
 }
