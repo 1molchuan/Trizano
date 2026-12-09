@@ -48,6 +48,9 @@ func (v *view) ready() {
 // code is the plain editor of the file.
 func (v *view) code(e *Entry) {
 	st := &editor.State{Buffer: e.Buffer, GutterDigits: 4, NoScrollPastEnd: true, Label: e.Path, RenderFindBar: v.findBar, RenderGoToLine: goToBar}
+	if !e.large {
+		st.OnCompletion = newCompleter(st, e.Buffer).request
+	}
 	ui.Watch(v.lookOf(e), func(l, _ look) {
 		st.Font, st.LineHeight, st.SoftWrap, st.TabSize, st.Theme, st.Scrollbar = l.font, l.line, l.wrap, l.indent.tabSize, l.theme, l.bar
 		st.Indent = map[bool]editor.IndentStyle{true: editor.IndentSpaces, false: editor.IndentTabs}[l.indent.spaces]
