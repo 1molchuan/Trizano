@@ -82,3 +82,12 @@ func TestSearchMatchesTitlesPagesAndKeywordsIgnoringCase(t *testing.T) {
 		t.Errorf("没有这一项: %q", got)
 	}
 }
+
+func TestOldAgentsPageIsTheMachinesPage(t *testing.T) {
+	if sec, ok := Of("agents"); !ok || sec.ID != "machines" || sec.Title != "机器与智能体" {
+		t.Errorf("agents is %+v", sec)
+	}
+	if slices.ContainsFunc(All, func(s Section) bool { return s.ID == "agents" }) {
+		t.Error("the navigation lists the agents page")
+	}
+}

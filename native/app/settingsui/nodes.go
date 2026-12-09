@@ -11,21 +11,38 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/settings"
+	"github.com/1molchuan/trizano/native/app/settingsui/sections"
+	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
-// The pages whose rows are the machines': what a new session starts with,
-// and the editor's ssh host of each.
+// What the machines' cards hold of the pages of a new session and of the
+// editor: what a new session starts with, and the editor's ssh host of each.
+// Those pages point to the cards.
 
 // pickersRow lays the pickers out: wrapping, gap-1.
 var pickersRow = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Wrap(true), s.Gap(4))
 
 // newSession is whom a new session on each machine starts with, which the
-// new-session page keeps too (NewSessionSettings).
+// new-session page keeps too (NewSessionSettings); it is set per machine, in
+// the machine's card.
 func newSession(p *page) {
-	p.section("new-session", "默认智能体与模型", nil, func() { p.online(func(n *state.Node, _ bool) { p.nodeDefaults(n) }) })
+	p.section("", "默认智能体与模型", nil, func() {
+		p.jumpRow("new-session-moved", "新会话默认值", "新会话预选的智能体、模型和模式，按机器设置：在「机器与智能体」里，每台机器的卡中。", "new-session")
+	})
+}
+
+// jumpRow points to where a setting that each machine has now is, with a
+// button that goes there, to the row of the machines page.
+func (p *page) jumpRow(id, title, desc, to string) {
+	p.row(row{id: id, title: title, desc: desc, control: func() {
+		ui.Button("").Label("前往机器与智能体").Style(theme.Outline, p.xs()).OnClick(func() { sections.Open(p.n, "machines", to) }).Children(func() {
+			ui.Text("前往机器与智能体")
+			icon.Of(icon.ArrowUpRight, 14)
+		})
+	}})
 }
 
 func (p *page) nodeDefaults(n *state.Node) {
@@ -47,7 +64,7 @@ func (p *page) nodeDefaults(n *state.Node) {
 		p.set.SetPrefs(n.ID, next)
 	}
 	p.row(row{
-		id: "new-session-" + n.ID, title: func() string { return n.Info.Get().GetTitle() },
+		id: "new-session-" + n.ID, title: "默认智能体与模型",
 		desc: func() string {
 			if has() {
 				return "在这台机器上新建会话时预选这些。新建页上换了选择，这里也跟着变。"
@@ -92,7 +109,9 @@ func editor(p *page) {
 		p.row(row{id: "editor", title: "首选编辑器", desc: "标题栏的“在 … 中打开”、" + keys.Label("mod+o") + " 和各处菜单默认用它。", setting: dev(p, set.Editor),
 			control: func() { selectOf(p.shell, of(set.Editor), opts, "首选编辑器") }})
 	})
-	p.section("editor-hosts", "SSH 主机", nil, func() { p.online(func(n *state.Node, _ bool) { p.hostRow(n) }) })
+	p.section("", "SSH 主机", nil, func() {
+		p.jumpRow("editor-hosts-moved", "按机器设置", "这台设备经哪个 SSH 主机连到每台机器，在「机器与智能体」里，每台机器的卡中。", "editor-hosts")
+	})
 }
 
 // hostRow is the ssh host this device reaches a machine by, for the editor
@@ -109,7 +128,7 @@ func (p *page) hostRow(n *state.Node) {
 		hosts.Set(next)
 	}
 	p.row(row{
-		id: "editor-host-" + n.ID, title: func() string { return info().GetTitle() },
+		id: "editor-host-" + n.ID, title: "SSH 主机",
 		desc: func() string {
 			i := info()
 			switch {

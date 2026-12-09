@@ -55,7 +55,7 @@ type Hooks struct {
 var pages = map[string]func(*page){
 	"general": general, "appearance": appearance, "chat": chat, "terminal": terminal, "diffs": diffs,
 	"keybindings": keybindings, "new-session": newSession, "ide": ide, "editor": editor,
-	"machines": machines, "agents": agents, "workspaces": workspaces, "archived": archived,
+	"machines": machines, "workspaces": workspaces, "archived": archived,
 	"devices": devicesPage, "notify": notifyPage, "about": aboutPage,
 }
 
@@ -128,8 +128,15 @@ type shell struct {
 // page is a page being made: the rows the route may name, and the row lit.
 type page struct {
 	*shell
-	scope   state.Scope
-	rows    map[string]ui.Element
+	// id is the page's section.
+	id    string
+	scope state.Scope
+	rows  map[string]ui.Element
+	// cards open the cards of a page that folds its rows in them, by key; a
+	// page of cards says in reveal which card a row is in, opening it, and
+	// what row it comes to (the index names some rows for any machine).
+	cards   map[string]func(open bool)
+	reveal  func(row string) string
 	flashes func(id string) func() bool
 }
 
@@ -324,7 +331,7 @@ func (sh *shell) slash(k ui.KeyEvent) bool {
 func (sh *shell) page(id string) {
 	lit := ui.NewSignal("")
 	is := ui.NewSelector(lit)
-	p := &page{shell: sh, scope: sh.act.Scope(), rows: map[string]ui.Element{}, flashes: func(id string) func() bool {
+	p := &page{shell: sh, id: id, scope: sh.act.Scope(), rows: map[string]ui.Element{}, cards: map[string]func(bool){}, flashes: func(id string) func() bool {
 		return func() bool { return id != "" && is.Is(id) }
 	}}
 	pages[id](p)
@@ -337,6 +344,9 @@ func (sh *shell) page(id string) {
 func (p *page) focusRow(lit *ui.Signal[string]) {
 	ui.Watch(func() string { return p.n.Current().Row }, func(id, _ string) {
 		lit.Set("")
+		if p.reveal != nil && id != "" {
+			id = p.reveal(id)
+		}
 		el, ok := p.rows[id]
 		if !ok {
 			return

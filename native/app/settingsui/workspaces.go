@@ -27,15 +27,19 @@ var (
 	renameNarrow = s.Of(field, s.Height(28), s.FontSize(16))
 )
 
-// workspaces are each machine online's workspaces, oldest first
-// (WorkspaceSettings).
+// workspaces are each machine online's workspaces, oldest first, in a card
+// of the machine (WorkspaceSettings).
 func workspaces(p *page) {
-	p.rows["workspaces"] = ui.Column().Style(s.Gap(32), s.When(p.flashes("workspaces"), flash)).Children(func() {
-		p.online(func(n *state.Node, _ bool) { p.nodeWorkspaces(n) })
-	})
+	p.reveal = func(id string) string {
+		if n := p.ownerOf(id, "workspace-"); n != nil {
+			p.openCard(n.ID)
+		}
+		return id
+	}
+	p.cardsOf("workspaces", "", nil, func() { p.cardsOfNodes(p.onlineNodes().Get, p.nodeWorkspaces) })
 }
 
-func (p *page) nodeWorkspaces(n *state.Node) {
+func (p *page) nodeWorkspaces(n *state.Node, count func() int) {
 	names := ui.NewMemoFunc(func() []string {
 		list := slices.Clone(n.Workspaces.Get())
 		slices.SortStableFunc(list, func(a, b *nodev1.Workspace) int {
@@ -47,10 +51,15 @@ func (p *page) nodeWorkspaces(n *state.Node) {
 		}
 		return out
 	}, slices.Equal)
-	p.block("", func() string { return n.Info.Get().GetTitle() }, "", nil, func() {
-		ui.Show(func() bool { return len(names.Get()) == 0 }, func() { empty("还没有工作区") }, func() {
-			ui.For(names, func(name string) string { return name }, func(name string) { p.workspaceRow(n, name) })
-		})
+	p.fold(foldCard{
+		key: n.ID, name: ui.Untrack(n.Info.Get).GetTitle(), count: count,
+		title:   func() { ui.Text(func() string { return n.Info.Get().GetTitle() }) },
+		summary: func() { ui.Text(func() string { return strconv.Itoa(len(names.Get())) + " 个工作区" }) },
+		body: func() {
+			ui.Show(func() bool { return len(names.Get()) == 0 }, func() { empty("还没有工作区") }, func() {
+				ui.For(names, func(name string) string { return name }, func(name string) { p.workspaceRow(n, name) })
+			})
+		},
 	})
 }
 

@@ -1602,10 +1602,10 @@ export default [
       await n.still();
     },
   },
-  { name: "settings-chat", title: "设置：聊天页，机器的自动命名", ...settingsScene("chat") },
+  { name: "settings-chat", title: "设置：聊天页，机器的自动命名（有意不同：原生按机器折叠，只看原生一侧）", ...settingsScene("chat") },
   { name: "settings-keys", title: "设置：快捷键页", ...settingsScene("keybindings") },
   { name: "settings-ide", title: "设置：IDE 页", ...settingsScene("ide") },
-  { name: "settings-editor", title: "设置：编辑器页，机器的 SSH 主机", ...settingsScene("editor") },
+  { name: "settings-editor", title: "设置：编辑器页，机器的 SSH 主机（有意不同：原生按机器折叠，只看原生一侧）", ...settingsScene("editor") },
   {
     name: "settings-search",
     title: "设置：搜索“字号”，结果按页分组（窄屏没有导航，只有页面选择）",
@@ -1638,7 +1638,7 @@ export default [
       await n.type("没有这一项");
     },
   },
-  { name: "settings-machines", title: "设置：机器页", ...settingsScene("machines") },
+  { name: "settings-machines", title: "设置：机器页（有意不同：原生按机器折叠，只看原生一侧）", ...settingsScene("machines") },
   {
     name: "settings-add-machine",
     title: "设置：添加机器，节点主动接入的一键命令",
@@ -1690,10 +1690,10 @@ export default [
       await n.still();
     },
   },
-  { name: "settings-agents", title: "设置：智能体页，探测结果、进程合用与自定义 ACP 智能体", ...settingsScene("agents") },
+  { name: "settings-agents", title: "设置：智能体页，探测结果、进程合用与自定义 ACP 智能体（有意不同：原生按机器折叠，只看原生一侧）", ...settingsScene("agents") },
   {
     name: "settings-agent-advanced",
-    title: "设置：智能体页，展开第一个智能体的“高级”",
+    title: "设置：智能体页，展开第一个智能体的“高级”（有意不同：原生按机器折叠，只看原生一侧）",
     web: async (w, size) => {
       await settingsScene("agents").web(w, size);
       await w.page.getByRole("button", { name: "高级" }).first().click();
@@ -1707,7 +1707,7 @@ export default [
       await n.still();
     },
   },
-  { name: "settings-workspaces", title: "设置：工作区页", ...settingsScene("workspaces") },
+  { name: "settings-workspaces", title: "设置：工作区页（有意不同：原生按机器折叠，只看原生一侧）", ...settingsScene("workspaces") },
   { name: "settings-archived", title: "设置：归档页", ...settingsScene("archived") },
   {
     name: "search",
