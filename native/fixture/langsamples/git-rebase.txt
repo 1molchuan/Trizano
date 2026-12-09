@@ -1,0 +1,9 @@
+pick 1a2b3c4 feat(native): add the tokenizers
+reword 5d6e7f8 fix(native): colour the keys
+squash 9a0b1c2 test(native): one sample each
+exec go test ./native/app/editor
+break
+
+# Rebase 0e2dd23..9a0b1c2 onto 0e2dd23 (3 commands)
+#
+# p, pick <commit> = use commit

@@ -158,8 +158,17 @@ func LanguageLabel(id string) string {
 // own are the languages MyGo has none of and this package tokenizes, by the
 // picker's id; each is made when first used.
 var own = map[string]func() *editor.Language{
-	"astro": sync.OnceValue(astroLanguage),
-	"cmake": sync.OnceValue(cmakeLanguage),
+	"astro":      sync.OnceValue(astroLanguage),
+	"cmake":      sync.OnceValue(cmakeLanguage),
+	"dotenv":     sync.OnceValue(dotenvLanguage),
+	"systemd":    sync.OnceValue(systemdLanguage),
+	"ssh-config": sync.OnceValue(sshConfigLanguage),
+	"codeowners": sync.OnceValue(codeownersLanguage),
+	"git-commit": sync.OnceValue(gitCommitLanguage),
+	"git-rebase": sync.OnceValue(gitRebaseLanguage),
+	"just":       sync.OnceValue(justLanguage),
+	"nginx":      sync.OnceValue(nginxLanguage),
+	"bat":        sync.OnceValue(batLanguage),
 }
 
 // syntaxOf is the highlighting of a language, nil for plain text: of this

@@ -1,0 +1,15 @@
+@echo off
+REM Build the demo app
+:: another comment
+setlocal
+set NAME=demo
+set /a COUNT=1+2
+if exist build\out.txt (
+  echo Found %NAME% "%COUNT%"
+) else (
+  goto :end
+)
+for %%f in (*.go) do echo %%f >> files.txt
+call :helper %1
+:end
+exit /b 0

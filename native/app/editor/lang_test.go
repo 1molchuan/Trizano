@@ -78,6 +78,139 @@ func TestCMakeHighlighting(t *testing.T) {
 	})
 }
 
+func TestDotenvHighlighting(t *testing.T) {
+	checkLines(t, "dotenv", []string{
+		"# settings",
+		"export PORT=8080",
+		`URL="a ${HOST} b\n"`,
+		"NAME=plain # note",
+	}, [][]mark{
+		{{"settings", editor.TokenComment}},
+		{{"export", editor.TokenKeyword}, {"PORT", editor.TokenVariable}, {"=", editor.TokenOperator}, {"8080", editor.TokenNumber}},
+		{{`"a `, editor.TokenString}, {"HOST", editor.TokenVariable}, {`\n`, editor.TokenEscape}},
+		{{"plain", editor.TokenText}, {"note", editor.TokenComment}},
+	})
+}
+
+func TestSystemdHighlighting(t *testing.T) {
+	checkLines(t, "systemd", []string{
+		"[Service]",
+		"Type=simple",
+		"ExecStart=-/bin/app --port 8080 \\",
+		"  --verbose",
+		"Restart=on-failure",
+		"; comment",
+		"RestartSec=5s",
+	}, [][]mark{
+		{{"[Service]", editor.TokenType}},
+		{{"Type", editor.TokenTag}, {"=", editor.TokenOperator}, {"simple", editor.TokenConstant}},
+		{{"ExecStart", editor.TokenTag}, {"-", editor.TokenOperator}, {"/bin/app", editor.TokenText}},
+		{{"--verbose", editor.TokenText}},
+		{{"on-failure", editor.TokenConstant}},
+		{{"comment", editor.TokenComment}},
+		{{"5s", editor.TokenNumber}},
+	})
+}
+
+func TestSSHConfigHighlighting(t *testing.T) {
+	checkLines(t, "ssh-config", []string{
+		"# hosts",
+		"Host box",
+		"  HostName 10.0.0.1",
+		"  ForwardAgent yes",
+	}, [][]mark{
+		{{"hosts", editor.TokenComment}},
+		{{"Host", editor.TokenKeyword}, {"box", editor.TokenType}},
+		{{"HostName", editor.TokenKeyword}, {"10.0.0.1", editor.TokenNumber}},
+		{{"yes", editor.TokenConstant}},
+	})
+}
+
+func TestCodeownersHighlighting(t *testing.T) {
+	checkLines(t, "codeowners", []string{"# owners", "/docs/ @team me@example.com"}, [][]mark{
+		{{"owners", editor.TokenComment}},
+		{{"/docs/", editor.TokenText}, {"@team", editor.TokenKeyword}, {"me@example.com", editor.TokenKeyword}},
+	})
+}
+
+func TestGitCommitHighlighting(t *testing.T) {
+	checkLines(t, "git-commit", []string{
+		"fix: a subject that is a good deal longer than fifty characters",
+		"",
+		"A body line that is long enough to pass fifty characters, as bodies do.",
+		"# comment",
+		"#\tnew file:   a.go",
+		"#\tdeleted:    b.go",
+		"diff --git a/x b/x",
+		"+added line",
+	}, [][]mark{
+		{{"fix: a subject", editor.TokenText}, {"characters", editor.TokenInvalid}},
+		nil,
+		{{"characters, as bodies", editor.TokenText}},
+		{{"comment", editor.TokenComment}},
+		{{"new file", editor.TokenInserted}},
+		{{"deleted", editor.TokenDeleted}},
+		nil,
+		{{"+added line", editor.TokenInserted}},
+	})
+}
+
+func TestGitRebaseHighlighting(t *testing.T) {
+	checkLines(t, "git-rebase", []string{"pick 1a2b3c4 add things", "exec go test ./...", "# comment"}, [][]mark{
+		{{"pick", editor.TokenConstant}, {"1a2b3c4", editor.TokenConstant}, {"add things", editor.TokenText}},
+		{{"exec", editor.TokenConstant}, {"go", editor.TokenFunction}},
+		{{"comment", editor.TokenComment}},
+	})
+}
+
+func TestJustHighlighting(t *testing.T) {
+	checkLines(t, "just", []string{
+		"# recipes",
+		"version := \"1.2\"",
+		"build target=\"x\": clean",
+		"    cargo build {{target}}",
+		"    #!/bin/sh",
+		"clean:",
+	}, [][]mark{
+		{{"recipes", editor.TokenComment}},
+		{{":=", editor.TokenOperator}, {`"1.2"`, editor.TokenString}},
+		{{"build", editor.TokenFunction}, {"=", editor.TokenOperator}, {`"x"`, editor.TokenString}, {"clean", editor.TokenFunction}},
+		{{"{{target}}", editor.TokenString}},
+		{{"#!/bin/sh", editor.TokenComment}},
+		{{"clean", editor.TokenFunction}},
+	})
+}
+
+func TestNginxHighlighting(t *testing.T) {
+	checkLines(t, "nginx", []string{
+		"# proxy",
+		"server {",
+		"  listen 80;",
+		`  add_header X "a";`,
+		"  location ~ ^/api/ {",
+		"    proxy_pass http://app/$host;",
+	}, [][]mark{
+		{{"proxy", editor.TokenComment}},
+		{{"server", editor.TokenKeyword}},
+		{{"listen", editor.TokenKeyword}, {"80", editor.TokenNumber}},
+		{{"add_header", editor.TokenKeyword}, {`"a"`, editor.TokenString}},
+		{{"location", editor.TokenKeyword}, {"~", editor.TokenOperator}, {"^/api/", editor.TokenRegexp}},
+		{{"proxy_pass", editor.TokenKeyword}, {"$host", editor.TokenVariable}},
+	})
+}
+
+func TestBatHighlighting(t *testing.T) {
+	checkLines(t, "bat", []string{"@echo off", "REM remark", ":: note", "set N=1", `echo "%N%" %1`, "goto :end", ":end"}, [][]mark{
+		{{"@echo", editor.TokenKeyword}},
+		{{"REM", editor.TokenKeyword}, {"remark", editor.TokenComment}},
+		{{"note", editor.TokenComment}},
+		{{"set", editor.TokenKeyword}, {"=", editor.TokenOperator}, {"1", editor.TokenNumber}},
+		{{`"%N%"`, editor.TokenString}, {"%1", editor.TokenVariable}},
+		{{"goto", editor.TokenKeyword}, {":end", editor.TokenKeyword}},
+		{{":end", editor.TokenKeyword}},
+	})
+}
+
 // TestSamplesAreHighlighted: each sample file of the fixture is found by its
 // path as the language its name says, which the picker lists as highlighted,
 // and the highlighting colors something in it.

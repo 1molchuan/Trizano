@@ -1,0 +1,6 @@
+# Owners of the demo app
+* @me
+
+/docs/ @docs-team @me
+*.go @backend/go-team
+/native/ ui@example.com
