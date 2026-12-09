@@ -8,9 +8,12 @@ package picture
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/draw"
 	"image/png"
+	"math"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -20,6 +23,101 @@ import (
 // has drawn it and the GPU holds it, with room for a slow frame. One that shows
 // later, or again after its texture went, is decoded again for it.
 const shownAfter = 2 * time.Second
+
+// Picture is a picture decoded, and the size it has in its file: a bitmap shrunk
+// to a limit on its sides (Open) is smaller than that.
+type Picture struct {
+	Source ui.ImageSource
+	// Width and Height are the size of the picture as it is shown upright, before
+	// it was shrunk.
+	Width, Height int
+}
+
+// Whole is the picture of a source that was not shrunk.
+func Whole(src ui.ImageSource) *Picture {
+	w, h := ui.ImageSize(src)
+	return &Picture{src, int(w), int(h)}
+}
+
+// Shrunk tells whether the picture was shrunk to fit its limit.
+func (p *Picture) Shrunk() bool {
+	w, h := ui.ImageSize(p.Source)
+	return int(w) != p.Width || int(h) != p.Height
+}
+
+// Open decodes an image for being looked at large, as Decode does, but of a
+// bitmap whose long side is over side it makes one whose long side is side, in
+// the shape it has: how much memory it takes follows what is shown, and not the
+// picture, which may be a hundred times larger (see shrink). A side of 0 is no
+// limit. It may run on any goroutine.
+func Open(c *ui.Context, data []byte, side int) (*Picture, error) {
+	if bytes.Contains(data[:min(len(data), 512)], []byte("<svg")) {
+		svg, err := ui.ParseSVG(data)
+		if err != nil {
+			return nil, err
+		}
+		return Whole(svg), nil
+	}
+	bm, w, h, err := decode(data, side)
+	if err != nil {
+		return nil, err
+	}
+	c.Post(func() { c.After(shownAfter, bm.ReleasePixels) })
+	return &Picture{bm, w, h}, nil
+}
+
+// scaledSize is the size of a w×h picture whose long side is side, in its shape,
+// as MyGo shrinks a bitmap (ui.DecodeBitmapScaled).
+func scaledSize(w, h, side int) (int, int) {
+	if w > h {
+		return side, max(h*side/w, 1)
+	}
+	return max(w*side/h, 1), side
+}
+
+// flight is a picture being loaded.
+type flight struct {
+	done chan struct{}
+	pic  *Picture
+	err  error
+}
+
+// flights are the pictures being loaded now, by what loads them: the address and
+// the limit of its sides.
+var flights sync.Map // flightKey → *flight
+
+type flightKey struct {
+	key  string
+	side int
+}
+
+// Load reads the picture that key names with fetch and opens it for side. Of any
+// number of callers that ask for the same key and side while it loads, one reads
+// it and decodes it: the others wait for that, each until its ctx is done. What
+// is loaded is not kept: it is the caller's to keep.
+func Load(ctx context.Context, c *ui.Context, key string, side int, fetch func(context.Context) ([]byte, error)) (*Picture, error) {
+	got, had := flights.LoadOrStore(flightKey{key, side}, &flight{done: make(chan struct{})})
+	f := got.(*flight)
+	if !had {
+		// Detached: it serves everyone who waits, not the caller that came first.
+		go func() {
+			defer flights.Delete(flightKey{key, side})
+			defer close(f.done)
+			data, err := fetch(context.WithoutCancel(ctx))
+			if err != nil {
+				f.err = err
+				return
+			}
+			f.pic, f.err = Open(c, data, side)
+		}()
+	}
+	select {
+	case <-f.done:
+		return f.pic, f.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
 
 // Decode decodes the bytes of an image: an SVG, or a bitmap whose pixels in
 // memory go once it has shown on c's window (ui.Bitmap.ReleasePixels), as the
@@ -53,7 +151,18 @@ const thumbScale = 3
 // goroutine.
 func Thumbnail(c *ui.Context, data []byte, w, h float32) (ui.ImageSource, error) {
 	n := 0
-	if cfg, format, err := image.DecodeConfig(bytes.NewReader(data)); err == nil && format != "jpeg" {
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err == nil && max(cfg.Width, cfg.Height) > thumbShrinkAbove {
+		// So large that decoding it whole is what costs: of a photo of 8000×6000 a
+		// thumbnail needs 1000×750, which the shrinking decode makes of a few
+		// megabytes of memory where this took more than 250.
+		pic, err := Open(c, data, shrunkSide(cfg.Width, cfg.Height, w, h))
+		if err != nil {
+			return nil, err
+		}
+		return pic.Source, nil
+	}
+	if err == nil && format != "jpeg" {
 		n = halvings(cfg.Width, cfg.Height, w, h)
 	}
 	if n == 0 {
@@ -77,6 +186,17 @@ func Thumbnail(c *ui.Context, data []byte, w, h float32) (ui.ImageSource, error)
 		return nil, err
 	}
 	return Decode(c, buf.Bytes())
+}
+
+// thumbShrinkAbove is the long side over which a thumbnail is decoded shrunk,
+// and not whole: where a picture holds more than 64 MB decoded, 4096² pixels.
+const thumbShrinkAbove = 4096
+
+// shrunkSide is the long side of the picture of pw×ph pixels that a thumbnail
+// of w×h DIPs keeps: it halves it as many times as halvings would, evenly or not.
+func shrunkSide(pw, ph int, w, h float32) int {
+	n := int(math.Log2(float64(min(float32(pw)/w, float32(ph)/h) / thumbScale)))
+	return max(pw, ph) >> max(n, 0)
 }
 
 // halvings is how many times a picture of pw×ph pixels halves, its sides

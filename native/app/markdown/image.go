@@ -17,6 +17,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/overlay"
 	pic "github.com/1molchuan/trizano/native/app/picture"
+	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/client"
 	"github.com/1molchuan/trizano/native/state"
@@ -29,7 +30,7 @@ type Preview struct {
 	// page of the web. Image is the image itself where it is at hand
 	// already, which is then not loaded.
 	Src   string
-	Image ui.ImageSource
+	Image *pic.Picture
 	// Title names it, and Subtitle says more under it: its path, its size.
 	Title, Subtitle string
 	// Download is the address it downloads from, "" for nowhere.
@@ -43,12 +44,13 @@ type Lightbox struct {
 	c       *ui.Context
 	act     state.Actions
 	preview *ui.Signal[*Preview]
+	side    *settings.Setting[settings.ImageSide]
 }
 
 // NewLightbox makes the lightbox of the view being made, closed. The images
 // of nodes load through act's hub.
 func NewLightbox(act state.Actions) *Lightbox {
-	l := &Lightbox{c: ui.Current(), act: act, preview: ui.NewSignal[*Preview](nil)}
+	l := &Lightbox{c: ui.Current(), act: act, preview: ui.NewSignal[*Preview](nil), side: settings.Use().IDEPreviewImageSide}
 	l.mount()
 	return l
 }
@@ -148,7 +150,14 @@ func (v *view) picture(p picture) {
 		// The web's broken image, which still opens the lightbox.
 		ui.Text(p.alt).Style(broken).Tooltip("点击放大预览").OnClick(func() { v.box.Show(t) })
 	}, func() {
-		img := ui.NewAsync(nil, func(ctx context.Context, _ struct{}) (ui.ImageSource, error) { return v.box.cached(ctx, src) })
+		side := int(v.box.side.Peek())
+		img := ui.NewAsync(nil, func(ctx context.Context, _ struct{}) (ui.ImageSource, error) {
+			p, err := v.box.cached(ctx, src, side)
+			if err != nil {
+				return nil, err
+			}
+			return p.Source, nil
+		})
 		ui.Box().Style(pictureBox, s.Dynamic(func() s.Attr {
 			w, h := imageSize(img.Get())
 			// As wide as it is, narrowed to the text and to 380 high,
@@ -169,25 +178,32 @@ func imageSize(src ui.ImageSource) (w, h float32) {
 	return src.(*ui.SVG).Size()
 }
 
-// loaded are the images loaded, and loading, by address, which views of
-// them share: a row of a list made again does not load them again.
-var loaded sync.Map // src → *loading
+// loaded are the images loaded, and loading, by address and by the limit of
+// their sides, which views of them share: a row of a list made again does not
+// load them again.
+var loaded sync.Map // loadedKey → *loading
+
+type loadedKey struct {
+	src  string
+	side int
+}
 
 type loading struct {
 	done chan struct{}
-	img  ui.ImageSource
+	img  *pic.Picture
 	err  error
 }
 
 // cached loads the image at src once for the program, unless that failed.
-func (l *Lightbox) cached(ctx context.Context, src string) (ui.ImageSource, error) {
-	got, had := loaded.LoadOrStore(src, &loading{done: make(chan struct{})})
+func (l *Lightbox) cached(ctx context.Context, src string, side int) (*pic.Picture, error) {
+	key := loadedKey{src, side}
+	got, had := loaded.LoadOrStore(key, &loading{done: make(chan struct{})})
 	ld := got.(*loading)
 	if !had {
 		go func() {
-			ld.img, ld.err = l.load(context.Background(), src)
+			ld.img, ld.err = l.load(context.Background(), src, side)
 			if ld.err != nil {
-				loaded.Delete(src)
+				loaded.Delete(key)
 			}
 			close(ld.done)
 		}()
@@ -200,13 +216,10 @@ func (l *Lightbox) cached(ctx context.Context, src string) (ui.ImageSource, erro
 	}
 }
 
-// load loads and decodes the image at src.
-func (l *Lightbox) load(ctx context.Context, src string) (ui.ImageSource, error) {
-	data, err := fetch(ctx, l.act, src)
-	if err != nil {
-		return nil, err
-	}
-	return pic.Decode(l.c, data)
+// load loads and decodes the image at src, shrunk to side on its longest side
+// (0: as it is). Whoever else loads it as it loads shares that (pic.Load).
+func (l *Lightbox) load(ctx context.Context, src string, side int) (*pic.Picture, error) {
+	return pic.Load(ctx, l.c, src, side, func(ctx context.Context) ([]byte, error) { return fetch(ctx, l.act, src) })
 }
 
 // fetch reads what src addresses: a data: URL's bytes, a node's file through
@@ -290,7 +303,7 @@ var (
 
 // shot is what the lightbox loaded: the image, or why it did not.
 type shot struct {
-	img ui.ImageSource
+	img *pic.Picture
 	err error
 }
 
@@ -317,12 +330,14 @@ func (l *Lightbox) mount() {
 				return
 			}
 			got.Set(nil)
+			// What is set when it opens, which an image opened later is shrunk to.
+			side := int(l.side.Peek())
 			go func() {
 				var sh shot
 				if n == 0 {
-					sh.img, sh.err = l.cached(ctx, t.Src)
+					sh.img, sh.err = l.cached(ctx, t.Src, side)
 				} else {
-					sh.img, sh.err = l.load(ctx, retryURL(t.Src, n))
+					sh.img, sh.err = l.load(ctx, retryURL(t.Src, n), side)
 				}
 				c.Post(func() {
 					if ctx.Err() == nil && attempt.Peek() == n {
@@ -357,8 +372,14 @@ func (l *Lightbox) mount() {
 						ui.Text(title).Style(boxTitle)
 						ui.Row().Style(boxSub).Hidden(func() bool { return t.Subtitle == "" && !ok() }).Children(func() {
 							ui.Show(ok, func() {
-								w, h := imageSize(got.Peek().img)
-								ui.Textf("%d × %d", int(w), int(h)).Style(s.NoShrink(true), s.FontFeatures(`"tnum"`))
+								p := got.Peek().img
+								ui.Textf("%d × %d", p.Width, p.Height).Style(s.NoShrink(true), s.FontFeatures(`"tnum"`))
+								if p.Shrunk() {
+									// What it shows and zooms is the shrunk picture.
+									w, h := imageSize(p.Source)
+									ui.Text("·")
+									ui.Text("已缩小显示").Style(s.NoShrink(true)).Tooltip(fmt.Sprintf("放大到 100%% 时看到的是缩小后的 %d × %d", int(w), int(h)))
+								}
 								if t.Subtitle != "" {
 									ui.Text("·")
 								}
@@ -427,8 +448,8 @@ func (l *Lightbox) mount() {
 								})
 							})
 						default:
-							w, h := imageSize(sh.img)
-							img = ui.Image(func() ui.ImageSource { return sh.img }).Fit(ui.Contain).Label(t.Title).Style(shown, s.Height(s.Auto), s.AspectRatio(w/h), s.Dynamic(func() s.Attr {
+							w, h := imageSize(sh.img.Source)
+							img = ui.Image(func() ui.ImageSource { return sh.img.Source }).Fit(ui.Contain).Label(t.Title).Style(shown, s.Height(s.Auto), s.AspectRatio(w/h), s.Dynamic(func() s.Attr {
 								z := zoom.Get()
 								if fitted(z) {
 									// max-h-[76vh] max-w-full, at most its own size.

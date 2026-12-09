@@ -177,7 +177,7 @@ func TestDeleteAsksUndoesAndNeedNotAsk(t *testing.T) {
 	r.open("src/main.go")
 	r.menu("docs", "删除")
 	r.has("把「docs」移到回收区？", true)
-	r.has("包含 9 项，7 天内可恢复。", true)
+	r.has("包含 10 项，7 天内可恢复。", true)
 	r.tt.Key(0, ui.KeyEscape)
 	r.settle()
 	r.element("docs")
