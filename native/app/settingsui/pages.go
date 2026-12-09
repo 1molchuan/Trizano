@@ -58,6 +58,7 @@ func ide(p *page) {
 	})
 	p.discardBackup()
 	p.languageServices()
+	p.snippets()
 }
 
 // The shortcuts' groups in order, and where each works.
