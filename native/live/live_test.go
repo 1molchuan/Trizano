@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -595,4 +596,30 @@ func TestWatchedTimelinesSurvive(t *testing.T) {
 	until(t, tt, func() bool {
 		return h.viewsOf("s3") > before[0] && h.viewsOf("s4") > before[1] && h.viewsOf("s5") > before[2] && loaded(3) && loaded(4) && loaded(5)
 	})
+}
+
+func TestTrimForgetsKeptTimelinesAndWatchingLoadsThemAgain(t *testing.T) {
+	_, tt, m, act := start(t)
+	k := func(i int) state.SessionKey { return state.SessionKey{Node: "n1", Session: fmt.Sprintf("s%d", i)} }
+	loaded := func(i int) bool { return m.Timeline(k(i)).Loaded.Peek() }
+	ids := func(i int) (out []string) {
+		for _, it := range m.Timeline(k(i)).Items.Peek() {
+			out = append(out, it.ID)
+		}
+		return out
+	}
+	release := act.Watch(k(1))
+	defer act.Watch(k(2))()
+	until(t, tt, func() bool { return loaded(1) && loaded(2) })
+	before := ids(1)
+	release()
+	act.(Trimmer).Trim()
+	if loaded(1) || !loaded(2) {
+		t.Fatalf("after Trim s1 loaded %v, s2 %v; want the kept one gone and the watched one kept", loaded(1), loaded(2))
+	}
+	defer act.Watch(k(1))()
+	until(t, tt, func() bool { return loaded(1) })
+	if after := ids(1); !slices.Equal(after, before) {
+		t.Errorf("items after loading again %v, before %v", after, before)
+	}
 }

@@ -20,9 +20,11 @@ import (
 
 	"github.com/1molchuan/trizano/native/app"
 	"github.com/1molchuan/trizano/native/app/connect"
+	"github.com/1molchuan/trizano/native/app/diag"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/panes"
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/shell"
 	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -76,6 +78,12 @@ func (h *Handle) SetHub(hub *client.Hub) { h.c.Post(func() { h.hub.Set(hub) }) }
 // place of the screen that pairs with one; "" brings the screen back.
 func (h *Handle) Status(text string) { h.c.Post(func() { h.status.Set(text) }) }
 
+// Away tells that the shell has hidden the window, as closing it does, or shown
+// it again. The window learns it no other way: a hidden window is not one that
+// c.WindowHidden reports, which is a minimized one (on Windows and Linux), or
+// one nothing of shows.
+func (h *Handle) Away(away bool) { h.c.Post(func() { screen.SetAway(h.c, away) }) }
+
 // OpenTerminal shows the terminal, a node's terminal by its id, in a window of
 // its own, or brings the one it has to the front.
 func (h *Handle) OpenTerminal(node, terminal string) {
@@ -111,6 +119,7 @@ func (p *Program) view() {
 	}
 	c := ui.Current()
 	h := &Handle{c: c, n: nav.Use(), hub: ui.NewSignalFunc(p.Saved(), nil), status: ui.NewSignal(""), pops: &popouts{wins: map[[2]string]popup{}}}
+	diag.Source("popouts", func() any { return len(h.pops.wins) })
 	if p.Host != nil {
 		p.Host.Opened(h)
 		ui.WatchFunc(func() Summary { return SummaryOf(m) }, func(s, _ Summary) { p.Host.Summary(s) }, Summary.Equal)
@@ -125,6 +134,7 @@ func (p *Program) view() {
 		}
 		setHub(hub)
 		act := live.Start(m, hub)
+		trimWhenHidden(c, act.(live.Trimmer).Trim)
 		h.pops.open = openWindow(p.Popout, m, act)
 		// The terminals' windows show what this hub's events tell, and go
 		// with it: as the window turns to another hub, or is signed out.
@@ -151,6 +161,7 @@ func Main(options mygo.WindowOptions, p *Program) {
 
 // Prepare does what a program does before its window exists.
 func Prepare() {
+	tuneGC()
 	mygo.App.SetLanguages(theme.Locale)
 	registerScheme()
 }

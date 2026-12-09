@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
@@ -178,7 +179,7 @@ func (g *Git) Watch(key Key, poll bool) *Tree {
 
 	// The window came back: being active again and being shown again both say
 	// so, and one fetch answers both.
-	active, hidden := g.c.WindowActive(), g.c.WindowHidden()
+	active, hidden := g.c.WindowActive(), screen.Hidden(g.c)
 	back := func(on bool) {
 		if on {
 			g.loadAll()

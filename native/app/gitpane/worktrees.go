@@ -16,6 +16,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/panes"
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/sidebar"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
@@ -95,7 +96,7 @@ func infos(m *state.App, node string) []*nodev1.Session {
 // whenBack calls fn as the window comes back to the front or into sight.
 func whenBack(fn func()) {
 	c := ui.Current()
-	active, hidden := c.WindowActive(), c.WindowHidden()
+	active, hidden := c.WindowActive(), screen.Hidden(c)
 	first := true
 	ui.Watch(func() bool { return active.Get() && !hidden.Get() }, func(on, _ bool) {
 		if on && !first {

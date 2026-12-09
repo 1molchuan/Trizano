@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/diag"
 	"github.com/1molchuan/trizano/native/app/fuzzy"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
@@ -17,6 +19,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/settingsui/sections"
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -135,13 +138,30 @@ func (p *palette) generalItems() []*item {
 	if dark {
 		themeItem.title, themeItem.icon, themeItem.run = "切换到浅色", svg(icon.Sun), func() { theme.Current().Mode.Set(theme.Light) }
 	}
-	return []*item{
+	out := []*item{
 		{id: "session-new", title: "新会话", icon: svg(icon.SquarePen), keys: keys.KeysOf(keys.SessionNew), run: p.startSession},
 		{id: "machines-overview", title: "机器节点总览", keywords: []string{"服务器", "探针", "拓扑", "遥测"}, icon: svg(icon.Server), run: func() { p.n.Go(nav.Route{Page: nav.Machines}) }},
 		commandItem(keys.SettingsOpen, "打开设置", icon.Settings2, "偏好", "选项"),
 		commandItem(keys.ShortcutsShow, "快捷键", icon.Keyboard),
 		themeItem,
 	}
+	if diag.Enabled() {
+		out = append(out, p.memoryReport())
+	}
+	return out
+}
+
+// memoryReport is the item that writes the memory report, which a desktop
+// program with a data folder offers.
+func (p *palette) memoryReport() *item {
+	return &item{id: "diag-memory", title: "导出内存报告", icon: svg(icon.MemoryStick), keywords: []string{"内存", "诊断", "memory", "diagnostics"}, run: func() {
+		dir, err := diag.Export()
+		if err != nil {
+			p.m.Report(err)
+			return
+		}
+		toast.Show(p.c, toast.Toast{Title: "内存报告已保存", Description: dir, Duration: 15 * time.Second})
+	}}
 }
 
 // startSession goes to a new session in the workspace of the one shown

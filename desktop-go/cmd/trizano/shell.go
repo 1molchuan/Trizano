@@ -40,6 +40,7 @@ type window interface {
 	Status(string)
 	OpenSession(state.SessionKey)
 	OpenTerminal(node, terminal string)
+	Away(bool)
 }
 
 type shell struct {
@@ -144,6 +145,17 @@ func (s *shell) opened(w *desktop.Handle) {
 	s.attach(w)
 	if s.plan.kind == localMode {
 		go s.enterLocal()
+	}
+}
+
+// away tells the window, once it has its view, that the shell hid it or showed
+// it again.
+func (s *shell) away(away bool) {
+	s.mu.Lock()
+	w := s.window
+	s.mu.Unlock()
+	if w != nil {
+		w.Away(away)
 	}
 }
 

@@ -148,6 +148,9 @@ func For(m *state.App) *Models {
 	return pools[m]
 }
 
+// Len is how many files the pool holds.
+func (p *Models) Len() int { return len(p.entries) }
+
 // Close drops a file's buffer, and what was not saved of it, from every
 // window's pool: for the panes, as no tab holds the file any more.
 func Close(wsKey, path string) {

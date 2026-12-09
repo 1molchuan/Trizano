@@ -27,6 +27,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -280,7 +281,7 @@ func (h *Health) Poll(n *state.Node) *Entry {
 		}
 	})
 	// The first of the views polling the node polls as the window shows again.
-	ui.Watch(h.c.WindowHidden().Get, func(hide, was bool) {
+	ui.Watch(screen.Hidden(h.c).Get, func(hide, was bool) {
 		if was && !hide && len(e.pollers) > 0 && e.pollers[0] == me {
 			e.restartPolls()
 		}
@@ -295,7 +296,7 @@ func (e *Entry) restartPolls() {
 	}
 	var tick func()
 	tick = func() {
-		if !e.h.c.WindowHidden().Peek() {
+		if !screen.Hidden(e.h.c).Peek() {
 			e.poll()
 		}
 		e.stopTick = e.h.c.After(pollEvery, tick)

@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/nav"
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -57,7 +58,7 @@ func View(m *state.App, act state.Actions, hooks Hooks) {
 	c := ui.Current()
 	n, set := nav.Use(), settings.Use()
 	e := newEnv(c)
-	active, hidden := c.WindowActive(), c.WindowHidden()
+	active, hidden := c.WindowActive(), screen.Hidden(c)
 	// shown are the system notifications on screen, by session.
 	shown := map[state.SessionKey]func(){}
 	dismiss := func(key state.SessionKey) {

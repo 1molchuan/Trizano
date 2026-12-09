@@ -19,6 +19,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/panes"
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
 )
@@ -430,7 +431,7 @@ func (v *largeView) follow() {
 	var tick func()
 	tick = func() {
 		stop := v.c.After(followEvery, func() {
-			if !v.c.WindowHidden().Peek() {
+			if !screen.Hidden(v.c).Peek() {
 				v.poll()
 			}
 			tick()

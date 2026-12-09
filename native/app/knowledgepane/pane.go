@@ -24,6 +24,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/app/panes"
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
@@ -210,7 +211,7 @@ func newShell(m *state.App, act state.Actions, h Hooks, node string, ws func() *
 		return knowledge.ResolveSearchTab(sh.tab.Get(), sh.found.Get().Counts, sh.query.Get())
 	}, func(t, _ knowledge.Tab) { sh.tab.Set(t) })
 	// The plans load again every 10 s while they show.
-	away := c.WindowHidden()
+	away := screen.Hidden(c)
 	ui.Show(func() bool { return visible() && sh.tab.Get() == knowledge.Plans && !sh.readOnly.Get() && !away.Get() }, func() {
 		var stop func()
 		var tick func()
