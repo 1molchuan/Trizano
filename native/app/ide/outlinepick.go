@@ -142,7 +142,11 @@ func (o *outlineState) dialog(backdrop, panel ui.Element) {
 			ui.Column().Style(gotoNone).Children(func() { ui.Text("没有匹配的"+what).Style(s.TextColor(s.Palette.TextMuted), theme.TextSM) })
 		}, func() {
 			list = ui.List(picks, func(p *pick) string { return p.anchor }, func(p *pick, row ui.ListRow) {
-				ui.Row().Label(p.name).Style(gotoRow, s.PaddingLeft(float32(10+p.depth*outlineIndent)), s.When(func() bool { return chosen.Is(row.Index()) }, s.Background(s.Palette.SurfaceHover))).
+				label := p.name
+				if p.parent != "" {
+					label += " · " + p.parent
+				}
+				ui.Row().Label(label).Style(gotoRow, s.PaddingLeft(float32(10+p.depth*outlineIndent)), s.When(func() bool { return chosen.Is(row.Index()) }, s.Background(s.Palette.SurfaceHover))).
 					OnClick(func() { choose(p) }).OnPointerMove(func(float32, float32) { active.Set(row.Index()) }).Children(func() {
 					if p.symbol != 0 {
 						icon.Of(editor.SymbolIcon(p.symbol), 16).Style(outlineKind)

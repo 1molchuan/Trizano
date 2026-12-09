@@ -176,7 +176,7 @@ func (ls *session) codeActions() {
 			return "显示代码操作 (" + keys.Label(k) + ")"
 		}
 		return "显示代码操作"
-	}).KeepFocus().PassThrough(func() bool { return a.bulb.Get() == 0 }).
+	}).KeepFocus().PassThrough(func() bool { return a.bulb.Get() == 0 }).AccessHidden(func() bool { return a.bulb.Get() == 0 }).
 		Style(bulbBox, s.Top(func() s.Length { return s.Px(a.top.Get()) }), s.When(func() bool { return a.bulb.Get() == 0 }, bulbOff)).Children(func() {
 		icon.Of(icon.Lightbulb, 14).Style(s.TextColor(func() s.Color {
 			if a.bulb.Get() == 2 {

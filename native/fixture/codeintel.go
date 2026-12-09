@@ -14,8 +14,8 @@ import (
 )
 
 // The language servers' outlines and code actions, as gopls gives them for
-// Go. A document's symbols are its types (their fields inside), functions,
-// methods (inside their type), constants and variables. Its code actions on
+// Go. A document's symbols are its types (their fields and methods inside,
+// a type spanning its methods), functions, constants and variables. Its code actions on
 // a line with an ERROR are the quick fixes "Replace ERROR with OK"
 // (preferred) and "Fix ERROR in every file", which also writes the other Go
 // files of the workspace with an ERROR, but one with a STALE, which it says
@@ -89,7 +89,10 @@ func goSymbols(text string) []*nodev1.DocumentSymbol {
 			types[name] = t
 			top = append(top, t)
 		case m != nil && types[m[1]] != nil:
-			types[m[1]].Children = append(types[m[1]].Children, symbol(m[2], 6, i, strings.Index(l, m[2]+"("), end(i)))
+			// A method goes in its type, which spans it.
+			t := types[m[1]]
+			t.Children = append(t.Children, symbol(m[2], 6, i, strings.Index(l, m[2]+"("), end(i)))
+			t.Range.End = t.Children[len(t.Children)-1].Range.End
 		case m != nil:
 			top = append(top, symbol(m[2], 12, i, 5, end(i)))
 		case declLine.MatchString(l):
