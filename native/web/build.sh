@@ -12,19 +12,15 @@ tags=mygo_nodownload,mygo_noinspector
 if [ "${1-}" = --parity ]; then
 	tags=mygo_nodownload,parity
 fi
-# mermaid's build, from the web client's node_modules: the page loads it as
-# the first diagram asks for it (app/markdown/mermaid_js.go), and desktop
-# builds embed it for the child that renders diagrams
-# (desktop/mermaid_other.go).
+# What the desktop program embeds, in place (prepare-embeds.sh), then the
+# browser build's own copies of it.
+web/prepare-embeds.sh
 mermaid=../web/node_modules/mermaid/dist/mermaid.min.js
-mkdir -p web/dist/vendor desktop/mermaid/vendor
+mkdir -p web/dist/vendor
 cp "$mermaid" web/dist/vendor/
-cp "$mermaid" desktop/mermaid/vendor/
-# The Word document page's libraries, from the same: the desktop program embeds
-# them (web/embed), and the hub serves them beside the browser build.
-docx=$(cd ../web/node_modules/docx-preview && pwd -P)
+# The Word document page's libraries: the hub serves them beside the browser
+# build.
 mkdir -p web/dist/embed/vendor
-cp "$docx/dist/docx-preview.min.js" "$docx/../jszip/dist/jszip.min.js" web/embed/vendor/
 cp web/embed/docx.html web/dist/embed/
 cp web/embed/vendor/docx-preview.min.js web/embed/vendor/jszip.min.js web/dist/embed/vendor/
 GOOS=js GOARCH=wasm go build -trimpath -tags "$tags" \

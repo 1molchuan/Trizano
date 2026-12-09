@@ -3,7 +3,7 @@ name: Desktop (MyGo)
 on:
   push:
     branches: [main]
-    paths: ["desktop-go/**", ".github/workflows/desktop-go.yml"]
+    paths: ["desktop-go/**", "native/**", ".github/workflows/desktop-go.yml"]
   workflow_dispatch:
     inputs:
       version:
@@ -41,6 +41,7 @@ jobs:
           go-version-file: desktop-go/go.mod
           cache-dependency-path: |
             server/go.sum
+            native/go.sum
             desktop-go/go.sum
 
       - name: Install NSIS for Windows installer
@@ -48,10 +49,25 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y nsis
 
-      - name: Install workspace dependencies and build Web UI
+      # The in-process hub embeds the web client and the native client's
+      # browser build (served at /native/), and the desktop program embeds
+      # mermaid and the Word page's libraries from the web client's
+      # node_modules, which native-web puts in place.
+      - name: Install workspace dependencies and build the web clients
         run: |
           pnpm install --frozen-lockfile
-          pnpm --filter @trizano/web build
+          make native-web
+
+      - name: Vet and test native
+        working-directory: native
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go vet ./...
+          GOOS=windows go vet ./...
+          GOOS=darwin go vet ./...
+          GOOS=js GOARCH=wasm go vet ./...
+          go test ./...
 
       - name: Vet and test desktop-go
         working-directory: desktop-go
@@ -109,12 +125,17 @@ jobs:
           go-version-file: desktop-go/go.mod
           cache-dependency-path: |
             server/go.sum
+            native/go.sum
             desktop-go/go.sum
 
-      - name: Install workspace dependencies and build Web UI
+      # The in-process hub embeds the web client and the native client's
+      # browser build (served at /native/), and the desktop program embeds
+      # mermaid and the Word page's libraries from the web client's
+      # node_modules, which native-web puts in place.
+      - name: Install workspace dependencies and build the web clients
         run: |
           pnpm install --frozen-lockfile
-          pnpm --filter @trizano/web build
+          make native-web
 
       - name: Build macOS app and DMG
         env:
