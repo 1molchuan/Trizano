@@ -43,6 +43,7 @@ const (
 	PaletteToggle  Command = "palette.toggle"
 	FilePicker     Command = "file.picker"
 	FileSave       Command = "file.save"
+	FileSaveAll    Command = "file.saveAll"
 	FileRun        Command = "file.run"
 	SettingsOpen   Command = "settings.open"
 	ShortcutsShow  Command = "shortcuts.show"
@@ -124,6 +125,7 @@ var Bindings = []Binding{
 	{SplitDown, "mod+alt+shift+d", "向下分屏", "窗格", NotTerminal},
 	{SplitClose, "mod+alt+x", "关闭当前面板", "窗格", NotTerminal},
 	{FileSave, "mod+s", "保存当前文件", "窗格", NotTerminal},
+	{FileSaveAll, "mod+alt+s", "保存全部文件", "窗格", NotTerminal},
 	{FileRun, "mod+r", "运行当前文件脚本", "窗格", NotTerminal},
 	{ComposerModel, "mod+shift+m", "模型选择器", "输入框", NotTerminal},
 	{ComposerMode, "mod+shift+a", "权限模式", "输入框", NotTerminal},

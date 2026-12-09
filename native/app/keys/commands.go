@@ -59,7 +59,7 @@ type IdeContext struct {
 
 // IdeActions are what the IDE's commands do.
 type IdeActions struct {
-	NewFile, OpenProject, OpenFolder, SaveFile, CloseTab, CloseAllTabs func()
+	NewFile, OpenProject, OpenFolder, SaveFile, SaveAllFiles, CloseTab, CloseAllTabs func()
 	// EditorAction runs an action of the editor, by its Monaco id.
 	EditorAction                                               func(id string)
 	OpenPalette                                                func()
@@ -99,6 +99,7 @@ func IdeCommands(ctx IdeContext) []IdeCommand {
 		{ID: "file.openProject", Menu: "file", Group: 1, Title: "打开项目…", Keywords: []string{"切换项目", "工作区", "open"}, Run: a.OpenProject},
 		{ID: "file.openFolder", Menu: "file", Group: 1, Title: "打开文件夹…", Keywords: []string{"添加工作区", "新建工作区", "folder", "workspace"}, Run: a.OpenFolder},
 		{ID: "file.save", Menu: "file", Group: 2, Title: "保存", Keys: KeysOf(FileSave), Keywords: []string{"save"}, Disabled: noEditor, Run: a.SaveFile},
+		{ID: "file.saveAll", Menu: "file", Group: 2, Title: "全部保存", Keys: KeysOf(FileSaveAll), Keywords: []string{"save all", "保存全部"}, Disabled: noWorkspace, Run: a.SaveAllFiles},
 		{ID: "file.closeTab", Menu: "file", Group: 3, Title: "关闭当前标签", Keywords: []string{"close", "tab"}, Disabled: !ctx.HasActiveTab, Run: a.CloseTab},
 		{ID: "file.closeAllTabs", Menu: "file", Group: 3, Title: "关闭全部标签", Keywords: []string{"close all"}, Disabled: ctx.TabCount == 0, Run: a.CloseAllTabs},
 

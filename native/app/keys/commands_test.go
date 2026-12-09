@@ -18,7 +18,7 @@ func context(c *calls) IdeContext {
 	return IdeContext{
 		HasWorkspace: true, HasActiveTab: true, HasEditor: true, TabCount: 2, CanBack: true, Sidebar: true, Aux: true,
 		Actions: IdeActions{
-			NewFile: nop, OpenProject: nop, OpenFolder: nop, SaveFile: nop, CloseTab: nop, CloseAllTabs: nop,
+			NewFile: nop, OpenProject: nop, OpenFolder: nop, SaveFile: nop, SaveAllFiles: nop, CloseTab: nop, CloseAllTabs: nop,
 			EditorAction: func(id string) { c.editor = append(c.editor, id) }, OpenPalette: nop, ShowView: func(IdeView) {},
 			ToggleSidebar: nop, TogglePanel: nop, ToggleAux: nop, ToggleCodeWrap: nop, ToggleMinimap: nop, ToggleMarkdownPreview: nop,
 			NavBack: nop, NavForward: nop, OpenFilePicker: nop,

@@ -825,7 +825,7 @@ func TestCloseAllTabsAsksOnce(t *testing.T) {
 	}
 	r.click("文件")
 	r.click("关闭全部标签")
-	r.has("放弃 2 个文件的未保存修改并关闭全部标签？", true)
+	r.has("是否保存 2 个文件的修改？", true)
 	r.tt.Key(0, ui.KeyEscape)
 	r.settle()
 	if n := len(r.ps.Files(trizanoWs).Tabs); n != 2 {
@@ -833,7 +833,7 @@ func TestCloseAllTabsAsksOnce(t *testing.T) {
 	}
 	r.click("文件")
 	r.click("关闭全部标签")
-	r.click("全部放弃并关闭")
+	r.click("全部放弃")
 	if n := len(r.ps.Files(trizanoWs).Tabs); n != 0 {
 		t.Errorf("%d tabs are left", n)
 	}

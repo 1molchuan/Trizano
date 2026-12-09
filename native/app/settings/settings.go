@@ -48,6 +48,8 @@
 //	ideMenuBarVisibility → IDEMenuBarVisibility
 //	ideAuxDefaultVisible → IDEAuxDefaultVisible
 //	idePanelDefaultVisible → IDEPanelDefaultVisible
+//	ideCloseUnsaved → IDECloseUnsaved (the web has no such setting: what
+//	closing a tab with unsaved edits does)
 //	editor → Editor                        editorHosts → EditorHosts
 //
 // lib/prefs.ts, which remembers per node what a new session was last started
@@ -89,6 +91,7 @@ type (
 	ActivityBarLocation string
 	SideBarLocation     string
 	MenuBarVisibility   string
+	CloseUnsaved        string
 	Editor              string
 	// Scrollback is the lines a terminal keeps.
 	Scrollback int
@@ -138,6 +141,10 @@ const (
 	MenuClassic MenuBarVisibility = "classic"
 	MenuCompact MenuBarVisibility = "compact"
 	MenuHidden  MenuBarVisibility = "hidden"
+
+	CloseAsk     CloseUnsaved = "ask"
+	CloseSave    CloseUnsaved = "save"
+	CloseDiscard CloseUnsaved = "discard"
 
 	EditorVSCode         Editor = "vscode"
 	EditorCursor         Editor = "cursor"
@@ -260,6 +267,7 @@ type Settings struct {
 	IDEMenuBarVisibility   *Setting[MenuBarVisibility]
 	IDEAuxDefaultVisible   *Setting[bool]
 	IDEPanelDefaultVisible *Setting[bool]
+	IDECloseUnsaved        *Setting[CloseUnsaved]
 	// Editor is the editor "open in editor" starts.
 	Editor *Setting[Editor]
 	// EditorHosts maps a node id to the host name this device's ssh config
@@ -337,6 +345,7 @@ func New(st *store.Store) *Settings {
 	s.IDEMenuBarVisibility = add(s, "ideMenuBarVisibility", MenuClassic, MenuClassic, MenuCompact, MenuHidden)
 	s.IDEAuxDefaultVisible = add(s, "ideAuxDefaultVisible", true)
 	s.IDEPanelDefaultVisible = add(s, "idePanelDefaultVisible", false)
+	s.IDECloseUnsaved = add(s, "ideCloseUnsaved", CloseAsk, CloseAsk, CloseSave, CloseDiscard)
 	s.Editor = add(s, "editor", EditorVSCode, EditorVSCode, EditorCursor, EditorWindsurf, EditorVSCodeInsiders, EditorZed)
 	s.EditorHosts = declare(s, "editorHosts", map[string]string{}, maps.Equal)
 

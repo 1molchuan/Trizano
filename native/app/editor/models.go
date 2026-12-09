@@ -452,3 +452,52 @@ func (p *Models) saveSettings(e *Entry, done func(error)) {
 	p.emit()
 	done(nil)
 }
+
+// SavePaths saves those of a workspace's files in paths that have unsaved
+// edits, and SaveAll every file of the pool that has: done gets, once every
+// write ended, the paths still unsaved (a conflict with the disk, or a write
+// that failed), sorted, and the first error that was no conflict.
+func (p *Models) SavePaths(wsKey string, paths []string, done func(unsaved []string, err error)) {
+	var es []*Entry
+	for _, path := range paths {
+		if e := p.entries[modelKey(wsKey, path)]; e != nil && e.dirty {
+			es = append(es, e)
+		}
+	}
+	p.saveEach(es, done)
+}
+
+// SaveAll is SavePaths for every file with unsaved edits.
+func (p *Models) SaveAll(done func(unsaved []string, err error)) {
+	var es []*Entry
+	for _, e := range p.entries {
+		if e.dirty {
+			es = append(es, e)
+		}
+	}
+	p.saveEach(es, done)
+}
+
+func (p *Models) saveEach(es []*Entry, done func(unsaved []string, err error)) {
+	if len(es) == 0 {
+		done(nil, nil)
+		return
+	}
+	pending := len(es)
+	var left []string
+	var first error
+	for _, e := range es {
+		p.save(e, false, e.sentEncoding(), func(err error) {
+			if first == nil {
+				first = err
+			}
+			if e.dirty {
+				left = append(left, e.Path)
+			}
+			if pending--; pending == 0 {
+				slices.Sort(left)
+				done(left, first)
+			}
+		})
+	}
+}

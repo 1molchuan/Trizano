@@ -6,9 +6,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/icon"
-	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline/worklog"
@@ -172,66 +170,9 @@ func (pn *pane) tab(path string) ui.Element {
 	return row
 }
 
-// closeTabs closes the tabs of paths one after the other, asking first
-// about each with unsaved edits; one not discarded stops the rest.
+// closeTabs closes the tabs of paths, asking first about those with unsaved
+// edits (CloseTabs).
 func (pn *pane) closeTabs(paths []string) { CloseTabs(pn.c, pn.ed, pn.ps, pn.wsKey, paths) }
-
-// CloseTabs closes the tabs of a workspace's files one after the other,
-// asking first about each with unsaved edits (closeFileTab); one not
-// discarded stops the rest.
-func CloseTabs(c *ui.Context, ed *editor.Models, ps *layout.Panes, wsKey string, paths []string) {
-	if len(paths) == 0 {
-		return
-	}
-	path, rest := paths[0], paths[1:]
-	close := func() {
-		if !IsExternal(path) {
-			ed.Close(wsKey, path)
-		}
-		ps.CloseFile(wsKey, path)
-		CloseTabs(c, ed, ps, wsKey, rest)
-	}
-	if IsExternal(path) || !slices.Contains(ed.DirtyPaths(wsKey), path) {
-		close()
-		return
-	}
-	toast.Confirm(c, toast.Request{Title: "放弃对「" + baseName(path) + "」的未保存修改？", Description: "关闭标签页后，未保存的编辑内容将会丢失。",
-		Action: "放弃并关闭", Destructive: true}, func(yes bool) {
-		if yes {
-			close()
-		}
-	})
-}
-
-// CloseAllTabs closes every tab of a workspace's files, asking once for all
-// the unsaved edits they hold, not about each (closeAllFileTabs).
-func CloseAllTabs(c *ui.Context, ed *editor.Models, ps *layout.Panes, wsKey string) {
-	tabs := slices.Clone(ps.Files(wsKey).Tabs)
-	dirty := 0
-	for _, path := range tabs {
-		if !IsExternal(path) && slices.Contains(ed.DirtyPaths(wsKey), path) {
-			dirty++
-		}
-	}
-	closeAll := func() {
-		for _, path := range tabs {
-			if !IsExternal(path) {
-				ed.Close(wsKey, path)
-			}
-			ps.CloseFile(wsKey, path)
-		}
-	}
-	if dirty == 0 {
-		closeAll()
-		return
-	}
-	toast.Confirm(c, toast.Request{Title: "放弃 " + itoa(dirty) + " 个文件的未保存修改并关闭全部标签？", Description: "关闭后，未保存的编辑内容将会丢失。",
-		Action: "全部放弃并关闭", Destructive: true}, func(yes bool) {
-		if yes {
-			closeAll()
-		}
-	})
-}
 
 // save saves the file; a conflict with the disk the editor shows itself.
 func (pn *pane) save(path string) {
