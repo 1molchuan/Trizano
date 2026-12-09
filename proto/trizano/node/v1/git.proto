@@ -24,7 +24,24 @@ service GitService {
   rpc UnstageFiles(UnstageFilesRequest) returns (UnstageFilesResponse);
   rpc DiscardFiles(DiscardFilesRequest) returns (DiscardFilesResponse);
   rpc CommitChanges(CommitChangesRequest) returns (CommitChangesResponse);
+  // Fails with ABORTED while another fetch, pull or push of the repository
+  // runs, and with a GitRemoteFailure detail when the remote cannot be reached
+  // or refuses the node's credentials.
   rpc PushBranch(PushBranchRequest) returns (PushBranchResponse);
+  // git fetch --prune: reads the remote and moves the remote-tracking
+  // branches, never the work tree, so no session guard applies. Fails with
+  // ABORTED while another fetch, pull or push of the repository runs,
+  // DEADLINE_EXCEEDED after 60 seconds, and with a GitRemoteFailure detail
+  // when the remote cannot be reached or refuses the node's credentials.
+  rpc FetchRemote(FetchRemoteRequest) returns (FetchRemoteResponse);
+  // git pull --ff-only: moves the branch to its upstream when that is ahead,
+  // and never merges or rebases. Fails with FAILED_PRECONDITION while a
+  // session of the work tree runs a turn, without an upstream, and when local
+  // changes would be overwritten; with ABORTED when the branch has diverged
+  // from its upstream or another remote operation of the repository runs;
+  // and with a GitRemoteFailure detail when the remote cannot be reached or
+  // refuses the node's credentials.
+  rpc PullBranch(PullBranchRequest) returns (PullBranchResponse);
   // The work trees of the workspace's repository.
   rpc ListWorktrees(ListWorktreesRequest) returns (ListWorktreesResponse);
   // Removes a linked work tree. Fails with FAILED_PRECONDITION for the main
@@ -258,6 +275,49 @@ message PushBranchRequest {
 message PushBranchResponse {
   string output = 1;
   GitStatus status = 2;
+}
+
+message FetchRemoteRequest {
+  string workspace = 1;
+  // A configured remote. Empty fetches the branch's upstream remote, else
+  // origin, as git does.
+  string remote = 2;
+  string worktree = 3;
+}
+
+message FetchRemoteResponse {
+  GitStatus status = 1;
+}
+
+message PullBranchRequest {
+  string workspace = 1;
+  string worktree = 2;
+}
+
+message PullBranchResponse {
+  // What git printed on its standard output.
+  string output = 1;
+  GitStatus status = 2;
+}
+
+// GitRemoteFailure is the error detail of a fetch, pull or push that failed
+// talking to the remote. Failures of any other kind carry none.
+message GitRemoteFailure {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    // The remote wants credentials the node has none for. The node never
+    // prompts, so only a terminal can sign in.
+    KIND_AUTH = 1;
+    // ssh does not know or no longer trusts the remote's host key.
+    KIND_HOST_KEY = 2;
+    // The remote could not be reached.
+    KIND_NETWORK = 3;
+  }
+  Kind kind = 1;
+  // For KIND_AUTH and KIND_HOST_KEY: the command that repeats the operation,
+  // to run in a terminal of the node where git can ask the person. Empty
+  // otherwise.
+  string terminal_command = 2;
 }
 
 message Worktree {

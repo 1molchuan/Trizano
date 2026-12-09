@@ -44,6 +44,10 @@ const (
 	GitServiceCommitChangesProcedure = "/trizano.node.v1.GitService/CommitChanges"
 	// GitServicePushBranchProcedure is the procedure name of the GitService's PushBranch RPC.
 	GitServicePushBranchProcedure = "/trizano.node.v1.GitService/PushBranch"
+	// GitServiceFetchRemoteProcedure is the procedure name of the GitService's FetchRemote RPC.
+	GitServiceFetchRemoteProcedure = "/trizano.node.v1.GitService/FetchRemote"
+	// GitServicePullBranchProcedure is the procedure name of the GitService's PullBranch RPC.
+	GitServicePullBranchProcedure = "/trizano.node.v1.GitService/PullBranch"
 	// GitServiceListWorktreesProcedure is the procedure name of the GitService's ListWorktrees RPC.
 	GitServiceListWorktreesProcedure = "/trizano.node.v1.GitService/ListWorktrees"
 	// GitServiceRemoveWorktreeProcedure is the procedure name of the GitService's RemoveWorktree RPC.
@@ -128,6 +132,20 @@ var (
 			Procedure:  GitServicePushBranchProcedure,
 		}
 	})
+	gitServiceFetchRemoteSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("FetchRemote"),
+			Procedure:  GitServiceFetchRemoteProcedure,
+		}
+	})
+	gitServicePullBranchSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("PullBranch"),
+			Procedure:  GitServicePullBranchProcedure,
+		}
+	})
 	gitServiceListWorktreesSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -178,7 +196,24 @@ type GitServiceClient interface {
 	UnstageFiles(context.Context, *v1.UnstageFilesRequest) (*v1.UnstageFilesResponse, error)
 	DiscardFiles(context.Context, *v1.DiscardFilesRequest) (*v1.DiscardFilesResponse, error)
 	CommitChanges(context.Context, *v1.CommitChangesRequest) (*v1.CommitChangesResponse, error)
+	// Fails with ABORTED while another fetch, pull or push of the repository
+	// runs, and with a GitRemoteFailure detail when the remote cannot be reached
+	// or refuses the node's credentials.
 	PushBranch(context.Context, *v1.PushBranchRequest) (*v1.PushBranchResponse, error)
+	// git fetch --prune: reads the remote and moves the remote-tracking
+	// branches, never the work tree, so no session guard applies. Fails with
+	// ABORTED while another fetch, pull or push of the repository runs,
+	// DEADLINE_EXCEEDED after 60 seconds, and with a GitRemoteFailure detail
+	// when the remote cannot be reached or refuses the node's credentials.
+	FetchRemote(context.Context, *v1.FetchRemoteRequest) (*v1.FetchRemoteResponse, error)
+	// git pull --ff-only: moves the branch to its upstream when that is ahead,
+	// and never merges or rebases. Fails with FAILED_PRECONDITION while a
+	// session of the work tree runs a turn, without an upstream, and when local
+	// changes would be overwritten; with ABORTED when the branch has diverged
+	// from its upstream or another remote operation of the repository runs;
+	// and with a GitRemoteFailure detail when the remote cannot be reached or
+	// refuses the node's credentials.
+	PullBranch(context.Context, *v1.PullBranchRequest) (*v1.PullBranchResponse, error)
 	// The work trees of the workspace's repository.
 	ListWorktrees(context.Context, *v1.ListWorktreesRequest) (*v1.ListWorktreesResponse, error)
 	// Removes a linked work tree. Fails with FAILED_PRECONDITION for the main
@@ -216,7 +251,24 @@ type GitServiceHandler interface {
 	UnstageFiles(context.Context, *v1.UnstageFilesRequest) (*v1.UnstageFilesResponse, error)
 	DiscardFiles(context.Context, *v1.DiscardFilesRequest) (*v1.DiscardFilesResponse, error)
 	CommitChanges(context.Context, *v1.CommitChangesRequest) (*v1.CommitChangesResponse, error)
+	// Fails with ABORTED while another fetch, pull or push of the repository
+	// runs, and with a GitRemoteFailure detail when the remote cannot be reached
+	// or refuses the node's credentials.
 	PushBranch(context.Context, *v1.PushBranchRequest) (*v1.PushBranchResponse, error)
+	// git fetch --prune: reads the remote and moves the remote-tracking
+	// branches, never the work tree, so no session guard applies. Fails with
+	// ABORTED while another fetch, pull or push of the repository runs,
+	// DEADLINE_EXCEEDED after 60 seconds, and with a GitRemoteFailure detail
+	// when the remote cannot be reached or refuses the node's credentials.
+	FetchRemote(context.Context, *v1.FetchRemoteRequest) (*v1.FetchRemoteResponse, error)
+	// git pull --ff-only: moves the branch to its upstream when that is ahead,
+	// and never merges or rebases. Fails with FAILED_PRECONDITION while a
+	// session of the work tree runs a turn, without an upstream, and when local
+	// changes would be overwritten; with ABORTED when the branch has diverged
+	// from its upstream or another remote operation of the repository runs;
+	// and with a GitRemoteFailure detail when the remote cannot be reached or
+	// refuses the node's credentials.
+	PullBranch(context.Context, *v1.PullBranchRequest) (*v1.PullBranchResponse, error)
 	// The work trees of the workspace's repository.
 	ListWorktrees(context.Context, *v1.ListWorktreesRequest) (*v1.ListWorktreesResponse, error)
 	// Removes a linked work tree. Fails with FAILED_PRECONDITION for the main
@@ -250,6 +302,8 @@ func RegisterGitServiceHandler(server *connect.Server, svc GitServiceHandler) {
 		connect.Method{Spec: gitServiceDiscardFilesSpec(), Handler: adapter.discardFiles},
 		connect.Method{Spec: gitServiceCommitChangesSpec(), Handler: adapter.commitChanges},
 		connect.Method{Spec: gitServicePushBranchSpec(), Handler: adapter.pushBranch},
+		connect.Method{Spec: gitServiceFetchRemoteSpec(), Handler: adapter.fetchRemote},
+		connect.Method{Spec: gitServicePullBranchSpec(), Handler: adapter.pullBranch},
 		connect.Method{Spec: gitServiceListWorktreesSpec(), Handler: adapter.listWorktrees},
 		connect.Method{Spec: gitServiceRemoveWorktreeSpec(), Handler: adapter.removeWorktree},
 		connect.Method{Spec: gitServiceGetGitDiffSummarySpec(), Handler: adapter.getGitDiffSummary},
@@ -299,6 +353,14 @@ func (UnimplementedGitServiceHandler) CommitChanges(context.Context, *v1.CommitC
 
 func (UnimplementedGitServiceHandler) PushBranch(context.Context, *v1.PushBranchRequest) (*v1.PushBranchResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.PushBranch is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) FetchRemote(context.Context, *v1.FetchRemoteRequest) (*v1.FetchRemoteResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.FetchRemote is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) PullBranch(context.Context, *v1.PullBranchRequest) (*v1.PullBranchResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.PullBranch is not implemented")
 }
 
 func (UnimplementedGitServiceHandler) ListWorktrees(context.Context, *v1.ListWorktreesRequest) (*v1.ListWorktreesResponse, error) {
@@ -400,6 +462,22 @@ func (c *gitServiceClient) CommitChanges(ctx context.Context, req *v1.CommitChan
 func (c *gitServiceClient) PushBranch(ctx context.Context, req *v1.PushBranchRequest) (*v1.PushBranchResponse, error) {
 	var res v1.PushBranchResponse
 	if err := c.client.CallUnary(ctx, gitServicePushBranchSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) FetchRemote(ctx context.Context, req *v1.FetchRemoteRequest) (*v1.FetchRemoteResponse, error) {
+	var res v1.FetchRemoteResponse
+	if err := c.client.CallUnary(ctx, gitServiceFetchRemoteSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) PullBranch(ctx context.Context, req *v1.PullBranchRequest) (*v1.PullBranchResponse, error) {
+	var res v1.PullBranchResponse
+	if err := c.client.CallUnary(ctx, gitServicePullBranchSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -561,6 +639,30 @@ func (h gitServiceHandler) pushBranch(ctx context.Context, _ connect.Spec, strea
 		return err
 	}
 	res, err := h.svc.PushBranch(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) fetchRemote(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.FetchRemoteRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.FetchRemote(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) pullBranch(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.PullBranchRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.PullBranch(ctx, &req)
 	if err != nil {
 		return err
 	}

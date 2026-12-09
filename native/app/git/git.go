@@ -49,6 +49,9 @@ type Tree struct {
 	// rewritten with as many lines leaves the status as it was, so whoever
 	// shows the content (the diff pane) reads it again on every fetch instead.
 	Fetched *ui.Signal[int]
+	// Remote is the remote operation of the work tree under way, "" when none:
+	// the node runs one per repository, so views offer no second.
+	Remote *ui.Signal[RemoteOp]
 
 	g   *Git
 	key Key
@@ -125,6 +128,7 @@ func newTree(g *Git, key Key) *Tree {
 		Status:  ui.NewSignalFunc[*nodev1.GitStatus](nil, func(a, b *nodev1.GitStatus) bool { return a == b }),
 		Error:   ui.NewSignal(""),
 		Fetched: ui.NewSignal(0),
+		Remote:  ui.NewSignal(RemoteOp("")),
 	}
 }
 
@@ -574,13 +578,6 @@ func (g *Git) CommitChanges(scope state.Scope, key Key, msg string, amend bool, 
 	g.change(scope, key, "提交失败", func(ctx context.Context, c nodev1connect.GitServiceClient) (Result, error) {
 		res, err := c.CommitChanges(ctx, &nodev1.CommitChangesRequest{Workspace: key.Workspace, Worktree: key.Worktree, Message: msg, Amend: amend})
 		return Result{Status: res.GetStatus(), SHA: res.GetCommit().GetShortSha()}, err
-	}, done)
-}
-
-func (g *Git) PushBranch(scope state.Scope, key Key, setUpstream bool, done func(Result)) {
-	g.change(scope, key, "推送失败", func(ctx context.Context, c nodev1connect.GitServiceClient) (Result, error) {
-		res, err := c.PushBranch(ctx, &nodev1.PushBranchRequest{Workspace: key.Workspace, Worktree: key.Worktree, SetUpstream: setUpstream})
-		return Result{Status: res.GetStatus(), Output: res.GetOutput()}, err
 	}, done)
 }
 

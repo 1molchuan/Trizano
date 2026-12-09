@@ -174,9 +174,7 @@ func (b *bench) scm() {
 				}
 				toast.Show(b.c, toast.Toast{Title: title, Description: detail, Tone: toast.Success, Duration: toastFor})
 				if andPush && res.Status.GetBranch() != "" {
-					g.PushBranch(sc, key, res.Status.GetUpstream() == "", func(p git.Result) {
-						toast.Show(b.c, toast.Toast{Title: "推送成功", Description: firstOf(p.Output, res.Status.GetBranch()), Tone: toast.Success, Duration: toastFor})
-					})
+					b.sync.Push(sc, nil)
 				}
 			}
 			if !amend && ui.Untrack(func() bool { return len(staged()) == 0 && len(unstaged()) > 0 }) {
@@ -186,14 +184,7 @@ func (b *bench) scm() {
 			g.CommitChanges(sc, key, text, amend, finish)
 		})
 	}
-	push := func() {
-		st := status.Peek()
-		writes.Run(func(sc state.Scope) {
-			g.PushBranch(sc, key, st.GetUpstream() == "", func(p git.Result) {
-				toast.Show(b.c, toast.Toast{Title: "推送成功", Description: firstOf(p.Output, st.GetBranch(), "已推送到远端"), Tone: toast.Success, Duration: toastFor})
-			})
-		})
-	}
+	push := func() { writes.Run(func(sc state.Scope) { b.sync.Push(sc, nil) }) }
 	stage := func(paths []string, all bool) {
 		writes.Run(func(sc state.Scope) { g.StageFiles(sc, key, git.Selection{Paths: paths, All: all}, nil) })
 	}
@@ -394,7 +385,8 @@ func (b *bench) changeRow(r scmRow, status *ui.Signal[*nodev1.GitStatus], review
 	})
 }
 
-// branchRow is the branch and how far it is behind, and the push.
+// branchRow is the branch and how far it is behind, the push, and the menu of
+// the rest of the remote: fetch and pull.
 func (b *bench) branchRow(status *ui.Signal[*nodev1.GitStatus], tree *git.Tree, writes *gitpane.Writes, busy func() bool, push func()) {
 	ui.Row().Style(branchRow).Children(func() {
 		b.branchPicker(status, writes, busy)
@@ -404,13 +396,13 @@ func (b *bench) branchRow(status *ui.Signal[*nodev1.GitStatus], tree *git.Tree, 
 					return fmt.Sprintf("落后上游 %s %d 个提交", status.Get().GetUpstream(), status.Get().GetBehind())
 				})
 		})
-		ui.ButtonBase().Label("推送").Disabled(func() bool { return busy() || status.Get().GetBranch() == "" }).OnClick(push).Style(pushQuiet, s.Dynamic(func() s.Attr {
+		ui.ButtonBase().Label("推送").Disabled(func() bool { return busy() || !b.sync.CanPush() }).OnClick(push).Style(pushQuiet, s.Dynamic(func() s.Attr {
 			if st := status.Get(); st.GetAhead() > 0 || st.GetUpstream() == "" {
 				return pushButton
 			}
 			return s.Of()
 		})).Children(func() {
-			icon.Of(icon.ArrowUp, 12)
+			ui.Show(func() bool { return tree.Remote.Get() == git.Pushing }, func() { icon.Spinner(12, "推送中") }, func() { icon.Of(icon.ArrowUp, 12) })
 			ui.Text(func() string {
 				st := status.Get()
 				switch {
@@ -422,6 +414,15 @@ func (b *bench) branchRow(status *ui.Signal[*nodev1.GitStatus], tree *git.Tree, 
 				return "推送"
 			})
 		})
+		open := ui.NewSignal(false)
+		mb := ui.MenuBase(open)
+		mb.Trigger.Label("获取与拉取").Tooltip("获取与拉取").Disabled(busy).Style(barButton, s.Width(24), s.Height(24), s.NoShrink(true), s.When(open, lit)).Children(func() {
+			ui.Show(b.running, func() { icon.Spinner(14, "进行中") }, func() { icon.Of(icon.Ellipsis, 14) })
+		})
+		mb.Popup(func(p ui.Element) {
+			menu.Panel(p, 176)
+			b.syncItems(mb, false, writes.Run)
+		}, ui.Placement{Align: s.End})
 	})
 }
 
@@ -482,7 +483,7 @@ func (b *bench) commitBox(message *ui.Signal[string], status *ui.Signal[*nodev1.
 // branchPicker is the branch's button and the list it drops down: the
 // branches found by typing, and a new one.
 func (b *bench) branchPicker(status *ui.Signal[*nodev1.GitStatus], writes *gitpane.Writes, busy func() bool) {
-	open := ui.NewSignal(false)
+	open := b.branchOpen
 	label := func() string {
 		st := status.Get()
 		switch {
