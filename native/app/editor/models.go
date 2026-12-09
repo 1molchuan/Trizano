@@ -138,7 +138,6 @@ func Host(m *state.App, act state.Actions, hooks Hooks) *Models {
 		defer poolsMu.Unlock()
 		delete(pools, m)
 	})
-	parityStage(m, act)
 	return p
 }
 

@@ -12,9 +12,8 @@ import { cleanup, enrollment, entries, mock, pairing, pb, proxy } from "./reques
 // not change them: those after it would see the change.
 // The editor's scenes. The web opens a file of demo-app in the files pane,
 // maximized, by the tree, in the editor (a file awaiting review opens there
-// at once); the native client has no files pane yet, so it shows the editor
-// alone, as large, by trizanoEditor (native/app/editor/parity_js.go). Only
-// the editor is shot, wide alone: phones show no editor.
+// at once). Only the editor is shot, where the web client has it, wide
+// alone: phones show no editor.
 const editorScenes = [
   { name: "editor", title: "编辑器：普通文件", path: "src/main.go" },
   { name: "editor-review", title: "编辑器：审阅三处改动", path: "src/server.go", reviewing: true },
@@ -69,20 +68,22 @@ const editorScenes = [
   },
   native: async (n, o) => {
     await e.before?.(n, o);
-    await n.home();
-    // The window's view, which signing in shows, gives the page trizanoEditor.
-    await n.page.waitForFunction(() => typeof trizanoEditor === "function", null, { timeout: 60_000 });
-    const { width, height } = o.clip;
-    const args = { node: o.node, workspace: o.seed.workspaces["demo-app"], path: e.path, reviewing: !!e.reviewing, width, height };
-    await n.page.evaluate((a) => trizanoEditor(a), args);
-    await n.see(e.reviewing ? "审阅操作" : e.path);
+    await n.open("改文件");
+    await n.click("消息");
+    await n.page.keyboard.press("Control+Shift+E");
+    await n.page.keyboard.press("Control+Alt+E");
+    const parts = e.path.split("/");
+    for (let i = 1; i <= parts.length; i++) await n.click(parts.slice(0, i).join("/"));
+    if (e.reviewing) await n.see("审阅操作");
+    else await n.click("在编辑器中编辑");
     await n.still();
     if (e.then) {
-      await n.page.mouse.click(300, 30);
+      // The editor is where the web's is.
+      await n.page.mouse.click(o.clip.x + 300, o.clip.y + 30);
       await e.then(n, o);
     }
     await n.still();
-    return { x: 0, y: 0, width, height };
+    return o.clip;
   },
 }));
 
