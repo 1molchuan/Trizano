@@ -143,7 +143,7 @@ flowchart LR
 
 ### 原生外壳与预览转发
 
-- **单实例、托盘与窗口（`cmd/trizano/main.go`、`tray.go`）**：`mygo.App.RequestSingleInstanceLock()` 保证单实例，`OnWindowAllClosed` 让进程在无窗口时常驻托盘。关窗口只隐藏（界面的数据模型和事件流跟着窗口走，销毁就断流）；没有托盘时（如 GNOME 没装 AppIndicator 扩展）不隐藏。托盘菜单直接读界面的模型，列出最多 5 条「等你处理」的会话，并显示计数和应用角标。
+- **单实例、托盘与窗口（`cmd/trizano/main.go`、`tray.go`）**：`mygo.App.RequestSingleInstanceLock()` 保证单实例，`OnWindowAllClosed` 让进程在无窗口时常驻托盘。关窗口只隐藏（界面的数据模型和事件流跟着窗口走，销毁就断流）；没有托盘时（如 GNOME 没装 AppIndicator 扩展）同样只隐藏，再次启动程序把它唤回来。编辑器里有未保存的改动时，退出会先确认，关窗口不问。终端可以在自己的窗口里打开，它和主窗口共用同一份模型，不另开一条事件流。托盘菜单直接读界面的模型，列出最多 5 条「等你处理」的会话，并显示计数和应用角标。
 - **通知与角标（`app/notify`）**：系统通知、提示音和角标由界面自己发，规则与网页 `lib/notifications.ts` 一致。点通知跳到会话经外壳登记的全局回调（macOS 在应用没运行时点通知会把应用拉起来，只有这个回调收得到）。macOS 经 `purego/objc` 直接查询和申请 `UNUserNotificationCenter` 权限（`cmd/trizano/notify_darwin.go`），经 `notify.SystemPermission` 注入界面；Windows 和 Linux 恒为已授权。
 - **自动更新（`cmd/trizano/updater.go`、`desktop-go/mygo.json`）**：MyGo 的 `plugins/updater`（用 `updates.publicKey` 做 Ed25519 签名校验，更新说明取自 `CHANGELOG.md`）。本机节点上还有任务在跑时重启更新，会问立即重启、等任务结束后重启还是取消；包管理器装的（deb/rpm）不自更新。
 - **预览端口转发（`internal/forward/forward.go`）**：监听同号 `127.0.0.1:<port>`（被占用就报错，不换随机端口），每条连接用 `client.Hub.DialWS` 经当前入口拨通 `PreviewService.Dial` WebSocket，帧用 `server/gen` 的 `nodev1.DialRequest`/`DialResponse`（`annotate = true`、完整的 `close_write` 半关闭、HTTP 502 错误页）。浏览器面板经 `browserpane.UseForwarder` 使用它。

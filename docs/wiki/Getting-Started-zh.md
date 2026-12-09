@@ -40,7 +40,7 @@ Trizano 就像一间「编码智能体控制室」：你在一块统一的界面
 | Linux (x64) | `.deb`、`.rpm` 或 `.tar.gz` | GTK 4.14 或更高（Debian 13、Ubuntu 24.04 起） |
 
 > [!NOTE]
-> 桌面端自己绘制界面，启动不需要 WebView。Linux 的 `.deb`、`.rpm` 依赖 GTK 4.14 和 WebKitGTK 6.0（后者只用于图表、PDF、Word 和网页预览），Ubuntu 22.04 这类更老的发行版装不上；托盘走 D-Bus（StatusNotifierItem），GNOME 上要装 AppIndicator 扩展，没有扩展就没有托盘图标，这时关窗口不会隐藏到托盘。从 WebView 版桌面端升级，登录和已存的 Hub 都在，界面偏好回到默认值。
+> 桌面端自己绘制界面，启动不需要 WebView。Linux 的 `.deb`、`.rpm` 依赖 GTK 4.14 和 WebKitGTK 6.0（后者只用于图表、PDF、Word 和网页预览），Ubuntu 22.04 这类更老的发行版装不上；托盘走 D-Bus（StatusNotifierItem），GNOME 上要装 AppIndicator 扩展，没有扩展就没有托盘图标：这时关窗口仍然只是隐藏，再次启动 Trizano 就能把窗口唤回来。从 WebView 版桌面端升级，登录和已存的 Hub 都在，界面偏好回到默认值。
 
 2. 安装并打开 Trizano，启动页默认选中左侧的 **「本机独立端点」**。
 3. 端口默认为 `47910`（被占用时会自动向后顺延寻找可用端口，最多尝试 25 个）；如果希望同一局域网下的其他设备也能访问，可打开 **「局域网访问」** 开关。
