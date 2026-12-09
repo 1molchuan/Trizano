@@ -124,7 +124,7 @@ func importDialog(h *host, r *importRequest) {
 			ui.Row().Style(countRow).Children(func() {
 				ui.Text(func() string { return fmt.Sprintf("共发现 %d 个本机原生会话", len(list.Get())) })
 				ui.Button("").Label("重新扫描").Style(theme.Ghost, theme.ButtonXS).Disabled(loading.Get).OnClick(scan).Children(func() {
-					ui.Show(loading.Get, func() { icon.Spinner(14, "") }, func() { icon.Of(icon.RefreshCw, 14) })
+					ui.Show(loading.Get, func() { icon.Spinning(icon.RefreshCw, 14) }, func() { icon.Of(icon.RefreshCw, 14) })
 					ui.Text("重新扫描")
 				})
 			})
@@ -191,7 +191,7 @@ func nativeRow(h *host, n *state.Node, ns *nodev1.NativeSession, wide func() boo
 		ui.Row().Style(s.Gap(6), s.Justify(s.End), s.NoShrink(true)).Children(func() {
 			if ns.GetAlreadyImported() && ns.GetImportedSession() != "" {
 				ui.Button("").Label("同步最新").Style(theme.Outline, theme.ButtonXS).Disabled(mine).OnClick(func() { importIt(true) }).Children(func() {
-					ui.Show(mine, func() { icon.Spinner(12, "") }, func() { icon.Of(icon.RefreshCw, 12) })
+					ui.Show(mine, func() { icon.Spinning(icon.RefreshCw, 12) }, func() { icon.Of(icon.RefreshCw, 12) })
 					ui.Text("同步最新")
 				})
 				ui.Button("").Label("打开").Style(theme.Primary, theme.ButtonXS).OnClick(openIt).Children(func() {

@@ -18,6 +18,7 @@ package palette
 import (
 	"slices"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -84,7 +85,10 @@ const (
 )
 
 var (
-	box = s.Of(s.MinHeight(0), s.Radius(theme.Radius2XL), s.Background(theme.Popover), s.BorderWidth(1), s.BorderColor(s.Palette.Border), theme.ShadowLG, s.Overflow(s.Clip))
+	// The panel fades and grows from 98% in 150 ms, the backdrop with it
+	// (transition-[opacity,scale] duration-150, data-starting-style:scale-98).
+	box = s.Of(s.MinHeight(0), s.Radius(theme.Radius2XL), s.Background(theme.Popover), s.BorderWidth(1), s.BorderColor(s.Palette.Border), theme.ShadowLG, s.Overflow(s.Clip),
+		ui.Animate(theme.Fade(150*time.Millisecond, ui.Transition{Opacity: true, Pose: true})), s.Enter(s.Opacity(0), s.Scale(0.98)), s.Exit(s.Opacity(0), s.Scale(0.98)))
 	// The field: h-12 border-b px-4 gap-2.5, text-[15px]; its icon size-4,
 	// muted.
 	field = s.Of(s.Height(48), s.NoShrink(true), s.Gap(10), s.Padding(0, 16), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider), s.FontSize(15))

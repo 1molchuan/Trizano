@@ -62,14 +62,15 @@ func (v *view) turnActions(end func() *nodev1.TurnEnd, turn func() int) {
 			}).Style(theme.TextXS, muted, s.FontFeatures("tnum"), hoverMeta).Hidden(func() bool { return end().GetCostUsd() <= 0 })
 			// The overlay hands nothing off.
 			if !v.o.inner {
-				ui.Row().Style(rowAction).Label(func() string { return fmt.Sprintf("从第 %d 轮交接上下文", turn()) }).OnClick(func() { v.h.Handoff(turn()) }).Children(func() {
+				handoff := func() string { return fmt.Sprintf("从第 %d 轮交接上下文", turn()) }
+				ui.Row().Style(rowAction).Label(handoff).Tooltip(handoff).OnClick(func() { v.h.Handoff(turn()) }).Children(func() {
 					icon.Of(icon.ArrowRightLeft, 12)
 					ui.Text("交接")
 				})
 			}
 		})
 		stat := func() worklog.Stat { return v.ctx.Get().stats[end()] }
-		ui.Row().Style(statButton).Label("在Git 窗格中查看本会话的改动").Hidden(func() bool { st := stat(); return st.Adds+st.Dels == 0 }).
+		ui.Row().Style(statButton).Label("在Git 窗格中查看本会话的改动").Tooltip("在Git 窗格中查看本会话的改动").Hidden(func() bool { st := stat(); return st.Adds+st.Dels == 0 }).
 			OnClick(func() { v.h.ShowChanges() }).Children(func() { diffStat(stat, false) })
 	})
 }

@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -41,6 +42,8 @@ type row struct {
 	// its rails, set where the row ends that ancestor's subtree.
 	depth uint8
 	ends  uint8
+	// tree is the root of the open tree the row is in, nil for a row alone.
+	tree *state.Session
 	// place says a session row tells its machine and workspace; open, that
 	// its children show under it; toggle, that it has children to show.
 	place, open, toggle bool
@@ -76,6 +79,9 @@ const (
 // (mb-1.5), and below the pinned shelf's head (gap-0.5).
 const sectionGap, folderGap, shelfGap = 12, 6, 2
 
+// fadeTime is how long the list takes to fade as it is folded, duration-200.
+const fadeTime = 200 * time.Millisecond
+
 // flat builds the rows.
 type flat struct {
 	rows []row
@@ -99,7 +105,7 @@ func (f *flat) section() {
 // tree adds a session and, open, its children however deep, as the web's
 // SessionTree; lasts says, for each level above, whether the row is in the
 // last child of it.
-func (f *flat) tree(t model.TreeNode, depth int, place bool, lasts []bool) {
+func (f *flat) tree(t model.TreeNode, depth int, place bool, lasts []bool, root *state.Session) {
 	var ends uint8
 	for level := range min(depth, model.MaxTreeDepth) {
 		if !t.Open && !slices.Contains(lasts[level:], false) {
@@ -110,10 +116,14 @@ func (f *flat) tree(t model.TreeNode, depth int, place bool, lasts []bool) {
 	if len(t.Children) > 0 {
 		r.kids, r.toggle = t.Stats, t.Stats.Total > 0
 	}
+	if depth == 0 && t.Open {
+		root = t.Placed.S
+	}
+	r.tree = root
 	f.add(r)
 	if t.Open {
 		for i, c := range t.Children {
-			f.tree(c, depth+1, false, append(slices.Clip(lasts), i == len(t.Children)-1))
+			f.tree(c, depth+1, false, append(slices.Clip(lasts), i == len(t.Children)-1), root)
 		}
 	}
 }
@@ -124,7 +134,7 @@ func (f *flat) folder(fs model.FolderSection) {
 	f.add(row{kind: folderHead, node: fs.Node, key: fs.Key, ws: fs.Workspace, title: fs.Title, suffix: fs.NodeSuffix, folded: fs.Folded, agg: fs.Aggregate})
 	if fs.Folded {
 		if fs.FocusedRow != nil {
-			f.tree(*fs.FocusedRow, 0, false, nil)
+			f.tree(*fs.FocusedRow, 0, false, nil, nil)
 		}
 		return
 	}
@@ -139,7 +149,7 @@ func (f *flat) folder(fs model.FolderSection) {
 // Shown.
 func (f *flat) roots(roots []model.TreeNode, key string, more bool, total, hidden int) {
 	for _, t := range roots {
-		f.tree(t, 0, false, nil)
+		f.tree(t, 0, false, nil, nil)
 	}
 	if total > model.Shown {
 		f.add(row{kind: moreRow, key: key, more: more, hidden: hidden})
@@ -165,7 +175,7 @@ func (sb *side) rows() []row {
 		f.add(row{kind: pinnedHead})
 		f.gap = shelfGap
 		for _, t := range md.Pinned {
-			f.tree(t, 0, true, nil)
+			f.tree(t, 0, true, nil, nil)
 		}
 	}
 	switch md.Body.Group {
@@ -215,6 +225,7 @@ func (sb *side) rows() []row {
 
 var (
 	// The list: px-2 pt-0.5 pb-2.
+	fade    = ui.Animate(theme.Fade(fadeTime, ui.Transition{Opacity: true}))
 	listBox = s.Of(s.Grow(1), s.MinHeight(0), s.Padding(2, 0, 8, 0))
 	rowBox  = s.Padding(0, 8)
 	// A section's head: h-7 px-2.5 text-xs, muted.
@@ -244,6 +255,17 @@ var (
 // but keeps the room of.
 func (sb *side) list() {
 	rows := ui.NewMemoFunc(sb.rows, slices.Equal[[]row])
+	// Folding it fades the list out in 200 ms, which takes no input once
+	// gone (transition-opacity duration-200; pointer-events-none).
+	shut, gone := func() bool { return sb.view.State().ListShut }, ui.NewSignal(false)
+	ui.Watch(shut, func(on, _ bool) {
+		if !on {
+			gone.Set(false)
+			return
+		}
+		cancel := sb.c.After(fadeTime, func() { gone.Set(true) })
+		ui.OnCleanup(cancel)
+	})
 	ui.List(rows, func(r row) row { return r }, func(r row, _ ui.ListRow) {
 		ui.Column().Style(s.Padding(r.top, 0, 0, 0)).Children(func() {
 			switch r.kind {
@@ -278,7 +300,12 @@ func (sb *side) list() {
 				ui.Text(text).Style(emptyNote)
 			}
 		})
-	}).Label("会话").EstimatedRowHeight(32).RowStyle(rowBox).Style(listBox, s.Invisible(func() bool { return sb.view.State().ListShut }))
+	}).Label("会话").EstimatedRowHeight(32).RowStyle(rowBox).Style(listBox, fade, s.Invisible(gone.Get), s.Dynamic(func() s.Attr {
+		if shut() {
+			return s.Opacity(0)
+		}
+		return s.Of()
+	}))
 }
 
 func online(n *state.Node) bool { return n.Info.Get().GetState() == hubv1.NodeState_NODE_STATE_ONLINE }

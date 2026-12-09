@@ -55,7 +55,7 @@ func subagentOverlay(m *state.App, act state.Actions, key state.SessionKey, hook
 		}
 		close := func() { o.sub.Set(nil) }
 		overlay.Use(overlay.Pane, close, o.focused)
-		inner := opts{inner: true, sub: o.sub, focused: o.focused}
+		inner := opts{inner: true, sub: o.sub, focused: o.focused, end: OverlayEndOf(key)}
 		box := ui.Box().Style(overBox)
 		boxSize := box.Size()
 		wide := func() bool { return boxSize.Get().Width >= overWide }

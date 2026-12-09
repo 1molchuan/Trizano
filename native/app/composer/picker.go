@@ -40,7 +40,7 @@ const (
 var (
 	// chipButton is a ghost button of size chip: h-7 gap-1.5 px-2 text-sm
 	// medium at 80% of the foreground.
-	chipButton = s.Of(theme.Ghost, s.Height(28), s.Gap(6), s.Padding(0, 8), s.MinWidth(0), s.TextColor(s.Palette.Text.Alpha(0.8)), s.Pressed(s.Scale(1)))
+	chipButton = s.Of(theme.Ghost, s.Height(28), theme.TextSM, s.Gap(6), s.Padding(0, 8), s.MinWidth(0), s.TextColor(s.Palette.Text.Alpha(0.8)), s.Pressed(s.Scale(1)))
 	chipOpen   = s.Background(s.Palette.SurfaceHover)
 	oneLine    = s.Of(s.SingleLine(true), s.MinWidth(0))
 	faint      = s.Palette.Text.Alpha(0.03)

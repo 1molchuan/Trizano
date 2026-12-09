@@ -20,10 +20,10 @@ var (
 	panelLook = s.Of(s.Padding(4), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(theme.Popover), theme.ShadowLG, s.MinWidth(128))
 	// A popover that holds its own rows: the same panel without padding.
 	popoverLook = s.Of(s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(theme.Popover), theme.ShadowLG)
-	// An item: min-h-7 gap-2 rounded-sm px-2 py-1, bg-accent while
+	// An item: min-h-7 (min-h-8 under sm) gap-2 rounded-sm px-2 py-1, bg-accent while
 	// highlighted (which is having the focus), at 64% while disabled. The IDE's
 	// items are text-[13px].
-	row = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.MinHeight(28), s.Gap(8), s.Padding(4, 8), s.Radius(theme.RadiusSM),
+	row = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), theme.OnPhone(s.MinHeight(28), s.MinHeight(32)), s.Gap(8), s.Padding(4, 8), s.Radius(theme.RadiusSM),
 		s.FontSize(13), s.FixedLineHeight(20), s.TextColor(s.Palette.Text), s.Focused(s.Background(s.Palette.SurfaceHover)), s.Disabled(s.Opacity(0.64)))
 	// A check or radio item keeps its mark in a column of 16 and pe-4; a
 	// switch item, pe-1.5 and gap-4.

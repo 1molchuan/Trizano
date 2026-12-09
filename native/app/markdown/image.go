@@ -1,7 +1,6 @@
 package markdown
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/overlay"
+	pic "github.com/1molchuan/trizano/native/app/picture"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/client"
 	"github.com/1molchuan/trizano/native/state"
@@ -206,10 +206,7 @@ func (l *Lightbox) load(ctx context.Context, src string) (ui.ImageSource, error)
 	if err != nil {
 		return nil, err
 	}
-	if head := data[:min(len(data), 512)]; bytes.Contains(head, []byte("<svg")) {
-		return ui.ParseSVG(data)
-	}
-	return ui.DecodeBitmap(data)
+	return pic.Decode(data)
 }
 
 // fetch reads what src addresses: a data: URL's bytes, a node's file through

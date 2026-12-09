@@ -243,6 +243,11 @@ func TestGroupNameFoldsTheWholeList(t *testing.T) {
 	b := open(t, false, nil)
 	settingsAt := b.y("设置")
 	b.click("机器")
+	// The rows fade out in 200 ms.
+	if !b.tt.Animating() {
+		t.Error("the rows went at once")
+	}
+	b.tt.Advance(time.Second)
 	// Folded away, the rows take neither the pointer nor assistive technology.
 	if _, ok := b.tt.AccessNamed("原生界面原型"); ok || b.tt.Click("原生界面原型") == nil {
 		t.Fatal("the rows show")
@@ -393,6 +398,34 @@ func TestRowsShowPlaceAndBranchBySetting(t *testing.T) {
 	b.tt.Frame()
 	b.wantNo("Mac mini / trizano", "VPS / site")
 	b.want("feat/native")
+}
+
+func TestPointerOnATreeDarkensItsRails(t *testing.T) {
+	b := open(t, true, nil)
+	b.tt.Advance(time.Second)
+	// The rail down the parent's children, at the child's row.
+	rail := func() (dark uint32) {
+		img := b.tt.Image()
+		row, _ := b.tt.Find("调研虚拟列表")
+		y, left := int(row.Y)+4, int(row.X+railX(0))
+		dark = 3 * 255
+		for x := left - 1; x <= left+1; x++ {
+			c := img.RGBAAt(x, y)
+			dark = min(dark, uint32(c.R)+uint32(c.G)+uint32(c.B))
+		}
+		return dark
+	}
+	rest := rail()
+	b.hover("原生界面原型")
+	b.tt.Advance(time.Second)
+	if warm := rail(); warm == rest {
+		t.Errorf("the rail stays as it was: %d", warm)
+	}
+	b.hover("修复时间线滚动")
+	b.tt.Advance(time.Second)
+	if rail() != rest {
+		t.Error("the rail stays dark off its tree")
+	}
 }
 
 func TestChildrenHangUnderTheirParent(t *testing.T) {

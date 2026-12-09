@@ -5,6 +5,7 @@
 package app
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -391,6 +392,17 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 			OpenServer: func(p panes.Props, srv panes.Server) {
 				sh.browser.Open(p.Scope, p.Key.Node, srv.Workspace, srv.URL, browserpane.OpenOptions{Title: srv.Name}, func() {})
 			},
+			Knowledge: func(p panes.Props) func() string {
+				return knowledgeBadge(knowledge.For(m).Watch(p.Key.Node, p.Workspace.Peek().GetName()))
+			},
+			Scripts: func(p panes.Props) []panes.Script {
+				var out []panes.Script
+				for _, sc := range session.Scripts(c, p.Key) {
+					out = append(out, panes.Script{Name: sc.GetName(), Command: sc.GetCommand(), Source: keys.ScriptSourceLabels[sc.GetSource()],
+						Icon: scripts.Icons[sc.GetIcon()], Run: func() { session.RunScript(c, p.Key, sc) }})
+				}
+				return out
+			},
 		},
 		Header: func(key state.SessionKey, pane *stage.Pane, trailing func()) {
 			session.Header(m, act, key, pane, side, trailing)
@@ -453,9 +465,6 @@ func (sh *shell) composerView(m *state.App, act state.Actions, key state.Session
 		Attach:     func(se *state.Session) []string { return webannotations.Shots(scopeOf(se.Key)) },
 		SubmitEdit: timeline.Editor(m, act),
 		Markdown:   markdown.Options{OpenFile: of.OpenFile, RunCommand: of.RunCommand, OpenURL: of.OpenURL},
-		// The overlay's conversation does not tell where it shows.
-		Away:  func() bool { return false },
-		ToEnd: func() {},
 	}
 	// Under the overlay of a subagent, the composer is the subagent's.
 	ui.DynamicOn(timeline.Overlay(key).Get, func(sub *timeline.Subagent) {
@@ -464,10 +473,15 @@ func (sh *shell) composerView(m *state.App, act state.Actions, key state.Session
 			end, own := timeline.EndOf(key), hooks
 			own.Away, own.ToEnd = end.Away.Get, func() { end.ToEnd() }
 			session.WithContext(m, act, key, func() { composer.View(m, act, key, slots, own) })
-		case sub.Tool != "":
-			composer.SubagentComposer(m, act, key, composer.Subagent{Tool: sub.Tool}, slots, hooks)
 		default:
-			composer.SubagentComposer(m, act, key, composer.Subagent{Node: sub.Key.Node, Session: sub.Key.Session}, slots, hooks)
+			// What the overlay's conversation shows decides how its pending prompt folds.
+			end, over := timeline.OverlayEndOf(key), hooks
+			over.Away, over.ToEnd = end.Away.Get, func() { end.ToEnd() }
+			if sub.Tool != "" {
+				composer.SubagentComposer(m, act, key, composer.Subagent{Tool: sub.Tool}, slots, over)
+				return
+			}
+			composer.SubagentComposer(m, act, key, composer.Subagent{Node: sub.Key.Node, Session: sub.Key.Session}, slots, over)
 		}
 	})
 }
@@ -662,4 +676,34 @@ func (sh *shell) discussionHooks() discussion.Hooks {
 		EditMode:   func(node, ws, file string, line int, mode string) { ide.EditMode(sh.nav, node, ws, file, line, mode) },
 		AuthorMode: func(node, ws, prompt, file string) { ide.AuthorMode(st, sh.nav, node, ws, prompt, file) },
 	}
+}
+
+// knowledgeBadge is what the launcher's knowledge card tells of a workspace:
+// its notes, and its todos not done or else its plans.
+func knowledgeBadge(w *knowledge.Workspace) func() string {
+	return func() string {
+		e := w.Knowledge.Get()
+		if !e.Loaded {
+			return ""
+		}
+		var parts []string
+		if n := len(e.Notes); n > 0 {
+			parts = append(parts, fmt.Sprintf("%d 笔记", n))
+		}
+		if undone := len(e.Todos) - doneTodos(e.Todos); undone > 0 {
+			parts = append(parts, fmt.Sprintf("%d 项目待办", undone))
+		} else if n := len(e.Plans); n > 0 {
+			parts = append(parts, fmt.Sprintf("%d 计划", n))
+		}
+		return strings.Join(parts, " · ")
+	}
+}
+
+func doneTodos(todos []*nodev1.ProjectTodo) (n int) {
+	for _, t := range todos {
+		if t.GetDone() {
+			n++
+		}
+	}
+	return n
 }

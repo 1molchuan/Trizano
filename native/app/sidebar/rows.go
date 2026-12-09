@@ -45,7 +45,9 @@ var (
 	lineTwo  = s.MinHeight(40)
 	lineOn   = s.Of(s.Background(theme.SidebarSelected), s.GroupHover(s.Background(theme.SidebarSelected)))
 	// A rail down the children of an open row: 1 wide, the foreground at 20%.
-	rail = s.Of(s.Position(s.Absolute), s.Width(1), s.Top(0), s.Background(s.Palette.Text.Alpha(0.2)))
+	rail = s.Of(s.Position(s.Absolute), s.Width(1), s.Top(0), s.Background(s.Palette.Text.Alpha(0.2)), ui.Animate(theme.Fade(150*time.Millisecond, ui.Transition{Colors: true})))
+	// A rail as the pointer is on its tree: the foreground at 45%.
+	railWarm = s.Background(s.Palette.Text.Alpha(0.45))
 	// The mark holds the dot of a state on its corner, ringed in the
 	// sidebar's color.
 	markDot  = s.Of(s.Width(10), s.Height(10), s.Radius(5), s.BorderWidth(2), s.BorderColor(theme.Sidebar), s.Position(s.Absolute), s.Right(-4), s.Bottom(-4))
@@ -79,12 +81,6 @@ var (
 	termOn  = s.Of(termBase, lineOn, toneText)
 	termOff = s.Of(termBase, toneMuted)
 )
-
-// titlePulse is the pulse of a title being written, animate-pulse; made as
-// it starts, for none to run while no title is written.
-func titlePulse() s.Attr {
-	return ui.LiveOpacity(ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: time.Second, Value: 0.5}, {At: 2 * time.Second, Value: 1}}, ui.KeyframeOptions{Repeat: ui.RepeatForever, NonMotion: true}))
-}
 
 // said is whether a state is one a person has to act on, said in words at
 // the end of a row; the others show as the dot on its mark.
@@ -210,17 +206,28 @@ func (sb *side) sessionLine(r row, depth int) {
 	shownAtClick := false
 
 	li := ui.Box().Group().Style(rowGroup)
+	// The pointer on a row darkens the rails of its whole tree.
+	warm := s.When(func() bool { return r.tree != nil && sb.warm.Is(r.tree) }, railWarm)
+	if r.tree != nil {
+		li.OnHover(func(on bool) {
+			if on {
+				sb.hot.Set(r.tree)
+			} else if sb.hot.Peek() == r.tree {
+				sb.hot.Set(nil)
+			}
+		})
+	}
 	li.Children(func() {
 		for level := range depth {
 			bottom := float32(0)
 			if r.ends&(1<<level) != 0 {
 				bottom = 6
 			}
-			ui.Box().Style(rail, s.Left(railX(level)-0.5), s.Bottom(bottom))
+			ui.Box().Style(rail, warm, s.Left(railX(level)-0.5), s.Bottom(bottom))
 		}
 		if r.open && r.toggle && int(r.depth) < model.MaxTreeDepth {
 			// From under this row's icon: calc(50% + 10px).
-			ui.Box().Style(rail, s.Left(railX(depth)-0.5), s.Bottom(0), s.Top(func() s.Length {
+			ui.Box().Style(rail, warm, s.Left(railX(depth)-0.5), s.Bottom(0), s.Top(func() s.Length {
 				if second() {
 					return 30
 				}
@@ -278,7 +285,7 @@ func (sb *side) sessionLine(r row, depth int) {
 			})
 			ui.Column().Style(titleCol).Children(func() {
 				generating := func() bool { return online(n) && !archived() && info().GetTitleGenerating() }
-				ui.Row().Style(titleRow, s.Dynamic(func() s.Attr {
+				ui.Row().Style(titleRow, theme.Pulse(0.8, generating), s.Dynamic(func() s.Attr {
 					var tone s.Attr
 					switch st := status.Get(); {
 					case !online(n) || archived():
@@ -289,9 +296,6 @@ func (sb *side) sessionLine(r row, depth int) {
 						tone = toneMuted
 					default:
 						tone = toneText
-					}
-					if generating() {
-						return s.Of(tone, titlePulse())
 					}
 					return tone
 				})).Children(func() {

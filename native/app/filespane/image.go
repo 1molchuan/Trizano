@@ -1,7 +1,6 @@
 package filespane
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/picture"
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
 )
@@ -35,8 +35,5 @@ func loadImage(ctx context.Context, act state.Actions, url string) (ui.ImageSour
 	if err != nil {
 		return nil, err
 	}
-	if bytes.Contains(data[:min(len(data), 512)], []byte("<svg")) {
-		return ui.ParseSVG(data)
-	}
-	return ui.DecodeBitmap(data)
+	return picture.Decode(data)
 }

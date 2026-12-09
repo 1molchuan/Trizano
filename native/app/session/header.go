@@ -274,10 +274,12 @@ func titleMenu(h *host, key state.SessionKey, se *state.Session, pane *stage.Pan
 				MenuItems(m, shown)
 			}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.Start}, Open: open}).
 			Children(func() {
-				ui.Show(func() bool { return info().GetTitleGenerating() }, func() {
-					icon.Of(icon.Sparkles, 14).Style(s.TextColor(s.Palette.Accent)).Label("正在自动生成标题")
+				generating := func() bool { return info().GetTitleGenerating() }
+				ui.Show(generating, func() {
+					icon.Of(icon.Sparkles, 14).Style(s.TextColor(s.Palette.Accent), theme.Pulse(1, func() bool { return true })).Label("正在自动生成标题")
 				})
-				ui.Text(func() string { return info().GetTitle() }).Style(titleText, s.When(func() bool { return info().GetTitleGenerating() }, s.Opacity(0.8)))
+				// animate-pulse opacity-80 while the title is written.
+				ui.Text(func() string { return info().GetTitle() }).Style(titleText, theme.Pulse(0.8, generating))
 				icon.Of(icon.ChevronDown, 14).Style(chevron)
 			})
 	})

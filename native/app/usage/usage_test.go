@@ -46,6 +46,8 @@ package usage_test
 // 25. Its popover lists the cards, goes to the usage page and refreshes.   TestQuotaRingPopover
 // 26. It shows nothing while no account has a rolling window.              TestQuotaRingHidesWithoutAccounts
 // 27. A lone day grows to the whole width of the trend, centered.          TestOneDayFillsTheTrend
+// 28. A range chosen takes an agent's bar to its new length by gliding, in
+//     the row it had.                                                      TestShareBarGlides
 //
 // The page reads no device setting: the web's UsageView takes none.
 
@@ -602,6 +604,23 @@ func TestOneDayFillsTheTrend(t *testing.T) {
 	// The card is 1024 wide at most, less its padding: the day has all of it.
 	if day.W < 900 {
 		t.Errorf("the day is %v wide", day.W)
+	}
+}
+
+func TestShareBarGlides(t *testing.T) {
+	e := setup(t, 1200)
+	e.tt.Advance(time.Second)
+	row := e.find(t, "Codex")
+	e.click(t, "24 小时")
+	if !e.tt.Animating() {
+		t.Error("the bars jumped")
+	}
+	e.tt.Advance(time.Second)
+	if e.tt.Animating() {
+		t.Error("the bars never settled")
+	}
+	if now := e.find(t, "Codex"); now.Y != row.Y {
+		t.Errorf("the row moved from %v to %v", row, now)
 	}
 }
 

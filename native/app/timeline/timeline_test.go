@@ -59,6 +59,9 @@ package timeline
 // 25a. A discussion room's reply has no button to fork it (TestRoomReplyHasNoFork).
 // 26. An attached image opens large, named, with its size and a download;
 //     Escape closes it (TestAttachedImageOpensLarge).
+// 27. A button of an icon alone tells what it does as the pointer rests on
+//     it, as the web's title does: the fork of a reply, the handoff and the
+//     changes of a turn (TestIconButtonsTellWhatTheyDo).
 
 import (
 	"context"
@@ -446,6 +449,24 @@ func TestReplyFoot(t *testing.T) {
 	x.click(t, "从第 1 轮分叉出新会话")
 	if strings.Join(x.hooks, ";") != "Fork 1" {
 		t.Errorf("hooks %q", x.hooks)
+	}
+}
+
+func TestIconButtonsTellWhatTheyDo(t *testing.T) {
+	x := open(t, "mac-mini/s1", 900, 3000)
+	// The tip is one more of the words than the button's own name.
+	told := func(tip string) int {
+		return slices.Index(x.tt.Texts(), tip) + strings.Count(strings.Join(x.tt.Texts(), "\n"), tip)
+	}
+	for _, tip := range []string{"从第 1 轮分叉出新会话", "从第 1 轮交接上下文", "在Git 窗格中查看本会话的改动"} {
+		before := told(tip)
+		if err := x.tt.Hover(tip); err != nil {
+			t.Fatal(err)
+		}
+		x.tt.Advance(time.Second)
+		if told(tip) <= before {
+			t.Errorf("%q is not told on hover", tip)
+		}
 	}
 }
 

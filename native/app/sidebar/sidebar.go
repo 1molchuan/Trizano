@@ -74,6 +74,10 @@ type side struct {
 	// rename field, nil for none; editing tells a row whether it is its.
 	renaming *ui.Signal[any]
 	editing  *ui.Selector[any]
+	// hot is the root of the open tree the pointer is on, nil for none;
+	// warm tells a row whether it is its tree's.
+	hot  *ui.Signal[*state.Session]
+	warm *ui.Selector[*state.Session]
 }
 
 var (
@@ -123,6 +127,8 @@ func View(m *state.App, act state.Actions, hooks Hooks) {
 	sb.focused = ui.NewMemo(func() state.SessionKey { return n.Current().Key() })
 	sb.isOpen = ui.NewSelector(sb.focused)
 	sb.editing = ui.NewSelector(sb.renaming)
+	sb.hot = ui.NewSignal[*state.Session](nil)
+	sb.warm = ui.NewSelector(sb.hot)
 
 	sb.header()
 	sb.pages()

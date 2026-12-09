@@ -121,7 +121,7 @@ func (v *view) discussionEntry(it *state.Item) {
 					if node == "" {
 						node = v.key.Node
 					}
-					ui.Row().Style(smallLink).Label("子会话").OnClick(func() { nav.Use().Go(nav.SessionOf(state.KeyOf(node, e.GetSession()))) }).Children(func() {
+					ui.Row().Style(smallLink).Label("子会话").Tooltip("跳转到该参与者的子会话查看完整推理与工具调用").OnClick(func() { nav.Use().Go(nav.SessionOf(state.KeyOf(node, e.GetSession()))) }).Children(func() {
 						ui.Text("子会话")
 						icon.Of(icon.ArrowUpRight, 12)
 					})
@@ -291,7 +291,7 @@ func (v *view) discussionProgress(it *state.Item) {
 							node = v.key.Node
 						}
 						badge.Style(pointer, s.Hover(s.BorderColor(theme.Clay.Alpha(0.45)), s.Background(s.Palette.SurfaceHover))).
-							Label("查看 " + x.GetParticipantName() + " 的子会话").OnClick(func() { nav.Use().Go(nav.SessionOf(state.KeyOf(node, x.GetSession()))) })
+							Label("查看 " + x.GetParticipantName() + " 的子会话").Tooltip("查看 " + x.GetParticipantName() + " 的子会话").OnClick(func() { nav.Use().Go(nav.SessionOf(state.KeyOf(node, x.GetSession()))) })
 					}
 				}
 			})

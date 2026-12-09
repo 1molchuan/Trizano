@@ -146,6 +146,7 @@ func newRig(t *testing.T, w, h float32) *rig {
 func newRigWith(t *testing.T, w, h float32, wrap func(state.Actions) state.Actions) *rig {
 	r := &rig{t: t}
 	r.tt = ui.NewTester(func() {
+		theme.Use()
 		r.c = ui.Current()
 		r.m = state.New()
 		r.nav = nav.Use()

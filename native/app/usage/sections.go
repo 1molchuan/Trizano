@@ -3,6 +3,7 @@ package usage
 import (
 	"fmt"
 	"slices"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -61,13 +62,15 @@ var (
 	bars    = s.Of(s.Height(144), s.Padding(16, 0, 4, 0), s.Align(s.End), s.Gap(dayGap))
 	dayCol  = s.Of(s.MinWidth(dayLeast), s.Grow(1), s.Basis(0), s.Align(s.Center), s.Gap(6))
 	daySlot = s.Of(s.Width(s.Fill), s.Height(96), s.Align(s.End), s.Justify(s.Center))
-	dayBar  = s.Of(s.Width(s.Fill), s.MaxWidth(32), s.Radius(theme.RadiusMD, theme.RadiusMD, 0, 0))
+	// The bar's color follows the pointer in 150 ms (transition-colors); its
+	// height does not animate in the web.
+	dayBar  = s.Of(s.Width(s.Fill), s.MaxWidth(32), s.Radius(theme.RadiusMD, theme.RadiusMD, 0, 0), ui.Animate(theme.Fade(150*time.Millisecond, ui.Transition{Colors: true})))
 	dayName = s.Of(s.FontSize(10), muted)
 	// A share's line: flex-wrap gap-2 text-xs; its bar h-2 rounded-full on
 	// --accent, filled with --clay at 80%.
 	shareLine  = s.Of(s.Wrap(true), s.GapX(8), s.GapY(8), s.Align(s.Center), theme.TextXS)
 	shareTrack = s.Of(s.Height(8), s.Radius(4), s.Overflow(s.Clip), s.Background(s.Palette.SurfaceHover))
-	shareFill  = s.Of(s.Height(s.Fill), s.Radius(4))
+	shareFill  = s.Of(s.Height(s.Fill), s.Radius(4), ui.Animate(theme.Fade(150*time.Millisecond, ui.Transition{Width: true})))
 	// A table: text-xs, a head under a line, and a line under each row; a
 	// name column twice as wide as the figures', cut at max-w-44.
 	cellName  = s.Of(s.Grow(2), s.Basis(0), s.MinWidth(0), s.MaxWidth(184), s.Padding(0, 8, 0, 0), s.SingleLine(true))
@@ -163,23 +166,32 @@ func (p *page) share() {
 			ui.Text("所选时间范围内暂无用量记录").Style(empty, s.Padding(24, 0))
 		}, func() {
 			ui.Column().Style(s.Gap(12)).Children(func() {
-				ui.For(rows, func(r shareRow) string { return r.key }, func(r shareRow) {
-					ui.Column().Style(s.Gap(6)).Label(r.label).Children(func() {
+				// A row stays while its agent does, taking the figures that change,
+				// so that its bar grows or shrinks to them (transition-all).
+				names := ui.NewMemoFunc(func() []string {
+					var out []string
+					for _, r := range rows.Get() {
+						out = append(out, r.key)
+					}
+					return out
+				}, slices.Equal[[]string])
+				ui.For(names, func(key string) string { return key }, func(key string) {
+					row := ui.NewMemo(func() shareRow {
+						return rows.Get()[slices.IndexFunc(rows.Get(), func(r shareRow) bool { return r.key == key })]
+					})
+					text := func(f func(r shareRow) string) func() string { return func() string { return f(row.Get()) } }
+					ui.Column().Style(s.Gap(6)).Label(row.Peek().label).Children(func() {
 						ui.Row().Style(shareLine).Children(func() {
-							icon.Agent(r.key, 16)
-							ui.Text(r.label).Style(strong)
-							ui.Text(fmt.Sprintf("%d 轮", r.turns)).Style(muted)
-							ui.Text(FormatTokens(r.tokens) + " tok").Style(muted)
-							if r.cachePct > 0 {
-								ui.Text(fmt.Sprintf("缓存 %d%%", r.cachePct)).Style(muted)
-							}
-							if r.tps > 0 {
-								ui.Text(format.ToFixed(r.tps, 1) + " tok/s").Style(muted)
-							}
-							ui.Text(FormatUSD(r.cost)).Style(strong, s.Margin(0, 0, 0, s.AutoMargin))
+							icon.Agent(key, 16)
+							ui.Text(text(func(r shareRow) string { return r.label })).Style(strong)
+							ui.Text(text(func(r shareRow) string { return fmt.Sprintf("%d 轮", r.turns) })).Style(muted)
+							ui.Text(text(func(r shareRow) string { return FormatTokens(r.tokens) + " tok" })).Style(muted)
+							ui.Text(text(func(r shareRow) string { return fmt.Sprintf("缓存 %d%%", r.cachePct) })).Style(muted).Hidden(func() bool { return row.Get().cachePct == 0 })
+							ui.Text(text(func(r shareRow) string { return format.ToFixed(r.tps, 1) + " tok/s" })).Style(muted).Hidden(func() bool { return row.Get().tps <= 0 })
+							ui.Text(text(func(r shareRow) string { return FormatUSD(r.cost) })).Style(strong, s.Margin(0, 0, 0, s.AutoMargin))
 						})
 						ui.Box().Style(shareTrack).Children(func() {
-							ui.Box().Style(shareFill, s.Width(s.Percent(float32(r.pct))), s.Background(theme.Clay.Alpha(0.8)))
+							ui.Box().Style(shareFill, s.Dynamic(func() s.Attr { return s.Width(s.Percent(float32(row.Get().pct))) }), s.Background(theme.Clay.Alpha(0.8)))
 						})
 					})
 				})
