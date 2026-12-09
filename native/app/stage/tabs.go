@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -89,9 +88,6 @@ var (
 		s.TextColor(s.Palette.TextMuted), s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
 	clearOthers = s.Of(theme.Ghost, s.FontWeight(s.Regular), s.Height(36), s.NoShrink(true), s.Padding(0, 12), s.Justify(s.Center), theme.TextXS, s.TextColor(s.Palette.TextMuted), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(s.Palette.Text)))
 )
-
-// pulse is the dot of a running session fading in and out (.status-pulse).
-var pulse = []ui.Keyframe{{Value: 1}, {At: 800 * time.Millisecond, Value: 1}, {At: time.Second, Value: 0.5}, {At: 1800 * time.Millisecond, Value: 0.5}, {At: 2 * time.Second, Value: 1}}
 
 // tab is a tab shown: where it goes, and its session.
 type tab struct {
@@ -252,7 +248,7 @@ func tabView(t tab, current tabRef, family *ui.Memo[[]tabRef], closeCurrent func
 				case 1:
 					ui.Box().Style(tabDot, s.Background(s.Palette.Warning))
 				case 2:
-					ui.Box().Style(tabDot, s.Background(theme.Clay), ui.LiveOpacity(ui.Keyframes(pulse, ui.KeyframeOptions{Repeat: ui.RepeatForever, NonMotion: true})))
+					ui.Box().Style(tabDot, s.Background(theme.Clay), theme.StatusPulse(nil))
 				}
 			})
 		})

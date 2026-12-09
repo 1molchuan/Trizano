@@ -92,10 +92,6 @@ func summarizeSessionChanges(items []*nodev1.Item, earlier *nodev1.FileChangeTot
 	return sum
 }
 
-// pulse is the fade of the dot of work going on (status-pulse): held, then
-// at half, over two seconds.
-var pulse = []ui.Keyframe{{Value: 1}, {At: 800 * time.Millisecond, Value: 1}, {At: time.Second, Value: 0.5}, {At: 1800 * time.Millisecond, Value: 0.5}, {At: 2 * time.Second, Value: 1}}
-
 var (
 	// The review's bar: w-full rounded-xl border-border/80 bg-card/90
 	// text-xs shadow-panel-sm; its row px-2.5 py-1.5, wrapping.
@@ -144,7 +140,7 @@ func fileLine(path string, trailing func(), open func()) {
 
 // runningDot is the dot of a turn going on, clay and pulsing.
 func runningDot() ui.Element {
-	return ui.Box().Style(theme.Dot, s.Background(theme.Clay), ui.LiveOpacity(ui.Keyframes(pulse, ui.KeyframeOptions{Repeat: ui.RepeatForever, NonMotion: true})))
+	return ui.Box().Style(theme.Dot, s.Background(theme.Clay), theme.StatusPulse(nil))
 }
 
 // Dock is the summary of a session's changes over its composer

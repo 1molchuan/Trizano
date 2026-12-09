@@ -321,15 +321,11 @@ func (k *clock) now() time.Time {
 	return k.c.Now()
 }
 
-// pulse is the fade of the dot of work going on, as status-pulse: held, then
-// at half, over two seconds.
-var pulse = []ui.Keyframe{{Value: 1}, {At: 800 * time.Millisecond, Value: 1}, {At: time.Second, Value: 0.5}, {At: 1800 * time.Millisecond, Value: 0.5}, {At: 2 * time.Second, Value: 1}}
-
 // Dot is the dot of a state, which pulses as work goes on.
 func Dot(st theme.Status) ui.Element {
 	dot := ui.Box().Style(theme.Dot, s.Background(theme.Statuses[st].Dot))
 	if theme.Statuses[st].Pulse {
-		dot.Style(livePulse())
+		dot.Style(theme.StatusPulse(nil))
 	}
 	return dot
 }

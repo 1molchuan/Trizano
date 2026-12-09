@@ -1,8 +1,6 @@
 package palette
 
 import (
-	"time"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -58,17 +56,13 @@ func waitingOn(items []*state.Item) theme.Status {
 	return theme.Waiting
 }
 
-// pulse is the fade of the dot of work going on, as status-pulse: held, then
-// at half, over two seconds.
-var pulse = []ui.Keyframe{{Value: 1}, {At: 800 * time.Millisecond, Value: 1}, {At: time.Second, Value: 0.5}, {At: 1800 * time.Millisecond, Value: 0.5}, {At: 2 * time.Second, Value: 1}}
-
 // pill is a state's dot and words, as the web's StatusPill.
 func pill(st theme.Status) {
 	look := theme.Statuses[st]
 	ui.Row().Style(s.Gap(4), s.NoShrink(true), theme.TextXS, s.TextColor(look.Text)).Children(func() {
 		dot := ui.Box().Style(theme.Dot, s.Background(look.Dot))
 		if look.Pulse {
-			dot.Style(ui.LiveOpacity(ui.Keyframes(pulse, ui.KeyframeOptions{Repeat: ui.RepeatForever, NonMotion: true})))
+			dot.Style(theme.StatusPulse(nil))
 		}
 		ui.Text(look.Label)
 	})
