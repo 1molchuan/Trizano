@@ -33,8 +33,16 @@ var (
 )
 
 // Hint is a tooltip's words with the keys of a command, as the web's Hint
-// with a Kbd.
-func Hint(text string, cmd keys.Command) string { return text + "  " + keys.Label(keys.KeysOf(cmd)) }
+// with a Kbd, which follow the keys in use: the words alone while the
+// command has none.
+func Hint(text string, cmd keys.Command) func() string {
+	return func() string {
+		if k := keys.KeysOf(cmd); k != "" {
+			return text + "  " + keys.Label(k)
+		}
+		return text
+	}
+}
 
 // MenuItem is an item of a menu drawn in the window, as the web's: its
 // icon, its label, and the keys of its command unless "".
@@ -81,7 +89,7 @@ func AreaToggle(p Props, expanded func() bool) {
 		}
 		return "展开右侧面板"
 	}
-	ui.Button("").Label(label).Tooltip(func() string { return Hint(label(), keys.PaneToggleArea) }).
+	ui.Button("").Label(label).Tooltip(func() string { return Hint(label(), keys.PaneToggleArea)() }).
 		Style(areaToggle, s.When(expanded, areaExpanded)).Hidden(phone).
 		OnClick(func() { ps.ToggleArea(p.Scope) }).
 		Children(func() {

@@ -317,7 +317,7 @@ func quick(p Props, ps *layout.Panes, hooks Hooks, wsKey string, openFile func(s
 								Hidden(func() bool { return badgeOf(p, ps, tree, wsKey, kind, feeds).dot == (s.Color{}) })
 						})
 						ui.Row().Style(s.Gap(6), s.MinWidth(0)).Children(func() {
-							ui.Text(keys.Label(keys.KeysOf(pane.Command))).Style(cardKeys)
+							ui.Text(func() string { return keys.Label(keys.KeysOf(pane.Command)) }).Style(cardKeys)
 							ui.Box().Style(openedDot).Tooltip("已打开").Hidden(func() bool { return !layout.IsOpen(ps.Layout(p.Scope), kind) })
 						})
 					})

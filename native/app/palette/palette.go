@@ -169,7 +169,7 @@ func (p *palette) dialog(backdrop, panel ui.Element) {
 	panel.Label("命令面板").Style(box, s.Dynamic(func() s.Attr { return s.Width(min(maxWidth, size.Get().Width*widthShare)) })).
 		// The page's shortcuts are off under a dialog, so its own one closes it here.
 		OnKey(func(k ui.KeyEvent) bool {
-			if !keys.Match(k, keys.KeysOf(keys.PaletteToggle)) {
+			if !keys.Matches(k, keys.PaletteToggle) {
 				return false
 			}
 			p.open.Set(false)

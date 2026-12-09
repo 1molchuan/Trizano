@@ -11,6 +11,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/menu"
+	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/session/scripts"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -73,7 +74,7 @@ func (pn *pane) runButton() {
 	ui.Show(func() bool { return len(fileScripts.Get()) == 1 }, func() {
 		ui.DynamicOn(func() *nodev1.ProjectScript { return fileScripts.Get()[0] }, func(only *nodev1.ProjectScript) {
 			label := "运行 " + only.GetName()
-			ui.Button("").Label(label).Tooltip(label + "  " + keys.Label(keys.KeysOf(keys.FileRun))).Style(tabAction).OnClick(func() { run(only) }).Children(func() {
+			ui.Button("").Label(label).Tooltip(panes.Hint(label, keys.FileRun)).Style(tabAction).OnClick(func() { run(only) }).Children(func() {
 				icon.Of(scripts.Icons[only.GetIcon()], 14)
 				ui.Text("运行")
 			})
@@ -81,7 +82,7 @@ func (pn *pane) runButton() {
 	})
 	ui.Show(func() bool { return len(fileScripts.Get()) > 1 }, func() {
 		mb := ui.MenuBase(open)
-		mb.Trigger.Label("运行当前文件脚本").Tooltip("运行当前文件脚本（"+keys.Label(keys.KeysOf(keys.FileRun))+"）").Style(tabAction, s.When(open, pressed)).Children(func() {
+		mb.Trigger.Label("运行当前文件脚本").Tooltip(panes.Hint("运行当前文件脚本", keys.FileRun)).Style(tabAction, s.When(open, pressed)).Children(func() {
 			icon.Of(icon.Play, 14)
 			ui.Text("运行")
 			icon.Of(icon.ChevronDown, 12).Style(s.Opacity(0.7))

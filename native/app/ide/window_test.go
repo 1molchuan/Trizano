@@ -79,6 +79,8 @@ package ide
 // 30. The editor's commands are in the menus: the common ones in the menu, the
 //     rest in submenus ("行操作", "转换", "折叠"), with the keys of MyGo's
 //     table but for those the window takes (TestMenusOfTheEditorsCommands).
+// 31. "全部保存" given new keys in the settings shows them in the File menu,
+//     saves on them and not on its old ones (TestChangedKeysOfAnIDECommand).
 
 import (
 	"strings"
@@ -90,6 +92,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/git"
+	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/panes"
@@ -844,6 +847,54 @@ func TestMenusOfTheEditorsCommands(t *testing.T) {
 	r.tt.Hover("转到")
 	r.settle()
 	r.has("转到配对括号", true)
+}
+
+// 全部保存 given new keys: the File menu shows them, they save every file,
+// and its old keys do nothing.
+func TestChangedKeysOfAnIDECommand(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	t.Cleanup(func() { r.set.Keybindings.Set(nil) })
+	r.openProject()
+	paths := []string{"src/main.go", "Makefile"}
+	for _, path := range paths {
+		r.ps.ShowFile(trizanoWs, path, 0)
+		r.settle()
+		for _, a := range r.tt.AccessAll() {
+			if a.Role == ui.RoleTextField && a.Bounds.W > 300 && a.Bounds.H > 300 {
+				r.tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
+				r.settle()
+				break
+			}
+		}
+		r.type_("// edited\n")
+	}
+	dirty := func() int {
+		n := 0
+		for _, path := range paths {
+			if r.pool().Dirty(trizanoWs, path) {
+				n++
+			}
+		}
+		return n
+	}
+	r.set.Keybindings.Set(keys.Current().Set(keys.FileSaveAll, "mod+alt+shift+s"))
+	r.settle()
+	r.click("文件")
+	if !r.tt.HasExactText("Ctrl+Alt+Shift+S") || r.tt.HasExactText("Ctrl+Alt+S") {
+		t.Fatalf("the menu's keys: %q", r.tt.Texts())
+	}
+	r.tt.Key(0, ui.KeyEscape)
+	r.settle()
+	r.tt.Key(ui.Ctrl|ui.Alt, ui.KeyS)
+	r.settle()
+	if dirty() != 2 {
+		t.Fatalf("the old keys saved: %d files left to save", dirty())
+	}
+	r.tt.Key(ui.Ctrl|ui.Alt|ui.Shift, ui.KeyS)
+	r.settle()
+	if dirty() != 0 {
+		t.Errorf("the new keys left %d files to save", dirty())
+	}
 }
 
 func TestCloseAllTabsAsksOnce(t *testing.T) {

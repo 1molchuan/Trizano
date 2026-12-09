@@ -109,7 +109,7 @@ func fileDialog(c *ui.Context, h *host, r *fileRequest) {
 			ui.Column().Style(pickBox).Label("跳转到文件").OnPressOutside(close).
 				// The page's shortcuts are off under a dialog, so its own one closes it here.
 				OnKey(func(k ui.KeyEvent) bool {
-					if !keys.Match(k, keys.KeysOf(keys.FilePicker)) {
+					if !keys.Matches(k, keys.FilePicker) {
 						return false
 					}
 					close()
@@ -204,7 +204,7 @@ func searcher(c *ui.Context, h *host, r *fileRequest, w *nodev1.Workspace, close
 	ui.Row().Style(search).Children(func() {
 		icon.Of(icon.Search, 16).Style(s.TextColor(s.Palette.TextMuted))
 		ui.TextInputBase(query).Placeholder("按名称查找文件…").OnTextKey(func(k ui.TextKey) bool {
-			if keys.Match(ui.KeyEvent{Key: k.Key, Mods: k.Mods}, keys.KeysOf(keys.FilePicker)) {
+			if keys.Matches(ui.KeyEvent{Key: k.Key, Mods: k.Mods}, keys.FilePicker) {
 				close()
 				return true
 			}

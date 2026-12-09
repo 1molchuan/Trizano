@@ -71,11 +71,10 @@ func openInButton(h *host, key state.SessionKey, n *state.Node, se *state.Sessio
 	open := ui.NewSignal(false)
 	scope := scopeOf(key)
 	ps := panes.Use()
-	editorKeys := keys.Label(keys.KeysOf(keys.EditorOpen))
 	var more ui.Element
 	ui.Row().Style(openBox).Group().Hidden(func() bool { return h.c.Size().Get().Width < windowSM }).Children(func() {
 		ui.Button("").Label(func() string { return "在 " + ed().title + " 中打开" + place() }).
-			Tooltip(func() string { return "在 " + ed().title + " 中打开" + place() + "  " + editorKeys }).
+			Tooltip(func() string { return panes.Hint("在 "+ed().title+" 中打开"+place(), keys.EditorOpen)() }).
 			Style(openMain).OnClick(func() { h.openIn(ed(), n, root()) }).
 			Children(func() {
 				ui.DynamicOn(func() settings.Editor { return ed().id }, func(id settings.Editor) { editorOf(id).mark(16) })

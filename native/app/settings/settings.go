@@ -51,6 +51,8 @@
 //	ideCloseUnsaved → IDECloseUnsaved (the web has no such setting: what
 //	closing a tab with unsaved edits does)
 //	editor → Editor                        editorHosts → EditorHosts
+//	keybindings → Keybindings (nor this one: the user's changes to the
+//	shortcuts, VS Code's keybindings.json, [{"key","command","when"}])
 //
 // lib/prefs.ts, which remembers per node what a new session was last started
 // with, is in prefs.go: Prefs, SetPrefs, MoveLocalPrefs and Resolve.
@@ -65,6 +67,7 @@ import (
 	"encoding/json"
 	"maps"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -93,6 +96,16 @@ type (
 	MenuBarVisibility   string
 	CloseUnsaved        string
 	Editor              string
+	// Keybinding is a change of the user's to the shortcuts (package keys), as
+	// VS Code's keybindings.json has one: Key, "mod+k" or a chord "mod+k
+	// mod+c", is a key of the action Command, in place of its defaults; ""
+	// takes the defaults away. When names where the action works, as the
+	// table of package keys has it.
+	Keybinding struct {
+		Key     string `json:"key"`
+		Command string `json:"command"`
+		When    string `json:"when"`
+	}
 	// Scrollback is the lines a terminal keeps.
 	Scrollback int
 	// TabSize is the spaces of an editor's tab.
@@ -273,6 +286,8 @@ type Settings struct {
 	// EditorHosts maps a node id to the host name this device's ssh config
 	// reaches the node by.
 	EditorHosts *Setting[map[string]string]
+	// Keybindings are the user's changes to the shortcuts, in the order made.
+	Keybindings *Setting[[]Keybinding]
 
 	prefs map[string]*ui.Signal[*NewSessionPrefs]
 }
@@ -348,6 +363,7 @@ func New(st *store.Store) *Settings {
 	s.IDECloseUnsaved = add(s, "ideCloseUnsaved", CloseAsk, CloseAsk, CloseSave, CloseDiscard)
 	s.Editor = add(s, "editor", EditorVSCode, EditorVSCode, EditorCursor, EditorWindsurf, EditorVSCodeInsiders, EditorZed)
 	s.EditorHosts = declare(s, "editorHosts", map[string]string{}, maps.Equal)
+	s.Keybindings = declare(s, "keybindings", []Keybinding(nil), slices.Equal)
 
 	c := ui.Current()
 	s.st.Local.Watch(func(key string) {
@@ -448,6 +464,18 @@ func jsonOf(v reflect.Value) string {
 		parts := make([]string, len(keys))
 		for i, k := range keys {
 			parts[i] = quote(k.String()) + ":" + jsonOf(v.MapIndex(k))
+		}
+		return "{" + strings.Join(parts, ",") + "}"
+	case reflect.Slice:
+		parts := make([]string, v.Len())
+		for i := range parts {
+			parts[i] = jsonOf(v.Index(i))
+		}
+		return "[" + strings.Join(parts, ",") + "]"
+	case reflect.Struct:
+		parts := make([]string, v.NumField())
+		for i := range parts {
+			parts[i] = quote(v.Type().Field(i).Tag.Get("json")) + ":" + jsonOf(v.Field(i))
 		}
 		return "{" + strings.Join(parts, ",") + "}"
 	}

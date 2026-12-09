@@ -70,7 +70,7 @@ func (w *window) titleBar(place *Place, centre, nav, actions func()) {
 			if actions != nil {
 				actions()
 			}
-			iconButton(icon.Settings, panes.Hint("设置", keys.SettingsOpen), 24, 16).OnClick(func() { w.openSettings("general") })
+			iconButton(icon.Settings, "设置", 24, 16).Tooltip(panes.Hint("设置", keys.SettingsOpen)).OnClick(func() { w.openSettings("general") })
 			ui.ButtonBase().Label("Agents 窗口").Style(pill).OnClick(func() { w.n.Go(AgentsTarget(place)) }).Children(func() {
 				ui.Text("Agents 窗口")
 				icon.Of(icon.ArrowUpRight, 14)

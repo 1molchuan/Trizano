@@ -62,6 +62,8 @@ package palette
 //     more than 60% of the height.                 TestNarrowWindowBounds
 // 23. A session deleted while it is open goes from the results, the
 //     highlight staying on a row.                  TestDeletedSessionLeavesTheResults
+// 24. A command's keys are those the user gave it, none once taken away.
+//                                                  TestCommandKeysFollowTheUsersChanges
 
 import (
 	"fmt"
@@ -690,4 +692,25 @@ func TestDeletedSessionLeavesTheResults(t *testing.T) {
 	e.lacks("原生界面原型")
 	e.key(0, ui.KeyEnter)
 	e.at("/s/mac-mini/s2")
+}
+
+func TestCommandKeysFollowTheUsersChanges(t *testing.T) {
+	e := window(t, 1200, 800, "/")
+	t.Cleanup(func() { e.set.Keybindings.Set(nil) })
+	shows := func(keys string) bool { _, ok := e.tt.AccessNamed(keys); return ok }
+	e.open()
+	e.typed("打开设置")
+	if !shows("Ctrl+,") {
+		t.Fatalf("no Ctrl+, in %q", e.tt.Texts())
+	}
+	e.set.Keybindings.Set(keys.Current().Set(keys.SettingsOpen, "mod+alt+,"))
+	e.tt.Frame()
+	if !shows("Ctrl+Alt+,") || shows("Ctrl+,") {
+		t.Fatalf("changed: %q", e.tt.Texts())
+	}
+	e.set.Keybindings.Set(keys.Current().Set(keys.SettingsOpen, ""))
+	e.tt.Frame()
+	if shows("Ctrl+Alt+,") || !e.tt.HasExactText("打开设置") {
+		t.Errorf("taken away: %q", e.tt.Texts())
+	}
 }

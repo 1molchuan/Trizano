@@ -198,7 +198,7 @@ func (sb *side) pages() {
 	ui.Column().Style(pagesBox).Label("快捷导航").Children(func() {
 		pageRow(icon.SquarePen, "新会话", at(nav.Home), to(nav.Home), nil)
 		pageRow(icon.Search, "搜索", nil, func() { keys.Run(keys.PaletteToggle) }, func() {
-			ui.Text(keys.Label(keys.KeysOf(keys.PaletteToggle))).Style(pageKeys)
+			ui.Text(func() string { return keys.Label(keys.KeysOf(keys.PaletteToggle)) }).Style(pageKeys)
 		})
 		pageRow(icon.ChartColumn, "用量统计", at(nav.Usage), to(nav.Usage), nil)
 		pageRow(icon.Server, "机器节点", at(nav.Machines), to(nav.Machines), func() {

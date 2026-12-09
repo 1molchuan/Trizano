@@ -183,7 +183,7 @@ func quoteButton(quote func()) {
 	ui.ButtonBase().Style(quoteBox).Label("添加到对话").OnClick(quote).Children(func() {
 		icon.Of(icon.MessageSquareQuote, 14).Style(s.TextColor(theme.Subtle))
 		ui.Text("添加到对话")
-		ui.Text(keys.Label("mod+l")).Style(kbd)
+		ui.Text(func() string { return keys.Label(keys.KeysOf(keys.EditorQuote)) }).Style(kbd).Hidden(func() bool { return keys.KeysOf(keys.EditorQuote) == "" })
 	})
 }
 

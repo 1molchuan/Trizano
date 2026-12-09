@@ -8,14 +8,17 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// The commands of MyGo's editor that the IDE's menus and its command palette
-// offer: what it has for editing, selecting, folding and going about a file,
-// whose keys already work while an editor has the focus. Each one runs by its
-// name (editor.CommandNamed), and shows the key MyGo's own table binds it to.
+// The commands of MyGo's editor in the table of actions (table.go): those the
+// IDE's menus and its command palette offer, for editing, selecting, folding
+// and going about a file, and those whose keys the IDE's own commands show
+// or the window's shortcuts take. Each runs by its name
+// (editor.CommandNamed); its default keys are those MyGo's own table binds
+// it to, which work while an editor has the focus. Adding one is a row here.
 
 // editorCommand is one of them: where it is in the menus, and the editor's
-// command it runs. Sub is the submenu it is in, "" for the menu itself, and
-// part its group in it.
+// command it runs. Group 0 is in no menu as itself (an IDE command of its own
+// shows its keys, or none does); the settings list it under its menu. Sub is
+// the submenu it is in, "" for the menu itself, and part its group in it.
 type editorCommand struct {
 	cmd      editor.Command
 	menu     IdeMenu
@@ -26,9 +29,19 @@ type editorCommand struct {
 	keywords []string
 }
 
-// editorCommands are the commands in the order the menus list them. A group
-// is the commands of a menu or a submenu between two separators.
+// editorCommands are the commands in the order the settings list them, and
+// those of the menus in the order the menus do. A group is the commands of a
+// menu or a submenu between two separators.
 var editorCommands = []editorCommand{
+	{editor.Undo, "edit", 0, "", 0, "撤销", nil},
+	{editor.Redo, "edit", 0, "", 0, "重做", nil},
+	{editor.Find, "edit", 0, "", 0, "查找", nil},
+	{editor.FindReplace, "edit", 0, "", 0, "替换", nil},
+	{editor.RevertHunk, "edit", 0, "", 0, "还原此处改动", nil},
+	{editor.SelectAll, "selection", 0, "", 0, "全选", nil},
+	{editor.SelectNext, "selection", 0, "", 0, "选择下一个相同词", nil},
+	{editor.AddCursorBelow, "selection", 0, "", 0, "向下添加光标", nil},
+
 	{editor.FindNext, "edit", 2, "", 0, "查找下一个", []string{"find next"}},
 	{editor.FindPrevious, "edit", 2, "", 0, "查找上一个", []string{"find previous"}},
 	{editor.ShowCompletions, "edit", 4, "", 0, "触发补全", []string{"completion", "suggest", "提示"}},
@@ -81,50 +94,101 @@ var editorCommands = []editorCommand{
 	{editor.FoldAll, "view", 5, "折叠", 3, "全部折叠", []string{"fold all"}},
 	{editor.UnfoldAll, "view", 5, "折叠", 3, "全部展开", []string{"unfold all"}},
 
+	{editor.GoToLine, "go", 0, "", 0, "转到行", nil},
+	{editor.NextHunk, "go", 0, "", 0, "下一处改动", nil},
+	{editor.PreviousHunk, "go", 0, "", 0, "上一处改动", nil},
+	{editor.MoveWordLeft, "go", 0, "", 0, "光标移到上一个词", nil},
+	{editor.MoveWordRight, "go", 0, "", 0, "光标移到下一个词", nil},
+	{editor.MoveSubwordLeft, "go", 0, "", 0, "光标移到上一个词段", nil},
+	{editor.MoveSubwordRight, "go", 0, "", 0, "光标移到下一个词段", nil},
 	{editor.MoveToBracket, "go", 2, "", 0, "转到配对括号", []string{"bracket", "括号", "匹配"}},
 }
 
-// editorKeysOf are the keys of MyGo's table for a command, as IdeCommand.Keys
-// has them: the first of its bindings, a chord as its two keys with a space.
-// A key the window's shortcuts take first, or the editor's own save and quote,
-// is no key of the command, and it has none.
-func editorKeysOf(cmd editor.Command) string {
-	for _, b := range editor.DefaultBindings() {
-		if b.Command != cmd {
-			continue
+// editorDefaultBindings are MyGo's table of keys: a var for the tests to
+// take a Mac's.
+var editorDefaultBindings = editor.DefaultBindings
+
+// editorID is the id of the action of a command of MyGo's editor.
+func editorID(cmd editor.Command) Command { return Command("editor." + cmd.String()) }
+
+// menuLabel is the label of a menu, the group the settings list its
+// commands in.
+func menuLabel(m IdeMenu) string {
+	for _, x := range IdeMenus {
+		if x.ID == m {
+			return x.Label
 		}
-		first := keysOf(b.Mods, b.Key)
-		if b.ThenKey == 0 {
-			if windowTakes(first) {
-				continue
-			}
-			return first
-		}
-		return first + " " + keysOf(b.ThenMods, b.ThenKey)
 	}
-	return ""
+	panic("no menu " + m)
 }
 
-// editorOwn are the keys the editor takes for the app's own commands before
-// its own table: save, and quoting the selection into the chat (view.own).
-var editorOwn = []string{"mod+s", "mod+l"}
-
-// windowTakes says the window's shortcuts, or the editor's own, take the keys
-// from MyGo's editor while it has the focus. The keys the window leaves to the
-// editor (editorKeys) are the editor's.
-func windowTakes(keys string) bool {
-	if slices.Contains(editorOwn, keys) {
-		return true
+// editorDefaults are the keys MyGo's table binds each command to, as keys
+// writes them, a chord as its two strokes with a space.
+func editorDefaults() map[editor.Command][]string {
+	out := map[editor.Command][]string{}
+	for _, b := range editorDefaultBindings() {
+		keys := keysOf(b.Mods, b.Key)
+		if b.ThenKey != 0 {
+			keys += " " + keysOf(b.ThenMods, b.ThenKey)
+		}
+		out[b.Command] = append(out[b.Command], keys)
 	}
-	return !slices.Contains(editorKeys, keys) && slices.ContainsFunc(Bindings, func(b Binding) bool { return b.Keys == keys && b.When != InTerminal })
+	return out
+}
+
+// binding is keys as a binding of MyGo's editor to cmd.
+func binding(keys string, cmd editor.Command) editor.Binding {
+	strokes := strings.Fields(keys)
+	b := editor.Binding{Command: cmd}
+	b.Mods, b.Key = combo(strokes[0])
+	if len(strokes) > 1 {
+		b.ThenMods, b.ThenKey = combo(strokes[1])
+	}
+	return b
+}
+
+// EditorBindings are the user's changes to the keys of MyGo's commands, as
+// its editors take them (State.Bindings, DiffState.Bindings): a key given
+// runs its command, a default key taken away nothing.
+func (t *Table) EditorBindings() []editor.Binding {
+	var given, taken []editor.Binding
+	for _, a := range t.Actions {
+		if a.Editor == editor.NoCommand || !t.Changed(a.ID) {
+			continue
+		}
+		now := t.keys[a.ID]
+		for _, k := range now {
+			if !slices.ContainsFunc(a.Defaults, func(d string) bool { return canon(d) == canon(k.Keys) }) {
+				given = append(given, binding(k.Keys, a.Editor))
+			}
+		}
+		for _, d := range a.Defaults {
+			if !slices.ContainsFunc(now, func(k *Key) bool { return canon(k.Keys) == canon(d) }) {
+				taken = append(taken, binding(d, editor.NoCommand))
+			}
+		}
+	}
+	return append(given, taken...)
+}
+
+// WindowBindings are the keys of the window's shortcuts and the views' own
+// that work in an editor, as bindings of MyGo's editor to nothing: a diff's
+// editors, which take their keys before the view's OnKey, leave them to it.
+func (t *Table) WindowBindings() []editor.Binding {
+	var out []editor.Binding
+	for _, k := range t.window {
+		if k.works(inEditor) {
+			out = append(out, binding(k.Keys, editor.NoCommand))
+		}
+	}
+	return out
 }
 
 // keysOf writes MyGo's modifiers and key as keys are written here: mod is
 // MyGo's Cmd; Control is ctrl, which in a browser on a Mac MyGo calls Super.
 func keysOf(mods ui.Modifiers, key ui.Key) string {
 	var out []string
-	switch {
-	case mods&ui.Cmd != 0:
+	if mods&ui.Cmd != 0 {
 		out = append(out, "mod")
 	}
 	if mods&ui.Ctrl != 0 && ui.Cmd != ui.Ctrl {
@@ -142,39 +206,21 @@ func keysOf(mods ui.Modifiers, key ui.Key) string {
 	return strings.Join(append(out, keyName(key)), "+")
 }
 
-// editorKeyNames are the names of the keys that are not a letter or a digit, those
-// MyGo's table binds.
-var editorKeyNames = map[ui.Key]string{
-	ui.KeyLeft: "arrowleft", ui.KeyRight: "arrowright", ui.KeyUp: "arrowup", ui.KeyDown: "arrowdown",
-	ui.KeyHome: "home", ui.KeyEnd: "end", ui.KeyPageUp: "pageup", ui.KeyPageDown: "pagedown",
-	ui.KeyEnter: "enter", ui.KeyEscape: "escape", ui.KeyTab: "tab", ui.KeySpace: "space",
-	ui.KeyBackspace: "backspace", ui.KeyDelete: "delete", ui.KeyInsert: "insert",
-	ui.KeyF2: "f2", ui.KeyF3: "f3", ui.KeyF5: "f5", ui.KeyF8: "f8", ui.KeyF12: "f12",
-	ui.KeyBracketLeft: "[", ui.KeyBracketRight: "]", ui.KeyBackslash: "\\", ui.KeySlash: "/", ui.KeySemicolon: ";",
-}
-
-func keyName(key ui.Key) string {
-	switch {
-	case key >= ui.KeyA && key <= ui.KeyZ:
-		return string(rune('a' + key - ui.KeyA))
-	case key >= ui.Key0 && key <= ui.Key9:
-		return string(rune('0' + key - ui.Key0))
-	}
-	return editorKeyNames[key]
-}
-
-// editorIdeCommands are the commands, as the menus and the palette have
-// them, each running its editor command through run.
+// editorIdeCommands are the commands of the menus, as the menus and the
+// palette have them, each running its editor command through run.
 func editorIdeCommands(noEditor bool, run func(name string)) []IdeCommand {
-	out := make([]IdeCommand, len(editorCommands))
-	for i, c := range editorCommands {
+	var out []IdeCommand
+	for _, c := range editorCommands {
+		if c.group == 0 {
+			continue
+		}
 		name := c.cmd.String()
 		words := c.keywords
 		if c.sub != "" {
 			words = append([]string{c.sub}, words...)
 		}
-		out[i] = IdeCommand{ID: "editor." + name, Menu: c.menu, Group: c.group, Sub: c.sub, Part: c.part, Title: c.title, Keys: editorKeysOf(c.cmd),
-			Keywords: words, Disabled: noEditor, Run: func() { run(name) }}
+		out = append(out, IdeCommand{ID: "editor." + name, Menu: c.menu, Group: c.group, Sub: c.sub, Part: c.part, Title: c.title, Keys: KeysOf(editorID(c.cmd)),
+			Keywords: words, Disabled: noEditor, Run: func() { run(name) }})
 	}
 	return out
 }

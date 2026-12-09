@@ -9,6 +9,8 @@ package editor_test
 //     and the others have every key taken by the window's shortcuts or by the
 //     editor's own (TestKeysOfMyGosTableAgainstTheWindowsShortcuts); the
 //     table of who gets each key is logged with -v.
+//  3. A command given new keys in the settings runs on them in the editor,
+//     not on its old ones (TestAChangedKeyOfTheEditorsCommandRunsItAndTheOldNoLonger).
 
 import (
 	"fmt"
@@ -132,6 +134,23 @@ func TestKeysOfMyGosTableAgainstTheWindowsShortcuts(t *testing.T) {
 		if bound := free[cmd] + len(taken[cmd]); bound > 0 && (c.Keys != "") != (free[cmd] > 0) {
 			t.Errorf("%s shows %q, but %d of its %d keys reach the editor", c.ID, c.Keys, free[cmd], bound)
 		}
+	}
+}
+
+func TestAChangedKeyOfTheEditorsCommandRunsItAndTheOldNoLonger(t *testing.T) {
+	b := openWithKeys(t, func() {})
+	t.Cleanup(func() { b.set.Keybindings.Set(nil) })
+	b.set.Keybindings.Set(keys.Current().Set("editor.toggleComment", "mod+alt+shift+c"))
+	b.tt.Frame()
+	b.focus()
+	b.key(ui.Ctrl, ui.KeyHome)
+	b.key(ui.Ctrl, ui.KeySlash)
+	if first := strings.Split(b.h.Text(), "\n")[0]; first != "package main" {
+		t.Fatalf("the old keys commented: %q", first)
+	}
+	b.key(ui.Ctrl|ui.Alt|ui.Shift, ui.KeyC)
+	if first := strings.Split(b.h.Text(), "\n")[0]; first != "// package main" {
+		t.Errorf("the new keys left %q", first)
 	}
 }
 

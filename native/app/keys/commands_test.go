@@ -109,6 +109,12 @@ func TestEditorCommandsAreInTheMenusWithTheKeysOfMyGosTable(t *testing.T) {
 	}
 }
 
+// windowTakes says the window's shortcuts, or the editor's own, take the keys
+// from MyGo's editor while it has the focus.
+func windowTakes(keys string) bool {
+	return slices.ContainsFunc(Current().window, func(k *Key) bool { return canon(k.Keys) == canon(keys) && k.works(inEditor) })
+}
+
 func TestEditorCommandsWhoseKeysTheWindowTakesShowNone(t *testing.T) {
 	all := byID(IdeCommands(context(&calls{})))
 	// Select line is the chat's quote on every platform.
