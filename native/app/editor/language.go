@@ -3,6 +3,7 @@ package editor
 import (
 	"path"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -154,13 +155,36 @@ func LanguageLabel(id string) string {
 	return id
 }
 
-// syntaxOf is MyGo's highlighting of a language, nil for plain text: of its
-// name or of the extension it is known by, as tsx's or ini's.
+// own are the languages MyGo has none of and this package tokenizes, by the
+// picker's id; each is made when first used.
+var own = map[string]func() *editor.Language{
+	"astro":      sync.OnceValue(astroLanguage),
+	"cmake":      sync.OnceValue(cmakeLanguage),
+	"dotenv":     sync.OnceValue(dotenvLanguage),
+	"systemd":    sync.OnceValue(systemdLanguage),
+	"ssh-config": sync.OnceValue(sshConfigLanguage),
+	"codeowners": sync.OnceValue(codeownersLanguage),
+	"git-commit": sync.OnceValue(gitCommitLanguage),
+	"git-rebase": sync.OnceValue(gitRebaseLanguage),
+	"just":       sync.OnceValue(justLanguage),
+	"nginx":      sync.OnceValue(nginxLanguage),
+	"bat":        sync.OnceValue(batLanguage),
+}
+
+// syntaxOf is the highlighting of a language, nil for plain text: of this
+// package's, else MyGo's by its name or by the extension it is known by, as
+// tsx's or ini's; with its brackets colored by depth.
 func syntaxOf(id string) *editor.Language {
 	if id == "" || id == "plaintext" {
 		return nil
 	}
-	return editor.LanguageNamed(id)
+	if l, ok := own[canonical(id)]; ok {
+		return withBrackets(l())
+	}
+	if l := editor.LanguageNamed(id); l != nil {
+		return withBrackets(l)
+	}
+	return nil
 }
 
 // Highlighted reports whether MyGo highlights a language.

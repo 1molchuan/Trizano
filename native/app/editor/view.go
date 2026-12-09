@@ -394,9 +394,14 @@ func (v *view) lookOf(e *Entry) func() look {
 		v.p.rev.Get()
 		return e.languageOf() == "plaintext"
 	})
+	brackets := ui.NewMemo(func() bool {
+		v.opts.Get()
+		v.p.rev.Get()
+		return hasBrackets(syntaxOf(e.languageOf()))
+	})
 	colorsOf := ui.NewMemo(func() *editor.Theme {
 		vs, dark := vars()
-		return colors(vs, dark, plain.Get())
+		return colors(vs, dark, plain.Get(), brackets.Get())
 	})
 	barOf := ui.NewMemo(func() editor.ScrollbarStyle { v, _ := vars(); return scrollbar(v) })
 	return func() look {

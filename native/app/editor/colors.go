@@ -13,8 +13,9 @@ import (
 // as plain colors, so these are the palette's values, not its tokens: a
 // memo makes them again as the palette or the appearance changes.
 // Plain text is in the foreground, as Monaco shows a language Shiki does not
-// color.
-func colors(v theme.Vars, dark, plain bool) *editor.Theme {
+// color. The brackets of a language that has them colored (hasBrackets) take
+// Monaco's colors by depth.
+func colors(v theme.Vars, dark, plain, brackets bool) *editor.Theme {
 	th := *theme.Editor
 	th.Text = theme.CodeText(dark)
 	if plain {
@@ -35,6 +36,9 @@ func colors(v theme.Vars, dark, plain bool) *editor.Theme {
 	// The scroll bar marks a change in Modified, where Monaco's overview
 	// ruler marks the lines a change adds.
 	th.Modified = th.Added
+	if brackets {
+		bracketColors(&th, dark)
+	}
 	return &th
 }
 

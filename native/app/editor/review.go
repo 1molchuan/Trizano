@@ -29,9 +29,37 @@ type review struct {
 	// from, which moves as the caret enters one and as the bar steps.
 	hunks  *ui.Memo[[]editor.DiffHunk]
 	active *ui.Signal[int]
+	// picked is whether lines of the new text are picked by their numbers,
+	// which "添加到对话" quotes.
+	picked *ui.Signal[bool]
 	// pendingLine is a line to center once the view is laid out, -1 for
 	// none.
 	pendingLine int
+}
+
+// pick sees whether lines of the new text are picked.
+func (r *review) pick() {
+	lines, ok := r.d.SelectedLines()
+	if on := ok && lines.Side == editor.DiffNew; on != r.picked.Peek() {
+		r.picked.Set(on)
+	}
+}
+
+// quote quotes the lines picked by their numbers, as the web quotes a selection
+// of whole lines: the lines with the line break that ends the last, if any does.
+// The web quotes the selection of the new text's editor, which MyGo's diff gives
+// no access to: only lines picked by their numbers can be quoted.
+func (r *review) quote() {
+	lines, ok := r.d.SelectedLines()
+	if !ok || lines.Side != editor.DiffNew {
+		return
+	}
+	b := r.e.Buffer
+	end := b.Len()
+	if lines.End+1 < b.LineCount() {
+		end = b.Offset(editor.Pos{Line: lines.End + 1})
+	}
+	r.v.tab.OnQuote(Quote{Path: r.v.tab.Path, StartLine: lines.Start + 1, EndLine: lines.End + 1, Text: b.Slice(b.Offset(editor.Pos{Line: lines.Start}), end)})
 }
 
 // mount puts the actions under each change and the review's bar at the

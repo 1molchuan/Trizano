@@ -1,0 +1,14 @@
+[
+  { "id": "astro", "file": "astro.txt", "path": "lang/app.astro" },
+  { "id": "cmake", "file": "cmake.txt", "path": "lang/CMakeLists.txt" },
+  { "id": "dotenv", "file": "dotenv.txt", "path": "lang/.env" },
+  { "id": "systemd", "file": "systemd.txt", "path": "lang/demo.service" },
+  { "id": "ssh-config", "file": "ssh-config.txt", "path": "lang/.ssh/config" },
+  { "id": "codeowners", "file": "codeowners.txt", "path": "lang/CODEOWNERS" },
+  { "id": "git-commit", "file": "git-commit.txt", "path": "lang/COMMIT_EDITMSG" },
+  { "id": "git-rebase", "file": "git-rebase.txt", "path": "lang/git-rebase-todo" },
+  { "id": "just", "file": "just.txt", "path": "lang/justfile" },
+  { "id": "nginx", "file": "nginx.txt", "path": "lang/nginx.conf" },
+  { "id": "bat", "file": "bat.txt", "path": "lang/build.bat" },
+  { "id": "brackets", "file": "brackets.txt", "path": "lang/nested.ts", "title": "彩色括号" }
+]

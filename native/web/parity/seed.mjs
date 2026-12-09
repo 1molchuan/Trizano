@@ -86,6 +86,11 @@ const mainGo =
   'package main\n\nimport (\n\t"fmt"\n\t"os"\n)\n\n// greeting is what the program says first.\nconst greeting = "你好，Trizano"\n\n' +
   '// main prints the greeting and the arguments.\nfunc main() {\n\tfmt.Println(greeting)\n\tfor i, arg := range os.Args[1:] {\n' +
   '\t\tfmt.Printf("%d: %s\\n", i, arg)\n\t}\n}\n';
+// The files the language scenes open, which the native client's fixture holds too.
+const langSamples = new URL("../../fixture/langsamples/", import.meta.url);
+const langFiles = Object.fromEntries(
+  JSON.parse(readFileSync(new URL("index.json", langSamples), "utf8")).map((f) => [f.path, readFileSync(new URL(f.file, langSamples), "utf8")]),
+);
 const workspaces = {};
 for (const [key, files] of Object.entries({
   "demo-app": {
@@ -94,6 +99,7 @@ for (const [key, files] of Object.entries({
     ".gitignore": "scratch/\n",
     "src/main.go": mainGo,
     "src/server.go": serverGo(false),
+    ...langFiles,
     // What the files pane shows by kind: an image, and a log too long to read whole.
     "assets/logo.png": Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAKAAAAB4CAIAAAD6wG44AAABOklEQVR4nO3RsQ2AAAwEsQQxFvuLsWhZAIqTXURK883tXPfOHDPv+91r/+f9c3YIEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4DiB4wSOEzhO4LgH0MAEVgZ+ax0AAAAASUVORK5CYII=", "base64"),
     "docs/report.docx": Buffer.from("UEsDBBQAAAAIAOR9iF3MVIwQ4AAAAJwBAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbH2Qy07DMBBFf8XyFsUTukAIJekCyhJYlA+w7Eli4Zc8bil/z6QtXaDC0r6PM7rd+hC82GMhl2Ivb1UrBUaTrItTL9+3z829XA/d9isjCbZG6uVca34AIDNj0KRSxsjKmErQlZ9lgqzNh54QVm17BybFirE2demQQ/eEo975KjYH/j5hC3qS4vFkXFi91Dl7Z3RlHfbR/qI0Z4Li5NFDs8t0wwYJVwmL8jfgnHvlHYqzKN50qS86sAs+U7Fgk9kFTqr/a67cmcbRGbzkl7ZckkEiHjh4dVGCdvHnfjjOPXwDUEsDBBQAAAAIAOR9iF02V97cogAAABgBAAALAAAAX3JlbHMvLnJlbHONzzsOwjAMBuCrRN6pCwNCqGkXhNQVlQNEiZtGNA8l4XV7MjBQxMBo+/dnuekedmY3isl4x2Fd1cDISa+M0xzOw3G1g65tTjSLXBJpMiGxsuIShynnsEdMciIrUuUDuTIZfbQilzJqDEJehCbc1PUW46cBS5P1ikPs1RrY8Az0j+3H0Ug6eHm15PKPE1+JIouoKXO4+6hQvdtVYQHbBhcvti9QSwMEFAAAAAgA5H2IXVV8g6Q7AQAA3gEAABEAAAB3b3JkL2RvY3VtZW50LnhtbG1Ru07DMBT9lcg7dQpVCVGTbmxISICY08RNIsUP2bcNMFUIqQPMvCYQTCxsCFEeH0OUwF9gJyotEsu5PvdcHR9f9/oHNLPGRKqUMw+1WzayCAt5lLLYQ3u7mysO6vu93I14OKKEgaXnmXJzDyUAwsVYhQmhgWpxQZjWhlzSADSVMc65jITkIVFK29EMr9p2F9MgZchYDnh0aKowIGvYrssAG1RHVu6Og8xDHRvpDv7Vwa/uX4r30/J8Wt7eGQEauUbx1xP8r4+r8vJRDxezp+rhorx5/Z6eVdcnxfOkmL1Z+zql1Vh9To7/dVMkhOZqEe+YWPr57faG3UX6nOhz11lzEG4GtgKpu8CF7nd0dE1kGiewoAMOwOmCZ2S4pCYkiIj00LrtGDrkHJZoPIKazlcyj4bn+8SLv/J/AFBLAQIUAxQAAAAIAOR9iF3MVIwQ4AAAAJwBAAATAAAAAAAAAAAAAACAAQAAAABbQ29udGVudF9UeXBlc10ueG1sUEsBAhQDFAAAAAgA5H2IXTZX3tyiAAAAGAEAAAsAAAAAAAAAAAAAAIABEQEAAF9yZWxzLy5yZWxzUEsBAhQDFAAAAAgA5H2IXVV8g6Q7AQAA3gEAABEAAAAAAAAAAAAAAIAB3AEAAHdvcmQvZG9jdW1lbnQueG1sUEsFBgAAAAADAAMAuQAAAEYDAAAAAA==", "base64"),

@@ -48,6 +48,9 @@ func (v *view) ready() {
 // code is the plain editor of the file.
 func (v *view) code(e *Entry) {
 	st := &editor.State{Buffer: e.Buffer, GutterDigits: 4, NoScrollPastEnd: true, Label: e.Path, RenderFindBar: v.findBar, RenderGoToLine: goToBar}
+	if !e.large {
+		st.OnCompletion = newCompleter(st, e.Buffer).request
+	}
 	ui.Watch(v.lookOf(e), func(l, _ look) {
 		st.Font, st.LineHeight, st.SoftWrap, st.TabSize, st.Theme, st.Scrollbar = l.font, l.line, l.wrap, l.indent.tabSize, l.theme, l.bar
 		st.Indent = map[bool]editor.IndentStyle{true: editor.IndentSpaces, false: editor.IndentTabs}[l.indent.spaces]
@@ -107,6 +110,7 @@ func (v *view) diff(e *Entry, mode Mode) {
 	d := &editor.DiffState{
 		Old: old, New: e.Buffer, Layout: editor.DiffUnified, Editable: true, ExpansionLines: revealLines,
 		ExpandUnchanged: mode == DiskDiff, Bindings: yields(mode), RenderFindBar: v.findBar, RenderGoToLine: goToBar, RenderSeparator: separator,
+		LineSelection: true,
 	}
 	ui.Watch(v.lookOf(e), func(l, _ look) {
 		d.Font, d.LineHeight, d.Wrap, d.TabSize, d.Theme = l.font, l.line, l.wrap, l.indent.tabSize, l.theme
@@ -114,10 +118,10 @@ func (v *view) diff(e *Entry, mode Mode) {
 	})
 	hunks := ui.NewMemoFunc(d.Hunks, slices.Equal)
 	active := ui.NewSignal(0)
-	r := &review{v: v, e: e, d: d, mode: mode, hunks: hunks, active: active, pendingLine: -1}
+	r := &review{v: v, e: e, d: d, mode: mode, hunks: hunks, active: active, picked: ui.NewSignal(false), pendingLine: -1}
 	el := editor.DiffView(d).Style(fill).
 		OnKey(func(k ui.KeyEvent) bool { return v.own(k, mode, nil, r) || keys.Dispatch(k) || runDefault(d, k) }).
-		ObserveInput(func(ui.InputEvent) { v.scope.Post(r.moved) })
+		ObserveInput(func(ui.InputEvent) { v.scope.Post(func() { r.moved(); r.pick() }) })
 	keys.Editor(el)
 	if e.view.set {
 		y := e.view.y
@@ -138,6 +142,7 @@ func (v *view) diff(e *Entry, mode Mode) {
 	if mode != DiskDiff {
 		r.mount()
 	}
+	ui.Show(func() bool { return r.picked.Get() && !v.finding.Get() }, func() { quoteButton(r.quote) })
 }
 
 // padTop and padBottom are the room above the first line and below the last
@@ -209,6 +214,8 @@ func (v *view) own(k ui.KeyEvent, mode Mode, st *editor.State, r *review) bool {
 	case keys.Match(k, "mod+l"):
 		if st != nil {
 			v.quote(st)
+		} else {
+			r.quote()
 		}
 	case mode == Review || mode == ReviewNew:
 		switch {

@@ -1,0 +1,12 @@
+feat(native): highlight the nine simple formats in the editor, one tokenizer each
+
+The body explains why.
+
+# Please enter the commit message for your changes. Lines starting
+# with '#' will be ignored.
+#
+# On branch main
+# Changes to be committed:
+#	new file:   native/app/editor/lang_simple.go
+#	modified:   native/app/editor/language.go
+#	deleted:    old.go
