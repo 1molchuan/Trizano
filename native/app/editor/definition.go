@@ -180,7 +180,8 @@ func (ls *session) targets(locs []*nodev1.Location, done func([]target)) {
 func (ls *session) goTo(t target) {
 	switch {
 	case t.err != nil && absolute(t.at.Path):
-		toast.Show(ls.v.c, toast.Toast{Title: "定义在工作区之外，这台机器不允许读取", Description: t.at.Path + "：" + toast.Message(t.err), Tone: toast.Error})
+		// The node's message names the file.
+		toast.Show(ls.v.c, toast.Toast{Title: "定义在工作区之外，这台机器不允许读取", Description: toast.Message(t.err), Tone: toast.Error})
 	case t.err != nil:
 		toastError(ls.v.c, "无法打开定义所在的文件", t.err)
 	default:
