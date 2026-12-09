@@ -50,6 +50,8 @@ package knowledgepane
 // 23. While the node is away, the knowledge is read only.
 // 24. A todo's words changing remakes no row.
 // 25. A workspace without sessions shows its knowledge in a dialog.
+// 26. A node loaded whole again loads the knowledge watched again, keeping
+//     what was held should that fail.
 
 import (
 	"context"
@@ -671,4 +673,19 @@ func TestDialogShowsAndCloses(t *testing.T) {
 	// DialogPopup's own close button lies over the bar's, as on the web.
 	b.click("Close")
 	b.hasNot("关闭项目知识")
+}
+
+func TestNodeReloadedLoadsWatchedAgain(t *testing.T) {
+	b, fail, loads := failingBench(t, nil)
+	before := *loads
+	fixture.Reload(b.act.(failing).Actions, "mac-mini", false)
+	b.tt.Frame()
+	if *loads != before+1 {
+		t.Fatalf("loads %d, want %d", *loads, before+1)
+	}
+	// A reload that fails keeps what was held.
+	*fail = connect.NewError(connect.CodeUnavailable, "节点不可达")
+	fixture.Reload(b.act.(failing).Actions, "mac-mini", false)
+	b.tt.Frame()
+	b.has("Windows 锁文件方案", "刷新项目知识失败（节点不可达），已保留上次内容")
 }
