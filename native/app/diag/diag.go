@@ -115,9 +115,8 @@ type Adapter struct {
 // its 进程 tab; Committed its private commit (提交大小), which also counts what
 // is committed and never touched, as a driver's pools, and the copy-on-write
 // pages of its images not written to. Compare Resident. Linux has no commit:
-// there, Resident is smaps' Private_Clean and Private_Dirty, which counts the
-// pages of files no other process maps, the executable's among them, that
-// Windows counts as shared, and Committed is 0.
+// there, Resident is smaps' Anonymous, the pages no file holds, and Committed
+// is 0.
 type Memory struct {
 	Resident  uint64 `json:"resident"`
 	Committed uint64 `json:"committed,omitempty"`
@@ -133,9 +132,10 @@ type Memory struct {
 // Sizes them by how much is resident; Stacks the threads' stacks (by their
 // guard pages); Images the executables and libraries, by module, with the
 // copy-on-write pages not written to (committed, not resident); Mapped the
-// views of files and sections, by file. Shared is what is resident and shared
-// with other processes. A window drawn on the CPU's frame is an allocation
-// of pixels × 4 bytes (window: pixels).
+// views of files and sections, by file. Shared is what is resident and could
+// be shared with other processes, as a file's pages as they are. A window
+// drawn on the CPU's frame is an allocation of pixels × 4 bytes (window:
+// pixels).
 type Regions struct {
 	Go          Part     `json:"go"`
 	Other       Part     `json:"other"`
@@ -239,11 +239,23 @@ func goArenas() (lo, hi uintptr) {
 	return p - min(p, reach), p + reach
 }
 
-// top keeps the n largest of xs by size.
-func top[T any](xs []T, n int, size func(T) uint64) []T {
-	slices.SortFunc(xs, func(a, b T) int { return cmp.Compare(size(b), size(a)) })
+// top keeps the n largest of xs by the first of sizes, then the next.
+func top[T any](xs []T, n int, sizes ...func(T) uint64) []T {
+	slices.SortFunc(xs, func(a, b T) int {
+		for _, size := range sizes {
+			if c := cmp.Compare(size(b), size(a)); c != 0 {
+				return c
+			}
+		}
+		return 0
+	})
 	return xs[:min(len(xs), n)]
 }
+
+// privateFirst and sharedNext order modules and files by what of each is
+// resident and private, as Memory counts, then by what is resident and shared.
+func privateFirst(m Module) uint64 { return m.Resident }
+func sharedNext(m Module) uint64   { return m.Shared }
 
 // Since is what passed since the program started or made the last report: wall
 // and CPU seconds (the process's threads together, so 2 CPU seconds a wall
@@ -325,13 +337,14 @@ func classes() map[string]uint64 {
 }
 
 // Export writes a report, and while Profiling a heap profile, into a new
-// folder of Dir, named after the time, and returns the folder. Call it on
-// the main thread.
-func Export() (string, error) {
+// folder of Dir, named after the time, and returns the folder and the
+// memory the process has as the Task Manager counts it (Memory.Resident).
+// Call it on the main thread.
+func Export() (string, uint64, error) {
 	now := time.Now()
 	dir := filepath.Join(Dir, "mem-"+now.Format("20060102-150405"))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	cpu := cpuSeconds()
 	r := Report{
@@ -359,18 +372,18 @@ func Export() (string, error) {
 	last.at, last.cpu = now, cpu
 	data, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	if err := os.WriteFile(filepath.Join(dir, "mem.json"), data, 0o644); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	if !Profiling {
-		return dir, nil
+		return dir, r.Memory.Resident, nil
 	}
 	f, err := os.Create(filepath.Join(dir, "heap.pprof"))
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	defer f.Close()
-	return dir, pprof.Lookup("heap").WriteTo(f, 0)
+	return dir, r.Memory.Resident, pprof.Lookup("heap").WriteTo(f, 0)
 }

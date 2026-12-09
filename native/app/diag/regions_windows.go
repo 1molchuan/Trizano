@@ -177,12 +177,12 @@ func regions() *Regions {
 		r.Images.add(mod.Committed, mod.Resident, mod.Shared)
 		r.Modules = append(r.Modules, *mod)
 	}
-	r.Modules = top(r.Modules, largestModules, func(m Module) uint64 { return m.Resident + m.Shared })
+	r.Modules = top(r.Modules, largestModules, privateFirst, sharedNext)
 	for _, f := range files {
 		r.Mapped.add(f.Committed, f.Resident, f.Shared)
 		r.Files = append(r.Files, *f)
 	}
-	r.Files = top(r.Files, largestFiles, func(m Module) uint64 { return m.Resident + m.Shared })
+	r.Files = top(r.Files, largestFiles, privateFirst, sharedNext)
 	r.Threads, r.Handles = threads(), handles()
 	gdi, _, _ := getGuiResources.Call(uintptr(h), guiGDI)
 	user, _, _ := getGuiResources.Call(uintptr(h), guiUSER)

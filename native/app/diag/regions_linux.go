@@ -9,9 +9,9 @@ import (
 
 // regions walks the process's mappings (/proc/self/smaps) into the parts the
 // Windows walk has. Linux commits what a mapping private and writable can
-// hold, and counts as private what of a file only this process maps (as
-// Memory does): an image's pages are private there, shared on Windows.
-// Modules are the files mapped executable, Files the rest, and Mapped the
+// hold. What is resident is private as Windows counts it, and as Memory does,
+// when it is anonymous, a file's pages written to among them; a file's pages
+// as it is are shared, whether another process maps them or not. Modules are the files mapped executable, Files the rest, and Mapped the
 // views of files and shared memory that are not modules; a thread's stack is
 // the anonymous mapping right above a guard page, or [stack].
 func regions() *Regions {
@@ -37,7 +37,8 @@ func regions() *Regions {
 			return
 		}
 		size := m.end - m.start
-		own, shared := m.fields["Private_Clean"]+m.fields["Private_Dirty"], m.fields["Shared_Clean"]+m.fields["Shared_Dirty"]
+		own := m.fields["Anonymous"]
+		shared := m.fields["Rss"] - own
 		var committed uint64
 		if m.perms[1] == 'w' && m.perms[3] == 'p' {
 			committed = size
@@ -110,8 +111,8 @@ func regions() *Regions {
 			r.Files = append(r.Files, *mod)
 		}
 	}
-	r.Modules = top(r.Modules, largestModules, func(m Module) uint64 { return m.Resident + m.Shared })
-	r.Files = top(r.Files, largestFiles, func(m Module) uint64 { return m.Resident + m.Shared })
+	r.Modules = top(r.Modules, largestModules, privateFirst, sharedNext)
+	r.Files = top(r.Files, largestFiles, privateFirst, sharedNext)
 	tasks, _ := os.ReadDir("/proc/self/task")
 	fds, _ := os.ReadDir("/proc/self/fd")
 	r.Threads, r.Handles = len(tasks), len(fds)

@@ -14,4 +14,4 @@ func Enabled() bool { return false }
 func Source(string, func() any) {}
 
 // Export writes nothing.
-func Export() (string, error) { return "", nil }
+func Export() (string, uint64, error) { return "", 0, nil }

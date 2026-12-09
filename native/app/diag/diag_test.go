@@ -18,7 +18,7 @@ func TestExportWritesTheReportAndTheProfile(t *testing.T) {
 	log.Print("mygo: drawing without the GPU: d3d11: no device")
 	log.Print("something else")
 	log.Print("mygo: frame 412 took 17.3 ms: animation 0.2, layout 1.2 (3 measured, 2 arranged, 1 shaped), paint 0.8 (4 painted, 12 reused, 0 moved), present 14.4 (drawn on the CPU), other 0.7; 2 bindings ran since the frame before; meanwhile the process made 2312 allocations, 171.0 KB, 1 text layouts; no GC")
-	dir, err := Export()
+	dir, _, err := Export()
 	if err != nil {
 		t.Fatal(err)
 	}
