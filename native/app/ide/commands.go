@@ -31,7 +31,7 @@ func (w *window) welcomeCommands() []IdeCommand {
 			ShowView: func(keys.IdeView) {}, ToggleSidebar: func() {}, TogglePanel: func() {}, ToggleAux: func() {},
 			ToggleMarkdownPreview: func() {}, NavBack: func() {}, NavForward: func() {}, OpenFilePicker: func() {},
 			RunFileScript: func(*nodev1.ProjectScript) {}, RunWorkspaceScript: func(*nodev1.ProjectScript) {}, NewTerminal: func() {}, OpenSettingsJSON: func() {},
-			FocusOutline: func() {}, GoToHeading: func() {}, GitFetch: func() {}, GitPull: func() {}, GitPush: func() {}, RestoreDiscarded: func() {},
+			FocusOutline: func() {}, GoToHeading: func() {}, GitFetch: func() {}, GitPull: func() {}, GitPush: func() {}, RestoreDiscarded: func() {}, OpenTrash: func() {},
 		},
 	})
 }
@@ -96,6 +96,7 @@ func (b *bench) buildCommands() []IdeCommand {
 			GitPull:          func() { b.sync.Pull(b.rpc, b.afterPull) },
 			GitPush:          func() { b.sync.Push(b.rpc, nil) },
 			RestoreDiscarded: func() { b.restoring.Set(true) },
+			OpenTrash:        func() { b.files.OpenTrash(b.node, b.wsKey, b.wsName) },
 		},
 	})
 	noEditor := st == nil || st.WsKey != key || st.Path != active

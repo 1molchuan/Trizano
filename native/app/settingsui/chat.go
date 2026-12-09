@@ -70,7 +70,7 @@ func (p *page) autoTitle() {
 	both := fleet{on, text}
 	open := ui.NewSignal(false)
 	count := func() int { return both.personal(p) }
-	p.section("auto-title", "会话自动命名", func() { p.personalize(open, count) }, func() {
+	p.section("auto-title", "会话自动命名", func() { p.personalize("会话自动命名", open, count) }, func() {
 		ui.Show(func() bool { return len(p.online()) == 0 }, func() { empty("没有在线的机器") }, func() {
 			ui.Show(func() bool { return len(p.settled()) > 0 }, func() {
 				p.titleRow("auto-title-instructions", "新会话自动重命名",

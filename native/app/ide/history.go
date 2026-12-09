@@ -119,6 +119,35 @@ func (h *History) Jump(wsKey string, loc Location) {
 	s.Set(s.Peek().jump(loc))
 }
 
+// Moved makes the places follow files renamed or moved (rebase gives the path a
+// file is at now, "" for one deleted, ok false for one that stayed): the
+// places of deleted files go.
+func (h *History) Moved(wsKey string, rebase func(path string) (string, bool)) {
+	sig := h.of(wsKey)
+	st := sig.Peek()
+	var entries []Location
+	index := st.Index
+	for i, loc := range st.Entries {
+		to, ok := rebase(loc.Path)
+		if ok && to == "" {
+			if i <= st.Index {
+				index--
+			}
+			continue
+		}
+		if ok {
+			loc.Path = to
+		}
+		entries = append(entries, loc)
+	}
+	if len(entries) == 0 {
+		index = -1
+	} else {
+		index = max(index, 0)
+	}
+	sig.Set(Stack{entries, index})
+}
+
 // Back and Forward step the workspace's history, returning the place to go
 // to.
 func (h *History) Back(wsKey string) (Location, bool) {

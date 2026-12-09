@@ -86,6 +86,8 @@ type IdeActions struct {
 	GitFetch, GitPull, GitPush func()
 	// RestoreDiscarded opens the dialog to restore files discarded.
 	RestoreDiscarded func()
+	// OpenTrash shows what was deleted from the project's files.
+	OpenTrash func()
 }
 
 // ScriptSourceLabels name where a script comes from, as its badge.
@@ -169,6 +171,7 @@ func IdeCommands(ctx IdeContext) []IdeCommand {
 	}
 	git := []string{"git", "同步", "远程"}
 	return append(cmds,
+		IdeCommand{ID: "file.trash", Title: "回收区…", Keywords: []string{"trash", "删除", "恢复", "回收站", "文件"}, Disabled: noWorkspace, Run: a.OpenTrash},
 		IdeCommand{ID: "git.fetch", Title: "Git：获取", Keywords: append([]string{"fetch"}, git...), Disabled: !ctx.CanFetch, Run: a.GitFetch},
 		IdeCommand{ID: "git.pull", Title: "Git：拉取", Hint: "只快进", Keywords: append([]string{"pull", "更新"}, git...), Disabled: !ctx.CanPull, Run: a.GitPull},
 		IdeCommand{ID: "git.push", Title: "Git：推送", Keywords: append([]string{"push", "发布"}, git...), Disabled: !ctx.CanPush, Run: a.GitPush},

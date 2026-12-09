@@ -184,6 +184,9 @@ message NodeSettings {
   // How many days the files DiscardFiles discards are kept for
   // RestoreDiscardBackup; 0 keeps none. Unset is 7.
   optional int32 discard_backup_days = 9;
+  // How many days FileService's trash keeps what DeleteFiles deletes, at
+  // least 1. Unset is 7.
+  optional int32 trash_retention_days = 10;
 }
 
 // LanguageServerSettings changes a language server of the node's table or

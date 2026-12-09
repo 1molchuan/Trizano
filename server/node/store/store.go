@@ -194,6 +194,18 @@ CREATE TABLE discard_backup_files (
 	after     TEXT NOT NULL, -- DiscardFingerprint of the path once discarded
 	PRIMARY KEY (backup_id, path)
 );
+`, `
+CREATE TABLE trash_items (
+	id          TEXT PRIMARY KEY,
+	workspace   TEXT NOT NULL,
+	path        TEXT NOT NULL,
+	delete_time INTEGER NOT NULL,
+	device      TEXT NOT NULL,
+	directory   INTEGER NOT NULL,
+	size        INTEGER NOT NULL,
+	items       INTEGER NOT NULL
+);
+CREATE INDEX trash_items_by_workspace ON trash_items (workspace, delete_time);
 `}
 
 type Store struct {

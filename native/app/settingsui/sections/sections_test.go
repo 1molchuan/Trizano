@@ -39,9 +39,10 @@ func TestEveryDeviceSettingHasARow(t *testing.T) {
 		}
 	}
 	// The web's 42, and the editor's blame and change marks, what closing
-	// an unsaved tab does and the language services, which it has not.
-	if n != 46 {
-		t.Errorf("%d device settings, want 46", n)
+	// an unsaved tab does, the language services and whether deleting a
+	// file asks, which it has not.
+	if n != 47 {
+		t.Errorf("%d device settings, want 47", n)
 	}
 }
 

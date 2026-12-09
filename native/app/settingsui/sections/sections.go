@@ -159,6 +159,8 @@ var Entries = []Entry{
 	{"editor-language-services", "启用语言服务", "ide", []string{"语言服务", "lsp", "诊断", "补全", "跳转定义", "悬停"}},
 	{"language-server-count", "同时运行的语言服务器数", "ide", []string{"语言服务", "lsp", "语言服务器", "机器", "个性化"}},
 	{"language-server-memory", "单个语言服务器的内存上限", "ide", []string{"语言服务", "lsp", "语言服务器", "内存", "机器", "个性化"}},
+	{"ide-confirm-file-delete", "删除前确认", "ide", []string{"文件", "文件树", "删除", "确认", "回收区"}},
+	{"ide-trash-days", "回收区保留天数", "ide", []string{"文件", "文件树", "删除", "回收区", "保留天数", "恢复"}},
 	{"editor", "首选编辑器", "editor", []string{"编辑器", "VS Code", "Cursor", "Windsurf", "Zed", "打开"}},
 	{"editor-hosts", "SSH 主机", "machines", []string{"机器", "编辑器", "ssh", "主机", "Remote-SSH"}},
 	{"machines", "机器", "machines", []string{"机器", "智能体", "节点", "添加机器", "移除", "ssh"}},

@@ -120,7 +120,7 @@ func TestChangingUnifiedWritesFollowersOnly(t *testing.T) {
 func TestPersonalizeListsMachinesWithTheirOwn(t *testing.T) {
 	e := fleetWindow(t, "/?settings=chat")
 	e.has("个性化 · 2")
-	e.press(ui.RoleButton, "个性化")
+	e.press(ui.RoleButton, "个性化：会话自动命名")
 	for _, name := range []string{"Mac mini", "VPS", "Windows 台式机", "Ubuntu (WSL)"} {
 		if _, ok := e.tt.AccessByRole(ui.RoleSwitch, "启用 "+name+" 新会话自动命名"); !ok {
 			t.Errorf("no switch of %s", name)
@@ -148,7 +148,7 @@ func TestPersonalizeListsMachinesWithTheirOwn(t *testing.T) {
 	}
 	e.has("个性化")
 	e.lacks("个性化 · 1", "跟随统一设置")
-	e.press(ui.RoleButton, "个性化")
+	e.press(ui.RoleButton, "个性化：会话自动命名")
 	if _, ok := e.tt.AccessByRole(ui.RoleSwitch, "启用 VPS 新会话自动命名"); ok {
 		t.Error("the list stays open")
 	}
@@ -158,7 +158,7 @@ func TestUnifiedEmptyState(t *testing.T) {
 	e := window(t, 1200, 800, "/?settings=chat")
 	editInfo(e.m, "vps", func(i *hubv1.Node) { i.State = hubv1.NodeState_NODE_STATE_OFFLINE })
 	e.settle()
-	if _, ok := e.tt.AccessByRole(ui.RoleButton, "个性化"); ok {
+	if _, ok := e.tt.AccessByRole(ui.RoleButton, "个性化：会话自动命名"); ok {
 		t.Error("个性化 shows with one machine online")
 	}
 	if !e.tt.Checked(unifiedSwitch) {

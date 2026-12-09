@@ -64,7 +64,7 @@ func (p *page) languageServices() {
 				selectOf(p.shell, controlled(getMemory, setMemory), choices(memoryLimits, sizes...), name+"单个语言服务器的内存上限")
 			}
 	}
-	p.section("language-services", "语言服务", func() { p.personalize(open, func() int { return both.personal(p) }) }, func() {
+	p.section("language-services", "语言服务", func() { p.personalize("语言服务", open, func() int { return both.personal(p) }) }, func() {
 		p.switchRow("editor-language-services", "启用语言服务", "IDE 打开工作区时，请机器上的语言服务器检查问题、显示悬停说明、跳到定义和补全代码。关掉后这台设备不再请求，机器上也不会为它启动语言服务器。",
 			p.set.EditorLanguageServices)
 		ui.Show(func() bool { return len(p.settled()) > 0 }, func() {

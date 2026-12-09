@@ -64,6 +64,9 @@ func validateSettings(builtin map[string]factory, next *nodev1.NodeSettings) (ma
 	if err := lsp.ValidateSettings(next); err != nil {
 		return nil, err
 	}
+	if d := next.TrashRetentionDays; d != nil && *d < 1 {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "回收区保留天数至少为 1：%d", *d)
+	}
 	customByID := make(map[string]*nodev1.CustomAgent, len(next.CustomAgents))
 	for _, c := range next.CustomAgents {
 		if !customAgentIDRe.MatchString(c.Id) {

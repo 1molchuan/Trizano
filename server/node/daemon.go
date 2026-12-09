@@ -88,6 +88,10 @@ func (l Layout) Attachments() string { return filepath.Join(l.Root, "attachments
 // BrowserProfile is the persistent Chromium profile directory.
 func (l Layout) BrowserProfile() string { return filepath.Join(l.Root, "browser", "profile") }
 
+// Trash is the directory of what FileService.DeleteFiles deleted, a directory
+// to each entry.
+func (l Layout) Trash() string { return filepath.Join(l.Root, "trash") }
+
 // ReviewBlobs is where content-addressed review baseline blobs are stored.
 func (l Layout) ReviewBlobs() string { return filepath.Join(l.Root, "review", "blobs") }
 

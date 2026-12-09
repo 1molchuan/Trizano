@@ -1275,6 +1275,1071 @@ func (x *IntRange) GetEnd() int32 {
 	return 0
 }
 
+type RenameFileRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Path      string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	// The new name, one path segment.
+	NewName       string `protobuf:"bytes,3,opt,name=new_name,json=newName,proto3" json:"new_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RenameFileRequest) Reset() {
+	*x = RenameFileRequest{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenameFileRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenameFileRequest) ProtoMessage() {}
+
+func (x *RenameFileRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenameFileRequest.ProtoReflect.Descriptor instead.
+func (*RenameFileRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *RenameFileRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *RenameFileRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *RenameFileRequest) GetNewName() string {
+	if x != nil {
+		return x.NewName
+	}
+	return ""
+}
+
+type RenameFileResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Where the file is now, relative to the workspace.
+	Path          string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RenameFileResponse) Reset() {
+	*x = RenameFileResponse{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenameFileResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenameFileResponse) ProtoMessage() {}
+
+func (x *RenameFileResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenameFileResponse.ProtoReflect.Descriptor instead.
+func (*RenameFileResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *RenameFileResponse) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+type MoveFilesRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Paths     []string               `protobuf:"bytes,2,rep,name=paths,proto3" json:"paths,omitempty"`
+	// The directory they go to; the workspace itself when empty.
+	DestDir       string `protobuf:"bytes,3,opt,name=dest_dir,json=destDir,proto3" json:"dest_dir,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MoveFilesRequest) Reset() {
+	*x = MoveFilesRequest{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MoveFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MoveFilesRequest) ProtoMessage() {}
+
+func (x *MoveFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MoveFilesRequest.ProtoReflect.Descriptor instead.
+func (*MoveFilesRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *MoveFilesRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *MoveFilesRequest) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+func (x *MoveFilesRequest) GetDestDir() string {
+	if x != nil {
+		return x.DestDir
+	}
+	return ""
+}
+
+type MoveFilesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Where each of the request's paths is now, in its order.
+	Paths         []string `protobuf:"bytes,1,rep,name=paths,proto3" json:"paths,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MoveFilesResponse) Reset() {
+	*x = MoveFilesResponse{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MoveFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MoveFilesResponse) ProtoMessage() {}
+
+func (x *MoveFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MoveFilesResponse.ProtoReflect.Descriptor instead.
+func (*MoveFilesResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *MoveFilesResponse) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+type CopyFilesRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Paths     []string               `protobuf:"bytes,2,rep,name=paths,proto3" json:"paths,omitempty"`
+	// The directory the copies go to; the workspace itself when empty.
+	DestDir       string `protobuf:"bytes,3,opt,name=dest_dir,json=destDir,proto3" json:"dest_dir,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CopyFilesRequest) Reset() {
+	*x = CopyFilesRequest{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CopyFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CopyFilesRequest) ProtoMessage() {}
+
+func (x *CopyFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CopyFilesRequest.ProtoReflect.Descriptor instead.
+func (*CopyFilesRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *CopyFilesRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *CopyFilesRequest) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+func (x *CopyFilesRequest) GetDestDir() string {
+	if x != nil {
+		return x.DestDir
+	}
+	return ""
+}
+
+type CopyFilesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Where each of the request's copies is, in its order.
+	Paths         []string `protobuf:"bytes,1,rep,name=paths,proto3" json:"paths,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CopyFilesResponse) Reset() {
+	*x = CopyFilesResponse{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CopyFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CopyFilesResponse) ProtoMessage() {}
+
+func (x *CopyFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CopyFilesResponse.ProtoReflect.Descriptor instead.
+func (*CopyFilesResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *CopyFilesResponse) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+type CountFilesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Paths         []string               `protobuf:"bytes,2,rep,name=paths,proto3" json:"paths,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CountFilesRequest) Reset() {
+	*x = CountFilesRequest{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CountFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CountFilesRequest) ProtoMessage() {}
+
+func (x *CountFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CountFilesRequest.ProtoReflect.Descriptor instead.
+func (*CountFilesRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *CountFilesRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *CountFilesRequest) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+type CountFilesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// How many files and directories lie inside the directories among paths,
+	// not counting paths themselves.
+	Items int32 `protobuf:"varint,1,opt,name=items,proto3" json:"items,omitempty"`
+	// How many days the trash keeps what DeleteFiles deletes.
+	RetentionDays int32 `protobuf:"varint,2,opt,name=retention_days,json=retentionDays,proto3" json:"retention_days,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CountFilesResponse) Reset() {
+	*x = CountFilesResponse{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CountFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CountFilesResponse) ProtoMessage() {}
+
+func (x *CountFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CountFilesResponse.ProtoReflect.Descriptor instead.
+func (*CountFilesResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *CountFilesResponse) GetItems() int32 {
+	if x != nil {
+		return x.Items
+	}
+	return 0
+}
+
+func (x *CountFilesResponse) GetRetentionDays() int32 {
+	if x != nil {
+		return x.RetentionDays
+	}
+	return 0
+}
+
+type DeleteFilesRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Paths     []string               `protobuf:"bytes,2,rep,name=paths,proto3" json:"paths,omitempty"`
+	// Names the device deleting, for the trash list. Empty when unknown.
+	Device        string `protobuf:"bytes,3,opt,name=device,proto3" json:"device,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteFilesRequest) Reset() {
+	*x = DeleteFilesRequest{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteFilesRequest) ProtoMessage() {}
+
+func (x *DeleteFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteFilesRequest.ProtoReflect.Descriptor instead.
+func (*DeleteFilesRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *DeleteFilesRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *DeleteFilesRequest) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+func (x *DeleteFilesRequest) GetDevice() string {
+	if x != nil {
+		return x.Device
+	}
+	return ""
+}
+
+type DeleteFilesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The trash entry of each of the request's paths, in its order.
+	Ids           []string `protobuf:"bytes,1,rep,name=ids,proto3" json:"ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteFilesResponse) Reset() {
+	*x = DeleteFilesResponse{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteFilesResponse) ProtoMessage() {}
+
+func (x *DeleteFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteFilesResponse.ProtoReflect.Descriptor instead.
+func (*DeleteFilesResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *DeleteFilesResponse) GetIds() []string {
+	if x != nil {
+		return x.Ids
+	}
+	return nil
+}
+
+type TrashEntry struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Workspace string                 `protobuf:"bytes,2,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	// Where it was deleted from, relative to the workspace.
+	Path       string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	DeleteTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=delete_time,json=deleteTime,proto3" json:"delete_time,omitempty"`
+	Device     string                 `protobuf:"bytes,5,opt,name=device,proto3" json:"device,omitempty"`
+	Directory  bool                   `protobuf:"varint,6,opt,name=directory,proto3" json:"directory,omitempty"`
+	// Bytes of the file, or of all the files in the directory.
+	Size int64 `protobuf:"varint,7,opt,name=size,proto3" json:"size,omitempty"`
+	// For a directory, how many files and directories it held, not counting
+	// itself.
+	Items         int32 `protobuf:"varint,8,opt,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TrashEntry) Reset() {
+	*x = TrashEntry{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TrashEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TrashEntry) ProtoMessage() {}
+
+func (x *TrashEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TrashEntry.ProtoReflect.Descriptor instead.
+func (*TrashEntry) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *TrashEntry) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *TrashEntry) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *TrashEntry) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *TrashEntry) GetDeleteTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DeleteTime
+	}
+	return nil
+}
+
+func (x *TrashEntry) GetDevice() string {
+	if x != nil {
+		return x.Device
+	}
+	return ""
+}
+
+func (x *TrashEntry) GetDirectory() bool {
+	if x != nil {
+		return x.Directory
+	}
+	return false
+}
+
+func (x *TrashEntry) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *TrashEntry) GetItems() int32 {
+	if x != nil {
+		return x.Items
+	}
+	return 0
+}
+
+type ListTrashRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTrashRequest) Reset() {
+	*x = ListTrashRequest{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTrashRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTrashRequest) ProtoMessage() {}
+
+func (x *ListTrashRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTrashRequest.ProtoReflect.Descriptor instead.
+func (*ListTrashRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *ListTrashRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+type ListTrashResponse struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Entries []*TrashEntry          `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	// Bytes the entries listed take up.
+	TotalSize int64 `protobuf:"varint,2,opt,name=total_size,json=totalSize,proto3" json:"total_size,omitempty"`
+	// How many days the trash keeps its entries.
+	RetentionDays int32 `protobuf:"varint,3,opt,name=retention_days,json=retentionDays,proto3" json:"retention_days,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTrashResponse) Reset() {
+	*x = ListTrashResponse{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTrashResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTrashResponse) ProtoMessage() {}
+
+func (x *ListTrashResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTrashResponse.ProtoReflect.Descriptor instead.
+func (*ListTrashResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ListTrashResponse) GetEntries() []*TrashEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *ListTrashResponse) GetTotalSize() int64 {
+	if x != nil {
+		return x.TotalSize
+	}
+	return 0
+}
+
+func (x *ListTrashResponse) GetRetentionDays() int32 {
+	if x != nil {
+		return x.RetentionDays
+	}
+	return 0
+}
+
+type RestoreFilesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ids           []string               `protobuf:"bytes,1,rep,name=ids,proto3" json:"ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RestoreFilesRequest) Reset() {
+	*x = RestoreFilesRequest{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestoreFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestoreFilesRequest) ProtoMessage() {}
+
+func (x *RestoreFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestoreFilesRequest.ProtoReflect.Descriptor instead.
+func (*RestoreFilesRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *RestoreFilesRequest) GetIds() []string {
+	if x != nil {
+		return x.Ids
+	}
+	return nil
+}
+
+type RestoreFilesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Where each restored entry is, relative to its workspace.
+	Restored      []*RestoredFile `protobuf:"bytes,1,rep,name=restored,proto3" json:"restored,omitempty"`
+	Skipped       []*SkippedFile  `protobuf:"bytes,2,rep,name=skipped,proto3" json:"skipped,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RestoreFilesResponse) Reset() {
+	*x = RestoreFilesResponse{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestoreFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestoreFilesResponse) ProtoMessage() {}
+
+func (x *RestoreFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestoreFilesResponse.ProtoReflect.Descriptor instead.
+func (*RestoreFilesResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *RestoreFilesResponse) GetRestored() []*RestoredFile {
+	if x != nil {
+		return x.Restored
+	}
+	return nil
+}
+
+func (x *RestoreFilesResponse) GetSkipped() []*SkippedFile {
+	if x != nil {
+		return x.Skipped
+	}
+	return nil
+}
+
+type RestoredFile struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Workspace     string                 `protobuf:"bytes,2,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Path          string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RestoredFile) Reset() {
+	*x = RestoredFile{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestoredFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestoredFile) ProtoMessage() {}
+
+func (x *RestoredFile) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestoredFile.ProtoReflect.Descriptor instead.
+func (*RestoredFile) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *RestoredFile) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *RestoredFile) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *RestoredFile) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+type SkippedFile struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Id        string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Workspace string                 `protobuf:"bytes,2,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Path      string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	// Why, in words for the user: its place is taken, or its workspace is gone.
+	Reason        string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SkippedFile) Reset() {
+	*x = SkippedFile{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SkippedFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SkippedFile) ProtoMessage() {}
+
+func (x *SkippedFile) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SkippedFile.ProtoReflect.Descriptor instead.
+func (*SkippedFile) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *SkippedFile) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *SkippedFile) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *SkippedFile) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *SkippedFile) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type EmptyTrashRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	// Only these entries; the whole trash of the workspace when empty.
+	Ids           []string `protobuf:"bytes,2,rep,name=ids,proto3" json:"ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EmptyTrashRequest) Reset() {
+	*x = EmptyTrashRequest{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EmptyTrashRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EmptyTrashRequest) ProtoMessage() {}
+
+func (x *EmptyTrashRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EmptyTrashRequest.ProtoReflect.Descriptor instead.
+func (*EmptyTrashRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *EmptyTrashRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *EmptyTrashRequest) GetIds() []string {
+	if x != nil {
+		return x.Ids
+	}
+	return nil
+}
+
+type EmptyTrashResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// How many entries were removed.
+	Removed       int32 `protobuf:"varint,1,opt,name=removed,proto3" json:"removed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EmptyTrashResponse) Reset() {
+	*x = EmptyTrashResponse{}
+	mi := &file_trizano_node_v1_file_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EmptyTrashResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EmptyTrashResponse) ProtoMessage() {}
+
+func (x *EmptyTrashResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_file_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EmptyTrashResponse.ProtoReflect.Descriptor instead.
+func (*EmptyTrashResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_file_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *EmptyTrashResponse) GetRemoved() int32 {
+	if x != nil {
+		return x.Removed
+	}
+	return 0
+}
+
 var File_trizano_node_v1_file_proto protoreflect.FileDescriptor
 
 const file_trizano_node_v1_file_proto_rawDesc = "" +
@@ -1366,7 +2431,75 @@ const file_trizano_node_v1_file_proto_rawDesc = "" +
 	"\x06ranges\x18\x03 \x03(\v2\x19.trizano.node.v1.IntRangeR\x06ranges\"2\n" +
 	"\bIntRange\x12\x14\n" +
 	"\x05start\x18\x01 \x01(\x05R\x05start\x12\x10\n" +
-	"\x03end\x18\x02 \x01(\x05R\x03end2\xa1\x05\n" +
+	"\x03end\x18\x02 \x01(\x05R\x03end\"`\n" +
+	"\x11RenameFileRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x12\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x19\n" +
+	"\bnew_name\x18\x03 \x01(\tR\anewName\"(\n" +
+	"\x12RenameFileResponse\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\"a\n" +
+	"\x10MoveFilesRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
+	"\x05paths\x18\x02 \x03(\tR\x05paths\x12\x19\n" +
+	"\bdest_dir\x18\x03 \x01(\tR\adestDir\")\n" +
+	"\x11MoveFilesResponse\x12\x14\n" +
+	"\x05paths\x18\x01 \x03(\tR\x05paths\"a\n" +
+	"\x10CopyFilesRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
+	"\x05paths\x18\x02 \x03(\tR\x05paths\x12\x19\n" +
+	"\bdest_dir\x18\x03 \x01(\tR\adestDir\")\n" +
+	"\x11CopyFilesResponse\x12\x14\n" +
+	"\x05paths\x18\x01 \x03(\tR\x05paths\"G\n" +
+	"\x11CountFilesRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
+	"\x05paths\x18\x02 \x03(\tR\x05paths\"Q\n" +
+	"\x12CountFilesResponse\x12\x14\n" +
+	"\x05items\x18\x01 \x01(\x05R\x05items\x12%\n" +
+	"\x0eretention_days\x18\x02 \x01(\x05R\rretentionDays\"`\n" +
+	"\x12DeleteFilesRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
+	"\x05paths\x18\x02 \x03(\tR\x05paths\x12\x16\n" +
+	"\x06device\x18\x03 \x01(\tR\x06device\"'\n" +
+	"\x13DeleteFilesResponse\x12\x10\n" +
+	"\x03ids\x18\x01 \x03(\tR\x03ids\"\xeb\x01\n" +
+	"\n" +
+	"TrashEntry\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
+	"\tworkspace\x18\x02 \x01(\tR\tworkspace\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12;\n" +
+	"\vdelete_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"deleteTime\x12\x16\n" +
+	"\x06device\x18\x05 \x01(\tR\x06device\x12\x1c\n" +
+	"\tdirectory\x18\x06 \x01(\bR\tdirectory\x12\x12\n" +
+	"\x04size\x18\a \x01(\x03R\x04size\x12\x14\n" +
+	"\x05items\x18\b \x01(\x05R\x05items\"0\n" +
+	"\x10ListTrashRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\"\x90\x01\n" +
+	"\x11ListTrashResponse\x125\n" +
+	"\aentries\x18\x01 \x03(\v2\x1b.trizano.node.v1.TrashEntryR\aentries\x12\x1d\n" +
+	"\n" +
+	"total_size\x18\x02 \x01(\x03R\ttotalSize\x12%\n" +
+	"\x0eretention_days\x18\x03 \x01(\x05R\rretentionDays\"'\n" +
+	"\x13RestoreFilesRequest\x12\x10\n" +
+	"\x03ids\x18\x01 \x03(\tR\x03ids\"\x89\x01\n" +
+	"\x14RestoreFilesResponse\x129\n" +
+	"\brestored\x18\x01 \x03(\v2\x1d.trizano.node.v1.RestoredFileR\brestored\x126\n" +
+	"\askipped\x18\x02 \x03(\v2\x1c.trizano.node.v1.SkippedFileR\askipped\"P\n" +
+	"\fRestoredFile\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
+	"\tworkspace\x18\x02 \x01(\tR\tworkspace\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\"g\n" +
+	"\vSkippedFile\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1c\n" +
+	"\tworkspace\x18\x02 \x01(\tR\tworkspace\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\"C\n" +
+	"\x11EmptyTrashRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x10\n" +
+	"\x03ids\x18\x02 \x03(\tR\x03ids\".\n" +
+	"\x12EmptyTrashResponse\x12\x18\n" +
+	"\aremoved\x18\x01 \x01(\x05R\aremoved2\xd9\n" +
+	"\n" +
 	"\vFileService\x12^\n" +
 	"\rListDirectory\x12%.trizano.node.v1.ListDirectoryRequest\x1a&.trizano.node.v1.ListDirectoryResponse\x12O\n" +
 	"\bReadFile\x12 .trizano.node.v1.ReadFileRequest\x1a!.trizano.node.v1.ReadFileResponse\x12R\n" +
@@ -1374,7 +2507,18 @@ const file_trizano_node_v1_file_proto_rawDesc = "" +
 	"\vSearchFiles\x12#.trizano.node.v1.SearchFilesRequest\x1a$.trizano.node.v1.SearchFilesResponse\x12^\n" +
 	"\rSearchContent\x12%.trizano.node.v1.SearchContentRequest\x1a&.trizano.node.v1.SearchContentResponse\x12g\n" +
 	"\x10ReadExternalFile\x12(.trizano.node.v1.ReadExternalFileRequest\x1a).trizano.node.v1.ReadExternalFileResponse\x12j\n" +
-	"\x11WriteExternalFile\x12).trizano.node.v1.WriteExternalFileRequest\x1a*.trizano.node.v1.WriteExternalFileResponseB\xbe\x01\n" +
+	"\x11WriteExternalFile\x12).trizano.node.v1.WriteExternalFileRequest\x1a*.trizano.node.v1.WriteExternalFileResponse\x12U\n" +
+	"\n" +
+	"RenameFile\x12\".trizano.node.v1.RenameFileRequest\x1a#.trizano.node.v1.RenameFileResponse\x12R\n" +
+	"\tMoveFiles\x12!.trizano.node.v1.MoveFilesRequest\x1a\".trizano.node.v1.MoveFilesResponse\x12R\n" +
+	"\tCopyFiles\x12!.trizano.node.v1.CopyFilesRequest\x1a\".trizano.node.v1.CopyFilesResponse\x12U\n" +
+	"\n" +
+	"CountFiles\x12\".trizano.node.v1.CountFilesRequest\x1a#.trizano.node.v1.CountFilesResponse\x12X\n" +
+	"\vDeleteFiles\x12#.trizano.node.v1.DeleteFilesRequest\x1a$.trizano.node.v1.DeleteFilesResponse\x12R\n" +
+	"\tListTrash\x12!.trizano.node.v1.ListTrashRequest\x1a\".trizano.node.v1.ListTrashResponse\x12[\n" +
+	"\fRestoreFiles\x12$.trizano.node.v1.RestoreFilesRequest\x1a%.trizano.node.v1.RestoreFilesResponse\x12U\n" +
+	"\n" +
+	"EmptyTrash\x12\".trizano.node.v1.EmptyTrashRequest\x1a#.trizano.node.v1.EmptyTrashResponseB\xbe\x01\n" +
 	"\x13com.trizano.node.v1B\tFileProtoP\x01Z>github.com/1molchuan/trizano/server/gen/trizano/node/v1;nodev1\xa2\x02\x03TNX\xaa\x02\x0fTrizano.Node.V1\xca\x02\x0fTrizano\\Node\\V1\xe2\x02\x1bTrizano\\Node\\V1\\GPBMetadata\xea\x02\x11Trizano::Node::V1b\x06proto3"
 
 var (
@@ -1389,7 +2533,7 @@ func file_trizano_node_v1_file_proto_rawDescGZIP() []byte {
 	return file_trizano_node_v1_file_proto_rawDescData
 }
 
-var file_trizano_node_v1_file_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_trizano_node_v1_file_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
 var file_trizano_node_v1_file_proto_goTypes = []any{
 	(*FileInfo)(nil),                  // 0: trizano.node.v1.FileInfo
 	(*ListDirectoryRequest)(nil),      // 1: trizano.node.v1.ListDirectoryRequest
@@ -1410,10 +2554,29 @@ var file_trizano_node_v1_file_proto_goTypes = []any{
 	(*ContentMatchGroup)(nil),         // 16: trizano.node.v1.ContentMatchGroup
 	(*LineMatch)(nil),                 // 17: trizano.node.v1.LineMatch
 	(*IntRange)(nil),                  // 18: trizano.node.v1.IntRange
-	(*timestamppb.Timestamp)(nil),     // 19: google.protobuf.Timestamp
+	(*RenameFileRequest)(nil),         // 19: trizano.node.v1.RenameFileRequest
+	(*RenameFileResponse)(nil),        // 20: trizano.node.v1.RenameFileResponse
+	(*MoveFilesRequest)(nil),          // 21: trizano.node.v1.MoveFilesRequest
+	(*MoveFilesResponse)(nil),         // 22: trizano.node.v1.MoveFilesResponse
+	(*CopyFilesRequest)(nil),          // 23: trizano.node.v1.CopyFilesRequest
+	(*CopyFilesResponse)(nil),         // 24: trizano.node.v1.CopyFilesResponse
+	(*CountFilesRequest)(nil),         // 25: trizano.node.v1.CountFilesRequest
+	(*CountFilesResponse)(nil),        // 26: trizano.node.v1.CountFilesResponse
+	(*DeleteFilesRequest)(nil),        // 27: trizano.node.v1.DeleteFilesRequest
+	(*DeleteFilesResponse)(nil),       // 28: trizano.node.v1.DeleteFilesResponse
+	(*TrashEntry)(nil),                // 29: trizano.node.v1.TrashEntry
+	(*ListTrashRequest)(nil),          // 30: trizano.node.v1.ListTrashRequest
+	(*ListTrashResponse)(nil),         // 31: trizano.node.v1.ListTrashResponse
+	(*RestoreFilesRequest)(nil),       // 32: trizano.node.v1.RestoreFilesRequest
+	(*RestoreFilesResponse)(nil),      // 33: trizano.node.v1.RestoreFilesResponse
+	(*RestoredFile)(nil),              // 34: trizano.node.v1.RestoredFile
+	(*SkippedFile)(nil),               // 35: trizano.node.v1.SkippedFile
+	(*EmptyTrashRequest)(nil),         // 36: trizano.node.v1.EmptyTrashRequest
+	(*EmptyTrashResponse)(nil),        // 37: trizano.node.v1.EmptyTrashResponse
+	(*timestamppb.Timestamp)(nil),     // 38: google.protobuf.Timestamp
 }
 var file_trizano_node_v1_file_proto_depIdxs = []int32{
-	19, // 0: trizano.node.v1.FileInfo.modify_time:type_name -> google.protobuf.Timestamp
+	38, // 0: trizano.node.v1.FileInfo.modify_time:type_name -> google.protobuf.Timestamp
 	0,  // 1: trizano.node.v1.ListDirectoryResponse.directory:type_name -> trizano.node.v1.FileInfo
 	0,  // 2: trizano.node.v1.ListDirectoryResponse.entries:type_name -> trizano.node.v1.FileInfo
 	0,  // 3: trizano.node.v1.ReadFileResponse.file:type_name -> trizano.node.v1.FileInfo
@@ -1424,25 +2587,45 @@ var file_trizano_node_v1_file_proto_depIdxs = []int32{
 	16, // 8: trizano.node.v1.SearchContentResponse.files:type_name -> trizano.node.v1.ContentMatchGroup
 	17, // 9: trizano.node.v1.ContentMatchGroup.matches:type_name -> trizano.node.v1.LineMatch
 	18, // 10: trizano.node.v1.LineMatch.ranges:type_name -> trizano.node.v1.IntRange
-	1,  // 11: trizano.node.v1.FileService.ListDirectory:input_type -> trizano.node.v1.ListDirectoryRequest
-	3,  // 12: trizano.node.v1.FileService.ReadFile:input_type -> trizano.node.v1.ReadFileRequest
-	5,  // 13: trizano.node.v1.FileService.WriteFile:input_type -> trizano.node.v1.WriteFileRequest
-	11, // 14: trizano.node.v1.FileService.SearchFiles:input_type -> trizano.node.v1.SearchFilesRequest
-	14, // 15: trizano.node.v1.FileService.SearchContent:input_type -> trizano.node.v1.SearchContentRequest
-	7,  // 16: trizano.node.v1.FileService.ReadExternalFile:input_type -> trizano.node.v1.ReadExternalFileRequest
-	9,  // 17: trizano.node.v1.FileService.WriteExternalFile:input_type -> trizano.node.v1.WriteExternalFileRequest
-	2,  // 18: trizano.node.v1.FileService.ListDirectory:output_type -> trizano.node.v1.ListDirectoryResponse
-	4,  // 19: trizano.node.v1.FileService.ReadFile:output_type -> trizano.node.v1.ReadFileResponse
-	6,  // 20: trizano.node.v1.FileService.WriteFile:output_type -> trizano.node.v1.WriteFileResponse
-	12, // 21: trizano.node.v1.FileService.SearchFiles:output_type -> trizano.node.v1.SearchFilesResponse
-	15, // 22: trizano.node.v1.FileService.SearchContent:output_type -> trizano.node.v1.SearchContentResponse
-	8,  // 23: trizano.node.v1.FileService.ReadExternalFile:output_type -> trizano.node.v1.ReadExternalFileResponse
-	10, // 24: trizano.node.v1.FileService.WriteExternalFile:output_type -> trizano.node.v1.WriteExternalFileResponse
-	18, // [18:25] is the sub-list for method output_type
-	11, // [11:18] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	38, // 11: trizano.node.v1.TrashEntry.delete_time:type_name -> google.protobuf.Timestamp
+	29, // 12: trizano.node.v1.ListTrashResponse.entries:type_name -> trizano.node.v1.TrashEntry
+	34, // 13: trizano.node.v1.RestoreFilesResponse.restored:type_name -> trizano.node.v1.RestoredFile
+	35, // 14: trizano.node.v1.RestoreFilesResponse.skipped:type_name -> trizano.node.v1.SkippedFile
+	1,  // 15: trizano.node.v1.FileService.ListDirectory:input_type -> trizano.node.v1.ListDirectoryRequest
+	3,  // 16: trizano.node.v1.FileService.ReadFile:input_type -> trizano.node.v1.ReadFileRequest
+	5,  // 17: trizano.node.v1.FileService.WriteFile:input_type -> trizano.node.v1.WriteFileRequest
+	11, // 18: trizano.node.v1.FileService.SearchFiles:input_type -> trizano.node.v1.SearchFilesRequest
+	14, // 19: trizano.node.v1.FileService.SearchContent:input_type -> trizano.node.v1.SearchContentRequest
+	7,  // 20: trizano.node.v1.FileService.ReadExternalFile:input_type -> trizano.node.v1.ReadExternalFileRequest
+	9,  // 21: trizano.node.v1.FileService.WriteExternalFile:input_type -> trizano.node.v1.WriteExternalFileRequest
+	19, // 22: trizano.node.v1.FileService.RenameFile:input_type -> trizano.node.v1.RenameFileRequest
+	21, // 23: trizano.node.v1.FileService.MoveFiles:input_type -> trizano.node.v1.MoveFilesRequest
+	23, // 24: trizano.node.v1.FileService.CopyFiles:input_type -> trizano.node.v1.CopyFilesRequest
+	25, // 25: trizano.node.v1.FileService.CountFiles:input_type -> trizano.node.v1.CountFilesRequest
+	27, // 26: trizano.node.v1.FileService.DeleteFiles:input_type -> trizano.node.v1.DeleteFilesRequest
+	30, // 27: trizano.node.v1.FileService.ListTrash:input_type -> trizano.node.v1.ListTrashRequest
+	32, // 28: trizano.node.v1.FileService.RestoreFiles:input_type -> trizano.node.v1.RestoreFilesRequest
+	36, // 29: trizano.node.v1.FileService.EmptyTrash:input_type -> trizano.node.v1.EmptyTrashRequest
+	2,  // 30: trizano.node.v1.FileService.ListDirectory:output_type -> trizano.node.v1.ListDirectoryResponse
+	4,  // 31: trizano.node.v1.FileService.ReadFile:output_type -> trizano.node.v1.ReadFileResponse
+	6,  // 32: trizano.node.v1.FileService.WriteFile:output_type -> trizano.node.v1.WriteFileResponse
+	12, // 33: trizano.node.v1.FileService.SearchFiles:output_type -> trizano.node.v1.SearchFilesResponse
+	15, // 34: trizano.node.v1.FileService.SearchContent:output_type -> trizano.node.v1.SearchContentResponse
+	8,  // 35: trizano.node.v1.FileService.ReadExternalFile:output_type -> trizano.node.v1.ReadExternalFileResponse
+	10, // 36: trizano.node.v1.FileService.WriteExternalFile:output_type -> trizano.node.v1.WriteExternalFileResponse
+	20, // 37: trizano.node.v1.FileService.RenameFile:output_type -> trizano.node.v1.RenameFileResponse
+	22, // 38: trizano.node.v1.FileService.MoveFiles:output_type -> trizano.node.v1.MoveFilesResponse
+	24, // 39: trizano.node.v1.FileService.CopyFiles:output_type -> trizano.node.v1.CopyFilesResponse
+	26, // 40: trizano.node.v1.FileService.CountFiles:output_type -> trizano.node.v1.CountFilesResponse
+	28, // 41: trizano.node.v1.FileService.DeleteFiles:output_type -> trizano.node.v1.DeleteFilesResponse
+	31, // 42: trizano.node.v1.FileService.ListTrash:output_type -> trizano.node.v1.ListTrashResponse
+	33, // 43: trizano.node.v1.FileService.RestoreFiles:output_type -> trizano.node.v1.RestoreFilesResponse
+	37, // 44: trizano.node.v1.FileService.EmptyTrash:output_type -> trizano.node.v1.EmptyTrashResponse
+	30, // [30:45] is the sub-list for method output_type
+	15, // [15:30] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_trizano_node_v1_file_proto_init() }
@@ -1456,7 +2639,7 @@ func file_trizano_node_v1_file_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_trizano_node_v1_file_proto_rawDesc), len(file_trizano_node_v1_file_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   19,
+			NumMessages:   38,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -160,15 +160,16 @@ func (f fleet) follow(p *page, n *state.Node, failure string) {
 
 // personalize is the button that opens the machines' own values, "个性化"
 // with the number of machines that have their own; it is not there with
-// fewer than two machines to differ.
-func (p *page) personalize(open *ui.Signal[bool], count func() int) {
-	p.personalizeAmong(p.settled, open, count)
+// fewer than two machines to differ. what names the section it is of, for
+// a page of several: its label is "个性化：" and what.
+func (p *page) personalize(what string, open *ui.Signal[bool], count func() int) {
+	p.personalizeAmong(what, p.settled, open, count)
 }
 
 // personalizeAmong is personalize for a setting of the machines nodes gives.
-func (p *page) personalizeAmong(nodes func() []*state.Node, open *ui.Signal[bool], count func() int) {
+func (p *page) personalizeAmong(what string, nodes func() []*state.Node, open *ui.Signal[bool], count func() int) {
 	ui.Show(func() bool { return len(nodes()) > 1 }, func() {
-		ui.Button("").Label("个性化").Style(theme.Outline, p.xs()).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
+		ui.Button("").Label("个性化："+what).Style(theme.Outline, p.xs()).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
 			ui.Text(func() string {
 				if n := count(); n > 0 {
 					return "个性化 · " + strconv.Itoa(n)
