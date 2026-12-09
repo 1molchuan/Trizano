@@ -42,6 +42,15 @@ type Server struct {
 	URL       string
 }
 
+// Script is a script of the workspace the launcher offers: its name, the
+// command that shows as its tip, the tag of where it comes from ("仓库",
+// "本机"), its icon and what runs it.
+type Script struct {
+	Name, Command, Source string
+	Icon                  *ui.SVG
+	Run                   func()
+}
+
 // quickOpen is the order of the launcher's cards.
 var quickOpen = []layout.Kind{layout.Terminal, layout.Files, layout.Diff, layout.Knowledge, layout.Browser, layout.Services, layout.Tasks, layout.Sidechat}
 
@@ -75,6 +84,8 @@ var (
 	cardKeys  = s.Of(theme.Text3XS, s.TextColor(s.Palette.TextMuted), s.Opacity(0), s.GroupHover(s.Opacity(1)))
 	openedDot = s.Of(s.Width(6), s.Height(6), s.Radius(3), s.Background(s.Palette.Text.Alpha(0.45)))
 	cardTitle = s.Of(theme.TextXS, s.FontWeight(s.Medium), s.SingleLine(true), s.TextColor(s.Palette.Text))
+	// A script's tag: rounded bg-muted px-1 py-0.5 text-[10px], muted.
+	scriptTag = s.Of(s.FontSize(10), s.FixedLineHeight(14), s.Padding(2, 4), s.Radius(theme.RadiusSM), s.Background(theme.Muted), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 	cardBadge = s.Of(theme.Text3XS, s.SingleLine(true), s.TextColor(s.Palette.TextMuted))
 	// The servers: gap-1 in a rounded-xl card, p-1.5; each row h-8 gap-2 px-2.5.
 	serverList = s.Of(s.Gap(4), s.Padding(6), s.Radius(theme.RadiusXL), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(theme.Card))
@@ -195,9 +206,12 @@ func launcher(p Props, hooks Hooks) {
 	current := func() int { return min(active.Get(), max(0, len(hits.Get())-1)) }
 	openFile := func(path string) { ps.OpenFile(p.Scope, wsKey, path, 0) }
 	openURL := func() { hooks.OpenURL(p, url.Peek()) }
-	servers := func() []Server { return nil }
+	feeds := feeds{servers: func() []Server { return nil }, knowledge: func() string { return "" }}
+	if hooks.Knowledge != nil {
+		feeds.knowledge = hooks.Knowledge(p)
+	}
 	if hooks.Servers != nil {
-		servers = hooks.Servers(p)
+		feeds.servers = hooks.Servers(p)
 	}
 
 	ui.ScrollView().Style(launcherPage, s.Padding(func() s.Edges {
@@ -256,7 +270,7 @@ func launcher(p Props, hooks Hooks) {
 						})
 					})
 				})
-			}, func() { quick(p, ps, hooks, wsKey, openFile, servers) })
+			}, func() { quick(p, ps, hooks, wsKey, openFile, feeds) })
 		})
 	})
 }
@@ -280,7 +294,7 @@ func fileName(h hit) {
 
 // quick is what the launcher offers before anything is typed: a card for
 // each pane, and the files open lately.
-func quick(p Props, ps *layout.Panes, hooks Hooks, wsKey string, openFile func(string), servers func() []Server) {
+func quick(p Props, ps *layout.Panes, hooks Hooks, wsKey string, openFile func(string), feeds feeds) {
 	c := ui.Current()
 	gits := git.For(p.M, p.Act)
 	info := p.Session.Info.Peek()
@@ -299,8 +313,8 @@ func quick(p Props, ps *layout.Panes, hooks Hooks, wsKey string, openFile func(s
 					ui.Row().Style(s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
 						ui.Box().Style(cardIcon).Children(func() {
 							icon.Of(pane.Icon, 16)
-							ui.Box().Style(badgeDot, s.Background(func() s.Color { return badgeOf(p, ps, tree, wsKey, kind, servers).dot })).
-								Hidden(func() bool { return badgeOf(p, ps, tree, wsKey, kind, servers).dot == (s.Color{}) })
+							ui.Box().Style(badgeDot, s.Background(func() s.Color { return badgeOf(p, ps, tree, wsKey, kind, feeds).dot })).
+								Hidden(func() bool { return badgeOf(p, ps, tree, wsKey, kind, feeds).dot == (s.Color{}) })
 						})
 						ui.Row().Style(s.Gap(6), s.MinWidth(0)).Children(func() {
 							ui.Text(keys.Label(keys.KeysOf(pane.Command))).Style(cardKeys)
@@ -309,8 +323,8 @@ func quick(p Props, ps *layout.Panes, hooks Hooks, wsKey string, openFile func(s
 					})
 					ui.Column().Style(s.Gap(2), s.MinWidth(0)).Children(func() {
 						ui.Text(pane.Title).Style(cardTitle)
-						ui.Text(func() string { return badgeOf(p, ps, tree, wsKey, kind, servers).text }).Style(cardBadge).
-							Hidden(func() bool { return badgeOf(p, ps, tree, wsKey, kind, servers).text == "" })
+						ui.Text(func() string { return badgeOf(p, ps, tree, wsKey, kind, feeds).text }).Style(cardBadge).
+							Hidden(func() bool { return badgeOf(p, ps, tree, wsKey, kind, feeds).text == "" })
 					})
 				})
 			}
@@ -334,12 +348,31 @@ func quick(p Props, ps *layout.Panes, hooks Hooks, wsKey string, openFile func(s
 			})
 		})
 	})
+	// The workspace's scripts, when it has any.
+	if hooks.Scripts != nil {
+		if scripts := hooks.Scripts(p); len(scripts) > 0 {
+			ui.Column().Style(s.Gap(8)).Children(func() {
+				ui.Text("工作区脚本").Style(sectionHead)
+				ui.Row().Style(chips).Children(func() {
+					for _, sc := range scripts {
+						ui.Row().Style(chip).Label(sc.Name).Tooltip(sc.Command).OnClick(sc.Run).Children(func() {
+							icon.Of(sc.Icon, 14).Style(s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+							ui.Text(sc.Name).Style(s.SingleLine(true))
+							if sc.Source != "" {
+								ui.Text(sc.Source).Style(scriptTag)
+							}
+						})
+					}
+				})
+			})
+		}
+	}
 	// The servers of the node, to open in the browser pane.
-	ui.Show(func() bool { return len(servers()) > 0 }, func() {
+	ui.Show(func() bool { return len(feeds.servers()) > 0 }, func() {
 		ui.Column().Style(s.Gap(8)).Children(func() {
 			ui.Text("开发服务器").Style(sectionHead)
 			ui.Column().Style(serverList).Children(func() {
-				ui.For(servers, func(srv Server) string { return strconv.Itoa(srv.Port) + srv.Name }, func(srv Server) {
+				ui.For(feeds.servers, func(srv Server) string { return strconv.Itoa(srv.Port) + srv.Name }, func(srv Server) {
 					ui.Row().Style(serverRow).Label(srv.Name).OnClick(func() { hooks.OpenServer(p, srv) }).Children(func() {
 						icon.Of(icon.Globe, 14).Style(s.TextColor(theme.Subtle), s.NoShrink(true))
 						ui.Text(srv.Name).Style(s.FontWeight(s.Medium), s.SingleLine(true), s.MinWidth(0), s.TextColor(s.Palette.Text))
@@ -366,6 +399,13 @@ func count(p Props, fn func(*state.Node) int) int {
 	return 0
 }
 
+// feeds are what the launcher follows of the world around the panes: the
+// dev servers listening, and the words of the knowledge's badge.
+type feeds struct {
+	servers   func() []Server
+	knowledge func() string
+}
+
 // badge is what a card tells of its pane: a dot of a color, and words.
 type badge struct {
 	dot  s.Color
@@ -373,7 +413,7 @@ type badge struct {
 }
 
 // badgeOf is a card's badge, bound to what it reads.
-func badgeOf(p Props, ps *layout.Panes, tree *git.Tree, wsKey string, kind layout.Kind, servers func() []Server) badge {
+func badgeOf(p Props, ps *layout.Panes, tree *git.Tree, wsKey string, kind layout.Kind, feeds feeds) badge {
 	info := p.Session.Info.Peek()
 	switch kind {
 	case layout.Diff:
@@ -414,12 +454,16 @@ func badgeOf(p Props, ps *layout.Panes, tree *git.Tree, wsKey string, kind layou
 			return badge{text: fmt.Sprintf("%d 个标签", n)}
 		}
 	case layout.Services:
-		if n := len(servers()); n > 0 {
+		if n := len(feeds.servers()); n > 0 {
 			return badge{s.Palette.Success, fmt.Sprintf("%d 个服务", n)}
 		}
 	case layout.Files:
 		if n := len(ps.Files(wsKey).Tabs); n > 0 {
 			return badge{text: fmt.Sprintf("%d 个标签", n)}
+		}
+	case layout.Knowledge:
+		if text := feeds.knowledge(); text != "" {
+			return badge{theme.Info, text}
 		}
 	}
 	return badge{}

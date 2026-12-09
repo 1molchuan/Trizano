@@ -40,6 +40,9 @@ package stage
 // 16. The launcher searches the workspace's files, Enter opening the one
 //     chosen in the files pane; a URL offers the browser; a card opens its pane
 //     (TestLauncherSearchesAndOpens).
+// 16a. The launcher lists the workspace's scripts, each tagged with where it
+//     comes from and running when clicked, and the knowledge card tells the
+//     notes and the todos (TestLauncherListsScriptsAndKnowledge).
 // 17. On a phone a pane shows alone in a full-screen sheet, which "返回" leaves;
 //     the header's menu opens panes (TestPhoneShowsOnePaneInASheet).
 // 18. On a phone a swipe right pulls the sidebar out, following the finger,
@@ -63,6 +66,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/1molchuan/trizano/native/app/dnd"
+	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
@@ -139,7 +143,9 @@ type rig struct {
 	// the browser.
 	drawer *ui.Signal[bool]
 	urls   []string
-	spy    *spy
+	// ran counts the runs of the launcher's script.
+	ran int
+	spy *spy
 }
 
 func newRig(t *testing.T, w, h float32, extra func()) *rig {
@@ -164,8 +170,12 @@ func newRig(t *testing.T, w, h float32, extra func()) *rig {
 					Away: func() bool { return !r.open.Get() }, Open: r.open.Get, Fold: r.open.Set, Drawer: r.drawer.Set,
 					Trigger: func() { ui.Button("显示侧栏").OnClick(func() { r.open.Set(true) }) },
 				},
-				Pill:    func(se *state.Session) { ui.Text("状态") },
-				OpenURL: func(_ panes.Props, url string) { r.urls = append(r.urls, url) },
+				Pill:      func(se *state.Session) { ui.Text("状态") },
+				OpenURL:   func(_ panes.Props, url string) { r.urls = append(r.urls, url) },
+				Knowledge: func(panes.Props) func() string { return func() string { return "2 笔记 · 1 项目待办" } },
+				Scripts: func(panes.Props) []panes.Script {
+					return []panes.Script{{Name: "跑测试", Command: "go test ./...", Source: "仓库", Icon: icon.Play, Run: func() { r.ran++ }}}
+				},
 			},
 			Header: func(key state.SessionKey, pane *Pane, trailing func()) {
 				ui.Row().Style(s.Height(theme.TopBar)).Children(func() {
@@ -624,6 +634,20 @@ func TestLauncherSearchesAndOpens(t *testing.T) {
 	r.tt.Key(0, ui.KeyEnter)
 	if len(r.urls) != 1 || r.urls[0] != "https://example.com" {
 		t.Errorf("urls %q", r.urls)
+	}
+}
+
+func TestLauncherListsScriptsAndKnowledge(t *testing.T) {
+	r := newRig(t, 1600, 900, func() {})
+	r.go_(s1)
+	r.ps.OpenLauncher(scope1)
+	r.tt.Frame()
+	r.has("工作区脚本", true)
+	r.has("仓库", true)
+	r.has("2 笔记 · 1 项目待办", true)
+	r.click("跑测试")
+	if r.ran != 1 {
+		t.Errorf("the script ran %d times", r.ran)
 	}
 }
 

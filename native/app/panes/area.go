@@ -71,6 +71,13 @@ type Hooks struct {
 	// launcher offers none.
 	Servers    func(p Props) func() []Server
 	OpenServer func(p Props, srv Server)
+	// Knowledge follows what the launcher's knowledge card tells of the
+	// workspace's notes, todos and plans, "" for nothing; it is called as the
+	// launcher is made. Without it the card tells nothing.
+	Knowledge func(p Props) func() string
+	// Scripts lists the scripts of the session's workspace as the launcher
+	// is made; without it the launcher offers none.
+	Scripts func(p Props) []Script
 }
 
 // Place is where the session of the panes shows: its pane of the split
