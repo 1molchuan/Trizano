@@ -86,6 +86,13 @@ var (
 	pickCode = s.Of(theme.Mono, s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0), s.Grow(1))
 )
 
+// ColumnOf is the column, from 1 in UTF-16 units, of a column of bytes of
+// a line, from 1, of a text.
+func ColumnOf(text string, line, char int) int {
+	l := strings.TrimRight(strings.Split(text, "\n")[line-1], "\r")
+	return column16(l, min(char, len(l)))
+}
+
 // target is a place a definition is at, with the text of its line, and why
 // its file cannot be read, nil when it can.
 type target struct {

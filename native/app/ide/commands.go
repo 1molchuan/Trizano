@@ -93,7 +93,8 @@ func (b *bench) buildCommands() []IdeCommand {
 			FocusOutline:     b.outline.focus, GoToHeading: b.outline.goTo,
 		},
 	})
-	return append(cmds, changeCommands(st == nil || st.WsKey != key || st.Path != active, h.Trigger)...)
+	noEditor := st == nil || st.WsKey != key || st.Path != active
+	return append(append(cmds, changeCommands(noEditor, h.Trigger)...), b.languageCommands(noEditor, h.Trigger)...)
 }
 
 // changeCommands are the editor's commands of the lines changed against the

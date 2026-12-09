@@ -86,13 +86,15 @@ func (b *bench) bodyColumn(place *panes.Placement, props panes.Props) {
 					}
 					return s.Px(float32(l.PanelHeight.Get()))
 				})).Children(func() {
-					ui.Row().Style(panelTitle).Children(func() {
-						ui.Text("终端").Style(panelTab)
+					terminals := func() bool { return b.panelTab.Get() == tabTerminal }
+					ui.Row().Style(panelTitle, s.Gap(16)).Children(func() {
+						b.panelTabs()
 						ui.Box().Style(s.Grow(1))
-						place.Actions()
+						ui.Row().Style(row).Hidden(func() bool { return !terminals() }).Children(place.Actions)
 						iconButton(icon.X, "收起面板", 28, 16).Style(s.Radius(theme.RadiusLG), s.TextColor(theme.Subtle)).OnClick(func() { l.Panel.Set(false) })
 					})
-					ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() { b.hooks.Terminal(props) })
+					ui.Column().Style(s.Grow(1), s.MinHeight(0)).Hidden(func() bool { return !terminals() }).Children(func() { b.hooks.Terminal(props) })
+					ui.Show(func() bool { return !terminals() }, b.problemsView)
 				})
 			})
 		})

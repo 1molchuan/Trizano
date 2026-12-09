@@ -42,6 +42,14 @@ func (s Stack) Push(loc Location) Stack {
 			}
 		}
 	}
+	return s.jump(loc)
+}
+
+// jump pushes a place, however near the last, and drops what was forward.
+func (s Stack) jump(loc Location) Stack {
+	if s.Index >= 0 && s.Entries[s.Index] == loc {
+		return s
+	}
 	next := append(append([]Location(nil), s.Entries[:s.Index+1]...), loc)
 	if len(next) > maxLocations {
 		next = next[len(next)-maxLocations:]
@@ -102,6 +110,13 @@ func sameEntries(a, b Stack) bool {
 func (h *History) Record(wsKey string, loc Location) {
 	s := h.of(wsKey)
 	s.Set(s.Peek().Push(loc))
+}
+
+// Jump records a place gone to on purpose, as a definition: a place of its
+// own, however near the last.
+func (h *History) Jump(wsKey string, loc Location) {
+	s := h.of(wsKey)
+	s.Set(s.Peek().jump(loc))
 }
 
 // Back and Forward step the workspace's history, returning the place to go
