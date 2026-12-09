@@ -8,8 +8,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/dialog"
 	"github.com/1molchuan/trizano/native/app/icon"
-	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
@@ -33,37 +33,7 @@ func newPriceRow(e EditablePrice) *priceRow {
 // them: input, output, cache read and cache write per million tokens.
 var startRow = EditablePrice{InputPerMillion: "3", OutputPerMillion: "15", CacheReadPerMillion: "0.3", CacheWritePerMillion: "3.75"}
 
-// The dialog, as the web's DialogPopup: on bg-white/48 (bg-black/28 dark), p-4,
-// a quarter of the room left above it, max-w-2xl rounded-2xl; under sm a sheet
-// stuck to the bottom, as wide as the window, rounded at the top.
 var (
-	backdrop  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.DialogScrim), s.Align(s.Center))
-	padded    = s.Padding(16)
-	sheetRoom = s.Padding(48, 0, 0, 0)
-	popup     = s.Of(s.Width(s.Fill), s.MinWidth(0), s.BorderColor(s.Palette.Border), s.Background(theme.Popover), theme.ShadowLG, s.Overflow(s.Clip))
-	boxed     = s.Of(s.MaxWidth(672), s.MaxHeight(s.Percent(100)), s.Radius(theme.Radius2XL), s.BorderWidth(1))
-	sheet     = s.Of(s.MaxHeight(s.Percent(86)), s.Radius(theme.Radius2XL, theme.Radius2XL, 0, 0), s.BorderWidth(1, 0, 0, 0))
-	grip      = s.Of(s.AlignSelf(s.Center), s.Margin(10, 0, 0, 0), s.Width(36), s.Height(4), s.Radius(2), s.Background(s.Palette.TextMuted.Alpha(0.3)))
-	// The header: p-6 with pb-3 above the panel, pe-12 pb-4 under sm; its
-	// title text-xl semibold, leading-none.
-	head      = s.Of(s.Gap(8))
-	headWide  = s.Padding(24, 24, 12, 24)
-	headSheet = s.Padding(24, 48, 16, 24)
-	title     = s.Of(s.FontSize(20), s.FixedLineHeight(20), s.FontWeight(s.Semibold))
-	explain   = s.Of(theme.TextSM, muted)
-	// The panel's body scrolls: p-6 with pt-1 under the header.
-	body = s.Of(s.Padding(4, 24, 24, 24), s.Gap(16))
-	// The footer: border-t bg-muted/72 py-4 px-6, its buttons at the end;
-	// under sm a column from the bottom, buttons min-h-11.
-	foot      = s.Of(s.Gap(8), s.Padding(16, 24), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border), s.Background(theme.Muted.Alpha(0.72)))
-	footWide  = s.Of(s.Direction(s.Horizontal), s.Justify(s.End))
-	footSheet = s.Of(s.Direction(s.Vertical), s.Reverse(true), s.Align(s.Stretch))
-	touch     = s.Of(s.MinHeight(44), s.FontSize(16))
-	// The close button: absolute end-2 top-2, a ghost icon button, size-11
-	// under sm.
-	closeBox = s.Of(s.Position(s.Absolute), s.Top(8), s.Right(8), s.Width(32), s.Height(32), s.Padding(0), s.Radius(theme.RadiusLG), s.BorderWidth(0))
-	closeNar = s.Of(s.Width(44), s.Height(44))
-
 	// The rules: a row is a grid of 1.6fr 1fr 1fr 1fr 1fr auto from sm, a
 	// card of two columns under it.
 	ruleWide = s.Of(s.Columns(s.Tracks(s.Fr(1.6), s.Fr(1), s.Fr(1), s.Fr(1), s.Fr(1), s.Fixed(28))), s.GapX(6), s.Align(s.Center))
@@ -142,35 +112,19 @@ func (p *page) pricingView() {
 	}
 	close := func() { p.pricing.Set(false) }
 	ui.Show(p.pricing, func() {
-		overlay.Cover()
-		ui.Overlay(func() {
-			ui.Column().Style(backdrop, either(p.sm, padded, sheetRoom)).Modal().OverlayShortcut(0, ui.KeyEscape, close).Children(func() {
-				ui.Spacer()
-				ui.Column().Style(popup, either(p.sm, boxed, sheet)).Label("模型单价配置").Children(func() {
-					ui.Box().Style(grip).Hidden(p.sm)
-					ui.Column().Style(head, either(p.sm, headWide, headSheet)).Children(func() {
-						ui.Text("模型单价配置（USD / 1M Tokens）").Style(title)
-						ui.Text("系统内置常见主流模型离线价格快照；新增自定义规则后将按子串最长匹配优先覆盖对应模型费用计算。").Style(explain)
-					})
-					ui.ScrollView().Style(s.MinHeight(0)).Children(func() {
-						ui.Column().Style(body).Children(func() { p.rules(all, rows) })
-					})
-					ui.Row().Style(foot, either(p.sm, footWide, footSheet)).Children(func() {
-						ui.Button("取消").Style(theme.Outline, either(p.sm, none, touch)).OnClick(close)
-						ui.Button("").Label("保存覆盖").Style(theme.Primary, either(p.sm, none, touch)).Disabled(saving).OnClick(save).Children(func() {
-							ui.Text(func() string {
-								if saving.Get() {
-									return "保存中…"
-								}
-								return "保存覆盖"
-							})
-						})
-					})
-					ui.Button("").Label("关闭").Style(theme.Ghost, closeBox, either(p.sm, none, closeNar)).OnClick(close).Children(func() {
-						icon.Of(icon.X, 16).Style(s.Opacity(0.8))
+		dialog.Frame(p.c, dialog.Options{Label: "模型单价配置", MaxWidth: 672, Close: close}, func(wide func() bool) {
+			dialog.Header(wide, nil, "模型单价配置（USD / 1M Tokens）", "系统内置常见主流模型离线价格快照；新增自定义规则后将按子串最长匹配优先覆盖对应模型费用计算。")
+			dialog.Panel(s.Gap(16), func() { p.rules(all, rows) })
+			dialog.Footer(wide, nil, func(tall s.Attr) {
+				ui.Button("取消").Style(theme.Outline, tall).OnClick(close)
+				ui.Button("").Label("保存覆盖").Style(theme.Primary, tall).Disabled(saving).OnClick(save).Children(func() {
+					ui.Text(func() string {
+						if saving.Get() {
+							return "保存中…"
+						}
+						return "保存覆盖"
 					})
 				})
-				ui.Box().Style(s.Grow(3)).Hidden(not(p.sm))
 			})
 		})
 	})

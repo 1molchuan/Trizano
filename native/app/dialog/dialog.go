@@ -6,8 +6,9 @@
 //
 // Frame draws the popup and calls content, which fills it with Header,
 // Panel and Footer, told whether the window is as wide as sm. Escape, a
-// press outside and the close button all call Options.Close. The questions of
-// toast.Confirm are not drawn here.
+// press outside and the close button all call Options.Close. A question is
+// an Alert (the web's AlertDialog): no close button and no closing by a press
+// outside. The questions of toast.Confirm are not drawn here.
 package dialog
 
 import (
@@ -32,6 +33,8 @@ var (
 	backdrop  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.DialogScrim), s.Align(s.Center))
 	padded    = s.Padding(16)
 	sheetRoom = s.Padding(32, 0, 0, 0)
+	// An alert's viewport leaves pt-12 above the sheet.
+	alertRoom = s.Padding(48, 0, 0, 0)
 	// rounded-2xl border bg-popover shadow-lg/5, clipped to its corners.
 	popup = s.Of(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0), s.BorderColor(s.Palette.Border), s.Background(theme.Popover), theme.ShadowLG, s.Overflow(s.Clip))
 	boxed = s.Of(s.Radius(theme.Radius2XL), s.BorderWidth(1))
@@ -54,6 +57,12 @@ var (
 	shut      = s.Of(s.Position(s.Absolute), s.Top(8), s.Right(8), s.Width(32), s.Height(32), s.Padding(0))
 	shutSheet = s.Of(s.Width(44), s.Height(44))
 	none      = s.Of()
+	// An alert's header: p-6 (pb-4 under sm), its text centered under sm.
+	alertHead      = s.Of(s.Gap(8), s.NoShrink(true))
+	alertHeadWide  = s.Padding(24)
+	alertHeadSheet = s.Of(s.Padding(24, 24, 16, 24), s.Align(s.Center), s.TextAlign(s.Center))
+	alertTitle     = s.Of(s.FontSize(20), s.FixedLineHeight(20), s.FontWeight(s.Semibold))
+	alertCenter    = s.TextAlign(s.Center)
 )
 
 var (
@@ -72,6 +81,13 @@ type Options struct {
 	MaxWidth float32
 	// Close is what Escape, a press outside and the close button do.
 	Close func()
+	// Alert makes the popup a question: no close button, a press outside
+	// does not close it, and the sheet leaves 48 above it, not 32.
+	Alert bool
+	// Fixed, unless nil, gives the popup's width and height from the
+	// window's, as a class like h-[min(82vh,760px)] does, in place of
+	// filling the room up to MaxWidth.
+	Fixed func(window ui.Size) (w, h float32)
 }
 
 // Wide says whether the window is as wide as Sm.
@@ -94,20 +110,39 @@ func Pick(wide func() bool, w, n s.Attr) s.Attr {
 func Frame(c *ui.Context, o Options, content func(wide func() bool)) {
 	size := c.Size()
 	wide := Wide(c)
+	room := sheetRoom
+	if o.Alert {
+		room = alertRoom
+	}
 	overlay.Cover()
 	ui.Overlay(func() {
-		ui.Column().Style(backdrop, Pick(wide, padded, sheetRoom)).Modal().OverlayShortcut(0, ui.KeyEscape, o.Close).Children(func() {
+		ui.Column().Style(backdrop, Pick(wide, padded, room)).Modal().OverlayShortcut(0, ui.KeyEscape, o.Close).Children(func() {
 			ui.Spacer()
-			ui.Column().Style(popup, s.MaxWidth(o.MaxWidth), Pick(wide, boxed, sheet), s.MaxHeight(func() s.Length {
-				if wide() {
+			pop := ui.Column().Style(popup, s.MaxWidth(o.MaxWidth), Pick(wide, boxed, sheet), s.MaxHeight(func() s.Length {
+				switch {
+				case wide():
 					return s.Px(size.Get().Height - 32)
+				case o.Alert:
+					return s.Px(size.Get().Height - 48)
 				}
 				return s.Px(size.Get().Height * sheetShare)
-			})).Label(o.Label).OnPressOutside(o.Close).Children(func() {
+			})).Label(o.Label)
+			if o.Fixed != nil {
+				pop = pop.Style(s.Width(func() s.Length { w, _ := o.Fixed(size.Get()); return s.Px(w) }),
+					s.Height(func() s.Length { _, h := o.Fixed(size.Get()); return s.Px(h) }))
+			}
+			if o.Alert {
+				pop = pop.Role(ui.RoleAlertDialog)
+			} else {
+				pop = pop.OnPressOutside(o.Close)
+			}
+			pop.Children(func() {
 				ui.Box().Style(grip).Hidden(wide)
 				content(wide)
-				ui.Button("").Label("Close").Style(theme.Ghost, shut, Pick(wide, none, shutSheet)).OnClick(o.Close).
-					Children(func() { icon.Of(icon.X, 16) })
+				if !o.Alert {
+					ui.Button("").Label("Close").Style(theme.Ghost, shut, Pick(wide, none, shutSheet)).OnClick(o.Close).
+						Children(func() { icon.Of(icon.X, 16) })
+				}
 			})
 			ui.Box().Style(s.Grow(3)).Hidden(func() bool { return !wide() })
 		})
@@ -137,6 +172,22 @@ func Header(wide func() bool, icon func(), title string, explainer any) {
 		}
 	})
 }
+
+// AlertHeader is an alert's header (AlertDialogHeader): p-6, its title and
+// what content draws under it, centered under sm; content's texts take
+// AlertText.
+func AlertHeader(wide func() bool, title string, content func()) {
+	ui.Column().Style(alertHead, Pick(wide, alertHeadWide, alertHeadSheet)).Children(func() {
+		ui.Text(title).Style(alertTitle, AlertText(wide))
+		content()
+	})
+}
+
+// AlertText is how a text under an alert's title lines up: centered under sm.
+func AlertText(wide func() bool) s.Attr { return Pick(wide, none, alertCenter) }
+
+// Note is the muted text-sm of a header's explanation (DialogDescription).
+func Note() s.Attr { return explain }
 
 // Panel is the popup's body, which scrolls where the popup has no room for
 // it; look styles the column inside.
