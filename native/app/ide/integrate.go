@@ -29,15 +29,26 @@ func Commands(c *ui.Context) func(nav.Route) []keys.IdeCommand {
 // in the project shown, else the one of the session shown, else the one worked
 // in last.
 func OpenSettingsJSON(c *ui.Context, m *state.App, n *nav.Nav) {
+	openDocument(c, m, n, settings.IDEJSONPath, "settings.json")
+}
+
+// OpenUserSnippets opens the user's snippets in the IDE, where settings.json is.
+func OpenUserSnippets(c *ui.Context, m *state.App, n *nav.Nav) {
+	openDocument(c, m, n, settings.SnippetsPath, "代码片段")
+}
+
+// openDocument opens a document the device keeps in the IDE, called what by the
+// message that asks for a project.
+func openDocument(c *ui.Context, m *state.App, n *nav.Nav, doc, name string) {
 	ps := panes.Use()
 	r := n.Current()
 	open := func(node, workspace, session string) {
-		ps.ShowFile(layout.WsKey(node, workspace), settings.IDEJSONPath, 0)
+		ps.ShowFile(layout.WsKey(node, workspace), doc, 0)
 		n.Go(Link(node, workspace, session))
 	}
 	switch {
 	case r.Page == nav.IDE && r.Workspace != "":
-		ps.ShowFile(layout.WsKey(r.Node, "workspaces/"+r.Workspace), settings.IDEJSONPath, 0)
+		ps.ShowFile(layout.WsKey(r.Node, "workspaces/"+r.Workspace), doc, 0)
 		// The settings over the page close.
 		r.Settings, r.Row = "", ""
 		n.Replace(r)
@@ -48,7 +59,7 @@ func OpenSettingsJSON(c *ui.Context, m *state.App, n *nav.Nav) {
 			open(p[0].node.ID, p[0].ws.GetName(), "")
 			return
 		}
-		toast.Show(c, toast.Toast{Title: "请先打开一个项目", Description: "添加至少一个工作区后，即可在 IDE 中编辑 settings.json。"})
+		toast.Show(c, toast.Toast{Title: "请先打开一个项目", Description: "添加至少一个工作区后，即可在 IDE 中编辑" + name + "。"})
 	}
 }
 
