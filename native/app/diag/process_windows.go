@@ -41,3 +41,12 @@ func process() map[string]uint64 {
 		"PrivateWorkingSetSize": uint64(c.PrivateWorkingSetSize), "SharedCommitUsage": c.SharedCommitUsage,
 	}
 }
+
+// cpuSeconds is the CPU time the process has used, its threads' together.
+func cpuSeconds() float64 {
+	var created, exited, kernel, user syscall.Filetime
+	h, _ := syscall.GetCurrentProcess()
+	syscall.GetProcessTimes(h, &created, &exited, &kernel, &user)
+	ticks := func(f syscall.Filetime) float64 { return float64(uint64(f.HighDateTime)<<32 | uint64(f.LowDateTime)) }
+	return (ticks(kernel) + ticks(user)) / 1e7 // Filetime counts 100 ns
+}

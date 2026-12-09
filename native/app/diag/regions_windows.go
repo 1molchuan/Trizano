@@ -9,8 +9,11 @@ import (
 )
 
 var (
-	virtualQuery    = syscall.NewLazyDLL("kernel32.dll").NewProc("VirtualQuery")
-	getProcessHeaps = syscall.NewLazyDLL("kernel32.dll").NewProc("GetProcessHeaps")
+	kernel32           = syscall.NewLazyDLL("kernel32.dll")
+	virtualQuery       = kernel32.NewProc("VirtualQuery")
+	getProcessHeaps    = kernel32.NewProc("GetProcessHeaps")
+	enumProcessModules = kernel32.NewProc("K32EnumProcessModules")
+	getModuleBaseName  = kernel32.NewProc("K32GetModuleBaseNameW")
 )
 
 // basicInfo is MEMORY_BASIC_INFORMATION of 64-bit Windows, which MyGo builds for.
@@ -70,5 +73,24 @@ func regions() *Regions {
 	}
 	slices.SortFunc(r.Largest, func(a, b Region) int { return cmp.Compare(b.Committed, a.Committed) })
 	r.Largest = r.Largest[:min(len(r.Largest), largestRegions)]
+	r.Modules = modules()
 	return r
+}
+
+// modules names the executables and libraries loaded in the process: the GPU's
+// driver, an input method's, a web view's tell what may hold memory there.
+func modules() []string {
+	h, _ := syscall.GetCurrentProcess()
+	mods := make([]uintptr, 1024)
+	var need uint32
+	enumProcessModules.Call(uintptr(h), uintptr(unsafe.Pointer(&mods[0])), uintptr(len(mods))*unsafe.Sizeof(mods[0]), uintptr(unsafe.Pointer(&need)))
+	mods = mods[:min(int(need/uint32(unsafe.Sizeof(mods[0]))), len(mods))]
+	names := make([]string, 0, len(mods))
+	var name [260]uint16
+	for _, m := range mods {
+		n, _, _ := getModuleBaseName.Call(uintptr(h), m, uintptr(unsafe.Pointer(&name[0])), uintptr(len(name)))
+		names = append(names, syscall.UTF16ToString(name[:n]))
+	}
+	slices.Sort(names)
+	return names
 }

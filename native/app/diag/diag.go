@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"runtime/metrics"
 	"runtime/pprof"
 	"sort"
@@ -19,6 +20,13 @@ import (
 	"sync"
 	"time"
 )
+
+// last is when the last report was made, or the program started, and the CPU
+// seconds the process had used then.
+var last = struct {
+	at  time.Time
+	cpu float64
+}{at: time.Now()}
 
 // Dir is the folder reports go into, set by the program that has a data
 // directory; empty for one that has none, which then offers no export.
@@ -95,6 +103,8 @@ type Regions struct {
 	Mapped  uint64   `json:"mapped"`
 	Image   uint64   `json:"image"`
 	Largest []Region `json:"largest"`
+	// Modules are the executables and libraries loaded, by name.
+	Modules []string `json:"modules"`
 }
 
 // Region is an allocation of private memory.
@@ -105,6 +115,32 @@ type Region struct {
 	Heap      bool   `json:"heap,omitempty"`
 }
 
+// Since is what passed since the program started or made the last report: wall
+// and CPU seconds (the process's threads together, so 2 CPU seconds a wall
+// second is two cores busy), and the frames MyGo timed meanwhile, which it does
+// with MYGO_FRAME_STATS set (=all times every frame, =N those over N ms).
+type Since struct {
+	Wall   float64 `json:"wall"`
+	CPU    float64 `json:"cpu"`
+	Frames *Frames `json:"frames,omitempty"`
+}
+
+// Frames are frames' times in ms, whole and their present (on the CPU, the
+// drawing itself), and how the last was drawn.
+type Frames struct {
+	Count   int       `json:"count"`
+	Total   Quantiles `json:"total"`
+	Present Quantiles `json:"present"`
+	Path    string    `json:"path"`
+}
+
+// Quantiles are a series' median, 95th percentile and largest.
+type Quantiles struct {
+	P50 float32 `json:"p50"`
+	P95 float32 `json:"p95"`
+	Max float32 `json:"max"`
+}
+
 // Report is the report's JSON.
 type Report struct {
 	Time       string `json:"time"`
@@ -112,16 +148,20 @@ type Report struct {
 	OS         string `json:"os"`
 	Arch       string `json:"arch"`
 	Goroutines int    `json:"goroutines"`
-	// Heap is read as the report starts, HeapAfterGC after a collection, which is the
-	// live data the heap profile shows.
+	// Heap is read as the report starts, HeapAfterGC after a collection that gave
+	// the free heap back to the system (debug.FreeOSMemory): the live data the heap
+	// profile shows, and what the heap needs at least.
 	Heap        Heap `json:"heap"`
 	HeapAfterGC Heap `json:"heapAfterGC"`
 	// Classes are the runtime's own accounting of its memory, by class (runtime/metrics
 	// /memory/classes/*), in bytes; they add up to the memory it maps.
 	Classes map[string]uint64 `json:"classes"`
-	// Process is what the system says the process holds, in bytes; the names are the
-	// system's own.
-	Process map[string]uint64 `json:"process"`
+	// Process is what the system says the process holds, in bytes, as the report
+	// starts, and ProcessAfterGC after the collection; the names are the system's
+	// own.
+	Process        map[string]uint64 `json:"process"`
+	ProcessAfterGC map[string]uint64 `json:"processAfterGC"`
+	Since          Since             `json:"since"`
 	// GPU are the system's GPUs, each with what this process uses of its memory
 	// (Windows alone).
 	GPU     []Adapter `json:"gpu,omitempty"`
@@ -158,8 +198,10 @@ func Export() (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
+	cpu := cpuSeconds()
 	r := Report{
-		Time: now.Format(time.RFC3339), GoVersion: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
+		Since: Since{Wall: now.Sub(last.at).Seconds(), CPU: cpu - last.cpu, Frames: mygoLog.frames()},
+		Time:  now.Format(time.RFC3339), GoVersion: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
 		Goroutines: runtime.NumGoroutine(), Heap: heap(), Process: process(), GPU: gpu(), Regions: regions(), MyGoLog: mygoLog.lines(), Open: map[string]any{},
 	}
 	mu.Lock()
@@ -176,8 +218,9 @@ func Export() (string, error) {
 		r.Open[name] = fn()
 	}
 	// The profile shows the live data, which only a collection leaves.
-	runtime.GC()
-	r.HeapAfterGC, r.Classes = heap(), classes()
+	debug.FreeOSMemory()
+	r.HeapAfterGC, r.Classes, r.ProcessAfterGC = heap(), classes(), process()
+	last.at, last.cpu = now, cpu
 	data, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		return "", err
