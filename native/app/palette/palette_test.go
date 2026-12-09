@@ -657,12 +657,27 @@ func TestSessionSortSettingOrdersRecentSessions(t *testing.T) {
 func TestNarrowWindowBounds(t *testing.T) {
 	e := window(t, 390, 844, "/")
 	e.open()
+	// It grows from 98% as it comes in.
+	e.tt.Advance(time.Second)
 	panel := e.rect("命令面板")
 	if panel.W < 0.92*390-1 || panel.W > 0.92*390+1 || panel.Y < 0.12*844-1 || panel.Y > 0.12*844+1 {
 		t.Errorf("panel %v", panel)
 	}
 	if list := e.rect("结果"); list.H > 0.6*844 {
 		t.Errorf("list %v", list)
+	}
+}
+
+func TestFadesOut(t *testing.T) {
+	e := window(t, 1200, 800, "/")
+	e.open()
+	e.key(0, ui.KeyEscape)
+	if !e.tt.Animating() {
+		t.Error("the palette left without a fade")
+	}
+	e.tt.Advance(time.Second)
+	if e.tt.Animating() || e.shown() {
+		t.Errorf("the fade is not over: %q", e.tt.Texts())
 	}
 }
 
