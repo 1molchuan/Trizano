@@ -29,7 +29,8 @@ func local(st *store.Store) string {
 	return v
 }
 
-// defaults is every setting with the default of lib/settings.ts, as JSON.
+// defaults is every setting with the default of lib/settings.ts, as JSON; but
+// editorBlame and editorChangeMarks, which the web has not.
 var defaults = map[string]string{
 	"notifications": `"both"`, "inAppNotifications": `true`, "sessionSort": `"activity"`, "hideChildSessions": `false`,
 	"sidebarGroup": `"machine"`, "sidebarShowTime": `true`, "sidebarShowWorkspace": `false`, "sidebarShowMachine": `false`,
@@ -39,7 +40,7 @@ var defaults = map[string]string{
 	"expandWorkGroups": `false`, "terminalFontSize": `13`, "terminalFontFamily": `""`, "terminalCursorStyle": `"block"`,
 	"terminalCursorBlink": `true`, "terminalScrollback": `5000`, "diffLayout": `"unified"`, "diffIgnoreWhitespace": `false`,
 	"diffWordDiff": `true`, "diffCollapsed": `false`, "editorTabSize": `2`, "editorInsertSpaces": `true`,
-	"editorMinimap": `false`, "editorStickyScroll": `true`, "ideActivityBarLocation": `"top"`, "ideSideBarLocation": `"left"`,
+	"editorMinimap": `false`, "editorStickyScroll": `true`, "editorBlame": `true`, "editorChangeMarks": `true`, "ideActivityBarLocation": `"top"`, "ideSideBarLocation": `"left"`,
 	"ideStatusBarVisible": `true`, "ideMenuBarVisibility": `"classic"`, "ideAuxDefaultVisible": `true`,
 	"idePanelDefaultVisible": `false`, "editor": `"vscode"`, "editorHosts": `{}`,
 }

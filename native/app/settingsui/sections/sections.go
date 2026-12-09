@@ -144,6 +144,8 @@ var Entries = []Entry{
 	{"editor-insert-spaces", "使用空格缩进", "ide", []string{"内置编辑器", "缩进", "tab", "空格", "制表符"}},
 	{"editor-minimap", "小地图", "ide", []string{"内置编辑器", "小地图", "minimap", "缩略图"}},
 	{"editor-sticky-scroll", "粘性滚动", "ide", []string{"内置编辑器", "粘性滚动", "sticky", "大纲"}},
+	{"editor-blame", "行内 Git blame", "ide", []string{"内置编辑器", "blame", "git", "作者", "提交"}},
+	{"editor-change-marks", "行号旁的改动标记", "ide", []string{"内置编辑器", "改动标记", "git", "色条", "gutter"}},
 	{"editor", "首选编辑器", "editor", []string{"编辑器", "VS Code", "Cursor", "Windsurf", "Zed", "打开"}},
 	{"editor-hosts", "SSH 主机", "editor", []string{"编辑器", "ssh", "主机", "Remote-SSH"}},
 	{"machines", "机器", "machines", []string{"机器", "节点", "添加机器", "移除", "ssh"}},
