@@ -42,6 +42,8 @@ type row struct {
 	// its rails, set where the row ends that ancestor's subtree.
 	depth uint8
 	ends  uint8
+	// tree is the root of the open tree the row is in, nil for a row alone.
+	tree *state.Session
 	// place says a session row tells its machine and workspace; open, that
 	// its children show under it; toggle, that it has children to show.
 	place, open, toggle bool
@@ -103,7 +105,7 @@ func (f *flat) section() {
 // tree adds a session and, open, its children however deep, as the web's
 // SessionTree; lasts says, for each level above, whether the row is in the
 // last child of it.
-func (f *flat) tree(t model.TreeNode, depth int, place bool, lasts []bool) {
+func (f *flat) tree(t model.TreeNode, depth int, place bool, lasts []bool, root *state.Session) {
 	var ends uint8
 	for level := range min(depth, model.MaxTreeDepth) {
 		if !t.Open && !slices.Contains(lasts[level:], false) {
@@ -114,10 +116,14 @@ func (f *flat) tree(t model.TreeNode, depth int, place bool, lasts []bool) {
 	if len(t.Children) > 0 {
 		r.kids, r.toggle = t.Stats, t.Stats.Total > 0
 	}
+	if depth == 0 && t.Open {
+		root = t.Placed.S
+	}
+	r.tree = root
 	f.add(r)
 	if t.Open {
 		for i, c := range t.Children {
-			f.tree(c, depth+1, false, append(slices.Clip(lasts), i == len(t.Children)-1))
+			f.tree(c, depth+1, false, append(slices.Clip(lasts), i == len(t.Children)-1), root)
 		}
 	}
 }
@@ -128,7 +134,7 @@ func (f *flat) folder(fs model.FolderSection) {
 	f.add(row{kind: folderHead, node: fs.Node, key: fs.Key, ws: fs.Workspace, title: fs.Title, suffix: fs.NodeSuffix, folded: fs.Folded, agg: fs.Aggregate})
 	if fs.Folded {
 		if fs.FocusedRow != nil {
-			f.tree(*fs.FocusedRow, 0, false, nil)
+			f.tree(*fs.FocusedRow, 0, false, nil, nil)
 		}
 		return
 	}
@@ -143,7 +149,7 @@ func (f *flat) folder(fs model.FolderSection) {
 // Shown.
 func (f *flat) roots(roots []model.TreeNode, key string, more bool, total, hidden int) {
 	for _, t := range roots {
-		f.tree(t, 0, false, nil)
+		f.tree(t, 0, false, nil, nil)
 	}
 	if total > model.Shown {
 		f.add(row{kind: moreRow, key: key, more: more, hidden: hidden})
@@ -169,7 +175,7 @@ func (sb *side) rows() []row {
 		f.add(row{kind: pinnedHead})
 		f.gap = shelfGap
 		for _, t := range md.Pinned {
-			f.tree(t, 0, true, nil)
+			f.tree(t, 0, true, nil, nil)
 		}
 	}
 	switch md.Body.Group {
