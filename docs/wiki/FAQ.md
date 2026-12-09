@@ -148,6 +148,12 @@ The desktop window used to be a web page in a system WebView, and its preference
 
 The old fixed local port `47801` is gone: the native window talks to the Hub directly and needs no local proxy, so nothing on the machine needs to be stopped to start the desktop app.
 
+### Why does the desktop app draw on the CPU by default on Windows, and how do I switch to the GPU?
+
+**To save memory.** Drawing with the GPU, Direct3D and the graphics driver take about 95 MB more; drawing on the CPU saves that. On a common 1920×1200 screen, scrolling, dragging the split and a flooding terminal stay smooth. In a very large window (on a 4K screen, for example) CPU drawing is slower. In that case switch to "显卡加速" (GPU acceleration) under Settings → 关于 (About) → 桌面应用 (Desktop app) → 绘制方式 (Drawing); it takes effect when Trizano restarts. On macOS and Linux the app still draws with the GPU by default.
+
+If the `MYGO_GPU` environment variable is set when the app starts, it decides instead (`0` means the CPU), and the choice in the settings has no effect until it is removed.
+
 ### Where are Hub and Node logs and data directories located?
 
 | Component / Mode | Default Data Directory | Log Location / Command |

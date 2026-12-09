@@ -492,8 +492,55 @@ func (p *page) desktopApp(st *ui.Signal[appshell.State]) {
 		p.row(row{id: "about-desktop-auto-download", title: "自动下载并安装更新", desc: "发现新版本后后台下载并校验，下次启动 Trizano 时自动生效", toggle: true, control: func() {
 			p.updateSwitch("自动下载并安装更新", busy, unsupported, func() bool { return update().AutoDownload }, func(on bool) { sh.SetAutoUpdate(nil, &on) })
 		}})
+		p.drawing(st)
 	})
 	p.restartAsk(waiting, restart)
+}
+
+// drawingNames are the settings' words for how the app draws.
+var drawingNames = map[appshell.Drawing]string{appshell.DrawCPU: "省内存", appshell.DrawGPU: "显卡加速"}
+
+// drawing is the row choosing how the app draws from its next start, which
+// says how it draws now: the system's default is marked, and a choice MYGO_GPU
+// overrides says so.
+func (p *page) drawing(st *ui.Signal[appshell.State]) {
+	render := func() appshell.Render { return st.Get().Render }
+	def := st.Peek().Render.Default
+	var options []choice[appshell.Drawing]
+	for _, d := range []appshell.Drawing{appshell.DrawCPU, appshell.DrawGPU} {
+		words := drawingNames[d]
+		if d == def {
+			words += "（默认）"
+		}
+		options = append(options, choice[appshell.Drawing]{value: d, label: words})
+	}
+	var value *ui.Signal[appshell.Drawing]
+	value = bridge(func() appshell.Drawing { return render().Chosen }, func(d appshell.Drawing) {
+		p.attempt("保存绘制方式失败", func(context.Context) error { return appshell.Current.SetDrawing(d) }, func(ok bool) {
+			if !ok {
+				value.Set(st.Peek().Render.Chosen)
+			}
+		})
+	})
+	p.item(item{id: "about-desktop-drawing",
+		title: func() {
+			ui.Text("绘制方式")
+			p.badge(func() string { return "当前：" + drawingNames[render().Using] }, theme.BadgeSecondary, nil)
+			ui.Show(func() bool { r := render(); return !r.Forced && r.Chosen != r.Using }, func() {
+				p.badge("重启后生效", theme.BadgeWarning, nil)
+			})
+		},
+		desc: func() {
+			ui.Text(func() string {
+				out := "省内存：用 CPU 画界面，在 Windows 上比显卡加速少占约 95 MB 内存；4K、Retina 这类高分屏上滚动和拖动可能不够顺。显卡加速：用显卡画，更顺，但多占内存。改了以后重启 Trizano 才生效。"
+				if render().Forced {
+					out += "现在由环境变量 MYGO_GPU 决定怎么画，这里的选择要等去掉它才生效。"
+				}
+				return out
+			})
+		},
+		control: func() { selectOf(p.shell, value, options, "绘制方式") },
+	})
 }
 
 // updateSwitch is the switch of an update setting, which waits while the

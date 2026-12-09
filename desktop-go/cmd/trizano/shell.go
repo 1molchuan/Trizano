@@ -51,6 +51,8 @@ type shell struct {
 	updater     *shellUpdater
 	deviceTitle string
 	plan        startPlan
+	// dataDir is the app's data directory, where the drawing chosen is kept.
+	dataDir string
 
 	win           atomic.Pointer[mygo.Window]
 	tray          *mygo.Tray
@@ -80,6 +82,8 @@ type shell struct {
 	webURL        string
 	updateLabel   string
 	updateEnabled bool
+	// render is how the app draws, as it started and as chosen since.
+	render appshell.Render
 
 	explicitQuit atomic.Bool
 	// quitting is read and written on the main thread only (OnBeforeQuit, OnClose).

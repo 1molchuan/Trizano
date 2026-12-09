@@ -46,6 +46,13 @@ func main() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
+	// How MyGo draws, which it reads as it makes the first window.
+	chosen, err := chosenDrawing(dataDir, runtime.GOOS)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "读取绘制方式失败：%v\n", err)
+		os.Exit(1)
+	}
+	render := useDrawing(chosen, defaultDrawing(runtime.GOOS))
 	// The client's own settings sit beside the rest of the app's data.
 	nativestore.Path = filepath.Join(dataDir, "storage.json")
 	diag.Dir = filepath.Join(dataDir, "diagnostics")
@@ -54,7 +61,7 @@ func main() {
 		Language: "zh-Hans",
 	}))
 
-	s := &shell{updateLabel: "检查更新…", updateEnabled: true}
+	s := &shell{updateLabel: "检查更新…", updateEnabled: true, dataDir: dataDir, render: render}
 	s.show, s.discard = s.showWindow, confirmDiscard
 	exitCode := 0
 
