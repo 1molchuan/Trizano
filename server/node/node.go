@@ -155,6 +155,7 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		return nil, err
 	}
 	n.review.StartSweeper(reviewBlobSweepInterval, reviewBlobGrace)
+	go n.sweepTrashEvery(ctx)
 	n.connectors = newConnectors(ctx, key, spki, entries.Bootstrap)
 	if n.roster, err = openRoster(st, n.publish, n.sessions, spki, entries.Root, n.connectors); err != nil {
 		n.sessions.Close()
