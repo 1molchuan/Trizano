@@ -282,7 +282,7 @@ func (v *view) take(d fileData) {
 	large := isLarge(d.text) || d.reviews && isLarge(d.baseText)
 	e := v.p.get(t.WsKey, t.Path)
 	if e == nil {
-		e = &Entry{Node: t.Node, Workspace: t.Workspace, WsKey: t.WsKey, Path: t.Path, Buffer: editor.NewBuffer(d.text), Sha: d.sha,
+		e = &Entry{Node: t.Node, Workspace: t.Workspace, WsKey: t.WsKey, Path: t.Path, Buffer: editor.NewBuffer(d.text), Sha: d.sha, Disk: d.text,
 			detected: editor.DetectIndent(d.text)}
 		v.p.register(e)
 	} else if !e.dirty {

@@ -51,6 +51,9 @@ type repo struct {
 	// branches are the local and the remote ones; the work trees say which
 	// each has checked out.
 	branches []*nodev1.Branch
+	// reads and blames count the calls of ReadGitFile and BlameFile
+	// (GitRequests).
+	reads, blames int
 }
 
 const (

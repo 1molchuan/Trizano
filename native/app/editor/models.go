@@ -56,8 +56,10 @@ type Entry struct {
 	Base       *editor.Buffer
 	BaseExists bool
 	BaseSha    string
-	// Sha is the SHA-256 of the file as last read or written.
-	Sha string
+	// Sha is the SHA-256 of the file as last read or written, and Disk its
+	// text.
+	Sha  string
+	Disk string
 	// Conflict, and the disk's text and its SHA-256 once read for it.
 	Conflict Conflict
 	DiskText *string
@@ -85,7 +87,9 @@ type Entry struct {
 	indent   *indentation
 	cursor   int
 	view     viewState
-	used     int
+	// marks is what the file's git is, once a plain editor looked.
+	marks *fileGit
+	used  int
 }
 
 // indentation is the size of a tab and whether indenting inserts spaces.
@@ -340,7 +344,7 @@ func (p *Models) save(e *Entry, force bool, done func(error)) {
 			done(err)
 			return
 		}
-		e.Sha = res.GetSha256()
+		e.Sha, e.Disk = res.GetSha256(), text
 		e.written = &text
 		e.Conflict, e.DiskText, e.DiskSha = NoConflict, nil, ""
 		p.refresh(e)
@@ -363,7 +367,7 @@ func (p *Models) sync(e *Entry, text, sha string) {
 	} else {
 		e.Buffer.MarkSaved()
 	}
-	e.Sha, e.written, e.quiet = sha, nil, e.Buffer.Version()
+	e.Sha, e.Disk, e.written, e.quiet = sha, text, nil, e.Buffer.Version()
 	e.Conflict, e.DiskText, e.DiskSha = NoConflict, nil, ""
 	e.dirty = false
 	p.emit()
