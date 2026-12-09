@@ -296,6 +296,7 @@ func (v *view) linkIcon(dest string, size float32) (markdown.InlineObject, bool)
 		se := v.o.App.Session(key)
 		return se != nil && se.Info.Get().GetState() == nodev1.SessionState_SESSION_STATE_RUNNING
 	})
+	looping := theme.Looping(ui.Current())
 	return markdown.InlineObject{
 		Width: markSize + markGap, Height: size * 0.8, Depth: size * 0.2,
 		Draw: func(p *ui.Painter, r ui.Rect) {
@@ -304,7 +305,7 @@ func (v *view) linkIcon(dest string, size float32) (markdown.InlineObject, bool)
 				p.Icon(icon.SubagentDone, box, theme.InfoForeground)
 				return
 			}
-			icon.PaintSubagentSpinner(p, box, theme.InfoForeground)
+			icon.PaintSubagentSpinner(p, box, theme.InfoForeground, looping())
 		},
 	}, true
 }

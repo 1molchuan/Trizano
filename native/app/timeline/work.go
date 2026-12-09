@@ -38,8 +38,7 @@ var (
 
 // Shimmer fades a label in and out while what it names goes on.
 func Shimmer() s.Attr {
-	return ui.LiveOpacity(ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: shimmerTime / 2, Value: 0.45}, {At: shimmerTime, Value: 1}},
-		ui.KeyframeOptions{Repeat: ui.RepeatForever, NonMotion: true}))
+	return ui.LiveOpacity(theme.Loop(nil, 1, theme.Wave(shimmerTime, 0.45, 0)))
 }
 
 // workLabel is an entry's or a group's label: the verb lighter than the

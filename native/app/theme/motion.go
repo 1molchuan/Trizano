@@ -5,6 +5,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/1molchuan/trizano/native/app/screen"
 )
 
 // Fade is Tailwind's transition of d on the properties flagged in t: its
@@ -15,6 +17,87 @@ func Fade(d time.Duration, t ui.Transition) *ui.Transition {
 	return &t
 }
 
+// Looping animations (a dot of work going on pulsing, a line shimmering, a
+// spinner turning) step at LoopRate frames a second rather than at the
+// display's, a window's all on the same ticks, and only while the window is
+// active and in sight: in the background, hidden or away in the tray each
+// rests as it starts. Drawn on the CPU each frame sends the window to the
+// screen, and at the display's rate they kept a core in ten busy while a
+// session ran.
+const LoopRate = 12
+
+// loopStep is the time between a window's ticks.
+const loopStep = time.Second / LoopRate
+
+// NextTick is when the next tick after t comes: ticks fall on whole steps of
+// the clock, so that the window's looping animations move in the same frames.
+func NextTick(t time.Time) time.Time { return t.Truncate(loopStep).Add(loopStep) }
+
+// Looping reads whether the looping animations of the window of c move: it
+// is active and in sight.
+func Looping(c *ui.Context) func() bool {
+	active, hidden := c.WindowActive(), screen.Hidden(c)
+	return func() bool { return active.Get() && !hidden.Get() }
+}
+
+// Loop is the value of a looping animation, made in a view, while on says it
+// runs (nil: always) and the window's looping animations move: at each tick,
+// at(d) is its value d into it, and how long it holds that from there (0
+// while it moves), over which no tick comes. Else it is rest, and it starts
+// over as it runs again.
+func Loop(on func() bool, rest float32, at func(d time.Duration) (float32, time.Duration)) *ui.Animated {
+	c := ui.Current()
+	v := ui.NewAnimated(rest, ui.Animation{})
+	looping := Looping(c)
+	var start time.Time
+	var cancel func()
+	stop := func() {
+		if cancel != nil {
+			cancel()
+			cancel = nil
+		}
+	}
+	// tick shows the value at due, the time it was asked for, and asks for
+	// the next once any hold is over, from now if the window's clock went
+	// past it meanwhile.
+	var tick func(due time.Time)
+	tick = func(due time.Time) {
+		x, hold := at(due.Sub(start))
+		v.Jump(x)
+		now := c.Now()
+		next := NextTick(due.Add(hold))
+		if next.Before(now) {
+			next = NextTick(now)
+		}
+		cancel = c.After(next.Sub(now), func() { tick(next) })
+	}
+	ui.Watch(func() bool { return looping() && (on == nil || on()) }, func(run, _ bool) {
+		stop()
+		v.Jump(rest)
+		if run {
+			start = c.Now()
+			tick(start)
+		}
+	})
+	ui.OnCleanup(stop)
+	return v
+}
+
+// Wave is a looping value going from 1 to low and back, evenly, over period,
+// after holding 1 for delay.
+func Wave(period time.Duration, low float32, delay time.Duration) func(time.Duration) (float32, time.Duration) {
+	return func(d time.Duration) (float32, time.Duration) {
+		if d < delay {
+			return 1, delay - d
+		}
+		t := 2 * float32((d-delay)%period) / float32(period)
+		if t > 1 {
+			t = 2 - t
+		}
+		return 1 + (low-1)*t, 0
+	}
+}
+
 // The status pulse (the web's .status-pulse) holds whole for pulseHold, fades
 // to half over pulseFade, holds there, and fades back, over and over: two
 // seconds a round.
@@ -23,61 +106,15 @@ const (
 	pulseFade = 200 * time.Millisecond
 )
 
-// StatusPulse is the status pulse of the dot of work going on, while on says
-// it is on screen (nil: always), from where it is made: each frame shows what
-// keyframes playing it would. It draws frames only while it fades, a fifth of
-// the time: through a hold, where keyframes would have the window draw one
-// each refresh that changes nothing, a timer waits. Out of sight it waits
-// whole, and starts again as it shows.
+// StatusPulse is the status pulse of the dot of work going on, a looping
+// animation (Loop), while on says it is on screen (nil: always): no tick
+// comes while it holds, and it moves only while it fades.
 func StatusPulse(on func() bool) s.Attr {
-	c := ui.Current()
-	opacity := ui.NewSignal[float32](1)
-	var start time.Time
-	var cancel func()
-	var loop *ui.FrameLoop
-	// show sets the pulse at now, and reports whether it fades on: in a hold,
-	// a timer starts the frames again at its end.
-	show := func(now time.Time) bool {
-		v, hold := statusPulseAt(now.Sub(start))
-		opacity.Set(v)
-		if hold == 0 {
-			return true
-		}
-		cancel = c.After(hold, loop.Start)
-		return false
-	}
-	loop = ui.OnFrame(func(f ui.Frame) bool { return show(f.Now) })
-	loop.Stop()
-	stop := func() {
-		if cancel != nil {
-			cancel()
-			cancel = nil
-		}
-	}
-	// begin starts it whole, which it holds first.
-	begin := func() {
-		start = c.Now()
-		cancel = c.After(pulseHold, loop.Start)
-	}
-	ui.OnCleanup(stop)
-	if on == nil {
-		begin()
-		return ui.LiveOpacity(opacity)
-	}
-	ui.Watch(on, func(now, _ bool) {
-		stop()
-		loop.Stop()
-		opacity.Set(1)
-		if now {
-			begin()
-		}
-	})
-	return ui.LiveOpacity(opacity)
+	return ui.LiveOpacity(Loop(on, 1, statusPulseAt))
 }
 
-// statusPulseAt is the status pulse's opacity d into it, worked out as MyGo's
-// keyframes sample theirs, and how long it holds it from there (0 while it
-// fades).
+// statusPulseAt is the status pulse's opacity d into it, and how long it
+// holds it from there (0 while it fades).
 func statusPulseAt(d time.Duration) (float32, time.Duration) {
 	fade := func(from, to float32, at time.Duration) float32 {
 		return from + (to-from)*(float32(at)/float32(pulseFade))
@@ -95,20 +132,16 @@ func statusPulseAt(d time.Duration) (float32, time.Duration) {
 }
 
 // Pulse is Tailwind's animate-pulse, while on says so, on an element that
-// otherwise shows whole and at opacity rest as it starts: 2 s of rest, half
-// opacity in the middle, and rest again, on its cubic-bezier(0.4, 0, 0.6, 1).
-// Give the style to the element once; it is made in a view.
+// otherwise shows whole, a looping animation (Loop): 2 s from opacity rest to
+// half and back to rest, on its cubic-bezier(0.4, 0, 0.6, 1). Give the style
+// to the element once; it is made in a view.
 func Pulse(rest float32, on func() bool) s.Attr {
 	ease := ui.CubicBezier(0.4, 0, 0.6, 1)
-	frames := []ui.Keyframe{{Value: rest}, {At: time.Second, Value: 0.5, Ease: ease}, {At: 2 * time.Second, Value: rest, Ease: ease}}
-	opacity := ui.NewAnimated(1, ui.Animation{})
-	ui.Watch(on, func(now, _ bool) {
-		if now {
-			opacity.Play(frames, ui.KeyframeOptions{Repeat: ui.RepeatForever, NonMotion: true})
-			return
+	return ui.LiveOpacity(Loop(on, 1, func(d time.Duration) (float32, time.Duration) {
+		t, from, to := float32(d%(2*time.Second))/float32(time.Second), rest, float32(0.5)
+		if t > 1 {
+			t, from, to = t-1, 0.5, rest
 		}
-		opacity.Stop()
-		opacity.Jump(1)
-	})
-	return ui.LiveOpacity(opacity)
+		return from + (to-from)*ease(t), 0
+	}))
 }

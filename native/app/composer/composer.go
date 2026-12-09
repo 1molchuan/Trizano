@@ -142,8 +142,7 @@ var (
 
 // pulse is the stop button's animate-pulse while it stops.
 func pulse() s.Attr {
-	return ui.LiveOpacity(ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: time.Second, Value: 0.5}, {At: 2 * time.Second, Value: 1}},
-		ui.KeyframeOptions{Repeat: ui.RepeatForever}))
+	return ui.LiveOpacity(theme.Loop(nil, 1, theme.Wave(2*time.Second, 0.5, 0)))
 }
 
 // inputs are the composers shown, by the scope of their drafts.
