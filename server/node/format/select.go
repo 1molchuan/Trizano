@@ -2,7 +2,9 @@
 // commit 9d6b5c0), licensed AGPL-3.0; modified for Trizano 2026-12-09.
 
 // Package format runs the command-line formatters of a node and chooses the
-// one that formats a file.
+// one that formats a file. Running them (run.go) is left out of the browser's
+// build, which has no processes: the fake nodes of the native client's tests
+// choose formatters with the rest.
 package format
 
 import (
@@ -31,6 +33,15 @@ func Title(name string) string {
 		return t
 	}
 	return name
+}
+
+// NotFound is the error of a formatter whose program is not installed.
+func NotFound(name, program string) error {
+	what := program
+	if name != program {
+		what += "（格式化器 " + name + " 要用它）"
+	}
+	return connect.Errorf(connect.CodeFailedPrecondition, "这台机器上没有找到 %s", what)
 }
 
 // Resolution is the formatters that can format a file, and which one does.

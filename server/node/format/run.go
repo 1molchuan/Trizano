@@ -1,3 +1,5 @@
+//go:build !js
+
 // Adapted from github.com/Licoy/huncrow internal/format/run.go and
 // run_command.go (v0.6.0, commit 9d6b5c0), licensed AGPL-3.0; modified for
 // Trizano 2026-12-09.
@@ -115,7 +117,7 @@ func Run(ctx context.Context, j Job) (string, error) {
 	args := j.expand(file)
 	program, err := Look(j.Workspace, j.Formatter)
 	if err != nil {
-		return "", connect.Errorf(connect.CodeFailedPrecondition, "这台机器上没有找到 %s（格式化器 %s 要用它）", j.Formatter.Command[0], j.Name)
+		return "", NotFound(j.Name, j.Formatter.Command[0])
 	}
 	cmd := exec.Command(program, args[1:]...)
 	cmd.Dir, cmd.WaitDelay = j.Workspace, waitDelay
