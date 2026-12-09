@@ -126,7 +126,7 @@ func (c formatClient) FormatFile(ctx context.Context, req *nodev1.FormatFileRequ
 		name = res.Chosen
 	}
 	if !slices.Contains(installed, name) {
-		return nil, connect.Errorf(connect.CodeFailedPrecondition, "这台机器上没有找到 %s（格式化器 %s 要用它）", table[name].GetCommand()[0], name)
+		return nil, format.NotFound(name, table[name].GetCommand()[0])
 	}
 	if dl, ok := ctx.Deadline(); ok && c.n.slow > time.Until(dl) {
 		return nil, connect.Errorf(connect.CodeDeadlineExceeded, "格式化器 %s 超过 10 秒还没结束，已停止", name)

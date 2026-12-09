@@ -163,6 +163,8 @@ func (h *formatHost) say(err error) {
 		toast.Show(h.c, toast.Toast{Title: "已放弃格式化", Description: err.Error()})
 	case connect.CodeOf(err) == connect.CodeNotFound:
 		toast.Show(h.c, toast.Toast{Title: "没有可用的格式化器", Description: toast.Message(err)})
+	case connect.CodeOf(err) == connect.CodeFailedPrecondition:
+		toast.Show(h.c, toast.Toast{Title: "无法格式化", Description: toast.Message(err), Tone: toast.Warning})
 	default:
 		toast.Show(h.c, toast.Toast{Title: "格式化失败", Description: toast.Message(err), Tone: toast.Error})
 	}

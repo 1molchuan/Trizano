@@ -828,7 +828,7 @@ func TestMenusOfTheEditorsCommands(t *testing.T) {
 	r.tt.Hover("编辑")
 	r.settle()
 	// What is common is listed, the rest is in submenus; the keys are MyGo's.
-	for _, text := range []string{"查找下一个", "切换行注释", "切换块注释", "增加缩进", "行操作", "转换", "Ctrl+/"} {
+	for _, text := range []string{"查找下一个", "切换行注释", "切换块注释", "增加缩进", "行操作", "转换", "Ctrl+/", "格式化文档", "用…格式化"} {
 		r.has(text, true)
 	}
 	r.has("向上移动行", false)
