@@ -28,6 +28,7 @@ import (
 	"github.com/1molchuan/trizano/server/node/browser"
 	"github.com/1molchuan/trizano/server/node/files"
 	"github.com/1molchuan/trizano/server/node/knowledge"
+	"github.com/1molchuan/trizano/server/node/lsp"
 	"github.com/1molchuan/trizano/server/node/review"
 	"github.com/1molchuan/trizano/server/node/session"
 	"github.com/1molchuan/trizano/server/node/store"
@@ -67,6 +68,7 @@ type Node struct {
 	sessions    *session.Manager
 	terminals   *terminal.Manager
 	browser     *browser.Manager
+	languages   *lsp.Manager
 	rateLimits  *rateLimits
 	bridge      *controlBridge
 	health      *healthSampler
@@ -185,6 +187,8 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 	n.browser = browser.NewManager(layout.BrowserProfile(), n.attachments, n.publish)
 	n.rateLimits = newRateLimits(n.sessions, n.publish)
 	n.sessions.SetRateLimits(n.rateLimits)
+	n.languages = lsp.NewManager(n.Settings, lsp.RealClock{})
+	go n.watchLanguageChanges()
 	return n, nil
 }
 
@@ -212,6 +216,7 @@ func (n *Node) Handler() http.Handler {
 	nodev1connect.RegisterGitServiceHandler(server, gitService{n: n})
 	nodev1connect.RegisterUsageServiceHandler(server, usageService{n: n})
 	nodev1connect.RegisterKnowledgeServiceHandler(server, knowledgeService{n: n})
+	nodev1connect.RegisterLanguageServiceHandler(server, languageService{n: n})
 	mux := http.NewServeMux()
 	// Most messages, like events and terminal output, are a few bytes, which
 	// gzip would only delay.
@@ -241,6 +246,7 @@ func (n *Node) OrchHandler() http.Handler {
 
 // Close stops every agent process and terminal and closes the store.
 func (n *Node) Close() error {
+	n.languages.Close()
 	n.browser.Close()
 	n.health.Close()
 	n.terminals.Close()

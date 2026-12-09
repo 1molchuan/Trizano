@@ -125,10 +125,14 @@ func (s gitService) SwitchBranch(ctx context.Context, req *nodev1.SwitchBranchRe
 	}) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "有会话正在工作，等它结束再切换分支")
 	}
+	before := head(ctx, dir)
 	if err := s.runGitOp(ctx, req.Workspace, dir, req.Worktree, func() error {
 		return git.Switch(ctx, dir, req.Branch, req.Create)
 	}); err != nil {
 		return nil, err
+	}
+	if req.Worktree == "" {
+		s.n.tellSwitched(ctx, dir, before)
 	}
 	st, err := git.Status(ctx, dir)
 	if err != nil {
@@ -173,6 +177,9 @@ func (s gitService) DiscardFiles(ctx context.Context, req *nodev1.DiscardFilesRe
 		return err
 	}); err != nil {
 		return nil, err
+	}
+	if req.Worktree == "" {
+		s.n.tellDiscarded(ctx, dir, req.Paths)
 	}
 	return &nodev1.DiscardFilesResponse{Status: st}, nil
 }
