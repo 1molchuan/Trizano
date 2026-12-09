@@ -175,6 +175,9 @@ async function shoot(scene, side, size, scheme) {
     // Granted, the web client does not offer to turn on notifications; a scene
     // that is ungranted leaves it "default", when it does.
     ...(scene.ungranted ? {} : { permissions: ["notifications"] }),
+    // A touch screen alone: pointer: coarse and hover: none, which both
+    // clients follow.
+    ...(scene.touch ? { hasTouch: true } : {}),
   });
   const page = await context.newPage();
   await page.clock.setFixedTime(now);

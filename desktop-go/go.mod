@@ -49,4 +49,4 @@ require (
 	modernc.org/sqlite v1.63.0 // indirect
 )
 
-replace github.com/egoist/mygo => github.com/1molchuan/mygo v1.0.0-beta.6-trizano.1
+replace github.com/egoist/mygo => github.com/1molchuan/mygo v1.0.0-beta.6-trizano.2

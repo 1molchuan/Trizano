@@ -676,3 +676,78 @@ func TestFailedActionSaysWhy(t *testing.T) {
 	b.want("无法移除工作区", "工作区里还有会话")
 	b.wantNo(connectrpc.CodeFailedPrecondition.String())
 }
+
+// mark tells what the mark of a top row shows, quiet or not, with the
+// pointer away: the Claude mark (orange) and the dot of a session at work
+// (sky, faint as it pulses) on its corner.
+func (b *bench) mark(title string) (claude, working bool) {
+	b.t.Helper()
+	b.tt.MoveTo(ui.Point{X: 1199, Y: 1099})
+	b.tt.Advance(time.Second)
+	img := b.tt.Image()
+	row, ok := b.tt.Find(title)
+	if !ok {
+		b.t.Fatalf("no %q", title)
+	}
+	x0, y0 := int(row.X)+inset, int(row.Y+row.H/2)-8
+	for y := y0; y < y0+16; y++ {
+		for x := x0; x < x0+16; x++ {
+			c := img.RGBAAt(x, y)
+			r, g, bl := int(c.R), int(c.G), int(c.B)
+			claude = claude || r > bl+40 && r > g+25
+		}
+	}
+	// The dot's middle: 5 in from its corner, 4 past the mark's.
+	for y := y0 + 14; y <= y0+16; y++ {
+		for x := x0 + 14; x <= x0+16; x++ {
+			c := img.RGBAAt(x, y)
+			working = working || int(c.B) > int(c.R)+50
+		}
+	}
+	return claude, working
+}
+
+func TestFoldedParentShowsItsMarkOnATouchScreen(t *testing.T) {
+	b := open(t, true, nil)
+	b.tt.SetPreferences(ui.Preferences{Pointer: ui.PointerCoarse, AnyPointer: ui.PointerCoarse, NoHover: true, NoAnyHover: true})
+	b.tt.Frame()
+	b.click("折叠子会话")
+	b.wantNo("调研虚拟列表")
+	// Folded, the parent tells by its dot that its child works.
+	if claude, working := b.mark("原生界面原型"); !claude || !working {
+		t.Fatalf("the folded parent's mark: Claude %v, at work %v", claude, working)
+	}
+	route := b.nav.Current().String()
+	b.click("展开子会话")
+	b.want("调研虚拟列表")
+	b.at(route)
+}
+
+func TestArrowKeepsTheKeyboard(t *testing.T) {
+	b := open(t, true, nil)
+	if err := b.tt.Focus("折叠子会话"); err != nil {
+		t.Fatal(err)
+	}
+	b.tt.Key(0, ui.KeyEnter)
+	if b.shows("调研虚拟列表") || !b.tt.Focused("展开子会话") {
+		t.Fatal("folding by the keyboard lost the arrow's focus")
+	}
+	b.tt.Key(0, ui.KeyEnter)
+	if !b.shows("调研虚拟列表") || !b.tt.Focused("折叠子会话") {
+		t.Fatal("opening by the keyboard lost the arrow's focus")
+	}
+}
+
+func TestArrowTakesTheMarksPlaceForTheKeyboard(t *testing.T) {
+	b := open(t, true, nil)
+	if claude, _ := b.mark("原生界面原型"); !claude {
+		t.Fatal("no mark at rest")
+	}
+	if err := b.tt.Focus("折叠子会话"); err != nil {
+		t.Fatal(err)
+	}
+	b.tt.Advance(time.Second)
+	if claude, _ := b.mark("原生界面原型"); claude {
+		t.Fatal("the mark shows under the arrow that has the keyboard")
+	}
+}

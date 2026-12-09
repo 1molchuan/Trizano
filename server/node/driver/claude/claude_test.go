@@ -1006,6 +1006,39 @@ func TestBgAgentsStopTaskLastVsNonLast(t *testing.T) {
 	}
 }
 
+// A stop while the CLI still sets up, as it does for seconds after the first
+// message of a conversation, ends the turn, and the message held for the CLI
+// never reaches it: run once set up, it would start a turn of its own.
+func TestStopWhileTheCLIStartsEndsTheTurn(t *testing.T) {
+	f := newFake()
+	c := newConn(f, driver.Settings{Model: "default", Mode: "default"})
+	if err := c.Send(driver.Input{ID: "u1", Text: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Interrupt(); err != nil {
+		t.Fatal(err)
+	}
+	// The CLI, set up, answers the stop as Claude Code 2.1.321 does.
+	answer(t, c, f.request(t, "interrupt"), map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "response": map[string]any{"still_queued": []any{}}}})
+	if ends := turnEndsOf(drain(c)); len(ends) != 1 {
+		t.Fatalf("the stop ended %d turns", len(ends))
+	}
+	c.release()
+	for {
+		select {
+		case line := <-f.written:
+			var w written
+			json.Unmarshal(line, &w)
+			if w.Type == "user" {
+				t.Fatalf("the stopped message went to the CLI: %s", line)
+			}
+			continue
+		default:
+		}
+		break
+	}
+}
+
 func TestBgAgentsInterruptWhileWaitingBg(t *testing.T) {
 	f, c := newReadyConn()
 	if err := c.Send(driver.Input{Text: "start"}); err != nil {

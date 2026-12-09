@@ -325,7 +325,10 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 							delete(inputs, k.scopeKey)
 						}
 					})
-					ui.Text(k.placeholder).Style(placeholder).PassThrough(true).Hidden(func() bool { return k.raw.Get().text != "" })
+					// The placeholder makes way for text, and for what an input
+					// method composes in the empty input, which is no text of
+					// the draft yet.
+					ui.Text(k.placeholder).Style(placeholder).PassThrough(true).Hidden(func() bool { return k.raw.Get().text != "" || k.doc.Composing() })
 				})
 			})
 			k.footer(slots, set)

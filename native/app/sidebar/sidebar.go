@@ -78,6 +78,9 @@ type side struct {
 	// warm tells a row whether it is its tree's.
 	hot  *ui.Signal[*state.Session]
 	warm *ui.Selector[*state.Session]
+	// refocus is the parent whose arrow the keyboard pressed: its row,
+	// made anew, gives its arrow the focus back.
+	refocus state.SessionKey
 }
 
 var (
