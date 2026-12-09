@@ -53,11 +53,10 @@ func underSM() s.Attr {
 	})
 }
 
-// pulse is status-pulse, on what is mounted only while it shows.
-var pulse = []ui.Keyframe{{Value: 1}, {At: 1000 * time.Millisecond, Value: 0.5}, {At: 2000 * time.Millisecond, Value: 1}}
-
+// livePulse is status-pulse, on what is mounted only while it shows: from
+// whole to half and back over 2 s, a looping animation (theme.Loop).
 func livePulse() s.Attr {
-	return ui.LiveOpacity(ui.Keyframes(pulse, ui.KeyframeOptions{Repeat: ui.RepeatForever, NonMotion: true}))
+	return ui.LiveOpacity(theme.Loop(nil, 1, theme.Wave(2*time.Second, 0.5, 0)))
 }
 
 // Card is a discussion's tree folded to its stages and what it produced

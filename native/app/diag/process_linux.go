@@ -28,3 +28,9 @@ func process() map[string]uint64 {
 	}
 	return out
 }
+
+// memoryOf is p's private pages in memory, as Windows counts them: the
+// anonymous ones. Linux has no commit.
+func memoryOf(p map[string]uint64) Memory {
+	return Memory{Resident: p["Anonymous"]}
+}

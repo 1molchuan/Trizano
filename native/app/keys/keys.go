@@ -284,6 +284,18 @@ func win() *window {
 	return w
 }
 
+// Handlers is how many handlers the windows have, of all commands: as many
+// as the pages and panes open ask for, whatever the time.
+func Handlers() int {
+	n := 0
+	for _, w := range windows {
+		for _, hs := range w.handlers {
+			n += len(hs)
+		}
+	}
+	return n
+}
+
 // Handle has fn do what cmd's shortcut does for as long as the component
 // calling it lasts, before the handlers said earlier: the last one said
 // runs. Call it in a Show for a handler that is not always on.

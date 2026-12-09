@@ -102,10 +102,11 @@ const (
 var (
 	// The composer keeps to the chat's column in the lane's gutters, pb-2.5
 	// above the window's edge.
-	lane = s.Align(s.Center)
+	lane   = s.Align(s.Center)
+	column = s.Of(s.Width(s.Fill), s.MaxWidth(theme.ChatMax))
 	// A composer that is off (Start.Disabled) is at 60%: opacity-60.
-	column = s.Of(s.Width(s.Fill), s.MaxWidth(theme.ChatMax), s.Disabled(s.Opacity(0.6)))
-	muted  = s.TextColor(s.Palette.TextMuted)
+	off   = theme.Veil(0.6)
+	muted = s.TextColor(s.Palette.TextMuted)
 	// card is the frame (rounded-composer, shadow-composer), cardTop the
 	// part of it above, cardJoined the frame under such a part, and
 	// cardOver the frame while something is dragged over it (ring-2
@@ -142,8 +143,7 @@ var (
 
 // pulse is the stop button's animate-pulse while it stops.
 func pulse() s.Attr {
-	return ui.LiveOpacity(ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: time.Second, Value: 0.5}, {At: 2 * time.Second, Value: 1}},
-		ui.KeyframeOptions{Repeat: ui.RepeatForever}))
+	return ui.LiveOpacity(theme.Loop(nil, 1, theme.Wave(2*time.Second, 0.5, 0)))
 }
 
 // inputs are the composers shown, by the scope of their drafts.
@@ -356,6 +356,7 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 				k.insertAtCaret("@" + v.Path + " ")
 			})
 		put(slots.Below, se)
+		ui.Show(k.off, func() { ui.Box().Style(off).PassThrough(true) })
 	})
 	overlay.Use(overlay.Composer, k.escape, func() bool { return k.editing() || k.running.Get() || k.ed.Focused() })
 	k.followEdit()

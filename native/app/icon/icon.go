@@ -60,7 +60,9 @@ const spinTime = time.Second
 
 // Spinning is an icon turning, size DIPs square (animate-spin).
 func Spinning(icon *ui.SVG, size float32) ui.Element {
-	turn := ui.Keyframes([]ui.Keyframe{{Value: 0}, {At: spinTime, Value: 360}}, ui.KeyframeOptions{Repeat: ui.RepeatForever})
+	turn := theme.Loop(nil, 0, func(d time.Duration) (float32, time.Duration) {
+		return 360 * float32(d%spinTime) / float32(spinTime), 0
+	})
 	return Of(icon, size).Style(ui.LivePose(ui.AnimatedPose{Rotate: turn}))
 }
 
@@ -78,17 +80,23 @@ const subagentPulse, subagentStep = 2 * time.Second, 200 * time.Millisecond
 
 // PaintSubagentSpinner draws the six dots of a subagent running into box, as
 // SubagentSpinner shows them, where only a painter reaches, as in a line of
-// text; it asks for the next frame.
-func PaintSubagentSpinner(p *ui.Painter, box ui.Rect, color s.Color) {
+// text: while moving, as the window's looping animations do (theme.Looping),
+// it repaints at their next tick, and else its dots rest whole.
+func PaintSubagentSpinner(p *ui.Painter, box ui.Rect, color s.Color, moving bool) {
 	now := p.Now()
 	for i, d := range subagentDots {
-		phase := float64(now.Add(-time.Duration(i)*subagentStep).UnixNano()%int64(subagentPulse)) / float64(subagentPulse)
-		// Opacity 1, 0.5 halfway, 1 again.
-		a := float32(1 - 0.5*(1-math.Abs(2*phase-1)))
+		a := float32(1)
+		if moving {
+			phase := float64(now.Add(-time.Duration(i)*subagentStep).UnixNano()%int64(subagentPulse)) / float64(subagentPulse)
+			// Opacity 1, 0.5 halfway, 1 again.
+			a = float32(1 - 0.5*(1-math.Abs(2*phase-1)))
+		}
 		const r = 1.05
 		p.Fill(ui.Rect{X: box.X + d[0] - r, Y: box.Y + d[1] - r, W: 2 * r, H: 2 * r}, color.Alpha(a), r)
 	}
-	p.AnimationFrame()
+	if moving {
+		p.RepaintAfter(theme.NextTick(now).Sub(now))
+	}
 }
 
 // SubagentSpinner is the six dots of a subagent running
@@ -97,8 +105,7 @@ func SubagentSpinner(size float32, color s.Color) ui.Element {
 	return ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Role(ui.RoleStatus).Label("子代理运行中").Children(func() {
 		k := size / 12
 		for i, d := range subagentDots {
-			beat := ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: subagentPulse / 2, Value: 0.5}, {At: subagentPulse, Value: 1}},
-				ui.KeyframeOptions{Repeat: ui.RepeatForever, Delay: time.Duration(i) * subagentStep, NonMotion: true})
+			beat := theme.Loop(nil, 1, theme.Wave(subagentPulse, 0.5, time.Duration(i)*subagentStep))
 			ui.Box().Style(s.Position(s.Absolute), s.Left((d[0]-1.05)*k), s.Top((d[1]-1.05)*k), s.Width(2.1*k), s.Height(2.1*k), s.Radius(1.05*k),
 				s.Background(color), ui.LiveOpacity(beat))
 		}

@@ -370,10 +370,6 @@ func waitingOn(items []*state.Item) theme.Status {
 	return theme.Waiting
 }
 
-// pulse is the fade of the dot of work going on, as status-pulse: held, then
-// at half, over two seconds.
-var pulse = []ui.Keyframe{{Value: 1}, {At: 800 * time.Millisecond, Value: 1}, {At: time.Second, Value: 0.5}, {At: 1800 * time.Millisecond, Value: 0.5}, {At: 2 * time.Second, Value: 1}}
-
 // statusPill is the session's state, its dot and words, with the time its
 // turn has run while it works (StatusPill, useTurnElapsed).
 func statusPill(m *state.App, key state.SessionKey, n *state.Node, se *state.Session) {
@@ -397,7 +393,7 @@ func statusPill(m *state.App, key state.SessionKey, n *state.Node, se *state.Ses
 		ui.Row().Style(s.Gap(4), s.NoShrink(true), theme.TextXS, s.TextColor(look.Text)).Label("会话状态").Children(func() {
 			dot := ui.Box().Style(theme.Dot, s.Background(look.Dot))
 			if look.Pulse {
-				dot.Style(ui.LiveOpacity(ui.Keyframes(pulse, ui.KeyframeOptions{Repeat: ui.RepeatForever, NonMotion: true})))
+				dot.Style(theme.StatusPulse(nil))
 			}
 			ui.Text(label)
 		})
@@ -405,16 +401,24 @@ func statusPill(m *state.App, key state.SessionKey, n *state.Node, se *state.Ses
 			return
 		}
 		// The time shows while the node is online and tells when the turn
-		// began, one tick a second.
+		// began, one tick a second, or a minute while the window's looping
+		// animations rest (theme.Ticks).
+		looping := theme.Looping(c)
 		ui.Show(func() bool { return online(n) && se.Info.Get().GetTurnStartTime() != nil }, func() {
 			ui.Watch(func() *timestamppb.Timestamp { return se.Info.Get().GetTurnStartTime() }, func(start, _ *timestamppb.Timestamp) {
 				var stop func()
 				var tick func()
 				tick = func() {
 					label.Set(look.Label + " " + format.LiveDuration(c.Now().Sub(start.AsTime())))
-					stop = c.After(time.Second, tick)
+					stop = c.After(theme.Ticks(looping, time.Second), tick)
 				}
 				tick()
+				ui.Watch(looping.Get, func(on, was bool) {
+					if on && !was {
+						stop()
+						tick()
+					}
+				})
 				ui.OnCleanup(func() {
 					stop()
 					label.Set(look.Label)

@@ -346,8 +346,17 @@ func (l *live) Trim() {
 	}
 }
 
+// Tables tells how many timelines are loaded, being loaded and watched: as
+// many as the views ask for, whatever the time.
+func (l *live) Tables() map[string]int {
+	return map[string]int{"opened": len(l.opened), "fetching": len(l.fetching), "watched": len(l.watched), "released": len(l.released)}
+}
+
 // Trimmer is what the actions of Start are besides state.Actions.
-type Trimmer interface{ Trim() }
+type Trimmer interface {
+	Trim()
+	Tables() map[string]int
+}
 
 // LoadEarlier loads all of the timeline, as the web client does.
 func (l *live) LoadEarlier(key state.SessionKey) { l.load(key, true, 0) }

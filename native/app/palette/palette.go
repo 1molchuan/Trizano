@@ -85,10 +85,12 @@ const (
 )
 
 var (
-	// The panel fades and grows from 98% in 150 ms, the backdrop with it
-	// (transition-[opacity,scale] duration-150, data-starting-style:scale-98).
+	// The panel grows from 98% in 150 ms over its scrim fading in, and goes
+	// at once as the scrim fades out (data-starting-style:scale-98; the web
+	// fades the panel too, which a window drawn on the CPU would draw in a
+	// layer as large as the window).
 	box = s.Of(s.MinHeight(0), s.Radius(theme.Radius2XL), s.Background(theme.Popover), s.BorderWidth(1), s.BorderColor(s.Palette.Border), theme.ShadowLG, s.Overflow(s.Clip),
-		ui.Animate(theme.Fade(150*time.Millisecond, ui.Transition{Opacity: true, Pose: true})), s.Enter(s.Opacity(0), s.Scale(0.98)), s.Exit(s.Opacity(0), s.Scale(0.98)))
+		ui.Animate(theme.Fade(150*time.Millisecond, ui.Transition{Pose: true})), s.Enter(s.Scale(0.98)))
 	// The field: h-12 border-b px-4 gap-2.5, text-[15px]; its icon size-4,
 	// muted.
 	field = s.Of(s.Height(48), s.NoShrink(true), s.Gap(10), s.Padding(0, 16), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider), s.FontSize(15))
@@ -163,7 +165,7 @@ func (p *palette) dialog(backdrop, panel ui.Element) {
 		}
 	})
 	size := p.c.Size()
-	backdrop.Style(s.Background(theme.CommandScrim), s.Justify(s.Start), s.Dynamic(func() s.Attr { return s.Padding(size.Get().Height*topShare, 0, 0, 0) }))
+	backdrop.Style(theme.ScrimMotion(theme.CommandScrim, theme.Fade(150*time.Millisecond, ui.Transition{}).Animation), s.Justify(s.Start), s.Dynamic(func() s.Attr { return s.Padding(size.Get().Height*topShare, 0, 0, 0) }))
 	panel.Label("命令面板").Style(box, s.Dynamic(func() s.Attr { return s.Width(min(maxWidth, size.Get().Width*widthShare)) })).
 		// The page's shortcuts are off under a dialog, so its own one closes it here.
 		OnKey(func(k ui.KeyEvent) bool {

@@ -121,7 +121,7 @@ func View(m *state.App, act state.Actions, hooks Hooks) {
 	sb := &side{
 		m: m, act: act, hooks: hooks, c: c, nav: n, set: settings.Use(), seen: seen.Use(),
 		view: model.UseView(), undo: model.UseUndo(), scope: act.Scope(),
-		minute: newClock(c, time.Minute), second: newClock(c, time.Second),
+		minute: newClock(c, time.Minute, hooks.Shown), second: newClock(c, time.Second, hooks.Shown),
 		renaming: ui.NewSignal[any](nil),
 	}
 	sb.focused = ui.NewMemo(func() state.SessionKey { return n.Current().Key() })
@@ -285,23 +285,43 @@ func hint[V ui.StringValue](el ui.Element, label V) {
 }
 
 // clock is a time that moves on by every while a row shows it, as the
-// web's shared clocks of a minute and a second.
+// web's shared clocks of a minute and a second, and by a minute at most often
+// while the window's looping animations rest (theme.Ticks), moving on at once
+// as they move again. While the sidebar is out of sight (shown) its ticks
+// move no row, whose text would lay out and paint for nothing each second:
+// missed tells the next tick in sight to.
 type clock struct {
-	c     *ui.Context
-	every time.Duration
-	ticks *ui.Signal[int]
-	users int
-	stop  func()
+	c       *ui.Context
+	every   time.Duration
+	ticks   *ui.Signal[int]
+	users   int
+	stop    func()
+	shown   func() bool
+	looping ui.Reader[bool]
+	missed  bool
 }
 
-func newClock(c *ui.Context, every time.Duration) *clock {
-	return &clock{c: c, every: every, ticks: ui.NewSignal(0)}
+func newClock(c *ui.Context, every time.Duration, shown func() bool) *clock {
+	k := &clock{c: c, every: every, ticks: ui.NewSignal(0), shown: shown, looping: theme.Looping(c)}
+	ui.Watch(shown, func(on, _ bool) {
+		if on && k.missed {
+			k.missed = false
+			k.ticks.Set(k.ticks.Peek() + 1)
+		}
+	})
+	ui.Watch(k.looping.Get, func(on, _ bool) {
+		if on && k.users > 0 {
+			k.stop()
+			k.tick()
+		}
+	})
+	return k
 }
 
 // use has the clock tick for as long as the component calling it lasts.
 func (k *clock) use() {
 	if k.users++; k.users == 1 {
-		k.stop = k.c.After(k.every, k.tick)
+		k.stop = k.c.After(theme.Ticks(k.looping, k.every), k.tick)
 	}
 	ui.OnCleanup(func() {
 		if k.users--; k.users == 0 {
@@ -311,8 +331,12 @@ func (k *clock) use() {
 }
 
 func (k *clock) tick() {
-	k.ticks.Set(k.ticks.Peek() + 1)
-	k.stop = k.c.After(k.every, k.tick)
+	if k.shown() {
+		k.ticks.Set(k.ticks.Peek() + 1)
+	} else {
+		k.missed = true
+	}
+	k.stop = k.c.After(theme.Ticks(k.looping, k.every), k.tick)
 }
 
 // now is the window's time, read in a binding that follows the ticks.
@@ -321,17 +345,16 @@ func (k *clock) now() time.Time {
 	return k.c.Now()
 }
 
-// pulse is the fade of the dot of work going on, as status-pulse: held, then
-// at half, over two seconds.
-var pulse = []ui.Keyframe{{Value: 1}, {At: 800 * time.Millisecond, Value: 1}, {At: time.Second, Value: 0.5}, {At: 1800 * time.Millisecond, Value: 0.5}, {At: 2 * time.Second, Value: 1}}
-
 // Dot is the dot of a state, which pulses as work goes on.
-func Dot(st theme.Status) ui.Element {
-	dot := ui.Box().Style(theme.Dot, s.Background(theme.Statuses[st].Dot))
+func Dot(st theme.Status) ui.Element { return statusDot(st, nil) }
+
+// statusDot is Dot, pulsing while shown says it is on screen (theme.StatusPulse).
+func statusDot(st theme.Status, shown func() bool) ui.Element {
+	d := ui.Box().Style(theme.Dot, s.Background(theme.Statuses[st].Dot))
 	if theme.Statuses[st].Pulse {
-		dot.Style(livePulse())
+		d.Style(theme.StatusPulse(shown))
 	}
-	return dot
+	return d
 }
 
 // Pill is a state's dot and words, as the header shows it.

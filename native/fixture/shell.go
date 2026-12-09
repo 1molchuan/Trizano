@@ -54,6 +54,7 @@ func NewShell(mode appshell.Mode) *Shell {
 		},
 		Endpoint: appshell.Endpoint{Running: mode == appshell.Standalone, Port: 47910, WebURL: "http://localhost:47910", Bundled: true},
 		Update:   appshell.Update{Status: appshell.UpToDate, Current: "0.14.0", AutoCheck: true, LastCheck: time.Now().Add(-3 * time.Hour)},
+		Render:   appshell.Render{Chosen: appshell.DrawGPU, Default: appshell.DrawGPU, Using: appshell.DrawGPU},
 	}}
 	return sh
 }
@@ -262,3 +263,8 @@ func (sh *Shell) Restart(how appshell.Restart) error {
 }
 
 func (sh *Shell) RunningTasks(context.Context) int { return sh.Tasks }
+
+func (sh *Shell) SetDrawing(d appshell.Drawing) error {
+	sh.call("SetDrawing "+string(d), func(st *appshell.State) { st.Render.Chosen = d })
+	return nil
+}

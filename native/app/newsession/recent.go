@@ -39,9 +39,6 @@ var (
 	arrow   = s.Of(s.TextColor(s.Palette.TextMuted.Alpha(0.5)), s.Opacity(0), s.GroupHover(s.Opacity(1)))
 )
 
-// pulse is status-pulse, held, then at half, over two seconds.
-var pulse = []ui.Keyframe{{Value: 1}, {At: 800 * time.Millisecond, Value: 1}, {At: time.Second, Value: 0.5}, {At: 1800 * time.Millisecond, Value: 0.5}, {At: 2 * time.Second, Value: 1}}
-
 // recent is a session offered to go back to, with its machine.
 type recent struct {
 	node *state.Node
@@ -118,7 +115,7 @@ func (p *page) card(r recent) {
 				case "waiting":
 					ui.Box().Style(waiting).Label("等待处理")
 				case "working":
-					ui.Box().Style(working, ui.LiveOpacity(ui.Keyframes(pulse, ui.KeyframeOptions{Repeat: ui.RepeatForever, NonMotion: true}))).Label("进行中")
+					ui.Box().Style(working, theme.StatusPulse(nil)).Label("进行中")
 				default:
 					icon.Of(icon.ArrowUpRight, 14).Style(arrow)
 				}

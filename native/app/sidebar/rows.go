@@ -279,13 +279,13 @@ func (sb *side) sessionLine(r row, depth int) {
 				icon.Agent(se.Info.Peek().GetAgent(), size)
 				ui.DynamicOn(dot, func(st theme.Status) {
 					if st != 0 {
-						Dot(st).Style(markDot)
+						statusDot(st, sb.hooks.Shown).Style(markDot)
 					}
 				})
 			})
 			ui.Column().Style(titleCol).Children(func() {
 				generating := func() bool { return online(n) && !archived() && info().GetTitleGenerating() }
-				ui.Row().Style(titleRow, theme.Pulse(0.8, generating), s.Dynamic(func() s.Attr {
+				ui.Row().Style(titleRow, theme.Pulse(0.8, func() bool { return generating() && sb.hooks.Shown() }), s.Dynamic(func() s.Attr {
 					var tone s.Attr
 					switch st := status.Get(); {
 					case !online(n) || archived():
@@ -634,14 +634,14 @@ func (sb *side) terminalRow(r row) {
 						case 1:
 							ui.Text("已退出").Style(theme.Text2XS, toneMuted)
 						case 2:
-							hint(ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(s.Palette.Warning), livePulse()).Label("终端需要关注"), func() string {
+							hint(ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(s.Palette.Warning), theme.StatusPulse(sb.hooks.Shown)).Label("终端需要关注"), func() string {
 								if reason := info().GetAttentionReason(); reason != "" {
 									return reason
 								}
 								return "终端需要关注"
 							})
 						case 3:
-							hint(ui.Box().Style(theme.Dot, s.Background(theme.Clay), livePulse()).Label("命令执行中"), "命令执行中")
+							hint(ui.Box().Style(theme.Dot, s.Background(theme.Clay), theme.StatusPulse(sb.hooks.Shown)).Label("命令执行中"), "命令执行中")
 						}
 					})
 					if t.Info.Peek().GetAgent() != "" {
@@ -672,11 +672,6 @@ func (sb *side) terminalRow(r row) {
 			menuItem(m, icon.X, "关闭终端").Style(menuDanger).OnClick(func() { sb.closeTerminal(n.ID, t, active()) })
 		})
 	})
-}
-
-// livePulse is status-pulse, on what is mounted only while it shows.
-func livePulse() s.Attr {
-	return ui.LiveOpacity(ui.Keyframes(pulse, ui.KeyframeOptions{Repeat: ui.RepeatForever, NonMotion: true}))
 }
 
 // closeTerminal ends a terminal, once the person confirmed when it runs and

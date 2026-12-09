@@ -47,6 +47,8 @@ type Program struct {
 	// Popout is what a terminal's window is made with, but for its content:
 	// the system's title and size, and a title bar the page draws.
 	Popout mygo.WindowOptions
+	// win is the window NewWindow made, which the memory report measures.
+	win *mygo.Window
 }
 
 // Host is how a desktop app's shell follows its window. Its functions run
@@ -120,6 +122,12 @@ func (p *Program) view() {
 	c := ui.Current()
 	h := &Handle{c: c, n: nav.Use(), hub: ui.NewSignalFunc(p.Saved(), nil), status: ui.NewSignal(""), pops: &popouts{wins: map[[2]string]popup{}}}
 	diag.Source("popouts", func() any { return len(h.pops.wins) })
+	diag.Source("window", func() any { return reportWindow(c, p.win) })
+	diag.Source("windows", func() any {
+		keeping, closed := screen.Windows()
+		return map[string]int{"keepingState": keeping, "closed": closed}
+	})
+	releaseWhenAway(c)
 	if p.Host != nil {
 		p.Host.Opened(h)
 		ui.WatchFunc(func() Summary { return SummaryOf(m) }, func(s, _ Summary) { p.Host.Summary(s) }, Summary.Equal)
@@ -135,6 +143,8 @@ func (p *Program) view() {
 		setHub(hub)
 		act := live.Start(m, hub)
 		trimWhenHidden(c, act.(live.Trimmer).Trim)
+		diag.Source("live", func() any { return act.(live.Trimmer).Tables() })
+		ui.OnCleanup(func() { diag.Drop("live") })
 		h.pops.open = openWindow(p.Popout, m, act)
 		// The terminals' windows show what this hub's events tell, and go
 		// with it: as the window turns to another hub, or is signed out.
@@ -161,6 +171,7 @@ func Main(options mygo.WindowOptions, p *Program) {
 
 // Prepare does what a program does before its window exists.
 func Prepare() {
+	diag.TapLog()
 	tuneGC()
 	mygo.App.SetLanguages(theme.Locale)
 	registerScheme()
@@ -171,6 +182,7 @@ func Prepare() {
 func NewWindow(options mygo.WindowOptions, p *Program) *mygo.Window {
 	options.Content = ui.View(p.view)
 	w := mygo.NewWindow(options)
+	p.win = w
 	useWindow(w)
 	return w
 }

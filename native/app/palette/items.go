@@ -2,6 +2,7 @@ package palette
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -152,15 +153,26 @@ func (p *palette) generalItems() []*item {
 }
 
 // memoryReport is the item that writes the memory report, which a desktop
-// program with a data folder offers.
+// program with a data folder offers; it says whether the report has the
+// heap's samples, which only a program started with TRIZANO_MEMPROFILE=1
+// takes (diag.Profiling).
 func (p *palette) memoryReport() *item {
-	return &item{id: "diag-memory", title: "导出内存报告", icon: svg(icon.MemoryStick), keywords: []string{"内存", "诊断", "memory", "diagnostics"}, run: func() {
-		dir, err := diag.Export()
+	hint := "不含堆采样：要带上，设环境变量 TRIZANO_MEMPROFILE=1 后重启"
+	if diag.Profiling {
+		hint = "含堆采样：heap.pprof 与存活对象最多的分配点"
+	}
+	return &item{id: "diag-memory", title: "导出内存报告", hint: hint, icon: svg(icon.MemoryStick), keywords: []string{"内存", "诊断", "memory", "diagnostics"}, run: func() {
+		dir, resident, err := diag.Export()
 		if err != nil {
 			p.m.Report(err)
 			return
 		}
-		toast.Show(p.c, toast.Toast{Title: "内存报告已保存", Description: dir, Duration: 15 * time.Second})
+		about := dir
+		if resident > 0 {
+			// The Task Manager's 内存, in its MB of 2^20 bytes.
+			about = fmt.Sprintf("内存 %.1f MB（驻留私有）\n%s", float64(resident)/(1<<20), dir)
+		}
+		toast.Show(p.c, toast.Toast{Title: "内存报告已保存", Description: about, Duration: 15 * time.Second})
 	}}
 }
 

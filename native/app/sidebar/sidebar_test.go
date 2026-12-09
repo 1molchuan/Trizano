@@ -44,6 +44,8 @@ package sidebar
 // 23. A change in one session remakes no row.
 // 24. An empty list says why, and with no machine offers to add one.
 // 25. An action that fails says what and why.
+// 26. While the sidebar is away, its clocks and pulses draw no frame, and as
+//     it shows again its rows tell the time they would have.
 
 import (
 	"os"
@@ -243,11 +245,10 @@ func TestGroupNameFoldsTheWholeList(t *testing.T) {
 	b := open(t, false, nil)
 	settingsAt := b.y("设置")
 	b.click("机器")
-	// The rows fade out in 200 ms.
-	if !b.tt.Animating() {
-		t.Error("the rows went at once")
+	// The rows go at once, not fading as a group (list.go).
+	if b.tt.Animating() {
+		t.Error("the rows fade")
 	}
-	b.tt.Advance(time.Second)
 	// Folded away, the rows take neither the pointer nor assistive technology.
 	if _, ok := b.tt.AccessNamed("原生界面原型"); ok || b.tt.Click("原生界面原型") == nil {
 		t.Fatal("the rows show")
@@ -383,6 +384,22 @@ func TestRowsSayWhatWaitsAndHowLong(t *testing.T) {
 	b.tt.Frame()
 	b.wantNo("2时")
 	b.want("1m 36s")
+}
+
+func TestAwayRowsDrawNothing(t *testing.T) {
+	b := open(t, true, nil)
+	b.want("1m 35s")
+	b.shown.Set(false)
+	b.tt.Frame()
+	frames := b.tt.Stats().Frames
+	b.tt.Advance(3 * time.Second)
+	if n := b.tt.Stats().Frames - frames; n != 0 {
+		t.Errorf("away for 3 s, the sidebar drew %d frames", n)
+	}
+	b.want("1m 35s")
+	b.shown.Set(true)
+	b.tt.Frame()
+	b.want("1m 38s")
 }
 
 func TestRowsShowPlaceAndBranchBySetting(t *testing.T) {

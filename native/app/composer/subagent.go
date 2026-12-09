@@ -13,9 +13,12 @@ import (
 )
 
 // readOnly is the bar in place of the composer under a subagent that takes
-// no follow-up (ReadOnlySubagentComposer): rounded-composer, the card's
-// face at 85%, px-4 py-3, muted.
-var readOnly = s.Of(theme.ComposerBox, s.Opacity(0.85), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(12), s.Padding(12, 16), theme.TextSM, muted)
+// no follow-up (ReadOnlySubagentComposer): rounded-composer, px-4 py-3,
+// muted, and the card's face at 85% (readOnlyFace).
+var (
+	readOnly     = s.Of(theme.ComposerBox, s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(12), s.Padding(12, 16), theme.TextSM, muted)
+	readOnlyFace = theme.Veil(0.85)
+)
 
 // SubagentComposer is the composer under the subagent overlay of a
 // session's (SubagentComposers.tsx): a delegated session takes follow-ups
@@ -83,13 +86,13 @@ func SubagentComposer(m *state.App, act state.Actions, owner state.SessionKey, s
 func readOnlyBar(message string, stop func(done func())) {
 	ui.Row().Style(readOnly).Label(message).Children(func() {
 		ui.Text(message).Style(oneLine, s.Grow(1))
-		if stop == nil {
-			return
+		if stop != nil {
+			stopping := ui.NewSignal(false)
+			ui.Button("停止").Style(theme.Outline, theme.ButtonXS, s.NoShrink(true)).Disabled(stopping.Get).OnClick(func() {
+				stopping.Set(true)
+				stop(func() { stopping.Set(false) })
+			})
 		}
-		stopping := ui.NewSignal(false)
-		ui.Button("停止").Style(theme.Outline, theme.ButtonXS, s.NoShrink(true)).Disabled(stopping.Get).OnClick(func() {
-			stopping.Set(true)
-			stop(func() { stopping.Set(false) })
-		})
+		ui.Box().Style(readOnlyFace).PassThrough(true)
 	})
 }

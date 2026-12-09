@@ -33,6 +33,9 @@ func (s *shell) State() appshell.State {
 	for _, h := range snap.Hubs {
 		st.Hubs = append(st.Hubs, appshell.Hub{ID: h.ID, Title: h.Title, URL: h.URL, Origin: h.CurrentOrigin, OriginTitle: h.CurrentTitle, Device: h.DeviceName})
 	}
+	s.mu.Lock()
+	st.Render = s.render
+	s.mu.Unlock()
 	return st
 }
 
@@ -193,4 +196,16 @@ func (s *shell) RunningTasks(ctx context.Context) int {
 		return 0
 	}
 	return s.standalone.RunningTurns(ctx)
+}
+
+// SetDrawing keeps d in the data directory, for the next start.
+func (s *shell) SetDrawing(d appshell.Drawing) error {
+	if err := keepDrawing(s.dataDir, d); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.render.Chosen = d
+	s.mu.Unlock()
+	s.notify()
+	return nil
 }

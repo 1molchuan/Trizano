@@ -283,7 +283,7 @@ func (pn *pane) textView(path string, source func() bool, text func() string, re
 // lightbox on a click (ImagePreview).
 func (pn *pane) imageView(src func() string, name, download string) {
 	box := markdown.NewLightbox(pn.p.Act)
-	loaded := ui.NewAsync(src, func(ctx context.Context, u string) (ui.ImageSource, error) { return loadImage(ctx, pn.p.Act, u) })
+	loaded := ui.NewAsync(src, func(ctx context.Context, u string) (ui.ImageSource, error) { return loadImage(ctx, pn.c, pn.p.Act, u) })
 	ui.Errored(func(err error, _ func()) {
 		panes.Empty(icon.ImageOff, errorWords(err), "", nil)
 	}, func() {

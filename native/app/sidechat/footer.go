@@ -45,7 +45,7 @@ var (
 
 // pulsing is animate-pulse, which the stop button does while it stops.
 func pulsing() s.Attr {
-	return ui.LiveOpacity(ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: time.Second, Value: 0.5}, {At: 2 * time.Second, Value: 1}}, ui.KeyframeOptions{Repeat: ui.RepeatForever}))
+	return ui.LiveOpacity(theme.Loop(nil, 1, theme.Wave(2*time.Second, 0.5, 0)))
 }
 
 // footer is what is under the messages: the excerpts to ask about, the panel

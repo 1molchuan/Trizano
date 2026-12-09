@@ -90,6 +90,26 @@ const (
 	RestartCancel
 )
 
+// Drawing is how the app draws its windows.
+type Drawing string
+
+const (
+	// DrawCPU draws on the CPU (MYGO_GPU=0), without the GPU's device and
+	// driver, which keep tens of MB more.
+	DrawCPU Drawing = "cpu"
+	// DrawGPU draws with the GPU, as MyGo does unless told otherwise.
+	DrawGPU Drawing = "gpu"
+)
+
+// Render is how the app draws. Chosen is how it draws from its next start:
+// as the person chose, else Default, the system's. Using is how this run
+// draws, as it started; Forced says MYGO_GPU, set in its environment,
+// decides that over the choice.
+type Render struct {
+	Chosen, Default, Using Drawing
+	Forced                 bool
+}
+
 // State is what the screens show of the shell (DesktopState).
 type State struct {
 	Mode     Mode
@@ -100,6 +120,7 @@ type State struct {
 	// Platform are the app's.
 	DeviceTitle, Version, Platform string
 	Update                         Update
+	Render                         Render
 }
 
 // ActiveHub is the hub the app syncs with in Remote mode.
@@ -169,6 +190,9 @@ type Shell interface {
 	Restart(how Restart) error
 	// RunningTasks is how many tasks the local endpoint runs.
 	RunningTasks(ctx context.Context) int
+
+	// SetDrawing keeps how the app draws from its next start.
+	SetDrawing(Drawing) error
 }
 
 // Follow is the shell's state as a signal, made in a view: it follows the

@@ -36,8 +36,10 @@ func awayOf(c *ui.Context) *ui.Signal[bool] {
 
 var (
 	closeMu sync.Mutex
-	// closers are what each window's tables do as it closes.
+	// closers are what each window's tables do as it closes, and closed
+	// how many windows closed.
 	closers = map[*ui.Context][]func(){}
+	closed  int
 )
 
 // OnClose has fn run as the window of c closes (Close): what keeps something
@@ -55,10 +57,20 @@ func Close(c *ui.Context) {
 	closeMu.Lock()
 	fns := closers[c]
 	delete(closers, c)
+	closed++
 	closeMu.Unlock()
 	for _, fn := range fns {
 		fn()
 	}
+}
+
+// Windows is how many windows keep state by their contexts that they let go
+// of as they close (OnClose), and how many closed: one that closed and is
+// still counted leaks.
+func Windows() (keeping, closedSoFar int) {
+	closeMu.Lock()
+	defer closeMu.Unlock()
+	return len(closers), closed
 }
 
 // SetAway tells that the desktop's shell has hidden the window of c, as

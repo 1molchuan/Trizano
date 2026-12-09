@@ -1,0 +1,9 @@
+{
+  "home": { "anon": 70, "goLive": 20 },
+  "long": { "anon": 95, "goLive": 30 },
+  "images": { "anon": 160, "goLive": 30 },
+  "sessions": { "anon": 105, "goLive": 25 },
+  "panes": { "anon": 125, "goLive": 30 },
+  "idle": { "anon": 75, "goLive": 30 },
+  "hidden": { "anon": 90 }
+}

@@ -5,7 +5,6 @@ import (
 	"math"
 	"slices"
 	"strconv"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -78,9 +77,6 @@ const (
 // The room between the list's sections (gap-3), below an open folder
 // (mb-1.5), and below the pinned shelf's head (gap-0.5).
 const sectionGap, folderGap, shelfGap = 12, 6, 2
-
-// fadeTime is how long the list takes to fade as it is folded, duration-200.
-const fadeTime = 200 * time.Millisecond
 
 // flat builds the rows.
 type flat struct {
@@ -225,7 +221,6 @@ func (sb *side) rows() []row {
 
 var (
 	// The list: px-2 pt-0.5 pb-2.
-	fade    = ui.Animate(theme.Fade(fadeTime, ui.Transition{Opacity: true}))
 	listBox = s.Of(s.Grow(1), s.MinHeight(0), s.Padding(2, 0, 8, 0))
 	rowBox  = s.Padding(0, 8)
 	// A section's head: h-7 px-2.5 text-xs, muted.
@@ -255,17 +250,11 @@ var (
 // but keeps the room of.
 func (sb *side) list() {
 	rows := ui.NewMemoFunc(sb.rows, slices.Equal[[]row])
-	// Folding it fades the list out in 200 ms, which takes no input once
-	// gone (transition-opacity duration-200; pointer-events-none).
-	shut, gone := func() bool { return sb.view.State().ListShut }, ui.NewSignal(false)
-	ui.Watch(shut, func(on, _ bool) {
-		if !on {
-			gone.Set(false)
-			return
-		}
-		cancel := sb.c.After(fadeTime, func() { gone.Set(true) })
-		ui.OnCleanup(cancel)
-	})
+	// Folding it hides the list at once, keeping its room: the web fades it
+	// out in 200 ms (transition-opacity duration-200), which would paint the
+	// list as a group, into a layer as large as it, for which a window drawn
+	// on the CPU keeps a scratch image as large.
+	shut := func() bool { return sb.view.State().ListShut }
 	ui.List(rows, func(r row) row { return r }, func(r row, _ ui.ListRow) {
 		ui.Column().Style(s.Padding(r.top, 0, 0, 0)).Children(func() {
 			switch r.kind {
@@ -300,12 +289,7 @@ func (sb *side) list() {
 				ui.Text(text).Style(emptyNote)
 			}
 		})
-	}).Label("会话").EstimatedRowHeight(32).RowStyle(rowBox).Style(listBox, fade, s.Invisible(gone.Get), s.Dynamic(func() s.Attr {
-		if shut() {
-			return s.Opacity(0)
-		}
-		return s.Of()
-	}))
+	}).Label("会话").EstimatedRowHeight(32).RowStyle(rowBox).Style(listBox, s.Invisible(shut))
 }
 
 func online(n *state.Node) bool { return n.Info.Get().GetState() == hubv1.NodeState_NODE_STATE_ONLINE }
@@ -352,10 +336,11 @@ func (sb *side) nodeHead(r row) {
 				hint(ui.Text("待更新").Style(badge), func() string { return notices.PendingUpdate(info()) })
 			})
 			ui.Spacer()
-			ui.Show(func() bool { return info().GetState() == hubv1.NodeState_NODE_STATE_CONNECTING }, func() { icon.Spinner(12, "连接中") })
+			// Away, it would turn for no one.
+			ui.Show(func() bool { return info().GetState() == hubv1.NodeState_NODE_STATE_CONNECTING && sb.hooks.Shown() }, func() { icon.Spinner(12, "连接中") })
 			ui.Text("离线").Style(s.Opacity(0.7), s.NoShrink(true)).Hidden(func() bool { return info().GetState() != hubv1.NodeState_NODE_STATE_OFFLINE })
 			if r.agg != model.AggNone {
-				aggregateDot(r.agg)
+				sb.aggregateDot(r.agg)
 			}
 		})
 		polled := health.For(sb.m, sb.act).Poll(n).Health
@@ -412,9 +397,9 @@ var aggregates = map[model.AggregateStatus]struct {
 }
 
 // aggregateDot is the dot of what a folded head holds that is most urgent.
-func aggregateDot(a model.AggregateStatus) ui.Element {
+func (sb *side) aggregateDot(a model.AggregateStatus) ui.Element {
 	g := aggregates[a]
-	box := ui.Box().Style(s.Padding(2), s.NoShrink(true)).Label(g.title).Children(func() { Dot(g.status) })
+	box := ui.Box().Style(s.Padding(2), s.NoShrink(true)).Label(g.title).Children(func() { statusDot(g.status, sb.hooks.Shown) })
 	hint(box, g.title)
 	return box
 }
@@ -450,7 +435,7 @@ func (sb *side) folderHead(r row) {
 				}
 			})
 			if r.agg != model.AggNone {
-				aggregateDot(r.agg).Style(s.Margin(0, 2, 0, 0), s.Dynamic(func() s.Attr {
+				sb.aggregateDot(r.agg).Style(s.Margin(0, 2, 0, 0), s.Dynamic(func() s.Attr {
 					if sb.coarse() {
 						return s.Invisible(true)
 					}

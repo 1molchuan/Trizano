@@ -22,6 +22,9 @@ package settingsui
 // 10. Restarting with tasks running asks: wait for them, restart, or not.
 // 11. A hub older than the app has the settings' dot.
 // 12. A browser has none of these.
+// 13. The drawing row tells how the app draws now, marks the system's way,
+//     has the shell keep the way chosen, which a restart takes, and says when
+//     MYGO_GPU decides instead.
 
 import (
 	"errors"
@@ -248,4 +251,36 @@ func TestBrowserHasNoDesktopSections(t *testing.T) {
 	e.n.Go(nav.Parse("/?settings=about"))
 	e.settle()
 	e.lacks("桌面应用")
+}
+
+func TestDrawingRowKeepsTheChoiceForTheNextStart(t *testing.T) {
+	// Windows': the CPU by default.
+	sh := fixture.NewShell(appshell.Remote)
+	sh.SetState(func(st *appshell.State) {
+		st.Render = appshell.Render{Chosen: appshell.DrawCPU, Default: appshell.DrawCPU, Using: appshell.DrawCPU}
+	})
+	appshell.Current = sh
+	t.Cleanup(func() { appshell.Current = nil })
+	e := window(t, 1200, 900, "/?settings=about")
+	e.has("绘制方式", "当前：省内存", "省内存（默认）")
+	e.lacks("重启后生效")
+	e.press(ui.RolePopUpButton, "绘制方式")
+	e.click("显卡加速")
+	if !called(sh, "SetDrawing gpu") {
+		t.Fatalf("calls %q", sh.Calls)
+	}
+	e.has("当前：省内存", "重启后生效", "显卡加速")
+	e.press(ui.RolePopUpButton, "绘制方式")
+	e.click("省内存（默认）")
+	if !called(sh, "SetDrawing cpu") {
+		t.Fatalf("calls %q", sh.Calls)
+	}
+	e.lacks("重启后生效")
+	sh.SetState(func(st *appshell.State) { st.Render.Forced, st.Render.Using = true, appshell.DrawGPU })
+	e.settle()
+	e.has("当前：显卡加速")
+	e.lacks("重启后生效")
+	if !e.tt.HasText("现在由环境变量 MYGO_GPU 决定怎么画") {
+		t.Errorf("the row does not say MYGO_GPU decides: %q", e.tt.Texts())
+	}
 }

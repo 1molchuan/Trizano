@@ -57,7 +57,7 @@ var (
 
 // pulse is the bar's look while its size is unknown: w-1/3 animate-pulse.
 func pulse() s.Attr {
-	return ui.LiveOpacity(ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: time.Second, Value: 0.5}, {At: 2 * time.Second, Value: 1}}, ui.KeyframeOptions{Repeat: ui.RepeatForever, NonMotion: true}))
+	return ui.LiveOpacity(theme.Loop(nil, 1, theme.Wave(2*time.Second, 0.5, 0)))
 }
 
 func aboutPage(p *page) {

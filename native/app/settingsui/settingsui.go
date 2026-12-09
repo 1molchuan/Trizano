@@ -85,14 +85,16 @@ const ideExtraKey = "trizano:ide-settings-extra:v1"
 
 var (
 	// The dialog: bg-background, its parts side by side, clipped; floating,
-	// rounded-2xl with a border and shadow-2xl/40, fading and growing from
-	// 98.5% in 150 ms.
+	// rounded-2xl with a border and shadow-2xl/40, growing from 98.5% in 150
+	// ms over its scrim fading in (theme.DialogMotion), and gone at once as
+	// the scrim fades out.
 	box    = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Background(s.Palette.Background), s.Overflow(s.Clip), s.Padding(0))
 	framed = s.Of(s.Radius(theme.Radius2XL), s.BorderWidth(1), s.BorderColor(s.Palette.Border), theme.Shadow2XL)
 	full   = s.Of(s.Radius(0), s.BorderWidth(0))
-	motion = s.Of(s.Enter(s.Opacity(0), s.Scale(0.985)), s.Exit(s.Opacity(0)),
-		ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: ui.Animation{Duration: 150 * time.Millisecond}}))
-	main = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
+	motion = s.Of(s.Enter(s.Scale(0.985)), ui.Animate(&ui.Transition{Pose: true, Animation: dialogTime}))
+	// dialogTime is how long the dialog takes to come and go.
+	dialogTime = ui.Animation{Duration: 150 * time.Millisecond}
+	main       = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
 	// The header: h-12, a line below, ps-5 pe-2, gap-2; the place
 	// "设置 / page", gap-2 text-sm.
 	head       = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(48), s.NoShrink(true), s.Gap(8), s.Padding(0, 8, 0, 20), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider))
@@ -222,7 +224,7 @@ func (sh *shell) view(backdrop ui.Element) {
 	overlay.Cover()
 	size, safe := sh.c.Size(), sh.c.SafeArea()
 	// Under sm the dialog is the whole window, inside its safe area.
-	backdrop.Style(s.Background(theme.Scrim), s.Justify(s.Start), s.Dynamic(func() s.Attr {
+	backdrop.Style(theme.ScrimMotion(theme.Scrim, dialogTime), s.Justify(s.Start), s.Dynamic(func() s.Attr {
 		if !sh.sm() {
 			return s.Padding(0)
 		}
