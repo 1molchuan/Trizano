@@ -55,6 +55,12 @@ const (
 	GitServiceBlameFileProcedure = "/trizano.node.v1.GitService/BlameFile"
 	// GitServiceReadGitFileProcedure is the procedure name of the GitService's ReadGitFile RPC.
 	GitServiceReadGitFileProcedure = "/trizano.node.v1.GitService/ReadGitFile"
+	// GitServiceListDiscardBackupsProcedure is the procedure name of the GitService's
+	// ListDiscardBackups RPC.
+	GitServiceListDiscardBackupsProcedure = "/trizano.node.v1.GitService/ListDiscardBackups"
+	// GitServiceRestoreDiscardBackupProcedure is the procedure name of the GitService's
+	// RestoreDiscardBackup RPC.
+	GitServiceRestoreDiscardBackupProcedure = "/trizano.node.v1.GitService/RestoreDiscardBackup"
 )
 
 var (
@@ -163,6 +169,20 @@ var (
 			Procedure:  GitServiceReadGitFileProcedure,
 		}
 	})
+	gitServiceListDiscardBackupsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("ListDiscardBackups"),
+			Procedure:  GitServiceListDiscardBackupsProcedure,
+		}
+	})
+	gitServiceRestoreDiscardBackupSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("RestoreDiscardBackup"),
+			Procedure:  GitServiceRestoreDiscardBackupProcedure,
+		}
+	})
 )
 
 // GitServiceClient is a client for the trizano.node.v1.GitService service.
@@ -195,6 +215,11 @@ type GitServiceClient interface {
 	// The text of a file as the index or a commit holds it. Fails with
 	// FAILED_PRECONDITION for a file over 1 MiB.
 	ReadGitFile(context.Context, *v1.ReadGitFileRequest) (*v1.ReadGitFileResponse, error)
+	// The backups DiscardFiles made of a work tree, the newest first.
+	ListDiscardBackups(context.Context, *v1.ListDiscardBackupsRequest) (*v1.ListDiscardBackupsResponse, error)
+	// Puts files of a backup back. Fails with NOT_FOUND for a backup that is
+	// gone (kept for NodeSettings.discard_backup_days).
+	RestoreDiscardBackup(context.Context, *v1.RestoreDiscardBackupRequest) (*v1.RestoreDiscardBackupResponse, error)
 }
 
 // NewGitServiceClient constructs a client for the trizano.node.v1.GitService service. Multiple
@@ -233,6 +258,11 @@ type GitServiceHandler interface {
 	// The text of a file as the index or a commit holds it. Fails with
 	// FAILED_PRECONDITION for a file over 1 MiB.
 	ReadGitFile(context.Context, *v1.ReadGitFileRequest) (*v1.ReadGitFileResponse, error)
+	// The backups DiscardFiles made of a work tree, the newest first.
+	ListDiscardBackups(context.Context, *v1.ListDiscardBackupsRequest) (*v1.ListDiscardBackupsResponse, error)
+	// Puts files of a backup back. Fails with NOT_FOUND for a backup that is
+	// gone (kept for NodeSettings.discard_backup_days).
+	RestoreDiscardBackup(context.Context, *v1.RestoreDiscardBackupRequest) (*v1.RestoreDiscardBackupResponse, error)
 }
 
 // RegisterGitServiceHandler registers svc as the trizano.node.v1.GitService implementation on
@@ -255,6 +285,8 @@ func RegisterGitServiceHandler(server *connect.Server, svc GitServiceHandler) {
 		connect.Method{Spec: gitServiceGetGitDiffSummarySpec(), Handler: adapter.getGitDiffSummary},
 		connect.Method{Spec: gitServiceBlameFileSpec(), Handler: adapter.blameFile},
 		connect.Method{Spec: gitServiceReadGitFileSpec(), Handler: adapter.readGitFile},
+		connect.Method{Spec: gitServiceListDiscardBackupsSpec(), Handler: adapter.listDiscardBackups},
+		connect.Method{Spec: gitServiceRestoreDiscardBackupSpec(), Handler: adapter.restoreDiscardBackup},
 	)
 }
 
@@ -319,6 +351,14 @@ func (UnimplementedGitServiceHandler) BlameFile(context.Context, *v1.BlameFileRe
 
 func (UnimplementedGitServiceHandler) ReadGitFile(context.Context, *v1.ReadGitFileRequest) (*v1.ReadGitFileResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.ReadGitFile is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) ListDiscardBackups(context.Context, *v1.ListDiscardBackupsRequest) (*v1.ListDiscardBackupsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.ListDiscardBackups is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) RestoreDiscardBackup(context.Context, *v1.RestoreDiscardBackupRequest) (*v1.RestoreDiscardBackupResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.RestoreDiscardBackup is not implemented")
 }
 
 type gitServiceClient struct {
@@ -440,6 +480,22 @@ func (c *gitServiceClient) BlameFile(ctx context.Context, req *v1.BlameFileReque
 func (c *gitServiceClient) ReadGitFile(ctx context.Context, req *v1.ReadGitFileRequest) (*v1.ReadGitFileResponse, error) {
 	var res v1.ReadGitFileResponse
 	if err := c.client.CallUnary(ctx, gitServiceReadGitFileSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) ListDiscardBackups(ctx context.Context, req *v1.ListDiscardBackupsRequest) (*v1.ListDiscardBackupsResponse, error) {
+	var res v1.ListDiscardBackupsResponse
+	if err := c.client.CallUnary(ctx, gitServiceListDiscardBackupsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) RestoreDiscardBackup(ctx context.Context, req *v1.RestoreDiscardBackupRequest) (*v1.RestoreDiscardBackupResponse, error) {
+	var res v1.RestoreDiscardBackupResponse
+	if err := c.client.CallUnary(ctx, gitServiceRestoreDiscardBackupSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -621,6 +677,30 @@ func (h gitServiceHandler) readGitFile(ctx context.Context, _ connect.Spec, stre
 		return err
 	}
 	res, err := h.svc.ReadGitFile(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) listDiscardBackups(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListDiscardBackupsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListDiscardBackups(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) restoreDiscardBackup(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RestoreDiscardBackupRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RestoreDiscardBackup(ctx, &req)
 	if err != nil {
 		return err
 	}

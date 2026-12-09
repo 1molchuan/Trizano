@@ -84,8 +84,12 @@ func (m *Manager) Close() {
 	}
 }
 
-// SweepBlobs removes unreferenced blobs and leftover temp files older than before.
+// SweepBlobs drops the discard backups that expired, then removes unreferenced
+// blobs and leftover temp files older than before.
 func (m *Manager) SweepBlobs(before time.Time) error {
+	if err := m.store.DeleteExpiredDiscardBackups(time.Now()); err != nil {
+		return err
+	}
 	keep, err := m.store.ReferencedReviewBlobs()
 	if err != nil {
 		return err

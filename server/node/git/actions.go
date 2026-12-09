@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect/v2"
@@ -138,8 +139,29 @@ func Unstage(ctx context.Context, dir string, paths []string, all bool, patch st
 	return Status(ctx, dir)
 }
 
-// Discard restores tracked files to index/HEAD and removes untracked files.
-func Discard(ctx context.Context, dir string, paths []string) (*nodev1.GitStatus, error) {
+// DiscardPlan is what Discard is about to do, so that a caller can keep what
+// it destroys.
+type DiscardPlan struct {
+	// Root is the work tree's top; the paths are relative to it.
+	Root string
+	// Targets are the files with changes in the work tree under the paths
+	// asked for, each once.
+	Targets []DiscardTarget
+
+	head      string
+	clean     []string
+	untracked map[string]bool
+	files     []*nodev1.GitFile
+}
+
+// DiscardTarget is a file Discard may change.
+type DiscardTarget struct {
+	Path      string
+	Untracked bool
+}
+
+// PlanDiscard works out what discarding paths of the work tree of dir does.
+func PlanDiscard(ctx context.Context, dir string, paths []string) (*DiscardPlan, error) {
 	wt, ok, err := find(ctx, dir)
 	if err != nil {
 		return nil, err
@@ -158,36 +180,80 @@ func Discard(ctx context.Context, dir string, paths []string) (*nodev1.GitStatus
 	if err != nil {
 		return nil, err
 	}
-	untracked := make(map[string]bool)
+	plan := &DiscardPlan{Root: wt.root, head: wt.head, clean: clean, untracked: make(map[string]bool)}
 	for _, f := range st.Files {
 		if f.Unstaged == nodev1.GitChange_GIT_CHANGE_UNTRACKED && f.Staged == nodev1.GitChange_GIT_CHANGE_UNSPECIFIED {
-			untracked[f.Path] = true
+			plan.untracked[f.Path] = true
 		}
 	}
+	seen := make(map[string]bool)
+	for _, f := range st.Files {
+		if f.Unstaged == nodev1.GitChange_GIT_CHANGE_UNSPECIFIED || seen[f.Path] || !slices.ContainsFunc(clean, func(p string) bool { return under(f.Path, p) }) {
+			continue
+		}
+		seen[f.Path] = true
+		plan.Targets = append(plan.Targets, DiscardTarget{Path: f.Path, Untracked: plan.untracked[f.Path]})
+		plan.files = append(plan.files, f)
+	}
+	return plan, nil
+}
+
+// under says whether path is p or lies in the directory p.
+func under(path, p string) bool {
+	return path == p || strings.HasPrefix(path, p+"/")
+}
+
+// Run discards: tracked files go back to the index, untracked ones are removed.
+func (plan *DiscardPlan) Run(ctx context.Context, dir string) (*nodev1.GitStatus, error) {
 	var tracked []string
-	for _, p := range clean {
-		if untracked[p] {
-			if err := os.RemoveAll(filepath.Join(wt.root, filepath.FromSlash(p))); err != nil {
+	for _, p := range plan.clean {
+		var ut, tr int
+		for _, f := range plan.files {
+			if under(f.Path, p) {
+				if plan.untracked[f.Path] {
+					ut++
+				} else {
+					tr++
+				}
+			}
+		}
+		if ut > 0 && tr == 0 {
+			if err := os.RemoveAll(filepath.Join(plan.Root, filepath.FromSlash(p))); err != nil {
 				return nil, connect.Errorf(connect.CodeInternal, "删除未跟踪文件 %s 失败：%v", p, err)
 			}
-		} else {
-			tracked = append(tracked, p)
+			continue
 		}
+		for _, f := range plan.files {
+			if under(f.Path, p) && plan.untracked[f.Path] {
+				if err := os.Remove(filepath.Join(plan.Root, filepath.FromSlash(f.Path))); err != nil {
+					return nil, connect.Errorf(connect.CodeInternal, "删除未跟踪文件 %s 失败：%v", f.Path, err)
+				}
+			}
+		}
+		tracked = append(tracked, p)
 	}
 	if len(tracked) > 0 {
 		args := append([]string{"checkout", "--"}, tracked...)
-		if _, err := runWrite(ctx, wt.root, nil, args...); err != nil {
+		if _, err := runWrite(ctx, plan.Root, nil, args...); err != nil {
 			// If a file was newly added to the index and deleted/modified, unstage then remove.
-			if wt.head != "" {
-				if _, rerr := runWrite(ctx, wt.root, nil, append([]string{"checkout", "HEAD", "--"}, tracked...)...); rerr != nil {
-					return nil, err
-				}
-			} else {
+			if plan.head == "" {
+				return nil, err
+			}
+			if _, rerr := runWrite(ctx, plan.Root, nil, append([]string{"checkout", "HEAD", "--"}, tracked...)...); rerr != nil {
 				return nil, err
 			}
 		}
 	}
 	return Status(ctx, dir)
+}
+
+// Discard restores tracked files to index/HEAD and removes untracked files.
+func Discard(ctx context.Context, dir string, paths []string) (*nodev1.GitStatus, error) {
+	plan, err := PlanDiscard(ctx, dir, paths)
+	if err != nil {
+		return nil, err
+	}
+	return plan.Run(ctx, dir)
 }
 
 // Commit creates a commit from currently staged changes.

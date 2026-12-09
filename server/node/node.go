@@ -127,6 +127,11 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 		st.Close()
 		return nil, err
 	}
+	// A node always says how long it keeps discard backups: clients take
+	// settings without the field for an older node's.
+	if n.settings.current.DiscardBackupDays == nil {
+		n.settings.current.DiscardBackupDays = proto.Int32(defaultDiscardBackupDays)
+	}
 	// The manager reads which agents are off from the store itself.
 	ds, fullOrder := drivers(fs, order, layout, n.settings.current)
 	if n.sessions, err = session.NewManager(ctx, st, n.publish, n.workspaces, n.attachments, ds, fullOrder); err != nil {

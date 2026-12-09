@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file trizano/node/v1/git.proto.
  */
 export const file_trizano_node_v1_git: GenFile = /*@__PURE__*/
-  fileDesc("Chl0cml6YW5vL25vZGUvdjEvZ2l0LnByb3RvEg90cml6YW5vLm5vZGUudjEi3AEKCUdpdFN0YXR1cxISCgpyZXBvc2l0b3J5GAEgASgIEgwKBHJvb3QYAiABKAkSDgoGcHJlZml4GAMgASgJEg4KBmJyYW5jaBgEIAEoCRIMCgRoZWFkGAUgASgJEhAKCHVwc3RyZWFtGAYgASgJEg0KBWFoZWFkGAcgASgFEg4KBmJlaGluZBgIIAEoBRInCgVmaWxlcxgJIAMoCzIYLnRyaXphbm8ubm9kZS52MS5HaXRGaWxlEhIKCmluc2VydGlvbnMYCiABKAUSEQoJZGVsZXRpb25zGAsgASgFIrsBCgdHaXRGaWxlEgwKBHBhdGgYASABKAkSEQoJZnJvbV9wYXRoGAIgASgJEioKBnN0YWdlZBgDIAEoDjIaLnRyaXphbm8ubm9kZS52MS5HaXRDaGFuZ2USLAoIdW5zdGFnZWQYBCABKA4yGi50cml6YW5vLm5vZGUudjEuR2l0Q2hhbmdlEhIKCmluc2VydGlvbnMYBSABKAUSEQoJZGVsZXRpb25zGAYgASgFEg4KBmJpbmFyeRgHIAEoCCI6ChNHZXRHaXRTdGF0dXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCSJCChRHZXRHaXRTdGF0dXNSZXNwb25zZRIqCgZzdGF0dXMYASABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIrEBChFHZXRHaXREaWZmUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCRIsCgVzY29wZRgDIAEoDjIdLnRyaXphbm8ubm9kZS52MS5HaXREaWZmU2NvcGUSDgoGY29tbWl0GAQgASgJEhkKEWlnbm9yZV93aGl0ZXNwYWNlGAUgASgIEhAKCHdvcmt0cmVlGAYgASgJEhAKCGJhc2VfcmVmGAcgASgJIj0KEkdldEdpdERpZmZSZXNwb25zZRIUCgx1bmlmaWVkX2RpZmYYASABKAkSEQoJdHJ1bmNhdGVkGAIgASgIIpIBCgZDb21taXQSCwoDc2hhGAEgASgJEhEKCXNob3J0X3NoYRgCIAEoCRIPCgdzdWJqZWN0GAMgASgJEg4KBmF1dGhvchgEIAEoCRIoCgR0aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIMCgRyZWZzGAYgAygJEg8KB3BhcmVudHMYByADKAkidQoSTGlzdENvbW1pdHNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRILCgNyZWYYAiABKAkSDQoFbGltaXQYAyABKAUSEAoId29ya3RyZWUYBCABKAkSEAoIYWxsX3JlZnMYBSABKAgSDAoEc2tpcBgGIAEoBSJRChNMaXN0Q29tbWl0c1Jlc3BvbnNlEigKB2NvbW1pdHMYASADKAsyFy50cml6YW5vLm5vZGUudjEuQ29tbWl0EhAKCGhhc19tb3JlGAIgASgIInoKBkJyYW5jaBIMCgRuYW1lGAEgASgJEg4KBnJlbW90ZRgCIAEoCBIPCgdjdXJyZW50GAMgASgIEhAKCHVwc3RyZWFtGAQgASgJEi8KC2NvbW1pdF90aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCI6ChNMaXN0QnJhbmNoZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCSJBChRMaXN0QnJhbmNoZXNSZXNwb25zZRIpCghicmFuY2hlcxgBIAMoCzIXLnRyaXphbm8ubm9kZS52MS5CcmFuY2giWgoTU3dpdGNoQnJhbmNoUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDgoGYnJhbmNoGAIgASgJEg4KBmNyZWF0ZRgDIAEoCBIQCgh3b3JrdHJlZRgEIAEoCSJCChRTd2l0Y2hCcmFuY2hSZXNwb25zZRIqCgZzdGF0dXMYASABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzImMKEVN0YWdlRmlsZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVwYXRocxgCIAMoCRILCgNhbGwYAyABKAgSDQoFcGF0Y2gYBCABKAkSEAoId29ya3RyZWUYBSABKAkiQAoSU3RhZ2VGaWxlc1Jlc3BvbnNlEioKBnN0YXR1cxgBIAEoCzIaLnRyaXphbm8ubm9kZS52MS5HaXRTdGF0dXMiZQoTVW5zdGFnZUZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcGF0aHMYAiADKAkSCwoDYWxsGAMgASgIEg0KBXBhdGNoGAQgASgJEhAKCHdvcmt0cmVlGAUgASgJIkIKFFVuc3RhZ2VGaWxlc1Jlc3BvbnNlEioKBnN0YXR1cxgBIAEoCzIaLnRyaXphbm8ubm9kZS52MS5HaXRTdGF0dXMiSQoTRGlzY2FyZEZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcGF0aHMYAiADKAkSEAoId29ya3RyZWUYAyABKAkiQgoURGlzY2FyZEZpbGVzUmVzcG9uc2USKgoGc3RhdHVzGAEgASgLMhoudHJpemFuby5ub2RlLnYxLkdpdFN0YXR1cyJbChRDb21taXRDaGFuZ2VzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDwoHbWVzc2FnZRgCIAEoCRINCgVhbWVuZBgDIAEoCBIQCgh3b3JrdHJlZRgEIAEoCSJsChVDb21taXRDaGFuZ2VzUmVzcG9uc2USJwoGY29tbWl0GAEgASgLMhcudHJpemFuby5ub2RlLnYxLkNvbW1pdBIqCgZzdGF0dXMYAiABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIk4KEVB1c2hCcmFuY2hSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIUCgxzZXRfdXBzdHJlYW0YAiABKAgSEAoId29ya3RyZWUYAyABKAkiUAoSUHVzaEJyYW5jaFJlc3BvbnNlEg4KBm91dHB1dBgBIAEoCRIqCgZzdGF0dXMYAiABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIpwCCghXb3JrdHJlZRIMCgRwYXRoGAEgASgJEg4KBmJyYW5jaBgCIAEoCRIMCgRoZWFkGAMgASgJEhQKDGhlYWRfc3ViamVjdBgEIAEoCRItCgloZWFkX3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEgwKBG1haW4YBiABKAgSDgoGbG9ja2VkGAcgASgIEhMKC2xvY2tfcmVhc29uGAggASgJEhAKCHBydW5hYmxlGAkgASgIEhAKCHVwc3RyZWFtGAogASgJEg0KBWFoZWFkGAsgASgFEg4KBmJlaGluZBgMIAEoBRIVCg1jaGFuZ2VkX2ZpbGVzGA0gASgFEhIKCndvcmtzcGFjZXMYDiADKAkiKQoUTGlzdFdvcmt0cmVlc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJIl8KFUxpc3RXb3JrdHJlZXNSZXNwb25zZRIsCgl3b3JrdHJlZXMYASADKAsyGS50cml6YW5vLm5vZGUudjEuV29ya3RyZWUSGAoQZGVmYXVsdF9iYXNlX3JlZhgCIAEoCSJiChVSZW1vdmVXb3JrdHJlZVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhAKCHdvcmt0cmVlGAIgASgJEg0KBWZvcmNlGAMgASgIEhUKDWRlbGV0ZV9icmFuY2gYBCABKAgiGAoWUmVtb3ZlV29ya3RyZWVSZXNwb25zZSKqAQoYR2V0R2l0RGlmZlN1bW1hcnlSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCRIsCgVzY29wZRgDIAEoDjIdLnRyaXphbm8ubm9kZS52MS5HaXREaWZmU2NvcGUSDgoGY29tbWl0GAQgASgJEhAKCGJhc2VfcmVmGAUgASgJEhkKEWlnbm9yZV93aGl0ZXNwYWNlGAYgASgIIpEBCgtHaXREaWZmRmlsZRIMCgRwYXRoGAEgASgJEhEKCWZyb21fcGF0aBgCIAEoCRIqCgZjaGFuZ2UYAyABKA4yGi50cml6YW5vLm5vZGUudjEuR2l0Q2hhbmdlEhIKCmluc2VydGlvbnMYBCABKAUSEQoJZGVsZXRpb25zGAUgASgFEg4KBmJpbmFyeRgGIAEoCCJvChlHZXRHaXREaWZmU3VtbWFyeVJlc3BvbnNlEisKBWZpbGVzGAEgAygLMhwudHJpemFuby5ub2RlLnYxLkdpdERpZmZGaWxlEhIKCmluc2VydGlvbnMYAiABKAUSEQoJZGVsZXRpb25zGAMgASgFIlIKEEJsYW1lRmlsZVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhAKCHdvcmt0cmVlGAIgASgJEgwKBHBhdGgYAyABKAkSCwoDcmV2GAQgASgJIo0BChFCbGFtZUZpbGVSZXNwb25zZRIMCgRoZWFkGAEgASgJEg4KBnNoYTI1NhgCIAEoCRIrCgZyYW5nZXMYAyADKAsyGy50cml6YW5vLm5vZGUudjEuQmxhbWVSYW5nZRItCgdjb21taXRzGAQgAygLMhwudHJpemFuby5ub2RlLnYxLkJsYW1lQ29tbWl0Ik8KCkJsYW1lUmFuZ2USDQoFc3RhcnQYASABKAUSDQoFY291bnQYAiABKAUSEwoLdW5jb21taXR0ZWQYAyABKAgSDgoGY29tbWl0GAQgASgFIoIBCgtCbGFtZUNvbW1pdBILCgNzaGEYASABKAkSDgoGYXV0aG9yGAIgASgJEhQKDGF1dGhvcl9lbWFpbBgDIAEoCRIvCgthdXRob3JfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHc3ViamVjdBgFIAEoCSJUChJSZWFkR2l0RmlsZVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhAKCHdvcmt0cmVlGAIgASgJEgwKBHBhdGgYAyABKAkSCwoDcmV2GAQgASgJIkMKE1JlYWRHaXRGaWxlUmVzcG9uc2USDgoGZXhpc3RzGAEgASgIEg4KBmJpbmFyeRgCIAEoCBIMCgR0ZXh0GAMgASgJKu8BCglHaXRDaGFuZ2USGgoWR0lUX0NIQU5HRV9VTlNQRUNJRklFRBAAEhcKE0dJVF9DSEFOR0VfTU9ESUZJRUQQARIUChBHSVRfQ0hBTkdFX0FEREVEEAISFgoSR0lUX0NIQU5HRV9ERUxFVEVEEAMSFgoSR0lUX0NIQU5HRV9SRU5BTUVEEAQSFQoRR0lUX0NIQU5HRV9DT1BJRUQQBRIbChdHSVRfQ0hBTkdFX1RZUEVfQ0hBTkdFRBAGEhgKFEdJVF9DSEFOR0VfVU5UUkFDS0VEEAcSGQoVR0lUX0NIQU5HRV9DT05GTElDVEVEEAgqgQEKDEdpdERpZmZTY29wZRIeChpHSVRfRElGRl9TQ09QRV9VTlNQRUNJRklFRBAAEhkKFUdJVF9ESUZGX1NDT1BFX1NUQUdFRBABEhsKF0dJVF9ESUZGX1NDT1BFX1VOU1RBR0VEEAISGQoVR0lUX0RJRkZfU0NPUEVfQlJBTkNIEAMy+QoKCkdpdFNlcnZpY2USWwoMR2V0R2l0U3RhdHVzEiQudHJpemFuby5ub2RlLnYxLkdldEdpdFN0YXR1c1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuR2V0R2l0U3RhdHVzUmVzcG9uc2USVQoKR2V0R2l0RGlmZhIiLnRyaXphbm8ubm9kZS52MS5HZXRHaXREaWZmUmVxdWVzdBojLnRyaXphbm8ubm9kZS52MS5HZXRHaXREaWZmUmVzcG9uc2USWAoLTGlzdENvbW1pdHMSIy50cml6YW5vLm5vZGUudjEuTGlzdENvbW1pdHNSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLkxpc3RDb21taXRzUmVzcG9uc2USWwoMTGlzdEJyYW5jaGVzEiQudHJpemFuby5ub2RlLnYxLkxpc3RCcmFuY2hlc1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuTGlzdEJyYW5jaGVzUmVzcG9uc2USWwoMU3dpdGNoQnJhbmNoEiQudHJpemFuby5ub2RlLnYxLlN3aXRjaEJyYW5jaFJlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuU3dpdGNoQnJhbmNoUmVzcG9uc2USVQoKU3RhZ2VGaWxlcxIiLnRyaXphbm8ubm9kZS52MS5TdGFnZUZpbGVzUmVxdWVzdBojLnRyaXphbm8ubm9kZS52MS5TdGFnZUZpbGVzUmVzcG9uc2USWwoMVW5zdGFnZUZpbGVzEiQudHJpemFuby5ub2RlLnYxLlVuc3RhZ2VGaWxlc1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuVW5zdGFnZUZpbGVzUmVzcG9uc2USWwoMRGlzY2FyZEZpbGVzEiQudHJpemFuby5ub2RlLnYxLkRpc2NhcmRGaWxlc1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuRGlzY2FyZEZpbGVzUmVzcG9uc2USXgoNQ29tbWl0Q2hhbmdlcxIlLnRyaXphbm8ubm9kZS52MS5Db21taXRDaGFuZ2VzUmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5Db21taXRDaGFuZ2VzUmVzcG9uc2USVQoKUHVzaEJyYW5jaBIiLnRyaXphbm8ubm9kZS52MS5QdXNoQnJhbmNoUmVxdWVzdBojLnRyaXphbm8ubm9kZS52MS5QdXNoQnJhbmNoUmVzcG9uc2USXgoNTGlzdFdvcmt0cmVlcxIlLnRyaXphbm8ubm9kZS52MS5MaXN0V29ya3RyZWVzUmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5MaXN0V29ya3RyZWVzUmVzcG9uc2USYQoOUmVtb3ZlV29ya3RyZWUSJi50cml6YW5vLm5vZGUudjEuUmVtb3ZlV29ya3RyZWVSZXF1ZXN0GicudHJpemFuby5ub2RlLnYxLlJlbW92ZVdvcmt0cmVlUmVzcG9uc2USagoRR2V0R2l0RGlmZlN1bW1hcnkSKS50cml6YW5vLm5vZGUudjEuR2V0R2l0RGlmZlN1bW1hcnlSZXF1ZXN0GioudHJpemFuby5ub2RlLnYxLkdldEdpdERpZmZTdW1tYXJ5UmVzcG9uc2USUgoJQmxhbWVGaWxlEiEudHJpemFuby5ub2RlLnYxLkJsYW1lRmlsZVJlcXVlc3QaIi50cml6YW5vLm5vZGUudjEuQmxhbWVGaWxlUmVzcG9uc2USWAoLUmVhZEdpdEZpbGUSIy50cml6YW5vLm5vZGUudjEuUmVhZEdpdEZpbGVSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLlJlYWRHaXRGaWxlUmVzcG9uc2VCvQEKE2NvbS50cml6YW5vLm5vZGUudjFCCEdpdFByb3RvUAFaPmdpdGh1Yi5jb20vMW1vbGNodWFuL3RyaXphbm8vc2VydmVyL2dlbi90cml6YW5vL25vZGUvdjE7bm9kZXYxogIDVE5YqgIPVHJpemFuby5Ob2RlLlYxygIPVHJpemFub1xOb2RlXFYx4gIbVHJpemFub1xOb2RlXFYxXEdQQk1ldGFkYXRh6gIRVHJpemFubzo6Tm9kZTo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("Chl0cml6YW5vL25vZGUvdjEvZ2l0LnByb3RvEg90cml6YW5vLm5vZGUudjEi3AEKCUdpdFN0YXR1cxISCgpyZXBvc2l0b3J5GAEgASgIEgwKBHJvb3QYAiABKAkSDgoGcHJlZml4GAMgASgJEg4KBmJyYW5jaBgEIAEoCRIMCgRoZWFkGAUgASgJEhAKCHVwc3RyZWFtGAYgASgJEg0KBWFoZWFkGAcgASgFEg4KBmJlaGluZBgIIAEoBRInCgVmaWxlcxgJIAMoCzIYLnRyaXphbm8ubm9kZS52MS5HaXRGaWxlEhIKCmluc2VydGlvbnMYCiABKAUSEQoJZGVsZXRpb25zGAsgASgFIrsBCgdHaXRGaWxlEgwKBHBhdGgYASABKAkSEQoJZnJvbV9wYXRoGAIgASgJEioKBnN0YWdlZBgDIAEoDjIaLnRyaXphbm8ubm9kZS52MS5HaXRDaGFuZ2USLAoIdW5zdGFnZWQYBCABKA4yGi50cml6YW5vLm5vZGUudjEuR2l0Q2hhbmdlEhIKCmluc2VydGlvbnMYBSABKAUSEQoJZGVsZXRpb25zGAYgASgFEg4KBmJpbmFyeRgHIAEoCCI6ChNHZXRHaXRTdGF0dXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCSJCChRHZXRHaXRTdGF0dXNSZXNwb25zZRIqCgZzdGF0dXMYASABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIrEBChFHZXRHaXREaWZmUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCRIsCgVzY29wZRgDIAEoDjIdLnRyaXphbm8ubm9kZS52MS5HaXREaWZmU2NvcGUSDgoGY29tbWl0GAQgASgJEhkKEWlnbm9yZV93aGl0ZXNwYWNlGAUgASgIEhAKCHdvcmt0cmVlGAYgASgJEhAKCGJhc2VfcmVmGAcgASgJIj0KEkdldEdpdERpZmZSZXNwb25zZRIUCgx1bmlmaWVkX2RpZmYYASABKAkSEQoJdHJ1bmNhdGVkGAIgASgIIpIBCgZDb21taXQSCwoDc2hhGAEgASgJEhEKCXNob3J0X3NoYRgCIAEoCRIPCgdzdWJqZWN0GAMgASgJEg4KBmF1dGhvchgEIAEoCRIoCgR0aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIMCgRyZWZzGAYgAygJEg8KB3BhcmVudHMYByADKAkidQoSTGlzdENvbW1pdHNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRILCgNyZWYYAiABKAkSDQoFbGltaXQYAyABKAUSEAoId29ya3RyZWUYBCABKAkSEAoIYWxsX3JlZnMYBSABKAgSDAoEc2tpcBgGIAEoBSJRChNMaXN0Q29tbWl0c1Jlc3BvbnNlEigKB2NvbW1pdHMYASADKAsyFy50cml6YW5vLm5vZGUudjEuQ29tbWl0EhAKCGhhc19tb3JlGAIgASgIInoKBkJyYW5jaBIMCgRuYW1lGAEgASgJEg4KBnJlbW90ZRgCIAEoCBIPCgdjdXJyZW50GAMgASgIEhAKCHVwc3RyZWFtGAQgASgJEi8KC2NvbW1pdF90aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCI6ChNMaXN0QnJhbmNoZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCSJBChRMaXN0QnJhbmNoZXNSZXNwb25zZRIpCghicmFuY2hlcxgBIAMoCzIXLnRyaXphbm8ubm9kZS52MS5CcmFuY2giWgoTU3dpdGNoQnJhbmNoUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDgoGYnJhbmNoGAIgASgJEg4KBmNyZWF0ZRgDIAEoCBIQCgh3b3JrdHJlZRgEIAEoCSJCChRTd2l0Y2hCcmFuY2hSZXNwb25zZRIqCgZzdGF0dXMYASABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzImMKEVN0YWdlRmlsZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVwYXRocxgCIAMoCRILCgNhbGwYAyABKAgSDQoFcGF0Y2gYBCABKAkSEAoId29ya3RyZWUYBSABKAkiQAoSU3RhZ2VGaWxlc1Jlc3BvbnNlEioKBnN0YXR1cxgBIAEoCzIaLnRyaXphbm8ubm9kZS52MS5HaXRTdGF0dXMiZQoTVW5zdGFnZUZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcGF0aHMYAiADKAkSCwoDYWxsGAMgASgIEg0KBXBhdGNoGAQgASgJEhAKCHdvcmt0cmVlGAUgASgJIkIKFFVuc3RhZ2VGaWxlc1Jlc3BvbnNlEioKBnN0YXR1cxgBIAEoCzIaLnRyaXphbm8ubm9kZS52MS5HaXRTdGF0dXMiSQoTRGlzY2FyZEZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcGF0aHMYAiADKAkSEAoId29ya3RyZWUYAyABKAkicgoURGlzY2FyZEZpbGVzUmVzcG9uc2USKgoGc3RhdHVzGAEgASgLMhoudHJpemFuby5ub2RlLnYxLkdpdFN0YXR1cxIuCgZiYWNrdXAYAiABKAsyHi50cml6YW5vLm5vZGUudjEuRGlzY2FyZEJhY2t1cCJbChRDb21taXRDaGFuZ2VzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDwoHbWVzc2FnZRgCIAEoCRINCgVhbWVuZBgDIAEoCBIQCgh3b3JrdHJlZRgEIAEoCSJsChVDb21taXRDaGFuZ2VzUmVzcG9uc2USJwoGY29tbWl0GAEgASgLMhcudHJpemFuby5ub2RlLnYxLkNvbW1pdBIqCgZzdGF0dXMYAiABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIk4KEVB1c2hCcmFuY2hSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIUCgxzZXRfdXBzdHJlYW0YAiABKAgSEAoId29ya3RyZWUYAyABKAkiUAoSUHVzaEJyYW5jaFJlc3BvbnNlEg4KBm91dHB1dBgBIAEoCRIqCgZzdGF0dXMYAiABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIpwCCghXb3JrdHJlZRIMCgRwYXRoGAEgASgJEg4KBmJyYW5jaBgCIAEoCRIMCgRoZWFkGAMgASgJEhQKDGhlYWRfc3ViamVjdBgEIAEoCRItCgloZWFkX3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEgwKBG1haW4YBiABKAgSDgoGbG9ja2VkGAcgASgIEhMKC2xvY2tfcmVhc29uGAggASgJEhAKCHBydW5hYmxlGAkgASgIEhAKCHVwc3RyZWFtGAogASgJEg0KBWFoZWFkGAsgASgFEg4KBmJlaGluZBgMIAEoBRIVCg1jaGFuZ2VkX2ZpbGVzGA0gASgFEhIKCndvcmtzcGFjZXMYDiADKAkiKQoUTGlzdFdvcmt0cmVlc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJIl8KFUxpc3RXb3JrdHJlZXNSZXNwb25zZRIsCgl3b3JrdHJlZXMYASADKAsyGS50cml6YW5vLm5vZGUudjEuV29ya3RyZWUSGAoQZGVmYXVsdF9iYXNlX3JlZhgCIAEoCSJiChVSZW1vdmVXb3JrdHJlZVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhAKCHdvcmt0cmVlGAIgASgJEg0KBWZvcmNlGAMgASgIEhUKDWRlbGV0ZV9icmFuY2gYBCABKAgiGAoWUmVtb3ZlV29ya3RyZWVSZXNwb25zZSKqAQoYR2V0R2l0RGlmZlN1bW1hcnlSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCRIsCgVzY29wZRgDIAEoDjIdLnRyaXphbm8ubm9kZS52MS5HaXREaWZmU2NvcGUSDgoGY29tbWl0GAQgASgJEhAKCGJhc2VfcmVmGAUgASgJEhkKEWlnbm9yZV93aGl0ZXNwYWNlGAYgASgIIpEBCgtHaXREaWZmRmlsZRIMCgRwYXRoGAEgASgJEhEKCWZyb21fcGF0aBgCIAEoCRIqCgZjaGFuZ2UYAyABKA4yGi50cml6YW5vLm5vZGUudjEuR2l0Q2hhbmdlEhIKCmluc2VydGlvbnMYBCABKAUSEQoJZGVsZXRpb25zGAUgASgFEg4KBmJpbmFyeRgGIAEoCCJvChlHZXRHaXREaWZmU3VtbWFyeVJlc3BvbnNlEisKBWZpbGVzGAEgAygLMhwudHJpemFuby5ub2RlLnYxLkdpdERpZmZGaWxlEhIKCmluc2VydGlvbnMYAiABKAUSEQoJZGVsZXRpb25zGAMgASgFIlIKEEJsYW1lRmlsZVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhAKCHdvcmt0cmVlGAIgASgJEgwKBHBhdGgYAyABKAkSCwoDcmV2GAQgASgJIo0BChFCbGFtZUZpbGVSZXNwb25zZRIMCgRoZWFkGAEgASgJEg4KBnNoYTI1NhgCIAEoCRIrCgZyYW5nZXMYAyADKAsyGy50cml6YW5vLm5vZGUudjEuQmxhbWVSYW5nZRItCgdjb21taXRzGAQgAygLMhwudHJpemFuby5ub2RlLnYxLkJsYW1lQ29tbWl0Ik8KCkJsYW1lUmFuZ2USDQoFc3RhcnQYASABKAUSDQoFY291bnQYAiABKAUSEwoLdW5jb21taXR0ZWQYAyABKAgSDgoGY29tbWl0GAQgASgFIoIBCgtCbGFtZUNvbW1pdBILCgNzaGEYASABKAkSDgoGYXV0aG9yGAIgASgJEhQKDGF1dGhvcl9lbWFpbBgDIAEoCRIvCgthdXRob3JfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHc3ViamVjdBgFIAEoCSJUChJSZWFkR2l0RmlsZVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhAKCHdvcmt0cmVlGAIgASgJEgwKBHBhdGgYAyABKAkSCwoDcmV2GAQgASgJIkMKE1JlYWRHaXRGaWxlUmVzcG9uc2USDgoGZXhpc3RzGAEgASgIEg4KBmJpbmFyeRgCIAEoCBIMCgR0ZXh0GAMgASgJIl4KDURpc2NhcmRCYWNrdXASCgoCaWQYASABKAkSDQoFZmlsZXMYAiABKAUSMgoIdW5iYWNrZWQYAyADKAsyIC50cml6YW5vLm5vZGUudjEuRGlzY2FyZEZpbGVOb3RlIi8KD0Rpc2NhcmRGaWxlTm90ZRIMCgRwYXRoGAEgASgJEg4KBnJlYXNvbhgCIAEoCSJAChlMaXN0RGlzY2FyZEJhY2t1cHNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCSJRChpMaXN0RGlzY2FyZEJhY2t1cHNSZXNwb25zZRIzCgdiYWNrdXBzGAEgAygLMiIudHJpemFuby5ub2RlLnYxLkRpc2NhcmRCYWNrdXBJbmZvIoMBChFEaXNjYXJkQmFja3VwSW5mbxIKCgJpZBgBIAEoCRIvCgtjcmVhdGVfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMQoFZmlsZXMYAyADKAsyIi50cml6YW5vLm5vZGUudjEuRGlzY2FyZEJhY2t1cEZpbGUiTQoRRGlzY2FyZEJhY2t1cEZpbGUSDAoEcGF0aBgBIAEoCRIqCgZjaGFuZ2UYAiABKA4yGi50cml6YW5vLm5vZGUudjEuR2l0Q2hhbmdlIjgKG1Jlc3RvcmVEaXNjYXJkQmFja3VwUmVxdWVzdBIKCgJpZBgBIAEoCRINCgVwYXRocxgCIAMoCSKPAQocUmVzdG9yZURpc2NhcmRCYWNrdXBSZXNwb25zZRIQCghyZXN0b3JlZBgBIAMoCRIxCgdza2lwcGVkGAIgAygLMiAudHJpemFuby5ub2RlLnYxLkRpc2NhcmRGaWxlTm90ZRIqCgZzdGF0dXMYAyABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzKu8BCglHaXRDaGFuZ2USGgoWR0lUX0NIQU5HRV9VTlNQRUNJRklFRBAAEhcKE0dJVF9DSEFOR0VfTU9ESUZJRUQQARIUChBHSVRfQ0hBTkdFX0FEREVEEAISFgoSR0lUX0NIQU5HRV9ERUxFVEVEEAMSFgoSR0lUX0NIQU5HRV9SRU5BTUVEEAQSFQoRR0lUX0NIQU5HRV9DT1BJRUQQBRIbChdHSVRfQ0hBTkdFX1RZUEVfQ0hBTkdFRBAGEhgKFEdJVF9DSEFOR0VfVU5UUkFDS0VEEAcSGQoVR0lUX0NIQU5HRV9DT05GTElDVEVEEAgqgQEKDEdpdERpZmZTY29wZRIeChpHSVRfRElGRl9TQ09QRV9VTlNQRUNJRklFRBAAEhkKFUdJVF9ESUZGX1NDT1BFX1NUQUdFRBABEhsKF0dJVF9ESUZGX1NDT1BFX1VOU1RBR0VEEAISGQoVR0lUX0RJRkZfU0NPUEVfQlJBTkNIEAMy3QwKCkdpdFNlcnZpY2USWwoMR2V0R2l0U3RhdHVzEiQudHJpemFuby5ub2RlLnYxLkdldEdpdFN0YXR1c1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuR2V0R2l0U3RhdHVzUmVzcG9uc2USVQoKR2V0R2l0RGlmZhIiLnRyaXphbm8ubm9kZS52MS5HZXRHaXREaWZmUmVxdWVzdBojLnRyaXphbm8ubm9kZS52MS5HZXRHaXREaWZmUmVzcG9uc2USWAoLTGlzdENvbW1pdHMSIy50cml6YW5vLm5vZGUudjEuTGlzdENvbW1pdHNSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLkxpc3RDb21taXRzUmVzcG9uc2USWwoMTGlzdEJyYW5jaGVzEiQudHJpemFuby5ub2RlLnYxLkxpc3RCcmFuY2hlc1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuTGlzdEJyYW5jaGVzUmVzcG9uc2USWwoMU3dpdGNoQnJhbmNoEiQudHJpemFuby5ub2RlLnYxLlN3aXRjaEJyYW5jaFJlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuU3dpdGNoQnJhbmNoUmVzcG9uc2USVQoKU3RhZ2VGaWxlcxIiLnRyaXphbm8ubm9kZS52MS5TdGFnZUZpbGVzUmVxdWVzdBojLnRyaXphbm8ubm9kZS52MS5TdGFnZUZpbGVzUmVzcG9uc2USWwoMVW5zdGFnZUZpbGVzEiQudHJpemFuby5ub2RlLnYxLlVuc3RhZ2VGaWxlc1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuVW5zdGFnZUZpbGVzUmVzcG9uc2USWwoMRGlzY2FyZEZpbGVzEiQudHJpemFuby5ub2RlLnYxLkRpc2NhcmRGaWxlc1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuRGlzY2FyZEZpbGVzUmVzcG9uc2USXgoNQ29tbWl0Q2hhbmdlcxIlLnRyaXphbm8ubm9kZS52MS5Db21taXRDaGFuZ2VzUmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5Db21taXRDaGFuZ2VzUmVzcG9uc2USVQoKUHVzaEJyYW5jaBIiLnRyaXphbm8ubm9kZS52MS5QdXNoQnJhbmNoUmVxdWVzdBojLnRyaXphbm8ubm9kZS52MS5QdXNoQnJhbmNoUmVzcG9uc2USXgoNTGlzdFdvcmt0cmVlcxIlLnRyaXphbm8ubm9kZS52MS5MaXN0V29ya3RyZWVzUmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5MaXN0V29ya3RyZWVzUmVzcG9uc2USYQoOUmVtb3ZlV29ya3RyZWUSJi50cml6YW5vLm5vZGUudjEuUmVtb3ZlV29ya3RyZWVSZXF1ZXN0GicudHJpemFuby5ub2RlLnYxLlJlbW92ZVdvcmt0cmVlUmVzcG9uc2USagoRR2V0R2l0RGlmZlN1bW1hcnkSKS50cml6YW5vLm5vZGUudjEuR2V0R2l0RGlmZlN1bW1hcnlSZXF1ZXN0GioudHJpemFuby5ub2RlLnYxLkdldEdpdERpZmZTdW1tYXJ5UmVzcG9uc2USUgoJQmxhbWVGaWxlEiEudHJpemFuby5ub2RlLnYxLkJsYW1lRmlsZVJlcXVlc3QaIi50cml6YW5vLm5vZGUudjEuQmxhbWVGaWxlUmVzcG9uc2USWAoLUmVhZEdpdEZpbGUSIy50cml6YW5vLm5vZGUudjEuUmVhZEdpdEZpbGVSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLlJlYWRHaXRGaWxlUmVzcG9uc2USbQoSTGlzdERpc2NhcmRCYWNrdXBzEioudHJpemFuby5ub2RlLnYxLkxpc3REaXNjYXJkQmFja3Vwc1JlcXVlc3QaKy50cml6YW5vLm5vZGUudjEuTGlzdERpc2NhcmRCYWNrdXBzUmVzcG9uc2UScwoUUmVzdG9yZURpc2NhcmRCYWNrdXASLC50cml6YW5vLm5vZGUudjEuUmVzdG9yZURpc2NhcmRCYWNrdXBSZXF1ZXN0Gi0udHJpemFuby5ub2RlLnYxLlJlc3RvcmVEaXNjYXJkQmFja3VwUmVzcG9uc2VCvQEKE2NvbS50cml6YW5vLm5vZGUudjFCCEdpdFByb3RvUAFaPmdpdGh1Yi5jb20vMW1vbGNodWFuL3RyaXphbm8vc2VydmVyL2dlbi90cml6YW5vL25vZGUvdjE7bm9kZXYxogIDVE5YqgIPVHJpemFuby5Ob2RlLlYxygIPVHJpemFub1xOb2RlXFYx4gIbVHJpemFub1xOb2RlXFYxXEdQQk1ldGFkYXRh6gIRVHJpemFubzo6Tm9kZTo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message trizano.node.v1.GitStatus
@@ -682,6 +682,15 @@ export type DiscardFilesResponse = Message<"trizano.node.v1.DiscardFilesResponse
    * @generated from field: trizano.node.v1.GitStatus status = 1;
    */
   status?: GitStatus | undefined;
+
+  /**
+   * The backup made before discarding. Unset when the node keeps no backups
+   * (NodeSettings.discard_backup_days is 0), when no file discarded changed,
+   * and from a node that does not back up at all.
+   *
+   * @generated from field: trizano.node.v1.DiscardBackup backup = 2;
+   */
+  backup?: DiscardBackup | undefined;
 };
 
 /**
@@ -1334,6 +1343,221 @@ export const ReadGitFileResponseSchema: GenMessage<ReadGitFileResponse> = /*@__P
   messageDesc(file_trizano_node_v1_git, 37);
 
 /**
+ * DiscardBackup is what DiscardFiles saved of the files it discarded.
+ *
+ * @generated from message trizano.node.v1.DiscardBackup
+ */
+export type DiscardBackup = Message<"trizano.node.v1.DiscardBackup"> & {
+  /**
+   * Empty when no file could be saved, all being in unbacked.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * How many files the backup holds.
+   *
+   * @generated from field: int32 files = 2;
+   */
+  files: number;
+
+  /**
+   * Files discarded and not saved.
+   *
+   * @generated from field: repeated trizano.node.v1.DiscardFileNote unbacked = 3;
+   */
+  unbacked: DiscardFileNote[];
+};
+
+/**
+ * Describes the message trizano.node.v1.DiscardBackup.
+ * Use `create(DiscardBackupSchema)` to create a new message.
+ */
+export const DiscardBackupSchema: GenMessage<DiscardBackup> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 38);
+
+/**
+ * DiscardFileNote tells why a file was left out.
+ *
+ * @generated from message trizano.node.v1.DiscardFileNote
+ */
+export type DiscardFileNote = Message<"trizano.node.v1.DiscardFileNote"> & {
+  /**
+   * Relative to GitStatus.root.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * Why, in words for the user: e.g. the file is over 10 MiB, or it was changed after it was discarded.
+   *
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.DiscardFileNote.
+ * Use `create(DiscardFileNoteSchema)` to create a new message.
+ */
+export const DiscardFileNoteSchema: GenMessage<DiscardFileNote> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 39);
+
+/**
+ * @generated from message trizano.node.v1.ListDiscardBackupsRequest
+ */
+export type ListDiscardBackupsRequest = Message<"trizano.node.v1.ListDiscardBackupsRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * As in the other requests: empty for the workspace's own work tree.
+   *
+   * @generated from field: string worktree = 2;
+   */
+  worktree: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.ListDiscardBackupsRequest.
+ * Use `create(ListDiscardBackupsRequestSchema)` to create a new message.
+ */
+export const ListDiscardBackupsRequestSchema: GenMessage<ListDiscardBackupsRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 40);
+
+/**
+ * @generated from message trizano.node.v1.ListDiscardBackupsResponse
+ */
+export type ListDiscardBackupsResponse = Message<"trizano.node.v1.ListDiscardBackupsResponse"> & {
+  /**
+   * @generated from field: repeated trizano.node.v1.DiscardBackupInfo backups = 1;
+   */
+  backups: DiscardBackupInfo[];
+};
+
+/**
+ * Describes the message trizano.node.v1.ListDiscardBackupsResponse.
+ * Use `create(ListDiscardBackupsResponseSchema)` to create a new message.
+ */
+export const ListDiscardBackupsResponseSchema: GenMessage<ListDiscardBackupsResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 41);
+
+/**
+ * @generated from message trizano.node.v1.DiscardBackupInfo
+ */
+export type DiscardBackupInfo = Message<"trizano.node.v1.DiscardBackupInfo"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp create_time = 2;
+   */
+  createTime?: Timestamp | undefined;
+
+  /**
+   * The files in path order.
+   *
+   * @generated from field: repeated trizano.node.v1.DiscardBackupFile files = 3;
+   */
+  files: DiscardBackupFile[];
+};
+
+/**
+ * Describes the message trizano.node.v1.DiscardBackupInfo.
+ * Use `create(DiscardBackupInfoSchema)` to create a new message.
+ */
+export const DiscardBackupInfoSchema: GenMessage<DiscardBackupInfo> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 42);
+
+/**
+ * @generated from message trizano.node.v1.DiscardBackupFile
+ */
+export type DiscardBackupFile = Message<"trizano.node.v1.DiscardBackupFile"> & {
+  /**
+   * Relative to GitStatus.root.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * What the file was before it was discarded: GIT_CHANGE_MODIFIED,
+   * GIT_CHANGE_ADDED for an untracked file, or GIT_CHANGE_DELETED.
+   *
+   * @generated from field: trizano.node.v1.GitChange change = 2;
+   */
+  change: GitChange;
+};
+
+/**
+ * Describes the message trizano.node.v1.DiscardBackupFile.
+ * Use `create(DiscardBackupFileSchema)` to create a new message.
+ */
+export const DiscardBackupFileSchema: GenMessage<DiscardBackupFile> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 43);
+
+/**
+ * @generated from message trizano.node.v1.RestoreDiscardBackupRequest
+ */
+export type RestoreDiscardBackupRequest = Message<"trizano.node.v1.RestoreDiscardBackupRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * Paths of the backup to restore; empty restores all of them.
+   *
+   * @generated from field: repeated string paths = 2;
+   */
+  paths: string[];
+};
+
+/**
+ * Describes the message trizano.node.v1.RestoreDiscardBackupRequest.
+ * Use `create(RestoreDiscardBackupRequestSchema)` to create a new message.
+ */
+export const RestoreDiscardBackupRequestSchema: GenMessage<RestoreDiscardBackupRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 44);
+
+/**
+ * @generated from message trizano.node.v1.RestoreDiscardBackupResponse
+ */
+export type RestoreDiscardBackupResponse = Message<"trizano.node.v1.RestoreDiscardBackupResponse"> & {
+  /**
+   * Paths put back.
+   *
+   * @generated from field: repeated string restored = 1;
+   */
+  restored: string[];
+
+  /**
+   * Paths left alone, each with the reason.
+   *
+   * @generated from field: repeated trizano.node.v1.DiscardFileNote skipped = 2;
+   */
+  skipped: DiscardFileNote[];
+
+  /**
+   * @generated from field: trizano.node.v1.GitStatus status = 3;
+   */
+  status?: GitStatus | undefined;
+};
+
+/**
+ * Describes the message trizano.node.v1.RestoreDiscardBackupResponse.
+ * Use `create(RestoreDiscardBackupResponseSchema)` to create a new message.
+ */
+export const RestoreDiscardBackupResponseSchema: GenMessage<RestoreDiscardBackupResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 45);
+
+/**
  * @generated from enum trizano.node.v1.GitChange
  */
 export enum GitChange {
@@ -1581,6 +1805,27 @@ export const GitService: GenService<{
     methodKind: "unary";
     input: typeof ReadGitFileRequestSchema;
     output: typeof ReadGitFileResponseSchema;
+  },
+  /**
+   * The backups DiscardFiles made of a work tree, the newest first.
+   *
+   * @generated from rpc trizano.node.v1.GitService.ListDiscardBackups
+   */
+  listDiscardBackups: {
+    methodKind: "unary";
+    input: typeof ListDiscardBackupsRequestSchema;
+    output: typeof ListDiscardBackupsResponseSchema;
+  },
+  /**
+   * Puts files of a backup back. Fails with NOT_FOUND for a backup that is
+   * gone (kept for NodeSettings.discard_backup_days).
+   *
+   * @generated from rpc trizano.node.v1.GitService.RestoreDiscardBackup
+   */
+  restoreDiscardBackup: {
+    methodKind: "unary";
+    input: typeof RestoreDiscardBackupRequestSchema;
+    output: typeof RestoreDiscardBackupResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_trizano_node_v1_git, 0);
