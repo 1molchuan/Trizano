@@ -27,6 +27,9 @@ type fleetSetting[T comparable] struct {
 	failure string
 	get     func(*nodev1.NodeSettings) T
 	put     func(*nodev1.NodeSettings, T)
+	// only, unless nil, says which machines have the setting at all, by their
+	// settings: the others are not counted nor written.
+	only func(*nodev1.NodeSettings) bool
 }
 
 // aligned is what a fleet asks of its settings.
@@ -44,11 +47,21 @@ func (p *page) settled() []*state.Node {
 	return slices.DeleteFunc(p.online(), func(n *state.Node) bool { return n.Settings.Get() == nil })
 }
 
+// nodes are the machines the setting is of, those online with their settings
+// loaded.
+func (f fleetSetting[T]) nodes() []*state.Node {
+	all := f.p.settled()
+	if f.only == nil {
+		return all
+	}
+	return slices.DeleteFunc(all, func(n *state.Node) bool { return !f.only(n.Settings.Get()) })
+}
+
 // common is the value most machines hold, the first machine's among equals.
 func (f fleetSetting[T]) common() T {
 	var best T
 	most := 0
-	nodes := f.p.settled()
+	nodes := f.nodes()
 	for _, n := range nodes {
 		v, count := f.of(n), 0
 		for _, x := range nodes {
@@ -78,7 +91,7 @@ func (f fleetSetting[T]) follow() func(*nodev1.NodeSettings) {
 func (f fleetSetting[T]) setAll(v T, done func(error)) {
 	old := f.common()
 	var followers []*state.Node
-	for _, n := range f.p.settled() {
+	for _, n := range f.nodes() {
 		if f.of(n) == old {
 			followers = append(followers, n)
 		}
@@ -149,7 +162,12 @@ func (f fleet) follow(p *page, n *state.Node, failure string) {
 // with the number of machines that have their own; it is not there with
 // fewer than two machines to differ.
 func (p *page) personalize(open *ui.Signal[bool], count func() int) {
-	ui.Show(func() bool { return len(p.settled()) > 1 }, func() {
+	p.personalizeAmong(p.settled, open, count)
+}
+
+// personalizeAmong is personalize for a setting of the machines nodes gives.
+func (p *page) personalizeAmong(nodes func() []*state.Node, open *ui.Signal[bool], count func() int) {
+	ui.Show(func() bool { return len(nodes()) > 1 }, func() {
 		ui.Button("").Label("个性化").Style(theme.Outline, p.xs()).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
 			ui.Text(func() string {
 				if n := count(); n > 0 {

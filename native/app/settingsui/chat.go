@@ -63,10 +63,10 @@ type titleEditor struct {
 func (p *page) autoTitle() {
 	on := fleetSetting[bool]{p, "无法保存标题设置",
 		func(ns *nodev1.NodeSettings) bool { return !ns.GetDisableAutoTitle() },
-		func(ns *nodev1.NodeSettings, v bool) { ns.DisableAutoTitle = !v }}
+		func(ns *nodev1.NodeSettings, v bool) { ns.DisableAutoTitle = !v }, nil}
 	text := fleetSetting[string]{p, "无法保存标题设置",
 		func(ns *nodev1.NodeSettings) string { return ns.GetTitleInstructions() },
-		func(ns *nodev1.NodeSettings, v string) { ns.TitleInstructions = v }}
+		func(ns *nodev1.NodeSettings, v string) { ns.TitleInstructions = v }, nil}
 	both := fleet{on, text}
 	open := ui.NewSignal(false)
 	count := func() int { return both.personal(p) }

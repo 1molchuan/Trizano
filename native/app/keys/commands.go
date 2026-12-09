@@ -77,6 +77,8 @@ type IdeActions struct {
 	// FocusOutline puts the keyboard in the outline, GoToHeading lists the
 	// open file's headings to go to.
 	FocusOutline, GoToHeading func()
+	// RestoreDiscarded opens the dialog to restore files discarded.
+	RestoreDiscarded func()
 }
 
 // ScriptSourceLabels name where a script comes from, as its badge.
@@ -112,6 +114,8 @@ func IdeCommands(ctx IdeContext) []IdeCommand {
 		{ID: "edit.redo", Menu: "edit", Group: 1, Title: "重做", Keys: "mod+shift+z", Disabled: noEditor, Run: editor("redo")},
 		{ID: "edit.find", Menu: "edit", Group: 2, Title: "查找", Keys: "mod+f", Keywords: []string{"find", "搜索"}, Disabled: noEditor, Run: editor("actions.find")},
 		{ID: "edit.replace", Menu: "edit", Group: 2, Title: "替换", Keys: replaceKeys, Keywords: []string{"replace"}, Disabled: noEditor, Run: editor("editor.action.startFindReplaceAction")},
+
+		{ID: "edit.restoreDiscarded", Menu: "edit", Group: 3, Title: "恢复已丢弃的文件…", Keywords: []string{"discard", "restore", "git", "撤销丢弃", "找回", "备份"}, Disabled: noWorkspace, Run: a.RestoreDiscarded},
 
 		{ID: "selection.selectAll", Menu: "selection", Group: 1, Title: "全选", Keys: "mod+a", Disabled: noEditor, Run: editor("editor.action.selectAll")},
 		{ID: "selection.nextMatch", Menu: "selection", Group: 2, Title: "选择下一个相同词", Keys: "mod+d", Disabled: noEditor, Run: editor("editor.action.addSelectionToNextFindMatch")},

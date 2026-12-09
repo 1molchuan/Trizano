@@ -108,6 +108,8 @@ type bench struct {
 	// and until it has been folded away for a while.
 	bodyHeight   *ui.Signal[float32]
 	panelMounted *ui.Signal[bool]
+	// restoring is the dialog of the files discarded, open.
+	restoring *ui.Signal[bool]
 }
 
 var (
@@ -122,7 +124,7 @@ var (
 // workbench makes the IDE window on a workspace of a node.
 func (w *window) workbench(node, wsName string) {
 	b := &bench{window: w, node: node, wsName: wsName, wsKey: layout.WsKey(node, wsName),
-		cursor: ui.NewSignal(Location{}), sidebarLive: ui.NewSignal(0.0), auxLive: ui.NewSignal(0.0), panelLive: ui.NewSignal(0.0), bodyHeight: ui.NewSignal(float32(0)), panelMounted: ui.NewSignal(false), creating: ui.NewSignal[*string](nil)}
+		cursor: ui.NewSignal(Location{}), sidebarLive: ui.NewSignal(0.0), auxLive: ui.NewSignal(0.0), panelLive: ui.NewSignal(0.0), bodyHeight: ui.NewSignal(float32(0)), panelMounted: ui.NewSignal(false), creating: ui.NewSignal[*string](nil), restoring: ui.NewSignal(false)}
 	b.place = ui.NewMemo(func() Place {
 		p, _ := PlaceOf(w.n.Current())
 		return p
@@ -204,6 +206,7 @@ func (w *window) workbench(node, wsName string) {
 		b.auxSide()
 	})
 	ui.DialogBase(b.outline.picking, b.outline.dialog)
+	b.restoreDialog()
 	ui.Show(w.set.IDEStatusBarVisible.Get, func() { w.statusBar(b.statusItems) })
 }
 
