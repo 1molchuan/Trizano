@@ -4,7 +4,9 @@ package desktop
 
 import (
 	"math"
+	"os"
 	"runtime"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -14,8 +16,11 @@ import (
 // the GPU's buffers and textures follows.
 type windowReport struct {
 	// Renderer is what MyGo draws native UI with on this system; the report's
-	// mygoLog tells whether it gave up the GPU for the CPU.
-	Renderer string `json:"renderer"`
+	// mygoLog tells whether it gave up the GPU for the CPU. Env are MyGo's
+	// switches set in the environment: MYGO_GPU=0 draws on the CPU, without a
+	// device, which a report of each tells the GPU's share by.
+	Renderer string            `json:"renderer"`
+	Env      map[string]string `json:"env,omitempty"`
 	// Content is the client area, in DIPs of the display it is the most on, whose
 	// Scale makes it Pixels; the GPU's back buffers are that large. Zoom is the
 	// content's own (ui's SetZoom).
@@ -47,10 +52,18 @@ func reportWindow(c *ui.Context, w *mygo.Window) windowReport {
 	ts := c.TextSystem()
 	m, cl := ts.MaskAtlas, ts.ColorAtlas
 	r := windowReport{
-		Renderer: renderers[runtime.GOOS], Content: w.ContentBounds(), Zoom: c.Zoom(), Displays: mygo.Screen.Displays(),
+		Renderer: renderers[runtime.GOOS], Env: map[string]string{}, Content: w.ContentBounds(), Zoom: c.Zoom(), Displays: mygo.Screen.Displays(),
 		MaskAtlas: atlas{m.W, m.H, m.W * m.H * m.BPP}, ColorAtlas: atlas{cl.W, cl.H, cl.W * cl.H * cl.BPP},
 	}
 	r.Scale, r.Pixels = pixelsOn(r.Content, r.Displays)
+	for _, kv := range os.Environ() {
+		if k, v, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "MYGO_") {
+			r.Env[k] = v
+		}
+	}
+	if r.Env["MYGO_GPU"] == "0" {
+		r.Renderer = "the CPU (MYGO_GPU=0)"
+	}
 	return r
 }
 
