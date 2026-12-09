@@ -225,9 +225,14 @@ func (x *ListDirectoryResponse) GetTruncated() bool {
 }
 
 type ReadFileRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
-	Path          string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Path      string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	// Decode the file as this encoding, as for "reopen with encoding". Empty:
+	// the node finds the encoding out (a byte order mark, else valid UTF-8, else
+	// the best fit of GB18030, Big5 and Shift JIS, else Latin-1). Anything not
+	// listed above is INVALID_ARGUMENT.
+	Encoding      string `protobuf:"bytes,3,opt,name=encoding,proto3" json:"encoding,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -276,6 +281,13 @@ func (x *ReadFileRequest) GetPath() string {
 	return ""
 }
 
+func (x *ReadFileRequest) GetEncoding() string {
+	if x != nil {
+		return x.Encoding
+	}
+	return ""
+}
+
 type ReadFileResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	File  *FileInfo              `protobuf:"bytes,1,opt,name=file,proto3" json:"file,omitempty"`
@@ -289,7 +301,14 @@ type ReadFileResponse struct {
 	Truncated bool `protobuf:"varint,5,opt,name=truncated,proto3" json:"truncated,omitempty"`
 	// Lowercase hex SHA-256 of the file's bytes; empty for a binary file and
 	// for one longer than text.
-	Sha256        string `protobuf:"bytes,6,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	Sha256 string `protobuf:"bytes,6,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	// The encoding text was decoded from; empty for a binary file. Clients
+	// that do not know this field get the text decoded all the same, and save
+	// it back in the encoding the file has.
+	Encoding string `protobuf:"bytes,7,opt,name=encoding,proto3" json:"encoding,omitempty"`
+	// Some bytes were not valid in encoding and text has replacement characters
+	// (U+FFFD) in their place; saving would lose them.
+	Lossy         bool `protobuf:"varint,8,opt,name=lossy,proto3" json:"lossy,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -366,17 +385,37 @@ func (x *ReadFileResponse) GetSha256() string {
 	return ""
 }
 
+func (x *ReadFileResponse) GetEncoding() string {
+	if x != nil {
+		return x.Encoding
+	}
+	return ""
+}
+
+func (x *ReadFileResponse) GetLossy() bool {
+	if x != nil {
+		return x.Lossy
+	}
+	return false
+}
+
 type WriteFileRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	Path      string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
-	// The file's whole new text, written as UTF-8.
+	// The file's whole new text.
 	Text string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
 	// The sha256 ReadFile or WriteFile last gave for the file; empty for a file
 	// that is to be created and must not exist yet.
 	ExpectedSha256 string `protobuf:"bytes,4,opt,name=expected_sha256,json=expectedSha256,proto3" json:"expected_sha256,omitempty"`
 	// Write over whatever is on disk; expected_sha256 is then not checked.
-	Force         bool `protobuf:"varint,5,opt,name=force,proto3" json:"force,omitempty"`
+	Force bool `protobuf:"varint,5,opt,name=force,proto3" json:"force,omitempty"`
+	// Write the file in this encoding. Empty: keep the encoding the file on disk
+	// has now (found out anew), or UTF-8 without a byte order mark for a file
+	// that does not exist. A character the encoding cannot hold is
+	// INVALID_ARGUMENT, naming the first one and where it is; the file is not
+	// touched.
+	Encoding      string `protobuf:"bytes,6,opt,name=encoding,proto3" json:"encoding,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -444,6 +483,13 @@ func (x *WriteFileRequest) GetForce() bool {
 		return x.Force
 	}
 	return false
+}
+
+func (x *WriteFileRequest) GetEncoding() string {
+	if x != nil {
+		return x.Encoding
+	}
+	return ""
 }
 
 type WriteFileResponse struct {
@@ -1248,23 +1294,27 @@ const file_trizano_node_v1_file_proto_rawDesc = "" +
 	"\x15ListDirectoryResponse\x127\n" +
 	"\tdirectory\x18\x01 \x01(\v2\x19.trizano.node.v1.FileInfoR\tdirectory\x123\n" +
 	"\aentries\x18\x02 \x03(\v2\x19.trizano.node.v1.FileInfoR\aentries\x12\x1c\n" +
-	"\ttruncated\x18\x03 \x01(\bR\ttruncated\"C\n" +
+	"\ttruncated\x18\x03 \x01(\bR\ttruncated\"_\n" +
 	"\x0fReadFileRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\"\xc0\x01\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1a\n" +
+	"\bencoding\x18\x03 \x01(\tR\bencoding\"\xf2\x01\n" +
 	"\x10ReadFileResponse\x12-\n" +
 	"\x04file\x18\x01 \x01(\v2\x19.trizano.node.v1.FileInfoR\x04file\x12\x1b\n" +
 	"\tmime_type\x18\x02 \x01(\tR\bmimeType\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12\x16\n" +
 	"\x06binary\x18\x04 \x01(\bR\x06binary\x12\x1c\n" +
 	"\ttruncated\x18\x05 \x01(\bR\ttruncated\x12\x16\n" +
-	"\x06sha256\x18\x06 \x01(\tR\x06sha256\"\x97\x01\n" +
+	"\x06sha256\x18\x06 \x01(\tR\x06sha256\x12\x1a\n" +
+	"\bencoding\x18\a \x01(\tR\bencoding\x12\x14\n" +
+	"\x05lossy\x18\b \x01(\bR\x05lossy\"\xb3\x01\n" +
 	"\x10WriteFileRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12'\n" +
 	"\x0fexpected_sha256\x18\x04 \x01(\tR\x0eexpectedSha256\x12\x14\n" +
-	"\x05force\x18\x05 \x01(\bR\x05force\"Z\n" +
+	"\x05force\x18\x05 \x01(\bR\x05force\x12\x1a\n" +
+	"\bencoding\x18\x06 \x01(\tR\bencoding\"Z\n" +
 	"\x11WriteFileResponse\x12-\n" +
 	"\x04file\x18\x01 \x01(\v2\x19.trizano.node.v1.FileInfoR\x04file\x12\x16\n" +
 	"\x06sha256\x18\x02 \x01(\tR\x06sha256\"-\n" +

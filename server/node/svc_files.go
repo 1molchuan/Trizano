@@ -36,7 +36,7 @@ func (s fileService) ReadFile(ctx context.Context, req *nodev1.ReadFileRequest) 
 	if err != nil {
 		return nil, err
 	}
-	return files.Read(dir, req.Path)
+	return files.Read(dir, req.Path, req.Encoding)
 }
 
 func (s fileService) WriteFile(ctx context.Context, req *nodev1.WriteFileRequest) (*nodev1.WriteFileResponse, error) {
@@ -44,7 +44,7 @@ func (s fileService) WriteFile(ctx context.Context, req *nodev1.WriteFileRequest
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.n.review.WriteFile(ctx, req.Workspace, dir, req.Path, req.Text, req.ExpectedSha256, req.Force)
+	res, err := s.n.review.WriteFile(ctx, req.Workspace, dir, req.Path, req.Text, req.Encoding, req.ExpectedSha256, req.Force)
 	if err != nil {
 		return nil, err
 	}

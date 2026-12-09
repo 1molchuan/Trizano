@@ -203,9 +203,13 @@ func markIgnored(abs string, entries []*nodev1.FileInfo) {
 	}
 }
 
-// Read reads a file of the workspace at dir: its text, or only what it is
-// when it is binary.
-func Read(dir, path string) (*nodev1.ReadFileResponse, error) {
+// Read reads a file of the workspace at dir: its text in UTF-8, or only what
+// it is when it is binary. The text is decoded as encoding, or as the encoding
+// found out when that is empty.
+func Read(dir, path, encoding string) (*nodev1.ReadFileResponse, error) {
+	if err := validEncoding(encoding); err != nil {
+		return nil, err
+	}
 	root, rel, err := openRoot(dir, path)
 	if err != nil {
 		return nil, err
@@ -230,8 +234,8 @@ func Read(dir, path string) (*nodev1.ReadFileResponse, error) {
 	}
 	res.Truncated = res.File.Size > int64(len(head))
 	res.MimeType = mimeType(rel, head)
-	if res.Binary = isBinary(head, res.Truncated); !res.Binary {
-		res.Text = string(trimCut(head, res.Truncated))
+	if res.Binary = IsBinary(head); !res.Binary {
+		res.Text, _, res.Lossy, res.Encoding = decode(head, encoding, !res.Truncated)
 		if !res.Truncated {
 			res.Sha256 = SHA256(head)
 		}
@@ -241,16 +245,21 @@ func Read(dir, path string) (*nodev1.ReadFileResponse, error) {
 
 // Write writes text to path in the workspace at dir via a temporary file and
 // rename, creating parent directories as needed and keeping the file's
-// existing permission bits. Unless force is true, expectedSHA must match the
-// file's current SHA-256 (empty when creating a new file).
-func Write(dir, path, text, expectedSHA string, force bool) (*nodev1.WriteFileResponse, error) {
+// existing permission bits. The file is written in encoding, or in the one it
+// is in when that is empty (UTF-8 for a new file). Unless force is true,
+// expectedSHA must match the file's current SHA-256 (empty when creating a
+// new file). It also returns the bytes written.
+func Write(dir, path, text, encoding, expectedSHA string, force bool) (*nodev1.WriteFileResponse, []byte, error) {
+	if err := validEncoding(encoding); err != nil {
+		return nil, nil, err
+	}
 	root, rel, err := openRoot(dir, path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer root.Close()
 	if rel == "." {
-		return nil, connect.NewError(connect.CodeInvalidArgument, "文件路径不能为空")
+		return nil, nil, connect.NewError(connect.CodeInvalidArgument, "文件路径不能为空")
 	}
 
 	perm := fs.FileMode(0o644)
@@ -258,45 +267,67 @@ func Write(dir, path, text, expectedSHA string, force bool) (*nodev1.WriteFileRe
 	info, err := root.Stat(rel)
 	if err == nil {
 		if info.IsDir() {
-			return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 是目录", slash(rel))
+			return nil, nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 是目录", slash(rel))
 		}
 		if !info.Mode().IsRegular() {
-			return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 不是普通文件", slash(rel))
+			return nil, nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 不是普通文件", slash(rel))
 		}
 		existed = true
 		perm = info.Mode().Perm()
 		if !force {
 			if expectedSHA == "" {
-				return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 已存在", slash(rel))
+				return nil, nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 已存在", slash(rel))
 			}
 			cur, err := root.ReadFile(rel)
 			if err != nil {
-				return nil, fileError(err)
+				return nil, nil, fileError(err)
 			}
 			if SHA256(cur) != expectedSHA {
-				return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 已被修改，请重新加载", slash(rel))
+				return nil, nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 已被修改，请重新加载", slash(rel))
+			}
+		}
+		if encoding == "" {
+			if encoding, err = diskEncoding(root, rel); err != nil {
+				return nil, nil, err
 			}
 		}
 	} else if errors.Is(err, fs.ErrNotExist) {
 		if !force && expectedSHA != "" {
-			return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 已不存在", slash(rel))
+			return nil, nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 已不存在", slash(rel))
 		}
 	} else {
-		return nil, fileError(err)
+		return nil, nil, fileError(err)
 	}
 
-	data := []byte(text)
+	data, err := Encode(text, cmp.Or(encoding, UTF8))
+	if err != nil {
+		return nil, nil, err
+	}
 	if err := WriteBytes(root, rel, data, perm, existed); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	l, err := root.Lstat(rel)
 	if err != nil {
-		return nil, fileError(err)
+		return nil, nil, fileError(err)
 	}
 	return &nodev1.WriteFileResponse{
 		File:   describe(root, rel, l),
 		Sha256: SHA256(data),
-	}, nil
+	}, data, nil
+}
+
+// diskEncoding is the encoding of the file at rel, found out from its start.
+func diskEncoding(root *os.Root, rel string) (string, error) {
+	f, err := root.Open(rel)
+	if err != nil {
+		return "", fileError(err)
+	}
+	defer f.Close()
+	head, err := io.ReadAll(io.LimitReader(f, maxText))
+	if err != nil {
+		return "", fileError(err)
+	}
+	return Detect(head, len(head) < maxText), nil
 }
 
 // WriteBytes atomically writes data to rel inside root, creating parent

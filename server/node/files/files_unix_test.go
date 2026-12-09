@@ -17,7 +17,7 @@ func TestFIFO(t *testing.T) {
 	if err := syscall.Mkfifo(filepath.Join(dir, "pipe"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Read(dir, "pipe"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+	if _, err := Read(dir, "pipe", ""); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Errorf("Read(pipe): %v", err)
 	}
 	if _, err := List(dir, "pipe"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
@@ -31,11 +31,11 @@ func TestWritePreservesMode(t *testing.T) {
 	if err := os.Chmod(p, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r, err := Read(dir, "run.sh")
+	r, err := Read(dir, "run.sh", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Write(dir, "run.sh", "#!/bin/sh\necho bye\n", r.Sha256, false); err != nil {
+	if _, _, err := Write(dir, "run.sh", "#!/bin/sh\necho bye\n", "", r.Sha256, false); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(p)

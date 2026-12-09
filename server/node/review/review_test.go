@@ -427,11 +427,11 @@ func TestWriteFileBaselineRule(t *testing.T) {
 	}
 
 	// 1. Clean file saved via WriteFile -> baseline moves with it, not listed.
-	cleanRead, err := files.Read(dir, "clean.txt")
+	cleanRead, err := files.Read(dir, "clean.txt", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mgr.WriteFile(ctx, "workspaces/w1", dir, "clean.txt", "user edit\n", cleanRead.Sha256, false); err != nil {
+	if _, err := mgr.WriteFile(ctx, "workspaces/w1", dir, "clean.txt", "user edit\n", "", cleanRead.Sha256, false); err != nil {
 		t.Fatal(err)
 	}
 	rev, err := mgr.GetReview(ctx, "workspaces/w1", dir)
@@ -444,11 +444,11 @@ func TestWriteFileBaselineRule(t *testing.T) {
 
 	// 2. Pending file (modified externally first) saved via WriteFile -> baseline stays at "base\n".
 	writeDisk(t, dir, "pending.txt", "agent edit\n")
-	pendingRead, err := files.Read(dir, "pending.txt")
+	pendingRead, err := files.Read(dir, "pending.txt", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := mgr.WriteFile(ctx, "workspaces/w1", dir, "pending.txt", "agent + user edit\n", pendingRead.Sha256, false); err != nil {
+	if _, err := mgr.WriteFile(ctx, "workspaces/w1", dir, "pending.txt", "agent + user edit\n", "", pendingRead.Sha256, false); err != nil {
 		t.Fatal(err)
 	}
 	rev, err = mgr.GetReview(ctx, "workspaces/w1", dir)

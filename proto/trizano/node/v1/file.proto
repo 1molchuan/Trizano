@@ -68,9 +68,21 @@ message ListDirectoryResponse {
   bool truncated = 3;
 }
 
+// The encodings of text files, as ReadFileRequest.encoding,
+// ReadFileResponse.encoding and WriteFileRequest.encoding name them: "utf-8",
+// "utf-8-bom", "utf-16le", "utf-16be" (both with a byte order mark), "gb18030"
+// (which includes GBK), "big5", "shift-jis" and "latin-1" (ISO-8859-1). Text in
+// the messages of this service is always UTF-8; the node converts to and from
+// the encoding of the file on disk. sha256 is always that of the bytes on disk.
+
 message ReadFileRequest {
   string workspace = 1;
   string path = 2;
+  // Decode the file as this encoding, as for "reopen with encoding". Empty:
+  // the node finds the encoding out (a byte order mark, else valid UTF-8, else
+  // the best fit of GB18030, Big5 and Shift JIS, else Latin-1). Anything not
+  // listed above is INVALID_ARGUMENT.
+  string encoding = 3;
 }
 
 message ReadFileResponse {
@@ -86,18 +98,31 @@ message ReadFileResponse {
   // Lowercase hex SHA-256 of the file's bytes; empty for a binary file and
   // for one longer than text.
   string sha256 = 6;
+  // The encoding text was decoded from; empty for a binary file. Clients
+  // that do not know this field get the text decoded all the same, and save
+  // it back in the encoding the file has.
+  string encoding = 7;
+  // Some bytes were not valid in encoding and text has replacement characters
+  // (U+FFFD) in their place; saving would lose them.
+  bool lossy = 8;
 }
 
 message WriteFileRequest {
   string workspace = 1;
   string path = 2;
-  // The file's whole new text, written as UTF-8.
+  // The file's whole new text.
   string text = 3;
   // The sha256 ReadFile or WriteFile last gave for the file; empty for a file
   // that is to be created and must not exist yet.
   string expected_sha256 = 4;
   // Write over whatever is on disk; expected_sha256 is then not checked.
   bool force = 5;
+  // Write the file in this encoding. Empty: keep the encoding the file on disk
+  // has now (found out anew), or UTF-8 without a byte order mark for a file
+  // that does not exist. A character the encoding cannot hold is
+  // INVALID_ARGUMENT, naming the first one and where it is; the file is not
+  // touched.
+  string encoding = 6;
 }
 
 message WriteFileResponse {
