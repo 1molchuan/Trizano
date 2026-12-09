@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
 import { cleanup, enrollment, entries, mock, pairing, pb, proxy } from "./requests.mjs";
@@ -43,6 +44,25 @@ const editorScenes = [
       await d.page.keyboard.type("greeting");
     },
   },
+  {
+    name: "editor-complete",
+    title: "编辑器：单词补全菜单",
+    path: "src/main.go",
+    // A new line below the first, and two letters of words the file holds: the menu below the caret.
+    then: async (d) => {
+      await d.page.keyboard.press("Control+Home");
+      await d.page.keyboard.press("End");
+      await d.page.keyboard.press("Enter");
+      await d.page.keyboard.type("Ar");
+      await d.still();
+    },
+  },
+  // A file of each language the native editor tokenizes itself (fixture/langsamples).
+  ...JSON.parse(readFileSync(new URL("../../fixture/langsamples/index.json", import.meta.url), "utf8")).map((f) => ({
+    name: `lang-${f.id}`,
+    title: `编辑器：${f.title ?? `${f.id} 的语法高亮`}`,
+    path: f.path,
+  })),
 ].map((e) => ({
   name: e.name,
   title: e.title,

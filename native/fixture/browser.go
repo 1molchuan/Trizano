@@ -252,6 +252,8 @@ func (b *Browsers) serve(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	// As the terminals' (Shells.serve).
+	defer ws.CloseNow()
 	ctx := context.Background()
 	start := new(nodev1.AttachTabRequest)
 	_, data, err := ws.Read(ctx)
@@ -274,6 +276,7 @@ func (b *Browsers) serve(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		b.mu.Lock()
 		t.peers = slices.DeleteFunc(t.peers, func(o *tabPeer) bool { return o == p })
+		close(p.out)
 		b.mu.Unlock()
 	}()
 	for {

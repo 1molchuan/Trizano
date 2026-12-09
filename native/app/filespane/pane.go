@@ -7,6 +7,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/dnd"
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
@@ -135,6 +136,8 @@ func (f *Files) newPane(p panes.Props) *pane {
 	pn.watchRefreshes()
 	// A tree and a width that change shape drop the floating tree.
 	ui.Watch(pn.narrow.Get, func(bool, bool) { pn.floatingOn.Set(false) })
+	// The pane and its tree's rows take files dropped on them.
+	ui.OnCleanup(func() { dnd.Forget(pn.c) })
 	return pn
 }
 

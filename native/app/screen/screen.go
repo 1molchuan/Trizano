@@ -25,8 +25,40 @@ func awayOf(c *ui.Context) *ui.Signal[bool] {
 	defer awayMu.Unlock()
 	if _, ok := aways[c]; !ok {
 		aways[c] = ui.NewSignal(false)
+		OnClose(c, func() {
+			awayMu.Lock()
+			defer awayMu.Unlock()
+			delete(aways, c)
+		})
 	}
 	return aways[c]
+}
+
+var (
+	closeMu sync.Mutex
+	// closers are what each window's tables do as it closes.
+	closers = map[*ui.Context][]func(){}
+)
+
+// OnClose has fn run as the window of c closes (Close): what keeps something
+// for each window, by its context, lets go of the window's then.
+func OnClose(c *ui.Context, fn func()) {
+	closeMu.Lock()
+	defer closeMu.Unlock()
+	closers[c] = append(closers[c], fn)
+}
+
+// Close says the window of c closed, and runs what OnClose was given for it.
+// The view of a window that comes and goes, as a terminal's own, calls it in
+// a cleanup at its top; the program's first window lasts as long as it does.
+func Close(c *ui.Context) {
+	closeMu.Lock()
+	fns := closers[c]
+	delete(closers, c)
+	closeMu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
 }
 
 // SetAway tells that the desktop's shell has hidden the window of c, as

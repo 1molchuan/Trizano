@@ -28,6 +28,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/state"
 )
 
@@ -190,7 +191,7 @@ func (r Route) String() string {
 type Nav struct{ r *ui.Router }
 
 // routers are the windows' histories, by their contexts. A window's lasts
-// as long as the program, through signing out and in again, so that it
+// as long as the window, through signing out and in again, so that it
 // comes back where it was.
 var routers = map[*ui.Context]*Nav{}
 
@@ -204,6 +205,7 @@ func Use() *Nav {
 		// The web's pages come at once.
 		n.r.Transition = ui.PageNone
 		routers[c] = n
+		screen.OnClose(c, func() { delete(routers, c) })
 	}
 	return n
 }

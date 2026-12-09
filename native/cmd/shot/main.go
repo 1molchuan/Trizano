@@ -12,7 +12,8 @@
 // no page holds it yet: -review shows it in review, -find with its find bar.
 // -connect draws the pairing screen instead, and -pair that screen with the
 // code of a pairing with a hub it runs for the purpose. -markdown draws every
-// kind of element of Markdown (markdown.md).
+// kind of element of Markdown (markdown.md), and -diagram one of the sample
+// diagrams.
 package main
 
 import (
@@ -66,6 +67,7 @@ func main() {
 	accent := flag.String("accent", "", "a custom accent color, #rrggbb")
 	pairing := flag.Bool("connect", false, "the pairing screen")
 	md := flag.Bool("markdown", false, "every kind of element of Markdown, as markdown.md has them")
+	diagram := flag.String("diagram", "", "a sample diagram of fixture.Diagrams, as flowchart, drawn as a reply holds it")
 	pair := flag.Bool("pair", false, "the pairing screen showing a code")
 	file := flag.String("editor", "", "a file of the sample workspace trizano, as src/server.go, in the editor alone")
 	review := flag.Bool("review", false, "with -editor, the file in review")
@@ -107,6 +109,10 @@ func main() {
 		m = state.New()
 		if *file != "" {
 			active = editorShot(m, *file, *review)
+			return
+		}
+		if *diagram != "" {
+			diagramPage(m, fixture.NewInstant(m), *diagram)
 			return
 		}
 		if *md {
@@ -200,6 +206,18 @@ func main() {
 			}
 			tt.Frame()
 		}
+	}
+	// The diagram is laid out as the frames go, apart from them, and again
+	// where the appearance has changed since it was first: a moment for that.
+	if *diagram != "" {
+		time.Sleep(pairWait / 20)
+		tt.Frame()
+	}
+	for deadline := time.Now().Add(pairWait); *diagram != "" && !tt.HasText("放大查看") && !tt.HasText("渲染失败"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			log.Fatalf("no diagram: %q", tt.Texts())
+		}
+		tt.Frame()
 	}
 	if *find {
 		tt.Advance(time.Second)

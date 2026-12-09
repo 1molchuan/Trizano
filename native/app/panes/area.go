@@ -11,6 +11,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/overlay"
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/titlebar"
 	"github.com/1molchuan/trizano/native/state"
@@ -356,6 +357,7 @@ func foldSidebar(c *ui.Context, scope string, sb Sidebar, on, phone func() bool)
 	if !ok {
 		f = &fold{showing: map[string]bool{}, unfold: func() {}}
 		folds[c] = f
+		screen.OnClose(c, func() { delete(folds, c) })
 	}
 	ui.Watch(sb.Open, func(open, _ bool) {
 		if open {

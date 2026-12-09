@@ -1,0 +1,8 @@
+// Brackets take a color by how deep they nest.
+export function build(items: Array<{ id: number; tags: string[] }>) {
+  const index = new Map(items.map((item) => [item.id, { tags: [...item.tags] }]));
+  if (index.size > 0 && (index.get(1)?.tags ?? []).length > 0) {
+    console.log("(not a bracket)", [[[[[[[1]]]]]]]);
+  }
+  return ((((index))));
+}

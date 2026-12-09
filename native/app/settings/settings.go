@@ -66,6 +66,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/store"
 )
 
@@ -346,14 +347,15 @@ var (
 )
 
 // Use returns the settings of the window whose view is being made, loading
-// them from the device's store the first time. Windows are few and last as
-// long as the program, so none is dropped.
+// them from the device's store the first time, and dropped as the window
+// closes.
 func Use() *Settings {
 	windowsMu.Lock()
 	defer windowsMu.Unlock()
 	c := ui.Current()
 	if _, ok := windows[c]; !ok {
 		windows[c] = New(store.Use())
+		screen.OnClose(c, func() { windowsMu.Lock(); delete(windows, c); windowsMu.Unlock() })
 	}
 	return windows[c]
 }

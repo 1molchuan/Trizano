@@ -707,11 +707,15 @@ func (s scope) Do(fn func(ctx context.Context) error, done func(err error)) func
 				case err != nil:
 					s.a.m.Report(err)
 				}
+				cancel()
 			})
 		}()
 		return cancel
 	}
 	err := fn(ctx)
+	// The call is over, as a hub's ends: its context leaves the component's,
+	// which would hold it as long as the component lives.
+	cancel()
 	switch {
 	case s.a.m.Epoch.Peek() != epoch:
 		// The answer signed the model out: it goes nowhere.

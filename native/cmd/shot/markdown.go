@@ -3,6 +3,7 @@ package main
 import (
 	_ "embed"
 	"fmt"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -11,6 +12,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
+	"github.com/1molchuan/trizano/native/fixture"
 	"github.com/1molchuan/trizano/native/state"
 )
 
@@ -43,4 +45,15 @@ func markdownPage(m *state.App, act state.Actions) {
 	})
 	toast.Viewport()
 	toast.Host()
+}
+
+// diagramPage shows the sample diagram called name as a reply holds it:
+// -diagram.
+func diagramPage(m *state.App, act state.Actions, name string) {
+	i := slices.IndexFunc(fixture.Diagrams, func(d fixture.Diagram) bool { return d.Name == name })
+	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(16, 12)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(theme.ChatMax)).Children(func() {
+			markdown.View("```mermaid\n"+fixture.Diagrams[i].Source+"\n```", &markdown.Options{App: m, Act: act})
+		})
+	})
 }

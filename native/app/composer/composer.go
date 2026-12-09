@@ -330,7 +330,12 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 			})
 			k.footer(slots, set)
 		})
-		frame.ObserveInput(observe(touch)).OnTouch(k.fingers(touch)).
+		// MyGo keeps an element's OnTouch handler after the element went,
+		// until its node is reused by another that hears fingers: the
+		// handler reaches the composer only while it shows.
+		fingers := k.fingers(touch)
+		ui.OnCleanup(func() { fingers = nil })
+		frame.ObserveInput(observe(touch)).OnTouch(func(t ui.Touch) { fingers(t) }).
 			OnFileDragOver(func(in bool) { over.Set(dropWords(in, "松开以添加图片或文件")) }).
 			OnFileDrop(func(paths []string) {
 				over.Set("")

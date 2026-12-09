@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.20)
+# Build the demo app.
+project(demo LANGUAGES CXX)
+
+option(WITH_TESTS "Build the tests" ON)
+set(SOURCES src/main.cpp src/util.cpp)
+add_executable(app ${SOURCES})
+target_link_libraries(app PRIVATE fmt::fmt)
+
+if(WITH_TESTS AND NOT WIN32)
+  enable_testing()
+  message(STATUS "tests on: ${CMAKE_BUILD_TYPE}")
+endif()

@@ -53,6 +53,9 @@ func (pn *pane) tree() {
 	f, wk := pn.f, pn.wsKey
 	v := f.of(wk)
 	ws := func() string { return pn.p.Workspace.Get().GetName() }
+	// Its rows take files dropped on them, and may go before the pane does,
+	// as the IDE shows another view.
+	ui.OnCleanup(func() { dnd.Forget(pn.c) })
 	// Folders listed before the pane was last open may have changed since.
 	ui.Watch(func() int { return 0 }, func(int, int) { f.expire(wk) })
 	// The open folders are listed, and again as a refresh asks.

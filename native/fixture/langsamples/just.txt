@@ -1,0 +1,18 @@
+# Recipes of the demo app
+set shell := ["bash", "-cu"]
+version := "1.2.0"
+export RUST_LOG := "info"
+
+# build the app
+build target="release":
+    cargo build --{{target}}
+    echo "built {{version}}"
+
+[private]
+@test +args='':
+    cargo test {{args}}
+
+deploy: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    scp target/app host:/opt/app

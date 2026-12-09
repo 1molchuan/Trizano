@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/store"
 )
 
@@ -213,8 +214,8 @@ var (
 )
 
 // UsePanes returns the panes of the window whose view is being made; the first
-// call of a window makes them, with its closeModel. Windows are few and last
-// as long as the program, so none is dropped.
+// call of a window makes them, with its closeModel, and they are dropped as
+// the window closes.
 func UsePanes(closeModel func(wsKey, path string)) *Panes {
 	panesMu.Lock()
 	defer panesMu.Unlock()
@@ -222,6 +223,7 @@ func UsePanes(closeModel func(wsKey, path string)) *Panes {
 	if _, ok := panes[c]; !ok {
 		panes[c] = NewPanes(store.Use(), afterOf(), closeModel)
 		onPageHide(panes[c].Flush)
+		screen.OnClose(c, func() { panesMu.Lock(); delete(panes, c); panesMu.Unlock() })
 	}
 	return panes[c]
 }
