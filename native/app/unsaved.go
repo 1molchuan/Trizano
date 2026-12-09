@@ -22,11 +22,12 @@ func unsaved(dirty bool) {
 // serveSaveAll gives the shell what saves every file with unsaved edits, for
 // the quit that is to save them first.
 func serveSaveAll(m *state.App) {
-	if appshell.Current == nil {
+	sh := appshell.Current
+	if sh == nil {
 		return
 	}
-	appshell.Current.SetSaveAll(func(done func([]string)) {
+	sh.SetSaveAll(func(done func([]string)) {
 		editor.For(m).SaveAll(func(left []string, _ error) { done(left) })
 	})
-	ui.OnCleanup(func() { appshell.Current.SetSaveAll(nil) })
+	ui.OnCleanup(func() { sh.SetSaveAll(nil) })
 }

@@ -36,9 +36,6 @@ type Shell struct {
 	Code                        string
 	// Tasks are the tasks the local endpoint runs.
 	Tasks int
-	// SaveAll is what the window saves its unsaved files with, nil while it
-	// gave none.
-	SaveAll func(done func(unsaved []string))
 }
 
 var _ appshell.Shell = (*Shell)(nil)
@@ -133,11 +130,7 @@ func (sh *Shell) OpenTerminal(node, terminal string) { sh.call("OpenTerminal "+n
 
 func (sh *Shell) SetUnsaved(unsaved bool) { sh.call("SetUnsaved "+strconv.FormatBool(unsaved), nil) }
 
-func (sh *Shell) SetSaveAll(save func(done func(unsaved []string))) {
-	sh.mu.Lock()
-	sh.SaveAll = save
-	sh.mu.Unlock()
-}
+func (sh *Shell) SetSaveAll(func(done func(unsaved []string))) { sh.call("SetSaveAll", nil) }
 
 func (sh *Shell) StopLocal() {
 	sh.call("StopLocal", func(st *appshell.State) { st.Endpoint.Running = false })
