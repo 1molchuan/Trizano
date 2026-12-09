@@ -26,7 +26,10 @@ type Status struct {
 type Handle struct {
 	// Status is nil while no editor shows.
 	Status *ui.Signal[*Status]
-	cur    *control
+	// Edits counts the changes of the text of the file shown, and is 0 while
+	// none shows.
+	Edits *ui.Signal[uint64]
+	cur   *control
 }
 
 // control is what a view of the editor does for the handle.
@@ -37,6 +40,8 @@ type control struct {
 	eol         func(string)
 	language    func(string)
 	revealPoint func(line, column int)
+	goTop       func(line int)
+	text        func() string
 }
 
 var (
@@ -51,7 +56,7 @@ func Active() *Handle {
 	c := ui.Current()
 	h, ok := handles[c]
 	if !ok {
-		h = &Handle{Status: ui.NewSignalFunc[*Status](nil, func(a, b *Status) bool { return a == b || a != nil && b != nil && *a == *b })}
+		h = &Handle{Status: ui.NewSignalFunc[*Status](nil, func(a, b *Status) bool { return a == b || a != nil && b != nil && *a == *b }), Edits: ui.NewSignal(uint64(0))}
 		handles[c] = h
 	}
 	return h
@@ -113,10 +118,33 @@ func (h *Handle) RevealPosition(line, column int) {
 	}
 }
 
-// take makes a view's control the handle's, until the view goes; status is
-// what the view shows, which the handle follows while it is the one.
-func (h *Handle) take(ctl *control, status func() *Status) {
+// GoToLine puts the caret at the start of a line from 1, as far as the file
+// has it, with the line at the top of the editor and the focus in it.
+func (h *Handle) GoToLine(line int) {
+	if h.cur != nil {
+		h.cur.goTop(line)
+	}
+}
+
+// Text is the text of the file shown, as its buffer holds it: read it where
+// Edits says it changed.
+func (h *Handle) Text() string {
+	if h.cur == nil {
+		return ""
+	}
+	return h.cur.text()
+}
+
+// take makes a view's control the handle's, until the view goes; version
+// and status are what the view shows, which the handle follows while it is
+// the one.
+func (h *Handle) take(ctl *control, version func() uint64, status func() *Status) {
 	h.cur = ctl
+	ui.Watch(version, func(v, _ uint64) {
+		if h.cur == ctl {
+			h.Edits.Set(v)
+		}
+	})
 	ui.Watch(status, func(st, _ *Status) {
 		if h.cur == ctl {
 			h.Status.Set(st)
@@ -126,6 +154,11 @@ func (h *Handle) take(ctl *control, status func() *Status) {
 		if h.cur == ctl {
 			h.cur = nil
 			h.Status.Set(nil)
+			h.Edits.Set(0)
 		}
 	})
 }
+
+// IsMarkdown says a language id, as Status.Language has it, is Markdown's:
+// "md" and "markdown" both are.
+func IsMarkdown(language string) bool { return canonical(language) == "markdown" }
