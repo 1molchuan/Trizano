@@ -52,6 +52,8 @@
 //	idePanelDefaultVisible → IDEPanelDefaultVisible
 //	ideCloseUnsaved → IDECloseUnsaved (the web has no such setting: what
 //	closing a tab with unsaved edits does)
+//	idePreviewImageSide → IDEPreviewImageSide (nor this one: the longest side
+//	of an image looked at large)
 //	editor → Editor                        editorHosts → EditorHosts
 //
 // lib/prefs.ts, which remembers per node what a new session was last started
@@ -99,6 +101,9 @@ type (
 	Scrollback int
 	// TabSize is the spaces of an editor's tab.
 	TabSize int
+	// ImageSide is the longest side, in pixels, an image looked at large is
+	// decoded to, which a larger one is shrunk to; 0 is no limit.
+	ImageSide int
 )
 
 const (
@@ -271,6 +276,7 @@ type Settings struct {
 	IDEAuxDefaultVisible   *Setting[bool]
 	IDEPanelDefaultVisible *Setting[bool]
 	IDECloseUnsaved        *Setting[CloseUnsaved]
+	IDEPreviewImageSide    *Setting[ImageSide]
 	// Editor is the editor "open in editor" starts.
 	Editor *Setting[Editor]
 	// EditorHosts maps a node id to the host name this device's ssh config
@@ -350,6 +356,9 @@ func New(st *store.Store) *Settings {
 	s.IDEAuxDefaultVisible = add(s, "ideAuxDefaultVisible", true)
 	s.IDEPanelDefaultVisible = add(s, "idePanelDefaultVisible", false)
 	s.IDECloseUnsaved = add(s, "ideCloseUnsaved", CloseAsk, CloseAsk, CloseSave, CloseDiscard)
+	// 4096 holds a 12-megapixel photo whole and costs 64 MB decoded; 8192 holds a
+	// 50-megapixel one (256 MB); 2048 is for a machine short of memory.
+	s.IDEPreviewImageSide = add[ImageSide](s, "idePreviewImageSide", 4096, 2048, 4096, 8192, 0)
 	s.Editor = add(s, "editor", EditorVSCode, EditorVSCode, EditorCursor, EditorWindsurf, EditorVSCodeInsiders, EditorZed)
 	s.EditorHosts = declare(s, "editorHosts", map[string]string{}, maps.Equal)
 

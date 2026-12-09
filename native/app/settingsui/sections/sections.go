@@ -156,6 +156,7 @@ var Entries = []Entry{
 	{"editor-change-marks", "行号旁的改动标记", "ide", []string{"内置编辑器", "改动标记", "git", "色条", "gutter"}},
 	{"ide-discard-backup", "丢弃改动前备份", "ide", []string{"git", "源代码管理", "放弃改动", "丢弃", "备份", "恢复", "保留天数"}},
 	{"ide-close-unsaved", "关闭未保存的标签时", "ide", []string{"内置编辑器", "未保存", "关闭标签", "保存", "放弃", "settings.json"}},
+	{"ide-preview-image-side", "图片预览的最大边长", "ide", []string{"图片", "预览", "灯箱", "放大", "大图", "分辨率", "内存", "文件面板"}},
 	{"editor-language-services", "启用语言服务", "ide", []string{"语言服务", "lsp", "诊断", "补全", "跳转定义", "悬停"}},
 	{"language-server-count", "同时运行的语言服务器数", "ide", []string{"语言服务", "lsp", "语言服务器", "机器", "个性化"}},
 	{"language-server-memory", "单个语言服务器的内存上限", "ide", []string{"语言服务", "lsp", "语言服务器", "内存", "机器", "个性化"}},

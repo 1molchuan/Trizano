@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"reflect"
 	"strconv"
 	"testing"
 
@@ -30,7 +31,7 @@ func local(st *store.Store) string {
 }
 
 // defaults is every setting with the default of lib/settings.ts, as JSON; but
-// editorBlame, editorChangeMarks, editorLanguageServices and ideCloseUnsaved,
+// editorBlame, editorChangeMarks, editorLanguageServices, ideCloseUnsaved and idePreviewImageSide,
 // which the web has not.
 var defaults = map[string]string{
 	"notifications": `"both"`, "inAppNotifications": `true`, "sessionSort": `"activity"`, "hideChildSessions": `false`,
@@ -43,7 +44,7 @@ var defaults = map[string]string{
 	"diffWordDiff": `true`, "diffCollapsed": `false`, "editorTabSize": `2`, "editorInsertSpaces": `true`,
 	"editorMinimap": `false`, "editorStickyScroll": `true`, "editorBlame": `true`, "editorChangeMarks": `true`, "editorLanguageServices": `true`, "ideActivityBarLocation": `"top"`, "ideSideBarLocation": `"left"`,
 	"ideStatusBarVisible": `true`, "ideMenuBarVisibility": `"classic"`, "ideAuxDefaultVisible": `true`,
-	"idePanelDefaultVisible": `false`, "ideCloseUnsaved": `"ask"`, "editor": `"vscode"`, "editorHosts": `{}`,
+	"idePanelDefaultVisible": `false`, "ideCloseUnsaved": `"ask"`, "idePreviewImageSide": `4096`, "editor": `"vscode"`, "editorHosts": `{}`,
 }
 
 func TestDefaultsAreTheWebPages(t *testing.T) {
@@ -134,5 +135,26 @@ func TestAnotherPageChangesFollow(t *testing.T) {
 	tt.Frame()
 	if s.SendShortcut.Peek() != SendOnModEnter {
 		t.Fatalf("send shortcut %q", s.SendShortcut.Peek())
+	}
+}
+
+// The longest side of an image looked at large: 4096 unless set, one of four
+// values, 0 for no limit, kept as the number.
+func TestPreviewImageSide(t *testing.T) {
+	st := store.NewMemory()
+	_, s := open(st)
+	side := s.IDEPreviewImageSide
+	if side.Peek() != 4096 || !reflect.DeepEqual(side.Choices, []ImageSide{2048, 4096, 8192, 0}) {
+		t.Fatalf("starts at %d among %v", side.Peek(), side.Choices)
+	}
+	for _, v := range side.Choices {
+		side.Set(v)
+		want := `{"idePreviewImageSide":` + strconv.Itoa(int(v)) + `}`
+		if v == 4096 {
+			want = ""
+		}
+		if got := local(st); got != want {
+			t.Errorf("set to %d: stored %q, want %q", v, got, want)
+		}
 	}
 }

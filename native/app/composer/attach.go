@@ -15,6 +15,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/markdown"
+	"github.com/1molchuan/trizano/native/app/picture"
 	"github.com/1molchuan/trizano/native/app/theme"
 )
 
@@ -98,7 +99,7 @@ func (k *composer) chip(a *Attachment) {
 						p.Download = p.Src + "?download=1"
 					}
 					if a.Image != nil {
-						p.Image = a.Image
+						p.Image = picture.Whole(a.Image)
 					}
 					k.box.Show(p)
 				}).
