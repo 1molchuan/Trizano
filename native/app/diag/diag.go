@@ -199,8 +199,10 @@ func (s *Sizes) add(g Region) {
 // protections: r, rw, rx, rwx; wc for copy on write; guard for a stack's
 // guard page; nocache, and wcomb for write-combined, as a GPU's memory the
 // process writes to is. What is what it is as far as the walk tells: "heap"
-// for a system heap (GetProcessHeaps), Linux's name of the mapping ([heap],
-// [anon:…]), or "" for what a library or a driver allocated itself.
+// for where a heap (HeapCreate, the C runtime's malloc) keeps its blocks,
+// Linux's name of the mapping ([heap], [anon:…]), or "" for what a library,
+// a driver or the Go runtime (mostly in chunks of 256 KiB; the classes' total
+// less the heap) allocated itself.
 type Region struct {
 	Base      string `json:"base"`
 	Committed uint64 `json:"committed"`

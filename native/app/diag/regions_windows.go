@@ -14,6 +14,9 @@ var (
 	queryWorkingSetEx        = kernel32.NewProc("K32QueryWorkingSetEx")
 	getMappedFileName        = kernel32.NewProc("K32GetMappedFileNameW")
 	getProcessHeaps          = kernel32.NewProc("GetProcessHeaps")
+	heapLock                 = kernel32.NewProc("HeapLock")
+	heapUnlock               = kernel32.NewProc("HeapUnlock")
+	heapWalk                 = kernel32.NewProc("HeapWalk")
 	getProcessHandleCount    = kernel32.NewProc("GetProcessHandleCount")
 	createToolhelp32Snapshot = kernel32.NewProc("CreateToolhelp32Snapshot")
 	thread32First            = kernel32.NewProc("Thread32First")
@@ -34,6 +37,15 @@ type basicInfo struct {
 // is in the working set (bit 0) and shared (bit 15).
 type workingSetInfo struct{ page, attributes uintptr }
 
+// heapEntry is PROCESS_HEAP_ENTRY, its union left out.
+type heapEntry struct {
+	data             uintptr
+	size             uint32
+	overhead, region uint8
+	flags            uint16
+	_                [3]uintptr
+}
+
 // threadEntry is THREADENTRY32.
 type threadEntry struct {
 	size, usage, id, owner uint32
@@ -51,7 +63,11 @@ const (
 	// The protections of pages copied as they are written to.
 	pageWriteCopy, pageExecuteWriteCopy = 0x08, 0x80
 	snapThread                          = 0x4 // TH32CS_SNAPTHREAD
-	guiGDI, guiUSER                     = 0, 1
+	// A heap's entry is a region of it, or a block in use.
+	heapRegion, heapBusy = 0x1, 0x4
+	// Blocks from this size have an allocation of their own.
+	heapLargeBlock  = 512 << 10
+	guiGDI, guiUSER = 0, 1
 )
 
 // protections names the protections of pages, by their low byte, and the
@@ -65,9 +81,7 @@ var (
 // of each region is in its working set (QueryWorkingSetEx).
 func regions() *Regions {
 	h, _ := syscall.GetCurrentProcess()
-	heaps := make([]uintptr, 256)
-	n, _, _ := getProcessHeaps.Call(uintptr(len(heaps)), uintptr(unsafe.Pointer(&heaps[0])))
-	heaps = heaps[:min(int(n), len(heaps))]
+	heaps := heapAllocations()
 	lo, hi := goArenas()
 	type allocation struct {
 		Region
@@ -87,7 +101,7 @@ func regions() *Regions {
 			a := private[m.allocationBase]
 			if a == nil {
 				a = &allocation{Region: Region{Base: fmt.Sprintf("%#x", m.allocationBase)}, protect: map[string]bool{}}
-				if slices.Contains(heaps, m.allocationBase) {
+				if heaps[m.allocationBase] {
 					a.What = "heap"
 				}
 				private[m.allocationBase] = a
@@ -174,6 +188,28 @@ func regions() *Regions {
 	user, _, _ := getGuiResources.Call(uintptr(h), guiUSER)
 	r.GDI, r.USER = int(gdi), int(user)
 	return r
+}
+
+// heapAllocations are the allocations the process's heaps keep their blocks
+// in, by base: their regions, and the blocks too large for one. The heaps are
+// those of the system, of the C runtime and of libraries and drivers.
+func heapAllocations() map[uintptr]bool {
+	heaps := make([]uintptr, 256)
+	n, _, _ := getProcessHeaps.Call(uintptr(len(heaps)), uintptr(unsafe.Pointer(&heaps[0])))
+	out := map[uintptr]bool{}
+	var m basicInfo
+	for _, heap := range heaps[:min(int(n), len(heaps))] {
+		heapLock.Call(heap)
+		e := heapEntry{}
+		for ok, _, _ := heapWalk.Call(heap, uintptr(unsafe.Pointer(&e))); ok != 0; ok, _, _ = heapWalk.Call(heap, uintptr(unsafe.Pointer(&e))) {
+			if e.flags&heapRegion != 0 || e.flags&heapBusy != 0 && e.size >= heapLargeBlock {
+				virtualQuery.Call(e.data, uintptr(unsafe.Pointer(&m)), unsafe.Sizeof(m))
+				out[m.allocationBase] = true
+			}
+		}
+		heapUnlock.Call(heap)
+	}
+	return out
 }
 
 // resident counts the pages of size bytes from start that are in the
