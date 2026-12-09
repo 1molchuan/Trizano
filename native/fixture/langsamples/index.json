@@ -9,5 +9,6 @@
   { "id": "git-rebase", "file": "git-rebase.txt", "path": "lang/git-rebase-todo" },
   { "id": "just", "file": "just.txt", "path": "lang/justfile" },
   { "id": "nginx", "file": "nginx.txt", "path": "lang/nginx.conf" },
-  { "id": "bat", "file": "bat.txt", "path": "lang/build.bat" }
+  { "id": "bat", "file": "bat.txt", "path": "lang/build.bat" },
+  { "id": "brackets", "file": "brackets.txt", "path": "lang/nested.ts", "title": "彩色括号" }
 ]

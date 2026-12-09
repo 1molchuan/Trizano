@@ -60,7 +60,7 @@ const editorScenes = [
   // A file of each language the native editor tokenizes itself (fixture/langsamples).
   ...JSON.parse(readFileSync(new URL("../../fixture/langsamples/index.json", import.meta.url), "utf8")).map((f) => ({
     name: `lang-${f.id}`,
-    title: `编辑器：${f.id} 的语法高亮`,
+    title: `编辑器：${f.title ?? `${f.id} 的语法高亮`}`,
     path: f.path,
   })),
 ].map((e) => ({

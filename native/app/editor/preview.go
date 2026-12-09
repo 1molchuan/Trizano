@@ -35,7 +35,7 @@ func Preview(path string, text func() string, line func() Reveal) ui.Element {
 		CursorShape: editor.CursorNone, Label: path}
 	colorsOf := ui.NewMemo(func() *editor.Theme {
 		vs, dark := vars()
-		th := colors(vs, dark, plain || buf.Language() == nil)
+		th := colors(vs, dark, plain || buf.Language() == nil, hasBrackets(buf.Language()))
 		// No caret: no line is the active one.
 		th.ActiveLineNumber = th.LineNumber
 		return th

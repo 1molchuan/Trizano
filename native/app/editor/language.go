@@ -173,15 +173,18 @@ var own = map[string]func() *editor.Language{
 
 // syntaxOf is the highlighting of a language, nil for plain text: of this
 // package's, else MyGo's by its name or by the extension it is known by, as
-// tsx's or ini's.
+// tsx's or ini's; with its brackets colored by depth.
 func syntaxOf(id string) *editor.Language {
 	if id == "" || id == "plaintext" {
 		return nil
 	}
 	if l, ok := own[canonical(id)]; ok {
-		return l()
+		return withBrackets(l())
 	}
-	return editor.LanguageNamed(id)
+	if l := editor.LanguageNamed(id); l != nil {
+		return withBrackets(l)
+	}
+	return nil
 }
 
 // Highlighted reports whether MyGo highlights a language.
