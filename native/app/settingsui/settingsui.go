@@ -102,8 +102,6 @@ var (
 	scroll     = s.Of(s.Grow(1), s.MinHeight(0))
 	// The page: as wide as max-w-4xl, centered, gap-8, pt-6 pb-12.
 	content = s.Of(s.Width(s.Fill), s.MaxWidth(pageMax), s.AlignSelf(s.Center), s.Gap(32))
-	// A page still to come.
-	soonBox = s.Of(s.Padding(32, 16), s.Align(s.Center))
 )
 
 // shell is the settings dialog while it shows.
@@ -327,11 +325,7 @@ func (sh *shell) page(id string) {
 	p := &page{shell: sh, scope: sh.act.Scope(), rows: map[string]ui.Element{}, flashes: func(id string) func() bool {
 		return func() bool { return id != "" && is.Is(id) }
 	}}
-	if make, ok := pages[id]; ok {
-		make(p)
-	} else {
-		ui.Column().Style(soonBox).Children(func() { ui.Text("这个页面还在迁移中").Style(emptyText) })
-	}
+	pages[id](p)
 	p.focusRow(lit)
 }
 

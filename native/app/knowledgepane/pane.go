@@ -30,7 +30,7 @@ import (
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
-// Hooks are what the knowledge asks of views still to come.
+// Hooks are what the knowledge asks of other views.
 type Hooks struct {
 	// NewSession starts a session of a node's workspace with text, in a new
 	// git worktree on branch unless "", with the agent the node's new

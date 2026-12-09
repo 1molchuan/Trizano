@@ -19,9 +19,8 @@ import (
 )
 
 // settingsHooks are what the settings ask of the other parts of the client:
-// the composer's pickers, and of those still to come, the IDE's
-// settings.json and the sound and the system notification of the
-// notifications' test.
+// the composer's pickers, the IDE's settings.json, and the sound and the
+// system notification of the notifications' test.
 func settingsHooks(c *ui.Context, m *state.App, act state.Actions) settingsui.Hooks {
 	n := nav.Use()
 	// The pickers are in no composer's footer: they keep their words, and

@@ -113,7 +113,7 @@ func TestIDERoutesShowTheIDEWindowAndGoBack(t *testing.T) {
 		n.Go(nav.SessionOf(state.SessionKey{Node: "mac-mini", Session: "s1"}))
 		n.Go(nav.Parse(route))
 		tt.Frame()
-		if !tt.HasText(text) || tt.HasText("这个页面还在迁移中") {
+		if !tt.HasText(text) {
 			t.Fatalf("%s: %q", route, tt.Texts())
 		}
 		n.Back()
@@ -135,7 +135,7 @@ func TestUsageRouteShowsTheUsagePage(t *testing.T) {
 	tt, _, n := win(t, 1200, 800, func() {})
 	n.Go(nav.Parse("/usage"))
 	tt.Frame()
-	if !tt.HasExactText("多智能体用量统计") || tt.HasText("这个页面还在迁移中") {
+	if !tt.HasExactText("多智能体用量统计") {
 		t.Fatalf("%q", tt.Texts())
 	}
 }

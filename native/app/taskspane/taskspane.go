@@ -23,7 +23,7 @@ import (
 )
 
 // Hooks are what the pane's Markdown and traces ask of the panes and
-// dialogs still to come; each is given the pane's session.
+// dialogs of other packages; each is given the pane's session.
 type Hooks struct {
 	// OpenFile opens a file of the session's workspace in the files pane,
 	// at a line, 0 for none.

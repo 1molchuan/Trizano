@@ -108,9 +108,6 @@ const (
 	notFound
 )
 
-// placeholders are the titles of the pages still to come.
-var placeholders = map[kind]string{}
-
 // page is what a route shows.
 type page struct{ kind kind }
 
@@ -175,16 +172,6 @@ func (sh *shell) trigger() {
 
 // away reports whether the sidebar is out of sight.
 func (sh *shell) away() bool { return !sh.beside() }
-
-// back leaves a page still to come: to the page before, or with none, as
-// for a link opened, Home.
-func (sh *shell) back() {
-	if sh.nav.CanGoBack() {
-		sh.nav.Back()
-		return
-	}
-	sh.nav.Replace(nav.Route{})
-}
 
 // Window shows the window's view while m is signed in, and signIn while it
 // is not; signing in again comes back to the route the window showed.
@@ -350,17 +337,10 @@ func (sh *shell) show(m *state.App, act state.Actions, p page) {
 			ui.Text("没有这个页面").Style(muted)
 			ui.Button("返回首页").Style(theme.Outline).OnClick(func() { sh.nav.Go(nav.Route{}) })
 		})
-	default:
-		pageBar(sh, placeholders[p.kind])
-		ui.Column().Style(notice).Children(func() {
-			ui.Text("这个页面还在迁移中").Style(muted)
-			ui.Button("返回").Style(theme.Outline).OnClick(sh.back)
-		})
 	}
 }
 
-// stageHooks are what the stage asks of the window's other views; what is
-// still to come says so.
+// stageHooks are what the stage asks of the window's other views.
 func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 	c := ui.Current()
 	side := panes.Sidebar{
@@ -522,8 +502,7 @@ func (sh *shell) openURL(scope, node, workspace, url string) {
 // "<node>/sessions/<id>".
 func scopeOf(key state.SessionKey) string { return key.Node + "/sessions/" + key.Session }
 
-// terminalHooks are what the terminals ask of the window's other views;
-// what is still to come says so.
+// terminalHooks are what the terminals ask of the window's other views.
 func (sh *shell) terminalHooks() terminal.Hooks {
 	c := ui.Current()
 	return terminal.Hooks{
@@ -534,7 +513,8 @@ func (sh *shell) terminalHooks() terminal.Hooks {
 	}
 }
 
-// migrating says that what was asked for is still to come.
+// migrating says the program cannot do what was asked: a desktop program
+// without a shell, as the prototype, has no window to pop a terminal out to.
 func migrating(c *ui.Context) { toast.Show(c, toast.Toast{Title: "这个功能还在迁移中"}) }
 
 // pageBar is the bar atop a page but a session's: the sidebar's button
@@ -569,8 +549,7 @@ func step(m *state.App, n *nav.Nav, by int) {
 	}
 }
 
-// sidebarHooks are the sidebar's ways into what other packages do; those
-// still to come say so.
+// sidebarHooks are the sidebar's ways into what other packages do.
 func (sh *shell) sidebarHooks(c *ui.Context) sidebar.Hooks {
 	return sidebar.Hooks{
 		Shown: func() bool {

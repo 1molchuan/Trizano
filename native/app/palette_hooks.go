@@ -14,8 +14,8 @@ import (
 )
 
 // paletteHooks are what the command palette asks of the window's other
-// parts: the actions on a session, its scripts and its panes, and of those
-// still to come, the IDE's commands, whose list is empty.
+// parts: the actions on a session, its scripts and its panes, and the IDE's
+// commands.
 func paletteHooks(c *ui.Context) palette.Hooks {
 	ps := panes.Use()
 	// scope is the session's key in the panes' state.

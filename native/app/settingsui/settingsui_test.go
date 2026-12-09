@@ -55,10 +55,8 @@ package settingsui
 //                                     TestEditorHosts
 // 18. 打开 settings.json and the notifications' test go to the hooks; the
 //     test says what it did.          TestHooksOfThePages
-// 19. A page still to come says so.  TestPagesStillToComeSaySo
 
 import (
-	"fmt"
 	"os"
 	"reflect"
 	"slices"
@@ -698,14 +696,4 @@ func TestHooksOfThePages(t *testing.T) {
 	e.click("提示音")
 	e.click("测试")
 	e.has("已播放测试提示音")
-}
-
-func TestPagesStillToComeSaySo(t *testing.T) {
-	for _, sec := range sections.All {
-		if _, ok := pages[sec.ID]; ok {
-			continue
-		}
-		e := window(t, 1200, 800, fmt.Sprintf("/?settings=%s", sec.ID))
-		e.has("这个页面还在迁移中")
-	}
 }

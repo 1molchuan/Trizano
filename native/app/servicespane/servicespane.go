@@ -25,7 +25,7 @@ import (
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
-// Hooks are what the pane asks of packages still to come.
+// Hooks are what the pane asks of other packages.
 type Hooks struct {
 	// OpenInBrowser shows a server in the session's browser pane
 	// (openBrowserUrl): its address, its name for the tab, and the

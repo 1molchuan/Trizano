@@ -28,7 +28,7 @@ import (
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
-// Hooks are what the pane's Markdown asks of the panes still to come; each
+// Hooks are what the pane's Markdown asks of the other panes; each
 // is given the pane's session, whose panes the files and commands the side
 // chat names open in, and the side session, whose worktree names them.
 type Hooks struct {

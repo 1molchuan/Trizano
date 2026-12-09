@@ -21,7 +21,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/theme"
 )
 
-// Hooks are what the pane asks of packages still to come.
+// Hooks are what the pane asks of other packages.
 type Hooks struct {
 	// Annotate adds a note on a line of the diff to the session's
 	// annotations over its composer, as annotationsStore.add, and says so.

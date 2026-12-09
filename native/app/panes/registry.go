@@ -6,8 +6,7 @@
 // panes stay mounted out of sight. The state is layout.Panes'.
 //
 // What each pane shows is its own package's: it registers its view
-// (Register) and draws it with Frame; a pane not registered shows that it
-// is still to come.
+// (Register) and draws it with Frame; a pane not registered says so.
 package panes
 
 import (
