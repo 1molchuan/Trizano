@@ -79,6 +79,7 @@ func main() {
 	bar := flag.String("bar", "", "with -desktop, the room of the system's window buttons: mac (traffic lights at the left) or win (three buttons at the right)")
 	failure := flag.String("failure", "", "with -connect and -desktop, why the connect screen shows an error")
 	code := flag.String("code", "", "with -connect and -desktop, the code the pairing with a hub shows")
+	lsp := flag.Bool("lsp", false, "the nodes answering off the main thread, the workspace trizano with problems for its language session (lsp.go)")
 	flag.Parse()
 	if *desktop != "" {
 		defer desktopShell(*desktop, *failure, *code)()
@@ -100,6 +101,7 @@ func main() {
 	var m *state.App
 	var active *editor.Handle
 	var ps *layout.Panes
+	var act state.Actions
 	tt := ui.NewTester(func() {
 		theme.UseIn(st, settings.New(st))
 		if *pairing || *pair {
@@ -121,7 +123,11 @@ func main() {
 			return
 		}
 		ps = panes.Use()
-		app.View(m, fixture.NewInstant(m))
+		act = fixture.NewInstant(m)
+		if *lsp {
+			act = lspSample(act)
+		}
+		app.View(m, act)
 	}, float32(*w), float32(*h))
 	if *bar != "" {
 		tt.SetTitleBar(map[string]ui.TitleBar{"mac": {Height: 28, Left: 78, Bottom: 28}, "win": {Height: 36, Right: 138, Bottom: 36}}[*bar])
@@ -168,9 +174,15 @@ func main() {
 		})
 		tt.Advance(time.Second)
 	}
+	if *lsp {
+		lspWait(tt)
+	}
 	if *steps != "" {
 		for _, step := range strings.Split(*steps, "|") {
 			verb, arg, _ := strings.Cut(strings.TrimSpace(step), " ")
+			if *lsp && lspStep(tt, c, act, verb, arg) {
+				continue
+			}
 			var err error
 			switch verb {
 			case "click":

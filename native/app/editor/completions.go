@@ -157,10 +157,26 @@ func (ls *session) resolve(l *shownList, i int, then func(resolution)) {
 	})
 }
 
+// menuKey takes the keys of the list of the server's completions: Ctrl+Space
+// shows the documentation of the one chosen, or hides it, as VS Code's; Enter
+// and Tab insert it (accept), with Shift up to the end of the word.
+func (ls *session) menuKey(k ui.KeyEvent) bool {
+	switch {
+	case ls.menu == nil || len(ls.menu.Items()) == 0:
+		return false
+	case k.Key == ui.KeySpace && k.Mods == ui.Ctrl:
+		ls.docs.Set(!ls.docs.Peek())
+	case ls.accepting(k):
+		ls.accept(ls.menu.Selected().Peek(), k.Mods == ui.Shift)
+	default:
+		return false
+	}
+	return true
+}
+
 // accepting says Enter or Tab inserts one of the server's completions now.
 func (ls *session) accepting(k ui.KeyEvent) bool {
-	return ls.list != nil && ls.menu != nil && len(ls.menu.Items()) > 0 &&
-		(k.Key == ui.KeyEnter || k.Key == ui.KeyTab) && (k.Mods == 0 || k.Mods == ui.Shift)
+	return ls.list != nil && (k.Key == ui.KeyEnter || k.Key == ui.KeyTab) && (k.Mods == 0 || k.Mods == ui.Shift)
 }
 
 // accept inserts the completion the menu shows at index shown, in place of

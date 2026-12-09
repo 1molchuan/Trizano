@@ -79,10 +79,12 @@ var (
 	// The list of places: a popover a reading column wide.
 	pickBox  = s.Of(s.Width(520), s.Padding(4), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(theme.Divider), s.Background(theme.Popover), theme.ShadowPanel, theme.TextXS)
 	pickHead = s.Of(s.Padding(4, 8, 6), s.TextColor(s.Palette.TextMuted))
-	// A place: its file and line, then the line's text in the code's font.
+	// A place: its file and line, its folder, then the line's text in the
+	// code's font.
 	pickRow  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Height(26), s.Padding(0, 8), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer))
 	pickOn   = s.Of(s.Background(s.Palette.SurfaceHover))
 	pickFile = s.Of(s.NoShrink(true), s.SingleLine(true), s.FontWeight(s.Medium))
+	pickDir  = s.Of(s.NoShrink(true), s.SingleLine(true), s.MaxWidth(160), s.TextColor(s.Palette.TextMuted))
 	pickCode = s.Of(theme.Mono, s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0), s.Grow(1))
 )
 
@@ -195,7 +197,7 @@ func (ls *session) pick(off int, ts []target) {
 		ls.goTo(ts[i])
 	}
 	ls.st.ShowPopup(off, func(panel ui.Element) {
-		panel.Label("定义位置").Style(pickBox).OnKey(func(k ui.KeyEvent) bool {
+		panel.Label("定义位置").FocusRing(false).Style(pickBox).OnKey(func(k ui.KeyEvent) bool {
 			n := len(ts)
 			switch {
 			case k.Mods != 0:
@@ -216,6 +218,7 @@ func (ls *session) pick(off int, ts []target) {
 			ui.Row().Role(ui.RoleListItem).Label(t.at.Path+":"+strconv.Itoa(t.at.Line)).Style(pickRow, s.When(func() bool { return active.Get() == i }, pickOn)).
 				OnPointerMove(func(float32, float32) { active.Set(i) }).OnClick(func() { choose(i) }).Children(func() {
 				ui.Text(path.Base(t.at.Path) + ":" + strconv.Itoa(t.at.Line)).Style(pickFile)
+				ui.Text(path.Dir(t.at.Path)).Style(pickDir)
 				ui.Text(t.text).Style(pickCode)
 			})
 		}

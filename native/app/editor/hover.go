@@ -36,6 +36,7 @@ func (v *view) hovers(e *Entry, st *editor.State, ls *session) {
 		end := buf.Offset(editor.Pos{Line: line, Col: len(buf.Line(line))})
 		if ls != nil {
 			ls.extra = nil
+			ls.said.Set(nil)
 			ls.stopHover()
 		}
 		switch {
@@ -87,21 +88,17 @@ func (ls *session) hover(off int) {
 		if r := res.GetRange(); r != nil {
 			start, end = offsetOf(at, r.GetStart()), offsetOf(at, r.GetEnd())
 		}
-		if !res.GetMarkdown() {
-			ls.st.ShowHover(start, end, res.GetContents(), nil)
-			return
-		}
-		ls.st.ShowHover(start, end, "", func() {
-			ui.ScrollView().Style(hoverScroll).Children(func() {
-				markdown.View(res.GetContents(), &markdown.Options{Size: 12, LineHeight: 18, App: ls.v.m, Act: ls.v.act}).DragAxis(s.Horizontal)
-			})
-		})
+		// The hover may show already, of the problems there: what it says
+		// comes into it (hoverCard).
+		ls.said.Set(res)
+		ls.st.ShowHover(start, end, "", func() {})
 	})
 }
 
 // hoverCard is the hover's look: the problems, each with the bar of its
 // severity's color, then the text in the editor's font, then what the
-// server says.
+// server says, which comes into a hover already shown (MyGo makes a hover's
+// content anew only as it opens).
 func hoverCard(panel ui.Element, h *editor.HoverCard, ls *session) {
 	ct := h.Theme()
 	panel.Style(hoverBox)
@@ -123,5 +120,18 @@ func hoverCard(panel ui.Element, h *editor.HoverCard, ls *session) {
 	if text := h.Text(); text != "" {
 		ui.Text(text).Style(s.Font(h.Font().Family), s.FontSize(h.Font().Size), s.TextColor(ct.Text)).Selectable()
 	}
-	h.Content()
+	if ls == nil {
+		return
+	}
+	ui.DynamicOn(ls.said.Get, func(res *nodev1.HoverResponse) {
+		switch {
+		case res == nil:
+		case res.GetMarkdown():
+			ui.ScrollView().Style(hoverScroll).Children(func() {
+				markdown.View(res.GetContents(), &markdown.Options{Size: 12, LineHeight: 18, App: ls.v.m, Act: ls.v.act}).DragAxis(s.Horizontal)
+			})
+		default:
+			ui.Text(res.GetContents()).Style(s.Font(h.Font().Family), s.FontSize(h.Font().Size), s.TextColor(ct.Text)).Selectable()
+		}
+	})
 }

@@ -37,12 +37,16 @@ type session struct {
 	stopHover, stopDefinition, stopComplete func()
 	list                                    *shownList
 	// extra are the diagnostics of the caret's line its end's hover shows
-	// besides those where it rests.
+	// besides those where it rests; said is what the server says of the
+	// word the hover is of, nil for nothing.
 	extra []editor.Diagnostic
+	said  *ui.Signal[*nodev1.HoverResponse]
 	// menu is the list of completions while it shows, docs whether the
 	// documentation of the one chosen shows beside it.
 	menu *editor.CompletionMenu
 	docs *ui.Signal[bool]
+	// focus gives the editor the keyboard.
+	focus func()
 }
 
 // errStale is a question about a text the buffer has moved on from, which a
@@ -56,7 +60,8 @@ func (v *view) language(e *Entry, st *editor.State) *session {
 	if e.large || e.Path == settings.IDEJSONPath || strings.HasPrefix(e.Path, "/") || strings.Contains(e.Path, ":") {
 		return nil
 	}
-	ls := &session{v: v, e: e, st: st, sp: lsp.For(v.m, v.act).Of(e.Node, e.Workspace), stopHover: func() {}, stopDefinition: func() {}, stopComplete: func() {}, docs: ui.NewSignal(false)}
+	ls := &session{v: v, e: e, st: st, sp: lsp.For(v.m, v.act).Of(e.Node, e.Workspace), stopHover: func() {}, stopDefinition: func() {}, stopComplete: func() {}, docs: ui.NewSignal(false),
+		said: ui.NewSignalFunc[*nodev1.HoverResponse](nil, nil)}
 	ui.Watch(func() bool { return true }, func(bool, bool) {
 		if e.doc == nil {
 			e.doc = ls.sp.Open(e.Path, e.Buffer)

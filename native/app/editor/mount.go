@@ -71,6 +71,9 @@ func (v *view) code(e *Entry) {
 	}
 	el := editor.View(st).Style(fill).OnKey(func(k ui.KeyEvent) bool { return v.own(k, Normal, st, nil) || keys.Dispatch(k) })
 	keys.Editor(el)
+	if v.lang != nil {
+		v.lang.focus = func() { el.Focus() }
+	}
 	if e.view.set {
 		y := e.view.y
 		laidOut(el, func() { st.SetScrollY(y) })
@@ -226,8 +229,7 @@ func (v *view) lines(reveal func(line int)) {
 // review accept and reject.
 func (v *view) own(k ui.KeyEvent, mode Mode, st *editor.State, r *review) bool {
 	switch {
-	case st != nil && v.lang != nil && v.lang.accepting(k):
-		v.lang.accept(v.lang.menu.Selected().Peek(), k.Mods == ui.Shift)
+	case st != nil && v.lang != nil && v.lang.menuKey(k):
 	case k.Key == ui.KeyF8 && (k.Mods == 0 || k.Mods == ui.Shift) && navigationOf(v.c) != nil:
 		navigationOf(v.c).Problem(k.Mods == 0)
 	case keys.Match(k, "mod+s"):

@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/theme"
 )
@@ -103,12 +104,18 @@ func (c *completer) menu(panel ui.Element, m *editor.CompletionMenu) {
 			ui.Text(it.Detail).Style(menuInfo)
 			if l != nil && (l.res.GetResolvable() || l.res.GetItems()[index[i]].GetDocumentation() != "") {
 				ui.Show(on, func() {
-					ui.ButtonBase().Label("说明").Tooltip(func() string {
+					// A press leaves the editor, whose list closes once it has
+					// not the keyboard: it is given it back.
+					ui.Box().Role(ui.RoleButton).Label("说明").Tooltip(func() string {
 						if ls.docs.Get() {
-							return "收起说明"
+							return "收起说明 (" + keys.Label("ctrl+space") + ")"
 						}
-						return "展开说明"
-					}).Style(menuMore).OnClick(func() { ls.docs.Set(!ls.docs.Peek()) }).Children(func() {
+						return "展开说明 (" + keys.Label("ctrl+space") + ")"
+					}).Style(menuMore).OnPointer(func(e ui.PointerEvent) {
+						if e.Kind == ui.PointerPress {
+							ls.focus()
+						}
+					}).OnClick(func() { ls.docs.Set(!ls.docs.Peek()) }).Children(func() {
 						icon.Of(icon.ChevronRight, 14).Style(s.Rotate(func() float32 {
 							if ls.docs.Get() {
 								return 180
