@@ -96,9 +96,9 @@ const (
 	InEditor
 )
 
-// WhenNames name where a shortcut works in the user's changes to the table
+// whenNames name where a shortcut works in the user's changes to the table
 // (settings.Keybinding.When), as VS Code's keybindings.json does.
-var WhenNames = map[When]string{Always: "", NotTerminal: "!terminalFocus", InTerminal: "terminalFocus", InEditor: "editorTextFocus"}
+var whenNames = map[When]string{Always: "", NotTerminal: "!terminalFocus", InTerminal: "terminalFocus", InEditor: "editorTextFocus"}
 
 // Binding is a default key of a command of the window's, or of one a view
 // matches itself (When InEditor: the editor's own).

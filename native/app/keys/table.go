@@ -133,7 +133,8 @@ func build(user []settings.Keybinding) *Table {
 		}
 		a.Defaults = append(a.Defaults, b.Keys)
 	}
-	windows := len(t.Actions)
+	// The first actions are the window's and the views' own.
+	windowActions := len(t.Actions)
 	defaults := editorDefaults()
 	for _, c := range editorCommands {
 		a := &Action{ID: editorID(c.cmd), Title: c.title, Group: menuLabel(c.menu), When: InEditor, Defaults: defaults[c.cmd], Editor: c.cmd}
@@ -161,7 +162,7 @@ func build(user []settings.Keybinding) *Table {
 			}
 			t.same[c] = append(t.same[c], k)
 			t.keys[a.ID] = append(t.keys[a.ID], k)
-			if i < windows {
+			if i < windowActions {
 				t.window = append(t.window, k)
 			}
 		}
@@ -248,7 +249,7 @@ func change(a *Action, keys []string) []settings.Keybinding {
 	}
 	out := make([]settings.Keybinding, len(keys))
 	for i, k := range keys {
-		out[i] = settings.Keybinding{Key: k, Command: string(a.ID), When: WhenNames[a.When]}
+		out[i] = settings.Keybinding{Key: k, Command: string(a.ID), When: whenNames[a.When]}
 	}
 	return out
 }
