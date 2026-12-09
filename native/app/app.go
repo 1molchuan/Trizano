@@ -449,9 +449,6 @@ func (sh *shell) composerView(m *state.App, act state.Actions, key state.Session
 		Attach:     func(se *state.Session) []string { return webannotations.Shots(scopeOf(se.Key)) },
 		SubmitEdit: timeline.Editor(m, act),
 		Markdown:   markdown.Options{OpenFile: of.OpenFile, RunCommand: of.RunCommand, OpenURL: of.OpenURL},
-		// The overlay's conversation does not tell where it shows.
-		Away:  func() bool { return false },
-		ToEnd: func() {},
 	}
 	// Under the overlay of a subagent, the composer is the subagent's.
 	ui.DynamicOn(timeline.Overlay(key).Get, func(sub *timeline.Subagent) {
@@ -460,10 +457,15 @@ func (sh *shell) composerView(m *state.App, act state.Actions, key state.Session
 			end, own := timeline.EndOf(key), hooks
 			own.Away, own.ToEnd = end.Away.Get, func() { end.ToEnd() }
 			session.WithContext(m, act, key, func() { composer.View(m, act, key, slots, own) })
-		case sub.Tool != "":
-			composer.SubagentComposer(m, act, key, composer.Subagent{Tool: sub.Tool}, slots, hooks)
 		default:
-			composer.SubagentComposer(m, act, key, composer.Subagent{Node: sub.Key.Node, Session: sub.Key.Session}, slots, hooks)
+			// What the overlay's conversation shows decides how its pending prompt folds.
+			end, over := timeline.OverlayEndOf(key), hooks
+			over.Away, over.ToEnd = end.Away.Get, func() { end.ToEnd() }
+			if sub.Tool != "" {
+				composer.SubagentComposer(m, act, key, composer.Subagent{Tool: sub.Tool}, slots, over)
+				return
+			}
+			composer.SubagentComposer(m, act, key, composer.Subagent{Node: sub.Key.Node, Session: sub.Key.Session}, slots, over)
 		}
 	})
 }

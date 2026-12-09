@@ -118,6 +118,21 @@ func EndOf(key state.SessionKey) *End {
 	return e
 }
 
+// overlayEnds are where the conversations of the subagent overlays show, by
+// the session whose page the overlay is over.
+var overlayEnds = map[state.SessionKey]*End{}
+
+// OverlayEndOf is where the conversation in the subagent overlay over a
+// session's page shows, for the composer under the overlay.
+func OverlayEndOf(key state.SessionKey) *End {
+	e, ok := overlayEnds[key]
+	if !ok {
+		e = &End{Away: ui.NewSignal(false), ToEnd: func() {}}
+		overlayEnds[key] = e
+	}
+	return e
+}
+
 // discussionAgent is the agent of discussion rooms, whose messages are not
 // edited and whose quotes are not asked about aside.
 const discussionAgent = "discussion"
@@ -135,6 +150,8 @@ type opts struct {
 	// page's pane takes the keys.
 	sub     *ui.Signal[*Subagent]
 	focused func() bool
+	// end is where an overlay's timeline tells it shows, nil for the page's.
+	end *End
 }
 
 const (
@@ -366,14 +383,17 @@ func show(m *state.App, act state.Actions, t *state.Timeline, hooks Hooks, o opt
 			})
 		v.list.TrackScroll(v.scroll)
 		v.backToBottom()
+		end := o.end
 		if !o.inner {
-			end := EndOf(t.Key)
-			end.ToEnd = v.toEnd
-			ui.Watch(func() bool { return !v.list.AtEnd() }, func(away, _ bool) { end.Away.Set(away) })
-			ui.OnCleanup(func() {
-				end.ToEnd = func() {}
-				end.Away.Set(false)
-			})
+			end = EndOf(t.Key)
+		}
+		end.ToEnd = v.toEnd
+		ui.Watch(func() bool { return !v.list.AtEnd() }, func(away, _ bool) { end.Away.Set(away) })
+		ui.OnCleanup(func() {
+			end.ToEnd = func() {}
+			end.Away.Set(false)
+		})
+		if !o.inner {
 			v.minimap()
 			v.selectionMenu()
 			v.searchBar(ui.NewSignal(false))

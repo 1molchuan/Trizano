@@ -26,6 +26,8 @@ package timeline
 //     (TestSubagentOverlay).
 // 10. A delegated subagent opens its session's timeline, whose 在会话页打开
 //     goes to its page (TestDelegatedOverlay).
+// 10a. The overlay's conversation tells the composer under it whether it is
+//     away from its end, apart from the page's own (TestOverlayTellsWhereItShows).
 // 11. 编辑 on a message opens it in the composer, "正在编辑第 1 轮的消息",
 //     the rows after it fading; 取消 and Escape leave, back to the draft
 //     there was (TestEditEntersAndCancels).
@@ -408,6 +410,33 @@ func TestDelegatedOverlay(t *testing.T) {
 	p.click(t, "在会话页打开")
 	if got := p.n.Current().String(); got != "/s/vps/s5" || Overlay(p.key).Peek() != nil {
 		t.Errorf("at %q, overlay %+v", got, Overlay(p.key).Peek())
+	}
+}
+
+func TestOverlayTellsWhereItShows(t *testing.T) {
+	p := openPage(t, "home/s6", 1200, 800)
+	p.item(t, func(v *nodev1.Item) bool { return v.GetTool().GetSubagent().GetSession() != "" })
+	var r ui.Rect
+	for _, a := range p.tt.AccessAll() {
+		if a.Name == "部署脚本" && a.Role == ui.RoleGroup || a.Name == "部署脚本" && r.H == 0 {
+			r = a.Bounds
+		}
+	}
+	p.tt.ClickAt(ui.Point{X: r.X + 10, Y: r.Y + r.H/2})
+	p.tt.Advance(time.Second)
+	over, page := OverlayEndOf(p.key), EndOf(p.key)
+	if over.Away.Peek() {
+		t.Fatal("away as it opens")
+	}
+	p.tt.Wheel(ui.Point{X: 600, Y: 400}, 0, -3000, true, 0)
+	p.tt.Advance(time.Second)
+	if !over.Away.Peek() || page.Away.Peek() {
+		t.Errorf("scrolled up, the overlay is away %v and the page %v", over.Away.Peek(), page.Away.Peek())
+	}
+	over.ToEnd()
+	p.tt.Advance(time.Second)
+	if over.Away.Peek() {
+		t.Error("away after going to the end")
 	}
 }
 
