@@ -102,16 +102,12 @@ func (s gitService) ListBranches(ctx context.Context, req *nodev1.ListBranchesRe
 	return &nodev1.ListBranchesResponse{Branches: branches}, nil
 }
 
-// SwitchBranch refuses while an agent works in the target work tree: its
-// changes would land on the other branch.
-func (s gitService) SwitchBranch(ctx context.Context, req *nodev1.SwitchBranchRequest) (*nodev1.SwitchBranchResponse, error) {
-	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
-	if err != nil {
-		return nil, err
-	}
+// refuseWhileRunning fails while a session runs a turn in the work tree of
+// dir, whose files the change named by what would pull from under it.
+func (s gitService) refuseWhileRunning(ctx context.Context, dir, what string) error {
 	root, err := git.Root(ctx, dir)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if slices.ContainsFunc(s.n.sessions.List(), func(sess *nodev1.Session) bool {
 		if sess.State != nodev1.SessionState_SESSION_STATE_RUNNING {
@@ -123,7 +119,20 @@ func (s gitService) SwitchBranch(ctx context.Context, req *nodev1.SwitchBranchRe
 		wsPath, _ := s.n.workspaces.Path(sess.Workspace)
 		return hasPathPrefix(wsPath, root)
 	}) {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, "有会话正在工作，等它结束再切换分支")
+		return connect.NewError(connect.CodeFailedPrecondition, "有会话正在工作，等它结束再"+what)
+	}
+	return nil
+}
+
+// SwitchBranch refuses while an agent works in the target work tree: its
+// changes would land on the other branch.
+func (s gitService) SwitchBranch(ctx context.Context, req *nodev1.SwitchBranchRequest) (*nodev1.SwitchBranchResponse, error) {
+	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.refuseWhileRunning(ctx, dir, "切换分支"); err != nil {
+		return nil, err
 	}
 	if err := s.runGitOp(ctx, req.Workspace, dir, req.Worktree, func() error {
 		return git.Switch(ctx, dir, req.Branch, req.Create)
@@ -204,6 +213,37 @@ func (s gitService) PushBranch(ctx context.Context, req *nodev1.PushBranchReques
 		return nil, err
 	}
 	return &nodev1.PushBranchResponse{Output: out, Status: st}, nil
+}
+
+func (s gitService) FetchRemote(ctx context.Context, req *nodev1.FetchRemoteRequest) (*nodev1.FetchRemoteResponse, error) {
+	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
+	if err != nil {
+		return nil, err
+	}
+	st, err := git.Fetch(ctx, dir, req.Remote)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.FetchRemoteResponse{Status: st}, nil
+}
+
+// PullBranch refuses while an agent works in the work tree, as SwitchBranch
+// does: the files it edits would change under it.
+func (s gitService) PullBranch(ctx context.Context, req *nodev1.PullBranchRequest) (*nodev1.PullBranchResponse, error) {
+	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.refuseWhileRunning(ctx, dir, "拉取"); err != nil {
+		return nil, err
+	}
+	out, st, err := git.Pull(ctx, dir, func(fn func() error) error {
+		return s.runGitOp(ctx, req.Workspace, dir, req.Worktree, fn)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.PullBranchResponse{Output: out, Status: st}, nil
 }
 
 func (s gitService) BlameFile(ctx context.Context, req *nodev1.BlameFileRequest) (*nodev1.BlameFileResponse, error) {

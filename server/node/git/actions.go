@@ -8,17 +8,26 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
+// noPrompts keep git from asking a person who is not there: a node runs
+// without a terminal, and a credential dialog would wait for a screen nobody
+// looks at. A command that needs a login fails and says so instead.
+var noPrompts = []string{"GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "SSH_ASKPASS_REQUIRE=never"}
+
 // runWrite executes a mutating git command in dir (allowing index locks).
 func runWrite(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotepath=false", "-c", "color.ui=false"}, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_LITERAL_PATHSPECS=1", "LC_ALL=C")
+	cmd.Env = append(append(os.Environ(), noPrompts...), "GIT_LITERAL_PATHSPECS=1", "LC_ALL=C")
+	// Without it a git killed for its context waits for the ssh or helper it
+	// started, which holds the output open.
+	cmd.WaitDelay = 5 * time.Second
 	if len(stdin) > 0 {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
@@ -248,9 +257,14 @@ func Push(ctx context.Context, dir string, setUpstream bool) (string, *nodev1.Gi
 			args = append(args, "-u", "origin", st.Branch)
 		}
 	}
-	out, err := runWrite(ctx, wt.root, nil, args...)
+	unlock, err := lockRemote(ctx, wt.root)
 	if err != nil {
 		return "", nil, err
+	}
+	defer unlock()
+	out, err := runWrite(ctx, wt.root, nil, args...)
+	if err != nil {
+		return "", nil, classify(err, wt.root, args)
 	}
 	st, err := Status(ctx, dir)
 	if err != nil {
