@@ -87,6 +87,11 @@ func (g gitClient) SwitchBranch(_ context.Context, req *nodev1.SwitchBranchReque
 	return &nodev1.SwitchBranchResponse{Status: g.h.switched}, g.h.refused
 }
 
+// ReadGitFile answers as a node of an earlier version, which has not the call.
+func (g gitClient) ReadGitFile(context.Context, *nodev1.ReadGitFileRequest) (*nodev1.ReadGitFileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "unknown method ReadGitFile")
+}
+
 // rig is a window with views watching work trees.
 type rig struct {
 	*harness
@@ -216,6 +221,20 @@ func TestSwitchBranch(t *testing.T) {
 		same(t, errors.Is(r.m.Failure.Peek(), r.refused), true)
 		same(t, connect.CodeOf(r.m.Failure.Peek()), connect.CodeFailedPrecondition)
 	})
+}
+
+// A node of an earlier version knows neither the index's text nor blame: a
+// file is then as one git does not track, and nothing is reported, as every
+// file an editor shows asks.
+func TestLoadFileOfAnEarlierNode(t *testing.T) {
+	r := newRig(false)
+	var got *FileState
+	r.git.LoadFile(r.Scope(), tree, "main.go", true, func(fs FileState) { got = &fs })
+	r.flush()
+	if got == nil || got.Tracked || got.Blame != nil {
+		t.Fatalf("the file of an earlier node: %+v", got)
+	}
+	same(t, r.m.Failure.Peek(), error(nil))
 }
 
 func TestSharedWatching(t *testing.T) {

@@ -6,6 +6,8 @@ import (
 	"sort"
 	"time"
 
+	"connectrpc.com/connect/v2"
+
 	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -80,7 +82,8 @@ type FileState struct {
 
 // LoadFile reads a file's text in the index, and with blame who last changed
 // each line of it on disk. path is relative to the work tree's top. A failure
-// goes to App.Report and done is not called.
+// goes to App.Report and done is not called, but that of a node that has not
+// the calls yet.
 func (g *Git) LoadFile(scope state.Scope, key Key, path string, blame bool, done func(FileState)) (cancel func()) {
 	var st FileState
 	return scope.Do(func(ctx context.Context) error {
@@ -97,6 +100,13 @@ func (g *Git) LoadFile(scope state.Scope, key Key, path string, blame bool, done
 		st.Blame = NewBlamed(b)
 		return err
 	}, func(err error) {
+		// A node of an earlier version has neither call: the file is then
+		// as one git does not track, with no marks and no blame, quietly,
+		// as every file shown asks.
+		if connect.CodeOf(err) == connect.CodeUnimplemented {
+			done(FileState{})
+			return
+		}
 		if err != nil {
 			g.m.Report(fmt.Errorf("读取 Git 信息失败：%w", err))
 			return
