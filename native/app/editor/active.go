@@ -12,7 +12,8 @@ import (
 // Status is what the status bar shows of the editor in use (EditorStatus):
 // the caret's line and column from 1, the column in UTF-16 units as the
 // web's, the indentation, the line ending ("LF" or "CRLF") and the
-// language's id.
+// language's id, and the encoding the file is in (Entry.Encoding) with
+// whether it is lossy.
 type Status struct {
 	WsKey, Path  string
 	Line, Column int
@@ -20,6 +21,8 @@ type Status struct {
 	InsertSpaces bool
 	EOL          string
 	Language     string
+	Encoding     string
+	Lossy        bool
 }
 
 // Handle is the editor shown last, for the IDE's menus, status bar and
@@ -32,6 +35,10 @@ type Handle struct {
 	// none shows.
 	Edits *ui.Signal[uint64]
 	cur   *control
+	// menu opens the status bar's menu of encodings, nil while there is no
+	// status bar; menus tells so, for what offers it.
+	menu  func()
+	menus *ui.Signal[bool]
 }
 
 // control is what a view of the editor does for the handle.
@@ -58,7 +65,7 @@ func Active() *Handle {
 	c := ui.Current()
 	h, ok := handles[c]
 	if !ok {
-		h = &Handle{Status: ui.NewSignalFunc[*Status](nil, func(a, b *Status) bool { return a == b || a != nil && b != nil && *a == *b }), Edits: ui.NewSignal(uint64(0))}
+		h = &Handle{Status: ui.NewSignalFunc[*Status](nil, func(a, b *Status) bool { return a == b || a != nil && b != nil && *a == *b }), Edits: ui.NewSignal(uint64(0)), menus: ui.NewSignal(false)}
 		handles[c] = h
 		screen.OnClose(c, func() { handlesMu.Lock(); delete(handles, c); handlesMu.Unlock() })
 	}
@@ -112,6 +119,24 @@ func (h *Handle) SetLanguage(id string) {
 		h.cur.language(id)
 	}
 }
+
+// ServeEncodingMenu says the status bar being made has a menu of encodings,
+// which open opens, for as long as it shows.
+func (h *Handle) ServeEncodingMenu(open func()) {
+	h.menu = open
+	ui.Watch(func() bool { return true }, func(bool, bool) { h.menus.Set(true) })
+	ui.OnCleanup(func() {
+		h.menu = nil
+		h.menus.Set(false)
+	})
+}
+
+// HasEncodingMenu tells whether a status bar offers the menu of encodings;
+// a binding reading it follows that.
+func (h *Handle) HasEncodingMenu() bool { return h.menus.Get() }
+
+// OpenEncodingMenu opens the status bar's menu of encodings.
+func (h *Handle) OpenEncodingMenu() { h.menu() }
 
 // RevealPosition puts the caret at a line and a column from 1, as far as
 // the file has them, in the middle of the editor, with the focus in it.

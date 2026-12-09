@@ -73,7 +73,7 @@ func (w *window) editorItems(st func() *editor.Status) {
 			menu.Radio(m, "缩进大小："+strconv.Itoa(n), func() bool { return st().TabSize == n }, func() { h.SetTabSize(n) }, true)
 		}
 	})
-	ui.Text("UTF-8").Style(statusItem).Tooltip("文件编码（固定 UTF-8）")
+	w.encodingMenu(st)
 	w.statusMenu("切换换行符", "行尾序列", 128, func() string { return st().EOL }, func(m *ui.MenuParts) {
 		for _, eol := range []string{"LF", "CRLF"} {
 			menu.Radio(m, eol, func() bool { return st().EOL == eol }, func() { h.SetEOL(eol) }, true)

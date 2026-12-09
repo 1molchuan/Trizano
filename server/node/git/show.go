@@ -1,14 +1,13 @@
 package git
 
 import (
-	"bytes"
 	"context"
 	"strings"
-	"unicode/utf8"
 
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/node/files"
 )
 
 // ReadFile reads the file at path (relative to the work tree's top) as the
@@ -57,8 +56,9 @@ func ReadFile(ctx context.Context, dir, path, rev string) (*nodev1.ReadGitFileRe
 	if len(text) > maxBlameBytes {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "文件超过 1 MiB，不读取")
 	}
-	if bytes.IndexByte(text, 0) >= 0 || !utf8.Valid(text) {
+	// Text in the encoding its bytes are in, as ReadFile gives the file's.
+	if files.IsBinary(text) {
 		return &nodev1.ReadGitFileResponse{Exists: true, Binary: true}, nil
 	}
-	return &nodev1.ReadGitFileResponse{Exists: true, Text: string(text)}, nil
+	return &nodev1.ReadGitFileResponse{Exists: true, Text: files.Decode(text)}, nil
 }

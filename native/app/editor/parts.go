@@ -305,12 +305,29 @@ func (v *view) banner(e *Entry) {
 	})
 }
 
+// lossyBanner warns that bytes of the file were not valid in the encoding it
+// was read in, and offers the menu of encodings, as far as a status bar has it.
+func (v *view) lossyBanner(e *Entry) {
+	h := Active()
+	ui.Row().Style(bannerBox, diskChanged).Role(ui.RoleAlert).Children(func() {
+		icon.Of(icon.TriangleAlert, 14).Style(s.NoShrink(true))
+		ui.Text(func() string {
+			v.p.rev.Get()
+			return "此文件按 " + EncodingLabel(e.Encoding) + " 解码时有无法识别的字节，保存可能丢失内容。"
+		}).Style(medium)
+		ui.Spacer()
+		ui.Show(h.HasEncodingMenu, func() {
+			ui.Button("用其他编码重新打开").Style(bannerButton).OnClick(h.OpenEncodingMenu)
+		})
+	})
+}
+
 // readDisk reads the file on disk, telling what failed under title.
-func (v *view) readDisk(e *Entry, title string, then func(text, sha string)) {
+func (v *view) readDisk(e *Entry, title string, then func(*nodev1.ReadFileResponse)) {
 	v.busy.Set(true)
 	var res *nodev1.ReadFileResponse
 	v.scope.Do(func(ctx context.Context) (err error) {
-		res, err = v.act.Node(e.Node).Files.ReadFile(ctx, &nodev1.ReadFileRequest{Workspace: e.Workspace, Path: e.Path})
+		res, err = v.act.Node(e.Node).Files.ReadFile(ctx, &nodev1.ReadFileRequest{Workspace: e.Workspace, Path: e.Path, Encoding: e.sentEncoding()})
 		return err
 	}, func(err error) {
 		v.busy.Set(false)
@@ -318,7 +335,7 @@ func (v *view) readDisk(e *Entry, title string, then func(text, sha string)) {
 			toastError(v.c, title, err)
 			return
 		}
-		then(res.GetText(), res.GetSha256())
+		then(res)
 	})
 }
 
@@ -331,8 +348,10 @@ func (v *view) toggleDisk(e *Entry) {
 	case e.DiskText != nil:
 		v.disk.Set(true)
 	default:
-		v.readDisk(e, "读取磁盘文件失败", func(text, sha string) {
-			v.p.conflict(e, e.Conflict, &text, sha)
+		v.readDisk(e, "读取磁盘文件失败", func(res *nodev1.ReadFileResponse) {
+			text := res.GetText()
+			e.DiskEncoding, e.DiskLossy = res.GetEncoding(), res.GetLossy()
+			v.p.conflict(e, e.Conflict, &text, res.GetSha256())
 			v.disk.Set(true)
 		})
 	}
@@ -342,11 +361,13 @@ func (v *view) toggleDisk(e *Entry) {
 func (v *view) reload(e *Entry) {
 	if e.DiskText != nil {
 		v.p.sync(e, *e.DiskText, e.DiskSha)
+		e.Encoding, e.Lossy = e.DiskEncoding, e.DiskLossy
 		v.disk.Set(false)
 		return
 	}
-	v.readDisk(e, "重新加载失败", func(text, sha string) {
-		v.p.sync(e, text, sha)
+	v.readDisk(e, "重新加载失败", func(res *nodev1.ReadFileResponse) {
+		v.p.sync(e, res.GetText(), res.GetSha256())
+		e.Encoding, e.Lossy = res.GetEncoding(), res.GetLossy()
 		v.disk.Set(false)
 	})
 }

@@ -129,8 +129,8 @@ func ReadExternal(home, path string, roots []string) (*nodev1.ReadExternalFileRe
 		},
 		MimeType: mimeType(path, text),
 	}
-	if res.Binary = isBinary(text, false); !res.Binary {
-		res.Text = string(text)
+	if res.Binary = IsBinary(text); !res.Binary {
+		res.Text = Decode(text)
 		res.Sha256 = SHA256(text)
 	}
 	return res, nil
@@ -180,6 +180,7 @@ func WriteExternal(home, path, text, expectedSHA string, roots []string) (*nodev
 	defer root.Close()
 	perm := fs.FileMode(0o644)
 	existed := false
+	encoding := UTF8
 	info, err := root.Stat(rel)
 	if err == nil {
 		if info.IsDir() {
@@ -200,6 +201,7 @@ func WriteExternal(home, path, text, expectedSHA string, roots []string) (*nodev
 		if SHA256(cur) != expectedSHA {
 			return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 已被修改，请重新加载", filepath.ToSlash(path))
 		}
+		encoding = Detect(cur[:min(len(cur), maxText)], len(cur) <= maxText)
 	} else if errors.Is(err, fs.ErrNotExist) {
 		if l, lerr := root.Lstat(rel); lerr == nil && l.Mode()&os.ModeSymlink != 0 {
 			return nil, connect.Errorf(connect.CodePermissionDenied, "%s 指向无效的目标", filepath.ToSlash(path))
@@ -210,7 +212,10 @@ func WriteExternal(home, path, text, expectedSHA string, roots []string) (*nodev
 	} else {
 		return nil, connect.Errorf(connect.CodePermissionDenied, "%s 不在允许写入的智能体目录内", filepath.ToSlash(path))
 	}
-	data := []byte(text)
+	data, err := Encode(text, encoding)
+	if err != nil {
+		return nil, err
+	}
 	if err := WriteBytes(root, rel, data, perm, existed); err != nil {
 		return nil, err
 	}

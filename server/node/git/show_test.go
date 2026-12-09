@@ -4,7 +4,7 @@ import "testing"
 
 func TestReadFile(t *testing.T) {
 	dir := repo(t)
-	commit(t, dir, "first", map[string]string{"f.txt": "head\n", "bin": "\xff\xfe"})
+	commit(t, dir, "first", map[string]string{"f.txt": "head\n", "bin": "\x89PNG\x00\x01", "gbk.txt": "\xd6\xd0\xce\xc4\n"})
 	write(t, dir, "f.txt", "staged\n")
 	gitT(t, dir, "add", "f.txt")
 	write(t, dir, "f.txt", "disk\n")
@@ -19,6 +19,8 @@ func TestReadFile(t *testing.T) {
 		{"new.txt", "", "", false, false},
 		{"new.txt", "HEAD", "", false, false},
 		{"bin", "HEAD", "", true, true},
+		// Text in another encoding is text, as ReadFile gives the file's.
+		{"gbk.txt", "HEAD", "中文\n", true, false},
 	} {
 		resp, err := ReadFile(ctx, dir, c.path, c.rev)
 		if err != nil {

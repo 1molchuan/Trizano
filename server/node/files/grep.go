@@ -42,8 +42,9 @@ type GrepOptions struct {
 }
 
 // SearchContent searches text files in the workspace at dir for lines matching
-// opts.Query. Binary files, files over MaxText bytes, and files git ignores
-// are skipped.
+// opts.Query, whatever encoding the files are in; the lines come back as
+// UTF-8. Binary files, files over MaxText bytes, and files git ignores are
+// skipped.
 func (x *Index) SearchContent(ctx context.Context, dir string, opts GrepOptions) (*nodev1.SearchContentResponse, error) {
 	if opts.Query == "" {
 		return &nodev1.SearchContentResponse{}, nil
@@ -118,6 +119,11 @@ func (x *Index) SearchContent(ctx context.Context, dir string, opts GrepOptions)
 				if !ok {
 					continue
 				}
+				if matcher.foldASCII {
+					// The UTF-8 a file in another encoding decodes to can be
+					// longer than the file.
+					lowerBuf = slices.Grow(lowerBuf[:0], len(data))
+				}
 				matches, hits := scanFile(data, lowerBuf, matcher, fileCap)
 				if len(matches) == 0 {
 					continue
@@ -185,8 +191,9 @@ feed:
 	return &nodev1.SearchContentResponse{Files: out, Truncated: isTruncated}, nil
 }
 
-// readTextFile reads rel from root into buf, returning false when rel is
-// missing, outside root, not a regular file, larger than MaxText, or binary.
+// readTextFile reads rel from root into buf, returning its text as UTF-8 and
+// false when rel is missing, outside root, not a regular file, larger than
+// MaxText, or binary.
 func readTextFile(root *os.Root, rel string, buf []byte) ([]byte, bool) {
 	info, err := root.Stat(rel)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > MaxText {
@@ -205,10 +212,14 @@ func readTextFile(root *os.Root, rel string, buf []byte) ([]byte, bool) {
 		return nil, false
 	}
 	data := buf[:n]
-	if isBinary(data, false) {
+	if IsBinary(data) {
 		return nil, false
 	}
-	return data, true
+	// Only a file that is not UTF-8 is worth finding out the encoding of.
+	if bom, size := bomOf(data); bom == UTF8BOM {
+		return data[size:], true
+	}
+	return Text(data), true
 }
 
 type contentMatcher struct {

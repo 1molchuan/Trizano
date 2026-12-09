@@ -246,13 +246,13 @@ func (m *Manager) ResetReview(ctx context.Context, workspace, dir string) (*node
 // WriteFile writes a file through the directory's owner. If the file matched
 // its baseline before the write, its baseline moves to the new content so user
 // edits do not appear as pending review.
-func (m *Manager) WriteFile(ctx context.Context, workspace, dir, filePath, text, expectedSHA string, force bool) (*nodev1.WriteFileResponse, error) {
+func (m *Manager) WriteFile(ctx context.Context, workspace, dir, filePath, text, encoding, expectedSHA string, force bool) (*nodev1.WriteFileResponse, error) {
 	rel, err := resolveFile(dir, filePath)
 	if err != nil {
 		return nil, err
 	}
 	return call(ctx, m, workspace, dir, func(a *dirActor, ctx context.Context) (*nodev1.WriteFileResponse, error) {
-		return a.writeFile(ctx, rel, text, expectedSHA, force)
+		return a.writeFile(ctx, rel, text, encoding, expectedSHA, force)
 	})
 }
 
@@ -722,10 +722,10 @@ func (a *dirActor) getReviewFile(ctx context.Context, rel string) (*nodev1.GetRe
 	switch {
 	case len(base) > files.MaxText || len(disk) > files.MaxText:
 		res.Truncated = true
-	case files.IsBinary(base, false) || files.IsBinary(disk, false):
+	case files.IsBinary(base) || files.IsBinary(disk):
 		res.Binary = true
 	default:
-		res.BaseText, res.Text = string(base), string(disk)
+		res.BaseText, res.Text = files.Decode(base), files.Decode(disk)
 		if baseOK {
 			res.BaseSha256 = files.SHA256(base)
 		}
@@ -834,7 +834,7 @@ func (a *dirActor) resetReview(ctx context.Context) (*nodev1.Review, error) {
 
 // writeFile writes rel. A file that matched its baseline keeps matching it:
 // what the person saves is no change to review.
-func (a *dirActor) writeFile(ctx context.Context, rel, text, expectedSHA string, force bool) (*nodev1.WriteFileResponse, error) {
+func (a *dirActor) writeFile(ctx context.Context, rel, text, encoding, expectedSHA string, force bool) (*nodev1.WriteFileResponse, error) {
 	root, err := os.OpenRoot(a.dir)
 	if err != nil {
 		return nil, err
@@ -852,12 +852,12 @@ func (a *dirActor) writeFile(ctx context.Context, rel, text, expectedSHA string,
 		}
 		matched = baseOK == diskOK && (!diskOK || regular) && bytes.Equal(base, disk)
 	}
-	res, err := files.Write(a.dir, rel, text, expectedSHA, force)
+	res, data, err := files.Write(a.dir, rel, text, encoding, expectedSHA, force)
 	if err != nil {
 		return nil, err
 	}
 	if matched {
-		if _, err := a.mgr.blobs.put([]byte(text)); err != nil {
+		if _, err := a.mgr.blobs.put(data); err != nil {
 			return nil, err
 		}
 		if err := a.putOverrides(store.ReviewOverride{Path: rel, Present: true, BlobSHA: res.Sha256}); err != nil {

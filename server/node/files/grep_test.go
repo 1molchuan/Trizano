@@ -112,12 +112,12 @@ func TestSearchContentModes(t *testing.T) {
 
 func TestSearchContentGlobs(t *testing.T) {
 	dir := workspace(t, map[string]string{
-		"main.go":          "needle\n",
-		"src/a.go":         "needle\n",
-		"src/a_test.go":    "needle\n",
-		"src/sub/b.ts":     "needle\n",
-		"gen/model.pb.go":  "needle\n",
-		"docs/readme.md":   "needle\n",
+		"main.go":         "needle\n",
+		"src/a.go":        "needle\n",
+		"src/a_test.go":   "needle\n",
+		"src/sub/b.ts":    "needle\n",
+		"gen/model.pb.go": "needle\n",
+		"docs/readme.md":  "needle\n",
 	})
 	var x Index
 	ctx := context.Background()
@@ -150,7 +150,6 @@ func TestSearchContentSkipsIgnoredBinaryAndLarge(t *testing.T) {
 		"ignored_dir/x.txt": "needle\n",
 		"node_modules/m.js": "needle\n",
 		"bin.dat":           "needle\x00binary",
-		"badutf8.txt":       "needle \xff\xfe",
 		"huge.txt":          "needle\n" + strings.Repeat("a", MaxText),
 	})
 	gitInit(t, dir)

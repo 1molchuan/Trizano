@@ -21,10 +21,10 @@ func diffStats(base []byte, baseOK bool, disk []byte, diskOK bool) (kind nodev1.
 	case !diskOK:
 		kind = nodev1.FileChangeKind_FILE_CHANGE_KIND_DELETE
 	}
-	if files.IsBinary(base, false) || files.IsBinary(disk, false) {
+	if files.IsBinary(base) || files.IsBinary(disk) {
 		return kind, 0, 0, true
 	}
-	added, removed = diffLines(base, disk)
+	added, removed = diffLines(files.Text(base), files.Text(disk))
 	return kind, added, removed, false
 }
 
