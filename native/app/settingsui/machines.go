@@ -91,7 +91,7 @@ func (p *page) machineCard(n *state.Node, count func() int) {
 	info := n.Info.Get
 	is := func(st hubv1.NodeState) func() bool { return func() bool { return info().GetState() == st } }
 	c := foldCard{
-		key: n.ID, name: ui.Untrack(info).GetTitle(), count: count,
+		key: n.ID, name: ui.Untrack(info).GetTitle(), open: alone(count),
 		title: func() {
 			ui.Show(is(hubv1.NodeState_NODE_STATE_CONNECTING), func() { icon.Spinner(12, "Loading") }, func() {
 				ui.Box().Style(pick(is(hubv1.NodeState_NODE_STATE_ONLINE), dotOn, dotOff))

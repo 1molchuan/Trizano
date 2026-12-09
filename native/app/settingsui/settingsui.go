@@ -56,7 +56,7 @@ type Hooks struct {
 // added here alone.
 var pages = map[string]func(*page){
 	"general": general, "appearance": appearance, "chat": chat, "terminal": terminal, "diffs": diffs,
-	"keybindings": keybindings, "new-session": newSession, "ide": ide, "editor": editor,
+	"keybindings": keybindings, "ide": ide, "editor": editor,
 	"machines": machines, "workspaces": workspaces, "archived": archived,
 	"devices": devicesPage, "notify": notifyPage, "about": aboutPage,
 }
@@ -137,8 +137,10 @@ type page struct {
 	// cards open the cards of a page that folds its rows in them, by key; a
 	// page of cards says in reveal which card a row is in, opening it, and
 	// what row it comes to (the index names some rows for any machine).
-	cards   map[string]func(open bool)
-	reveal  func(row string) string
+	cards  map[string]func(open bool)
+	reveal func(row string) string
+	// folds are the rows of each foldSection of a page that has them.
+	folds   map[string][]string
 	flashes func(id string) func() bool
 }
 
@@ -344,11 +346,7 @@ func (sh *shell) page(id string) {
 // while (RowFocus): centered, or at the top when taller than half the
 // window, as a page's own anchor is.
 func (p *page) focusRow(lit *ui.Signal[string]) {
-	ui.Watch(func() string { return p.n.Current().Row }, func(id, _ string) {
-		lit.Set("")
-		if p.reveal != nil && id != "" {
-			id = p.reveal(id)
-		}
+	show := func(id string) {
 		el, ok := p.rows[id]
 		if !ok {
 			return
@@ -365,6 +363,37 @@ func (p *page) focusRow(lit *ui.Signal[string]) {
 				if h > p.c.Size().Peek().Height/2 {
 					el.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
 				}
+			}
+		})
+	}
+	// later is a row to show once the frame made what the link opened; each
+	// link counts, so that a row of the same name is shown again.
+	type pending struct {
+		id string
+		n  int
+	}
+	later := ui.NewSignal(pending{})
+	ui.Watch(later.Get, func(l, _ pending) {
+		if l.id != "" {
+			show(l.id)
+		}
+	})
+	ui.Watch(func() string { return p.n.Current().Row }, func(id, _ string) {
+		lit.Set("")
+		if p.reveal != nil && id != "" {
+			id = p.reveal(id)
+		}
+		if _, ok := p.rows[id]; ok {
+			show(id)
+			return
+		}
+		// A card or section the link opened makes its rows as the frame ends,
+		// when the page was made by this very link.
+		gone := false
+		ui.OnCleanup(func() { gone = true })
+		p.c.Post(func() {
+			if !gone {
+				later.Set(pending{id, later.Peek().n + 1})
 			}
 		})
 	})

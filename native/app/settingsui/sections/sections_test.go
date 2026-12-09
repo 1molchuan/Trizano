@@ -87,11 +87,20 @@ func TestSearchMatchesTitlesPagesAndKeywordsIgnoringCase(t *testing.T) {
 	}
 }
 
-func TestOldAgentsPageIsTheMachinesPage(t *testing.T) {
-	if sec, ok := Of("agents"); !ok || sec.ID != "machines" || sec.Title != "机器与智能体" {
-		t.Errorf("agents is %+v", sec)
+func TestOldAgentsAndNewSessionPagesAreTheMachinesPage(t *testing.T) {
+	for _, id := range []string{"agents", "new-session"} {
+		if sec, ok := Of(id); !ok || sec.ID != "machines" || sec.Title != "机器与智能体" {
+			t.Errorf("%s is %+v", id, sec)
+		}
+		if slices.ContainsFunc(All, func(s Section) bool { return s.ID == id }) {
+			t.Errorf("the navigation lists the %s page", id)
+		}
 	}
-	if slices.ContainsFunc(All, func(s Section) bool { return s.ID == "agents" }) {
-		t.Error("the navigation lists the agents page")
+	if slices.ContainsFunc(Groups, func(g Group) bool { return g.Title == "智能体" }) {
+		t.Error("the navigation has a group of the agents, which holds nothing")
+	}
+	// The row of a new session's defaults is on the machines' page.
+	if i := slices.IndexFunc(Entries, func(e Entry) bool { return e.ID == "new-session" }); i < 0 || Entries[i].Section != "machines" {
+		t.Error("the new session's defaults are not a row of the machines' page")
 	}
 }

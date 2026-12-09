@@ -158,70 +158,71 @@ func (p *page) localEndpoint(st *ui.Signal[appshell.State]) {
 		})
 	}
 
-	p.section("desktop-standalone", "本机独立端点（T3code 模式 · 衍生本地 Web）", func() {
-		ui.Row().Style(s.Gap(6), s.Margin(0, 0, 0, s.AutoMargin)).Children(func() {
-			ui.Show(standalone, func() {
-				ui.PrimaryButton("").Label("切换到网址…").Style(theme.Primary, p.xs()).Disabled(busy.Get).OnClick(func() { switching.Set(true) }).Children(func() {
-					icon.Of(icon.Link2, 14)
-					ui.Text("切换到网址…")
+	p.foldSection(foldSection{id: "desktop-standalone", title: "本机独立端点（T3code 模式 · 衍生本地 Web）", desc: "在本机运行完整的 Hub 和节点，同时开放本地 Web 端",
+		rows: []string{"desktop-standalone-row"}, open: standalone, action: func() {
+			ui.Row().Style(s.Gap(6), s.Margin(0, 0, 0, s.AutoMargin)).Children(func() {
+				ui.Show(standalone, func() {
+					ui.PrimaryButton("").Label("切换到网址…").Style(theme.Primary, p.xs()).Disabled(busy.Get).OnClick(func() { switching.Set(true) }).Children(func() {
+						icon.Of(icon.Link2, 14)
+						ui.Text("切换到网址…")
+					})
 				})
-			})
-			ui.Show(running, func() {
-				ui.Button("").Label("打开本地 Web 端").Style(theme.Outline, p.xs()).OnClick(func() { p.c.OpenURL(web()) }).Children(func() {
-					icon.Of(icon.ExternalLink, 14)
-					ui.Text("打开本地 Web 端")
-				})
-			})
-			ui.Show(func() bool { return running() && !standalone() }, func() {
-				ui.Button("停止").Style(theme.Ghost, p.xs()).Disabled(busy.Get).OnClick(stop)
-			})
-		})
-	}, func() {
-		p.item(item{id: "desktop-standalone-row",
-			title: func() {
-				icon.Of(icon.Laptop, 16).Style(s.TextColor(s.Palette.Accent))
-				ui.Text("本机独立端点")
-				p.badge("当前模式", theme.BadgeSecondary, nil).Hidden(func() bool { return !standalone() })
-				p.badge("运行中", theme.BadgeOutline, nil).Hidden(func() bool { return !running() })
-			},
-			desc: func() {
 				ui.Show(running, func() {
-					ui.RichText(func() {
-						ui.Text("本地 Web 端：")
-						ui.Text(web).Style(mono, s.TextColor(s.Palette.Text))
-						ui.Text(" ")
-						ui.Row().Label("复制").Style(copyLink).OnClick(func() { copy(web()) }).Children(func() {
-							icon.Of(icon.Copy, 12)
-							ui.Text(func() string {
-								if copied() {
-									return "已复制"
-								}
-								return "复制"
+					ui.Button("").Label("打开本地 Web 端").Style(theme.Outline, p.xs()).OnClick(func() { p.c.OpenURL(web()) }).Children(func() {
+						icon.Of(icon.ExternalLink, 14)
+						ui.Text("打开本地 Web 端")
+					})
+				})
+				ui.Show(func() bool { return running() && !standalone() }, func() {
+					ui.Button("停止").Style(theme.Ghost, p.xs()).Disabled(busy.Get).OnClick(stop)
+				})
+			})
+		}, body: func() {
+			p.item(item{id: "desktop-standalone-row",
+				title: func() {
+					icon.Of(icon.Laptop, 16).Style(s.TextColor(s.Palette.Accent))
+					ui.Text("本机独立端点")
+					p.badge("当前模式", theme.BadgeSecondary, nil).Hidden(func() bool { return !standalone() })
+					p.badge("运行中", theme.BadgeOutline, nil).Hidden(func() bool { return !running() })
+				},
+				desc: func() {
+					ui.Show(running, func() {
+						ui.RichText(func() {
+							ui.Text("本地 Web 端：")
+							ui.Text(web).Style(mono, s.TextColor(s.Palette.Text))
+							ui.Text(" ")
+							ui.Row().Label("复制").Style(copyLink).OnClick(func() { copy(web()) }).Children(func() {
+								icon.Of(icon.Copy, 12)
+								ui.Text(func() string {
+									if copied() {
+										return "已复制"
+									}
+									return "复制"
+								})
 							})
 						})
+					}, func() {
+						ui.Text("在本机独立运行完整 Hub 与本地节点，不连接外部网站，同时开放本地 127.0.0.1 Web 端。")
 					})
-				}, func() {
-					ui.Text("在本机独立运行完整 Hub 与本地节点，不连接外部网站，同时开放本地 127.0.0.1 Web 端。")
-				})
-			},
-			control: func() {
-				ui.PrimaryButton("").Label(func() string { return endpointWords(standalone()) }).Style(theme.Primary, p.xs()).Disabled(busy.Get).OnClick(activate).Children(func() {
-					ui.Text(func() string { return endpointWords(standalone()) })
-				})
-			},
-			under: func() {
-				ui.Row().Style(settingsRow).Children(func() {
-					ui.Row().Style(settingLbl).Children(func() {
-						ui.Text("端口").Style(muted)
-						ui.TextInput(port).Label("端口").Style(portField)
+				},
+				control: func() {
+					ui.PrimaryButton("").Label(func() string { return endpointWords(standalone()) }).Style(theme.Primary, p.xs()).Disabled(busy.Get).OnClick(activate).Children(func() {
+						ui.Text(func() string { return endpointWords(standalone()) })
 					})
-					ui.Row().Style(settingLbl).Children(func() {
-						ui.Text("允许局域网设备访问 (0.0.0.0)").Style(muted)
-						toggle(p.shell, listen, "允许局域网设备访问")
+				},
+				under: func() {
+					ui.Row().Style(settingsRow).Children(func() {
+						ui.Row().Style(settingLbl).Children(func() {
+							ui.Text("端口").Style(muted)
+							ui.TextInput(port).Label("端口").Style(portField)
+						})
+						ui.Row().Style(settingLbl).Children(func() {
+							ui.Text("允许局域网设备访问 (0.0.0.0)").Style(muted)
+							toggle(p.shell, listen, "允许局域网设备访问")
+						})
 					})
-				})
-			}})
-	})
+				}})
+		}})
 	ui.Watch(port.Get, func(v, _ string) {
 		if digits := onlyDigits(v); digits != v {
 			port.Set(digits)
@@ -291,44 +292,45 @@ func (p *page) savedHubs(st *ui.Signal[appshell.State]) {
 			}
 		})
 	}
-	p.section("desktop-hubs", "连接已有 Hub（与现有 Web 同步）", func() {
-		ui.Row().Style(s.Margin(0, 0, 0, s.AutoMargin)).Children(func() {
-			ui.Button("").Label("添加 Hub 地址").Style(theme.Outline, p.xs()).OnClick(func() { adding.Set(!adding.Peek()) }).Children(func() {
-				icon.Of(icon.Plus, 14)
-				ui.Text("添加 Hub 地址")
-			})
-		})
-	}, func() {
-		ui.Show(adding.Get, func() {
-			ui.Column().Style(addForm).Children(func() {
-				ui.Row().Style(addFields).Children(func() {
-					ui.TextInput(title).Placeholder("名称（如 Mac mini / 线上站点）").Label("Hub 名称").Style(addField, s.Grow(1), s.MinWidth(144))
-					ui.TextInput(address).Placeholder("https://code.example.com 或 http://127.0.0.1:47900").Label("Hub 网址").Style(addField, mono, s.Grow(2), s.MinWidth(208))
-				})
-				ui.Row().Style(addEnd).Children(func() {
-					ui.Button("取消").Style(theme.Ghost, p.xs()).OnClick(func() { adding.Set(false) })
-					ui.PrimaryButton("保存并切换").Style(theme.Primary, p.xs()).Disabled(func() bool { return busy.Get() || !IsHubURL(address.Get()) }).OnClick(add)
+	p.foldSection(foldSection{id: "desktop-hubs", title: "连接已有 Hub（与现有 Web 同步）", desc: "连接已有的 Hub，和网页端同步",
+		rows: []string{"hub"}, open: func() bool { return st.Get().Mode == appshell.Remote }, action: func() {
+			ui.Row().Style(s.Margin(0, 0, 0, s.AutoMargin)).Children(func() {
+				ui.Button("").Label("添加 Hub 地址").Style(theme.Outline, p.xs()).OnClick(func() { adding.Set(!adding.Peek()) }).Children(func() {
+					icon.Of(icon.Plus, 14)
+					ui.Text("添加 Hub 地址")
 				})
 			})
-		})
-		ui.For(func() []appshell.Hub { return st.Get().Hubs }, func(h appshell.Hub) appshell.Hub { return h }, func(h appshell.Hub) {
-			p.item(item{id: "hub-" + h.ID,
-				title: func() {
-					muteIcon(icon.Link2)
-					ui.Text(h.Title)
-					p.badge("当前连接", theme.BadgeSecondary, nil).Hidden(func() bool { return !active(h) })
-				},
-				desc: func() { ui.Text(h.URL).Style(mono) },
-				control: func() {
-					ui.Show(func() bool { return !active(h) }, func() {
-						ui.Button("切换同步").Style(theme.Outline, p.xs()).Disabled(busy.Get).OnClick(func() { switchTo(h.ID) })
-						ui.Show(func() bool { return len(st.Get().Hubs) > 1 }, func() {
-							ui.Button("移除").Label("移除 "+h.Title).Style(theme.Ghost, p.xs(), danger).Disabled(busy.Get).OnClick(func() { forget(h) })
-						})
+		}, body: func() {
+			ui.Show(adding.Get, func() {
+				ui.Column().Style(addForm).Children(func() {
+					ui.Row().Style(addFields).Children(func() {
+						ui.TextInput(title).Placeholder("名称（如 Mac mini / 线上站点）").Label("Hub 名称").Style(addField, s.Grow(1), s.MinWidth(144))
+						ui.TextInput(address).Placeholder("https://code.example.com 或 http://127.0.0.1:47900").Label("Hub 网址").Style(addField, mono, s.Grow(2), s.MinWidth(208))
 					})
-				}})
-		})
-	})
+					ui.Row().Style(addEnd).Children(func() {
+						ui.Button("取消").Style(theme.Ghost, p.xs()).OnClick(func() { adding.Set(false) })
+						ui.PrimaryButton("保存并切换").Style(theme.Primary, p.xs()).Disabled(func() bool { return busy.Get() || !IsHubURL(address.Get()) }).OnClick(add)
+					})
+				})
+			})
+			ui.For(func() []appshell.Hub { return st.Get().Hubs }, func(h appshell.Hub) appshell.Hub { return h }, func(h appshell.Hub) {
+				p.item(item{id: "hub-" + h.ID,
+					title: func() {
+						muteIcon(icon.Link2)
+						ui.Text(h.Title)
+						p.badge("当前连接", theme.BadgeSecondary, nil).Hidden(func() bool { return !active(h) })
+					},
+					desc: func() { ui.Text(h.URL).Style(mono) },
+					control: func() {
+						ui.Show(func() bool { return !active(h) }, func() {
+							ui.Button("切换同步").Style(theme.Outline, p.xs()).Disabled(busy.Get).OnClick(func() { switchTo(h.ID) })
+							ui.Show(func() bool { return len(st.Get().Hubs) > 1 }, func() {
+								ui.Button("移除").Label("移除 "+h.Title).Style(theme.Ghost, p.xs(), danger).Disabled(busy.Get).OnClick(func() { forget(h) })
+							})
+						})
+					}})
+			})
+		}})
 }
 
 // desktopApp is the app and its updates (the about-desktop section): its

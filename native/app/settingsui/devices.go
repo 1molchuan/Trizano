@@ -1,6 +1,7 @@
 package settingsui
 
 import (
+	"cmp"
 	"context"
 	"net/url"
 	"slices"
@@ -57,6 +58,15 @@ func devicesPage(p *page) {
 func (p *page) entries() {
 	current := p.act.Hub().URL
 	adding := ui.NewSignal(false)
+	// The one this window uses comes first.
+	ordered := ui.NewMemoFunc(func() []*hubv1.Entry {
+		out := slices.Clone(p.m.Entries.Get())
+		slices.SortStableFunc(out, func(a, b *hubv1.Entry) int {
+			return cmp.Compare(btoi(b.GetOrigin() == current), btoi(a.GetOrigin() == current))
+		})
+		return out
+	}, slices.Equal)
+	shown, rest := cut(p, "entries-rest", ordered.Get, "个", "入口")
 	p.described("entries", "入口", func() {
 		ui.Text(pickText(desktop, "入口是运行 Hub 的机器。有多个入口时，当前入口连不上会自动换到下一个，会话和登录不受影响。",
 			"入口是运行 Hub 的机器，所有入口共享设备和节点。浏览器只连当前打开的地址，这个入口连不上时可以改开其他入口。"))
@@ -77,7 +87,7 @@ func (p *page) entries() {
 					})
 				}})
 		}, func() {
-			ui.For(p.m.Entries.Get, func(e *hubv1.Entry) *hubv1.Entry { return e }, func(e *hubv1.Entry) {
+			ui.For(shown, func(e *hubv1.Entry) *hubv1.Entry { return e }, func(e *hubv1.Entry) {
 				p.item(item{id: "entry-" + e.GetName()[strings.LastIndex(e.GetName(), "/")+1:],
 					title: func() {
 						muteIcon(icon.Server)
@@ -88,6 +98,7 @@ func (p *page) entries() {
 					},
 					desc: func() { ui.Text(e.GetOrigin()).Style(mono) }})
 			})
+			rest()
 		})
 	})
 	ui.Show(adding.Get, func() { p.addEntry(current, func() { adding.Set(false) }) })
@@ -227,10 +238,22 @@ func (p *page) devices() {
 			return leave(ctx)
 		}, nil)
 	}
+	// This device comes first, the others as lately used as they were.
+	ordered := ui.NewMemoFunc(func() []*hubv1.Device {
+		me, out := p.m.Me.Get().GetName(), slices.Clone(list.Get())
+		slices.SortStableFunc(out, func(a, b *hubv1.Device) int {
+			if c := cmp.Compare(btoi(b.GetName() == me), btoi(a.GetName() == me)); c != 0 {
+				return c
+			}
+			return b.GetLastSeenTime().AsTime().Compare(a.GetLastSeenTime().AsTime())
+		})
+		return out
+	}, slices.Equal)
+	shown, rest := cut(p, "devices-rest", ordered.Get, "台", "设备")
 	p.section("devices", "已授权设备", func() {
 		button(s.Of(theme.Outline, p.xs()), "退出登录", icon.LogOut).OnClick(logout)
 	}, func() {
-		ui.For(list.Get, func(d *hubv1.Device) *hubv1.Device { return d }, func(d *hubv1.Device) {
+		ui.For(shown, func(d *hubv1.Device) *hubv1.Device { return d }, func(d *hubv1.Device) {
 			mark := icon.Smartphone
 			switch {
 			case d.GetKind() == hubv1.DeviceKind_DEVICE_KIND_PASSKEY:
@@ -261,7 +284,16 @@ func (p *page) devices() {
 			}
 			p.item(r)
 		})
+		rest()
 	})
+}
+
+// btoi is 1 for true, which sorts what holds before what does not.
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // attempt makes an RPC of the page and calls done, unless nil, with

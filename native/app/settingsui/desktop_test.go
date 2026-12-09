@@ -22,6 +22,7 @@ package settingsui
 // 10. Restarting with tasks running asks: wait for them, restart, or not.
 // 11. A hub older than the app has the settings' dot.
 // 12. A browser has none of these.
+// 14. Only the section of the mode shows its form; the other is a line.
 // 13. The drawing row tells how the app draws now, marks the system's way,
 //     has the shell keep the way chosen, which a restart takes, and says when
 //     MYGO_GPU decides instead.
@@ -57,18 +58,31 @@ func called(sh *fixture.Shell, want string) bool {
 
 func TestDevicesPageTellsTheEndpointAndTheHubs(t *testing.T) {
 	e, _ := app(t, appshell.Standalone, "/?settings=devices")
+	e.expand("连接已有 Hub（与现有 Web 同步）")
 	e.has("本机独立端点（T3code 模式 · 衍生本地 Web）", "本机独立端点", "当前模式", "运行中", "连接已有 Hub（与现有 Web 同步）", "Mac mini", "https://mac-mini.example.ts.net", "线上站点")
 	if !e.tt.HasText("本地 Web 端：http://localhost:47910") {
 		t.Errorf("the endpoint's address is not told in %q", e.tt.Texts())
 	}
 	e.lacks("入口", "当前连接")
 	e2, _ := app(t, appshell.Remote, "/?settings=devices")
+	e2.expand("本机独立端点（T3code 模式 · 衍生本地 Web）")
 	e2.has("入口", "当前连接")
 	e2.lacks("当前模式", "运行中", "http://localhost:47910")
 }
 
+func TestDesktopOpensTheSectionOfItsMode(t *testing.T) {
+	const endpoint, hubs = "本机独立端点（T3code 模式 · 衍生本地 Web）", "连接已有 Hub（与现有 Web 同步）"
+	e, _ := app(t, appshell.Standalone, "/?settings=devices")
+	e.has("收起 "+endpoint, "展开 "+hubs, "端口")
+	e.lacks("线上站点", "添加 Hub 地址")
+	e2, _ := app(t, appshell.Remote, "/?settings=devices")
+	e2.has("展开 "+endpoint, "收起 "+hubs, "线上站点", "添加 Hub 地址")
+	e2.lacks("端口", "允许局域网设备访问")
+}
+
 func TestSwitchingToTheEndpointStartsIt(t *testing.T) {
 	e, sh := app(t, appshell.Remote, "/?settings=devices")
+	e.expand("本机独立端点（T3code 模式 · 衍生本地 Web）")
 	e.typeIn("端口", "80")
 	e.click("切换到本机端点")
 	e.has("端口无效", "请输入 1024 - 65535 之间的端口")
@@ -89,6 +103,7 @@ func TestStopShowsForAnEndpointBesideAHub(t *testing.T) {
 	e.lacks("停止")
 	sh.SetState(func(st *appshell.State) { st.Endpoint.Running = true })
 	e.settle()
+	e.expand("本机独立端点（T3code 模式 · 衍生本地 Web）")
 	e.click("停止")
 	if !called(sh, "StopLocal") {
 		t.Errorf("calls %q", sh.Calls)

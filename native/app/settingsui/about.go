@@ -3,6 +3,7 @@ package settingsui
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,13 +17,12 @@ import (
 	"github.com/1molchuan/trizano/native/app/notices"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
-	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 )
 
-// The about page (AboutSettings): the hub's version and its upgrade, and
-// the program each machine runs. The desktop app's own section is its
-// shell's (desktopSections).
+// The about page (AboutSettings): the hub's version and its upgrade, with a
+// line that says how many machines wait for an update, which their cards tell
+// one by one. The desktop app's own section is its shell's (desktopSections).
 
 // copyTime is how long the manual command's copy says it copied, the
 // web's useCopyToClipboard's 2000 ms.
@@ -63,32 +63,25 @@ func pulse() s.Attr {
 func aboutPage(p *page) {
 	p.desktopSections("about")
 	p.hubSection()
-	p.section("about", "版本", nil, func() {
-		ui.For(p.m.Nodes.Get, func(n *state.Node) *state.Node { return n }, p.versionRow)
+	ui.Show(func() bool { return p.pendingMachines() > 0 }, func() {
+		p.group(func() {
+			p.jumpRow("about-pending", func() string { return strconv.Itoa(p.pendingMachines()) + " 台机器待更新" },
+				"这些机器上的节点有新版本，当前对话结束后自动更新；每台机器的状态在各自的卡里。", "machines")
+		})
 	})
 	ui.Text("Web 界面的部分代码来自 t3code（MIT 许可）。").Style(pageNote, pick(p.sm, padWide, padNarrow))
 }
 
-// versionRow is the program a machine runs, and the one it waits for.
-func (p *page) versionRow(n *state.Node) {
-	pending := func() string { return notices.PendingUpdate(n.Info.Get()) }
-	p.item(item{id: "about-" + n.ID,
-		title: func() {
-			ui.Text(func() string { return n.Info.Get().GetTitle() })
-			p.badge("待更新", theme.BadgeWarning, nil).Hidden(func() bool { return pending() == "" })
-		},
-		desc: func() {
-			ui.Row().Style(versionDesc).Children(func() {
-				ui.Text(func() string {
-					i := n.Info.Get()
-					if i.GetState() != hubv1.NodeState_NODE_STATE_ONLINE {
-						return "离线"
-					}
-					return "节点 " + i.GetInfo().GetVersion() + " · 构建 " + i.GetInfo().GetBuild()
-				})
-				ui.Text(pending).Style(waiting).Hidden(func() bool { return pending() == "" })
-			})
-		}})
+// pendingMachines is how many machines wait for a newer build of the node
+// program, which the entry puts on them once no turn runs there.
+func (p *page) pendingMachines() int {
+	n := 0
+	for _, node := range p.m.Nodes.Get() {
+		if notices.PendingUpdate(node.Info.Get()) != "" {
+			n++
+		}
+	}
+	return n
 }
 
 // desktopOf is the desktop app's release and how it reaches its hub, none

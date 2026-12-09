@@ -20,23 +20,14 @@ import (
 
 // What the machines' cards hold of the pages of a new session and of the
 // editor: what a new session starts with, and the editor's ssh host of each.
-// Those pages point to the cards.
+// The editor's page points to the cards; the new session's page is gone.
 
 // pickersRow lays the pickers out: wrapping, gap-1.
 var pickersRow = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Wrap(true), s.Gap(4))
 
-// newSession is whom a new session on each machine starts with, which the
-// new-session page keeps too (NewSessionSettings); it is set per machine, in
-// the machine's card.
-func newSession(p *page) {
-	p.section("", "默认智能体与模型", nil, func() {
-		p.jumpRow("new-session-moved", "新会话默认值", "新会话预选的智能体、模型和模式，按机器设置：在「机器与智能体」里，每台机器的卡中。", "new-session")
-	})
-}
-
 // jumpRow points to where a setting that each machine has now is, with a
 // button that goes there, to the row of the machines page.
-func (p *page) jumpRow(id, title, desc, to string) {
+func (p *page) jumpRow(id string, title, desc any, to string) {
 	p.row(row{id: id, title: title, desc: desc, control: func() {
 		ui.Button("").Label("前往机器与智能体").Style(theme.Outline, p.xs()).OnClick(func() { sections.Open(p.n, "machines", to) }).Children(func() {
 			ui.Text("前往机器与智能体")
