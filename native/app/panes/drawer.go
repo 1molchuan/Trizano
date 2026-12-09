@@ -146,9 +146,12 @@ var (
 	backdropBox = s.Of(s.Position(s.Absolute), s.ZIndex(-1), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0), s.Background(theme.Scrim))
 	backdropIn  = s.Of(drawerFade, s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)))
 	panelBox    = s.Of(s.Height(s.Fill), s.MinWidth(0), theme.ShadowLG)
-	panelLeft   = s.Of(drawerFade, s.Enter(s.Opacity(0), s.X(-enterShift)), s.Exit(s.Opacity(0), s.X(-enterShift)))
-	panelRight  = s.Of(drawerFade, s.Enter(s.Opacity(0), s.X(enterShift)), s.Exit(s.Opacity(0), s.X(enterShift)))
-	pushRight   = s.Margin(0, 0, 0, s.AutoMargin)
+	// The panel slides in and out whole: faded, it would paint as a group,
+	// into a layer as large as it, which a window drawn on the CPU keeps a
+	// scratch image as large for; the backdrop under it fades.
+	panelLeft  = s.Of(drawerFade, s.Enter(s.X(-enterShift)), s.Exit(s.X(-enterShift)))
+	panelRight = s.Of(drawerFade, s.Enter(s.X(enterShift)), s.Exit(s.X(enterShift)))
+	pushRight  = s.Margin(0, 0, 0, s.AutoMargin)
 )
 
 // Drawer makes a drawer of side over the window, for as long as the

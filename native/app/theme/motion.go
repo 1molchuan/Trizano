@@ -17,6 +17,18 @@ func Fade(d time.Duration, t ui.Transition) *ui.Transition {
 	return &t
 }
 
+// ScrimMotion is the look of a dialog's backdrop (ui.DialogBase) of color,
+// which fades in and out over a: its color does, while the backdrop, and the
+// panel it holds, stay whole. DialogBase fades a backdrop with its panel as
+// the panel comes and goes with a transition: faded, the backdrop holding the
+// panel paints as a group, into a layer as large as the window, for which a
+// window drawn on the CPU keeps a scratch image as large for good.
+func ScrimMotion(color s.Color, a ui.Animation) s.Attr {
+	clear := color.Alpha(0)
+	return s.Of(s.Background(color), ui.Animate(&ui.Transition{Colors: true, Animation: a}),
+		s.Enter(s.Opacity(1), s.Background(clear)), s.Exit(s.Opacity(1), s.Background(clear)))
+}
+
 // Looping animations (a dot of work going on pulsing, a line shimmering, a
 // spinner turning) step at LoopRate frames a second rather than at the
 // display's, a window's all on the same ticks, and only while the window is

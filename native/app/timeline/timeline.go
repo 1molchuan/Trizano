@@ -195,10 +195,12 @@ var (
 	danger    = s.TextColor(theme.DestructiveForeground)
 	strong    = s.FontWeight(s.Medium)
 	sticky    = s.Background(s.Palette.Background)
-	// arrive is animate-user-bubble-enter: from faded, smaller and lower,
-	// over 0.45 s with a little overshoot.
-	arrive = s.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 450 * time.Millisecond, Ease: ui.CubicBezier(0.34, 1.3, 0.64, 1)}, Opacity: true, Pose: true}),
-		s.Enter(s.Opacity(0), s.Scale(0.92), s.Y(6)))
+	// arrive is animate-user-bubble-enter but its fade: from smaller and
+	// lower, over 0.45 s with a little overshoot. Faded, the bubble would
+	// paint as a group, into a layer, which a window drawn on the CPU keeps
+	// a scratch image as large for.
+	arrive = s.Of(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 450 * time.Millisecond, Ease: ui.CubicBezier(0.34, 1.3, 0.64, 1)}, Pose: true}),
+		s.Enter(s.Scale(0.92), s.Y(6)))
 
 	// below is the room under each kind of row (Timeline.tsx's spacing).
 	below = map[worklog.Kind]float32{
