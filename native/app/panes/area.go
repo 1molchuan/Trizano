@@ -72,6 +72,18 @@ type Hooks struct {
 	// launcher offers none.
 	Servers    func(p Props) func() []Server
 	OpenServer func(p Props, srv Server)
+	// Knowledge follows the project knowledge of the session's workspace as
+	// the launcher's card counts it (useKnowledge); it is called as the
+	// launcher is made, loads the knowledge, and keeps it in step while the
+	// launcher lasts. Without it the card has no badge.
+	Knowledge func(p Props) func() KnowledgeCounts
+}
+
+// KnowledgeCounts is what the launcher tells of a workspace's knowledge: the
+// notes, the todos not done and the plans, once it is loaded.
+type KnowledgeCounts struct {
+	Loaded                  bool
+	Notes, OpenTodos, Plans int
 }
 
 // Place is where the session of the panes shows: its pane of the split

@@ -199,6 +199,10 @@ func launcher(p Props, hooks Hooks) {
 	if hooks.Servers != nil {
 		servers = hooks.Servers(p)
 	}
+	know := func() KnowledgeCounts { return KnowledgeCounts{} }
+	if hooks.Knowledge != nil {
+		know = hooks.Knowledge(p)
+	}
 
 	ui.ScrollView().Style(launcherPage, s.Padding(func() s.Edges {
 		if c.Size().Get().Width >= 640 {
@@ -256,7 +260,7 @@ func launcher(p Props, hooks Hooks) {
 						})
 					})
 				})
-			}, func() { quick(p, ps, hooks, wsKey, openFile, servers) })
+			}, func() { quick(p, ps, hooks, wsKey, openFile, servers, know) })
 		})
 	})
 }
@@ -280,7 +284,7 @@ func fileName(h hit) {
 
 // quick is what the launcher offers before anything is typed: a card for
 // each pane, and the files open lately.
-func quick(p Props, ps *layout.Panes, hooks Hooks, wsKey string, openFile func(string), servers func() []Server) {
+func quick(p Props, ps *layout.Panes, hooks Hooks, wsKey string, openFile func(string), servers func() []Server, know func() KnowledgeCounts) {
 	c := ui.Current()
 	gits := git.For(p.M, p.Act)
 	info := p.Session.Info.Peek()
@@ -299,8 +303,8 @@ func quick(p Props, ps *layout.Panes, hooks Hooks, wsKey string, openFile func(s
 					ui.Row().Style(s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
 						ui.Box().Style(cardIcon).Children(func() {
 							icon.Of(pane.Icon, 16)
-							ui.Box().Style(badgeDot, s.Background(func() s.Color { return badgeOf(p, ps, tree, wsKey, kind, servers).dot })).
-								Hidden(func() bool { return badgeOf(p, ps, tree, wsKey, kind, servers).dot == (s.Color{}) })
+							ui.Box().Style(badgeDot, s.Background(func() s.Color { return badgeOf(p, ps, tree, wsKey, kind, servers, know).dot })).
+								Hidden(func() bool { return badgeOf(p, ps, tree, wsKey, kind, servers, know).dot == (s.Color{}) })
 						})
 						ui.Row().Style(s.Gap(6), s.MinWidth(0)).Children(func() {
 							ui.Text(keys.Label(keys.KeysOf(pane.Command))).Style(cardKeys)
@@ -309,8 +313,8 @@ func quick(p Props, ps *layout.Panes, hooks Hooks, wsKey string, openFile func(s
 					})
 					ui.Column().Style(s.Gap(2), s.MinWidth(0)).Children(func() {
 						ui.Text(pane.Title).Style(cardTitle)
-						ui.Text(func() string { return badgeOf(p, ps, tree, wsKey, kind, servers).text }).Style(cardBadge).
-							Hidden(func() bool { return badgeOf(p, ps, tree, wsKey, kind, servers).text == "" })
+						ui.Text(func() string { return badgeOf(p, ps, tree, wsKey, kind, servers, know).text }).Style(cardBadge).
+							Hidden(func() bool { return badgeOf(p, ps, tree, wsKey, kind, servers, know).text == "" })
 					})
 				})
 			}
@@ -347,7 +351,7 @@ func quick(p Props, ps *layout.Panes, hooks Hooks, wsKey string, openFile func(s
 							ui.Text(":"+strconv.Itoa(srv.Port)).Style(theme.Mono, s.TextColor(s.Palette.TextMuted), s.NoShrink(true), s.FontFeatures("tnum"))
 						}
 						if srv.Secondary != "" {
-							ui.Text(srv.Secondary).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextAlign(s.End), theme.Text2XS, s.TextColor(s.Palette.TextMuted))
+							ui.Text(srv.Secondary).Style(s.Margin(0, 0, 0, s.AutoMargin), s.MinWidth(0), s.SingleLine(true), theme.Text2XS, s.TextColor(s.Palette.TextMuted))
 						}
 					})
 				})
@@ -373,7 +377,7 @@ type badge struct {
 }
 
 // badgeOf is a card's badge, bound to what it reads.
-func badgeOf(p Props, ps *layout.Panes, tree *git.Tree, wsKey string, kind layout.Kind, servers func() []Server) badge {
+func badgeOf(p Props, ps *layout.Panes, tree *git.Tree, wsKey string, kind layout.Kind, servers func() []Server, know func() KnowledgeCounts) badge {
 	info := p.Session.Info.Peek()
 	switch kind {
 	case layout.Diff:
@@ -420,6 +424,21 @@ func badgeOf(p Props, ps *layout.Panes, tree *git.Tree, wsKey string, kind layou
 	case layout.Files:
 		if n := len(ps.Files(wsKey).Tabs); n > 0 {
 			return badge{text: fmt.Sprintf("%d 个标签", n)}
+		}
+	case layout.Knowledge:
+		if k := know(); k.Loaded {
+			var parts []string
+			if k.Notes > 0 {
+				parts = append(parts, fmt.Sprintf("%d 笔记", k.Notes))
+			}
+			if k.OpenTodos > 0 {
+				parts = append(parts, fmt.Sprintf("%d 项目待办", k.OpenTodos))
+			} else if k.Plans > 0 {
+				parts = append(parts, fmt.Sprintf("%d 计划", k.Plans))
+			}
+			if len(parts) > 0 {
+				return badge{theme.Info, strings.Join(parts, " · ")}
+			}
 		}
 	}
 	return badge{}
