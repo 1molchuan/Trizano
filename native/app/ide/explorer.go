@@ -65,7 +65,11 @@ func (b *bench) explorer() {
 			}
 		}).Style(newPath).Focus()
 	})
-	ui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(b.part.Tree)
+	// The tree takes what the block leaves, at least treeMin: a window too low
+	// for both takes the room from the block.
+	tree := ui.Column().Style(s.Grow(1), s.Basis(s.Px(0)), s.MinHeight(treeMin))
+	tree.Children(b.part.Tree)
+	b.outline.block(tree)
 }
 
 // createFile writes an empty file, then shows it: Markdown as source.
