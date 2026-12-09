@@ -114,7 +114,12 @@ func (t *toolbar) view() {
 					})
 					ui.Show(wide.Get, func() { ui.Text(func() string { return viewportOf(t.preset()).Label }) })
 				})
-			ui.Button("").Label("批注").Style(s.When(t.annotating.Get, theme.Primary), s.When(func() bool { return !t.annotating.Get() }, theme.Outline), theme.ButtonXS, annotateButton).
+			ui.Button("").Label("批注").Style(s.Dynamic(func() s.Attr {
+				if t.annotating.Get() {
+					return theme.Primary
+				}
+				return theme.Outline
+			}), theme.ButtonXS, annotateButton).
 				Disabled(func() bool { return !t.hasTab() }).Checked(t.annotating.Get).OnClick(func() { t.annotating.Set(!t.annotating.Peek()) }).Children(func() {
 				icon.Of(icon.Crosshair, 14)
 				ui.Text("批注")

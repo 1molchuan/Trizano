@@ -10,6 +10,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/menu"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -258,5 +259,40 @@ func TestChatWidth(t *testing.T) {
 		if got := column(); got != c.want {
 			t.Errorf("%s: the column is %v wide, want %v", c.width, got, c.want)
 		}
+	}
+}
+
+// Under Tailwind's sm (640) the web's buttons, fields and menu items are a
+// step larger, the window's width deciding as it changes.
+func TestControlsGrowOnAPhone(t *testing.T) {
+	tt := ui.NewTester(func() {
+		theme.UseIn(store.NewMemory(), settings.New(store.NewMemory()))
+		ui.Column().Style(s.Gap(8)).Children(func() {
+			ui.Button("按钮").Style(theme.Outline)
+			ui.Button("小按钮").Style(theme.Outline, theme.ButtonXS)
+			ui.TextInput(ui.NewSignal("")).Label("输入").Style(theme.Field)
+			ui.Row().Label("菜单项").Style(menu.Row()).Children(func() { ui.Text("项") })
+		})
+	}, 1200, 400)
+	tt.SetLocale(theme.Locale)
+	tt.Frame()
+	heights := func() [4]float32 {
+		var out [4]float32
+		for i, label := range []string{"按钮", "小按钮", "输入", "菜单项"} {
+			r, ok := tt.Find(label)
+			if !ok {
+				t.Fatalf("no %q", label)
+			}
+			out[i] = r.H
+		}
+		return out
+	}
+	if got, want := heights(), [4]float32{32, 24, 32, 28}; got != want {
+		t.Errorf("on a desktop %v, want %v", got, want)
+	}
+	tt.Resize(390, 800)
+	tt.Advance(time.Second)
+	if got, want := heights(), [4]float32{36, 28, 36, 32}; got != want {
+		t.Errorf("on a phone %v, want %v", got, want)
 	}
 }

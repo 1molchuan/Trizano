@@ -53,6 +53,9 @@ type Appearance struct {
 	// Dark is whether the window shows a dark theme now (useTheme's
 	// resolvedTheme).
 	Dark *ui.Memo[bool]
+	// Narrow is whether the window is narrower than Tailwind's sm (640), where
+	// the web's controls take their larger phone sizes.
+	Narrow *ui.Memo[bool]
 	// ChatWidth is the column of the timeline and the composer
 	// (--chat-content-max-width).
 	ChatWidth *ui.Memo[s.Length]
@@ -98,6 +101,7 @@ func UseIn(st *store.Store, set *settings.Settings) *ui.Signal[Mode] {
 		Custom:  ui.NewSignal(readCustom(st)),
 	}
 	a.Dark = ui.NewMemo(func() bool { return c.Theme().Dark })
+	a.Narrow = ui.NewMemo(func() bool { return c.Size().Get().Width < Sm })
 	a.ChatWidth = ui.NewMemo(func() s.Length {
 		switch set.ChatWidth.Get() {
 		case settings.WidthWide:

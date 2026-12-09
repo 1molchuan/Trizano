@@ -26,14 +26,31 @@ const (
 	LaneNarrow, LaneWide, LaneBreak = 12, 48, 640
 )
 
+// Sm is Tailwind's sm breakpoint: under it the web's controls are larger
+// (h-9 where sm:h-8, text-base where sm:text-sm).
+const Sm = 640
+
+// OnPhone is phone while the window is narrower than Sm, and desktop from
+// it.
+func OnPhone(desktop, phone s.Attr) s.Attr {
+	return s.Dynamic(func() s.Attr {
+		if Current().Narrow.Get() {
+			return phone
+		}
+		return desktop
+	})
+}
+
 // Text sizes with the line heights Tailwind gives them.
 var (
 	Text3XS = s.Of(s.FontSize(10), s.FixedLineHeight(14))
 	Text2XS = s.Of(s.FontSize(11), s.FixedLineHeight(16))
 	TextXS  = s.Of(s.FontSize(12), s.FixedLineHeight(16))
 	TextSM  = s.Of(s.FontSize(14), s.FixedLineHeight(20))
-	TextLG  = s.Of(s.FontSize(18), s.FixedLineHeight(28))
-	Text3XL = s.Of(s.FontSize(30), s.FixedLineHeight(36))
+	// TextBase is text-base, which the web's controls have under sm.
+	TextBase = s.Of(s.FontSize(16), s.FixedLineHeight(24))
+	TextLG   = s.Of(s.FontSize(18), s.FixedLineHeight(28))
+	Text3XL  = s.Of(s.FontSize(30), s.FixedLineHeight(36))
 	// Body is the page's text: text-sm in the foreground.
 	Body = s.Of(TextSM, s.TextColor(s.Palette.Text))
 )
@@ -44,8 +61,8 @@ var (
 //	ui.Button("允许一次").Style(theme.Primary, theme.ButtonXS)
 var (
 	button = s.Of(
-		s.Height(32), s.Padding(0, 11), s.Gap(8), s.Radius(RadiusLG), s.BorderWidth(1),
-		TextSM, s.FontWeight(s.Medium), s.Cursor(s.CursorPointer),
+		OnPhone(s.Height(32), s.Height(36)), s.Padding(0, 11), s.Gap(8), s.Radius(RadiusLG), s.BorderWidth(1),
+		OnPhone(TextSM, TextBase), s.FontWeight(s.Medium), s.Cursor(s.CursorPointer),
 		s.Pressed(s.Scale(0.975)), s.Disabled(s.Opacity(0.64)),
 	)
 	Primary = s.Of(button,
@@ -76,10 +93,12 @@ var (
 		s.Hover(s.Background(s.Palette.SurfaceHover)),
 		s.Pressed(s.Background(s.Palette.SurfaceHover)),
 	)
-	ButtonSM     = s.Of(s.Height(28), s.Padding(0, 9), s.Gap(6))
-	ButtonXS     = s.Of(s.Height(24), s.Padding(0, 7), s.Gap(4), s.Radius(RadiusMD), TextXS)
-	ButtonIconXS = s.Of(s.Width(24), s.Height(24), s.Padding(0), s.Radius(RadiusMD))
-	ButtonIconSM = s.Of(s.Width(28), s.Height(28), s.Padding(0))
+	// The sizes, which are a step larger under sm: h-8 sm:h-7, h-7 sm:h-6
+	// with text-sm sm:text-xs, size-7 sm:size-6, size-8 sm:size-7.
+	ButtonSM     = s.Of(OnPhone(s.Height(28), s.Height(32)), s.Padding(0, 9), s.Gap(6))
+	ButtonXS     = s.Of(OnPhone(s.Height(24), s.Height(28)), s.Padding(0, 7), s.Gap(4), s.Radius(RadiusMD), OnPhone(TextXS, TextSM))
+	ButtonIconXS = s.Of(OnPhone(s.Of(s.Width(24), s.Height(24)), s.Of(s.Width(28), s.Height(28))), s.Padding(0), s.Radius(RadiusMD))
+	ButtonIconSM = s.Of(OnPhone(s.Of(s.Width(28), s.Height(28)), s.Of(s.Width(32), s.Height(32))), s.Padding(0))
 )
 
 // The faces of outline buttons (the popover's, and in the dark --input at 32%)
@@ -108,8 +127,8 @@ func darkInput(v Vars, dark bool, light string, a float32) s.Color {
 // Field is a text field as web/src/components/ui/input.tsx draws it: a
 // border of --input, which the focus turns to --ring with a halo of it.
 var Field = s.Of(
-	s.Height(32), s.Padding(0, 11), s.Radius(RadiusLG), s.BorderWidth(1), s.BorderColor(Input), s.Background(fieldFace),
-	TextSM, s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: ShadowXS}), s.PlaceholderColor(s.Palette.TextMuted.Alpha(0.72)),
+	OnPhone(s.Height(32), s.Height(36)), s.Padding(0, 11), s.Radius(RadiusLG), s.BorderWidth(1), s.BorderColor(Input), s.Background(fieldFace),
+	OnPhone(TextSM, TextBase), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: ShadowXS}), s.PlaceholderColor(s.Palette.TextMuted.Alpha(0.72)),
 	s.Hover(), s.Focused(s.BorderColor(s.Palette.Focus), s.Shadow(s.BoxShadow{Spread: 3, Color: s.Palette.Focus.Alpha(0.24)})),
 	s.Disabled(s.Opacity(0.64)),
 )
