@@ -38,6 +38,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/settings"
+	appshell "github.com/1molchuan/trizano/native/app/shell"
 	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -70,8 +71,15 @@ func main() {
 	review := flag.Bool("review", false, "with -editor, the file in review")
 	find := flag.Bool("find", false, "with -editor, the find bar open")
 	opened := flag.String("files", "", "files of the workspace trizano to open in the session's files pane, as src/main.go:12,README.md")
-	steps := flag.String("do", "", "with -files, steps to do: click name|rclick name|dclick name|scroll name n|wait")
+	steps := flag.String("do", "", "steps to do: click name|rclick name|dclick name|scroll name n|wait")
+	desktop := flag.String("desktop", "", "as the desktop app: local, remote or multi, how it reaches its hub")
+	bar := flag.String("bar", "", "with -desktop, the room of the system's window buttons: mac (traffic lights at the left) or win (three buttons at the right)")
+	failure := flag.String("failure", "", "with -connect and -desktop, why the connect screen shows an error")
+	code := flag.String("code", "", "with -connect and -desktop, the code the pairing with a hub shows")
 	flag.Parse()
+	if *desktop != "" {
+		defer desktopShell(*desktop, *failure, *code)()
+	}
 
 	// The palette is chosen in a store of the shot's own, not the device's.
 	st := store.NewMemory()
@@ -108,8 +116,16 @@ func main() {
 		ps = panes.Use()
 		app.View(m, fixture.NewInstant(m))
 	}, float32(*w), float32(*h))
+	if *bar != "" {
+		tt.SetTitleBar(map[string]ui.TitleBar{"mac": {Height: 28, Left: 78, Bottom: 28}, "win": {Height: 36, Right: 138, Bottom: 36}}[*bar])
+	}
 	if !*pairing && !*pair && *file == "" {
 		n.Go(nav.Parse(*route))
+	}
+	if *desktop == "remote" && m != nil {
+		// A hub of one entry.
+		c.Post(func() { m.Entries.Set(m.Entries.Peek()[:1]) })
+		tt.Frame()
 	}
 	if *requests {
 		fixture.Requests(m, time.Now())
@@ -141,6 +157,8 @@ func main() {
 			}
 		})
 		tt.Advance(time.Second)
+	}
+	if *steps != "" {
 		for _, step := range strings.Split(*steps, "|") {
 			verb, arg, _ := strings.Cut(strings.TrimSpace(step), " ")
 			var err error
@@ -219,4 +237,17 @@ func editorShot(m *state.App, path string, review bool) *editor.Handle {
 	toast.Viewport()
 	toast.Host()
 	return editor.Active()
+}
+
+// desktopShell installs the shell of a desktop app of the fixture's, in the
+// mode, until the function it returns is called; failure and code are what
+// the connect screen shows.
+func desktopShell(mode, failure, code string) func() {
+	sh := fixture.NewShell(map[string]appshell.Mode{"local": appshell.Standalone, "remote": appshell.Remote, "multi": appshell.Remote}[mode])
+	sh.Failure, sh.Code = failure, code
+	if mode == "multi" {
+		sh.SetState(func(st *appshell.State) { st.Hubs[0].OriginTitle = "VPS 入口" })
+	}
+	appshell.Current = sh
+	return func() { appshell.Current = nil }
 }

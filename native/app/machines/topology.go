@@ -162,7 +162,7 @@ func (p *page) topology() {
 	if err != nil {
 		panic(err)
 	}
-	via := routeLabel(u)
+	via := routeVia(u)
 	shapes := ui.NewMemoFunc(func() []shape {
 		var out []shape
 		for _, n := range p.m.Nodes.Get() {
@@ -350,7 +350,7 @@ func (p *page) clientCard(lay *ui.Memo[layout]) {
 		if me := p.m.Me.Get(); me != nil {
 			return me.Title
 		}
-		return deviceTitle
+		return deviceTitle()
 	}
 	ui.Row().Label("此设备").Tooltip(title).Style(cardBox, s.Width(client.w), s.Height(client.h), s.Padding(0, 12), s.Gap(10),
 		s.Left(0), s.Top(func() s.Length { return s.Px(lay.Get().client.y) })).Children(func() {

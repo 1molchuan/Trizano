@@ -64,6 +64,9 @@ type Hooks struct {
 	// Trigger is the sidebar's toggle while the sidebar is away, for the
 	// page's header.
 	Trigger func()
+	// Away says the sidebar is away, which leaves the header's start to the
+	// window's buttons.
+	Away func() bool
 	// OpenFile opens a file outside the workspace that a line of a pane's
 	// terminal shows, at line (0 for none): the session's (the web's
 	// useSessionHandlers onOpenFile).

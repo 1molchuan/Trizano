@@ -133,7 +133,7 @@ func (sh *shell) groups() {
 					icon.Of(sec.Icon, 16)
 					ui.Text(sec.Title).Style(navTitle)
 					if sec.ID == "about" {
-						ui.Box().Style(aboutDot).Hidden(func() bool { return !upgradeDue(sh.m) })
+						ui.Box().Style(aboutDot).Hidden(func() bool { return !upgradeDue(sh.m, sh.hooks) })
 					}
 				})
 			}
@@ -142,9 +142,14 @@ func (sh *shell) groups() {
 }
 
 // upgradeDue is the dot of the about page (showAboutDot): the hub upgrades,
-// or wants upgrading. No part of the client tells its desktop version yet.
-func upgradeDue(m *state.App) bool {
-	return hubupdate.Derive(hubupdate.Snapshot{HubUpdate: m.HubUpdate.Get(), HubTooOld: m.HubTooOld.Get(), Stream: m.Stream.Get(), UpgradingTo: m.UpgradingTo.Get()}).ShowAboutDot
+// or wants upgrading, or is older than the desktop app.
+func upgradeDue(m *state.App, hooks Hooks) bool {
+	version, mode := "", hubupdate.Browser
+	if hooks.DesktopVersion != nil {
+		version, mode = hooks.DesktopVersion()
+	}
+	return hubupdate.Derive(hubupdate.Snapshot{HubUpdate: m.HubUpdate.Get(), HubTooOld: m.HubTooOld.Get(), Stream: m.Stream.Get(), UpgradingTo: m.UpgradingTo.Get(),
+		DesktopVersion: version, DesktopMode: mode}).ShowAboutDot
 }
 
 // results are the rows found, by page in the navigation's order, each

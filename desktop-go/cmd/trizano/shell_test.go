@@ -64,9 +64,16 @@ func TestSignedOutForgetsTicket(t *testing.T) {
 	}
 }
 
-type driven struct{ opened []state.SessionKey }
+type driven struct {
+	opened []state.SessionKey
+	left   int
+}
 
-func (*driven) SetHub(*client.Hub)                 {}
+func (d *driven) SetHub(h *client.Hub) {
+	if h == nil {
+		d.left++
+	}
+}
 func (*driven) Status(string)                      {}
 func (d *driven) OpenSession(key state.SessionKey) { d.opened = append(d.opened, key) }
 

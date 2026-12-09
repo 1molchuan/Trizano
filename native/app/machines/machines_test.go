@@ -55,6 +55,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/machines"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/settings"
+	"github.com/1molchuan/trizano/native/app/shell"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/fixture"
 	"github.com/1molchuan/trizano/native/state"
@@ -411,4 +412,20 @@ func TestGathering(t *testing.T) {
 	r.shows("正在采集遥测…")
 	r.click("VPS")
 	r.shows("正在采集 VPS 的系统遥测…")
+}
+
+// The desktop app's own endpoint is on this machine: the line from this device
+// to the hub says "本机" where a hub at a Tailscale address says "Tailscale",
+// and this device's card names the app and its release.
+func TestDesktopCard(t *testing.T) {
+	sh := fixture.NewShell(shell.Standalone)
+	shell.Current = sh
+	t.Cleanup(func() { shell.Current = nil })
+	r := newRig(t, 1200)
+	r.shows("此设备", "桌面端 0.14.0", "Mac mini")
+	r.hides("Tailscale")
+	sh.SetState(func(st *shell.State) { st.Mode = shell.Remote })
+	shell.Current = sh
+	r = newRig(t, 1200)
+	r.shows("Tailscale")
 }

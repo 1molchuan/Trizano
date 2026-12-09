@@ -22,7 +22,7 @@ import (
 
 // The about page (AboutSettings): the hub's version and its upgrade, and
 // the program each machine runs. The desktop app's own section is its
-// shell's (Hooks.DesktopSections).
+// shell's (desktopSections).
 
 // copyTime is how long the manual command's copy says it copied, the
 // web's useCopyToClipboard's 2000 ms.
@@ -61,9 +61,7 @@ func pulse() s.Attr {
 }
 
 func aboutPage(p *page) {
-	if p.hooks.DesktopSections != nil {
-		p.hooks.DesktopSections("about")
-	}
+	p.desktopSections("about")
 	p.hubSection()
 	p.section("about", "版本", nil, func() {
 		ui.For(p.m.Nodes.Get, func(n *state.Node) *state.Node { return n }, p.versionRow)

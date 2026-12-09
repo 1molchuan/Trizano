@@ -5,6 +5,7 @@
 package app
 
 import (
+	"github.com/1molchuan/trizano/native/app/titlebar"
 	"slices"
 	"strconv"
 	"strings"
@@ -171,6 +172,9 @@ func (sh *shell) trigger() {
 	ui.Button("").Label("显示侧栏").Style(back).Hidden(sh.beside).OnClick(sh.toggle).Children(func() { icon.Of(icon.PanelLeft, 16) })
 }
 
+// away reports whether the sidebar is out of sight.
+func (sh *shell) away() bool { return !sh.beside() }
+
 // back leaves a page still to come: to the page before, or with none, as
 // for a link opened, Home.
 func (sh *shell) back() {
@@ -331,9 +335,9 @@ func (sh *shell) show(m *state.App, act state.Actions, p page) {
 	case stagePage:
 		stage.View(m, act, sh.stageHooks(m, act))
 	case usagePage:
-		usage.View(m, act, usage.Hooks{Trigger: sh.trigger, Save: usage.SaveDownload})
+		usage.View(m, act, usage.Hooks{Trigger: sh.trigger, Away: sh.away, Save: usage.SaveDownload})
 	case machinesPage:
-		machines.View(m, act, machines.Hooks{Trigger: sh.trigger})
+		machines.View(m, act, machines.Hooks{Trigger: sh.trigger, Away: sh.away})
 	case idePage:
 		ide.View(sh.m, act, sh.files, sh.ideHooks(m, act))
 	case terminalPage:
@@ -360,7 +364,7 @@ func (sh *shell) show(m *state.App, act state.Actions, p page) {
 func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 	c := ui.Current()
 	side := panes.Sidebar{
-		Away: func() bool { return !sh.beside() }, Open: sh.open.Get, Fold: sh.open.Set,
+		Away: sh.away, Open: sh.open.Get, Fold: sh.open.Set,
 		Trigger: sh.trigger, Drawer: sh.drawer.Set,
 	}
 	installPanes(sh.files, sh.browser)
@@ -473,6 +477,7 @@ func (sh *shell) ideHooks(m *state.App, act state.Actions) ide.Hooks {
 	c := ui.Current()
 	th := sh.terminalHooks()
 	return ide.Hooks{
+		Chrome:   sh.chrome(c),
 		Timeline: func(key state.SessionKey) { timeline.View(m, act, key, sh.timelineHooks(c, key)) },
 		Composer: func(key state.SessionKey) { sh.composerView(m, act, key) },
 		Terminal: func(p panes.Props) { terminal.Pane(p, th) },
@@ -480,6 +485,19 @@ func (sh *shell) ideHooks(m *state.App, act state.Actions) ide.Hooks {
 			discussion.OpenGraph(c, g, discussion.Target{Title: title})
 		},
 	}
+}
+
+// chrome is the IDE's title bar of its own, with the room the window's buttons
+// take as the window is made (hasCustomTitleBar); nil where the window has
+// the system's.
+func (sh *shell) chrome(c *ui.Context) *ide.Chrome {
+	if !titlebar.Active() {
+		return nil
+	}
+	// The bar has 8 of padding of its own; the buttons' room and the web's
+	// px-3 make 12 beyond it.
+	b := c.TitleBar().Peek()
+	return &ide.Chrome{Start: b.Left + 4, End: b.Right + 4, Drag: func(bar ui.Element) { bar.DragWindow() }}
 }
 
 // openURL shows an address in the browser pane of a session (openBrowserUrl).
@@ -497,6 +515,7 @@ func (sh *shell) terminalHooks() terminal.Hooks {
 	c := ui.Current()
 	return terminal.Hooks{
 		Trigger:  sh.trigger,
+		Away:     sh.away,
 		OpenFile: func(p panes.Props, path string, line int) { sh.files.Open(p.Key, path, line) },
 		PopOut:   func(string, string) { migrating(c) },
 	}
@@ -508,7 +527,8 @@ func migrating(c *ui.Context) { toast.Show(c, toast.Toast{Title: "这个功能�
 // pageBar is the bar atop a page but a session's: the sidebar's button
 // while the sidebar is away, and the page's title.
 func pageBar(sh *shell, name string) ui.Element {
-	return ui.Row().Style(bar).Children(func() {
+	return ui.Row().Style(bar, titlebar.Inset(sh.away, titlebar.Always, 12, 12)).Children(func() {
+		titlebar.Handle(nil)
 		sh.trigger()
 		ui.Text(name).Style(title)
 	})

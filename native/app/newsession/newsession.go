@@ -7,6 +7,7 @@ package newsession
 
 import (
 	"context"
+	"github.com/1molchuan/trizano/native/app/titlebar"
 	"slices"
 	"strings"
 	"time"
@@ -189,18 +190,20 @@ func View(m *state.App, act state.Actions, hints layout.Hints, pane *stage.Pane,
 // header is the bar atop the page: the workspace and its machine, the IDE,
 // importing sessions and the terminal, and the pane's menu.
 func (p *page) header() {
+	away := func() bool { return p.pane.TopLeft() && p.hooks.Sidebar.Away() }
 	el := ui.Row().Style(bar, s.Dynamic(func() s.Attr {
 		if p.c.Size().Get().Width >= windowSM {
 			return barWide
 		}
 		return s.Of()
-	})).Label("新会话头部")
+	}), titlebar.Inset(away, p.pane.TopRight, 12, 12)).Label("新会话头部")
 	width := el.Size()
 	window := p.c.Size()
 	phone := func() bool { return window.Get().Width < panes.PhoneMax }
 	wide := func() bool { return window.Get().Width >= windowSM }
 	el.Children(func() {
-		ui.Show(func() bool { return p.pane.TopLeft() && p.hooks.Sidebar.Away() }, func() {
+		titlebar.Handle(p.pane.Top)
+		ui.Show(away, func() {
 			ui.Box().Tooltip(panes.Hint("展开侧边栏", keys.SidebarToggle)).Children(p.hooks.Sidebar.Trigger)
 		})
 		ui.Row().Style(crumbs).Label("新会话位置").Children(func() {

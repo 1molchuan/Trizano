@@ -344,8 +344,8 @@ func segmented[T comparable](value *ui.Signal[T], options []choice[T], name stri
 }
 
 // toggle is a switch turning on on and off (Switch).
-func toggle(p *shell, on *ui.Signal[bool], name string) {
-	ui.SwitchBase(on).Label(name).Style(track, s.Dynamic(func() s.Attr {
+func toggle(p *shell, on *ui.Signal[bool], name string) ui.Element {
+	return ui.SwitchBase(on).Label(name).Style(track, s.Dynamic(func() s.Attr {
 		k := float32(20)
 		if p.sm() {
 			k = 16

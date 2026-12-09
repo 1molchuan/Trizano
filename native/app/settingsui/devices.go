@@ -39,10 +39,10 @@ var (
 )
 
 func devicesPage(p *page) {
-	if p.hooks.DesktopSections != nil {
-		p.hooks.DesktopSections("devices")
+	p.desktopSections("devices")
+	if showEntries() {
+		p.entries()
 	}
-	p.entries()
 	ui.RichText(func() {
 		ui.Text("这些设备对当前 Hub 的所有入口有效。新设备发起配对后，在已登录的设备上点「批准」，或在入口所在的机器上运行 ")
 		ui.Text("trizano-carbon approve 配对码").Style(mono)

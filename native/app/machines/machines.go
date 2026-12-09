@@ -7,6 +7,7 @@ package machines
 
 import (
 	"fmt"
+	"github.com/1molchuan/trizano/native/app/titlebar"
 	"slices"
 
 	s "github.com/egoist/mygo/style"
@@ -25,6 +26,9 @@ type Hooks struct {
 	// Trigger makes the sidebar's button in the page's bar, which shows
 	// while the sidebar is away.
 	Trigger func()
+	// Away says the sidebar is away, which leaves the bar's start to the
+	// window's buttons.
+	Away func() bool
 }
 
 // The widths of the web's breakpoints, which Tailwind measures on the
@@ -140,7 +144,8 @@ func (p *page) header(hooks Hooks) {
 		}
 		return n
 	}
-	ui.Row().Style(bar, either(p.sm, barWide, barNarr)).Children(func() {
+	ui.Row().Style(bar, either(p.sm, barWide, barNarr), titlebar.Inset(hooks.Away, titlebar.Always, 12, 12)).Children(func() {
+		titlebar.Handle(nil)
 		hooks.Trigger()
 		icon.Of(icon.Server, 16).Style(s.TextColor(theme.ChartUsage))
 		ui.Text("机器节点").Style(h1)

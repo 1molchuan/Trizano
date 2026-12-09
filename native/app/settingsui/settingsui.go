@@ -44,11 +44,6 @@ type Hooks struct {
 	// notifications.
 	Beep   func()
 	Notify func(title, body string, fail func(error))
-	// DesktopSections makes the desktop app's own sections atop a page
-	// (devices or about): its local endpoint and the hubs it keeps, whose
-	// way off the endpoint is SwitchToHub, and its version and updates. Nil
-	// in a browser, and until the desktop's shell makes them.
-	DesktopSections func(page string)
 	// DesktopVersion is the desktop app's release and how it reaches its
 	// hub, for the about page to tell a hub older than it (the web's
 	// desktopVersion and desktopState.mode). Nil in a browser.

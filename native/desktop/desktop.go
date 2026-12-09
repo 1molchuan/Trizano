@@ -23,6 +23,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/panes"
+	"github.com/1molchuan/trizano/native/app/shell"
 	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/client"
@@ -38,6 +39,9 @@ type Program struct {
 	// Host is what a desktop app's shell follows the window by; nil for a
 	// program with none.
 	Host *Host
+	// Shell is what the window's screens ask of the desktop app, nil for a
+	// program with none.
+	Shell shell.Shell
 }
 
 // Host is how a desktop app's shell follows its window. Its functions run
@@ -90,6 +94,7 @@ func (p *Program) view() {
 			log.Print(err)
 		}
 	})
+	shell.Current = p.Shell
 	m := state.New()
 	if showFixture(m) {
 		return

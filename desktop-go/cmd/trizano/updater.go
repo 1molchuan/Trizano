@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/egoist/mygo/plugins/updater"
 
 	"github.com/1molchuan/trizano/desktop-go/internal/store"
+	appshell "github.com/1molchuan/trizano/native/app/shell"
 )
 
 // waitPoll is how often a restart that waits for the tasks looks at how many
@@ -50,7 +52,10 @@ func newShellUpdater(s *shell) *shellUpdater {
 		poll:     waitPoll,
 		relaunch: func() { mygo.App.Relaunch() },
 	}
-	u.changed = u.syncMenus
+	u.changed = func() {
+		u.syncMenus()
+		s.notify()
+	}
 	u.offChange = updater.OnChange(u.syncMenus)
 	u.offInstalled = updater.OnInstalled(u.onInstalled)
 	return u
@@ -81,6 +86,51 @@ func (u *shellUpdater) waitingFor() int {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return u.waitTasks
+}
+
+// state is the update as the settings show it.
+func (u *shellUpdater) state() appshell.Update {
+	u.mu.Lock()
+	installed, version, waiting := u.installed, u.installedVersion, u.waitTasks
+	pending := u.waitCancel != nil
+	u.mu.Unlock()
+	st := appshell.Update{
+		Current: mygo.App.Version(), AutoCheck: updater.AutomaticChecks(), AutoDownload: updater.AutomaticDownloads(),
+		LastCheck: updater.LastCheck(), PendingRestart: pending, Waiting: waiting,
+	}
+	switch avail := updater.AvailableVersion(); {
+	case !mygo.Updater.Enabled():
+		st.Status = appshell.Unsupported
+	case installed:
+		st.Status, st.Version = appshell.Ready, version
+	case avail != "":
+		st.Status, st.Version = appshell.Available, avail
+	default:
+		st.Status = appshell.UpToDate
+	}
+	return st
+}
+
+// restart restarts onto the update that was downloaded, or stops waiting to.
+func (u *shellUpdater) restart(how appshell.Restart) error {
+	if how == appshell.RestartCancel {
+		u.cancelPendingRestart()
+		return nil
+	}
+	u.mu.Lock()
+	installed := u.installed
+	u.mu.Unlock()
+	if !installed {
+		return errors.New("当前没有已下载完成的更新")
+	}
+	if how == appshell.RestartWhenIdle && u.local() {
+		if n := u.turns(); n > 0 {
+			u.startWaitRestart(n)
+			return nil
+		}
+	}
+	u.forceRelaunch()
+	return nil
 }
 
 func (u *shellUpdater) handleMenuClick() {

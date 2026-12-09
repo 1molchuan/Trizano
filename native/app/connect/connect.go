@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/shell"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/client"
 )
@@ -48,6 +49,10 @@ func pairHere(ctx context.Context, addr string, code func(string)) (*client.Hub,
 // View makes the pairing screen, and calls done with the hub once it let this
 // device in.
 func View(done func(*client.Hub)) {
+	if shell.Current != nil {
+		desktopView(done)
+		return
+	}
 	c := ui.Current()
 	addr := ui.NewSignal("")
 	// code is the pairing's code while the owner is to approve it.
