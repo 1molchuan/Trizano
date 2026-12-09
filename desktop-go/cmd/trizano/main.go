@@ -57,7 +57,7 @@ func main() {
 	exitCode := 0
 
 	// The window is never destroyed: closing it hides it, and the process
-	// stays in the system tray.
+	// stays, in the system tray where there is one.
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnSecondInstance(func([]string, string) { s.showWindow() })
 	mygo.App.OnActivate(func(hasVisibleWindows bool) {
@@ -186,10 +186,11 @@ func (s *shell) createWindow() {
 	s.win.Store(win)
 }
 
-// closeMain hides the main window as it is closed, into the tray, unless the
-// app quits; it asks nothing, for the app and its editors stay.
+// closeMain hides the main window as it is closed, unless the app quits, tray
+// or not (without one a second launch or the Dock brings it back); it asks
+// nothing, for the app and its editors stay.
 func (s *shell) closeMain(e *mygo.CloseEvent, hide func()) {
-	if !s.quitting && s.tray != nil {
+	if !s.quitting {
 		e.PreventDefault()
 		hide()
 	}

@@ -5,7 +5,8 @@ package main
 //  1. A quit with edits not saved asks first: a refusal keeps the app, shows
 //     the window and takes back the tray's "quit"; a yes goes on.
 //  2. A quit with nothing unsaved asks nothing.
-//  3. Closing the main window into the tray asks nothing, edits or not.
+//  3. Closing the main window hides it and asks nothing, edits or not, with a
+//     tray or without one; while the app quits it closes.
 //  4. A restart that waits for the tasks does not go while edits are not
 //     saved; it stays waiting.
 
@@ -56,14 +57,23 @@ func TestQuitWithNothingUnsavedAsksNothing(t *testing.T) {
 	}
 }
 
-func TestClosingTheWindowIntoTheTrayAsksNothing(t *testing.T) {
-	s, asked, _ := quitter(false)
-	s.tray = new(mygo.Tray)
-	hidden := 0
+func TestClosingTheWindowHidesItWithOrWithoutATray(t *testing.T) {
+	for _, tray := range []*mygo.Tray{new(mygo.Tray), nil} {
+		s, asked, _ := quitter(false)
+		s.tray = tray
+		hidden := 0
+		e := new(mygo.CloseEvent)
+		s.closeMain(e, func() { hidden++ })
+		if *asked != 0 || !e.DefaultPrevented() || hidden != 1 {
+			t.Errorf("tray %v: asked %d, prevented %v, hidden %d", tray != nil, *asked, e.DefaultPrevented(), hidden)
+		}
+	}
+	s, _, _ := quitter(false)
+	s.quitting = true
 	e := new(mygo.CloseEvent)
-	s.closeMain(e, func() { hidden++ })
-	if *asked != 0 || !e.DefaultPrevented() || hidden != 1 {
-		t.Errorf("asked %d, prevented %v, hidden %d", *asked, e.DefaultPrevented(), hidden)
+	s.closeMain(e, func() { t.Error("hidden while quitting") })
+	if e.DefaultPrevented() {
+		t.Error("the window was kept while the app quits")
 	}
 }
 
