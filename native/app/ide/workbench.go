@@ -10,6 +10,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/filespane"
 	"github.com/1molchuan/trizano/native/app/git"
+	"github.com/1molchuan/trizano/native/app/gitpane"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
@@ -92,7 +93,11 @@ type bench struct {
 	part     *filespane.Part
 	outline  *outlineState
 	tree     *git.Tree
-	rv       *review.Entry
+	sync     *gitpane.Sync
+	// branchOpen is the branch list of the source control view dropped down,
+	// which the status bar's branch asks for too.
+	branchOpen *ui.Signal[bool]
+	rv         *review.Entry
 	// cursor is where the caret of the file shown was last, for the status
 	// bar of a file the editor does not show.
 	cursor *ui.Signal[Location]
@@ -152,6 +157,7 @@ func (w *window) workbench(node, wsName string) {
 		return "ide:" + b.wsKey
 	})
 	b.tree = git.For(w.m, w.act).Watch(git.Key{Node: node, Workspace: wsName}, false)
+	b.sync, b.branchOpen = b.newSync(), ui.NewSignal(false)
 	b.rv = review.For(w.m, w.act).Watch(node, wsName)
 	panelPlace := panes.Inline()
 	props := panes.Props{M: w.m, Act: w.act, Scope: b.at.Peek(), Key: state.SessionKey{Node: node}, Session: b.session.Peek(), Workspace: b.ws, Place: panelPlace}
@@ -451,12 +457,7 @@ func (b *bench) statusItems() {
 		}))
 		ui.Text(func() string { return n.Info.Get().GetTitle() })
 	})
-	ui.Show(func() bool { st := b.tree.Status.Get(); return st.GetRepository() && st.GetBranch() != "" }, func() {
-		ui.Row().Style(statusItem, s.Gap(4)).Children(func() {
-			icon.Of(icon.GitBranch, 12)
-			ui.Text(func() string { return b.tree.Status.Get().GetBranch() })
-		})
-	})
+	ui.Show(func() bool { st := b.tree.Status.Get(); return st.GetRepository() && st.GetBranch() != "" }, b.branchStatus)
 	count := b.reviewFiles
 	ui.Show(func() bool { return count() > 0 }, func() {
 		ui.ButtonBase().Label("待审阅").Style(statusButton).OnClick(func() { b.lay.Open(layout.IDEReview) }).Children(func() {

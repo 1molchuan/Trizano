@@ -31,7 +31,7 @@ func (w *window) welcomeCommands() []IdeCommand {
 			ShowView: func(keys.IdeView) {}, ToggleSidebar: func() {}, TogglePanel: func() {}, ToggleAux: func() {},
 			ToggleMarkdownPreview: func() {}, NavBack: func() {}, NavForward: func() {}, OpenFilePicker: func() {},
 			RunFileScript: func(*nodev1.ProjectScript) {}, RunWorkspaceScript: func(*nodev1.ProjectScript) {}, NewTerminal: func() {}, OpenSettingsJSON: func() {},
-			FocusOutline: func() {}, GoToHeading: func() {},
+			FocusOutline: func() {}, GoToHeading: func() {}, GitFetch: func() {}, GitPull: func() {}, GitPush: func() {},
 		},
 	})
 }
@@ -60,6 +60,7 @@ func (b *bench) buildCommands() []IdeCommand {
 		IsMarkdown: icon.IsMarkdown(active), HasOutline: len(b.outline.nodes.Peek()) > 0, TabCount: len(files.Tabs), CanBack: b.hist.of(key).Peek().CanBack(), CanForward: b.hist.of(key).Peek().CanForward(),
 		Sidebar: b.lay.Sidebar.Peek(), Panel: b.lay.Panel.Peek(), Aux: b.lay.Aux.Peek(), CodeWrap: b.set.CodeWrap.Peek(), Minimap: b.set.EditorMinimap.Peek(),
 		FileScripts: fileScripts, WorkspaceScripts: wsScripts,
+		CanFetch: b.sync.CanFetch(), CanPull: b.sync.CanPull(), CanPush: b.sync.CanPush(),
 		Actions: keys.IdeActions{
 			NewFile: b.newFile, OpenProject: func() { b.picking.Set(true) }, OpenFolder: b.addWorkspace,
 			SaveFile:      func() { b.part.Save() },
@@ -90,6 +91,9 @@ func (b *bench) buildCommands() []IdeCommand {
 			NewTerminal: func() { keys.Run(keys.TerminalNew) }, OpenShortcuts: func() { keys.Run(keys.ShortcutsShow) }, OpenSettings: func() { keys.Run(keys.SettingsOpen) },
 			OpenSettingsJSON: func() { b.ps.ShowFile(key, settings.IDEJSONPath, 0) },
 			FocusOutline:     b.outline.focus, GoToHeading: b.outline.goTo,
+			GitFetch: func() { b.sync.Fetch(b.rpc) },
+			GitPull:  func() { b.sync.Pull(b.rpc, b.afterPull) },
+			GitPush:  func() { b.sync.Push(b.rpc, nil) },
 		},
 	})
 	return append(cmds, changeCommands(st == nil || st.WsKey != key || st.Path != active, h.Trigger)...)

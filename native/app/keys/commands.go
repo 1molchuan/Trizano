@@ -54,7 +54,11 @@ type IdeContext struct {
 	CanBack, CanForward                    bool
 	Sidebar, Panel, Aux, CodeWrap, Minimap bool
 	FileScripts, WorkspaceScripts          []*nodev1.ProjectScript
-	Actions                                IdeActions
+	// CanFetch, CanPull and CanPush say the work tree can do what each one
+	// names now: there is a repository, an upstream, a branch, and no other
+	// remote operation under way.
+	CanFetch, CanPull, CanPush bool
+	Actions                    IdeActions
 }
 
 // IdeActions are what the IDE's commands do.
@@ -72,6 +76,9 @@ type IdeActions struct {
 	// FocusOutline puts the keyboard in the outline, GoToHeading lists the
 	// open file's headings to go to.
 	FocusOutline, GoToHeading func()
+	// GitFetch, GitPull and GitPush fetch, fast-forward and push the project's
+	// work tree.
+	GitFetch, GitPull, GitPush func()
 }
 
 // ScriptSourceLabels name where a script comes from, as its badge.
@@ -149,7 +156,11 @@ func IdeCommands(ctx IdeContext) []IdeCommand {
 	if len(ctx.WorkspaceScripts) == 0 {
 		cmds = append(cmds, IdeCommand{ID: "run.task", Menu: "run", Group: 2, Title: "运行任务", Disabled: true, NoPalette: true, Run: func() {}})
 	}
+	git := []string{"git", "同步", "远程"}
 	return append(cmds,
+		IdeCommand{ID: "git.fetch", Title: "Git：获取", Keywords: append([]string{"fetch"}, git...), Disabled: !ctx.CanFetch, Run: a.GitFetch},
+		IdeCommand{ID: "git.pull", Title: "Git：拉取", Hint: "只快进", Keywords: append([]string{"pull", "更新"}, git...), Disabled: !ctx.CanPull, Run: a.GitPull},
+		IdeCommand{ID: "git.push", Title: "Git：推送", Keywords: append([]string{"push", "发布"}, git...), Disabled: !ctx.CanPush, Run: a.GitPush},
 		IdeCommand{ID: "terminal.new", Menu: "terminal", Group: 1, Title: "新建终端", Keys: KeysOf(TerminalNew), Disabled: noWorkspace, Run: a.NewTerminal},
 		IdeCommand{ID: "terminal.toggle", Menu: "terminal", Group: 1, Title: "切换终端面板", Keys: KeysOf(PaneTerminal), Disabled: noWorkspace, Run: a.TogglePanel},
 		IdeCommand{ID: "help.shortcuts", Menu: "help", Group: 1, Title: "快捷键", Keys: KeysOf(ShortcutsShow), Run: a.OpenShortcuts},

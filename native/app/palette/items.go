@@ -271,7 +271,12 @@ func (p *palette) ideItems(r nav.Route) []*item {
 		case "help":
 			i = icon.Settings2
 		}
-		it := &item{id: "ide:" + c.ID, title: menu + ": " + c.Title, hint: c.Hint, keywords: append([]string{menu}, c.Keywords...), icon: svg(i), keys: c.Keys, run: c.Run}
+		// A command of no menu (Git's) is titled by itself.
+		title, keywords := c.Title, c.Keywords
+		if menu != "" {
+			title, keywords = menu+": "+c.Title, append([]string{menu}, c.Keywords...)
+		}
+		it := &item{id: "ide:" + c.ID, title: title, hint: c.Hint, keywords: keywords, icon: svg(i), keys: c.Keys, run: c.Run}
 		if c.Badge != "" {
 			it.trailing = badge(c.Badge)
 		}

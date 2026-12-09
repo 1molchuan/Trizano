@@ -196,6 +196,7 @@ type changes struct {
 	wsKey     string
 	scope     state.Scope
 	tree      *git.Tree
+	sync      *Sync
 	wts       *git.WorktreeList
 	// refreshWTs loads the work trees again.
 	refreshWTs func()
@@ -249,6 +250,7 @@ func changesView(p panes.Props, h Hooks, worktree string) {
 	}
 	ch.w = &writes{scope: ch.scope, busy: ui.NewSignal(0)}
 	ch.tree = ch.g.Watch(ch.key, true)
+	ch.sync = NewSync(ch.c, ch.g, ch.key, ch.tree, func(command string) { ch.ps.RunTerminalCommand(ch.p.Scope, ch.wsKey, command, layout.CommandInsert) })
 	ch.wts, ch.refreshWTs = ch.g.Worktrees(p.Key.Node, ws)
 	ch.review = review.For(m, act).Watch(p.Key.Node, ws)
 	ch.fold = ui.NewSignalFunc(fold{all: ch.set.DiffCollapsed.Peek(), flipped: map[string]bool{}}, nil)
@@ -815,11 +817,25 @@ func (ch *changes) writeButtons() {
 			}
 			return "推送"
 		}
-		ui.Button("").Label(pushLabel).Style(outlineXS, s.When(ch.phone, phoneXS)).Disabled(func() bool { return busy() || st().GetBranch() == "" }).OnClick(ch.push).Children(func() {
-			icon.Of(icon.ArrowUp, 12)
+		ui.Button("").Label(pushLabel).Style(outlineXS, s.When(ch.phone, phoneXS)).Disabled(func() bool { return busy() || !ch.sync.CanPush() }).OnClick(ch.push).Children(func() {
+			ui.Show(func() bool { return ch.tree.Remote.Get() == git.Pushing }, func() { icon.Spinner(12, "推送中") }, func() { icon.Of(icon.ArrowUp, 12) })
 			ui.Text(pushLabel)
 		})
+		ch.syncMenu()
 	})
+}
+
+// syncMenu is the button of fetch and pull beside push: three dots, turning
+// while either runs.
+func (ch *changes) syncMenu() {
+	busy := func() bool { return ch.w.busy.Get() > 0 }
+	running := func() bool { op := ch.tree.Remote.Get(); return op == git.Fetching || op == git.Pulling }
+	ui.Button("").Label("获取与拉取").Tooltip("获取与拉取").Style(ghostXS, s.When(ch.phone, phoneXS)).Children(func() {
+		ui.Show(running, func() { icon.Spinner(12, "进行中") }, func() { icon.Of(icon.Ellipsis, 12) })
+	}).PopoverMenuButton(func(m *ui.Menu) {
+		m.Item("获取").Disabled(ui.Untrack(func() bool { return busy() || !ch.sync.CanFetch() })).OnClick(func() { ch.w.run(ch.sync.Fetch) })
+		m.Item("拉取（只快进）").Disabled(ui.Untrack(func() bool { return busy() || !ch.sync.CanPull() })).OnClick(func() { ch.w.run(func(sc state.Scope) { ch.sync.Pull(sc, nil) }) })
+	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}})
 }
 
 // commitBox is the commit's message and its button.
@@ -903,12 +919,7 @@ func (ch *changes) commit() {
 }
 
 func (ch *changes) push() {
-	st := ch.tree.Status.Peek()
-	ch.w.run(func(sc state.Scope) {
-		ch.g.PushBranch(sc, ch.key, st.GetUpstream() == "", func(r git.Result) {
-			toast.Show(ch.c, toast.Toast{Title: "推送成功", Description: cmp.Or(r.Output, st.GetBranch(), "已推送到远端"), Tone: toast.Success, Duration: 2500 * time.Millisecond})
-		})
-	})
+	ch.w.run(func(sc state.Scope) { ch.sync.Push(sc, nil) })
 }
 
 // writes runs the pane's git writes one after another, as the web's

@@ -43,11 +43,13 @@ type change struct {
 
 // repo is the state of trizano's repository.
 type repo struct {
-	files    []*change
-	commits  []*nodev1.Commit
-	trees    []*nodev1.Worktree
-	ahead    int32
-	upstream string
+	files         []*change
+	commits       []*nodev1.Commit
+	trees         []*nodev1.Worktree
+	ahead, behind int32
+	upstream      string
+	// remote is how the repository's remote answers (SetGitRemote).
+	remote RemoteMode
 	// branches are the local and the remote ones; the work trees say which
 	// each has checked out.
 	branches []*nodev1.Branch
@@ -167,7 +169,7 @@ func (r *repo) status(worktree string) *nodev1.GitStatus {
 	}
 	st := &nodev1.GitStatus{Repository: true, Root: repoRoot, Branch: r.trees[0].Branch, Head: r.commits[0].ShortSha, Upstream: r.upstream}
 	if r.upstream != "" {
-		st.Ahead = r.ahead
+		st.Ahead, st.Behind = r.ahead, r.behind
 	}
 	for _, f := range r.files {
 		a, d := lines(f.both)
@@ -384,6 +386,9 @@ func (g gitService) CommitChanges(_ context.Context, req *nodev1.CommitChangesRe
 
 func (g gitService) PushBranch(_ context.Context, req *nodev1.PushBranchRequest) (*nodev1.PushBranchResponse, error) {
 	r := g.repoOf(req.GetWorkspace())
+	if r.remote == RemoteNeedsLogin {
+		return nil, needsLogin("git -C " + repoRoot + " push")
+	}
 	if req.GetSetUpstream() {
 		t := r.tree("")
 		r.upstream, t.Upstream = "origin/"+t.Branch, "origin/"+t.Branch
