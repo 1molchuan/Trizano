@@ -203,6 +203,8 @@ type changes struct {
 	review     *review.Entry
 	tick       *ui.Signal[int]
 	w          *writes
+	// restoring is the dialog of the files discarded, open.
+	restoring *ui.Signal[bool]
 
 	outside, writable, single *ui.Memo[bool]
 	diffScope                 *ui.Memo[layout.DiffScope]
@@ -246,7 +248,7 @@ func changesView(p panes.Props, h Hooks, worktree string) {
 		diffRes: ui.NewSignalFunc[*result](nil, nil), reviewRes: ui.NewSignalFunc[*result](nil, nil),
 		asked: ui.NewSignalFunc(map[string]bool{}, nil), treePref: ui.NewSignal[*bool](nil),
 		comment: ui.NewSignalFunc[*comment](nil, nil), width: ui.NewSignal(ui.Size{}), top: ui.NewSignal(""),
-		flash: ui.NewSignal(flashAt{}), flashStop: func() {},
+		flash: ui.NewSignal(flashAt{}), flashStop: func() {}, restoring: ui.NewSignal(false),
 	}
 	ch.w = &writes{scope: ch.scope, busy: ui.NewSignal(0)}
 	ch.tree = ch.g.Watch(ch.key, true)
@@ -272,6 +274,7 @@ func changesView(p panes.Props, h Hooks, worktree string) {
 			ui.Show(func() bool { return ch.showTree() && len(ch.tfiles.Get().paths) > 0 }, ch.fileTree)
 		})
 		back(p)
+		ch.restoreDialog()
 	})
 }
 
@@ -757,6 +760,8 @@ func (ch *changes) menu() {
 			ch.c.WriteClipboard(gitApplyCommand(patch))
 			toast.Show(ch.c, toast.Toast{Title: "已复制 git apply 命令", Tone: toast.Success, Duration: 2 * time.Second})
 		})
+		m.Separator()
+		ch.restoreItem(m)
 	}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}})
 }
 
@@ -881,13 +886,14 @@ func (ch *changes) unstage(paths []string, all bool) {
 }
 
 func (ch *changes) discard(path string, untracked bool) {
-	description := "该文件未暂存的修改将被还原为索引内容，无法恢复。"
+	env := ch.discardEnv()
+	description := env.Words("该文件未暂存的修改将被还原为索引内容", "该文件未暂存的修改将被还原为索引内容")
 	if untracked {
-		description = "该未跟踪文件将被永久删除，无法恢复。"
+		description = env.Words("该未跟踪文件将被删除", "该未跟踪文件将被永久删除")
 	}
 	toast.Confirm(ch.c, toast.Request{Title: fmt.Sprintf("放弃「%s」的未暂存改动？", path), Description: description, Action: "放弃改动", Destructive: true}, func(ok bool) {
 		if ok {
-			ch.w.run(func(sc state.Scope) { ch.g.DiscardFiles(sc, ch.key, []string{path}, nil) })
+			env.Discard([]string{path}, nil)
 		}
 	})
 }

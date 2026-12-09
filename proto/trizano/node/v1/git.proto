@@ -58,6 +58,11 @@ service GitService {
   // The text of a file as the index or a commit holds it. Fails with
   // FAILED_PRECONDITION for a file over 1 MiB.
   rpc ReadGitFile(ReadGitFileRequest) returns (ReadGitFileResponse);
+  // The backups DiscardFiles made of a work tree, the newest first.
+  rpc ListDiscardBackups(ListDiscardBackupsRequest) returns (ListDiscardBackupsResponse);
+  // Puts files of a backup back. Fails with NOT_FOUND for a backup that is
+  // gone (kept for NodeSettings.discard_backup_days).
+  rpc RestoreDiscardBackup(RestoreDiscardBackupRequest) returns (RestoreDiscardBackupResponse);
 }
 
 message GitStatus {
@@ -252,6 +257,10 @@ message DiscardFilesRequest {
 
 message DiscardFilesResponse {
   GitStatus status = 1;
+  // The backup made before discarding. Unset when the node keeps no backups
+  // (NodeSettings.discard_backup_days is 0), when no file discarded changed,
+  // and from a node that does not back up at all.
+  DiscardBackup backup = 2;
 }
 
 message CommitChangesRequest {
@@ -457,4 +466,61 @@ message ReadGitFileResponse {
   // Not UTF-8 text; text is empty.
   bool binary = 2;
   string text = 3;
+}
+
+// DiscardBackup is what DiscardFiles saved of the files it discarded.
+message DiscardBackup {
+  // Empty when no file could be saved, all being in unbacked.
+  string id = 1;
+  // How many files the backup holds.
+  int32 files = 2;
+  // Files discarded and not saved.
+  repeated DiscardFileNote unbacked = 3;
+}
+
+// DiscardFileNote tells why a file was left out.
+message DiscardFileNote {
+  // Relative to GitStatus.root.
+  string path = 1;
+  // Why, in words for the user: e.g. the file is over 10 MiB, or it was changed after it was discarded.
+  string reason = 2;
+}
+
+message ListDiscardBackupsRequest {
+  string workspace = 1;
+  // As in the other requests: empty for the workspace's own work tree.
+  string worktree = 2;
+}
+
+message ListDiscardBackupsResponse {
+  repeated DiscardBackupInfo backups = 1;
+}
+
+message DiscardBackupInfo {
+  string id = 1;
+  google.protobuf.Timestamp create_time = 2;
+  // The files in path order.
+  repeated DiscardBackupFile files = 3;
+}
+
+message DiscardBackupFile {
+  // Relative to GitStatus.root.
+  string path = 1;
+  // What the file was before it was discarded: GIT_CHANGE_MODIFIED,
+  // GIT_CHANGE_ADDED for an untracked file, or GIT_CHANGE_DELETED.
+  GitChange change = 2;
+}
+
+message RestoreDiscardBackupRequest {
+  string id = 1;
+  // Paths of the backup to restore; empty restores all of them.
+  repeated string paths = 2;
+}
+
+message RestoreDiscardBackupResponse {
+  // Paths put back.
+  repeated string restored = 1;
+  // Paths left alone, each with the reason.
+  repeated DiscardFileNote skipped = 2;
+  GitStatus status = 3;
 }

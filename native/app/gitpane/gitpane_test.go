@@ -305,7 +305,7 @@ func TestDiscardAsksFirst(t *testing.T) {
 	r.open(s1, true)
 	r.clickAt(r.in("notes.txt", "放弃此文件改动"))
 	r.has("放弃「notes.txt」的未暂存改动？", true)
-	r.has("该未跟踪文件将被永久删除，无法恢复。", true)
+	r.has("该未跟踪文件将被删除，会先备份，7 天内可在“恢复已丢弃的文件”里找回。", true)
 	r.click("取消")
 	if r.file("notes.txt") == nil {
 		t.Fatal("cancelled, yet discarded")

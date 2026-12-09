@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
 )
@@ -56,7 +57,22 @@ type repo struct {
 	// reads and blames count the calls of ReadGitFile and BlameFile
 	// (GitRequests).
 	reads, blames int
+	// backups are what DiscardFiles kept, the newest first.
+	backups []*backup
 }
+
+// backup is what the fixture's DiscardFiles kept of the changes it
+// discarded.
+type backup struct {
+	id       string
+	time     time.Time
+	worktree string
+	files    []*change
+}
+
+// bigFile is the path the fixture's node leaves out of a backup, as one over
+// 10 MiB: the binary logo.
+const bigFile = "assets/logo.png"
 
 const (
 	added    = nodev1.GitChange_GIT_CHANGE_ADDED
@@ -217,6 +233,14 @@ func (r *repo) patch(req interface {
 type gitService struct {
 	nodev1connect.GitServiceClient
 	a *actions
+	n *state.Node
+}
+
+// keepsBackups says whether the node knows backups of discards: one whose
+// settings do not tell how long it keeps them is an older one, which
+// answers the calls of them Unimplemented.
+func (g gitService) keepsBackups() bool {
+	return g.n.Settings.Peek().DiscardBackupDays != nil
 }
 
 // repoOf is the repository of a workspace, nil for one that is none.
@@ -352,16 +376,89 @@ func (g gitService) UnstageFiles(_ context.Context, req *nodev1.UnstageFilesRequ
 	return &nodev1.UnstageFilesResponse{Status: r.status("")}, nil
 }
 
+// DiscardFiles discards, keeping a backup of what it discards when the node
+// keeps them (settings' days over 0), as the node does: bigFile is left out of
+// it.
 func (g gitService) DiscardFiles(_ context.Context, req *nodev1.DiscardFilesRequest) (*nodev1.DiscardFilesResponse, error) {
 	r := g.repoOf(req.GetWorkspace())
+	b := &backup{id: fmt.Sprintf("b%d", len(r.backups)+1), time: time.Now(), worktree: req.GetWorktree()}
+	var big []*nodev1.DiscardFileNote
 	r.files = slices.DeleteFunc(r.files, func(f *change) bool {
 		if !slices.Contains(req.GetPaths(), f.path) {
 			return false
 		}
+		switch {
+		case f.path == bigFile:
+			big = append(big, &nodev1.DiscardFileNote{Path: f.path, Reason: "文件超过 10 MiB"})
+		case f.unstaged != 0:
+			was := *f
+			b.files = append(b.files, &was)
+		}
 		f.unstaged, f.tree, f.both = 0, "", f.index
 		return f.staged == 0
 	})
-	return &nodev1.DiscardFilesResponse{Status: r.status("")}, nil
+	res := &nodev1.DiscardFilesResponse{Status: r.status("")}
+	if g.n.Settings.Peek().GetDiscardBackupDays() > 0 && len(b.files)+len(big) > 0 {
+		res.Backup = &nodev1.DiscardBackup{Files: int32(len(b.files)), Unbacked: big}
+		if len(b.files) > 0 {
+			res.Backup.Id = b.id
+			r.backups = append([]*backup{b}, r.backups...)
+		}
+	}
+	return res, nil
+}
+
+func (g gitService) ListDiscardBackups(_ context.Context, req *nodev1.ListDiscardBackupsRequest) (*nodev1.ListDiscardBackupsResponse, error) {
+	if !g.keepsBackups() {
+		return nil, connect.NewError(connect.CodeUnimplemented, "GitService.ListDiscardBackups")
+	}
+	res := &nodev1.ListDiscardBackupsResponse{}
+	for _, b := range g.repoOf(req.GetWorkspace()).backups {
+		if b.worktree != req.GetWorktree() {
+			continue
+		}
+		info := &nodev1.DiscardBackupInfo{Id: b.id, CreateTime: timestamppb.New(b.time)}
+		for _, f := range b.files {
+			info.Files = append(info.Files, &nodev1.DiscardBackupFile{Path: f.path, Change: f.unstaged})
+		}
+		res.Backups = append(res.Backups, info)
+	}
+	return res, nil
+}
+
+// RestoreDiscardBackup puts changes back where the file has none since:
+// a file with a change of the work tree again is left as it is.
+func (g gitService) RestoreDiscardBackup(_ context.Context, req *nodev1.RestoreDiscardBackupRequest) (*nodev1.RestoreDiscardBackupResponse, error) {
+	if !g.keepsBackups() {
+		return nil, connect.NewError(connect.CodeUnimplemented, "GitService.RestoreDiscardBackup")
+	}
+	r := g.repoOf("workspaces/trizano")
+	res := &nodev1.RestoreDiscardBackupResponse{}
+	for _, b := range r.backups {
+		if b.id != req.GetId() {
+			continue
+		}
+		for _, was := range b.files {
+			if len(req.GetPaths()) > 0 && !slices.Contains(req.GetPaths(), was.path) {
+				continue
+			}
+			i := slices.IndexFunc(r.files, func(f *change) bool { return f.path == was.path })
+			switch {
+			case i >= 0 && r.files[i].unstaged != 0:
+				res.Skipped = append(res.Skipped, &nodev1.DiscardFileNote{Path: was.path, Reason: "丢弃之后又被改动过，没有覆盖"})
+				continue
+			case i >= 0:
+				f := r.files[i]
+				f.unstaged, f.tree, f.both = was.unstaged, was.tree, was.both
+			default:
+				back := *was
+				r.files = append(r.files, &back)
+			}
+			res.Restored = append(res.Restored, was.path)
+		}
+	}
+	res.Status = r.status("")
+	return res, nil
 }
 
 // CommitChanges commits what is staged, which the branch then leads its

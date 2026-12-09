@@ -244,8 +244,8 @@ func (a *actions) connect() {
 		Name: "sessions/s2/tasks/k1", Kind: nodev1.TaskKind_TASK_KIND_SHELL, Title: "go test -race ./...",
 		State: nodev1.TaskState_TASK_STATE_RUNNING, Background: true, Stoppable: true, CreateTime: timestamppb.New(now.Add(-2 * time.Minute)),
 	})})
-	mac.Settings.Set(&nodev1.NodeSettings{TitleInstructions: "用简洁中文，以动词开头"})
-	vps.Settings.Set(&nodev1.NodeSettings{DisableAutoTitle: true})
+	mac.Settings.Set(&nodev1.NodeSettings{TitleInstructions: "用简洁中文，以动词开头", DiscardBackupDays: proto.Int32(7)})
+	vps.Settings.Set(&nodev1.NodeSettings{DisableAutoTitle: true, DiscardBackupDays: proto.Int32(7)})
 	// What s2 ran before: a test that passed, one that failed and a server
 	// stopped by hand, with the output the first one left.
 	mac.Tasks.Set(append(mac.Tasks.Peek(),
@@ -635,7 +635,7 @@ func (images) RoundTrip(req *http.Request) (*http.Response, error) {
 // called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{URL: HubURL + "/nodes/" + id, Agents: agents{n: n}, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{a: a, n: n}, Knowledge: knowledge{a: a, n: n}, Review: review{a: a, n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}, Browser: a.browserClient(n), Ports: a.portsClient(id), Git: gitService{a: a}, System: system{SystemServiceClient: a.systems[id].client, n: n}}
+	return &state.NodeClients{URL: HubURL + "/nodes/" + id, Agents: agents{n: n}, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{a: a, n: n}, Knowledge: knowledge{a: a, n: n}, Review: review{a: a, n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}, Browser: a.browserClient(n), Ports: a.portsClient(id), Git: gitService{a: a, n: n}, System: system{SystemServiceClient: a.systems[id].client, n: n}}
 }
 
 // RoundTrip is the hub's HTTP for the nodes' attachments: a POST to

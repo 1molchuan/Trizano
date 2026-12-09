@@ -197,14 +197,13 @@ func (b *bench) scm() {
 			g.UnstageFiles(sc, key, git.Selection{Paths: UnstagePaths(f)}, nil)
 		})
 	}
-	discard := func(paths []string) {
-		writes.Run(func(sc state.Scope) { g.DiscardFiles(sc, key, paths, func(git.Result) { b.files.Refresh(b.wsKey) }) })
-	}
+	env := b.discardEnv(writes.Run)
+	discard := func(paths []string) { env.Discard(paths, env.Changed) }
 	discardOne := func(f *nodev1.GitFile) {
 		untracked := f.GetUnstaged() == nodev1.GitChange_GIT_CHANGE_UNTRACKED && f.GetStaged() == nodev1.GitChange_GIT_CHANGE_UNSPECIFIED
-		why := f.GetPath() + " 未暂存的修改将被还原为索引内容，无法恢复。"
+		why := env.Words(f.GetPath()+" 未暂存的修改将被还原为索引内容", f.GetPath()+" 未暂存的修改将被还原为索引内容")
 		if untracked {
-			why = f.GetPath() + " 是未跟踪文件，将被永久删除，无法恢复。"
+			why = env.Words(f.GetPath()+" 是未跟踪文件，将被删除", f.GetPath()+" 是未跟踪文件，将被永久删除")
 		}
 		toast.Confirm(b.c, toast.Request{Title: "放弃「" + baseName(f.GetPath()) + "」的更改？", Description: why, Action: "放弃更改", Destructive: true}, func(yes bool) {
 			if yes {
@@ -221,9 +220,9 @@ func (b *bench) scm() {
 				untracked++
 			}
 		}
-		why := "所有未暂存的修改将被还原为索引内容，此操作无法撤销。"
+		why := env.Words("所有未暂存的修改将被还原为索引内容", "所有未暂存的修改将被还原为索引内容")
 		if untracked > 0 {
-			why = fmt.Sprintf("将还原已跟踪文件并永久删除 %d 个未跟踪文件，此操作无法撤销。", untracked)
+			why = env.Words(fmt.Sprintf("将还原已跟踪文件并删除 %d 个未跟踪文件", untracked), fmt.Sprintf("将还原已跟踪文件并永久删除 %d 个未跟踪文件", untracked))
 		}
 		toast.Confirm(b.c, toast.Request{Title: fmt.Sprintf("放弃全部 %d 个文件的未暂存更改？", len(paths)), Description: why, Action: "放弃全部更改", Destructive: true}, func(yes bool) {
 			if yes {
@@ -255,7 +254,10 @@ func (b *bench) scm() {
 		return out
 	}, slices.Equal[[]scmRow])
 
-	viewHeader("源代码管理", func() { viewButton(icon.RefreshCw, "刷新", tree.Refresh) })
+	viewHeader("源代码管理", func() {
+		viewButton(icon.RefreshCw, "刷新", tree.Refresh)
+		b.scmMore(writes.Run)
+	})
 	ui.DynamicOn(func() int {
 		switch st := status.Get(); {
 		case tree.Error.Get() != "" && st == nil:
@@ -414,15 +416,6 @@ func (b *bench) branchRow(status *ui.Signal[*nodev1.GitStatus], tree *git.Tree, 
 				return "推送"
 			})
 		})
-		open := ui.NewSignal(false)
-		mb := ui.MenuBase(open)
-		mb.Trigger.Label("获取与拉取").Tooltip("获取与拉取").Disabled(busy).Style(barButton, s.Width(24), s.Height(24), s.NoShrink(true), s.When(open, lit)).Children(func() {
-			ui.Show(b.running, func() { icon.Spinner(14, "进行中") }, func() { icon.Of(icon.Ellipsis, 14) })
-		})
-		mb.Popup(func(p ui.Element) {
-			menu.Panel(p, 176)
-			b.syncItems(mb, false, writes.Run)
-		}, ui.Placement{Align: s.End})
 	})
 }
 

@@ -1059,8 +1059,11 @@ type NodeSettings struct {
 	// A language server whose processes hold more resident memory is stopped;
 	// 0 is 2 GiB.
 	LanguageServerMemoryLimit int64 `protobuf:"varint,8,opt,name=language_server_memory_limit,json=languageServerMemoryLimit,proto3" json:"language_server_memory_limit,omitempty"`
-	unknownFields             protoimpl.UnknownFields
-	sizeCache                 protoimpl.SizeCache
+	// How many days the files DiscardFiles discards are kept for
+	// RestoreDiscardBackup; 0 keeps none. Unset is 7.
+	DiscardBackupDays *int32 `protobuf:"varint,9,opt,name=discard_backup_days,json=discardBackupDays,proto3,oneof" json:"discard_backup_days,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *NodeSettings) Reset() {
@@ -1145,6 +1148,13 @@ func (x *NodeSettings) GetMaxLanguageServers() int32 {
 func (x *NodeSettings) GetLanguageServerMemoryLimit() int64 {
 	if x != nil {
 		return x.LanguageServerMemoryLimit
+	}
+	return 0
+}
+
+func (x *NodeSettings) GetDiscardBackupDays() int32 {
+	if x != nil && x.DiscardBackupDays != nil {
+		return *x.DiscardBackupDays
 	}
 	return 0
 }
@@ -2263,7 +2273,7 @@ const file_trizano_node_v1_system_proto_rawDesc = "" +
 	"\x06detail\x18\x02 \x01(\v2!.trizano.node.v1.NodeHealthDetailR\x06detail\x125\n" +
 	"\ahistory\x18\x03 \x03(\v2\x1b.trizano.node.v1.NodeHealthR\ahistory\"\x11\n" +
 	"\x0fShutdownRequest\"\x12\n" +
-	"\x10ShutdownResponse\"\xd6\x05\n" +
+	"\x10ShutdownResponse\"\xa3\x06\n" +
 	"\fNodeSettings\x12A\n" +
 	"\x06agents\x18\x01 \x03(\v2).trizano.node.v1.NodeSettings.AgentsEntryR\x06agents\x12,\n" +
 	"\x12disable_auto_title\x18\x02 \x01(\bR\x10disableAutoTitle\x12-\n" +
@@ -2272,13 +2282,15 @@ const file_trizano_node_v1_system_proto_rawDesc = "" +
 	"\x10agent_pool_scope\x18\x05 \x01(\x0e2\x1f.trizano.node.v1.AgentPoolScopeR\x0eagentPoolScope\x12]\n" +
 	"\x10language_servers\x18\x06 \x03(\v22.trizano.node.v1.NodeSettings.LanguageServersEntryR\x0flanguageServers\x120\n" +
 	"\x14max_language_servers\x18\a \x01(\x05R\x12maxLanguageServers\x12?\n" +
-	"\x1clanguage_server_memory_limit\x18\b \x01(\x03R\x19languageServerMemoryLimit\x1aY\n" +
+	"\x1clanguage_server_memory_limit\x18\b \x01(\x03R\x19languageServerMemoryLimit\x123\n" +
+	"\x13discard_backup_days\x18\t \x01(\x05H\x00R\x11discardBackupDays\x88\x01\x01\x1aY\n" +
 	"\vAgentsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x124\n" +
 	"\x05value\x18\x02 \x01(\v2\x1e.trizano.node.v1.AgentSettingsR\x05value:\x028\x01\x1ak\n" +
 	"\x14LanguageServersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12=\n" +
-	"\x05value\x18\x02 \x01(\v2'.trizano.node.v1.LanguageServerSettingsR\x05value:\x028\x01\"\xa7\x02\n" +
+	"\x05value\x18\x02 \x01(\v2'.trizano.node.v1.LanguageServerSettingsR\x05value:\x028\x01B\x16\n" +
+	"\x14_discard_backup_days\"\xa7\x02\n" +
 	"\x16LanguageServerSettings\x12\x1a\n" +
 	"\bdisabled\x18\x01 \x01(\bR\bdisabled\x12\x18\n" +
 	"\acommand\x18\x02 \x01(\tR\acommand\x12\x12\n" +
@@ -2484,6 +2496,7 @@ func file_trizano_node_v1_system_proto_init() {
 	if File_trizano_node_v1_system_proto != nil {
 		return
 	}
+	file_trizano_node_v1_system_proto_msgTypes[14].OneofWrappers = []any{}
 	file_trizano_node_v1_system_proto_msgTypes[22].OneofWrappers = []any{
 		(*OpenControlBridgeRequest_Hello)(nil),
 		(*OpenControlBridgeRequest_Reply)(nil),

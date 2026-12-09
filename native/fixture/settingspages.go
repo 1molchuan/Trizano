@@ -105,7 +105,8 @@ var customAgentID = regexp.MustCompile(`^[a-z0-9-]+$`)
 // Fleet brings the Windows PC and its WSL distribution online, as a user with
 // many machines has: four are online then and one is not. The Mac mini names
 // new sessions by its own instructions and the VPS does not name them, so
-// that the settings' unified naming has two machines of its own. Call it as
+// that the settings' unified naming has two machines of its own (and the
+// Ubuntu one keeps no backups of what is discarded). Call it as
 // the samples arrived, outside a view's body.
 func Fleet(m *state.App) {
 	for _, id := range []string{"win", "ubuntu"} {
@@ -119,7 +120,13 @@ func Fleet(m *state.App) {
 		info.State, info.Phase = hubv1.NodeState_NODE_STATE_ONLINE, ""
 		info.Info = &nodev1.NodeInfo{Version: "0.13.0", Hostname: "win-pc", Os: "windows", Arch: "amd64", User: "me"}
 		n.Info.Set(info)
-		n.Settings.Set(&nodev1.NodeSettings{})
+		// The Windows machine keeps discarded files for a week, the Ubuntu one
+		// does not keep them.
+		days := int32(7)
+		if id == "ubuntu" {
+			days = 0
+		}
+		n.Settings.Set(&nodev1.NodeSettings{DiscardBackupDays: &days})
 		n.Agents.Set([]*nodev1.Agent{claude, codex})
 	}
 }

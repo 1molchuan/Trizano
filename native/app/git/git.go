@@ -509,6 +509,9 @@ type Result struct {
 	SHA string
 	// Output is what PushBranch's git printed.
 	Output string
+	// Backup is what DiscardFiles saved before discarding; nil from a node
+	// that keeps no backups or is too old to.
+	Backup *nodev1.DiscardBackup
 }
 
 // change runs a call that changes a work tree and takes the status it answers
@@ -570,7 +573,7 @@ func (g *Git) UnstageFiles(scope state.Scope, key Key, sel Selection, done func(
 func (g *Git) DiscardFiles(scope state.Scope, key Key, paths []string, done func(Result)) {
 	g.change(scope, key, "放弃改动失败", func(ctx context.Context, c nodev1connect.GitServiceClient) (Result, error) {
 		res, err := c.DiscardFiles(ctx, &nodev1.DiscardFilesRequest{Workspace: key.Workspace, Worktree: key.Worktree, Paths: paths})
-		return Result{Status: res.GetStatus()}, err
+		return Result{Status: res.GetStatus(), Backup: res.GetBackup()}, err
 	}, done)
 }
 

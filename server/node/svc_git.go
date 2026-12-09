@@ -179,18 +179,7 @@ func (s gitService) DiscardFiles(ctx context.Context, req *nodev1.DiscardFilesRe
 	if err != nil {
 		return nil, err
 	}
-	var st *nodev1.GitStatus
-	if err := s.runGitOp(ctx, req.Workspace, dir, req.Worktree, func() error {
-		var err error
-		st, err = git.Discard(ctx, dir, req.Paths)
-		return err
-	}); err != nil {
-		return nil, err
-	}
-	if req.Worktree == "" {
-		s.n.tellDiscarded(ctx, dir, req.Paths)
-	}
-	return &nodev1.DiscardFilesResponse{Status: st}, nil
+	return s.discardFiles(ctx, req, dir)
 }
 
 func (s gitService) CommitChanges(ctx context.Context, req *nodev1.CommitChangesRequest) (*nodev1.CommitChangesResponse, error) {
