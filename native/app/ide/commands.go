@@ -98,7 +98,8 @@ func (b *bench) buildCommands() []IdeCommand {
 		},
 	})
 	noEditor := st == nil || st.WsKey != key || st.Path != active
-	return append(append(cmds, changeCommands(noEditor, h.Trigger)...), b.languageCommands(noEditor, h.Trigger)...)
+	cmds = append(append(cmds, changeCommands(noEditor, h.Trigger)...), b.languageCommands(noEditor, h.Trigger)...)
+	return append(cmds, b.snippetCommands(h)...)
 }
 
 // changeCommands are the editor's commands of the lines changed against the

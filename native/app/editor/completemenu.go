@@ -72,9 +72,14 @@ func (c *completer) menu(panel ui.Element, m *editor.CompletionMenu) {
 			index[i] = slices.Index(l.items, it)
 		}
 	}
+	// A row not of the server's list is a snippet or a word, whose
+	// documentation, a snippet's text, is plain.
 	docs := func(i int) (string, bool) {
-		if l == nil || i >= len(index) {
+		if i >= len(index) {
 			return "", false
+		}
+		if index[i] < 0 {
+			return items[i].Documentation, false
 		}
 		l.rev.Get()
 		it := l.res.GetItems()[index[i]]
@@ -95,30 +100,33 @@ func (c *completer) menu(panel ui.Element, m *editor.CompletionMenu) {
 		it := items[i]
 		on := func() bool { return sel.Get() == i }
 		kind := int32(1)
-		if index[i] >= 0 {
+		switch {
+		case index[i] >= 0:
 			kind = l.res.GetItems()[index[i]].GetKind()
+		case it.Kind == editor.CompletionSnippet:
+			kind = 15
 		}
 		ui.Row().Role(ui.RoleListItem).Label(it.Label).Checked(on).Style(menuRow, s.Height(height), s.When(on, menuOn)).OnClick(func() { choose(i) }).Children(func() {
 			icon.Of(kindIcons[kind], 14).Style(s.NoShrink(true), s.TextColor(ct.TokenColor(it.Kind.Token())))
 			ui.Spans(matched(it.Label, m.Prefix())).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(ct.Text), s.SingleLine(true), s.NoShrink(true))
 			ui.Text(it.Detail).Style(menuInfo)
-			if l != nil && (l.res.GetResolvable() || l.res.GetItems()[index[i]].GetDocumentation() != "") {
+			if index[i] >= 0 && (l.res.GetResolvable() || l.res.GetItems()[index[i]].GetDocumentation() != "") || index[i] < 0 && it.Documentation != "" {
 				ui.Show(on, func() {
 					// A press leaves the editor, whose list closes once it has
 					// not the keyboard: it is given it back.
 					ui.Box().Role(ui.RoleButton).Label("说明").Tooltip(func() string {
-						words := map[bool]string{true: "收起说明", false: "展开说明"}[ls.docs.Get()]
+						words := map[bool]string{true: "收起说明", false: "展开说明"}[c.docs.Get()]
 						if k := keys.KeysOf("editor.showCompletions"); k != "" {
 							return words + " (" + keys.Label(k) + ")"
 						}
 						return words
 					}).Style(menuMore).OnPointer(func(e ui.PointerEvent) {
 						if e.Kind == ui.PointerPress {
-							ls.focus()
+							c.focus()
 						}
-					}).OnClick(func() { ls.docs.Set(!ls.docs.Peek()) }).Children(func() {
+					}).OnClick(func() { c.docs.Set(!c.docs.Peek()) }).Children(func() {
 						icon.Of(icon.ChevronRight, 14).Style(s.Rotate(func() float32 {
-							if ls.docs.Get() {
+							if c.docs.Get() {
 								return 180
 							}
 							return 0
@@ -130,17 +138,18 @@ func (c *completer) menu(panel ui.Element, m *editor.CompletionMenu) {
 	}).Label("补全").EstimatedRowHeight(height).Style(s.Width(menuWidth), s.MaxHeight(height*menuRows))
 	ui.Watch(sel.Get, func(i, _ int) {
 		list.ScrollTo(i, 0)
-		if l != nil && i < len(index) {
+		if l != nil && i < len(index) && index[i] >= 0 {
 			ls.resolve(l, index[i], func(resolution) {})
 		}
 	})
-	if l == nil {
-		return
-	}
-	ui.Show(func() bool { text, _ := docs(sel.Get()); return ls.docs.Get() && text != "" }, func() {
+	ui.Show(func() bool { text, _ := docs(sel.Get()); return c.docs.Get() && text != "" }, func() {
 		ui.ScrollView().Style(docsBox, s.MaxHeight(height*menuRows)).Children(func() {
 			ui.DynamicOn(sel.Get, func(i int) {
 				text, md := docs(i)
+				if i < len(index) && index[i] < 0 {
+					ui.Text(text).Style(s.Font(font.Family), s.FontSize(font.Size-1), s.TextColor(ct.Text)).Selectable()
+					return
+				}
 				if !md {
 					ui.Text(text).Style(s.TextColor(s.Palette.TextMuted)).Selectable()
 					return

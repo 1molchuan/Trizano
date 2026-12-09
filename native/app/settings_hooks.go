@@ -53,6 +53,7 @@ func settingsHooks(c *ui.Context, m *state.App, act state.Actions) settingsui.Ho
 			})
 		},
 		OpenSettingsJSON: func() { ide.OpenSettingsJSON(c, m, n) },
+		OpenUserSnippets: func() { ide.OpenUserSnippets(c, m, n) },
 		Beep:             func() { notify.PlaySound(notify.Completed) },
 		Notify:           func(title, body string, fail func(error)) { notify.Show(c, title, body, fail) },
 	}

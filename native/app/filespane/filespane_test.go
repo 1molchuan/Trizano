@@ -258,6 +258,14 @@ func centre(a ui.AccessInfo) ui.Point {
 
 func (r *rig) clickAt(a ui.AccessInfo) { r.tt.ClickAt(centre(a)); r.settle() }
 
+// focusTree puts the focus in the tree by a click below its rows, which the
+// sample workspace's folders and files do not reach.
+func (r *rig) focusTree() {
+	a := r.element("文件树")
+	r.tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H - 4})
+	r.settle()
+}
+
 func (r *rig) double(name string) {
 	r.tt.ClickCount(centre(r.element(name)), 2)
 	r.settle()
@@ -278,8 +286,8 @@ func TestEmptyPaneShowsTheTree(t *testing.T) {
 			names = append(names, a.Name)
 		}
 	}
-	want := []string{".trizano", "assets", "big", "bin", "docs", "empty", "logs", "node_modules", "src", "Makefile", "README.md", "logo.png"}
-	if strings.Join(names, ",") != strings.Join(want[:9], ",")+",logo.png,Makefile,README.md" {
+	want := []string{".trizano", ".vscode", "assets", "big", "bin", "docs", "empty", "logs", "node_modules", "src", "Makefile", "README.md", "logo.png"}
+	if strings.Join(names, ",") != strings.Join(want[:10], ",")+",logo.png,Makefile,README.md" {
 		t.Fatalf("rows %q", names)
 	}
 }
@@ -307,8 +315,9 @@ func TestFoldersOpenAndClose(t *testing.T) {
 func TestTreeKeys(t *testing.T) {
 	r := newRig(t, 1400, 800)
 	r.open()
-	r.clickAt(r.element("文件树"))
+	r.focusTree()
 	v := r.f.of(trizanoWs)
+	r.key(ui.KeyDown)
 	r.key(ui.KeyDown)
 	r.key(ui.KeyDown)
 	if got := v.cursor.Peek(); got != "assets" {

@@ -93,6 +93,7 @@ type bench struct {
 	creating *ui.Signal[*string]
 	part     *filespane.Part
 	outline  *outlineState
+	snips    *snippetState
 	tree     *git.Tree
 	sync     *gitpane.Sync
 	// branchOpen is the branch list of the source control view dropped down,
@@ -192,6 +193,7 @@ func (w *window) workbench(node, wsName string) {
 
 	b.effects()
 	b.language()
+	b.snippets()
 	b.followFileOps()
 	title := func() string {
 		if ws := b.ws.Get(); ws != nil {

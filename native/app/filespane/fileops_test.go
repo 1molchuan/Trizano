@@ -82,7 +82,7 @@ func TestRenameInPlace(t *testing.T) {
 		t.Fatal("Escape renamed")
 	}
 	// F2 does it from the keyboard, and a name taken is refused.
-	r.clickAt(r.element("文件树"))
+	r.focusTree()
 	r.f.setCursor(trizanoWs, "Makefile")
 	r.key(ui.KeyF2)
 	r.tt.Type("INTRO.md")

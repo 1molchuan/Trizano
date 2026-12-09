@@ -40,10 +40,11 @@ func TestEveryDeviceSettingHasARow(t *testing.T) {
 	}
 	// The web's 42, and the editor's blame and change marks, what closing
 	// an unsaved tab does, the language services, whether deleting a file
-	// asks, the longest side of an image looked at large and the user's
-	// shortcuts, which it has not.
-	if n != 49 {
-		t.Errorf("%d device settings, want 49", n)
+	// asks, the longest side of an image looked at large, the user's
+	// shortcuts and whether the completions offer snippets, which it has
+	// not.
+	if n != 50 {
+		t.Errorf("%d device settings, want 50", n)
 	}
 }
 

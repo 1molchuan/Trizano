@@ -58,7 +58,7 @@ var errStale = errors.New("stale")
 // file no session holds: the settings document, a file outside the
 // workspace, or one too large to highlight.
 func (v *view) language(e *Entry, st *editor.State) *session {
-	if e.large || e.Path == settings.IDEJSONPath || strings.HasPrefix(e.Path, "/") || strings.Contains(e.Path, ":") {
+	if e.large || settings.IsDocument(e.Path) || strings.HasPrefix(e.Path, "/") || strings.Contains(e.Path, ":") {
 		return nil
 	}
 	ls := &session{v: v, e: e, st: st, sp: lsp.For(v.m, v.act).Of(e.Node, e.Workspace), stopHover: func() {}, stopDefinition: func() {}, stopComplete: func() {}, docs: ui.NewSignal(false),

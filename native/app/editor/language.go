@@ -67,7 +67,7 @@ var (
 	extAliases = map[string]string{
 		"h": "c", "hh": "cpp", "hpp": "cpp", "cc": "cpp", "cxx": "cpp", "mts": "typescript", "cts": "typescript",
 		"htm": "html", "conf": "ini", "cfg": "ini", "service": "systemd", "timer": "systemd", "gql": "graphql",
-		"svg": "xml", "star": "python",
+		"svg": "xml", "star": "python", "code-snippets": "jsonc",
 	}
 )
 

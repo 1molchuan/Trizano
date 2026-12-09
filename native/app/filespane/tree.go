@@ -74,7 +74,7 @@ func (pn *pane) tree() {
 	// A file shown is revealed, and scrolled to.
 	pending := true
 	ui.Watch(pn.active.Get, func(active, _ string) {
-		if active != "" && active != settings.IDEJSONPath {
+		if active != "" && !settings.IsDocument(active) {
 			f.reveal(wk, active, false)
 			pending = true
 		}

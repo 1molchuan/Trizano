@@ -115,7 +115,11 @@ func (ls *session) show(r editor.CompletionRequest, at editor.Snapshot, res *nod
 		start = offsetOf(at, rg.GetStart())
 	}
 	ls.list = l
-	ls.st.ShowCompletions(start, l.items)
+	items := l.items
+	if sn := ls.v.snips; sn != nil {
+		items = withSnippets(items, sn.offered(r), r.Prefix)
+	}
+	ls.st.ShowCompletions(start, items)
 }
 
 // resolve has the server fill in item i of the list, once, and then runs
@@ -187,6 +191,11 @@ func (ls *session) accepting(k ui.KeyEvent) bool {
 func (ls *session) accept(shown int, replace bool) {
 	l, m := ls.list, ls.menu
 	i := slices.Index(l.items, m.Items()[shown])
+	if i < 0 {
+		// A snippet: the editor puts it in.
+		m.Choose(shown)
+		return
+	}
 	typed := m.Prefix()
 	m.Close()
 	it, st, buf := l.res.GetItems()[i], ls.st, ls.e.Buffer

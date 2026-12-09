@@ -108,7 +108,7 @@ func (pt *Part) Menu() {
 	mb.Trigger.Label("更多文件操作").Tooltip("更多文件操作").Style(moreButton, s.When(open, menuTriggerOpen)).Children(func() { icon.Of(icon.Ellipsis, 14) })
 	mb.Popup(func(p ui.Element) {
 		panel(p, 224)
-		if active := pn.active.Peek(); active != "" && active != settings.IDEJSONPath {
+		if active := pn.active.Peek(); active != "" && !settings.IsDocument(active) {
 			if pn.external.Peek() {
 				pn.externalItems(mb, active)
 			} else {

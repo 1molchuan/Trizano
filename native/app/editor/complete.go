@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -29,10 +30,20 @@ type completer struct {
 	// ls is the file's language service, nil for none: its server's
 	// completions go before the words (completions.go).
 	ls *session
+	// snips is the file's snippets, nil for none (snippets.go).
+	snips *snippetSource
+	// docs says the documentation of the completion chosen shows beside the
+	// list, which the server's and the snippets' share; focus gives the
+	// editor the keyboard.
+	docs  *ui.Signal[bool]
+	focus func()
 }
 
-func newCompleter(st *editor.State, buf *editor.Buffer, ls *session) *completer {
-	c := &completer{st: st, buf: buf, version: ^uint64(0), ls: ls}
+func newCompleter(st *editor.State, buf *editor.Buffer, ls *session, snips *snippetSource) *completer {
+	c := &completer{st: st, buf: buf, version: ^uint64(0), ls: ls, snips: snips, docs: ui.NewSignal(false), focus: func() {}}
+	if ls != nil {
+		c.docs = ls.docs
+	}
 	st.RenderCompletions = c.menu
 	return c
 }
@@ -68,6 +79,9 @@ func (c *completer) wordsAt(r editor.CompletionRequest) {
 		if w != current {
 			items = append(items, editor.Completion{Label: w, Kind: editor.CompletionText})
 		}
+	}
+	if c.snips != nil {
+		items = withSnippets(items, c.snips.offered(r), r.Prefix)
 	}
 	c.st.ShowCompletions(r.Offset-len(r.Prefix), items)
 }

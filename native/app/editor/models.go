@@ -13,6 +13,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/lsp"
 	"github.com/1molchuan/trizano/native/app/settings"
+	"github.com/1molchuan/trizano/native/app/snippets"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -76,8 +77,9 @@ type Entry struct {
 	DiskEncoding string
 	DiskLossy    bool
 
-	// SaveError is why the settings document was not saved, "" when it was.
-	SaveError string
+	// SaveError is why the settings document was not saved, "" when it was;
+	// Notice is what is wrong with a snippet file, which saving does not stop.
+	SaveError, Notice string
 
 	dirty bool
 	// quiet is the buffer's version after the last edit a view made itself,
@@ -188,7 +190,7 @@ func Close(wsKey, path string) {
 // modelKey names an open file; the settings document is one buffer for every
 // workspace (modelKey).
 func modelKey(wsKey, path string) string {
-	if path == settings.IDEJSONPath {
+	if settings.IsDocument(path) {
 		return path
 	}
 	return wsKey + "\x00" + path
@@ -297,7 +299,7 @@ func (p *Models) Text(wsKey, path string) (string, bool) {
 func (p *Models) DirtyPaths(wsKey string) []string {
 	var out []string
 	for _, e := range p.entries {
-		if (e.WsKey == wsKey || e.Path == settings.IDEJSONPath) && e.dirty {
+		if (e.WsKey == wsKey || settings.IsDocument(e.Path)) && e.dirty {
 			out = append(out, e.Path)
 		}
 	}
@@ -375,8 +377,12 @@ func (e *Entry) sentEncoding() string {
 }
 
 func (p *Models) save(e *Entry, force bool, encoding string, done func(error)) {
-	if e.Path == settings.IDEJSONPath {
+	switch e.Path {
+	case settings.IDEJSONPath:
 		p.saveSettings(e, done)
+		return
+	case settings.SnippetsPath:
+		p.saveSnippets(e, done)
 		return
 	}
 	text, expected := textOf(e.Buffer), e.Sha
@@ -407,6 +413,7 @@ func (p *Models) save(e *Entry, force bool, encoding string, done func(error)) {
 			e.Encoding, e.picked = encoding, true
 		}
 		e.Conflict, e.DiskText, e.DiskSha = NoConflict, nil, ""
+		p.check(e)
 		p.refresh(e)
 		p.emit()
 		for _, fn := range slices.Clone(p.onSaved) {
@@ -459,6 +466,27 @@ func (p *Models) saveSettings(e *Entry, done func(error)) {
 	p.refresh(e)
 	p.emit()
 	done(nil)
+}
+
+// saveSnippets keeps the user's snippets document on this device, which is
+// saving it: what is wrong with it shows over the editor, and what in it is
+// right is in the snippets at once.
+func (p *Models) saveSnippets(e *Entry, done func(error)) {
+	text := textOf(e.Buffer)
+	settings.Use().SetUserSnippets(text)
+	e.written = &text
+	p.check(e)
+	p.refresh(e)
+	p.emit()
+	done(nil)
+}
+
+// check tells what is wrong with a file that is a snippet file, as the buffer
+// holds it now.
+func (p *Models) check(e *Entry) {
+	if e.Path == settings.SnippetsPath || snippets.Applies(e.Path) {
+		e.Notice = snippets.Problems(textOf(e.Buffer), e.Path)
+	}
 }
 
 // SavePaths saves those of a workspace's files in paths that have unsaved

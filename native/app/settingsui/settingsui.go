@@ -39,6 +39,8 @@ type Hooks struct {
 	// OpenSettingsJSON opens the IDE's settings.json in the IDE
 	// (useOpenSettingsJson).
 	OpenSettingsJSON func()
+	// OpenUserSnippets opens the user's code snippets in the IDE.
+	OpenUserSnippets func()
 	// Beep plays the sound of a finished session, and Notify shows a system
 	// notification, whose failure goes to fail: the test of the session
 	// notifications.

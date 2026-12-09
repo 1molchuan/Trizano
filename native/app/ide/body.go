@@ -1,6 +1,8 @@
 package ide
 
 import (
+	"path"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -110,7 +112,7 @@ func (b *bench) bodyColumn(place *panes.Placement, props panes.Props) {
 func (b *bench) editorArea() {
 	key := b.wsKey
 	active := func() string { return b.ps.Files(key).Active }
-	settingsFile := func() bool { return active() == settings.IDEJSONPath }
+	settingsFile := func() bool { return settings.IsDocument(active()) }
 	external := func() bool { return filespane.IsExternal(active()) }
 	ui.Column().Role(ui.RoleRegion).Label("编辑器").Style(editorBox).Children(func() {
 		ui.Show(func() bool { return len(b.ps.Files(key).Tabs) > 0 }, func() {
@@ -126,9 +128,14 @@ func (b *bench) editorArea() {
 		ui.Show(func() bool { return active() != "" }, func() {
 			ui.Row().Style(pathBox).Children(func() {
 				ui.Show(settingsFile, func() {
-					ui.Row().Style(row, s.Gap(8), s.MinWidth(0)).Tooltip(settings.IDEJSONPath).Children(func() {
-						ui.Text("本机设置").Style(tagBox)
-						ui.Text("settings.json").Style(oneLine, s.FontSize(13), s.TextColor(theme.Subtle))
+					ui.Row().Style(row, s.Gap(8), s.MinWidth(0)).Tooltip(active).Children(func() {
+						ui.Text(func() string {
+							if active() == settings.SnippetsPath {
+								return "用户片段"
+							}
+							return "本机设置"
+						}).Style(tagBox)
+						ui.Text(func() string { return path.Base(active()) }).Style(oneLine, s.FontSize(13), s.TextColor(theme.Subtle))
 					})
 				}, func() { ui.Show(external, b.part.External, b.part.Crumb) })
 				b.part.Menu()

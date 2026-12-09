@@ -56,4 +56,5 @@ func ide(p *page) {
 	})
 	p.discardBackup()
 	p.languageServices()
+	p.snippets()
 }
