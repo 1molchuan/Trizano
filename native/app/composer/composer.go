@@ -146,6 +146,19 @@ func pulse() s.Attr {
 		ui.KeyframeOptions{Repeat: ui.RepeatForever}))
 }
 
+// inputs are the composers shown, by the scope of their drafts.
+var inputs = map[string]*composer{}
+
+// FocusInput gives the keyboard to the input of the composer shown for the
+// session whose panes have scope, "<node>/sessions/<id>": what a panel does
+// after it has put something in the draft (focusSessionComposer). It does
+// nothing while the session shows no composer.
+func FocusInput(scope string) {
+	if k, ok := inputs[scope]; ok {
+		k.ed.Focus()
+	}
+}
+
 // View makes the composer of a session.
 func View(m *state.App, act state.Actions, key state.SessionKey, slots Slots, hooks Hooks) {
 	c := ui.Current()
@@ -306,6 +319,12 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 						OnKey:     func(key ui.Key, mods ui.Modifiers) bool { return k.key(key, mods, set) },
 						OnCommand: k.command, Menu: k.contextMenu,
 					}).Style(s.Width(s.Fill), s.MinHeight(minHeight))
+					inputs[k.scopeKey] = k
+					ui.OnCleanup(func() {
+						if inputs[k.scopeKey] == k {
+							delete(inputs, k.scopeKey)
+						}
+					})
 					ui.Text(k.placeholder).Style(placeholder).PassThrough(true).Hidden(func() bool { return k.raw.Get().text != "" })
 				})
 			})

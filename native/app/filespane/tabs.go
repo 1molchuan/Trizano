@@ -62,14 +62,47 @@ func (pn *pane) tabStrip() {
 	})
 }
 
+// fade is how wide the strip fades out at an end with more tabs past it.
+const fade = 24
+
+// fadeOf is the mask of the strip, which fades out at each end that has more
+// tabs past it (FileTabs' mask-image).
+func fadeOf(start, end bool, width float32) ui.Mask {
+	black, edge := s.RGB(0, 0, 0), float32(fade)/width
+	from, to := black, black
+	if start {
+		from = s.Transparent
+	}
+	if end {
+		to = s.Transparent
+	}
+	return ui.Mask{Image: ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{{Color: from, At: 0}, {Color: black, At: edge}, {Color: black, At: 1 - edge}, {Color: to, At: 1}}}}
+}
+
 func (pn *pane) fileTabs() {
 	els := map[string]ui.Element{}
-	ui.Row().Style(strip).Role(ui.RoleTabList).Label("打开的文件").Children(func() {
+	place := ui.NewScrollState()
+	list := ui.Row().Style(strip).Role(ui.RoleTabList).Label("打开的文件").TrackScroll(place)
+	width := list.Size()
+	list.Children(func() {
 		ui.For(pn.tabs.Get, func(path string) string { return path }, func(path string) {
 			el := pn.tab(path)
 			els[path] = el
 			ui.OnCleanup(func() { delete(els, path) })
 		})
+	})
+	type more struct {
+		start, end bool
+		width      float32
+	}
+	ui.Watch(func() more {
+		return more{place.X() > 0, place.X() < place.MaxX()-1, width.Get().Width}
+	}, func(m, _ more) {
+		if m.width == 0 || !m.start && !m.end {
+			list.Mask()
+			return
+		}
+		list.Mask(fadeOf(m.start, m.end, m.width))
 	})
 	// The tab shown scrolls into sight.
 	ui.Watch(pn.active.Get, func(path, _ string) {
@@ -166,6 +199,36 @@ func CloseTabs(c *ui.Context, ed *editor.Models, ps *layout.Panes, wsKey string,
 		Action: "放弃并关闭", Destructive: true}, func(yes bool) {
 		if yes {
 			close()
+		}
+	})
+}
+
+// CloseAllTabs closes every tab of a workspace's files, asking once for all
+// the unsaved edits they hold, not about each (closeAllFileTabs).
+func CloseAllTabs(c *ui.Context, ed *editor.Models, ps *layout.Panes, wsKey string) {
+	tabs := slices.Clone(ps.Files(wsKey).Tabs)
+	dirty := 0
+	for _, path := range tabs {
+		if !IsExternal(path) && slices.Contains(ed.DirtyPaths(wsKey), path) {
+			dirty++
+		}
+	}
+	closeAll := func() {
+		for _, path := range tabs {
+			if !IsExternal(path) {
+				ed.Close(wsKey, path)
+			}
+			ps.CloseFile(wsKey, path)
+		}
+	}
+	if dirty == 0 {
+		closeAll()
+		return
+	}
+	toast.Confirm(c, toast.Request{Title: "放弃 " + itoa(dirty) + " 个文件的未保存修改并关闭全部标签？", Description: "关闭后，未保存的编辑内容将会丢失。",
+		Action: "全部放弃并关闭", Destructive: true}, func(yes bool) {
+		if yes {
+			closeAll()
 		}
 	})
 }

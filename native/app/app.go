@@ -529,7 +529,7 @@ func (sh *shell) terminalHooks() terminal.Hooks {
 	return terminal.Hooks{
 		Trigger:  sh.trigger,
 		Away:     sh.away,
-		OpenFile: func(p panes.Props, path string, line int) { sh.files.Open(p.Key, path, line) },
+		OpenFile: func(p panes.Props, path string, line int) { sh.files.OpenFor(p, path, line) },
 		PopOut:   func(node, terminal string) { openTerminal(c, node, terminal) },
 	}
 }
@@ -609,11 +609,12 @@ func installPanes(files *filespane.Files, browser *browserpane.Browser) {
 		Media:      media,
 	})
 	sidechat.Install(sidechat.Hooks{
-		OpenFile:   open,
+		// The files its messages name are those of the side session's worktree, shown in the panes beside it.
+		OpenFile: func(p panes.Props, side state.SessionKey, path string, line int) {
+			files.OpenAs(p.Key, side, path, line)
+		},
 		RunCommand: run,
-		Media:      media,
-		// The panel of what the side agent asks is the composer's, still to come.
-		Prompt: sidechat.Prompt{Pending: func(*state.Session) bool { return false }, Attached: func(*state.Session, string) {}},
+		Media:      files.Media,
 	})
 	servicespane.Install(servicespane.Hooks{
 		OpenInBrowser: func(p panes.Props, workspace, url, title string, done func()) {
@@ -655,10 +656,12 @@ func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hoo
 			}
 			ps.RunTerminalCommand(scopeOf(key), layout.WsKey(key.Node, sh.m.Session(key).Info.Peek().GetWorkspace()), command, mode)
 		},
-		Fork:        func(turn int) { session.Fork(c, key, int32(turn), show) },
-		Handoff:     func(turn int) { session.Handoff(c, key, int32(turn), "", nil) },
-		ShowChanges: func() { ps.Open(scopeOf(key), layout.Diff) },
-		ShowPrompt:  func(item string) { composer.ShowPrompt(key, item) },
+		Fork:    func(turn int) { session.Fork(c, key, int32(turn), show) },
+		Handoff: func(turn int) { session.Handoff(c, key, int32(turn), "", nil) },
+		ShowChanges: func() {
+			ps.ShowChanges(scopeOf(key), layout.WsKey(key.Node, sh.m.Session(key).Info.Peek().GetWorkspace()))
+		},
+		ShowPrompt: func(item string) { composer.ShowPrompt(key, item) },
 		OpenGraph: func(g *nodev1.DiscussionGraph) {
 			discussion.OpenGraph(c, g, discussion.Target{Node: key.Node, Jump: func(item string) { ps.ShowInTimeline(scopeOf(key), item) }})
 		},

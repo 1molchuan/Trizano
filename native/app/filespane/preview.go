@@ -111,7 +111,7 @@ func (pn *pane) previewOf(path string, version func() int, source func() bool, d
 
 	if pdf {
 		if pn.pdfViewer() {
-			pn.embedPage(func() string { return address(false) }, baseName(path))
+			pn.embedPage(func() string { return address(false) }, baseName(path), "", nil)
 			return
 		}
 		label, run := fallback()
@@ -119,14 +119,21 @@ func (pn *pane) previewOf(path string, version func() int, source func() bool, d
 		return
 	}
 	if docx {
+		label, run := fallback()
+		if !pn.webPages() {
+			panes.Empty(nil, "无法预览此文件。", label, run)
+			return
+		}
+		// A Word page that cannot show the file offers the way out, as the web's.
+		id := "docx:" + pn.wsKey + "/" + path
 		pn.embedPage(func() string {
 			// The page's gray is the palette's muted one, which follows light and dark.
 			// In the dark it is a veil of white, which lies on the background.
 			a := theme.Current()
 			vs, _ := theme.Derive(a.Variant.Get(), a.Custom.Get(), a.Dark.Get())
 			m := vs.Color("--muted").Over(vs.Color("--background"))
-			return embedURL(fmt.Sprintf("embed/docx.html?bg=%%23%02x%02x%02x&src=%s", m.R, m.G, m.B, encodeComponent(address(false))))
-		}, baseName(path))
+			return embedURL(fmt.Sprintf("embed/docx.html?bg=%%23%02x%02x%02x&action=%s&id=%s&src=%s", m.R, m.G, m.B, encodeComponent(label), encodeComponent(id), encodeComponent(address(false))))
+		}, baseName(path), id, func(string) { run() })
 		return
 	}
 

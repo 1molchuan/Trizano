@@ -271,7 +271,8 @@ func TestControlsGrowOnAPhone(t *testing.T) {
 			ui.Button("按钮").Style(theme.Outline)
 			ui.Button("小按钮").Style(theme.Outline, theme.ButtonXS)
 			ui.TextInput(ui.NewSignal("")).Label("输入").Style(theme.Field)
-			ui.Row().Label("菜单项").Style(menu.Row()).Children(func() { ui.Text("项") })
+			// Latin text: the test's fallback font for Chinese is taller than the line.
+			ui.Row().Label("菜单项").Style(menu.Web.Row()).Children(func() { ui.Text("Item") })
 		})
 	}, 1200, 400)
 	tt.SetLocale(theme.Locale)

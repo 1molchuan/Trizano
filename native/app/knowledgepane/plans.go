@@ -284,7 +284,7 @@ func (sh *shell) planDetail(name string) {
 				})
 				icon.Of(icon.ChevronDown, 12)
 			})
-			popupMenu(parts, sh.c, 192, func(m menu) {
+			popupMenu(parts, 192, func(m menu) {
 				m.item(icon.Plus, "在新会话中实施", func() { launch(false, false) })
 				m.item(icon.GitBranch, "在新 worktree 中实施", func() { launch(false, true) })
 			})

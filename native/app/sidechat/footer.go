@@ -9,10 +9,12 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/annotations"
+	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/state"
 )
 
 var (
@@ -48,18 +50,41 @@ func pulsing() s.Attr {
 
 // footer is what is under the messages: the excerpts to ask about, the panel
 // of what the agent asks, and the input with the button that sends or stops.
+// It is made again as the side session changes, whose prompts the panel
+// answers; the input takes the keyboard back if it had it.
 func (k *chat) footer() {
+	focus := false
+	ui.DynamicOn(k.side.Get, func(se *state.Session) {
+		var prompts *composer.Prompts
+		if se != nil {
+			prompts = composer.NewPrompts(k.p.M, k.p.Act, se, k.dscope, *k.md)
+		}
+		k.compose(prompts, &focus)
+	})
+}
+
+// compose is the footer over the prompts of one side session, nil while there
+// is none.
+func (k *chat) compose(prompts *composer.Prompts, focus *bool) {
 	scope := k.p.Scope
 	qs := annotations.Of(k.dscope)
-	pending := func() bool { return k.hooks.Prompt.Pending(k.side.Get()) }
+	pending := k.waiting.Get
 	blank := func() bool { return strings.TrimSpace(k.text.Get()) == "" }
+	// takes says Enter and the button answer a question of the agent's
+	// instead of sending.
+	takes := func() bool { return prompts != nil && prompts.TakesSubmit() }
 	ui.Column().Style(foot).Children(func() {
 		ui.Show(func() bool { return len(qs.Get()) > 0 }, k.chips)
 		ui.Show(pending, func() {
-			ui.Box().Style(panel).Children(func() { k.hooks.Prompt.Attached(k.side.Peek(), k.dscope) })
+			ui.Box().Style(panel).Children(prompts.Panel)
 		})
 		ui.Row().Style(box, s.When(pending, joined)).Children(func() {
 			placeholder := func() string {
+				if pending() {
+					if p := prompts.Placeholder(); p != "" {
+						return p
+					}
+				}
 				switch {
 				case pending():
 					return "回答侧栏智能体的提问…"
@@ -76,9 +101,21 @@ func (k *chat) footer() {
 				if ev.Key != ui.KeyEnter || ev.Mods&ui.Shift != 0 || settings.Use().SendShortcut.Peek() != settings.SendOnEnter && ev.Mods&ui.Cmd == 0 {
 					return false
 				}
-				k.send()
+				if takes() {
+					prompts.Submit()
+				} else {
+					k.send()
+				}
 				return true
 			}).Label("侧栏输入").Style(field)
+			if prompts != nil {
+				prompts.Input(input)
+			}
+			ui.OnCleanup(func() { *focus = input.Focused() })
+			if *focus {
+				*focus = false
+				input.Focus()
+			}
 			// Asked for, the pane takes the keyboard.
 			ui.Watch(func() bool { return k.ps.View(scope).Asked == layout.Sidechat }, func(asked, _ bool) {
 				if asked {
@@ -86,18 +123,35 @@ func (k *chat) footer() {
 					k.ps.Focused(scope)
 				}
 			})
-			ui.DynamicOn(func() bool { return k.running.Get() && k.name.Get() != "" }, func(stopping bool) {
-				if !stopping {
-					ui.Button("").Label("发送").Style(send).Disabled(func() bool { return blank() || k.busy.Get() }).OnClick(k.send).Children(func() { icon.Of(icon.ArrowUp, 14) })
-					return
+			ui.DynamicOn(func() int {
+				switch {
+				case prompts != nil && pending() && prompts.HasPrimary():
+					return 2
+				case k.running.Get() && k.name.Get() != "":
+					return 1
 				}
-				ui.DynamicOn(func() bool { return k.stops.Get() > 0 }, func(forcing bool) {
-					say := func() string { return cond(forcing, "正在停止… 再按一次强制结束", "停止侧栏对话") }
-					b := ui.Button("").Label(say).Tooltip(say).Style(stop).OnClick(k.stop).Children(func() { icon.Of(icon.Stop, 12) })
-					if forcing {
-						b.Style(pulsing())
-					}
-				})
+				return 0
+			}, func(button int) {
+				switch button {
+				case 2:
+					prompts.Primary()
+				case 0:
+					ui.Button("").Label("发送").Style(send).Disabled(func() bool { return blank() || k.busy.Get() }).OnClick(func() {
+						if takes() {
+							prompts.Submit()
+						} else {
+							k.send()
+						}
+					}).Children(func() { icon.Of(icon.ArrowUp, 14) })
+				default:
+					ui.DynamicOn(func() bool { return k.stops.Get() > 0 }, func(forcing bool) {
+						say := func() string { return cond(forcing, "正在停止… 再按一次强制结束", "停止侧栏对话") }
+						b := ui.Button("").Label(say).Tooltip(say).Style(stop).OnClick(k.stop).Children(func() { icon.Of(icon.Stop, 12) })
+						if forcing {
+							b.Style(pulsing())
+						}
+					})
+				}
 			})
 		})
 	})

@@ -380,7 +380,7 @@ func quick(p Props, ps *layout.Panes, hooks Hooks, wsKey string, openFile func(s
 							ui.Text(":"+strconv.Itoa(srv.Port)).Style(theme.Mono, s.TextColor(s.Palette.TextMuted), s.NoShrink(true), s.FontFeatures("tnum"))
 						}
 						if srv.Secondary != "" {
-							ui.Text(srv.Secondary).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextAlign(s.End), theme.Text2XS, s.TextColor(s.Palette.TextMuted))
+							ui.Text(srv.Secondary).Style(s.Margin(0, 0, 0, s.AutoMargin), s.MinWidth(0), s.SingleLine(true), theme.Text2XS, s.TextColor(s.Palette.TextMuted))
 						}
 					})
 				})

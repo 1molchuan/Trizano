@@ -9,12 +9,12 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/dialog"
 	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/git"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
-	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/sidebar"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -228,7 +228,7 @@ func worktreesView(p panes.Props, worktree string) {
 						},
 						remove: func() { removing.Set(wt.GetPath()) },
 					})
-				}).RowStyle(s.Padding(12, 12, 0, 12)).Label("Worktrees").Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 0, 12, 0))
+				}).RowStyle(s.Padding(12, 12, 0, 12)).Label("Worktrees").Style(s.Grow(1), s.MinHeight(0), floatRoom(p, 12))
 			}
 		})
 		back(p)
@@ -373,20 +373,13 @@ func sessionCapsule(p panes.Props, se *nodev1.Session, active bool) {
 }
 
 var (
-	// The question (AlertDialog): on bg-white/48 (bg-black/28 dark), p-4,
-	// max-w-lg rounded-2xl; under sm it sticks to the bottom.
-	backdrop   = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(theme.DialogScrim), s.Align(s.Center), s.Padding(16))
-	dialogBox  = s.Of(s.Width(s.Fill), s.MaxWidth(512), s.Radius(theme.Radius2XL), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(theme.Popover), theme.ShadowLG, s.Overflow(s.Clip))
-	dialogHead = s.Of(s.Gap(8), s.Padding(24))
-	heading    = s.Of(s.FontSize(20), s.FixedLineHeight(20), s.FontWeight(s.Semibold))
-	explain    = s.Of(theme.TextSM, muted)
+	// The question's body: gap-3 text-sm.
 	dialogBody = s.Of(s.Gap(12), s.Padding(0, 24, 20, 24), theme.TextSM)
 	// Its boxes: rounded-xl border bg-muted/40 px-3 py-2.5 text-xs gap-1.
 	infoBox = s.Of(s.Gap(4), s.Padding(10, 12), s.Radius(theme.RadiusXL), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(theme.Muted.Alpha(0.4)), theme.TextXS)
 	optBox  = s.Of(s.Direction(s.Horizontal), s.Align(s.Start), s.Gap(10), s.Padding(10, 12), s.Radius(theme.RadiusXL), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(theme.Muted.Alpha(0.4)), theme.TextXS, s.Cursor(s.CursorPointer), s.Hover(s.Background(theme.Muted.Alpha(0.65))))
-	optOff     = s.Of(s.Background(theme.Muted.Alpha(0.2)), s.Opacity(0.6), s.Cursor(s.CursorNotAllowed), s.Hover(s.Background(theme.Muted.Alpha(0.2))))
-	dialogFoot = s.Of(s.Direction(s.Horizontal), s.Justify(s.End), s.Gap(8), s.Padding(16, 24), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border), s.Background(theme.Muted.Alpha(0.72)))
+	optOff = s.Of(s.Background(theme.Muted.Alpha(0.2)), s.Opacity(0.6), s.Cursor(s.CursorNotAllowed), s.Hover(s.Background(theme.Muted.Alpha(0.2))))
 )
 
 // removeDialog asks to remove a linked work tree (RemoveWorktreeDialog):
@@ -453,75 +446,67 @@ func removeDialog(p panes.Props, wt *nodev1.Worktree, sessions []*nodev1.Session
 			})
 		})
 	}
-	overlay.Cover()
-	ui.Overlay(func() {
-		ui.Column().Style(backdrop).Modal().OverlayShortcut(0, ui.KeyEscape, shut).Children(func() {
-			ui.Spacer()
-			ui.Column().Style(dialogBox).Label("移除 Worktree？").OnPressOutside(shut).Children(func() {
-				ui.Column().Style(dialogHead).Children(func() {
-					ui.Text("移除 Worktree？").Style(heading)
-					words := "将从磁盘移除该 Worktree 目录。"
-					if wt.GetPrunable() {
-						words = "目录已缺失，移除将清理该 Worktree 的 Git 记录。"
-					}
-					ui.Text(words).Style(explain)
+	dialog.Frame(ui.Current(), dialog.Options{Label: "移除 Worktree？", MaxWidth: 512, Close: shut, Alert: true}, func(wide func() bool) {
+		dialog.AlertHeader(wide, "移除 Worktree？", func() {
+			words := "将从磁盘移除该 Worktree 目录。"
+			if wt.GetPrunable() {
+				words = "目录已缺失，移除将清理该 Worktree 的 Git 记录。"
+			}
+			ui.Text(words).Style(dialog.Note(), dialog.AlertText(wide))
+		})
+		dialog.Panel(dialogBody, func() {
+			ui.Column().Style(infoBox).Children(func() {
+				branch := cmp.Or(wt.GetBranch(), "无分支")
+				if wt.GetBranch() == "" && wt.GetHead() != "" {
+					branch = "分离于 " + wt.GetHead()[:min(7, len(wt.GetHead()))]
+				}
+				ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
+					ui.Text("分支").Style(muted, noShrink)
+					ui.Text(branch).Style(s.FontWeight(s.Medium), oneLine)
 				})
-				ui.Column().Style(dialogBody).Children(func() {
-					ui.Column().Style(infoBox).Children(func() {
-						branch := cmp.Or(wt.GetBranch(), "无分支")
-						if wt.GetBranch() == "" && wt.GetHead() != "" {
-							branch = "分离于 " + wt.GetHead()[:min(7, len(wt.GetHead()))]
-						}
-						ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
-							ui.Text("分支").Style(muted, noShrink)
-							ui.Text(branch).Style(s.FontWeight(s.Medium), oneLine)
-						})
-						ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
-							ui.Text("路径").Style(muted, noShrink)
-							ui.Text(wt.GetPath()).Style(theme.Mono, s.FontSize(11), s.BreakAll(true), s.MinWidth(0), s.TextColor(s.Palette.Text.Alpha(0.85)))
-						})
-					})
-					if len(sessions) > 0 {
-						ui.Column().Style(infoBox, s.Gap(6), s.Background(theme.Muted.Alpha(0.3))).Children(func() {
-							ui.Text(fmt.Sprintf("移除前将同时归档以下 %d 个会话：", len(sessions))).Style(s.FontWeight(s.Medium))
-							ui.ScrollView().Style(s.MaxHeight(128), s.Gap(4)).Children(func() {
-								for _, se := range sessions {
-									ui.Row().Style(s.Gap(6), s.TextColor(s.Palette.Text.Alpha(0.9))).Children(func() {
-										icon.Agent(se.GetAgent(), 14)
-										ui.Text(cmp.Or(se.GetTitle(), "未命名会话")).Style(oneLine, s.Grow(1))
-										if st := sidebar.StatusOf(se); st != 0 {
-											sidebar.Dot(st)
-										}
-									})
-								}
-							})
-						})
-					}
-					forceWords := "即使存在未提交改动也强制移除（git worktree remove --force）"
-					if wt.GetChangedFiles() > 0 {
-						forceWords = fmt.Sprintf("当前有 %d 个未提交文件，勾选后将丢弃并删除目录", wt.GetChangedFiles())
-					}
-					option(force, false, "强制删除未提交的改动", forceWords)
-					branchWords := "当前处于分离 HEAD 状态，无可删除的本地分支"
-					if wt.GetBranch() != "" {
-						branchWords = fmt.Sprintf("仅安全删除已合并的分支「%s」（git branch -d）", wt.GetBranch())
-					}
-					option(deleteBranch, wt.GetBranch() == "", "同时删除本地分支", branchWords)
-				})
-				ui.Row().Style(dialogFoot).Children(func() {
-					ui.Button("取消").Style(theme.Ghost).Disabled(removing).OnClick(shut)
-					ui.Button("").Label("移除").Style(theme.Destructive).Disabled(removing).OnClick(remove).Children(func() {
-						ui.Show(removing.Get, func() { icon.Spinner(14, "正在移除") })
-						ui.Text(func() string {
-							if removing.Get() {
-								return "正在移除…"
-							}
-							return "移除"
-						})
-					})
+				ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
+					ui.Text("路径").Style(muted, noShrink)
+					ui.Text(wt.GetPath()).Style(theme.Mono, s.FontSize(11), s.BreakAll(true), s.MinWidth(0), s.TextColor(s.Palette.Text.Alpha(0.85)))
 				})
 			})
-			ui.Box().Style(s.Grow(3))
+			if len(sessions) > 0 {
+				ui.Column().Style(infoBox, s.Gap(6), s.Background(theme.Muted.Alpha(0.3))).Children(func() {
+					ui.Text(fmt.Sprintf("移除前将同时归档以下 %d 个会话：", len(sessions))).Style(s.FontWeight(s.Medium))
+					ui.ScrollView().Style(s.MaxHeight(128), s.Gap(4)).Children(func() {
+						for _, se := range sessions {
+							ui.Row().Style(s.Gap(6), s.TextColor(s.Palette.Text.Alpha(0.9))).Children(func() {
+								icon.Agent(se.GetAgent(), 14)
+								ui.Text(cmp.Or(se.GetTitle(), "未命名会话")).Style(oneLine, s.Grow(1))
+								if st := sidebar.StatusOf(se); st != 0 {
+									sidebar.Dot(st)
+								}
+							})
+						}
+					})
+				})
+			}
+			forceWords := "即使存在未提交改动也强制移除（git worktree remove --force）"
+			if wt.GetChangedFiles() > 0 {
+				forceWords = fmt.Sprintf("当前有 %d 个未提交文件，勾选后将丢弃并删除目录", wt.GetChangedFiles())
+			}
+			option(force, false, "强制删除未提交的改动", forceWords)
+			branchWords := "当前处于分离 HEAD 状态，无可删除的本地分支"
+			if wt.GetBranch() != "" {
+				branchWords = fmt.Sprintf("仅安全删除已合并的分支「%s」（git branch -d）", wt.GetBranch())
+			}
+			option(deleteBranch, wt.GetBranch() == "", "同时删除本地分支", branchWords)
+		})
+		dialog.Footer(wide, nil, func(tall s.Attr) {
+			ui.Button("取消").Style(theme.Ghost, tall).Disabled(removing).OnClick(shut)
+			ui.Button("").Label("移除").Style(theme.Destructive, tall).Disabled(removing).OnClick(remove).Children(func() {
+				ui.Show(removing.Get, func() { icon.Spinner(14, "正在移除") })
+				ui.Text(func() string {
+					if removing.Get() {
+						return "正在移除…"
+					}
+					return "移除"
+				})
+			})
 		})
 	})
 }

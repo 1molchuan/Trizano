@@ -11,14 +11,17 @@
       html, body { margin: 0; height: 100%; background: var(--muted); font: 14px/20px system-ui, sans-serif; }
       #out { box-sizing: border-box; width: 100%; height: 100%; overflow: auto; }
       #out .docx-wrapper { width: max-content !important; min-width: 100% !important; min-height: 100% !important; background: transparent !important; }
-      #error { display: none; height: 100%; align-items: center; justify-content: center; padding: 24px; text-align: center; color: var(--text); }
+      #error { display: none; height: 100%; flex-direction: column; gap: 12px; align-items: center; justify-content: center; padding: 24px; text-align: center; color: var(--text); }
+      /* The way out, as the pane's empty state offers it: an outline button. */
+      #error button { font: inherit; padding: 4px 12px; border-radius: 8px; border: 1px solid rgba(128, 128, 128, 0.4); background: transparent; color: inherit; cursor: pointer; }
+      #error button:hover { background: rgba(128, 128, 128, 0.15); }
     </style>
     <script src="vendor/jszip.min.js"></script>
     <script src="vendor/docx-preview.min.js"></script>
   </head>
   <body>
     <div id="out"></div>
-    <div id="error"></div>
+    <div id="error"><span id="reason"></span><button id="fallback" hidden></button></div>
     <script>
       // The document is read from the address in ?src=, a path of the node's through the hub.
       const params = new URLSearchParams(location.search);
@@ -32,7 +35,19 @@
       })().catch((err) => {
         document.getElementById("out").style.display = "none";
         const box = document.getElementById("error");
-        box.textContent = `无法预览此文件：${err instanceof Error ? err.message : String(err)}`;
+        document.getElementById("reason").textContent = `无法预览此文件：${err instanceof Error ? err.message : String(err)}`;
+        // ?action= names what the program can do with the file instead, and ?id= tells it which page is asking.
+        const action = params.get("action");
+        if (action) {
+          const button = document.getElementById("fallback");
+          button.textContent = action;
+          button.hidden = false;
+          button.addEventListener("click", () => {
+            // In the program's own web view the binding is there; in a browser the program's page hears the frame.
+            if (window.mygo) window.mygo.call("Forward.Message", params.get("id"), "fallback");
+            else parent.postMessage({ trizano: 2, id: params.get("id"), op: "fallback" }, "*");
+          });
+        }
         box.style.display = "flex";
       });
 

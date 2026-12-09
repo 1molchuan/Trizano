@@ -415,7 +415,7 @@ func graphView(p panes.Props, worktree string) {
 							now:      c.Now(),
 						})
 					}
-				}).RowHeight(rowHeight).NearEnd(nearEnd).EndReached(func(int) { fetchNext() }).Label("提交图").Style(s.Grow(1), s.MinHeight(0))
+				}).RowHeight(rowHeight).NearEnd(nearEnd).EndReached(func(int) { fetchNext() }).Label("提交图").Style(s.Grow(1), s.MinHeight(0), floatRoom(p, 0))
 				if top := graphsOf(m).top[key]; top > 0 {
 					c.Post(func() { list.ScrollTo(top, s.Start) })
 				}

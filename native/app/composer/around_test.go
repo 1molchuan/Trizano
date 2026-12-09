@@ -922,3 +922,18 @@ func TestDiscussionFooter(t *testing.T) {
 	r.click(t, "立即总结")
 	r.has(t, "发送失败", "节点忙")
 }
+
+func TestFocusInput(t *testing.T) {
+	r := setupAround(t, 1200)
+	r.show(s1)
+	if r.tt.Focused("消息") {
+		t.Fatal("the input has the keyboard before it is given")
+	}
+	FocusInput(scopeOf(s1.Node, s1.Session))
+	r.tt.Frame()
+	if !r.tt.Focused("消息") {
+		t.Error("the input did not take the keyboard")
+	}
+	// A session showing no composer has none to give it to.
+	FocusInput(scopeOf(s2.Node, s2.Session))
+}

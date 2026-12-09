@@ -30,16 +30,23 @@ package sidechat
 //     goes with it as quoted text, and the quotes go (TestQuotes).
 // 14. Asking about a quote takes the keyboard (TestAskTakesKeyboard).
 // 15. What the side session says counts as seen (TestSeen).
-// 16. What the side agent asks shows over the input, which joins it
-//     (TestPromptPanel).
+// 16. What the side agent asks shows over the input, which joins it, takes
+//     its placeholder and answers (TestPromptPanel).
 // 17. A message that changes changes its own row, and makes nothing
 //     (TestChangeMakesNothing).
 // 18. On a phone the pane shows alone in a sheet (TestPhoneSheet).
+// 19. The pane shown again shows the place it had been left scrolled up to
+//     (TestScrollPlaceKept).
+// 20. The files and images the messages name open as the side session's own
+//     worktree names them (TestFilesOpenAsTheSideSessionNamesThem).
 
 import (
+	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -83,19 +90,19 @@ var (
 )
 
 type rig struct {
-	t       *testing.T
-	tt      *ui.Tester
-	m       *state.App
-	act     state.Actions
-	ps      *layout.Panes
-	nav     *nav.Nav
-	st      *store.Store
-	pending *ui.Signal[bool]
-	set     *settings.Settings
-	seen    *seen.Seen
-	drafts  *composer.Drafts
-	// panel counts the times the panel of a prompt was made.
-	panel int
+	t      *testing.T
+	tt     *ui.Tester
+	m      *state.App
+	act    state.Actions
+	ps     *layout.Panes
+	nav    *nav.Nav
+	st     *store.Store
+	set    *settings.Settings
+	seen   *seen.Seen
+	drafts *composer.Drafts
+	// opened are the files the pane's Markdown opened, as the side session
+	// they came of and the path; media the images it asked for.
+	opened, media []string
 }
 
 // newRig is the stage over the sample data with the pane installed, showing
@@ -116,15 +123,15 @@ func newRig(t *testing.T, key state.SessionKey, w, h float32, bound string) *rig
 		r.m, r.nav = state.New(), nav.Use()
 		r.act = fixture.NewInstant(r.m)
 		r.ps, r.set, r.seen, r.drafts = panes.Use(), settings.Use(), seen.Use(), composer.UseDrafts()
-		r.pending = ui.NewSignal(false)
 		stage.Keep(r.m, r.act)
 		Install(Hooks{
-			OpenFile:   func(panes.Props, string, int) {},
+			OpenFile: func(_ panes.Props, side state.SessionKey, path string, _ int) {
+				r.opened = append(r.opened, side.Session+":"+path)
+			},
 			RunCommand: func(panes.Props, string, bool) {},
-			Media:      func(panes.Props, string, bool) string { return "" },
-			Prompt: Prompt{
-				Pending:  func(*state.Session) bool { return r.pending.Get() },
-				Attached: func(*state.Session, string) { r.panel++; ui.Text("有问题要回答") },
+			Media: func(side state.SessionKey, path string, _ bool) string {
+				r.media = append(r.media, side.Session+":"+path)
+				return ""
 			},
 		})
 		hooks := stage.Hooks{
@@ -370,7 +377,10 @@ func TestThinking(t *testing.T) {
 	if !r.has("正在思考…") {
 		t.Fatalf("no thinking line: %q", r.tt.Texts())
 	}
-	r.pending.Set(true)
+	tl := r.m.Timeline(state.SessionKey{Node: "mac-mini", Session: "s2"})
+	ask := &nodev1.Prompt{Kind: nodev1.PromptKind_PROMPT_KIND_QUESTION, State: nodev1.PromptState_PROMPT_STATE_PENDING, Title: "智能体有问题",
+		Questions: []*nodev1.PromptQuestion{{Question: "要继续吗？"}}}
+	tl.Items.Set(append(slices.Clone(tl.Items.Peek()), state.NewItem(&nodev1.Item{Id: "ask", Body: &nodev1.Item_Prompt{Prompt: ask}})))
 	r.tt.Frame()
 	if r.has("正在思考…") {
 		t.Error("it thinks while it asks")
@@ -490,17 +500,70 @@ func TestSeen(t *testing.T) {
 }
 
 func TestPromptPanel(t *testing.T) {
+	// s3 waits on a question, which the panel over the input asks.
 	r := newRig(t, s1, 1400, 800, "s3")
 	r.show()
-	if r.has("有问题要回答") {
-		t.Fatal("a panel with nothing asked")
+	if !r.has("周报用哪种格式？") {
+		t.Fatalf("no panel: %q", r.tt.Texts())
 	}
-	r.pending.Set(true)
+	r.placeholder("选一个，或者直接写你的回答")
+	r.click("表格")
+	r.click("提交")
+	if r.has("周报用哪种格式？") || !r.has("已回应：智能体有问题") {
+		t.Errorf("after the answer: %q", r.tt.Texts())
+	}
+	r.placeholder("继续侧栏追问…")
+}
+
+func TestScrollPlaceKept(t *testing.T) {
+	r := newRig(t, s1, 1400, 600, "s3")
+	tl := r.m.Timeline(state.SessionKey{Node: "mac-mini", Session: "s3"})
+	var more []*state.Item
+	for i := range 40 {
+		more = append(more, state.NewItem(&nodev1.Item{Id: fmt.Sprintf("m%d", i), Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: fmt.Sprintf("第 %d 条", i)}}}))
+	}
+	r.show()
+	tl.Items.Set(append(slices.Clone(tl.Items.Peek()), more...))
 	r.tt.Frame()
-	if !r.has("有问题要回答") {
-		t.Errorf("the panel: %q", r.tt.Texts())
+	r.tt.Wheel(ui.Point{X: 1250, Y: 300}, 0, -700, true, 0)
+	r.tt.Frame()
+	// The message at the top of the list, under the pane's header.
+	var top string
+	var at ui.Rect
+	for _, text := range r.tt.Texts() {
+		if rc, ok := r.tt.Find(text); ok && strings.HasPrefix(text, "第 ") && rc.Y >= 90 && (top == "" || rc.Y < at.Y) {
+			top, at = text, rc
+		}
 	}
-	r.placeholder("回答侧栏智能体的提问…")
+	if top == "" || top == "第 39 条" {
+		t.Fatalf("scrolled to %q", top)
+	}
+	r.ps.Close(scope1, layout.Sidechat)
+	r.tt.Advance(panes.RetainFor + time.Second)
+	r.show()
+	// The row is back at the top, within a row's height of where it was.
+	if rc, ok := r.tt.Find(top); !ok || rc.Y < at.Y-30 || rc.Y > at.Y+30 {
+		t.Errorf("%q was at %v, now %v", top, at, rc)
+	}
+}
+
+func TestFilesOpenAsTheSideSessionNamesThem(t *testing.T) {
+	r := newRig(t, s1, 1400, 800, "s3")
+	tl := r.m.Timeline(state.SessionKey{Node: "mac-mini", Session: "s3"})
+	reply := "改了 [main.go](src/main.go)，见 ![图](shot.png)"
+	r.show()
+	tl.Items.Set(append(slices.Clone(tl.Items.Peek()), state.NewItem(&nodev1.Item{Id: "ref", Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: reply}}})))
+	r.tt.Frame()
+	line, ok := r.tt.Find("改了 main.go，见 [图]")
+	if !ok {
+		t.Fatalf("no reply: %q", r.tt.Texts())
+	}
+	// The link is the text's second word, after the two characters and a space.
+	r.tt.ClickAt(ui.Point{X: line.X + 50, Y: line.Y + line.H/2})
+	r.tt.Frame()
+	if !slices.Equal(r.opened, []string{"s3:src/main.go"}) || len(r.media) == 0 || slices.ContainsFunc(r.media, func(m string) bool { return !strings.HasPrefix(m, "s3:") }) {
+		t.Errorf("opened %q, media %q", r.opened, r.media)
+	}
 }
 
 func TestChangeMakesNothing(t *testing.T) {

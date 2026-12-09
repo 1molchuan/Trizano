@@ -7,6 +7,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
+	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
@@ -53,16 +54,40 @@ func absolute(node *hubv1.Node, path string) string {
 // the workspace goes to the files pane's tree, one outside it opens read
 // only; a path naming no file opens nothing. A session in a worktree names
 // its files relative to it.
-func (f *Files) Open(key state.SessionKey, path string, line int) {
+func (f *Files) Open(key state.SessionKey, path string, line int) { f.OpenAs(key, key, path, line) }
+
+// OpenAs opens a path in the panes of the session key, as the session names
+// it: a side chat's session, in a worktree of its own, names the files its
+// messages speak of by it, which open in the panes of the session beside it
+// (useSessionHandlers' onOpenFile).
+func (f *Files) OpenAs(key, names state.SessionKey, path string, line int) {
+	if se := f.m.Session(names); se != nil {
+		info := se.Info.Peek()
+		f.openIn(scopeOf(key), key.Node, info.GetWorkspace(), info.GetWorktreePath(), path, line)
+	}
+}
+
+// OpenFor opens a path in the panes p stands for, as Open does for a session:
+// the IDE window's panel, which has no session of its own, is of the
+// workspace it shows, and of the worktree of the session in its agent panel.
+func (f *Files) OpenFor(p panes.Props, path string, line int) {
+	worktree := ""
+	if p.Session != nil {
+		worktree = p.Session.Info.Peek().GetWorktreePath()
+	}
+	f.openIn(p.Scope, p.Key.Node, p.Workspace.Peek().GetName(), worktree, path, line)
+}
+
+// openIn opens a path of a workspace of node, in a worktree of it or not, in
+// the panes of scope.
+func (f *Files) openIn(scope, node, workspace, worktree, path string, line int) {
 	path = strings.TrimSpace(path)
-	se := f.m.Session(key)
-	if path == "" || se == nil {
+	if path == "" {
 		return
 	}
-	info := se.Info.Peek()
-	n := f.nodeOf(key.Node)
-	target := TargetOf(workspaceOf(n, info.GetWorkspace()), info.GetWorktreePath(), path)
-	scope, wsKey := scopeOf(key), layout.WsKey(key.Node, info.GetWorkspace())
+	n := f.nodeOf(node)
+	target := TargetOf(workspaceOf(n, workspace), worktree, path)
+	wsKey := layout.WsKey(node, workspace)
 	switch {
 	case !target.External && target.Path == "":
 		// The workspace itself is no file: it opens as the tree, without a tab.
@@ -75,11 +100,11 @@ func (f *Files) Open(key state.SessionKey, path string, line int) {
 	}
 	var res *nodev1.ReadExternalFileResponse
 	f.scope.Do(func(ctx context.Context) (err error) {
-		res, err = f.act.Node(key.Node).Files.ReadExternalFile(ctx, &nodev1.ReadExternalFileRequest{Path: target.Path})
+		res, err = f.act.Node(node).Files.ReadExternalFile(ctx, &nodev1.ReadExternalFileRequest{Path: target.Path})
 		return err
 	}, func(err error) {
 		if err == nil {
-			f.hold(key.Node, target.Path, res)
+			f.hold(node, target.Path, res)
 			f.ps.OpenFile(scope, wsKey, target.Path, line)
 			return
 		}
@@ -91,7 +116,7 @@ func (f *Files) Open(key state.SessionKey, path string, line int) {
 		if f.hooks.CanOpenIn() {
 			title, _ := f.hooks.Editor()
 			toast.Show(f.c, toast.Toast{Title: "无法预览这个文件", Tone: toast.Warning, Duration: 10 * time.Second,
-				Action: "在 " + title + " 中打开", OnAction: func() { f.hooks.OpenIn(key.Node, full, line, false) }})
+				Action: "在 " + title + " 中打开", OnAction: func() { f.hooks.OpenIn(node, full, line, false) }})
 		}
 	})
 }

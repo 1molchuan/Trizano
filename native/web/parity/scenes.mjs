@@ -768,6 +768,46 @@ export default [
     web: addWorkspace,
     native: addWorkspaceNative,
   },
+  // With a second machine online (up.sh with PARITY_SECOND_NODE), the dialog
+  // starts with the choice of the machine.
+  {
+    name: "workspace-machine",
+    title: "添加工作区：选机器（两台机器在线）",
+    needsSecondNode: true,
+    web: async (w, { wide }) => {
+      await w.home();
+      if (!wide) await w.page.getByRole("button", { name: "Toggle Sidebar" }).click();
+      await w.page.getByRole("button", { name: "添加工作区", exact: true }).first().click();
+      await w.see("选择要添加工作区的机器。");
+    },
+    native: async (n, { wide }) => {
+      await n.home();
+      if (!wide) await n.click("显示侧栏");
+      await n.see("置顶的会话");
+      await n.click("添加工作区");
+      await n.see("选择要添加工作区的机器。");
+    },
+  },
+  {
+    name: "workspace-machine-next",
+    title: "添加工作区：选了第二台机器后的目录",
+    needsSecondNode: true,
+    web: async (w, { wide }) => {
+      await w.home();
+      if (!wide) await w.page.getByRole("button", { name: "Toggle Sidebar" }).click();
+      await w.page.getByRole("button", { name: "添加工作区", exact: true }).first().click();
+      await w.page.getByRole("button", { name: "Mac mini 二号" }).click();
+      await w.see("使用这个目录");
+    },
+    native: async (n, { wide }) => {
+      await n.home();
+      if (!wide) await n.click("显示侧栏");
+      await n.see("置顶的会话");
+      await n.click("添加工作区");
+      await n.click("Mac mini 二号");
+      await n.see("使用这个目录");
+    },
+  },
   {
     name: "workspace-filter",
     title: "添加工作区：筛选子目录",

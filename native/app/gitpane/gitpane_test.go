@@ -58,6 +58,8 @@ package gitpane
 //     graph says so (TestOutsideARepository).
 // 25. A change of the status redraws the files' headers in place: a file
 //     staged keeps its row (TestStatusChangeKeepsRows).
+// 26. A jump to a line of a file's diff makes the line flash for a second
+//     (TestJumpToALineFlashesIt).
 
 import (
 	"os"
@@ -686,4 +688,19 @@ func TestStatusChangeKeepsRows(t *testing.T) {
 	if made := r.tt.Stats().Made - before.Made; made > 40 {
 		t.Fatalf("unstaging a file made %d nodes", made)
 	}
+}
+
+func TestJumpToALineFlashesIt(t *testing.T) {
+	r := newRig(t, 1600, 900)
+	r.open(s1, true)
+	r.has("跳转到的行", false)
+	r.ps.ShowDiffLine(scopeOf(s1), layout.WsKey("mac-mini", "workspaces/trizano"), "native/app/app.go", 13)
+	r.settle()
+	flash := r.element("跳转到的行", nil).Bounds
+	line := r.element(`	"github.com/1molchuan/trizano/native/app/gitpane"`, nil).Bounds
+	if flash.Y > line.Y+line.H || flash.Y+flash.H < line.Y {
+		t.Errorf("the flash at %v is not over the line at %v", flash, line)
+	}
+	r.tt.Advance(2 * time.Second)
+	r.has("跳转到的行", false)
 }

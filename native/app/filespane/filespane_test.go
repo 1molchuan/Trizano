@@ -63,6 +63,10 @@ package filespane
 //     makes no row of the tree anew (TestTreeRowsStay).
 // 24. The settings of the code font size and wrapping restyle the preview
 //     (TestCodeSettings).
+// 25. The tabs fade out at an end with more tabs scrolled away past it
+//     (TestTabsFadeOutWhereMoreAreScrolledAway).
+// 26. A Word file where there is no web view to show it says so and offers
+//     the way out, as a PDF does (TestDocxWithoutWebView).
 
 import (
 	"os"
@@ -118,6 +122,8 @@ type rig struct {
 	set    *settings.Settings
 	f      *Files
 	opened []string
+	// ide stands for the IDE window's panel: the workspace, and no session.
+	ide panes.Props
 }
 
 func newRig(t *testing.T, w, h float32) *rig {
@@ -133,6 +139,8 @@ func newRig(t *testing.T, w, h float32) *rig {
 		r.set.CodeFontSize.Set(13)
 		r.m, r.n, r.ps = state.New(), nav.Use(), panes.Use()
 		r.act = fixture.NewInstant(r.m)
+		r.ide = panes.Props{M: r.m, Act: r.act, Scope: "ide:" + trizanoWs, Key: state.SessionKey{Node: "mac-mini"},
+			Workspace: ui.NewMemo(func() *nodev1.Workspace { return r.m.Nodes.Peek()[0].Workspaces.Peek()[0] })}
 		scripts.Keep(r.m, r.act)
 		editor.Host(r.m, r.act, editor.Hooks{ReloadScripts: func(string, string) {}, Dirty: func(bool) {}})
 		r.f = Host(r.m, r.act, Hooks{
@@ -771,5 +779,52 @@ func TestCodeSettings(t *testing.T) {
 	}
 	if same {
 		t.Fatal("the font size left the preview as it was")
+	}
+}
+
+func TestTabsFadeOutWhereMoreAreScrolledAway(t *testing.T) {
+	r := newRig(t, 520, 800)
+	r.open("src/main.go", "src/server.go", "README.md", "native/app/app.go", "native/state/state.go", "native/app/sidebar/sidebar.go")
+	// The last tab shows, the first ones away to the left: a hovered tab at
+	// that end fades into the pane's background.
+	strip := r.element("打开的文件").Bounds
+	at := ui.Point{X: strip.X + 30, Y: strip.Y + 4}
+	r.tt.MoveTo(at)
+	r.settle()
+	edge, inside := r.tt.Image().RGBAAt(int(strip.X)+1, int(strip.Y+strip.H/2)), r.tt.Image().RGBAAt(int(strip.X)+60, int(strip.Y+strip.H/2))
+	if edge.R < inside.R+8 {
+		t.Errorf("the left end is %v, inside it %v", edge, inside)
+	}
+	// With the first tab shown there is nothing away to the left.
+	r.ps.SelectFile(trizanoWs, "src/main.go")
+	r.settle()
+	r.tt.MoveTo(at)
+	r.settle()
+	edge, inside = r.tt.Image().RGBAAt(int(strip.X)+1, int(strip.Y+strip.H/2)), r.tt.Image().RGBAAt(int(strip.X)+60, int(strip.Y+strip.H/2))
+	if edge.R > inside.R+2 {
+		t.Errorf("the left end is faded with nothing away: %v, inside it %v", edge, inside)
+	}
+}
+
+func TestDocxWithoutWebView(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open("docs/report.docx")
+	r.has("无法预览此文件。", true)
+	r.element("用本机默认程序打开")
+}
+
+func TestOpenForTheIDEPanel(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.tt.Frame()
+	leave := r.ps.ShowIDE(trizanoWs, r.ide.Scope)
+	defer leave()
+	r.f.OpenFor(r.ide, "/Users/me/.claude/CLAUDE.md", 0)
+	r.settle()
+	if r.files().Active != "/Users/me/.claude/CLAUDE.md" {
+		t.Fatalf("files %+v", r.files())
+	}
+	r.f.OpenFor(r.ide, "/Users/me/trizano/src/main.go", 12)
+	if f := r.files(); f.Active != "src/main.go" || f.Line != 12 {
+		t.Fatalf("files %+v", f)
 	}
 }

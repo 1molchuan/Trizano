@@ -29,6 +29,15 @@ func (ForwardBridge) Message(tab, message string) {
 	}
 }
 
+// Listen has the messages the forward page passes for id go to fn, until stop
+// is called: for an embedded page of another pane (the files pane's Word
+// page, whose button tells the program what to do), which shares the
+// binding. fn runs on a goroutine of its own.
+func Listen(id string, fn func(message string)) (stop func()) {
+	pages.Store(id, fn)
+	return func() { pages.Delete(id) }
+}
+
 // reply is what the bridge script of the page tells (preview_bridge.js).
 type reply struct {
 	Type         string          `json:"type"`

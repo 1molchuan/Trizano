@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/annotations"
+	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
@@ -128,6 +129,8 @@ func (pn *pane) editorTab(path string, reviewing *ui.Memo[bool], preview func())
 		OnRejectWithReason: func(h editor.RejectedHunk) {
 			annotations.Add(pn.at(), fmt.Sprintf("reject:%s:%d-%d", h.Path, h.StartLine, h.EndLine), quoteOf(h), "已拒绝此处改动",
 				&annotations.Location{Path: h.Path, StartLine: h.StartLine, EndLine: h.EndLine})
+			// The reason is written in the session's composer, which takes the keyboard.
+			pn.c.Post(func() { composer.FocusInput(pn.at()) })
 		},
 		OnUserEdit: func() {
 			pn.ps.SetFileEditMode(pn.wsKey, path, true)

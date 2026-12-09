@@ -40,6 +40,10 @@ type View struct {
 	// (another layout, a session come back to) leaves it be.
 	Asked Kind
 	Mode  Mode
+	// Float is the room at the bottom that the composer floating over the
+	// maximized Git pane takes, 0 while it does not float; the views of the
+	// pane leave it at the end of what they scroll (--composer-float).
+	Float float32
 }
 
 var noView = View{Mode: ModeColumns}
@@ -442,6 +446,12 @@ func (p *Panes) setView(scope string, change func(*View)) {
 	v := p.viewOf(scope)
 	change(&v)
 	p.views.set(scope, v)
+}
+
+// SetFloat tells the panes how much room the composer floating over them
+// takes at the bottom, 0 when it stops floating.
+func (p *Panes) SetFloat(scope string, room float32) {
+	p.setView(scope, func(v *View) { v.Float = room })
 }
 
 // SetMode tells the panes how the pane area places them now.
@@ -909,6 +919,19 @@ func (p *Panes) ShowInTimeline(scope, itemID string) {
 
 // ConsumeTimelineJump tells that the conversation took its jump.
 func (p *Panes) ConsumeTimelineJump(scope string) { p.timelineJumps.drop(scope) }
+
+// ShowChanges opens the diff pane of the scope on the session's changes (a
+// turn's "查看改动"); in the IDE window, its source control, which a jump to
+// no file asks for.
+func (p *Panes) ShowChanges(scope, wsKey string) {
+	p.SetDiffScope(wsKey, "session")
+	if !p.inIDE(wsKey) {
+		p.Open(scope, Diff)
+		return
+	}
+	prev, _ := p.diffJumps.peek(wsKey)
+	p.diffJumps.set(wsKey, DiffJump{Nonce: prev.Nonce + 1})
+}
 
 // ShowDiffLine opens the diff pane of the scope at the line of path, a path as
 // the pane shows it; in the IDE window, its source control.

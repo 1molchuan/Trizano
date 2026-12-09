@@ -7,7 +7,7 @@
 //
 // Both clients see the same clock, fixed at two hours after the seeding, so
 // that "2 小时前" reads the same in both, every run.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import scenes from "./scenes.mjs";
 
@@ -220,7 +220,11 @@ const variants = Object.keys(sizes).flatMap((size) => ["light", "dark"].map((sch
 // shot wide alone.
 const variantsOf = (scene) => variants.filter((v) => !scene.wideOnly || v.size === "wide");
 const file = (scene, { size, scheme }) => `${scene.name}-${size}-${scheme}.png`;
-const chosen = only.length ? scenes.filter((s) => only.includes(s.name)) : scenes;
+// A scene that needs two machines (needsSecondNode) runs only on a hub that up.sh
+// started with PARITY_SECOND_NODE, which leaves the mark second-node; and on
+// that hub, only those do, as the others show one machine.
+const second = existsSync(`${work}/second-node`);
+const chosen = only.length ? scenes.filter((s) => only.includes(s.name)) : scenes.filter((s) => Boolean(s.needsSecondNode) === second);
 const started = Date.now();
 // A scene that fails says so and leaves the others to run: the run fails at
 // its end, with the scenes to look at.

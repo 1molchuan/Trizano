@@ -103,7 +103,8 @@ type bench struct {
 	fitted                          *ui.Memo[widths]
 	row                             ui.Element
 	// bodyHeight is the editor column's height, which the panel is dragged
-	// up to three quarters of; panelMounted that the panel was shown once.
+	// up to three quarters of; panelMounted that the panel is made, once shown
+	// and until it has been folded away for a while.
 	bodyHeight   *ui.Signal[float32]
 	panelMounted *ui.Signal[bool]
 }

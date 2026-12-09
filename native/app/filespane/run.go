@@ -10,6 +10,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
+	"github.com/1molchuan/trizano/native/app/menu"
 	"github.com/1molchuan/trizano/native/app/session/scripts"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -88,14 +89,11 @@ func (pn *pane) runButton() {
 		mb.Popup(func(p ui.Element) {
 			panel(p, 240)
 			for _, sc := range fileScripts.Peek() {
-				small := narrow()
-				mb.Item().Style(menuRow, rowSize(small)).FocusRing(false).Label(sc.GetName()).Tooltip(sc.GetCommand()).OnClick(func() { run(sc) }).Children(func() {
-					glyphOf(scripts.Icons[sc.GetIcon()], small).Style(menuGlyph)
-					ui.Text(sc.GetName()).Style(grow, oneLine)
+				menu.Web.ItemAfter(mb, scripts.Icons[sc.GetIcon()], sc.GetName(), func() {
 					if src := sourceLabels[sc.GetSource()]; src != "" {
 						ui.Text(src).Style(sourceBadge)
 					}
-				})
+				}).Tooltip(sc.GetCommand()).OnClick(func() { run(sc) })
 			}
 		}, ui.Placement{Align: s.End})
 	})

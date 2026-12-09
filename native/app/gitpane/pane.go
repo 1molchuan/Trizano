@@ -97,6 +97,14 @@ var (
 		s.Background(theme.Card.Alpha(0.95)), theme.TextXS, theme.ShadowPanel)
 )
 
+// floatRoom is the room at the end of a view's scroll that the composer
+// floating over the maximized pane takes (--composer-float), more than
+// room: the view's own padding there.
+func floatRoom(p panes.Props, room float32) s.Attr {
+	ps := panes.Use()
+	return s.Padding(func() s.Edges { return s.Pad(0, 0, room+ps.View(p.Scope).Float, 0) })
+}
+
 // back is the way back to the session's own work tree while the pane,
 // maximized over the chat, shows another (SessionView's).
 func back(p panes.Props) {

@@ -12,7 +12,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/knowledge"
-	"github.com/1molchuan/trizano/native/app/overlay"
+	mn "github.com/1molchuan/trizano/native/app/menu"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
@@ -280,57 +280,24 @@ func copyText(c *ui.Context, text, done string) {
 	})
 }
 
-// The menus have the look of web/src/components/ui/menu.tsx, on MyGo's
-// menus without a look, as the sidebar's.
-var (
-	menuPanel  = s.Of(s.Padding(4), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(theme.Popover), theme.ShadowLG, s.MinWidth(128))
-	menuRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.MinHeight(28), s.Gap(8), s.Padding(4, 8), s.Radius(theme.RadiusSM), theme.TextSM, s.TextColor(s.Palette.Text), s.Focused(s.Background(s.Palette.SurfaceHover)))
-	menuPhone  = s.Of(s.MinHeight(32), s.FontSize(16), s.FixedLineHeight(24))
-	menuMarked = s.Padding(4, 16, 4, 8)
-	menuMark   = s.Of(s.Width(16), s.Height(16), s.NoShrink(true))
-	menuDanger = s.TextColor(theme.DestructiveForeground)
-	menuGlyph  = s.Of(s.Opacity(0.8), s.Margin(0, -2))
-	menuArrow  = s.Of(s.Opacity(0.8), s.Margin(0, -2, 0, s.AutoMargin))
-	menuSep    = s.Of(s.Height(1), s.NoShrink(true), s.Margin(4, 8), s.Background(s.Palette.Border))
-)
-
-// menu are the parts of a menu being made, and whether the window is a
-// phone's.
-type menu struct {
-	*ui.MenuParts
-	small func() bool
-}
-
-func (m menu) rowSize() s.Attr {
-	return s.Dynamic(func() s.Attr {
-		if m.small() {
-			return menuPhone
-		}
-		return s.Of()
-	})
-}
-
-// panel styles a menu's panel, w wide, which covers the page while it shows.
-func panel(p ui.Element, w float32) {
-	p.Style(menuPanel, s.Width(w))
-	overlay.Cover()
-}
+// The menus are the web's (app/menu); a menu being made has these helpers.
+type menu struct{ *ui.MenuParts }
 
 // popup gives a menu its panel, w wide, at the trigger's end.
-func popupMenu(parts *ui.MenuParts, c *ui.Context, w float32, fn func(m menu)) {
+func popupMenu(parts *ui.MenuParts, w float32, fn func(m menu)) {
 	parts.Popup(func(p ui.Element) {
-		panel(p, w)
-		build(fn, menu{parts, narrow(c)})
+		mn.Panel(p, w)
+		build(fn, menu{parts})
 	}, ui.Placement{Align: s.End})
 }
 
 // contextMenu gives target a menu of the items fn makes, opening where it is
 // clicked with the secondary button, 5 above the pointer.
-func contextMenu(c *ui.Context, target ui.Element, w float32, fn func(m menu)) {
+func contextMenu(target ui.Element, w float32, fn func(m menu)) {
 	cm := ui.ContextMenuBase(target, ui.NewSignal(false))
 	cm.Popup(func(p ui.Element) {
-		panel(p, w)
-		build(fn, menu{cm, narrow(c)})
+		mn.Panel(p, w)
+		build(fn, menu{cm})
 	}, ui.Placement{Offset: -5})
 }
 
@@ -344,40 +311,23 @@ func build(fn func(m menu), m menu) {
 
 // item is an item with its icon and label.
 func (m menu) item(ic *ui.SVG, label string, run func()) ui.Element {
-	return m.Item().Style(menuRow, m.rowSize()).FocusRing(false).Label(label).OnClick(run).Children(func() {
-		icon.Of(ic, 16).Style(menuGlyph)
-		ui.Text(label).Style(grow)
-	})
+	return mn.Web.Item(m.MenuParts, ic, label).OnClick(run)
 }
 
 // danger is an item in the destructive's color.
 func (m menu) danger(ic *ui.SVG, label string, run func()) ui.Element {
-	return m.item(ic, label, run).Style(menuDanger)
+	return m.item(ic, label, run).Style(mn.Danger())
 }
 
 // marked is a radio or a check item, its mark showing while on, which keeps
 // the menu open as it is chosen.
 func (m menu) marked(label string, on func() bool, run func()) ui.Element {
-	return m.Item().Style(menuRow, menuMarked, m.rowSize()).FocusRing(false).Checked(on).KeepOpen().Label(label).OnClick(run).Children(func() {
-		ui.Box().Style(menuMark).Children(func() {
-			icon.Of(icon.Check, 16).Hidden(func() bool { return !on() })
-		})
-		ui.Text(label).Style(grow, one)
-	})
+	return mn.Web.Radio(m.MenuParts, label, on, run)
 }
 
 // sub is an item opening a submenu w wide of the items fn makes.
 func (m menu) sub(ic *ui.SVG, label string, w float32, fn func(sub menu)) {
-	sub := m.Submenu()
-	sub.Trigger.Style(menuRow, m.rowSize()).FocusRing(false).Label(label).Children(func() {
-		icon.Of(ic, 16).Style(menuGlyph)
-		ui.Text(label).Style(grow)
-		icon.Of(icon.ChevronRight, 16).Style(menuArrow)
-	})
-	sub.Popup(func(p ui.Element) {
-		panel(p, w)
-		build(fn, menu{sub, m.small})
-	})
+	mn.Web.Sub(m.MenuParts, ic, label, w, nil, func(sub *ui.MenuParts) { build(fn, menu{sub}) })
 }
 
-func (m menu) separator() { m.Separator().Style(menuSep) }
+func (m menu) separator() { mn.Separator(m.MenuParts) }

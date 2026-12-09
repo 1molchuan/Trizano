@@ -20,6 +20,10 @@ native/web/parity/down.sh /tmp/parity                                           
 - **up.sh** 从当前 worktree 构建网页（vite build）、原生版（`web/build.sh --parity`，见下）、hub（`-tags embedweb`）、节点和假智能体（`fakeclaude` 叫 `claude`，`fakecodex` 叫 `codex`），源码没变就跳过（网页和 wasm 照常写进 worktree 里被 git 忽略的 `server/hub/webui/dist`、`native/web/dist`，其余产物在工作目录里）。hub 每次都从空状态起：`HOME`、`--data`、`--node-root` 都在 `<工作目录>/state` 下，端口取 47940–47989 里第一个空闲的。然后 `seed.mjs` 经节点的属主 socket 建两个工作区和一组会话（每种假智能体行为一个，外加多轮长会话、长标题、已归档、置顶），`signin.mjs` 用虚拟 passkey 配对、`trizano-carbon approve` 批准，把 cookie 存成 `signin.json`，网页和原生版同源，共用它。
 - **shoot.mjs** 对每个场景按 宽 1200×800 / 窄 390×844、浅色 / 深色（`prefers-color-scheme`）各截一张对照图，存为 `<输出目录>/<场景>-<wide|narrow>-<light|dark>.png`，并生成 `index.html` 一页看完。
 
+## 两台机器
+
+`PARITY_SECOND_NODE=1 native/web/parity/up.sh <工作目录>` 另起第二个节点“Mac mini 二号”（同一个 hub，`join` 加 `trizano-carbon approve` 接入，数据在 `state/node2`），并留下标记 `<工作目录>/second-node`。它改变别的场景看到的东西（机器数、选机器一步），所以只用来拍标了 `needsSecondNode: true` 的场景（添加工作区的“选机器”一步）：有标记时不点名就只跑这些，没有标记时不跑它们。别的场景照常用不带这个变量的 `up.sh`。
+
 ## 加场景
 
 在 `scenes.mjs` 里加一段：名字、标题，以及两边各自怎么到达同一个状态：

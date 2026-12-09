@@ -55,6 +55,12 @@ package stage
 //     they go (TestPanesFoldTheSidebarOnALaptop).
 // 21. Entering a split of several panes sends a session's panes away
 //     (TestEnteringASplitSendsPanesAway).
+// 23. A dev server whose name is too long for its row shows it cut short,
+//     the workspace beside it still showing (TestLauncherLongServerNameKeepsWorkspace).
+// 24. A maximized Git pane viewing the session's own work tree has the
+//     composer float over it, the pane leaving room for it at the end of
+//     its views; viewing another work tree or restored, the composer is
+//     the chat's again (TestMaximizedGitPaneFloatsTheComposer).
 
 import (
 	"os"
@@ -78,6 +84,9 @@ import (
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
+
+// longServer is a dev server's name too long for its row.
+const longServer = "a-development-server-with-a-name-far-too-long-to-fit-in-its-row-of-the-launcher-at-all"
 
 // TestMain keeps the store the views write in a directory of the tests'.
 func TestMain(m *testing.M) {
@@ -173,6 +182,9 @@ func newRig(t *testing.T, w, h float32, extra func()) *rig {
 				Pill:      func(se *state.Session) { ui.Text("状态") },
 				OpenURL:   func(_ panes.Props, url string) { r.urls = append(r.urls, url) },
 				Knowledge: func(panes.Props) func() string { return func() string { return "2 笔记 · 1 项目待办" } },
+				Servers: func(panes.Props) func() []panes.Server {
+					return func() []panes.Server { return []panes.Server{{Name: longServer, Port: 5173, Secondary: "trizano"}} }
+				},
 				Scripts: func(panes.Props) []panes.Script {
 					return []panes.Script{{Name: "跑测试", Command: "go test ./...", Source: "仓库", Icon: icon.Play, Run: func() { r.ran++ }}}
 				},
@@ -763,5 +775,44 @@ func TestEnteringASplitSendsPanesAway(t *testing.T) {
 	r.tt.Frame()
 	if !r.ps.View(scope1).Away {
 		t.Error("the panes stay beside a pane of a split")
+	}
+}
+
+func TestLauncherLongServerNameKeepsWorkspace(t *testing.T) {
+	r := newRig(t, 1000, 900, func() {})
+	r.go_(s1)
+	r.click("打开右侧面板")
+	if label, ok := r.tt.Find("trizano"); !ok || label.W < 10 {
+		t.Errorf("workspace label %v", label)
+	}
+}
+
+func TestMaximizedGitPaneFloatsTheComposer(t *testing.T) {
+	r := newRig(t, 1600, 900, func() {})
+	r.go_(s1)
+	r.ps.Open(scope1, layout.Diff)
+	r.ps.Maximize(scope1, layout.Diff)
+	r.tt.Frame()
+	r.tt.Frame()
+	if r.shows("时间线 s1") || !r.shows("输入框") {
+		t.Fatalf("the chat shows %v, the composer %v", r.shows("时间线 s1"), r.shows("输入框"))
+	}
+	if rc, _ := r.tt.Find("输入框"); rc.Y < 700 {
+		t.Errorf("the composer is at %v, not along the bottom", rc)
+	}
+	if r.ps.View(scope1).Float <= 0 {
+		t.Error("the pane leaves no room for the composer")
+	}
+	// Another work tree's changes are not the session's to ask about.
+	other := "/elsewhere"
+	r.ps.ShowGit(scope1, layout.GitChanges, &other)
+	r.tt.Frame()
+	if r.shows("输入框") || r.ps.View(scope1).Float != 0 {
+		t.Error("the composer floats over another work tree")
+	}
+	r.ps.Maximize(scope1, "")
+	r.tt.Frame()
+	if !r.shows("输入框") || !r.shows("时间线 s1") || r.ps.View(scope1).Float != 0 {
+		t.Error("the composer did not go back to the chat")
 	}
 }
