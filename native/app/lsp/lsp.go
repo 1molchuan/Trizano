@@ -164,7 +164,8 @@ func (cl *Client) reloaded(node string, gone bool) {
 	}
 }
 
-func (sp *Space) client() nodev1connect.LanguageServiceClient {
+// Client is the node's LanguageService.
+func (sp *Space) Client() nodev1connect.LanguageServiceClient {
 	return sp.cl.act.Node(sp.node).Language
 }
 
@@ -177,7 +178,7 @@ func (sp *Space) connect() {
 	sp.gen++
 	gen, scope := sp.gen, sp.users[0].scope
 	cancel := scope.Do(func(ctx context.Context) error {
-		stream, err := sp.client().WatchLanguage(ctx, &nodev1.WatchLanguageRequest{Workspace: sp.workspace, Encoding: nodev1.PositionEncoding_POSITION_ENCODING_UTF8})
+		stream, err := sp.Client().WatchLanguage(ctx, &nodev1.WatchLanguageRequest{Workspace: sp.workspace, Encoding: nodev1.PositionEncoding_POSITION_ENCODING_UTF8})
 		if err != nil {
 			return err
 		}
@@ -382,7 +383,7 @@ func (sp *Space) Counts() (errs, warnings int) {
 func (sp *Space) Restart(scope state.Scope, server string, done func(error)) {
 	lease := sp.Lease.Peek()
 	scope.Do(func(ctx context.Context) error {
-		_, err := sp.client().RestartLanguageServer(ctx, &nodev1.RestartLanguageServerRequest{Lease: lease, Server: server})
+		_, err := sp.Client().RestartLanguageServer(ctx, &nodev1.RestartLanguageServerRequest{Lease: lease, Server: server})
 		return err
 	}, done)
 }

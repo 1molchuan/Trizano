@@ -23,8 +23,8 @@ import (
 // the Python ones but is not installed. A document's diagnostics are an
 // error for each "ERROR" in its text and a warning for each "WARN"; a hover
 // names the word under the caret; a definition is each "func <word>" of
-// the workspace's files; completions are alpha, beta (a snippet) and gamma
-// (which resolving adds an import to). Its streams stay open only with Async:
+// the workspace's files; completions are those of alpha, beta (a snippet)
+// and gamma (which resolving adds an import to) that the word typed starts. Its streams stay open only with Async:
 // without it a call runs on the main thread, where the stream ends at once
 // and the window holds no lease.
 
@@ -47,7 +47,9 @@ type langNode struct {
 	refuse     bool
 	delay      time.Duration
 	busy, most int
-	list       uint64
+	// list numbers the completions given, and labels are the last ones'.
+	list   uint64
+	labels []string
 }
 
 type langKey struct{ workspace, path string }
@@ -559,13 +561,25 @@ func (s languageService) Complete(_ context.Context, req *nodev1.CompleteRequest
 	_, start, _ := wordAt(text, req.GetPosition())
 	p := req.GetPosition()
 	word := span(int(p.GetLine()), start, int(p.GetLine()), int(p.GetCharacter()))
+	typed := strings.Split(text, "\n")[p.GetLine()][start:p.GetCharacter()]
 	s.n.list++
-	return &nodev1.CompleteResponse{List: s.n.list, Resolvable: true, Items: []*nodev1.CompletionItem{
+	res := &nodev1.CompleteResponse{List: s.n.list, Resolvable: true}
+	for _, it := range []*nodev1.CompletionItem{
 		{Label: "alpha", Kind: 6, Detail: "int", InsertText: "alpha", Insert: word, Replace: word},
 		{Label: "beta", Kind: 3, Detail: "func(x int) string", InsertText: "beta(${1:x})$0", Snippet: true, Insert: word, Replace: word,
 			Documentation: "**beta** 把数字变成文字。", Markdown: true},
 		{Label: "gamma", Kind: 22, Detail: "strings.Builder", InsertText: "gamma", Insert: word, Replace: word},
-	}}, nil
+	} {
+		// The items are those the word typed starts, as a server filters.
+		if strings.HasPrefix(it.GetLabel(), typed) {
+			res.Items = append(res.Items, it)
+		}
+	}
+	s.n.labels = nil
+	for _, it := range res.Items {
+		s.n.labels = append(s.n.labels, it.GetLabel())
+	}
+	return res, nil
 }
 
 func (s languageService) ResolveCompletion(_ context.Context, req *nodev1.ResolveCompletionRequest) (*nodev1.ResolveCompletionResponse, error) {
@@ -577,19 +591,16 @@ func (s languageService) ResolveCompletion(_ context.Context, req *nodev1.Resolv
 	if err != nil {
 		return nil, err
 	}
-	return &nodev1.ResolveCompletionResponse{Item: resolved(text, int(req.GetIndex()))}, nil
+	return &nodev1.ResolveCompletionResponse{Item: resolved(text, s.n.labels[req.GetIndex()])}, nil
 }
 
 // resolved is what resolving adds to a completion of Complete's: its
 // documentation, and to gamma the import of strings.
-func resolved(text string, index int) *nodev1.CompletionItem {
-	it := []*nodev1.CompletionItem{
-		{Label: "alpha", Documentation: "alpha 是一个整数。"},
-		{Label: "beta", Documentation: "**beta** 把数字变成文字。", Markdown: true},
-		{Label: "gamma", Documentation: "gamma 需要导入 `strings`。", Markdown: true},
-	}[index]
-	if index == 2 {
+func resolved(text, label string) *nodev1.CompletionItem {
+	it := &nodev1.CompletionItem{Label: label, Documentation: label + " 的说明。"}
+	if label == "gamma" {
 		line := strings.Count(text[:strings.Index(text, "import (")], "\n") + 1
+		it.Documentation, it.Markdown = "gamma 需要导入 `strings`。", true
 		it.AdditionalEdits = []*nodev1.TextEdit{{Range: span(line, 0, line, 0), Text: "\t\"strings\"\n"}}
 	}
 	return it

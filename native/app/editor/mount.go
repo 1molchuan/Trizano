@@ -49,9 +49,13 @@ func (v *view) ready() {
 // code is the plain editor of the file.
 func (v *view) code(e *Entry) {
 	st := &editor.State{Buffer: e.Buffer, GutterDigits: 4, NoScrollPastEnd: true, Label: e.Path, RenderFindBar: v.findBar, RenderGoToLine: goToBar}
+	v.ends = &lineEnds{st: st, buf: e.Buffer, out: &e.trailing}
+	v.lang = v.language(e, st)
 	if !e.large {
-		st.OnCompletion = newCompleter(st, e.Buffer).request
+		st.OnCompletion = newCompleter(st, e.Buffer, v.lang).request
 	}
+	v.hovers(e, st, v.lang)
+	contextMenu(st, v.lang)
 	ui.Watch(v.lookOf(e), func(l, _ look) {
 		st.Font, st.LineHeight, st.SoftWrap, st.TabSize, st.Theme, st.Scrollbar = l.font, l.line, l.wrap, l.indent.tabSize, l.theme, l.bar
 		st.Indent = map[bool]editor.IndentStyle{true: editor.IndentSpaces, false: editor.IndentTabs}[l.indent.spaces]
@@ -85,6 +89,9 @@ func (v *view) code(e *Entry) {
 	ui.Watch(st.CursorPos, func(pos, _ editor.Pos) { v.moved(e, pos) })
 	v.follow(e, st.Version)
 	v.git(e, st)
+	if v.lang != nil {
+		v.lang.mount()
+	}
 	v.handle(e, func(cmd editor.Command) {
 		el.Focus()
 		st.Run(cmd)
@@ -194,6 +201,9 @@ func (v *view) follow(e *Entry, version func() uint64) {
 	first := true
 	ui.Watch(version, func(ver, _ uint64) {
 		v.p.refresh(e)
+		if e.doc != nil {
+			e.doc.Changed()
+		}
 		if !first && ver != e.quiet && v.tab.OnUserEdit != nil {
 			v.tab.OnUserEdit()
 		}
@@ -216,6 +226,10 @@ func (v *view) lines(reveal func(line int)) {
 // review accept and reject.
 func (v *view) own(k ui.KeyEvent, mode Mode, st *editor.State, r *review) bool {
 	switch {
+	case st != nil && v.lang != nil && v.lang.accepting(k):
+		v.lang.accept(v.lang.menu.Selected().Peek(), k.Mods == ui.Shift)
+	case k.Key == ui.KeyF8 && (k.Mods == 0 || k.Mods == ui.Shift) && navigationOf(v.c) != nil:
+		navigationOf(v.c).Problem(k.Mods == 0)
 	case keys.Match(k, "mod+s"):
 		v.save(false)
 	case keys.Match(k, "mod+l"):

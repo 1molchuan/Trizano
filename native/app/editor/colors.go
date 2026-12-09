@@ -31,6 +31,10 @@ func colors(v theme.Vars, dark, plain, brackets bool) *editor.Theme {
 	th.Match = v.Color("--info-surface")
 	th.IndentGuide = v.Color("--border")
 	th.ActiveIndentGuide = v.Color("--border-strong")
+	th.Error = v.Color("--destructive-foreground")
+	th.Warning = v.Color("--warning-foreground")
+	th.Info = v.Color("--info-foreground")
+	th.Hint = v.Color("--muted-foreground")
 	th.Added = v.Color("--diff-addition-foreground")
 	th.Deleted = v.Color("--diff-deletion-foreground")
 	// The scroll bar marks a change in Modified, where Monaco's overview

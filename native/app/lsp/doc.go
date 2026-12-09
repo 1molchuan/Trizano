@@ -78,7 +78,7 @@ func (d *Doc) open() {
 	d.busy, d.versions = true, nil
 	var res *nodev1.OpenDocumentResponse
 	d.sp.do(func(ctx context.Context) (err error) {
-		res, err = d.sp.client().OpenDocument(ctx, &nodev1.OpenDocumentRequest{Doc: &nodev1.DocumentRef{Lease: lease, Path: d.path}, Text: text})
+		res, err = d.sp.Client().OpenDocument(ctx, &nodev1.OpenDocumentRequest{Doc: &nodev1.DocumentRef{Lease: lease, Path: d.path}, Text: text})
 		return err
 	}, func(err error) {
 		if lease != d.sp.Lease.Peek() {
@@ -135,7 +135,7 @@ func (d *Doc) flush() {
 	lease := d.lease
 	var res *nodev1.ChangeDocumentResponse
 	d.sp.do(func(ctx context.Context) (err error) {
-		res, err = d.sp.client().ChangeDocument(ctx, req)
+		res, err = d.sp.Client().ChangeDocument(ctx, req)
 		return err
 	}, func(err error) {
 		if lease != d.sp.Lease.Peek() || d.closed {
@@ -180,7 +180,7 @@ func (d *Doc) Close() {
 func (d *Doc) close() {
 	ref := d.ref()
 	d.sp.do(func(ctx context.Context) error {
-		_, err := d.sp.client().CloseDocument(ctx, &nodev1.CloseDocumentRequest{Doc: ref})
+		_, err := d.sp.Client().CloseDocument(ctx, &nodev1.CloseDocumentRequest{Doc: ref})
 		return err
 	}, func(err error) {
 		if err != nil {

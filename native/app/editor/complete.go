@@ -4,7 +4,9 @@ package editor
 // typed, the other words of the file that it matches, which the editor
 // filters and ranks as typing goes on. Monaco knows no keywords of a language
 // without a language service, and offers none while the caret is in a string or
-// a comment, unless asked to with Ctrl+Space.
+// a comment, unless asked to with Ctrl+Space. A file whose language server
+// completes has its server's completions instead (completions.go), and the
+// words only where the server has none.
 
 import (
 	"slices"
@@ -24,16 +26,37 @@ type completer struct {
 	version uint64
 	text    string
 	words   []string
+	// ls is the file's language service, nil for none: its server's
+	// completions go before the words (completions.go).
+	ls *session
 }
 
-func newCompleter(st *editor.State, buf *editor.Buffer) *completer {
-	return &completer{st: st, buf: buf, version: ^uint64(0)}
+func newCompleter(st *editor.State, buf *editor.Buffer, ls *session) *completer {
+	c := &completer{st: st, buf: buf, version: ^uint64(0), ls: ls}
+	st.RenderCompletions = c.menu
+	return c
 }
 
-// request is the editor's OnCompletion.
+// request is the editor's OnCompletion: the server's completions, the file's
+// words when it has none or no server answers.
 func (c *completer) request(r editor.CompletionRequest) {
+	typing := !r.Explicit && r.Prefix != ""
+	if typing && c.inStringOrComment(r.Offset) {
+		return
+	}
+	if c.ls != nil && c.ls.complete(r, func() { c.wordsAt(r) }) {
+		return
+	}
 	if !r.Explicit && c.inStringOrComment(r.Offset) {
 		return
+	}
+	c.wordsAt(r)
+}
+
+// wordsAt shows the words of the buffer.
+func (c *completer) wordsAt(r editor.CompletionRequest) {
+	if c.ls != nil {
+		c.ls.list = nil
 	}
 	if v := c.buf.Version(); v != c.version {
 		c.version, c.text = v, c.buf.String()
