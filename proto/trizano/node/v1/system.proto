@@ -181,6 +181,9 @@ message NodeSettings {
   // A language server whose processes hold more resident memory is stopped;
   // 0 is 2 GiB.
   int64 language_server_memory_limit = 8;
+  // How many days FileService's trash keeps what DeleteFiles deletes, at
+  // least 1. Unset is 7.
+  optional int32 trash_retention_days = 10;
 }
 
 // LanguageServerSettings changes a language server of the node's table or

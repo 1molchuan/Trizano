@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file trizano/node/v1/file.proto.
  */
 export const file_trizano_node_v1_file: GenFile = /*@__PURE__*/
-  fileDesc("Chp0cml6YW5vL25vZGUvdjEvZmlsZS5wcm90bxIPdHJpemFuby5ub2RlLnYxIowBCghGaWxlSW5mbxIMCgRwYXRoGAEgASgJEhEKCWRpcmVjdG9yeRgCIAEoCBIMCgRzaXplGAMgASgDEi8KC21vZGlmeV90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdzeW1saW5rGAUgASgIEg8KB2lnbm9yZWQYBiABKAgiNwoUTGlzdERpcmVjdG9yeVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEgwKBHBhdGgYAiABKAkihAEKFUxpc3REaXJlY3RvcnlSZXNwb25zZRIsCglkaXJlY3RvcnkYASABKAsyGS50cml6YW5vLm5vZGUudjEuRmlsZUluZm8SKgoHZW50cmllcxgCIAMoCzIZLnRyaXphbm8ubm9kZS52MS5GaWxlSW5mbxIRCgl0cnVuY2F0ZWQYAyABKAgiRAoPUmVhZEZpbGVSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIMCgRwYXRoGAIgASgJEhAKCGVuY29kaW5nGAMgASgJIrABChBSZWFkRmlsZVJlc3BvbnNlEicKBGZpbGUYASABKAsyGS50cml6YW5vLm5vZGUudjEuRmlsZUluZm8SEQoJbWltZV90eXBlGAIgASgJEgwKBHRleHQYAyABKAkSDgoGYmluYXJ5GAQgASgIEhEKCXRydW5jYXRlZBgFIAEoCBIOCgZzaGEyNTYYBiABKAkSEAoIZW5jb2RpbmcYByABKAkSDQoFbG9zc3kYCCABKAgiewoQV3JpdGVGaWxlUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCRIMCgR0ZXh0GAMgASgJEhcKD2V4cGVjdGVkX3NoYTI1NhgEIAEoCRINCgVmb3JjZRgFIAEoCBIQCghlbmNvZGluZxgGIAEoCSJMChFXcml0ZUZpbGVSZXNwb25zZRInCgRmaWxlGAEgASgLMhkudHJpemFuby5ub2RlLnYxLkZpbGVJbmZvEg4KBnNoYTI1NhgCIAEoCSInChdSZWFkRXh0ZXJuYWxGaWxlUmVxdWVzdBIMCgRwYXRoGAEgASgJIoQBChhSZWFkRXh0ZXJuYWxGaWxlUmVzcG9uc2USJwoEZmlsZRgBIAEoCzIZLnRyaXphbm8ubm9kZS52MS5GaWxlSW5mbxIRCgltaW1lX3R5cGUYAiABKAkSDAoEdGV4dBgDIAEoCRIOCgZiaW5hcnkYBCABKAgSDgoGc2hhMjU2GAUgASgJIk8KGFdyaXRlRXh0ZXJuYWxGaWxlUmVxdWVzdBIMCgRwYXRoGAEgASgJEgwKBHRleHQYAiABKAkSFwoPZXhwZWN0ZWRfc2hhMjU2GAMgASgJIlQKGVdyaXRlRXh0ZXJuYWxGaWxlUmVzcG9uc2USJwoEZmlsZRgBIAEoCzIZLnRyaXphbm8ubm9kZS52MS5GaWxlSW5mbxIOCgZzaGEyNTYYAiABKAkiRQoSU2VhcmNoRmlsZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVxdWVyeRgCIAEoCRINCgVsaW1pdBgDIAEoBSJCChNTZWFyY2hGaWxlc1Jlc3BvbnNlEisKB21hdGNoZXMYASADKAsyGi50cml6YW5vLm5vZGUudjEuRmlsZU1hdGNoIj8KCUZpbGVNYXRjaBIMCgRwYXRoGAEgASgJEhEKCWRpcmVjdG9yeRgCIAEoCBIRCglwb3NpdGlvbnMYAyADKAUitAEKFFNlYXJjaENvbnRlbnRSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVxdWVyeRgCIAEoCRINCgVyZWdleBgDIAEoCBIWCg5jYXNlX3NlbnNpdGl2ZRgEIAEoCBISCgp3aG9sZV93b3JkGAUgASgIEhQKDGluY2x1ZGVfZ2xvYhgGIAEoCRIUCgxleGNsdWRlX2dsb2IYByABKAkSEwoLbWF4X21hdGNoZXMYCCABKAUiXQoVU2VhcmNoQ29udGVudFJlc3BvbnNlEjEKBWZpbGVzGAEgAygLMiIudHJpemFuby5ub2RlLnYxLkNvbnRlbnRNYXRjaEdyb3VwEhEKCXRydW5jYXRlZBgCIAEoCCJOChFDb250ZW50TWF0Y2hHcm91cBIMCgRwYXRoGAEgASgJEisKB21hdGNoZXMYAiADKAsyGi50cml6YW5vLm5vZGUudjEuTGluZU1hdGNoIlIKCUxpbmVNYXRjaBIMCgRsaW5lGAEgASgFEgwKBHRleHQYAiABKAkSKQoGcmFuZ2VzGAMgAygLMhkudHJpemFuby5ub2RlLnYxLkludFJhbmdlIiYKCEludFJhbmdlEg0KBXN0YXJ0GAEgASgFEgsKA2VuZBgCIAEoBTKhBQoLRmlsZVNlcnZpY2USXgoNTGlzdERpcmVjdG9yeRIlLnRyaXphbm8ubm9kZS52MS5MaXN0RGlyZWN0b3J5UmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5MaXN0RGlyZWN0b3J5UmVzcG9uc2USTwoIUmVhZEZpbGUSIC50cml6YW5vLm5vZGUudjEuUmVhZEZpbGVSZXF1ZXN0GiEudHJpemFuby5ub2RlLnYxLlJlYWRGaWxlUmVzcG9uc2USUgoJV3JpdGVGaWxlEiEudHJpemFuby5ub2RlLnYxLldyaXRlRmlsZVJlcXVlc3QaIi50cml6YW5vLm5vZGUudjEuV3JpdGVGaWxlUmVzcG9uc2USWAoLU2VhcmNoRmlsZXMSIy50cml6YW5vLm5vZGUudjEuU2VhcmNoRmlsZXNSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLlNlYXJjaEZpbGVzUmVzcG9uc2USXgoNU2VhcmNoQ29udGVudBIlLnRyaXphbm8ubm9kZS52MS5TZWFyY2hDb250ZW50UmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5TZWFyY2hDb250ZW50UmVzcG9uc2USZwoQUmVhZEV4dGVybmFsRmlsZRIoLnRyaXphbm8ubm9kZS52MS5SZWFkRXh0ZXJuYWxGaWxlUmVxdWVzdBopLnRyaXphbm8ubm9kZS52MS5SZWFkRXh0ZXJuYWxGaWxlUmVzcG9uc2USagoRV3JpdGVFeHRlcm5hbEZpbGUSKS50cml6YW5vLm5vZGUudjEuV3JpdGVFeHRlcm5hbEZpbGVSZXF1ZXN0GioudHJpemFuby5ub2RlLnYxLldyaXRlRXh0ZXJuYWxGaWxlUmVzcG9uc2VCvgEKE2NvbS50cml6YW5vLm5vZGUudjFCCUZpbGVQcm90b1ABWj5naXRodWIuY29tLzFtb2xjaHVhbi90cml6YW5vL3NlcnZlci9nZW4vdHJpemFuby9ub2RlL3YxO25vZGV2MaICA1ROWKoCD1RyaXphbm8uTm9kZS5WMcoCD1RyaXphbm9cTm9kZVxWMeICG1RyaXphbm9cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEVRyaXphbm86Ok5vZGU6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Chp0cml6YW5vL25vZGUvdjEvZmlsZS5wcm90bxIPdHJpemFuby5ub2RlLnYxIowBCghGaWxlSW5mbxIMCgRwYXRoGAEgASgJEhEKCWRpcmVjdG9yeRgCIAEoCBIMCgRzaXplGAMgASgDEi8KC21vZGlmeV90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdzeW1saW5rGAUgASgIEg8KB2lnbm9yZWQYBiABKAgiNwoUTGlzdERpcmVjdG9yeVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEgwKBHBhdGgYAiABKAkihAEKFUxpc3REaXJlY3RvcnlSZXNwb25zZRIsCglkaXJlY3RvcnkYASABKAsyGS50cml6YW5vLm5vZGUudjEuRmlsZUluZm8SKgoHZW50cmllcxgCIAMoCzIZLnRyaXphbm8ubm9kZS52MS5GaWxlSW5mbxIRCgl0cnVuY2F0ZWQYAyABKAgiRAoPUmVhZEZpbGVSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIMCgRwYXRoGAIgASgJEhAKCGVuY29kaW5nGAMgASgJIrABChBSZWFkRmlsZVJlc3BvbnNlEicKBGZpbGUYASABKAsyGS50cml6YW5vLm5vZGUudjEuRmlsZUluZm8SEQoJbWltZV90eXBlGAIgASgJEgwKBHRleHQYAyABKAkSDgoGYmluYXJ5GAQgASgIEhEKCXRydW5jYXRlZBgFIAEoCBIOCgZzaGEyNTYYBiABKAkSEAoIZW5jb2RpbmcYByABKAkSDQoFbG9zc3kYCCABKAgiewoQV3JpdGVGaWxlUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCRIMCgR0ZXh0GAMgASgJEhcKD2V4cGVjdGVkX3NoYTI1NhgEIAEoCRINCgVmb3JjZRgFIAEoCBIQCghlbmNvZGluZxgGIAEoCSJMChFXcml0ZUZpbGVSZXNwb25zZRInCgRmaWxlGAEgASgLMhkudHJpemFuby5ub2RlLnYxLkZpbGVJbmZvEg4KBnNoYTI1NhgCIAEoCSInChdSZWFkRXh0ZXJuYWxGaWxlUmVxdWVzdBIMCgRwYXRoGAEgASgJIoQBChhSZWFkRXh0ZXJuYWxGaWxlUmVzcG9uc2USJwoEZmlsZRgBIAEoCzIZLnRyaXphbm8ubm9kZS52MS5GaWxlSW5mbxIRCgltaW1lX3R5cGUYAiABKAkSDAoEdGV4dBgDIAEoCRIOCgZiaW5hcnkYBCABKAgSDgoGc2hhMjU2GAUgASgJIk8KGFdyaXRlRXh0ZXJuYWxGaWxlUmVxdWVzdBIMCgRwYXRoGAEgASgJEgwKBHRleHQYAiABKAkSFwoPZXhwZWN0ZWRfc2hhMjU2GAMgASgJIlQKGVdyaXRlRXh0ZXJuYWxGaWxlUmVzcG9uc2USJwoEZmlsZRgBIAEoCzIZLnRyaXphbm8ubm9kZS52MS5GaWxlSW5mbxIOCgZzaGEyNTYYAiABKAkiRQoSU2VhcmNoRmlsZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVxdWVyeRgCIAEoCRINCgVsaW1pdBgDIAEoBSJCChNTZWFyY2hGaWxlc1Jlc3BvbnNlEisKB21hdGNoZXMYASADKAsyGi50cml6YW5vLm5vZGUudjEuRmlsZU1hdGNoIj8KCUZpbGVNYXRjaBIMCgRwYXRoGAEgASgJEhEKCWRpcmVjdG9yeRgCIAEoCBIRCglwb3NpdGlvbnMYAyADKAUitAEKFFNlYXJjaENvbnRlbnRSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVxdWVyeRgCIAEoCRINCgVyZWdleBgDIAEoCBIWCg5jYXNlX3NlbnNpdGl2ZRgEIAEoCBISCgp3aG9sZV93b3JkGAUgASgIEhQKDGluY2x1ZGVfZ2xvYhgGIAEoCRIUCgxleGNsdWRlX2dsb2IYByABKAkSEwoLbWF4X21hdGNoZXMYCCABKAUiXQoVU2VhcmNoQ29udGVudFJlc3BvbnNlEjEKBWZpbGVzGAEgAygLMiIudHJpemFuby5ub2RlLnYxLkNvbnRlbnRNYXRjaEdyb3VwEhEKCXRydW5jYXRlZBgCIAEoCCJOChFDb250ZW50TWF0Y2hHcm91cBIMCgRwYXRoGAEgASgJEisKB21hdGNoZXMYAiADKAsyGi50cml6YW5vLm5vZGUudjEuTGluZU1hdGNoIlIKCUxpbmVNYXRjaBIMCgRsaW5lGAEgASgFEgwKBHRleHQYAiABKAkSKQoGcmFuZ2VzGAMgAygLMhkudHJpemFuby5ub2RlLnYxLkludFJhbmdlIiYKCEludFJhbmdlEg0KBXN0YXJ0GAEgASgFEgsKA2VuZBgCIAEoBSJGChFSZW5hbWVGaWxlUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCRIQCghuZXdfbmFtZRgDIAEoCSIiChJSZW5hbWVGaWxlUmVzcG9uc2USDAoEcGF0aBgBIAEoCSJGChBNb3ZlRmlsZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVwYXRocxgCIAMoCRIQCghkZXN0X2RpchgDIAEoCSIiChFNb3ZlRmlsZXNSZXNwb25zZRINCgVwYXRocxgBIAMoCSJGChBDb3B5RmlsZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVwYXRocxgCIAMoCRIQCghkZXN0X2RpchgDIAEoCSIiChFDb3B5RmlsZXNSZXNwb25zZRINCgVwYXRocxgBIAMoCSI1ChFDb3VudEZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcGF0aHMYAiADKAkiOwoSQ291bnRGaWxlc1Jlc3BvbnNlEg0KBWl0ZW1zGAEgASgFEhYKDnJldGVudGlvbl9kYXlzGAIgASgFIkYKEkRlbGV0ZUZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcGF0aHMYAiADKAkSDgoGZGV2aWNlGAMgASgJIiIKE0RlbGV0ZUZpbGVzUmVzcG9uc2USCwoDaWRzGAEgAygJIqoBCgpUcmFzaEVudHJ5EgoKAmlkGAEgASgJEhEKCXdvcmtzcGFjZRgCIAEoCRIMCgRwYXRoGAMgASgJEi8KC2RlbGV0ZV90aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIOCgZkZXZpY2UYBSABKAkSEQoJZGlyZWN0b3J5GAYgASgIEgwKBHNpemUYByABKAMSDQoFaXRlbXMYCCABKAUiJQoQTGlzdFRyYXNoUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkibQoRTGlzdFRyYXNoUmVzcG9uc2USLAoHZW50cmllcxgBIAMoCzIbLnRyaXphbm8ubm9kZS52MS5UcmFzaEVudHJ5EhIKCnRvdGFsX3NpemUYAiABKAMSFgoOcmV0ZW50aW9uX2RheXMYAyABKAUiIgoTUmVzdG9yZUZpbGVzUmVxdWVzdBILCgNpZHMYASADKAkidgoUUmVzdG9yZUZpbGVzUmVzcG9uc2USLwoIcmVzdG9yZWQYASADKAsyHS50cml6YW5vLm5vZGUudjEuUmVzdG9yZWRGaWxlEi0KB3NraXBwZWQYAiADKAsyHC50cml6YW5vLm5vZGUudjEuU2tpcHBlZEZpbGUiOwoMUmVzdG9yZWRGaWxlEgoKAmlkGAEgASgJEhEKCXdvcmtzcGFjZRgCIAEoCRIMCgRwYXRoGAMgASgJIkoKC1NraXBwZWRGaWxlEgoKAmlkGAEgASgJEhEKCXdvcmtzcGFjZRgCIAEoCRIMCgRwYXRoGAMgASgJEg4KBnJlYXNvbhgEIAEoCSIzChFFbXB0eVRyYXNoUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSCwoDaWRzGAIgAygJIiUKEkVtcHR5VHJhc2hSZXNwb25zZRIPCgdyZW1vdmVkGAEgASgFMtkKCgtGaWxlU2VydmljZRJeCg1MaXN0RGlyZWN0b3J5EiUudHJpemFuby5ub2RlLnYxLkxpc3REaXJlY3RvcnlSZXF1ZXN0GiYudHJpemFuby5ub2RlLnYxLkxpc3REaXJlY3RvcnlSZXNwb25zZRJPCghSZWFkRmlsZRIgLnRyaXphbm8ubm9kZS52MS5SZWFkRmlsZVJlcXVlc3QaIS50cml6YW5vLm5vZGUudjEuUmVhZEZpbGVSZXNwb25zZRJSCglXcml0ZUZpbGUSIS50cml6YW5vLm5vZGUudjEuV3JpdGVGaWxlUmVxdWVzdBoiLnRyaXphbm8ubm9kZS52MS5Xcml0ZUZpbGVSZXNwb25zZRJYCgtTZWFyY2hGaWxlcxIjLnRyaXphbm8ubm9kZS52MS5TZWFyY2hGaWxlc1JlcXVlc3QaJC50cml6YW5vLm5vZGUudjEuU2VhcmNoRmlsZXNSZXNwb25zZRJeCg1TZWFyY2hDb250ZW50EiUudHJpemFuby5ub2RlLnYxLlNlYXJjaENvbnRlbnRSZXF1ZXN0GiYudHJpemFuby5ub2RlLnYxLlNlYXJjaENvbnRlbnRSZXNwb25zZRJnChBSZWFkRXh0ZXJuYWxGaWxlEigudHJpemFuby5ub2RlLnYxLlJlYWRFeHRlcm5hbEZpbGVSZXF1ZXN0GikudHJpemFuby5ub2RlLnYxLlJlYWRFeHRlcm5hbEZpbGVSZXNwb25zZRJqChFXcml0ZUV4dGVybmFsRmlsZRIpLnRyaXphbm8ubm9kZS52MS5Xcml0ZUV4dGVybmFsRmlsZVJlcXVlc3QaKi50cml6YW5vLm5vZGUudjEuV3JpdGVFeHRlcm5hbEZpbGVSZXNwb25zZRJVCgpSZW5hbWVGaWxlEiIudHJpemFuby5ub2RlLnYxLlJlbmFtZUZpbGVSZXF1ZXN0GiMudHJpemFuby5ub2RlLnYxLlJlbmFtZUZpbGVSZXNwb25zZRJSCglNb3ZlRmlsZXMSIS50cml6YW5vLm5vZGUudjEuTW92ZUZpbGVzUmVxdWVzdBoiLnRyaXphbm8ubm9kZS52MS5Nb3ZlRmlsZXNSZXNwb25zZRJSCglDb3B5RmlsZXMSIS50cml6YW5vLm5vZGUudjEuQ29weUZpbGVzUmVxdWVzdBoiLnRyaXphbm8ubm9kZS52MS5Db3B5RmlsZXNSZXNwb25zZRJVCgpDb3VudEZpbGVzEiIudHJpemFuby5ub2RlLnYxLkNvdW50RmlsZXNSZXF1ZXN0GiMudHJpemFuby5ub2RlLnYxLkNvdW50RmlsZXNSZXNwb25zZRJYCgtEZWxldGVGaWxlcxIjLnRyaXphbm8ubm9kZS52MS5EZWxldGVGaWxlc1JlcXVlc3QaJC50cml6YW5vLm5vZGUudjEuRGVsZXRlRmlsZXNSZXNwb25zZRJSCglMaXN0VHJhc2gSIS50cml6YW5vLm5vZGUudjEuTGlzdFRyYXNoUmVxdWVzdBoiLnRyaXphbm8ubm9kZS52MS5MaXN0VHJhc2hSZXNwb25zZRJbCgxSZXN0b3JlRmlsZXMSJC50cml6YW5vLm5vZGUudjEuUmVzdG9yZUZpbGVzUmVxdWVzdBolLnRyaXphbm8ubm9kZS52MS5SZXN0b3JlRmlsZXNSZXNwb25zZRJVCgpFbXB0eVRyYXNoEiIudHJpemFuby5ub2RlLnYxLkVtcHR5VHJhc2hSZXF1ZXN0GiMudHJpemFuby5ub2RlLnYxLkVtcHR5VHJhc2hSZXNwb25zZUK+AQoTY29tLnRyaXphbm8ubm9kZS52MUIJRmlsZVByb3RvUAFaPmdpdGh1Yi5jb20vMW1vbGNodWFuL3RyaXphbm8vc2VydmVyL2dlbi90cml6YW5vL25vZGUvdjE7bm9kZXYxogIDVE5YqgIPVHJpemFuby5Ob2RlLlYxygIPVHJpemFub1xOb2RlXFYx4gIbVHJpemFub1xOb2RlXFYxXEdQQk1ldGFkYXRh6gIRVHJpemFubzo6Tm9kZTo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message trizano.node.v1.FileInfo
@@ -652,6 +652,499 @@ export const IntRangeSchema: GenMessage<IntRange> = /*@__PURE__*/
   messageDesc(file_trizano_node_v1_file, 18);
 
 /**
+ * @generated from message trizano.node.v1.RenameFileRequest
+ */
+export type RenameFileRequest = Message<"trizano.node.v1.RenameFileRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: string path = 2;
+   */
+  path: string;
+
+  /**
+   * The new name, one path segment.
+   *
+   * @generated from field: string new_name = 3;
+   */
+  newName: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.RenameFileRequest.
+ * Use `create(RenameFileRequestSchema)` to create a new message.
+ */
+export const RenameFileRequestSchema: GenMessage<RenameFileRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 19);
+
+/**
+ * @generated from message trizano.node.v1.RenameFileResponse
+ */
+export type RenameFileResponse = Message<"trizano.node.v1.RenameFileResponse"> & {
+  /**
+   * Where the file is now, relative to the workspace.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.RenameFileResponse.
+ * Use `create(RenameFileResponseSchema)` to create a new message.
+ */
+export const RenameFileResponseSchema: GenMessage<RenameFileResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 20);
+
+/**
+ * @generated from message trizano.node.v1.MoveFilesRequest
+ */
+export type MoveFilesRequest = Message<"trizano.node.v1.MoveFilesRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: repeated string paths = 2;
+   */
+  paths: string[];
+
+  /**
+   * The directory they go to; the workspace itself when empty.
+   *
+   * @generated from field: string dest_dir = 3;
+   */
+  destDir: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.MoveFilesRequest.
+ * Use `create(MoveFilesRequestSchema)` to create a new message.
+ */
+export const MoveFilesRequestSchema: GenMessage<MoveFilesRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 21);
+
+/**
+ * @generated from message trizano.node.v1.MoveFilesResponse
+ */
+export type MoveFilesResponse = Message<"trizano.node.v1.MoveFilesResponse"> & {
+  /**
+   * Where each of the request's paths is now, in its order.
+   *
+   * @generated from field: repeated string paths = 1;
+   */
+  paths: string[];
+};
+
+/**
+ * Describes the message trizano.node.v1.MoveFilesResponse.
+ * Use `create(MoveFilesResponseSchema)` to create a new message.
+ */
+export const MoveFilesResponseSchema: GenMessage<MoveFilesResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 22);
+
+/**
+ * @generated from message trizano.node.v1.CopyFilesRequest
+ */
+export type CopyFilesRequest = Message<"trizano.node.v1.CopyFilesRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: repeated string paths = 2;
+   */
+  paths: string[];
+
+  /**
+   * The directory the copies go to; the workspace itself when empty.
+   *
+   * @generated from field: string dest_dir = 3;
+   */
+  destDir: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.CopyFilesRequest.
+ * Use `create(CopyFilesRequestSchema)` to create a new message.
+ */
+export const CopyFilesRequestSchema: GenMessage<CopyFilesRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 23);
+
+/**
+ * @generated from message trizano.node.v1.CopyFilesResponse
+ */
+export type CopyFilesResponse = Message<"trizano.node.v1.CopyFilesResponse"> & {
+  /**
+   * Where each of the request's copies is, in its order.
+   *
+   * @generated from field: repeated string paths = 1;
+   */
+  paths: string[];
+};
+
+/**
+ * Describes the message trizano.node.v1.CopyFilesResponse.
+ * Use `create(CopyFilesResponseSchema)` to create a new message.
+ */
+export const CopyFilesResponseSchema: GenMessage<CopyFilesResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 24);
+
+/**
+ * @generated from message trizano.node.v1.CountFilesRequest
+ */
+export type CountFilesRequest = Message<"trizano.node.v1.CountFilesRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: repeated string paths = 2;
+   */
+  paths: string[];
+};
+
+/**
+ * Describes the message trizano.node.v1.CountFilesRequest.
+ * Use `create(CountFilesRequestSchema)` to create a new message.
+ */
+export const CountFilesRequestSchema: GenMessage<CountFilesRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 25);
+
+/**
+ * @generated from message trizano.node.v1.CountFilesResponse
+ */
+export type CountFilesResponse = Message<"trizano.node.v1.CountFilesResponse"> & {
+  /**
+   * How many files and directories lie inside the directories among paths,
+   * not counting paths themselves.
+   *
+   * @generated from field: int32 items = 1;
+   */
+  items: number;
+
+  /**
+   * How many days the trash keeps what DeleteFiles deletes.
+   *
+   * @generated from field: int32 retention_days = 2;
+   */
+  retentionDays: number;
+};
+
+/**
+ * Describes the message trizano.node.v1.CountFilesResponse.
+ * Use `create(CountFilesResponseSchema)` to create a new message.
+ */
+export const CountFilesResponseSchema: GenMessage<CountFilesResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 26);
+
+/**
+ * @generated from message trizano.node.v1.DeleteFilesRequest
+ */
+export type DeleteFilesRequest = Message<"trizano.node.v1.DeleteFilesRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: repeated string paths = 2;
+   */
+  paths: string[];
+
+  /**
+   * Names the device deleting, for the trash list. Empty when unknown.
+   *
+   * @generated from field: string device = 3;
+   */
+  device: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.DeleteFilesRequest.
+ * Use `create(DeleteFilesRequestSchema)` to create a new message.
+ */
+export const DeleteFilesRequestSchema: GenMessage<DeleteFilesRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 27);
+
+/**
+ * @generated from message trizano.node.v1.DeleteFilesResponse
+ */
+export type DeleteFilesResponse = Message<"trizano.node.v1.DeleteFilesResponse"> & {
+  /**
+   * The trash entry of each of the request's paths, in its order.
+   *
+   * @generated from field: repeated string ids = 1;
+   */
+  ids: string[];
+};
+
+/**
+ * Describes the message trizano.node.v1.DeleteFilesResponse.
+ * Use `create(DeleteFilesResponseSchema)` to create a new message.
+ */
+export const DeleteFilesResponseSchema: GenMessage<DeleteFilesResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 28);
+
+/**
+ * @generated from message trizano.node.v1.TrashEntry
+ */
+export type TrashEntry = Message<"trizano.node.v1.TrashEntry"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string workspace = 2;
+   */
+  workspace: string;
+
+  /**
+   * Where it was deleted from, relative to the workspace.
+   *
+   * @generated from field: string path = 3;
+   */
+  path: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp delete_time = 4;
+   */
+  deleteTime?: Timestamp | undefined;
+
+  /**
+   * @generated from field: string device = 5;
+   */
+  device: string;
+
+  /**
+   * @generated from field: bool directory = 6;
+   */
+  directory: boolean;
+
+  /**
+   * Bytes of the file, or of all the files in the directory.
+   *
+   * @generated from field: int64 size = 7;
+   */
+  size: bigint;
+
+  /**
+   * For a directory, how many files and directories it held, not counting
+   * itself.
+   *
+   * @generated from field: int32 items = 8;
+   */
+  items: number;
+};
+
+/**
+ * Describes the message trizano.node.v1.TrashEntry.
+ * Use `create(TrashEntrySchema)` to create a new message.
+ */
+export const TrashEntrySchema: GenMessage<TrashEntry> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 29);
+
+/**
+ * @generated from message trizano.node.v1.ListTrashRequest
+ */
+export type ListTrashRequest = Message<"trizano.node.v1.ListTrashRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.ListTrashRequest.
+ * Use `create(ListTrashRequestSchema)` to create a new message.
+ */
+export const ListTrashRequestSchema: GenMessage<ListTrashRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 30);
+
+/**
+ * @generated from message trizano.node.v1.ListTrashResponse
+ */
+export type ListTrashResponse = Message<"trizano.node.v1.ListTrashResponse"> & {
+  /**
+   * @generated from field: repeated trizano.node.v1.TrashEntry entries = 1;
+   */
+  entries: TrashEntry[];
+
+  /**
+   * Bytes the entries listed take up.
+   *
+   * @generated from field: int64 total_size = 2;
+   */
+  totalSize: bigint;
+
+  /**
+   * How many days the trash keeps its entries.
+   *
+   * @generated from field: int32 retention_days = 3;
+   */
+  retentionDays: number;
+};
+
+/**
+ * Describes the message trizano.node.v1.ListTrashResponse.
+ * Use `create(ListTrashResponseSchema)` to create a new message.
+ */
+export const ListTrashResponseSchema: GenMessage<ListTrashResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 31);
+
+/**
+ * @generated from message trizano.node.v1.RestoreFilesRequest
+ */
+export type RestoreFilesRequest = Message<"trizano.node.v1.RestoreFilesRequest"> & {
+  /**
+   * @generated from field: repeated string ids = 1;
+   */
+  ids: string[];
+};
+
+/**
+ * Describes the message trizano.node.v1.RestoreFilesRequest.
+ * Use `create(RestoreFilesRequestSchema)` to create a new message.
+ */
+export const RestoreFilesRequestSchema: GenMessage<RestoreFilesRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 32);
+
+/**
+ * @generated from message trizano.node.v1.RestoreFilesResponse
+ */
+export type RestoreFilesResponse = Message<"trizano.node.v1.RestoreFilesResponse"> & {
+  /**
+   * Where each restored entry is, relative to its workspace.
+   *
+   * @generated from field: repeated trizano.node.v1.RestoredFile restored = 1;
+   */
+  restored: RestoredFile[];
+
+  /**
+   * @generated from field: repeated trizano.node.v1.SkippedFile skipped = 2;
+   */
+  skipped: SkippedFile[];
+};
+
+/**
+ * Describes the message trizano.node.v1.RestoreFilesResponse.
+ * Use `create(RestoreFilesResponseSchema)` to create a new message.
+ */
+export const RestoreFilesResponseSchema: GenMessage<RestoreFilesResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 33);
+
+/**
+ * @generated from message trizano.node.v1.RestoredFile
+ */
+export type RestoredFile = Message<"trizano.node.v1.RestoredFile"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string workspace = 2;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: string path = 3;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.RestoredFile.
+ * Use `create(RestoredFileSchema)` to create a new message.
+ */
+export const RestoredFileSchema: GenMessage<RestoredFile> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 34);
+
+/**
+ * @generated from message trizano.node.v1.SkippedFile
+ */
+export type SkippedFile = Message<"trizano.node.v1.SkippedFile"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string workspace = 2;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: string path = 3;
+   */
+  path: string;
+
+  /**
+   * Why, in words for the user: its place is taken, or its workspace is gone.
+   *
+   * @generated from field: string reason = 4;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.SkippedFile.
+ * Use `create(SkippedFileSchema)` to create a new message.
+ */
+export const SkippedFileSchema: GenMessage<SkippedFile> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 35);
+
+/**
+ * @generated from message trizano.node.v1.EmptyTrashRequest
+ */
+export type EmptyTrashRequest = Message<"trizano.node.v1.EmptyTrashRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * Only these entries; the whole trash of the workspace when empty.
+   *
+   * @generated from field: repeated string ids = 2;
+   */
+  ids: string[];
+};
+
+/**
+ * Describes the message trizano.node.v1.EmptyTrashRequest.
+ * Use `create(EmptyTrashRequestSchema)` to create a new message.
+ */
+export const EmptyTrashRequestSchema: GenMessage<EmptyTrashRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 36);
+
+/**
+ * @generated from message trizano.node.v1.EmptyTrashResponse
+ */
+export type EmptyTrashResponse = Message<"trizano.node.v1.EmptyTrashResponse"> & {
+  /**
+   * How many entries were removed.
+   *
+   * @generated from field: int32 removed = 1;
+   */
+  removed: number;
+};
+
+/**
+ * Describes the message trizano.node.v1.EmptyTrashResponse.
+ * Use `create(EmptyTrashResponseSchema)` to create a new message.
+ */
+export const EmptyTrashResponseSchema: GenMessage<EmptyTrashResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_file, 37);
+
+/**
  * FileService reads the files of workspaces. A path is relative to the
  * workspace's directory, slash-separated, or absolute inside it; no path may
  * leave the workspace, also not through a symlink. Responses give paths
@@ -742,6 +1235,95 @@ export const FileService: GenService<{
     methodKind: "unary";
     input: typeof WriteExternalFileRequestSchema;
     output: typeof WriteExternalFileResponseSchema;
+  },
+  /**
+   * Renames a file or directory of a workspace within its directory. A name
+   * already taken is ALREADY_EXISTS; nothing is overwritten. A symlink is
+   * renamed itself, not what it leads to.
+   *
+   * @generated from rpc trizano.node.v1.FileService.RenameFile
+   */
+  renameFile: {
+    methodKind: "unary";
+    input: typeof RenameFileRequestSchema;
+    output: typeof RenameFileResponseSchema;
+  },
+  /**
+   * Moves files and directories into a directory of the same workspace. One
+   * whose name is taken there makes the whole request ALREADY_EXISTS before
+   * anything moves; a directory into itself is INVALID_ARGUMENT.
+   *
+   * @generated from rpc trizano.node.v1.FileService.MoveFiles
+   */
+  moveFiles: {
+    methodKind: "unary";
+    input: typeof MoveFilesRequestSchema;
+    output: typeof MoveFilesResponseSchema;
+  },
+  /**
+   * Copies files and directories into a directory of the same workspace, as
+   * "name copy.ext", "name copy 2.ext" when the name is taken there.
+   *
+   * @generated from rpc trizano.node.v1.FileService.CopyFiles
+   */
+  copyFiles: {
+    methodKind: "unary";
+    input: typeof CopyFilesRequestSchema;
+    output: typeof CopyFilesResponseSchema;
+  },
+  /**
+   * Tells what deleting paths would take along, and for how long it can be
+   * undone.
+   *
+   * @generated from rpc trizano.node.v1.FileService.CountFiles
+   */
+  countFiles: {
+    methodKind: "unary";
+    input: typeof CountFilesRequestSchema;
+    output: typeof CountFilesResponseSchema;
+  },
+  /**
+   * Deletes files and directories of a workspace into the node's trash, where
+   * they stay for NodeSettings.trash_retention_days. Any client can restore
+   * them.
+   *
+   * @generated from rpc trizano.node.v1.FileService.DeleteFiles
+   */
+  deleteFiles: {
+    methodKind: "unary";
+    input: typeof DeleteFilesRequestSchema;
+    output: typeof DeleteFilesResponseSchema;
+  },
+  /**
+   * Lists what a workspace's trash holds, newest first.
+   *
+   * @generated from rpc trizano.node.v1.FileService.ListTrash
+   */
+  listTrash: {
+    methodKind: "unary";
+    input: typeof ListTrashRequestSchema;
+    output: typeof ListTrashResponseSchema;
+  },
+  /**
+   * Puts trashed entries back where they were deleted from. One whose place
+   * is taken is skipped and said so; nothing is overwritten.
+   *
+   * @generated from rpc trizano.node.v1.FileService.RestoreFiles
+   */
+  restoreFiles: {
+    methodKind: "unary";
+    input: typeof RestoreFilesRequestSchema;
+    output: typeof RestoreFilesResponseSchema;
+  },
+  /**
+   * Removes trashed entries for good.
+   *
+   * @generated from rpc trizano.node.v1.FileService.EmptyTrash
+   */
+  emptyTrash: {
+    methodKind: "unary";
+    input: typeof EmptyTrashRequestSchema;
+    output: typeof EmptyTrashResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_trizano_node_v1_file, 0);
