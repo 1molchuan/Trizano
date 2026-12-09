@@ -48,9 +48,12 @@ package composer
 //     208.                                                        TestHeight
 // 23. The placeholder says what Enter does as the session runs or not, and
 //     goes as text comes.                                         TestPlaceholder
-// 24. A finger scrolling long text leaves the caret where it was.
+// 24. While an input method composes in the empty input, the placeholder
+//     makes way for it, and comes back as the composition goes empty.
+//     TestPlaceholderMakesWayForComposing
+// 25. A finger scrolling long text leaves the caret where it was.
 //     TestFingerScroll
-// 25. An attached image opens large, until its close button.
+// 26. An attached image opens large, until its close button.
 //     TestAttachedImageOpensLarge
 
 import (
@@ -737,6 +740,37 @@ func TestPlaceholder(t *testing.T) {
 	h.tt.Type("x")
 	if h.tt.HasText("继续输入（回车排队，Alt+Enter 立即插话）") {
 		t.Fatal("the placeholder stays over text")
+	}
+}
+
+func TestPlaceholderMakesWayForComposing(t *testing.T) {
+	h := setup(t, 800, nil)
+	h.focus(t)
+	shown := func() bool {
+		h.tt.Frame()
+		return h.tt.HasText("继续对话")
+	}
+	if !shown() {
+		t.Fatal("no placeholder")
+	}
+	// A browser tells of the composition as it starts and ends.
+	h.tt.Compose("hiq y", 5)
+	if shown() {
+		t.Fatal("the placeholder shows over the composition")
+	}
+	h.tt.Compose("", 0)
+	if !shown() {
+		t.Fatal("the placeholder stays away after the composition went")
+	}
+	// A desktop's input method composes in the editor itself.
+	in := h.tt.TextInputState().Client
+	in.SetMarkedText(nil, "ni", ui.TextInputRange{Start: 2, End: 2})
+	if shown() {
+		t.Fatal("the placeholder shows over a desktop's composition")
+	}
+	in.ReplaceText(nil, "你")
+	if shown() || h.text() != "你" {
+		t.Fatalf("committed %q", h.text())
 	}
 }
 

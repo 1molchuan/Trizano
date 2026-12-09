@@ -277,6 +277,13 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 	})
 
 	over := ui.NewSignal("")
+	// composing says an input method composes in the empty input, which
+	// the placeholder makes way for. MyGo 1.0.0-beta.6 tells it of no rich
+	// text editor: the first paragraph laid out with text while the draft
+	// is empty holds the composition (Spans below), and a browser tells
+	// of it ending (ObserveInput); a desktop does not, and the text or
+	// the focus changing is when it ends there.
+	composing := ui.NewSignal(false)
 	topped := func() bool { return slots.Attached != nil || k.editing() || k.prompt.kind.Get() != noPrompt }
 	ui.Column().Style(column).Disabled(k.off).Children(func() {
 		ui.Show(func() bool { return k.armed.Get() || k.running.Get() && k.stops.Get() > 0 }, func() {
@@ -318,14 +325,26 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 						Label: "消息", FontSize: fontSize, LineHeight: float32(lineHeight) / fontSize, NoMarkdown: true,
 						OnKey:     func(key ui.Key, mods ui.Modifiers) bool { return k.key(key, mods, set) },
 						OnCommand: k.command, Menu: k.contextMenu,
+						Spans: func(p int, _ richtext.ParagraphStyle, _ []ui.Span) []ui.Span {
+							if p == 0 && k.raw.Peek().text == "" {
+								k.c.Post(func() { composing.Set(true) })
+							}
+							// None: the paragraph is drawn as it is.
+							return nil
+						},
 					}).Style(s.Width(s.Fill), s.MinHeight(minHeight))
+					ui.Watch(func() bool { return k.raw.Get().text == "" && k.ed.Focused() }, func(empty, _ bool) {
+						if !empty {
+							composing.Set(false)
+						}
+					})
 					inputs[k.scopeKey] = k
 					ui.OnCleanup(func() {
 						if inputs[k.scopeKey] == k {
 							delete(inputs, k.scopeKey)
 						}
 					})
-					ui.Text(k.placeholder).Style(placeholder).PassThrough(true).Hidden(func() bool { return k.raw.Get().text != "" })
+					ui.Text(k.placeholder).Style(placeholder).PassThrough(true).Hidden(func() bool { return k.raw.Get().text != "" || composing.Get() })
 				})
 			})
 			k.footer(slots, set)
@@ -335,7 +354,7 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 		// handler reaches the composer only while it shows.
 		fingers := k.fingers(touch)
 		ui.OnCleanup(func() { fingers = nil })
-		frame.ObserveInput(observe(touch)).OnTouch(func(t ui.Touch) { fingers(t) }).
+		frame.ObserveInput(observe(touch, composing)).OnTouch(func(t ui.Touch) { fingers(t) }).
 			OnFileDragOver(func(in bool) { over.Set(dropWords(in, "松开以添加图片或文件")) }).
 			OnFileDrop(func(paths []string) {
 				over.Set("")
@@ -562,11 +581,15 @@ func (k *composer) insertAtCaret(snippet string) {
 	k.ed.Focus()
 }
 
-// observe tells a finger from a pointer, the pointer used last.
-func observe(touch *ui.Signal[bool]) func(ui.InputEvent) {
+// observe tells a finger from a pointer, the pointer used last, and hears
+// a browser's input method stop composing.
+func observe(touch, composing *ui.Signal[bool]) func(ui.InputEvent) {
 	return func(ev ui.InputEvent) {
-		if ev.Kind == ui.InputPointerDown {
+		switch {
+		case ev.Kind == ui.InputPointerDown:
 			touch.Set(ev.Pointer == ui.PointerTouch)
+		case ev.Kind == ui.InputCompose && ev.Text == "":
+			composing.Set(false)
 		}
 	}
 }
