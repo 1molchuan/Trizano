@@ -5,7 +5,7 @@
 // window's view with its theme, its local storage, and the hub it signs in
 // to or the screen that pairs with one; what a desktop program must do
 // before its window (the scheme its web views load from, the subcommand that
-// renders diagrams); and what it follows of the model (the sessions that
+// typesets formulas); and what it follows of the model (the sessions that
 // wait, for its tray).
 //
 // A browser has none of it: the browser build reaches the hub as the page does,

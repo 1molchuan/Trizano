@@ -5,10 +5,32 @@ import (
 	"strconv"
 	"sync"
 	"syscall/js"
+
+	"github.com/1molchuan/trizano/native/app/theme"
 )
 
 // mermaidScript is mermaid's build, beside the page (web/build.sh copies it).
 const mermaidScript = "vendor/mermaid.min.js"
+
+// mermaidConfig is mermaid's configuration but the theme, as the web's
+// MermaidBlock sets it, with labels as SVG text, measured in the font MyGo
+// draws them in.
+var mermaidConfig = map[string]any{
+	"startOnLoad": false, "securityLevel": "strict", "suppressErrorRendering": true,
+	"htmlLabels": false, "fontFamily": theme.Font,
+}
+
+// configOf is mermaid's configuration in the light or the dark theme.
+func configOf(dark bool) map[string]any {
+	cfg := map[string]any{"theme": "default"}
+	if dark {
+		cfg["theme"] = "dark"
+	}
+	for k, v := range mermaidConfig {
+		cfg[k] = v
+	}
+	return cfg
+}
 
 // loader is the page's mermaid: its script, loaded once as the first diagram
 // asks for it, and the diagrams it rendered. It renders one at a time: the
@@ -52,7 +74,7 @@ func loadScript(src string) error {
 }
 
 // render renders a diagram with the page's mermaid.
-var render = func(code string, dark bool) (string, error) {
+var render = func(code string, l mermaidLook) (string, error) {
 	loader.Lock()
 	defer loader.Unlock()
 	if !loader.loaded {
@@ -62,7 +84,7 @@ var render = func(code string, dark bool) (string, error) {
 		loader.loaded = true
 	}
 	m := js.Global().Get("mermaid")
-	m.Call("initialize", configOf(dark))
+	m.Call("initialize", configOf(l.dark))
 	loader.n++
 	id := "mmd-" + strconv.Itoa(loader.n)
 	res, err := await(m.Call("render", id, code))

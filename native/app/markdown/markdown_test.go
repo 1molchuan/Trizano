@@ -565,18 +565,26 @@ func TestLightboxNarrowHidesWords(t *testing.T) {
 func fakeRender(t *testing.T) *[]string {
 	var got []string
 	old := render
-	render = func(code string, dark bool) (string, error) {
-		got = append(got, themeName(dark)+" "+strings.TrimSpace(code))
+	render = func(code string, l mermaidLook) (string, error) {
+		got = append(got, themeName(l.dark)+" "+strings.TrimSpace(code))
 		if strings.Contains(code, "broken") {
 			return "", errors.New("Parse error on line 1")
 		}
 		return `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100"/></svg>`, nil
 	}
 	diagrams.Lock()
-	diagrams.m = map[[32]byte]*diagram{}
+	diagrams.m = map[drawn]*diagram{}
 	diagrams.Unlock()
 	t.Cleanup(func() { render = old })
 	return &got
+}
+
+// themeName is how the tests tell the light look from the dark.
+func themeName(dark bool) string {
+	if dark {
+		return "dark"
+	}
+	return "light"
 }
 
 func TestMermaidDrawsOnceClosed(t *testing.T) {
