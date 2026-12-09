@@ -1,0 +1,144 @@
+//go:build !js
+
+// Package diag writes the memory report the command palette's "导出内存报告"
+// asks for: what the Go runtime holds, what the system says the process
+// holds, what the window has open, and a heap profile, in a folder of the
+// app's data. It is for a person's machine, where the numbers a developer
+// cannot see come from; a browser has none of it.
+package diag
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"runtime/metrics"
+	"runtime/pprof"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Dir is the folder reports go into, set by the program that has a data
+// directory; empty for one that has none, which then offers no export.
+var Dir string
+
+// Enabled tells whether the program can export a report.
+func Enabled() bool { return Dir != "" }
+
+var (
+	mu      sync.Mutex
+	sources = map[string]func() any{}
+)
+
+// Source adds what the report tells about the window under name, as fn
+// answers when a report is made, on the main thread; a name used again
+// replaces its function.
+func Source(name string, fn func() any) {
+	mu.Lock()
+	defer mu.Unlock()
+	sources[name] = fn
+}
+
+// Heap is the Go runtime's MemStats, of the fields that tell where its
+// memory is.
+type Heap struct {
+	HeapAlloc, HeapInuse, HeapIdle, HeapReleased, HeapSys uint64
+	StackInuse, MSpanInuse, MCacheInuse, GCSys, OtherSys  uint64
+	Sys, TotalAlloc, Mallocs, Frees                       uint64
+	NumGC                                                 uint32
+	GCCPUFraction                                         float64
+	NextGC                                                uint64
+}
+
+func heap() Heap {
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return Heap{
+		HeapAlloc: m.HeapAlloc, HeapInuse: m.HeapInuse, HeapIdle: m.HeapIdle, HeapReleased: m.HeapReleased, HeapSys: m.HeapSys,
+		StackInuse: m.StackInuse, MSpanInuse: m.MSpanInuse, MCacheInuse: m.MCacheInuse, GCSys: m.GCSys, OtherSys: m.OtherSys,
+		Sys: m.Sys, TotalAlloc: m.TotalAlloc, Mallocs: m.Mallocs, Frees: m.Frees,
+		NumGC: m.NumGC, GCCPUFraction: m.GCCPUFraction, NextGC: m.NextGC,
+	}
+}
+
+// Report is the report's JSON.
+type Report struct {
+	Time       string `json:"time"`
+	GoVersion  string `json:"goVersion"`
+	OS         string `json:"os"`
+	Arch       string `json:"arch"`
+	Goroutines int    `json:"goroutines"`
+	// Heap is read as the report starts, HeapAfterGC after a collection, which is the
+	// live data the heap profile shows.
+	Heap        Heap `json:"heap"`
+	HeapAfterGC Heap `json:"heapAfterGC"`
+	// Classes are the runtime's own accounting of its memory, by class (runtime/metrics
+	// /memory/classes/*), in bytes; they add up to the memory it maps.
+	Classes map[string]uint64 `json:"classes"`
+	// Process is what the system says the process holds, in bytes; the names are the
+	// system's own.
+	Process map[string]uint64 `json:"process"`
+	// Open is what the window has open, by what each Source tells.
+	Open map[string]any `json:"open"`
+}
+
+// classes reads the runtime's memory classes.
+func classes() map[string]uint64 {
+	var samples []metrics.Sample
+	for _, d := range metrics.All() {
+		if strings.HasPrefix(d.Name, "/memory/classes/") && d.Kind == metrics.KindUint64 {
+			samples = append(samples, metrics.Sample{Name: d.Name})
+		}
+	}
+	metrics.Read(samples)
+	out := map[string]uint64{}
+	for _, s := range samples {
+		out[strings.TrimSuffix(strings.TrimPrefix(s.Name, "/memory/classes/"), ":bytes")] = s.Value.Uint64()
+	}
+	return out
+}
+
+// Export writes a report and a heap profile into a new folder of Dir, named
+// after the time, and returns the folder. Call it on the main thread.
+func Export() (string, error) {
+	now := time.Now()
+	dir := filepath.Join(Dir, "mem-"+now.Format("20060102-150405"))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	r := Report{
+		Time: now.Format(time.RFC3339), GoVersion: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH,
+		Goroutines: runtime.NumGoroutine(), Heap: heap(), Process: process(), Open: map[string]any{},
+	}
+	mu.Lock()
+	names := make([]string, 0, len(sources))
+	for name := range sources {
+		names = append(names, name)
+	}
+	mu.Unlock()
+	sort.Strings(names)
+	for _, name := range names {
+		mu.Lock()
+		fn := sources[name]
+		mu.Unlock()
+		r.Open[name] = fn()
+	}
+	// The profile shows the live data, which only a collection leaves.
+	runtime.GC()
+	r.HeapAfterGC, r.Classes = heap(), classes()
+	data, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "mem.json"), data, 0o644); err != nil {
+		return "", err
+	}
+	f, err := os.Create(filepath.Join(dir, "heap.pprof"))
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	return dir, pprof.Lookup("heap").WriteTo(f, 0)
+}

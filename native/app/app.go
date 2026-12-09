@@ -235,6 +235,7 @@ func View(m *state.App, act state.Actions) {
 		CanOpenIn: func() bool { return session.CanOpenIn(c) },
 	})
 	sh.browser = browserpane.Host(m, act)
+	reportOpen(m, n)
 	editor.Host(m, act, editor.Hooks{ReloadScripts: func(node, workspace string) { scripts.Of(m).Reload(node, workspace) }, Dirty: unsaved})
 	// What the pages make at once may ask for the scripts, which the host keeps.
 	ps := panes.Use()

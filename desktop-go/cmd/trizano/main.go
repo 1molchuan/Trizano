@@ -17,6 +17,7 @@ import (
 	"github.com/1molchuan/trizano/desktop-go/internal/standalone"
 	"github.com/1molchuan/trizano/desktop-go/internal/store"
 	"github.com/1molchuan/trizano/native/app/browserpane"
+	"github.com/1molchuan/trizano/native/app/diag"
 	nativestore "github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/desktop"
@@ -47,6 +48,7 @@ func main() {
 	}
 	// The client's own settings sit beside the rest of the app's data.
 	nativestore.Path = filepath.Join(dataDir, "storage.json")
+	diag.Dir = filepath.Join(dataDir, "diagnostics")
 
 	mygo.Use(updater.New(updater.Options{
 		Language: "zh-Hans",
