@@ -1057,7 +1057,7 @@ type NodeSettings struct {
 	// start, the one idle longest is stopped.
 	MaxLanguageServers int32 `protobuf:"varint,7,opt,name=max_language_servers,json=maxLanguageServers,proto3" json:"max_language_servers,omitempty"`
 	// A language server whose processes hold more resident memory is stopped;
-	// 0 is 2 GiB.
+	// 0 is 4 GiB.
 	LanguageServerMemoryLimit int64 `protobuf:"varint,8,opt,name=language_server_memory_limit,json=languageServerMemoryLimit,proto3" json:"language_server_memory_limit,omitempty"`
 	// How many days the files DiscardFiles discards are kept for
 	// RestoreDiscardBackup; 0 keeps none. Unset is 7.

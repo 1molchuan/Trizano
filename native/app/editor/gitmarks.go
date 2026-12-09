@@ -32,15 +32,13 @@ type fileGit struct {
 	// blamed is who last changed the lines of the disk's text, nil until
 	// read.
 	blamed *git.Blamed
-	// trailing is what shows at the end of the caret's line.
-	trailing string
 }
 
-// LineEnd is what shows at the end of the file's caret line, as the blame
-// puts it: "" for nothing.
+// LineEnd is what shows at the end of the file's caret line, as its
+// problems and its blame put it: "" for nothing.
 func (p *Models) LineEnd(wsKey, path string) string {
-	if e := p.entries[modelKey(wsKey, path)]; e != nil && e.marks != nil {
-		return e.marks.trailing
+	if e := p.entries[modelKey(wsKey, path)]; e != nil {
+		return e.trailing
 	}
 	return ""
 }
@@ -81,8 +79,9 @@ func (v *view) git(e *Entry, st *editor.State) {
 		}
 	}
 
-	ends := &lineEnds{st: st, buf: e.Buffer, out: &m.trailing}
+	ends := v.ends
 	b := &blame{e: e, st: st, on: blames.Peek}
+	v.blameDetail = b.detail
 	ends.add(rankBlame, b.text)
 
 	// What the node says, read as the status is fetched, as the file's
@@ -149,12 +148,4 @@ func (v *view) git(e *Entry, st *editor.State) {
 		})
 	})
 	ui.Watch(blames.Get, func(bool, bool) { ends.refresh() })
-
-	// The full blame of a line, where the pointer rests on its text.
-	st.OnHover = func(req editor.HoverRequest) {
-		line := e.Buffer.Pos(req.Offset).Line
-		if end := e.Buffer.Offset(editor.Pos{Line: line, Col: len(e.Buffer.Line(line))}); req.Offset == end && ends.shown != "" {
-			st.ShowHover(end, end, b.detail(line), nil)
-		}
-	}
 }

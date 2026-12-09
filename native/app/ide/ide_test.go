@@ -58,7 +58,9 @@ type rig struct {
 	opened []string
 }
 
-func newRig(t *testing.T, w, h float32) *rig {
+// newRig is the IDE window w by h over the sample data; prepare, if any,
+// changes the fixture's actions, as to answer off the main thread.
+func newRig(t *testing.T, w, h float32, prepare ...func(state.Actions) state.Actions) *rig {
 	r := &rig{t: t}
 	lastAgents = nil
 	var c *ui.Context
@@ -75,6 +77,9 @@ func newRig(t *testing.T, w, h float32) *rig {
 		r.set.Reset()
 		r.m, r.n, r.ps = state.New(), nav.Use(), panes.Use()
 		r.act = fixture.NewInstant(r.m)
+		for _, p := range prepare {
+			r.act = p(r.act)
+		}
 		scripts.Keep(r.m, r.act)
 		editor.Host(r.m, r.act, editor.Hooks{ReloadScripts: func(string, string) {}, Dirty: func(bool) {}})
 		f := filespane.Host(r.m, r.act, filespane.Hooks{

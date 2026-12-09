@@ -98,7 +98,8 @@ func (b *bench) buildCommands() []IdeCommand {
 			RestoreDiscarded: func() { b.restoring.Set(true) },
 		},
 	})
-	return append(cmds, changeCommands(st == nil || st.WsKey != key || st.Path != active, h.Trigger)...)
+	noEditor := st == nil || st.WsKey != key || st.Path != active
+	return append(append(cmds, changeCommands(noEditor, h.Trigger)...), b.languageCommands(noEditor, h.Trigger)...)
 }
 
 // changeCommands are the editor's commands of the lines changed against the

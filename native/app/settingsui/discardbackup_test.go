@@ -43,7 +43,11 @@ func TestDiscardBackupRowIsUnified(t *testing.T) {
 	editSettings(e.m, "ubuntu", func(ns *nodev1.NodeSettings) { ns.DiscardBackupDays = nil })
 	editSettings(e.m, "vps", func(ns *nodev1.NodeSettings) { ns.DiscardBackupDays = nil })
 	e.settle()
-	e.lacks("个性化 · 1", "个性化")
+	// The button left is the language services', whose section follows.
+	e.lacks("个性化 · 1")
+	if n := e.count("个性化"); n != 1 {
+		t.Fatalf("%d 个性化 buttons, with one machine left to back up", n)
+	}
 }
 
 func TestDiscardBackupUnifiedWritesFollowersOnly(t *testing.T) {

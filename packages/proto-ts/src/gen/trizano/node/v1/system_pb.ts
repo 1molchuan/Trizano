@@ -551,7 +551,7 @@ export type NodeSettings = Message<"trizano.node.v1.NodeSettings"> & {
 
   /**
    * A language server whose processes hold more resident memory is stopped;
-   * 0 is 2 GiB.
+   * 0 is 4 GiB.
    *
    * @generated from field: int64 language_server_memory_limit = 8;
    */
