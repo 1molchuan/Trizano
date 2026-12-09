@@ -85,6 +85,10 @@ CI 是 `.github/workflows/desktop-go.yml`（main 上改到 `desktop-go/**` 或 `
 
 实测的体积（2026-12-09，在 Linux 开发机上用 `build.sh` 交叉出包，brotli 质量 9；CI 用 11，brotli 那份会略小一点）：Windows 安装包 86.6 MB（解开后 `Trizano.exe` 125.5 MB），Linux deb 116.8 MB（程序 123.8 MB），macOS arm64 的 `.app` 266.6 MB（含六个平台的节点程序）。程序比不带内嵌网页时大约 50 MB，主要是 hub 内嵌的两个网页端：原生浏览器版的 wasm 以 gzip（14.9 MB）和 brotli（10.7 MB）两份存放，另有旧网页和 mermaid 等。Linux 容器（虚拟屏幕）里的常驻内存：连接页 Rss 约 110 MB；单机模式进入主界面后约 175 MB，含进程内 hub，不含 `trizano-h3`。这些不是真机数字，Windows 与 macOS 的内存要真机测。
 
+### MyGo 的补丁
+
+桌面程序和原生界面编译时用的不是上游原样的 MyGo，而是我们维护的一条带补丁的分支（`github.com/1molchuan/mygo` 的 `trizano`，两个模块的 `go.mod` 里各有一条 `replace`）。补丁都和内存、空闲时不出帧有关：Windows 上用 CPU 绘制时只把变化的部分送上屏、空闲 2 秒后放掉整窗大小的画面；显卡绘制空闲时放掉纹理、藏起后放掉设备；macOS 在 60 Hz 及以下的屏上少留一张画面缓冲；输入框的光标 30 秒后停闪；回收界面元素时一并放掉它登记的处理函数。清单与每一项的说明在那条分支的 `TRIZANO.md`。macOS 的三项只做过静态检查，Windows 的几项只在 Linux 的测试里跑过，见下一节。
+
 ## 7. 只能在真机上验证的
 
 容器里（Debian 13、GTK 4.18、虚拟屏幕）验证过：全新数据目录出连接页、预置单机 `hubs.json` 自动拉起本机端点并进入主界面、远程配对后重启直接进入、本机端点的 `/` 与 `/native/` 都能打开。下面这些没有真机验证过，清单在 [plans/native-ui-deviations.md](plans/native-ui-deviations.md) 的“待补”里逐条登记：
@@ -96,6 +100,7 @@ CI 是 `.github/workflows/desktop-go.yml`（main 上改到 `desktop-go/**` 或 `
 - 多入口断一个再连；新窗口里的终端；退出前未保存改动的确认框。
 - Windows 与 macOS 上的 mermaid 出图子进程、PDF 与 Word 预览、端口转发预览。
 - 中文输入法在启动页地址框和配对码框里的候选框位置。
+- 带补丁的 MyGo 在真机上的表现：Windows 上 CPU 绘制只送变化的部分后画面是否完整、空闲放掉画面后第一次重画有没有卡顿、显卡绘制藏起再打开是否正常；macOS 上画面缓冲是否真的少了一两张（`footprint -p <pid>` 看 IOSurface）、有没有掉帧。
 
 ## 8. 历史
 

@@ -90,6 +90,7 @@ cd android && ./gradlew :app:testDebugUnitTest --tests '*AgentBrandTest'
 - **原生界面**（`native/`，计划见 `docs/plans/native-ui.md`，与网页的差异登记在 `docs/plans/native-ui-deviations.md`）：独立 Go 模块，`replace` 引用 `server`，同一份代码编成桌面界面和浏览器里的 wasm。布局：`state/` 是模型契约（信号、`Actions`、`Scope`，写界面前先读它的包注释），`live/` 与 hub 同步（对应 `web/src/state/sync.ts`、`timeline.ts`，三份实现要一起改），`client/` 配对登录（桌面用设备密钥，浏览器用 cookie 加 passkey），`app/` 是各块界面（颜色、尺寸、图标只从 `app/theme`、`app/icon` 取），`desktop/` 是桌面程序共用的窗口入口（只在桌面构建），`fixture/` 是示例数据，`cmd/shot` 无显示器截图，`web/` 是浏览器版的外壳与构建脚本。
   - 约束：代码要同时能编本机、`GOOS=windows`、`GOOS=js GOARCH=wasm`；桌面独有的放 `!js` 文件；正式代码里不出现 `http.Client`（会给 wasm 多带 5 MB，经 `act.Hub().HTTP`）。
   - 编译与测试：`cd native && go vet ./... && GOOS=windows go vet ./... && GOOS=js GOARCH=wasm go vet ./... && go test ./...`；`native/web/prepare-embeds.sh`（或 `make native-embeds`）把 mermaid 和 Word 页的库从 `web/node_modules` 放到内嵌的位置，桌面程序编译前要先有；MyGo 在 Linux 上要 GTK 4.14，开发机上跑不了窗口，看效果用 `go run ./cmd/shot -o x.png -open mac-mini/s1`，对拍台在 `native/web/parity/`；桌面程序的内存预算用 `native/membudget/run.sh <工作目录>` 检查（要 Docker，超出 `budget.json` 的上限就失败，见同目录 README）。
+  - MyGo 用的是带补丁的 fork：`native/go.mod` 和 `desktop-go/go.mod` 都把 `github.com/egoist/mygo` `replace` 到 `github.com/1molchuan/mygo`（`trizano` 分支，标签形如 `v1.0.0-beta.6-trizano.1`，补丁清单见该分支的 `TRIZANO.md`）。要改 MyGo 就在那条分支上加提交、打新标签，再把两处 `replace` 一起改；跟上游新版时把补丁变基到新标签上。
   - 浏览器版：`make native-web` 编出 wasm 并放进 `server/hub/webui/dist/native/`（只存压缩过的），带 `embedweb` 的 hub 在 `/native/` 提供，`make build` 和 `make hub-release` 都包含它。
 
 ## 工程约定
