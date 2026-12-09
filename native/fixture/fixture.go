@@ -294,6 +294,12 @@ func (a *actions) Watch(key state.SessionKey) func() {
 
 func (a *actions) Watching(key state.SessionKey) bool { return a.watched[key] > 0 }
 
+// MathReply is the last reply of s6's, with math in it: inline and display formulas,
+// and one that is wrong, which keeps its TeX.
+const MathReply = "按拍摄时间排序，复杂度是 $O(n\\log n)$，其中 $n$ 是照片数。\n\n" +
+	"去重用哈希表，期望的比较次数是：\n\n$$\n\\sum_{i=1}^{n} \\frac{1}{i} \\approx \\ln n + \\gamma\n$$\n\n" +
+	"写错的公式保留源码：$\\frac{1}{$。"
+
 // load fills a session's timeline unless it is loaded.
 func (a *actions) load(key state.SessionKey) *state.Timeline {
 	t := a.m.Timeline(key)
@@ -399,6 +405,9 @@ func (a *actions) showcase() []*nodev1.Item {
 		a.item("p3", &nodev1.Item{Body: &nodev1.Item_Notice{Notice: &nodev1.Notice{Level: nodev1.NoticeLevel_NOTICE_LEVEL_INFO, Text: "上下文已压缩"}}}),
 		a.item("p3", &nodev1.Item{Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: "部署脚本跑完了。"}}}),
 		end("p3"),
+		user("p4", "去重大概要比较多少次？"),
+		a.item("p4", &nodev1.Item{Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: MathReply}}}),
+		end("p4"),
 	}
 }
 

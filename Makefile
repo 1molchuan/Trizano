@@ -23,6 +23,7 @@ native-web: web
 	mkdir -p server/hub/webui/dist/native/vendor
 	cp -r native/web/dist/index.html native/web/dist/wasm_exec.js native/web/dist/xterm native/web/dist/fonts native/web/dist/embed server/hub/webui/dist/native/
 	gzip -9n < native/web/dist/vendor/mermaid.min.js > server/hub/webui/dist/native/vendor/mermaid.min.js.gz
+	gzip -9n < native/web/dist/vendor/tex-svg.js > server/hub/webui/dist/native/vendor/tex-svg.js.gz
 	gzip -9n < native/web/dist/app.wasm > server/hub/webui/dist/native/app.wasm.gz
 	go run -C native/web/brotli . -q $(BROTLI_QUALITY) < native/web/dist/app.wasm > server/hub/webui/dist/native/app.wasm.br
 

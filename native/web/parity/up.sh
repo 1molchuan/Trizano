@@ -45,6 +45,7 @@ if stale "$dist/native/app.wasm.gz" native/web/dist/app.wasm; then
 	mkdir -p "$dist/native/vendor"
 	cp -r native/web/dist/index.html native/web/dist/wasm_exec.js native/web/dist/xterm native/web/dist/fonts native/web/dist/embed "$dist/native/"
 	gzip -1n < native/web/dist/vendor/mermaid.min.js > "$dist/native/vendor/mermaid.min.js.gz"
+	gzip -1n < native/web/dist/vendor/tex-svg.js > "$dist/native/vendor/tex-svg.js.gz"
 	# Fastest: the hub serves it to this machine only.
 	gzip -1n < native/web/dist/app.wasm > "$dist/native/app.wasm.gz"
 fi

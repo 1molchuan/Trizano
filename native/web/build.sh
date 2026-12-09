@@ -15,11 +15,14 @@ fi
 # mermaid's build, from the web client's node_modules: the page loads it as
 # the first diagram asks for it (app/markdown/mermaid_js.go), and desktop
 # builds embed it for the child that renders diagrams
-# (desktop/mermaid_other.go).
+# (desktop/mermaid_other.go). MathJax's, kept in web/mathjax (it is not among
+# the web client's dependencies), goes the same way for formulas
+# (app/markdown/math_js.go).
 mermaid=../web/node_modules/mermaid/dist/mermaid.min.js
+mathjax=web/mathjax/tex-svg.js
 mkdir -p web/dist/vendor desktop/mermaid/vendor
-cp "$mermaid" web/dist/vendor/
-cp "$mermaid" desktop/mermaid/vendor/
+cp "$mermaid" "$mathjax" web/dist/vendor/
+cp "$mermaid" "$mathjax" desktop/mermaid/vendor/
 # The Word document page's libraries, from the same: the desktop program embeds
 # them (web/embed), and the hub serves them beside the browser build.
 docx=$(cd ../web/node_modules/docx-preview && pwd -P)
