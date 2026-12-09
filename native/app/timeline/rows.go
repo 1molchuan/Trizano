@@ -18,6 +18,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/nav"
+	"github.com/1molchuan/trizano/native/app/picture"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline/worklog"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -311,7 +312,7 @@ func (v *view) image(a *nodev1.Attachment) *ui.Signal[ui.ImageSource] {
 	}
 	sig := ui.NewSignalFunc[ui.ImageSource](nil, nil)
 	v.images[u] = sig
-	var bm *ui.Bitmap
+	var bm ui.ImageSource
 	v.scope.Do(func(ctx context.Context) error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 		if err != nil {
@@ -329,7 +330,7 @@ func (v *view) image(a *nodev1.Attachment) *ui.Signal[ui.ImageSource] {
 		if err != nil {
 			return err
 		}
-		bm, err = ui.DecodeBitmap(data)
+		bm, err = picture.Decode(data)
 		return err
 	}, func(err error) {
 		if err != nil {
