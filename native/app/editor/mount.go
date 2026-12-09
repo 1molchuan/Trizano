@@ -56,6 +56,7 @@ func (v *view) code(e *Entry) {
 	}
 	v.hovers(e, st, v.lang)
 	contextMenu(st, v.lang)
+	v.formatMenu(st)
 	ui.Watch(v.lookOf(e), func(l, _ look) {
 		st.Font, st.LineHeight, st.SoftWrap, st.TabSize, st.Theme, st.Scrollbar = l.font, l.line, l.wrap, l.indent.tabSize, l.theme, l.bar
 		st.Indent = map[bool]editor.IndentStyle{true: editor.IndentSpaces, false: editor.IndentTabs}[l.indent.spaces]
@@ -241,6 +242,8 @@ func (v *view) own(k ui.KeyEvent, mode Mode, st *editor.State, r *review) bool {
 	case st != nil && v.lang != nil && v.lang.menuKey(k):
 	case keys.Matches(k, keys.FileSave):
 		v.save(false)
+	case keys.Matches(k, keys.FormatDocument):
+		v.format(false)
 	case keys.Matches(k, keys.EditorQuote):
 		if st != nil {
 			v.quote(st)

@@ -141,6 +141,8 @@ type Models struct {
 	onSaved []*func(wsKey, path string)
 	// anyDirty is what Hooks.Dirty was last told.
 	anyDirty bool
+	// fmt is the window's formatting (format.go).
+	fmt *formatHost
 }
 
 var (
@@ -156,6 +158,7 @@ func Host(m *state.App, act state.Actions, hooks Hooks) *Models {
 	defer poolsMu.Unlock()
 	p := &Models{m: m, act: act, scope: act.Scope(), hooks: hooks, entries: map[string]*Entry{}, rev: ui.NewSignal(0)}
 	pools[m] = p
+	p.hostFormat()
 	ui.OnCleanup(func() {
 		poolsMu.Lock()
 		defer poolsMu.Unlock()
@@ -374,7 +377,8 @@ func (e *Entry) sentEncoding() string {
 	return ""
 }
 
-func (p *Models) save(e *Entry, force bool, encoding string, done func(error)) {
+// write writes the buffer's text to the node (the pool's save, once formatted).
+func (p *Models) write(e *Entry, force bool, encoding string, done func(error)) {
 	if e.Path == settings.IDEJSONPath {
 		p.saveSettings(e, done)
 		return

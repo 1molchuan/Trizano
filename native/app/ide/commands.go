@@ -98,6 +98,7 @@ func (b *bench) buildCommands() []IdeCommand {
 		},
 	})
 	noEditor := st == nil || st.WsKey != key || st.Path != active
+	cmds = append(cmds, b.formatCommands(noEditor)...)
 	return append(append(cmds, changeCommands(noEditor, h.Trigger)...), b.languageCommands(noEditor, h.Trigger)...)
 }
 
