@@ -515,7 +515,13 @@ func rename(title string, done func(title string)) {
 // its own.
 func (t *paneState) actions() {
 	ui.Row().Style(actionsRow).Children(func() {
-		panes.Button(icon.Plus, "新终端 · "+keys.Label(keys.KeysOf(keys.TerminalNew))).OnClick(func() { t.create(nil, "", nil, nil) })
+		label := func() string {
+			if k := keys.KeysOf(keys.TerminalNew); k != "" {
+				return "新终端 · " + keys.Label(k)
+			}
+			return "新终端"
+		}
+		panes.Button(icon.Plus, "").Label(label).Tooltip(label).OnClick(func() { t.create(nil, "", nil, nil) })
 		ui.Show(func() bool { return len(t.shells.Get()) > 1 }, func() {
 			ui.Button("").Label("选择终端 Shell").Tooltip("选择 Shell 新建终端").Style(shellTrigger).PopoverMenuButton(func(m *ui.Menu) {
 				t.shellItems(m, func(id string) {

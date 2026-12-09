@@ -42,8 +42,7 @@ package settingsui
 //     swatch, a hex typed (whole as typed, short once done, back when bad),
 //     back to the preset's; the background's words follow its darkness.
 //                                     TestAppearanceColors
-// 14. The shortcuts in their five groups, where each works hidden under
-//     640.                            TestKeybindingsTable
+// 14. The shortcuts, which a press changes: see shortcuts_test.go.
 // 15. Chat's naming of new sessions, and the machines' cards of new-session
 //     defaults and ssh hosts, which the new-session and editor pages point
 //     to: see restrained_test.go.
@@ -101,11 +100,19 @@ func window(t *testing.T, w, h float32, route string) *env { return windowWith(t
 
 // windowWith is window with hooks that more changes, unless nil.
 func windowWith(t *testing.T, w, h float32, route string, more func(*Hooks)) *env {
+	return windowOf(t, w, h, route, more, true)
+}
+
+// windowOf is windowWith, which forgets what earlier windows stored unless
+// it is not fresh: the window made again.
+func windowOf(t *testing.T, w, h float32, route string, more func(*Hooks), fresh bool) *env {
 	e := &env{t: t}
 	e.tt = ui.NewTester(func() {
 		st := store.Use()
 		for _, k := range []string{"trizano:theme", "trizano:theme-variant", "trizano:custom-colors", "trizano:settings:v1", cardsKey, ideExtraKey, "trizano:new-session:mac-mini"} {
-			st.Local.Remove(k)
+			if fresh {
+				st.Local.Remove(k)
+			}
 		}
 		theme.Use()
 		e.m, e.n, e.set, e.st = state.New(), nav.Use(), settings.Use(), st
@@ -239,7 +246,7 @@ func TestShortcutsOpenSettingsOverThePage(t *testing.T) {
 	}
 	e.key(ui.Ctrl, ui.KeySlash)
 	e.at("/s/mac-mini/s1?settings=keybindings")
-	e.has("命令面板")
+	e.has("全部恢复默认")
 }
 
 func TestClosingGoesBackOrReplaces(t *testing.T) {
@@ -489,7 +496,8 @@ func TestEveryRowFollowsItsSetting(t *testing.T) {
 	set := reflect.ValueOf(e.set).Elem()
 	for i := range set.NumField() {
 		f := set.Type().Field(i)
-		if !f.IsExported() || f.Name == "EditorHosts" {
+		// The shortcuts' page has a row of each action: shortcuts_test.go.
+		if !f.IsExported() || f.Name == "EditorHosts" || f.Name == "Keybindings" {
 			continue
 		}
 		id := strings.ToLower(strings.Join(splitWords(f.Name), "-"))
@@ -593,17 +601,6 @@ func TestAppearanceColors(t *testing.T) {
 	e.has("当前为浅色底色：所有正文与卡片文字自动切换为深墨色显示；选纯黑或深色将自动翻白。")
 	e.click("背景底色：纯黑 OLED")
 	e.has("当前为深色底色：所有正文、卡片与侧栏文字自动切换为纯白高对比显示。")
-}
-
-func TestKeybindingsTable(t *testing.T) {
-	e := window(t, 1200, 800, "/?settings=keybindings")
-	e.has("通用", "会话", "窗格", "输入框", "终端", "命令面板", "跳转到文件", "终端外", "任何时候")
-	if n := e.count("命令面板"); n != 2 {
-		t.Errorf("命令面板 %d times, want its two keys", n)
-	}
-	e.tt.Resize(390, 844)
-	e.settle()
-	e.lacks("终端外", "任何时候")
 }
 
 func TestHooksOfThePages(t *testing.T) {

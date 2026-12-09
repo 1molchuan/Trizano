@@ -9,11 +9,16 @@ package editor_test
 //     and the others have every key taken by the window's shortcuts or by the
 //     editor's own (TestKeysOfMyGosTableAgainstTheWindowsShortcuts); the
 //     table of who gets each key is logged with -v.
+//  3. A command given new keys in the settings runs on them in the editor,
+//     not on its old ones: a comment, and the language service's
+//     definition, hover and completions
+//     (TestAChangedKeyOfTheEditorsCommandRunsItAndTheOldNoLonger).
 
 import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	uieditor "github.com/egoist/mygo/ui/editor"
@@ -132,6 +137,52 @@ func TestKeysOfMyGosTableAgainstTheWindowsShortcuts(t *testing.T) {
 		if bound := free[cmd] + len(taken[cmd]); bound > 0 && (c.Keys != "") != (free[cmd] > 0) {
 			t.Errorf("%s shows %q, but %d of its %d keys reach the editor", c.ID, c.Keys, free[cmd], bound)
 		}
+	}
+}
+
+func TestAChangedKeyOfTheEditorsCommandRunsItAndTheOldNoLonger(t *testing.T) {
+	type stroke struct {
+		mods ui.Modifiers
+		key  ui.Key
+	}
+	for _, c := range []struct {
+		cmd      keys.Command
+		keys     string
+		old, now []stroke
+		// line and col are where the caret is, from 1.
+		line, col int
+		did       func(b *lsBench) bool
+	}{
+		{"editor.toggleComment", "mod+alt+shift+c", []stroke{{ui.Ctrl, ui.KeySlash}}, []stroke{{ui.Ctrl | ui.Alt | ui.Shift, ui.KeyC}}, 1, 1,
+			func(b *lsBench) bool { return strings.HasPrefix(b.h.Text(), "// package main") }},
+		// "func main() {" at line 12, which the server knows.
+		{"editor.goToDefinition", "mod+alt+shift+j", []stroke{{0, ui.KeyF12}}, []stroke{{ui.Ctrl | ui.Alt | ui.Shift, ui.KeyJ}}, 12, 8,
+			func(b *lsBench) bool { return len(b.places) > 0 }},
+		{"editor.showHover", "mod+alt+shift+h", []stroke{{ui.Ctrl, ui.KeyK}, {ui.Ctrl, ui.KeyI}}, []stroke{{ui.Ctrl | ui.Alt | ui.Shift, ui.KeyH}}, 12, 8,
+			func(b *lsBench) bool { return b.tt.HasText("main 的说明。") }},
+		// The last line, empty.
+		{"editor.showCompletions", "mod+alt+shift+n", []stroke{{ui.Ctrl, ui.KeySpace}}, []stroke{{ui.Ctrl | ui.Alt | ui.Shift, ui.KeyN}}, 99, 1,
+			func(b *lsBench) bool { _, ok := b.tt.Find("alpha"); return ok }},
+	} {
+		b := openLanguage(t, mainPath, nil)
+		t.Cleanup(func() { b.set.Keybindings.Set(nil) })
+		b.set.Keybindings.Set(keys.Current().Set(c.cmd, c.keys))
+		press := func(strokes []stroke) {
+			b.at(c.line, c.col)
+			for _, k := range strokes {
+				b.key(k.mods, k.key)
+			}
+		}
+		press(c.old)
+		for range 50 {
+			b.tt.Frame()
+			time.Sleep(time.Millisecond)
+		}
+		if c.did(b) {
+			t.Fatalf("%s: its old keys ran it", c.cmd)
+		}
+		press(c.now)
+		b.until(string(c.cmd)+" on its new keys", func() bool { return c.did(b) })
 	}
 }
 

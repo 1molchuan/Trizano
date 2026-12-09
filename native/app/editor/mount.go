@@ -61,6 +61,11 @@ func (v *view) code(e *Entry) {
 		st.Indent = map[bool]editor.IndentStyle{true: editor.IndentSpaces, false: editor.IndentTabs}[l.indent.spaces]
 		st.Refresh()
 	})
+	// The user's keys of the editor's commands (package keys' table).
+	ui.Watch(keys.Current, func(t, _ *keys.Table) {
+		st.Bindings = t.EditorBindings()
+		st.Refresh()
+	})
 	if e.view.set {
 		if len(e.view.sels) > 0 {
 			st.SetSelections(e.view.sels...)
@@ -125,18 +130,22 @@ func (v *view) diff(e *Entry, mode Mode) {
 	}
 	d := &editor.DiffState{
 		Old: old, New: e.Buffer, Layout: editor.DiffUnified, Editable: true, ExpansionLines: revealLines,
-		ExpandUnchanged: mode == DiskDiff, Bindings: yields(mode), RenderFindBar: v.findBar, RenderGoToLine: goToBar, RenderSeparator: separator,
+		ExpandUnchanged: mode == DiskDiff, RenderFindBar: v.findBar, RenderGoToLine: goToBar, RenderSeparator: separator,
 		LineSelection: true,
 	}
 	ui.Watch(v.lookOf(e), func(l, _ look) {
 		d.Font, d.LineHeight, d.Wrap, d.TabSize, d.Theme = l.font, l.line, l.wrap, l.indent.tabSize, l.theme
 		d.Refresh()
 	})
+	ui.Watch(keys.Current, func(t, _ *keys.Table) {
+		d.Bindings = yields(mode, t)
+		d.Refresh()
+	})
 	hunks := ui.NewMemoFunc(d.Hunks, slices.Equal)
 	active := ui.NewSignal(0)
 	r := &review{v: v, e: e, d: d, mode: mode, hunks: hunks, active: active, picked: ui.NewSignal(false), pendingLine: -1}
 	el := editor.DiffView(d).Style(fill).
-		OnKey(func(k ui.KeyEvent) bool { return v.own(k, mode, nil, r) || keys.Dispatch(k) || runDefault(d, k) }).
+		OnKey(func(k ui.KeyEvent) bool { return v.own(k, mode, nil, r) || keys.Dispatch(k) || runYielded(d, k) }).
 		ObserveInput(func(ui.InputEvent) { v.scope.Post(func() { r.moved(); r.pick() }) })
 	keys.Editor(el)
 	if e.view.set {
@@ -230,11 +239,9 @@ func (v *view) lines(reveal func(line int)) {
 func (v *view) own(k ui.KeyEvent, mode Mode, st *editor.State, r *review) bool {
 	switch {
 	case st != nil && v.lang != nil && v.lang.menuKey(k):
-	case k.Key == ui.KeyF8 && (k.Mods == 0 || k.Mods == ui.Shift) && navigationOf(v.c) != nil:
-		navigationOf(v.c).Problem(k.Mods == 0)
-	case keys.Match(k, "mod+s"):
+	case keys.Matches(k, keys.FileSave):
 		v.save(false)
-	case keys.Match(k, "mod+l"):
+	case keys.Matches(k, keys.EditorQuote):
 		if st != nil {
 			v.quote(st)
 		} else {
@@ -258,31 +265,29 @@ func (v *view) own(k ui.KeyEvent, mode Mode, st *editor.State, r *review) bool {
 }
 
 // yields are the keys a diff's editors leave to the view (own) and to the
-// window: those of the app's shortcuts that the editor binds, which the web
-// gives the app first. A diff's editors take their keys before any handler
-// of the view's, where a plain editor's OnKey goes first.
-func yields(mode Mode) []editor.Binding {
-	ownKeys := []ui.Key{ui.KeyS, ui.KeyL}
-	if mode != DiskDiff {
-		ownKeys = append(ownKeys, ui.KeyY, ui.KeyN, ui.KeyEnter)
-	}
+// window: the review's own, and those of the window's shortcuts and the
+// views' own in the table t, which the web gives the app first; then the
+// user's keys of the editor's commands. A diff's editors take their keys
+// before any handler of the view's, where a plain editor's OnKey goes first.
+func yields(mode Mode, t *keys.Table) []editor.Binding {
 	var out []editor.Binding
-	for _, key := range ownKeys {
-		out = append(out, editor.Binding{Mods: ui.Cmd, Key: key, Command: editor.NoCommand})
-	}
-	for _, b := range editor.DefaultBindings() {
-		if b.ThenKey == 0 && slices.ContainsFunc(keys.Bindings, func(kb keys.Binding) bool { return keys.Match(ui.KeyEvent{Mods: b.Mods, Key: b.Key}, kb.Keys) }) {
-			out = append(out, editor.Binding{Mods: b.Mods, Key: b.Key, Command: editor.NoCommand})
+	if mode != DiskDiff {
+		for _, key := range []ui.Key{ui.KeyY, ui.KeyN, ui.KeyEnter} {
+			out = append(out, editor.Binding{Mods: ui.Cmd, Key: key, Command: editor.NoCommand})
 		}
 	}
-	return out
+	return append(append(out, t.WindowBindings()...), t.EditorBindings()...)
 }
 
-// runDefault does what the editor's own binding of a key it yielded does,
-// when the window took the key for none of its commands.
-func runDefault(d *editor.DiffState, k ui.KeyEvent) bool {
-	for _, b := range editor.DefaultBindings() {
+// runYielded does what the editor's binding of a key it yielded does, as the
+// user's keys and MyGo's table have it, when the window took the key for
+// none of its commands.
+func runYielded(d *editor.DiffState, k ui.KeyEvent) bool {
+	for _, b := range append(keys.Current().EditorBindings(), editor.DefaultBindings()...) {
 		if b.ThenKey == 0 && b.Mods == k.Mods && b.Key == k.Key {
+			if b.Command == editor.NoCommand {
+				return false
+			}
 			d.Run(b.Command)
 			return true
 		}

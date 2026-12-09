@@ -414,7 +414,7 @@ func (b *bench) navButtons() {
 		{icon.ArrowLeft, "返回", keys.NavBack, func() bool { return b.hist.CanBack(b.wsKey) }, func() { keys.Run(keys.NavBack) }},
 		{icon.ArrowRight, "前进", keys.NavForward, func() bool { return b.hist.CanForward(b.wsKey) }, func() { keys.Run(keys.NavForward) }},
 	} {
-		iconButton(a.ic, panes.Hint(a.label, a.cmd), 24, 14).Label(a.label).Disabled(func() bool { return !a.can() }).Style(s.Disabled(s.Opacity(0.35))).OnClick(a.go_)
+		iconButton(a.ic, a.label, 24, 14).Tooltip(panes.Hint(a.label, a.cmd)).Disabled(func() bool { return !a.can() }).Style(s.Disabled(s.Opacity(0.35))).OnClick(a.go_)
 	}
 }
 

@@ -79,8 +79,13 @@ package ide
 // 30. The editor's commands are in the menus: the common ones in the menu, the
 //     rest in submenus ("行操作", "转换", "折叠"), with the keys of MyGo's
 //     table but for those the window takes (TestMenusOfTheEditorsCommands).
+// 31. "全部保存" given new keys in the settings shows them in the File menu,
+//     saves on them and not on its old ones; so do the language service's
+//     next and previous problem, and its restart, which has keys only once
+//     given some (TestChangedKeysOfAnIDECommand).
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -90,10 +95,12 @@ import (
 	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/git"
+	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/settings"
+	"github.com/1molchuan/trizano/native/fixture"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -844,6 +851,102 @@ func TestMenusOfTheEditorsCommands(t *testing.T) {
 	r.tt.Hover("转到")
 	r.settle()
 	r.has("转到配对括号", true)
+}
+
+// 全部保存 given new keys: the File menu shows them, they save every file,
+// and its old keys do nothing.
+func TestChangedKeysOfAnIDECommand(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	t.Cleanup(func() { r.set.Keybindings.Set(nil) })
+	r.openProject()
+	paths := []string{"src/main.go", "Makefile"}
+	for _, path := range paths {
+		r.ps.ShowFile(trizanoWs, path, 0)
+		r.settle()
+		for _, a := range r.tt.AccessAll() {
+			if a.Role == ui.RoleTextField && a.Bounds.W > 300 && a.Bounds.H > 300 {
+				r.tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
+				r.settle()
+				break
+			}
+		}
+		r.type_("// edited\n")
+	}
+	dirty := func() int {
+		n := 0
+		for _, path := range paths {
+			if r.pool().Dirty(trizanoWs, path) {
+				n++
+			}
+		}
+		return n
+	}
+	r.set.Keybindings.Set(keys.Current().Set(keys.FileSaveAll, "mod+alt+shift+s"))
+	r.settle()
+	r.click("文件")
+	if !r.tt.HasExactText("Ctrl+Alt+Shift+S") || r.tt.HasExactText("Ctrl+Alt+S") {
+		t.Fatalf("the menu's keys: %q", r.tt.Texts())
+	}
+	r.tt.Key(0, ui.KeyEscape)
+	r.settle()
+	r.tt.Key(ui.Ctrl|ui.Alt, ui.KeyS)
+	r.settle()
+	if dirty() != 2 {
+		t.Fatalf("the old keys saved: %d files left to save", dirty())
+	}
+	r.tt.Key(ui.Ctrl|ui.Alt|ui.Shift, ui.KeyS)
+	r.settle()
+	if dirty() != 0 {
+		t.Errorf("the new keys left %d files to save", dirty())
+	}
+
+	// The language service's: the next and the previous problem from the
+	// first line of a file with one at line 10 (the fixture's gopls errs on
+	// "ERROR"), and starting the server anew, which has no keys but those
+	// given.
+	for _, c := range []struct {
+		cmd      keys.Command
+		keys     string
+		old, now ui.KeyEvent
+		did      func(r *rig) bool
+	}{
+		{keys.ProblemNext, "mod+alt+shift+n", ui.KeyEvent{Key: ui.KeyF8}, ui.KeyEvent{Mods: ui.Ctrl | ui.Alt | ui.Shift, Key: ui.KeyN}, movedFromTheTop},
+		{keys.ProblemPrevious, "mod+alt+shift+p", ui.KeyEvent{Mods: ui.Shift, Key: ui.KeyF8}, ui.KeyEvent{Mods: ui.Ctrl | ui.Alt | ui.Shift, Key: ui.KeyP}, movedFromTheTop},
+		{keys.LanguageRestart, "mod+alt+shift+r", ui.KeyEvent{}, ui.KeyEvent{Mods: ui.Ctrl | ui.Alt | ui.Shift, Key: ui.KeyR}, func(r *rig) bool {
+			calls, _ := fixture.LanguageCalls(r.act, "mac-mini")
+			return slices.Contains(calls, "restart gopls")
+		}},
+	} {
+		r := languageRig(t, func(act state.Actions) {
+			fixture.SetFile(act, "mac-mini", "workspaces/trizano", "src/main.go", "package main\n"+strings.Repeat("\n", 8)+"// ERROR\n")
+		})
+		t.Cleanup(func() { r.set.Keybindings.Set(nil) })
+		r.openProject()
+		r.showFile("src/main.go")
+		r.until("gopls and the problem", func() bool { return r.tt.HasExactText("gopls") && r.exists("问题") })
+		r.set.Keybindings.Set(keys.Current().Set(c.cmd, c.keys))
+		press := func(k ui.KeyEvent) {
+			r.focusEditor("src/main.go")
+			r.active.RevealPosition(1, 1)
+			r.settle()
+			if k.Key != 0 {
+				r.tt.Key(k.Mods, k.Key)
+			}
+			r.settle()
+		}
+		press(c.old)
+		if c.did(r) {
+			t.Fatalf("%s: its old keys ran it", c.cmd)
+		}
+		press(c.now)
+		r.until(string(c.cmd)+" on its new keys", func() bool { return c.did(r) })
+	}
+}
+
+// movedFromTheTop says the caret left the first line of the file shown.
+func movedFromTheTop(r *rig) bool {
+	st := r.active.Status.Peek()
+	return st != nil && (st.Path != "src/main.go" || st.Line != 1)
 }
 
 func TestCloseAllTabsAsksOnce(t *testing.T) {

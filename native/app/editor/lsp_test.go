@@ -70,10 +70,7 @@ func openLanguage(t *testing.T, path string, before func(act state.Actions)) *ls
 		b.p = editor.Host(b.m, b.act, editor.Hooks{ReloadScripts: func(string, string) {}, Dirty: func(bool) {}})
 		b.h = editor.Active()
 		b.sp = lsp.For(b.m, b.act).Watch(node, workspace)
-		editor.ServeNavigation(editor.Navigation{
-			GoTo:    func(_ string, at editor.Place) { b.places = append(b.places, at) },
-			Problem: func(bool) {},
-		})
+		editor.ServeNavigation(editor.Navigation{GoTo: func(_ string, at editor.Place) { b.places = append(b.places, at) }})
 		ui.DynamicOn(b.path.Get, func(p string) { editor.View(b.m, b.act, b.tab(p)) })
 		keys.Root()
 		overlay.Root()

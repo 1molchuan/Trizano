@@ -74,7 +74,7 @@ func (b *bench) activityBar(top bool) {
 	box.Children(func() {
 		for _, v := range activityViews {
 			on := func() bool { return b.lay.Sidebar.Get() && b.lay.View.Get() == v.view }
-			tip := v.title
+			tip := func() string { return v.title }
 			if v.cmd != "" {
 				tip = panes.Hint(v.title, v.cmd)
 			}

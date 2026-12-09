@@ -342,9 +342,15 @@ func (p *page) pickers(node *state.Node, withWorkspace bool) composer.Slots {
 // keyHint is the line naming the keys the input answers to.
 func (p *page) keyHints() {
 	ui.Row().Style(keysLine).Children(func() {
-		for _, h := range []struct{ key, words string }{{"#", "跨机委派 ·"}, {"@", "文件引用 ·"}, {"/", "命令与 Skill ·"}, {keys.Label(keys.KeysOf(keys.PaletteToggle)), "命令面板"}} {
+		for _, h := range []struct{ key, words string }{{"#", "跨机委派 ·"}, {"@", "文件引用 ·"}, {"/", "命令与 Skill"}} {
 			ui.Text(h.key).Style(keyCap)
 			ui.Text(h.words)
 		}
+		palette := func() string { return keys.Label(keys.KeysOf(keys.PaletteToggle)) }
+		ui.Show(func() bool { return palette() != "" }, func() {
+			ui.Text("·")
+			ui.Text(palette).Style(keyCap)
+			ui.Text("命令面板")
+		})
 	})
 }

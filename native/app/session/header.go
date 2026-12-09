@@ -453,7 +453,7 @@ func gitChanges(h *host, key state.SessionKey, scope, workspace, worktree string
 			}
 			return strings.Join(parts, " · ")
 		}
-		ui.Button("").Label(func() string { return "查看变更（" + summary() + "）" }).Tooltip(func() string { return panes.Hint("查看 "+summary(), keys.PaneDiff) }).
+		ui.Button("").Label(func() string { return "查看变更（" + summary() + "）" }).Tooltip(func() string { return panes.Hint("查看 "+summary(), keys.PaneDiff)() }).
 			Style(gitChip).Hidden(phone).OnClick(func() { ps.Open(scope, layout.Diff) }).Children(func() { changeCounts(status) })
 	})
 }

@@ -8,7 +8,9 @@ import (
 
 // The IDE's commands, which its menu bar and its command palette list:
 // web/src/lib/commands.ts, its table without the IDE's state. Only commands
-// that work are in it.
+// that work are in it. A command's Keys are those of its action in the table
+// in use (KeysOf): a command with keys is an action of the table too, a row of
+// Bindings or of editorCommands.
 
 // IdeMenu is a menu of the IDE's menu bar.
 type IdeMenu string
@@ -99,10 +101,6 @@ var ScriptSourceLabels = map[nodev1.ScriptSource]string{
 // IdeCommands is the IDE's commands in ctx, as the web's buildIdeCommands.
 func IdeCommands(ctx IdeContext) []IdeCommand {
 	a := ctx.Actions
-	replaceKeys, cursorBelowKeys := "mod+h", "ctrl+alt+arrowdown"
-	if mac {
-		replaceKeys, cursorBelowKeys = "mod+alt+f", "mod+alt+arrowdown"
-	}
 	editor := func(id string) func() { return func() { a.EditorAction(id) } }
 	view := func(v IdeView) func() { return func() { a.ShowView(v) } }
 	noWorkspace, noEditor := !ctx.HasWorkspace, !ctx.HasEditor
@@ -119,16 +117,16 @@ func IdeCommands(ctx IdeContext) []IdeCommand {
 		{ID: "file.closeTab", Menu: "file", Group: 3, Title: "关闭当前标签", Keywords: []string{"close", "tab"}, Disabled: !ctx.HasActiveTab, Run: a.CloseTab},
 		{ID: "file.closeAllTabs", Menu: "file", Group: 3, Title: "关闭全部标签", Keywords: []string{"close all"}, Disabled: ctx.TabCount == 0, Run: a.CloseAllTabs},
 
-		{ID: "edit.undo", Menu: "edit", Group: 1, Title: "撤销", Keys: "mod+z", Disabled: noEditor, Run: editor("undo")},
-		{ID: "edit.redo", Menu: "edit", Group: 1, Title: "重做", Keys: "mod+shift+z", Disabled: noEditor, Run: editor("redo")},
-		{ID: "edit.find", Menu: "edit", Group: 2, Title: "查找", Keys: "mod+f", Keywords: []string{"find", "搜索"}, Disabled: noEditor, Run: editor("actions.find")},
-		{ID: "edit.replace", Menu: "edit", Group: 2, Title: "替换", Keys: replaceKeys, Keywords: []string{"replace"}, Disabled: noEditor, Run: editor("editor.action.startFindReplaceAction")},
+		{ID: "edit.undo", Menu: "edit", Group: 1, Title: "撤销", Keys: KeysOf("editor.undo"), Disabled: noEditor, Run: editor("undo")},
+		{ID: "edit.redo", Menu: "edit", Group: 1, Title: "重做", Keys: KeysOf("editor.redo"), Disabled: noEditor, Run: editor("redo")},
+		{ID: "edit.find", Menu: "edit", Group: 2, Title: "查找", Keys: KeysOf("editor.find"), Keywords: []string{"find", "搜索"}, Disabled: noEditor, Run: editor("actions.find")},
+		{ID: "edit.replace", Menu: "edit", Group: 2, Title: "替换", Keys: KeysOf("editor.findReplace"), Keywords: []string{"replace"}, Disabled: noEditor, Run: editor("editor.action.startFindReplaceAction")},
 
 		{ID: "edit.restoreDiscarded", Menu: "edit", Group: 3, Title: "恢复已丢弃的文件…", Keywords: []string{"discard", "restore", "git", "撤销丢弃", "找回", "备份"}, Disabled: noWorkspace, Run: a.RestoreDiscarded},
 
-		{ID: "selection.selectAll", Menu: "selection", Group: 1, Title: "全选", Keys: "mod+a", Disabled: noEditor, Run: editor("editor.action.selectAll")},
-		{ID: "selection.nextMatch", Menu: "selection", Group: 2, Title: "选择下一个相同词", Keys: "mod+d", Disabled: noEditor, Run: editor("editor.action.addSelectionToNextFindMatch")},
-		{ID: "selection.cursorBelow", Menu: "selection", Group: 3, Title: "向下添加光标", Keys: cursorBelowKeys, Disabled: noEditor, Run: editor("editor.action.insertCursorBelow")},
+		{ID: "selection.selectAll", Menu: "selection", Group: 1, Title: "全选", Keys: KeysOf("editor.selectAll"), Disabled: noEditor, Run: editor("editor.action.selectAll")},
+		{ID: "selection.nextMatch", Menu: "selection", Group: 2, Title: "选择下一个相同词", Keys: KeysOf("editor.selectNext"), Disabled: noEditor, Run: editor("editor.action.addSelectionToNextFindMatch")},
+		{ID: "selection.cursorBelow", Menu: "selection", Group: 3, Title: "向下添加光标", Keys: KeysOf("editor.addCursorBelow"), Disabled: noEditor, Run: editor("editor.action.insertCursorBelow")},
 
 		{ID: "view.palette", Menu: "view", Group: 1, Title: "命令面板", Keys: KeysOf(PaletteToggle), NoPalette: true, Run: a.OpenPalette},
 		{ID: "view.files", Menu: "view", Group: 2, Title: "资源管理器", Keys: KeysOf(PaneFiles), Keywords: []string{"文件树", "explorer"}, Disabled: noWorkspace, Run: view(ViewFiles)},
@@ -148,7 +146,7 @@ func IdeCommands(ctx IdeContext) []IdeCommand {
 		{ID: "go.forward", Menu: "go", Group: 1, Title: "前进", Keys: KeysOf(NavForward), Keywords: []string{"forward"}, Disabled: noWorkspace || !ctx.CanForward, Run: a.NavForward},
 		{ID: "go.file", Menu: "go", Group: 2, Title: "转到文件", Keys: KeysOf(FilePicker), Keywords: []string{"跳转", "文件"}, Disabled: noWorkspace, Run: a.OpenFilePicker},
 		{ID: "go.heading", Menu: "go", Group: 2, Title: "转到文件中的标题…", Keywords: []string{"heading", "outline", "symbol", "标题", "大纲", "符号"}, Disabled: !ctx.HasOutline, Run: a.GoToHeading},
-		{ID: "go.line", Menu: "go", Group: 2, Title: "转到行", Keys: "ctrl+g", Keywords: []string{"跳转行", "goto line"}, Disabled: noEditor, Run: editor("editor.action.gotoLine")},
+		{ID: "go.line", Menu: "go", Group: 2, Title: "转到行", Keys: KeysOf("editor.goToLine"), Keywords: []string{"跳转行", "goto line"}, Disabled: noEditor, Run: editor("editor.action.gotoLine")},
 
 		{ID: "run.file", Menu: "run", Group: 1, Title: runFile, Keys: KeysOf(FileRun), Keywords: []string{"脚本", "run"}, Disabled: noWorkspace || len(ctx.FileScripts) == 0, Run: func() {
 			if len(ctx.FileScripts) > 0 {

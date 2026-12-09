@@ -40,13 +40,16 @@ var (
 )
 
 // hints are the shortcuts the empty editor lists (HINTS).
-var hints = []struct{ title, keys string }{
-	{"跳转到文件", keys.KeysOf(keys.FilePicker)},
-	{"命令面板", keys.KeysOf(keys.PaletteToggle)},
-	{"切换终端", keys.KeysOf(keys.PaneTerminal)},
-	{"显示/隐藏侧栏", keys.KeysOf(keys.SidebarToggle)},
-	{"选区加入对话", "mod+l"},
-	{"保存文件", keys.KeysOf(keys.FileSave)},
+var hints = []struct {
+	title string
+	cmd   keys.Command
+}{
+	{"跳转到文件", keys.FilePicker},
+	{"命令面板", keys.PaletteToggle},
+	{"切换终端", keys.PaneTerminal},
+	{"显示/隐藏侧栏", keys.SidebarToggle},
+	{"选区加入对话", keys.EditorQuote},
+	{"保存文件", keys.FileSave},
 }
 
 // bodyColumn is the editor group over the bottom panel.
@@ -137,12 +140,17 @@ func (b *bench) editorArea() {
 				ui.Image(icon.Logo).Style(s.Width(80), s.Height(80), s.Opacity(0.15))
 				ui.Column().Style(s.Gap(10)).Children(func() {
 					for _, h := range hints {
-						ui.Row().Style(hintRow).Children(func() {
-							ui.Text(h.title).Style(hintTitle)
-							ui.Row().Style(s.Gap(4), s.Width(112)).Children(func() {
-								for _, k := range keys.Caps(h.keys) {
-									ui.Text(k).Style(keyCap)
-								}
+						ui.DynamicOn(func() string { return keys.KeysOf(h.cmd) }, func(on string) {
+							if on == "" {
+								return
+							}
+							ui.Row().Style(hintRow).Children(func() {
+								ui.Text(h.title).Style(hintTitle)
+								ui.Row().Style(s.Gap(4), s.Width(112)).Children(func() {
+									for _, k := range keys.Caps(on) {
+										ui.Text(k).Style(keyCap)
+									}
+								})
 							})
 						})
 					}

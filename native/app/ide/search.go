@@ -274,7 +274,12 @@ func (b *bench) search() {
 	})
 	ui.Show(func() bool { return failure.Get() != "" }, func() { ui.Text(failure).Style(alertBox).Role(ui.RoleAlert) })
 	ui.Show(func() bool { return query.Get() == "" && failure.Get() == "" }, func() {
-		ui.Text("输入内容在工作区搜索，按文件名查找请用 "+keys.Label(keys.KeysOf(keys.FilePicker))+"。").Style(muted, s.FontSize(12), s.FixedLineHeight(16), s.Padding(0, 14))
+		ui.Text(func() string {
+			if k := keys.KeysOf(keys.FilePicker); k != "" {
+				return "输入内容在工作区搜索，按文件名查找请用 " + keys.Label(k) + "。"
+			}
+			return "输入内容在工作区搜索，按文件名查找请用“跳转到文件”。"
+		}).Style(muted, s.FontSize(12), s.FixedLineHeight(16), s.Padding(0, 14))
 	})
 	ui.Show(func() bool {
 		return query.Get() != "" && failure.Get() == "" && (searching.Get() || result.Get() != nil)

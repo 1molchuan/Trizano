@@ -1,21 +1,55 @@
 package keys
 
+// What pressing keys does (keys.go); the table of their actions is in
+// table_test.go. Of the user's changes:
+//
+//  1. A command of the window's given new keys runs on them, not on its
+//     old ones.                       TestAChangedKeyRunsTheWindowsCommandAndTheOldNoLonger
+//  2. A terminal with the focus keeps its rules for changed keys: those of
+//     the commands that are not for a terminal do nothing in it, those of
+//     the others work, and Control with a letter stays the shell's.
+//                                     TestChangedKeysKeepTheTerminalsRules
+
 import (
 	"maps"
+	"os"
 	"slices"
 	"testing"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/1molchuan/trizano/native/app/settings"
+	"github.com/1molchuan/trizano/native/app/store"
 )
 
-// on takes a browser on a Mac, or another system, for the test. In a Mac's
-// browser MyGo sends Command as Control and Control as Super.
+// TestMain keeps the store the windows read in a directory of the tests'.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "keys-test")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("XDG_CONFIG_HOME", dir)
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+// on takes a browser on a Mac, or another system, for the test, the table's
+// defaults with it. In a Mac's browser MyGo sends Command as Control and
+// Control as Super.
 func on(t *testing.T, onMac bool) {
 	m, b := mac, macBrowser
 	mac, macBrowser = onMac, onMac
-	t.Cleanup(func() { mac, macBrowser = m, b })
+	rebuild()
+	t.Cleanup(func() {
+		mac, macBrowser = m, b
+		rebuild()
+	})
 }
+
+// rebuild makes the table anew, as the platform taken.
+func rebuild() { table.Set(build(table.Peek().user)) }
 
 // Command and Control as a Mac's browser sends them, on this test's Linux.
 const macCmd, macCtrl = ui.Ctrl, ui.Super
@@ -126,12 +160,17 @@ func (r ran) handle(cmds ...Command) {
 	}
 }
 
+// shown are the device settings of the window shell made last.
+var shown *settings.Settings
+
 // shell shows view, with a terminal, an editor and a box to put the focus
-// in, and the window's shortcuts; palette.toggle and pane.terminal have
-// handlers.
+// in, and the window's shortcuts, from the defaults; palette.toggle and
+// pane.terminal have handlers.
 func shell(t *testing.T, view func(r ran)) (*ui.Tester, ran) {
 	r := ran{}
 	tt := ui.NewTester(func() {
+		store.Use().Local.Remove("trizano:settings:v1")
+		shown = settings.Use()
 		r.handle(PaletteToggle, PaneTerminal)
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			box := s.Of(s.Width(40), s.Height(20))
@@ -309,5 +348,46 @@ func TestDispatchDoesWhatPressingTheKeysDoes(t *testing.T) {
 	pressed, dispatched := press("别处"), press("富文本")
 	if !maps.Equal(pressed, dispatched) || pressed[SidebarToggle] != 1 || pressed[PaletteToggle] != 1 || !slices.Equal(took, []bool{true, true, false}) {
 		t.Errorf("pressed %v, dispatched %v, took %v", pressed, dispatched, took)
+	}
+}
+
+func TestAChangedKeyRunsTheWindowsCommandAndTheOldNoLonger(t *testing.T) {
+	on(t, false)
+	tt, r := shell(t, func(r ran) { r.handle(SidebarToggle) })
+	shown.Keybindings.Set(Current().Set(SidebarToggle, "mod+shift+y"))
+	tt.Frame()
+	tt.Key(ui.Ctrl, ui.KeyB)
+	if r[SidebarToggle] != 0 {
+		t.Fatal("the old keys ran it")
+	}
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyY)
+	if r[SidebarToggle] != 1 {
+		t.Errorf("ran %v", r)
+	}
+}
+
+func TestChangedKeysKeepTheTerminalsRules(t *testing.T) {
+	on(t, false)
+	tt, r := shell(t, func(r ran) { r.handle(SidebarToggle) })
+	shown.Keybindings.Set(Current().Set(SidebarToggle, "mod+alt+y"))
+	shown.Keybindings.Set(Current().Set(PaneTerminal, "mod+alt+u"))
+	tt.Frame()
+	focus(t, tt, "终端")
+	tt.Key(ui.Ctrl|ui.Alt, ui.KeyY)
+	tt.Key(ui.Ctrl|ui.Alt, ui.KeyU)
+	if r[SidebarToggle] != 0 || r[PaneTerminal] != 1 {
+		t.Fatalf("in the terminal: ran %v", r)
+	}
+	shown.Keybindings.Set(Current().Set(PaneTerminal, "mod+u"))
+	tt.Frame()
+	tt.Key(ui.Ctrl, ui.KeyU)
+	if r[PaneTerminal] != 1 {
+		t.Fatalf("Control and U ran it in the terminal: %v", r)
+	}
+	focus(t, tt, "别处")
+	tt.Key(ui.Ctrl, ui.KeyU)
+	tt.Key(ui.Ctrl|ui.Alt, ui.KeyY)
+	if r[PaneTerminal] != 2 || r[SidebarToggle] != 1 {
+		t.Errorf("elsewhere: ran %v", r)
 	}
 }

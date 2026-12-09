@@ -194,7 +194,12 @@ func (k *composer) stashButton() {
 			})
 		})
 		ui.Show(func() bool { return len(k.stash.items.Get()) == 0 }, func() {
-			ui.Text("暂无暂存草稿，按 "+keys.Label(keys.KeysOf(keys.ComposerStash))+" 可随时暂存。").
+			ui.Text(func() string {
+				if k := keys.KeysOf(keys.ComposerStash); k != "" {
+					return "暂无暂存草稿，按 " + keys.Label(k) + " 可随时暂存。"
+				}
+				return "暂无暂存草稿。"
+			}).
 				Style(s.Padding(16, 12), theme.TextXS, muted, s.TextAlign(s.Center))
 		}, func() {
 			ui.List(k.stash.items, func(x stashed) string { return x.ID }, func(x stashed, r ui.ListRow) {

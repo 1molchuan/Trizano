@@ -1,6 +1,8 @@
 package sidebar
 
 import (
+	"strings"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -55,7 +57,7 @@ func (sb *side) footer() {
 			hint(ui.Row().Style(settingsRow).Label("设置").OnClick(func() { sb.openSettings("general") }).Children(func() {
 				icon.Of(icon.Settings2, 16).Style(toneMuted)
 				ui.Text("设置")
-			}), "打开设置 "+keys.Label("mod+,"))
+			}), func() string { return strings.TrimSpace("打开设置 " + keys.Label(keys.KeysOf(keys.SettingsOpen))) })
 			hint(ui.Row().Style(streamBox).Label(func() string { return streams[stream()].label }).Children(func() {
 				ui.Box().Style(theme.Dot, s.Background(func() s.Color { return streams[stream()].dot }))
 				ui.Text(func() string { return streams[stream()].label }).Hidden(func() bool {

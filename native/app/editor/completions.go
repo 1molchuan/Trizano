@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/1molchuan/trizano/native/app/keys"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"google.golang.org/protobuf/proto"
 )
@@ -157,14 +158,15 @@ func (ls *session) resolve(l *shownList, i int, then func(resolution)) {
 	})
 }
 
-// menuKey takes the keys of the list of the server's completions: Ctrl+Space
-// shows the documentation of the one chosen, or hides it, as VS Code's; Enter
-// and Tab insert it (accept), with Shift up to the end of the word.
+// menuKey takes the keys of the list of the server's completions: the keys
+// of 触发补全 (Ctrl+Space) show the documentation of the one chosen, or hide
+// it, as VS Code's; Enter and Tab insert it (accept), with Shift up to the
+// end of the word.
 func (ls *session) menuKey(k ui.KeyEvent) bool {
 	switch {
 	case ls.menu == nil || len(ls.menu.Items()) == 0:
 		return false
-	case k.Key == ui.KeySpace && k.Mods == ui.Ctrl:
+	case keys.Matches(k, "editor.showCompletions"):
 		ls.docs.Set(!ls.docs.Peek())
 	case ls.accepting(k):
 		ls.accept(ls.menu.Selected().Peek(), k.Mods == ui.Shift)
