@@ -181,6 +181,7 @@ func (w *window) workbench(node, wsName string) {
 	b.commands = b.commandsOf
 
 	b.effects()
+	b.followFileOps()
 	title := func() string {
 		if ws := b.ws.Get(); ws != nil {
 			return ws.GetTitle() + " · " + w.nodeTitle(node)

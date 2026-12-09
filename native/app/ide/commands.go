@@ -31,7 +31,7 @@ func (w *window) welcomeCommands() []IdeCommand {
 			ShowView: func(keys.IdeView) {}, ToggleSidebar: func() {}, TogglePanel: func() {}, ToggleAux: func() {},
 			ToggleMarkdownPreview: func() {}, NavBack: func() {}, NavForward: func() {}, OpenFilePicker: func() {},
 			RunFileScript: func(*nodev1.ProjectScript) {}, RunWorkspaceScript: func(*nodev1.ProjectScript) {}, NewTerminal: func() {}, OpenSettingsJSON: func() {},
-			FocusOutline: func() {}, GoToHeading: func() {}, GitFetch: func() {}, GitPull: func() {}, GitPush: func() {},
+			FocusOutline: func() {}, GoToHeading: func() {}, GitFetch: func() {}, GitPull: func() {}, GitPush: func() {}, OpenTrash: func() {},
 		},
 	})
 }
@@ -91,7 +91,7 @@ func (b *bench) buildCommands() []IdeCommand {
 			},
 			NewTerminal: func() { keys.Run(keys.TerminalNew) }, OpenShortcuts: func() { keys.Run(keys.ShortcutsShow) }, OpenSettings: func() { keys.Run(keys.SettingsOpen) },
 			OpenSettingsJSON: func() { b.ps.ShowFile(key, settings.IDEJSONPath, 0) },
-			FocusOutline:     b.outline.focus, GoToHeading: b.outline.goTo,
+			FocusOutline:     b.outline.focus, GoToHeading: b.outline.goTo, OpenTrash: func() { b.files.OpenTrash(b.node, b.wsKey, b.wsName) },
 			GitFetch: func() { b.sync.Fetch(b.rpc) },
 			GitPull:  func() { b.sync.Pull(b.rpc, b.afterPull) },
 			GitPush:  func() { b.sync.Push(b.rpc, nil) },
