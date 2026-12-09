@@ -162,6 +162,8 @@ var Entries = []Entry{
 	{"language-server-memory", "单个语言服务器的内存上限", "ide", []string{"语言服务", "lsp", "语言服务器", "内存", "机器", "个性化"}},
 	{"editor-snippets", "在补全里显示片段", "ide", []string{"代码片段", "snippet", "补全", "前缀"}},
 	{"user-snippets", "用户片段", "ide", []string{"代码片段", "snippet", "用户", "编辑", "vscode", ".code-snippets"}},
+	{"format-on-save", "保存时格式化", "ide", []string{"格式化", "保存", "prettier", "gofmt", "代码风格"}},
+	{"format-default", "默认格式化器", "ide", []string{"格式化", "格式化器", "prettier", "gofmt", "用…格式化", "节点设置"}},
 	{"ide-confirm-file-delete", "删除前确认", "ide", []string{"文件", "文件树", "删除", "确认", "回收区"}},
 	{"ide-trash-days", "回收区保留天数", "ide", []string{"文件", "文件树", "删除", "回收区", "保留天数", "恢复"}},
 	{"editor", "首选编辑器", "editor", []string{"编辑器", "VS Code", "Cursor", "Windsurf", "Zed", "打开"}},

@@ -1,0 +1,397 @@
+package editor
+
+import (
+	"context"
+	"errors"
+	"path"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"connectrpc.com/connect/v2"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/1molchuan/trizano/native/app/dialog"
+	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/keys"
+	"github.com/1molchuan/trizano/native/app/settings"
+	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/toast"
+	"github.com/1molchuan/trizano/native/state"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+)
+
+// Formatting a file: the node formats the buffer's text with the formatter it
+// has for the file (FormatService), and the text comes back as one step of
+// undo that changes only the lines that differ, so the caret and the scroll
+// stay where they were. The text is the buffer's, saved or not; a buffer
+// edited while the node worked keeps what was typed, and the result is let go.
+
+// saveWait is how long saving waits for the formatter before it writes the
+// file as it is: a save is a keystroke, which should not hang on a tool that
+// is slow to start.
+const saveWait = 3 * time.Second
+
+// errEdited is why a result was let go: the buffer changed while the node
+// formatted it.
+var errEdited = errors.New("文档在格式化时被改动，已放弃这次格式化的结果")
+
+// formatHost is a window's formatting: the question of which formatter to use,
+// and what saving has already told, which it does not tell again.
+type formatHost struct {
+	c       *ui.Context
+	set     *settings.Settings
+	picking *ui.Signal[*formatAsk]
+	told    map[string]bool
+}
+
+// formatAsk is the question "用…格式化": the file, and what its node has for it.
+type formatAsk struct {
+	e    *Entry
+	list *nodev1.ListFormattersResponse
+}
+
+// hostFormat makes the window's formatting and shows its question. Host calls
+// it, in the window's view.
+func (p *Models) hostFormat() {
+	h := &formatHost{c: ui.Current(), set: settings.Use(), picking: ui.NewSignalFunc[*formatAsk](nil, nil), told: map[string]bool{}}
+	p.fmt = h
+	ui.DynamicOn(h.picking.Get, func(q *formatAsk) {
+		if q != nil {
+			p.pickDialog(q)
+		}
+	})
+}
+
+// format asks the pool to format the file of a view, or which formatter to use.
+func (v *view) format(pick bool) {
+	e := v.entryOrNil()
+	if pick {
+		v.p.FormatWith(e.WsKey, e.Path)
+	} else {
+		v.p.Format(e.WsKey, e.Path, "")
+	}
+}
+
+// indentNow is the indentation the file has now, as indentationOf tells it for
+// a view.
+func (e *Entry) indentNow(set *settings.Settings) indentation {
+	switch {
+	case e.indent != nil:
+		return *e.indent
+	case e.detected.Style == editor.IndentSpaces:
+		return indentation{e.detected.Width, true}
+	case e.detected.Style == editor.IndentTabs:
+		return indentation{int(set.EditorTabSize.Peek()), false}
+	}
+	return indentation{int(set.EditorTabSize.Peek()), set.EditorInsertSpaces.Peek()}
+}
+
+// formatText has the node format the buffer's text with the formatter name, or
+// the one it has for the file when name is "", waiting no longer than wait
+// unless that is 0, and puts the result in the buffer. done is told which
+// formatter ran, and what went wrong, errEdited for a result let go.
+func (p *Models) formatText(e *Entry, name string, wait time.Duration, done func(used string, err error)) {
+	ind := e.indentNow(p.fmt.set)
+	req := &nodev1.FormatFileRequest{Workspace: e.Workspace, Path: e.Path, Text: e.Buffer.String(), TabSize: int32(ind.tabSize), InsertSpaces: ind.spaces, Formatter: name}
+	was := e.Buffer.Version()
+	var res *nodev1.FormatFileResponse
+	p.scope.Do(func(ctx context.Context) (err error) {
+		if wait > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, wait)
+			defer cancel()
+		}
+		res, err = p.act.Node(e.Node).Format.FormatFile(ctx, req)
+		return err
+	}, func(err error) {
+		switch {
+		case err != nil:
+		case p.entries[modelKey(e.WsKey, e.Path)] != e || e.Buffer.Version() != was:
+			err = errEdited
+		default:
+			if edits := lineEdits(req.Text, res.GetText()); len(edits) > 0 {
+				e.Buffer.Edit(edits...)
+				p.refresh(e)
+			}
+		}
+		done(res.GetFormatter(), err)
+	})
+}
+
+// Format formats an open file with the formatter name, or the one its node has
+// for it when name is "". What goes wrong is told in a toast.
+func (p *Models) Format(wsKey, path, name string) {
+	e := p.entries[modelKey(wsKey, path)]
+	if e.Path == settings.IDEJSONPath || e.Path == settings.SnippetsPath {
+		p.fmt.say(connect.NewError(connect.CodeNotFound, "这个文档存在这台设备上，没有可用的格式化器"))
+		return
+	}
+	p.formatText(e, name, 0, func(_ string, err error) { p.fmt.say(err) })
+}
+
+// FormatWith lists the formatters the node has for an open file and asks which
+// one to use, offering to make it the default of files like it.
+func (p *Models) FormatWith(wsKey, path string) {
+	e := p.entries[modelKey(wsKey, path)]
+	var res *nodev1.ListFormattersResponse
+	p.scope.Do(func(ctx context.Context) (err error) {
+		res, err = p.act.Node(e.Node).Format.ListFormatters(ctx, &nodev1.ListFormattersRequest{Workspace: e.Workspace, Path: e.Path})
+		return err
+	}, func(err error) {
+		switch {
+		case err != nil:
+			p.fmt.say(err)
+		case len(res.GetFormatters()) == 0:
+			p.fmt.say(connect.Errorf(connect.CodeNotFound, "没有适用于 %s 的格式化器", e.Path))
+		default:
+			p.fmt.picking.Set(&formatAsk{e, res})
+		}
+	})
+}
+
+// say tells in a toast why formatting did not go through; nothing for success.
+func (h *formatHost) say(err error) {
+	switch {
+	case err == nil:
+	case connect.CodeOf(err) == connect.CodeUnimplemented:
+		toast.Show(h.c, toast.Toast{Title: "无法格式化", Description: "这台机器的节点版本过旧，升级节点后可用。", Tone: toast.Error})
+	case errors.Is(err, errEdited):
+		toast.Show(h.c, toast.Toast{Title: "已放弃格式化", Description: err.Error()})
+	case connect.CodeOf(err) == connect.CodeNotFound:
+		toast.Show(h.c, toast.Toast{Title: "没有可用的格式化器", Description: toast.Message(err)})
+	case connect.CodeOf(err) == connect.CodeFailedPrecondition:
+		toast.Show(h.c, toast.Toast{Title: "无法格式化", Description: toast.Message(err), Tone: toast.Warning})
+	default:
+		toast.Show(h.c, toast.Toast{Title: "格式化失败", Description: toast.Message(err), Tone: toast.Error})
+	}
+}
+
+// savedUnformatted tells, once for each reason, why saving formatted nothing.
+// A file no formatter applies to, a node too old, and a buffer edited
+// meanwhile are not worth a word.
+func (h *formatHost) savedUnformatted(err error) {
+	if err == nil || errors.Is(err, errEdited) {
+		return
+	}
+	if code := connect.CodeOf(err); code == connect.CodeNotFound || code == connect.CodeUnimplemented {
+		return
+	}
+	reason := toast.Message(err)
+	if !h.told[reason] {
+		h.told[reason] = true
+		toast.Show(h.c, toast.Toast{Title: "保存时没能格式化，已照常保存", Description: reason, Tone: toast.Warning})
+	}
+}
+
+// save writes the file, formatted first when the setting says so.
+func (p *Models) save(e *Entry, force bool, encoding string, done func(error)) {
+	if e.Path == settings.IDEJSONPath || e.Path == settings.SnippetsPath || !p.fmt.set.FormatOnSave.Peek() {
+		p.write(e, force, encoding, done)
+		return
+	}
+	p.formatText(e, "", saveWait, func(_ string, err error) {
+		p.fmt.savedUnformatted(err)
+		p.write(e, force, encoding, done)
+	})
+}
+
+// setFormatDefault makes the formatter name the default of the files whose
+// key, an extension or a name, is key, in the node's settings.
+func (p *Models) setFormatDefault(node, key, name, title string) {
+	n := p.m.Nodes.Peek()[indexOfNode(p.m, node)]
+	next := proto.CloneOf(n.Settings.Peek())
+	if next.FormatDefault == nil {
+		next.FormatDefault = map[string]string{}
+	}
+	next.FormatDefault[key] = name
+	var got *nodev1.NodeSettings
+	p.scope.Do(func(ctx context.Context) error {
+		res, err := p.act.Node(node).System.UpdateSettings(ctx, &nodev1.UpdateSettingsRequest{Settings: next})
+		got = res.GetSettings()
+		return err
+	}, func(err error) {
+		if err != nil {
+			toast.Show(p.fmt.c, toast.Toast{Title: "无法保存默认格式化器", Description: toast.Message(err), Tone: toast.Error})
+			return
+		}
+		n.Settings.Set(got)
+		toast.Show(p.fmt.c, toast.Toast{Title: "已设为 " + key + " 文件的默认格式化器", Description: title + "，记在这台机器的节点设置里。", Tone: toast.Success})
+	})
+}
+
+func indexOfNode(m *state.App, id string) int {
+	for i, n := range m.Nodes.Peek() {
+		if n.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+var (
+	// A formatter of the question: a bordered row, the chosen one filled.
+	formatRow   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.Padding(10, 12), s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(s.Palette.Border), theme.TextSM, s.Cursor(s.CursorPointer), s.Hover(s.Background(theme.Muted.Alpha(0.7))))
+	formatChose = s.Of(s.Background(theme.Muted.Alpha(0.45)), s.BorderColor(s.Palette.Text.Alpha(0.4)))
+	formatWords = s.Of(s.Grow(1), s.MinWidth(0), s.Gap(2))
+	formatMuted = s.Of(theme.TextXS, s.TextColor(s.Palette.TextMuted))
+	formatCode  = s.Of(theme.Mono, theme.TextXS, s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+	// The choice of making it the default: as the options of a question.
+	formatDefault = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10), s.Margin(4, 0, 0, 0), s.Padding(2, 4), theme.TextXS, s.Cursor(s.CursorPointer))
+)
+
+// pickDialog asks which of the node's formatters of the file to use; the one it
+// would use is chosen, else the first that is installed.
+func (p *Models) pickDialog(q *formatAsk) {
+	h := p.fmt
+	list := q.list.GetFormatters()
+	first := 0
+	for i, f := range list {
+		if f.GetSelected() {
+			first = i
+			break
+		}
+		if f.GetInstalled() && !list[first].GetInstalled() {
+			first = i
+		}
+	}
+	chosen := ui.NewSignal(first)
+	asDefault := ui.NewSignal(false)
+	shut := func() { h.picking.Set(nil) }
+	run := func() {
+		f := list[chosen.Peek()]
+		setDefault := asDefault.Peek()
+		shut()
+		p.formatText(q.e, f.GetName(), 0, func(_ string, err error) {
+			h.say(err)
+			if err == nil && setDefault {
+				p.setFormatDefault(q.e.Node, q.list.GetDefaultKey(), f.GetName(), f.GetTitle())
+			}
+		})
+	}
+	title := "用…格式化"
+	dialog.Frame(h.c, dialog.Options{Label: title, MaxWidth: 440, Close: shut}, func(wide func() bool) {
+		dialog.Header(wide, nil, title, "选一个格式化器来整理「"+path.Base(q.e.Path)+"」。")
+		dialog.Panel(s.Gap(6), func() {
+			for i, f := range list {
+				ui.Row().Role(ui.RoleButton).Label(f.GetTitle()).Style(formatRow, s.When(func() bool { return chosen.Get() == i }, formatChose)).
+					OnClick(func() { chosen.Set(i) }).Children(func() {
+					ui.Column().Style(formatWords).Children(func() {
+						ui.Text(f.GetTitle()).Style(s.FontWeight(s.Medium))
+						ui.Text(f.GetProgram()).Style(formatCode)
+					})
+					ui.Show(func() bool { return !f.GetInstalled() }, func() { ui.Text("未安装").Style(formatMuted) })
+					ui.Show(func() bool { return q.list.GetConfigured() == f.GetName() }, func() { ui.Text("默认").Style(formatMuted) })
+					ui.Box().Style(s.Width(16), s.Height(16), s.NoShrink(true)).Children(func() {
+						ui.Show(func() bool { return chosen.Get() == i }, func() { icon.Of(icon.Check, 16) })
+					})
+				})
+			}
+			ui.Row().Style(formatDefault).OnClick(func() { asDefault.Set(!asDefault.Peek()) }).Children(func() {
+				ui.Checkbox(asDefault, "").Label("设为 " + q.list.GetDefaultKey() + " 文件的默认")
+				ui.Text("设为 " + q.list.GetDefaultKey() + " 文件的默认").Style(s.Grow(1))
+			})
+		})
+		dialog.Footer(wide, nil, func(tall s.Attr) {
+			ui.Button("取消").Style(theme.Ghost, tall).OnClick(shut)
+			ui.Button("格式化").Style(theme.Primary, tall).AutoFocus().OnClick(run)
+		})
+	})
+}
+
+// lineEdits are the edits that make old into new by their lines, as the lines
+// that differ say, each cut to the bytes within them that do: the edits of
+// formatting, which leave carets and folds in the lines that stay. Offsets are
+// of old.
+func lineEdits(old, new string) []editor.Edit {
+	if old == new {
+		return nil
+	}
+	lines := strings.SplitAfter(old, "\n")
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	starts := make([]int, len(lines)+1)
+	for i, l := range lines {
+		starts[i+1] = starts[i] + len(l)
+	}
+	var edits []editor.Edit
+	for _, h := range editor.DiffPatch("", "", old, new).Hunks {
+		// A hunk that has no old lines starts after the line it names.
+		line := h.OldStart - 1
+		if h.OldLines == 0 {
+			line++
+		}
+		var cur *editor.Edit
+		var last byte
+		for _, l := range h.Lines {
+			switch l[0] {
+			case ' ':
+				if cur != nil {
+					edits, cur = append(edits, trimmed(old, *cur)), nil
+				}
+				line++
+			case '-':
+				if cur == nil {
+					cur = &editor.Edit{Start: starts[line]}
+				}
+				line++
+				cur.End = starts[line]
+			case '+':
+				if cur == nil {
+					cur = &editor.Edit{Start: starts[line], End: starts[line]}
+				}
+				cur.Text += l[1:] + "\n"
+			case '\\':
+				// The line before has no newline at its end.
+				if last == '+' {
+					cur.Text = strings.TrimSuffix(cur.Text, "\n")
+				}
+			}
+			last = l[0]
+		}
+		if cur != nil {
+			edits = append(edits, trimmed(old, *cur))
+		}
+	}
+	return edits
+}
+
+// trimmed is the edit without the bytes at the ends of its range that its text
+// has alike, cut at whole characters.
+func trimmed(old string, e editor.Edit) editor.Edit {
+	a, b := old[e.Start:e.End], e.Text
+	i := 0
+	for i < len(a) && i < len(b) && a[i] == b[i] {
+		i++
+	}
+	for i > 0 && i < len(a) && !utf8.RuneStart(a[i]) {
+		i--
+	}
+	j := 0
+	for j < len(a)-i && j < len(b)-i && a[len(a)-1-j] == b[len(b)-1-j] {
+		j++
+	}
+	for j > 0 && !utf8.RuneStart(a[len(a)-j]) {
+		j--
+	}
+	return editor.Edit{Start: e.Start + i, End: e.End - j, Text: b[i : len(b)-j]}
+}
+
+// formatMenu adds formatting to the editor's context menu, after the items
+// already in it.
+func (v *view) formatMenu(st *editor.State) {
+	more := st.ContextMenu
+	st.ContextMenu = func(m *ui.Menu) {
+		more(m)
+		m.Separator()
+		it := m.Item("格式化文档").OnClick(func() { v.format(false) })
+		if mods, key, ok := keys.Stroke(keys.FormatDocument); ok {
+			it.Shortcut(mods, key)
+		}
+		m.Item("用…格式化…").OnClick(func() { v.format(true) })
+	}
+}

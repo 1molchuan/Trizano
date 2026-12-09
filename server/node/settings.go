@@ -17,6 +17,7 @@ import (
 	"github.com/1molchuan/trizano/server/node/driver/claude"
 	"github.com/1molchuan/trizano/server/node/driver/codex"
 	"github.com/1molchuan/trizano/server/node/driver/pi"
+	"github.com/1molchuan/trizano/server/node/format"
 	"github.com/1molchuan/trizano/server/node/lsp"
 	"github.com/1molchuan/trizano/server/node/session"
 )
@@ -62,6 +63,9 @@ func validateSettings(builtin map[string]factory, next *nodev1.NodeSettings) (ma
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "丢弃备份保留天数不能是负数：%d", next.GetDiscardBackupDays())
 	}
 	if err := lsp.ValidateSettings(next); err != nil {
+		return nil, err
+	}
+	if err := format.ValidateSettings(next); err != nil {
 		return nil, err
 	}
 	if d := next.TrashRetentionDays; d != nil && *d < 1 {

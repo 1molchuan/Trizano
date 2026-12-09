@@ -83,6 +83,7 @@ const (
 	NavBack        Command = "nav.back"
 	NavForward     Command = "nav.forward"
 	EditorQuote    Command = "editor.quote"
+	FormatDocument Command = "edit.format"
 	// The language service's, which the IDE handles.
 	ProblemNext     Command = "go.nextProblem"
 	ProblemPrevious Command = "go.previousProblem"
@@ -156,6 +157,7 @@ var Bindings = []Binding{
 	{NavBack, "alt+arrowleft", "返回上一个编辑位置", "窗格", NotTerminal},
 	{NavForward, "alt+arrowright", "前进到下一个编辑位置", "窗格", NotTerminal},
 	{EditorQuote, "mod+l", "将选区添加到对话", "编辑", InEditor},
+	{FormatDocument, "shift+alt+f", "格式化文档", "编辑", InEditor},
 	{ProblemNext, "f8", "下一个问题", "转到", InEditor},
 	{ProblemPrevious, "shift+f8", "上一个问题", "转到", InEditor},
 	{LanguageRestart, "", "重启语言服务器", "查看", NotTerminal},

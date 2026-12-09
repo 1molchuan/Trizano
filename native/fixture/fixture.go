@@ -85,6 +85,8 @@ type actions struct {
 	async bool
 	// langs are the nodes' language services (language.go).
 	langs langs
+	// formats are the nodes' format services (format.go).
+	formats formats
 	// outputs are what GetTaskOutput answers, and stopped the tasks StopTask
 	// was asked to stop.
 	outputs     map[string]taskOutput
@@ -637,7 +639,7 @@ func (images) RoundTrip(req *http.Request) (*http.Response, error) {
 // called.
 func (a *actions) Node(id string) *state.NodeClients {
 	n := a.m.Nodes.Peek()[slices.IndexFunc(a.m.Nodes.Peek(), func(n *state.Node) bool { return n.ID == id })]
-	return &state.NodeClients{URL: HubURL + "/nodes/" + id, Agents: agents{n: n}, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{a: a, n: n}, Knowledge: knowledge{a: a, n: n}, Review: review{a: a, n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}, Browser: a.browserClient(n), Ports: a.portsClient(id), Language: a.languageClient(id), Git: gitService{a: a, n: n}, System: system{SystemServiceClient: a.systems[id].client, n: n}}
+	return &state.NodeClients{URL: HubURL + "/nodes/" + id, Agents: agents{n: n}, Sessions: sessions{a: a, n: n}, Workspaces: workspaces{a: a, n: n}, Files: files{a: a, n: n}, Knowledge: knowledge{a: a, n: n}, Review: review{a: a, n: n}, Usage: nodeUsage{n: n}, Terminals: terminals{a: a, n: n}, Browser: a.browserClient(n), Ports: a.portsClient(id), Language: a.languageClient(id), Format: a.formatClient(n), Git: gitService{a: a, n: n}, System: system{SystemServiceClient: a.systems[id].client, n: n}}
 }
 
 // RoundTrip is the hub's HTTP for the nodes' attachments: a POST to

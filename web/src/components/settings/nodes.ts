@@ -18,6 +18,10 @@ export function patchNodeSettings(settings: NodeSettings, patch: Partial<NodeSet
     languageServers: settings.languageServers,
     maxLanguageServers: settings.maxLanguageServers,
     languageServerMemoryLimit: settings.languageServerMemoryLimit,
+    formatters: settings.formatters,
+    formatDefault: settings.formatDefault,
+    discardBackupDays: settings.discardBackupDays,
+    trashRetentionDays: settings.trashRetentionDays,
   };
   return create(NodeSettingsSchema, { ...fields, ...patch });
 }

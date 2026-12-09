@@ -277,6 +277,7 @@ type NodeClients struct {
 	Browser    nodev1connect.BrowserServiceClient
 	Events     nodev1connect.EventServiceClient
 	Files      nodev1connect.FileServiceClient
+	Format     nodev1connect.FormatServiceClient
 	Git        nodev1connect.GitServiceClient
 	Knowledge  nodev1connect.KnowledgeServiceClient
 	Language   nodev1connect.LanguageServiceClient

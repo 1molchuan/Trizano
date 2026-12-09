@@ -187,6 +187,40 @@ message NodeSettings {
   // How many days FileService's trash keeps what DeleteFiles deletes, at
   // least 1. Unset is 7.
   optional int32 trash_retention_days = 10;
+  // Formatters (FormatService) by name. A name in the node's table of
+  // presets, e.g. "prettier", replaces that preset as a whole; another name
+  // adds a formatter.
+  map<string, FormatterSettings> formatters = 11;
+  // The formatter of files by their name, extension (lowercase, with the dot)
+  // or language id, in that order of precedence: a formatter's name, "lsp" or
+  // "off".
+  map<string, string> format_default = 12;
+}
+
+// FormatterSettings is a command-line formatter of FormatService. A client
+// that sets a formatter replaces the preset of its name as a whole, so one
+// that only turns a preset off sets disabled.
+message FormatterSettings {
+  // Not offered for any file.
+  bool disabled = 1;
+  // The program and its arguments, never run through a shell. The program is
+  // looked up in the workspace's node_modules/.bin, then on PATH; a path with
+  // a slash is relative to the workspace. In every element ${file},
+  // ${fileBasename}, ${fileDirname}, ${workspaceFolder}, ${tabSize} and
+  // ${insertSpaces} stand for what they say, ${file} being absolute.
+  repeated string command = 2;
+  // LSP language ids it formats.
+  repeated string languages = 3;
+  // Lowercase extensions (".md") or exact file names ("nginx.conf") it
+  // formats.
+  repeated string file_types = 4;
+  // Extra environment variables, each "KEY=VALUE".
+  repeated string env = 5;
+  // How the text goes through it: "stdin" or empty reads the text on standard
+  // input and the result from standard output; "file" writes the text to a
+  // copy of the file in a directory of its own, for a formatter that edits
+  // files in place, and reads the copy back (${file} is the copy).
+  string input = 6;
 }
 
 // LanguageServerSettings changes a language server of the node's table or

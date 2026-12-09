@@ -31,7 +31,7 @@ func local(st *store.Store) string {
 }
 
 // defaults is every setting with the default of lib/settings.ts, as JSON; but
-// editorBlame, editorChangeMarks, editorLanguageServices, ideCloseUnsaved,
+// editorBlame, editorChangeMarks, editorLanguageServices, formatOnSave, ideCloseUnsaved,
 // ideConfirmFileDelete, idePreviewImageSide and keybindings, which the web
 // has not.
 var defaults = map[string]string{
@@ -43,7 +43,7 @@ var defaults = map[string]string{
 	"expandWorkGroups": `false`, "terminalFontSize": `13`, "terminalFontFamily": `""`, "terminalCursorStyle": `"block"`,
 	"terminalCursorBlink": `true`, "terminalScrollback": `5000`, "diffLayout": `"unified"`, "diffIgnoreWhitespace": `false`,
 	"diffWordDiff": `true`, "diffCollapsed": `false`, "editorTabSize": `2`, "editorInsertSpaces": `true`,
-	"editorMinimap": `false`, "editorStickyScroll": `true`, "editorBlame": `true`, "editorChangeMarks": `true`, "editorLanguageServices": `true`, "editorSnippets": `true`, "ideActivityBarLocation": `"top"`, "ideSideBarLocation": `"left"`,
+	"editorMinimap": `false`, "editorStickyScroll": `true`, "editorBlame": `true`, "editorChangeMarks": `true`, "editorLanguageServices": `true`, "editorSnippets": `true`, "formatOnSave": `false`, "ideActivityBarLocation": `"top"`, "ideSideBarLocation": `"left"`,
 	"ideStatusBarVisible": `true`, "ideMenuBarVisibility": `"classic"`, "ideAuxDefaultVisible": `true`,
 	"idePanelDefaultVisible": `false`, "ideCloseUnsaved": `"ask"`, "ideConfirmFileDelete": `true`, "idePreviewImageSide": `4096`, "editor": `"vscode"`, "editorHosts": `{}`,
 	"keybindings": `[]`,
