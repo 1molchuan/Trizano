@@ -16,6 +16,8 @@ github.com/ebitengine/purego v0.11.1 h1:2zpWRSQNVKN4eKsKO9eM1ILDgWfYMY9GwqRmK6Xe
 github.com/ebitengine/purego v0.11.1/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
 github.com/egoist/mygo v1.0.0-beta.6 h1:bPAT+eV/+s/Zy2+d8np1XLfeag0oyuj26uWZaJQBYW4=
 github.com/egoist/mygo v1.0.0-beta.6/go.mod h1:iAc9i/Bl2Xfjb76Xia5pMHmUC/rbtmjrYuN666m7ueQ=
+github.com/firede/limu v0.5.2 h1:3Fdvpt7i7SEufKswNUuHkQ8N+S51OEret3naxHv1x3w=
+github.com/firede/limu v0.5.2/go.mod h1:vPSswABi3Jlw18HeH3nBThCXvNC9TsYlEVUn5+2SYRo=
 github.com/fxamacker/cbor/v2 v2.9.4 h1:xwjVlxEMR3S605oUlgBjKLTTeGFciYPGYCtF/35LKGo=
 github.com/fxamacker/cbor/v2 v2.9.4/go.mod h1:vM4b+DJCtHn+zz7h3FFp/hDAI9WNWCsZj23V5ytsSxQ=
 github.com/go-text/typesetting v0.3.5 h1:XZPUooClHY0Vf/rFyUyuPRNEkawARaFzLMQcXLSEyPk=

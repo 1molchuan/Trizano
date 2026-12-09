@@ -18,50 +18,38 @@ import (
 	"time"
 )
 
-// On desktops a diagram, and a formula, is rendered by a child process, this
-// program run with MermaidSubcommand: the first web view a process makes
-// stays in its memory, a hundred megabytes and more, until it ends. The
-// child loads mermaid or MathJax, as the first of each comes, in a web view
-// it never shows and answers requests on its standard output, one JSON line
-// each, as they come; this process closes its input after a moment without
-// requests, and it ends.
+// On desktops a formula is typeset by a child process, this program run with
+// MathSubcommand: the first web view a process makes stays in its memory,
+// a hundred megabytes and more, until it ends. The child loads MathJax, when
+// the first formula comes, in a web view it never shows and answers requests
+// on its standard output, one JSON line each, as they come; this process
+// closes its input after a moment without requests, and it ends. Diagrams
+// need no child (mermaid_limu.go): a window that shows no formula makes none.
 //
-// What it rendered, or what mermaid or MathJax said is wrong with it, stays
-// in the user's cache directory, by the hash of the theme and the source
-// (the display and the TeX), so that a session opened again renders
-// nothing; both themes of a diagram are rendered at once, so that switching
-// the theme needs no child.
+// What it typeset, or what MathJax said is wrong with it, stays in the
+// user's cache directory, by the hash of the display and the TeX, so that a
+// session opened again typesets nothing.
 
-// MermaidSubcommand is the subcommand of this program that serves
-// ServeMermaid, which trizano-native sets: in programs without one (tests,
-// screenshots), diagrams and formulas fail.
-var MermaidSubcommand string
+// MathSubcommand is the subcommand of this program that serves ServeMath,
+// which trizano-native sets: in programs without one (tests, screenshots),
+// formulas fail.
+var MathSubcommand string
 
 const (
-	// idleFor is how long the child outlives its last answer: the diagrams
-	// of a reply, and the other theme's, come within it.
+	// idleFor is how long the child outlives its last answer: the formulas
+	// of a reply come within it.
 	idleFor = 3 * time.Second
 	// maxCached is how many files the cache keeps, the last written: some
-	// 250 diagrams in both themes, megabytes at most.
+	// 500 formulas, megabytes at most.
 	maxCached = 512
 )
 
-// The kinds of requests, the names of the functions of the child's page that
-// answer them: a diagram, with mermaid's configuration, and a formula, with
-// whether it is display math.
-const (
-	kindMermaid = "render"
-	kindMath    = "typeset"
-)
-
-// childRequest is what the child is asked to render, with the
-// configuration of its kind, and childReply its answer: the SVG, or what
-// failed.
+// childRequest is a formula the child is asked to typeset, whether as
+// display math, and childReply its answer: the SVG, or what failed.
 type childRequest struct {
-	ID     int             `json:"id"`
-	Kind   string          `json:"kind"`
-	Code   string          `json:"code"`
-	Config json.RawMessage `json:"config"`
+	ID      int    `json:"id"`
+	TeX     string `json:"tex"`
+	Display bool   `json:"display"`
 }
 
 type childReply struct {
@@ -94,34 +82,13 @@ func (r childReply) result() (string, error) {
 	return r.SVG, nil
 }
 
-// render renders a diagram from the cache, or in the child, with the other
-// theme's beside it.
-var render = func(code string, dark bool) (string, error) {
-	p := cachePath("mermaid", themeName(dark)+"\n"+code)
-	if r, ok := cached(p); ok {
-		return r.result()
-	}
-	mine, err := ask(kindMermaid, code, configOf(dark))
-	if err != nil {
-		return "", err
-	}
-	other, err := ask(kindMermaid, code, configOf(!dark))
-	if err != nil {
-		return "", err
-	}
-	go keep(cachePath("mermaid", themeName(!dark)+"\n"+code), <-other)
-	r := <-mine
-	keep(p, r)
-	return r.result()
-}
-
 // typeset typesets a formula from the cache, or in the child.
 var typeset = func(tex string, display bool) (string, error) {
-	p := cachePath("math", strconv.FormatBool(display)+"\n"+tex)
+	p := cachePath(strconv.FormatBool(display) + "\n" + tex)
 	if r, ok := cached(p); ok {
 		return r.result()
 	}
-	ch, err := ask(kindMath, tex, map[string]bool{"display": display})
+	ch, err := ask(tex, display)
 	if err != nil {
 		return "", err
 	}
@@ -130,13 +97,13 @@ var typeset = func(tex string, display bool) (string, error) {
 	return r.result()
 }
 
-// cachePath is the file of what the child rendered in the cache, in the
-// directory of its kind, but its extension: .svg for the SVG, .err for what
-// is wrong with it. key is what it was rendered from.
-func cachePath(dir, key string) string {
+// cachePath is the file of what the child typeset in the cache, but its
+// extension: .svg for the SVG, .err for what is wrong with it. key is what
+// it was typeset from.
+func cachePath(key string) string {
 	cache, _ := os.UserCacheDir()
 	sum := sha256.Sum256([]byte(key))
-	return filepath.Join(cache, "top.onemolchuan.code.native", dir, hex.EncodeToString(sum[:]))
+	return filepath.Join(cache, "top.onemolchuan.code.native", "math", hex.EncodeToString(sum[:]))
 }
 
 // cached is what the cache holds of p, if it holds it.
@@ -185,9 +152,9 @@ func keep(path string, r childReply) {
 	}
 }
 
-// ask sends a request to the child, starting one if none runs, and returns
+// ask sends a formula to the child, starting one if none runs, and returns
 // where its answer comes.
-func ask(kind, code string, config any) (chan childReply, error) {
+func ask(tex string, display bool) (chan childReply, error) {
 	helper.Lock()
 	defer helper.Unlock()
 	if helper.p == nil {
@@ -205,8 +172,7 @@ func ask(kind, code string, config any) (chan childReply, error) {
 	helper.next++
 	ch := make(chan childReply, 1)
 	p.waiting[helper.next] = ch
-	cfg, _ := json.Marshal(config)
-	line, _ := json.Marshal(childRequest{helper.next, kind, code, cfg})
+	line, _ := json.Marshal(childRequest{helper.next, tex, display})
 	if _, err := p.in.Write(append(line, '\n')); err != nil {
 		delete(p.waiting, helper.next)
 		return nil, err
@@ -216,14 +182,14 @@ func ask(kind, code string, config any) (chan childReply, error) {
 
 // start starts a child and reads its answers. Called with helper locked.
 func start() (*proc, error) {
-	if MermaidSubcommand == "" {
-		return nil, errors.New("这个程序不能渲染图表")
+	if MathSubcommand == "" {
+		return nil, errors.New("这个程序不能排版公式")
 	}
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(exe, MermaidSubcommand)
+	cmd := exec.Command(exe, MathSubcommand)
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -264,7 +230,7 @@ func (p *proc) read(cmd *exec.Cmd, out io.Reader) {
 	}
 	err := cmd.Wait()
 	if err == nil {
-		err = errors.New("出图进程意外退出")
+		err = errors.New("公式排版进程意外退出")
 	}
 	helper.Lock()
 	defer helper.Unlock()
@@ -287,18 +253,17 @@ func (p *proc) stop() {
 	}
 }
 
-// ServeMermaid answers the requests of in on out, one after the other,
-// until in ends, rendering each with render, given its kind, its source and
-// the configuration of its kind as JSON (mermaid's, or whether the formula
-// is display math): the child's side, which MermaidSubcommand runs.
-func ServeMermaid(in io.Reader, out io.Writer, render func(kind, code string, config []byte) (string, error)) {
+// ServeMath answers the requests of in on out, one after the other, until in
+// ends, typesetting each with typeset, given its TeX and whether it is
+// display math: the child's side, which MathSubcommand runs.
+func ServeMath(in io.Reader, out io.Writer, typeset func(tex string, display bool) (string, error)) {
 	enc := json.NewEncoder(out)
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 64<<10), 64<<20)
 	for sc.Scan() {
 		var req childRequest
 		json.Unmarshal(sc.Bytes(), &req)
-		svg, err := render(req.Kind, req.Code, req.Config)
+		svg, err := typeset(req.TeX, req.Display)
 		r := childReply{ID: req.ID, SVG: svg}
 		if err != nil {
 			r.Error = err.Error()

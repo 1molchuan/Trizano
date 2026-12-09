@@ -20,8 +20,8 @@ import (
 // which MyGo draws as it does an icon, in the color of the text, so that a
 // formula is typeset once, whatever the theme, the color or the size it is
 // shown in. Browsers use the page's MathJax, loaded as the first formula
-// asks for it (math_js.go); desktops the child that renders diagrams, which
-// loads it in its web view as well (math_other.go).
+// asks for it (math_js.go); desktops a child process that loads it in a web
+// view it never shows (mermaid_other.go).
 //
 // A formula shows as its TeX until it is typeset, and again if MathJax says
 // it is wrong, as KaTeX shows what it cannot typeset on the web (rehype-katex

@@ -1,2 +1,2 @@
-# mermaid.min.js, which web/build.sh copies from the web client's node_modules.
+# MathJax's tex-svg.js, which web/prepare-embeds.sh copies from web/mathjax.
 vendor/

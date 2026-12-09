@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8" />
+<!-- The page the child of `trizano-native typeset` loads in a web view it
+     never shows, to turn TeX into SVG with MathJax: glyphs as paths, which
+     need no fonts. The library is loaded as the first request comes. -->
+<script>
+  const loading = {};
+  // load adds a script to the page once, and waits for it.
+  const load = (src) => (loading[src] ??= new Promise((ok, fail) => {
+    const script = document.createElement("script");
+    script.src = src;
+    script.onload = ok;
+    script.onerror = () => fail(new Error("cannot load " + src));
+    document.head.appendChild(script);
+  }));
+
+  // typeset returns the SVG of the TeX in tex. A formula MathJax cannot read
+  // comes as an SVG of its error, which the client tells.
+  // An undefined macro is an error, as KaTeX's: MathJax would show it in red
+  // as text, which the client's mask of glyphs cannot color.
+  window.MathJax = {
+    startup: { typeset: false },
+    svg: { fontCache: "none" },
+    tex: { packages: { "[-]": ["noundefined"] } },
+  };
+  window.typeset = async (tex, { display }) => {
+    await load("vendor/tex-svg.js");
+    await MathJax.startup.promise;
+    return (await MathJax.tex2svgPromise(tex, { display })).querySelector("svg").outerHTML;
+  };
+</script>

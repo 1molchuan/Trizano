@@ -1,8 +1,6 @@
 package theme
 
 import (
-	"io/fs"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -50,10 +48,6 @@ var Editor = func() *editor.Theme {
 	}
 	return th
 }()
-
-// FontFiles are the fonts embedded, by their file names, for pages that
-// lay text out as MyGo draws it (the mermaid child's).
-var FontFiles, _ = fs.Sub(fonts, "fonts")
 
 // MarkdownTheme is .chat-markdown's look in text size DIPs on lines line
 // high, a new one each call.

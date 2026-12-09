@@ -51,8 +51,8 @@ jobs:
 
       # The in-process hub embeds the web client and the native client's
       # browser build (served at /native/), and the desktop program embeds
-      # mermaid and the Word page's libraries from the web client's
-      # node_modules, which native-web puts in place.
+      # MathJax and the Word page's libraries, which native-web puts in
+      # place.
       - name: Install workspace dependencies and build the web clients
         run: |
           pnpm install --frozen-lockfile
@@ -130,8 +130,8 @@ jobs:
 
       # The in-process hub embeds the web client and the native client's
       # browser build (served at /native/), and the desktop program embeds
-      # mermaid and the Word page's libraries from the web client's
-      # node_modules, which native-web puts in place.
+      # MathJax and the Word page's libraries, which native-web puts in
+      # place.
       - name: Install workspace dependencies and build the web clients
         run: |
           pnpm install --frozen-lockfile
