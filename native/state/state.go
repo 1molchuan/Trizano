@@ -279,6 +279,7 @@ type NodeClients struct {
 	Files      nodev1connect.FileServiceClient
 	Git        nodev1connect.GitServiceClient
 	Knowledge  nodev1connect.KnowledgeServiceClient
+	Language   nodev1connect.LanguageServiceClient
 	Ports      nodev1connect.PortServiceClient
 	Preview    nodev1connect.PreviewServiceClient
 	Review     nodev1connect.ReviewServiceClient

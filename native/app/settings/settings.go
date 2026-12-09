@@ -42,6 +42,8 @@
 //	blame at its end)
 //	editorChangeMarks → EditorChangeMarks (nor this one: the marks of the
 //	lines changed against the index, beside the line numbers)
+//	editorLanguageServices → EditorLanguageServices (nor this one: whether
+//	the IDE asks the nodes' language servers about its files)
 //	ideActivityBarLocation → IDEActivityBarLocation
 //	ideSideBarLocation → IDESideBarLocation
 //	ideStatusBarVisible → IDEStatusBarVisible
@@ -261,6 +263,7 @@ type Settings struct {
 	EditorStickyScroll     *Setting[bool]
 	EditorBlame            *Setting[bool]
 	EditorChangeMarks      *Setting[bool]
+	EditorLanguageServices *Setting[bool]
 	IDEActivityBarLocation *Setting[ActivityBarLocation]
 	IDESideBarLocation     *Setting[SideBarLocation]
 	IDEStatusBarVisible    *Setting[bool]
@@ -339,6 +342,7 @@ func New(st *store.Store) *Settings {
 	s.EditorStickyScroll = add(s, "editorStickyScroll", true)
 	s.EditorBlame = add(s, "editorBlame", true)
 	s.EditorChangeMarks = add(s, "editorChangeMarks", true)
+	s.EditorLanguageServices = add(s, "editorLanguageServices", true)
 	s.IDEActivityBarLocation = add(s, "ideActivityBarLocation", BarTop, BarTop, BarDefault, BarHidden)
 	s.IDESideBarLocation = add(s, "ideSideBarLocation", SideLeft, SideLeft, SideRight)
 	s.IDEStatusBarVisible = add(s, "ideStatusBarVisible", true)

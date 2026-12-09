@@ -229,6 +229,7 @@ func (l *live) Node(id string) *state.NodeClients {
 		Files:      nodev1connect.NewFileServiceClient(c),
 		Git:        nodev1connect.NewGitServiceClient(c),
 		Knowledge:  nodev1connect.NewKnowledgeServiceClient(c),
+		Language:   nodev1connect.NewLanguageServiceClient(c),
 		Ports:      nodev1connect.NewPortServiceClient(c),
 		Preview:    nodev1connect.NewPreviewServiceClient(c),
 		Review:     nodev1connect.NewReviewServiceClient(c),
