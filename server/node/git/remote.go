@@ -134,7 +134,8 @@ func remoteFailure(code connect.Code, msg string, failure *nodev1.GitRemoteFailu
 // terminal.
 func classify(err error, dir string, args []string) error {
 	stderr := message(err)
-	line := lastLine(stderr)
+	cause := "（git：" + lastLine(stderr) + "）"
+	command := terminalCommand(dir, args)
 	var (
 		code    connect.Code
 		msg     string
@@ -142,21 +143,18 @@ func classify(err error, dir string, args []string) error {
 	)
 	switch lower := strings.ToLower(stderr); {
 	case containsAny(lower, "host key verification failed", "remote host identification has changed"):
-		code, msg = connect.CodePermissionDenied, "无法确认远程主机的密钥，请在终端里执行下面这条命令，核对并确认主机密钥后再试："+line
-		failure.Kind = nodev1.GitRemoteFailure_KIND_HOST_KEY
+		code, msg = connect.CodePermissionDenied, "无法确认远程主机的密钥。请在这台机器的终端里执行 "+command+"，核对并确认主机密钥后再试"+cause
+		failure.Kind, failure.TerminalCommand = nodev1.GitRemoteFailure_KIND_HOST_KEY, command
 	case containsAny(lower, "could not read username", "could not read password", "authentication failed", "terminal prompts disabled",
 		"permission denied (publickey", "requested url returned error: 401", "invalid username or password"):
-		code, msg = connect.CodeUnauthenticated, "远程仓库需要认证，这台机器上的 git 没有可用的凭据（节点不会弹出输入框）。请在终端里执行下面这条命令，按提示登录或配置凭据后再试："+line
-		failure.Kind = nodev1.GitRemoteFailure_KIND_AUTH
+		code, msg = connect.CodeUnauthenticated, "远程仓库需要认证，这台机器上的 git 没有可用的凭据（节点不会弹出输入框）。请在这台机器的终端里执行 "+command+"，按提示登录或配置凭据后再试"+cause
+		failure.Kind, failure.TerminalCommand = nodev1.GitRemoteFailure_KIND_AUTH, command
 	case containsAny(lower, "could not resolve host", "failed to connect", "connection timed out", "connection refused", "connection reset",
 		"network is unreachable", "operation timed out", "could not resolve hostname", "no route to host"):
-		code, msg = connect.CodeUnavailable, "无法连接远程仓库，检查这台机器的网络后再试："+line
+		code, msg = connect.CodeUnavailable, "无法连接远程仓库，检查这台机器的网络后再试"+cause
 		failure.Kind = nodev1.GitRemoteFailure_KIND_NETWORK
 	default:
 		return err
-	}
-	if failure.Kind != nodev1.GitRemoteFailure_KIND_NETWORK {
-		failure.TerminalCommand = terminalCommand(dir, args)
 	}
 	return remoteFailure(code, msg, failure, err)
 }

@@ -44,7 +44,7 @@ func needsLogin(command string) error {
 	if err != nil {
 		panic(err)
 	}
-	return connect.NewError(connect.CodeUnauthenticated, "远程仓库需要认证，这台机器上的 git 没有可用的凭据。请在终端里执行下面这条命令，按提示登录或配置凭据后再试：fatal: could not read Username").WithDetail(detail)
+	return connect.NewError(connect.CodeUnauthenticated, "远程仓库需要认证，这台机器上的 git 没有可用的凭据（节点不会弹出输入框）。请在这台机器的终端里执行 "+command+"，按提示登录或配置凭据后再试（git：fatal: could not read Username）").WithDetail(detail)
 }
 
 func (g gitService) FetchRemote(_ context.Context, req *nodev1.FetchRemoteRequest) (*nodev1.FetchRemoteResponse, error) {
