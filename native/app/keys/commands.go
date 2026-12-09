@@ -54,8 +54,9 @@ type IdeCommand struct {
 // IdeContext is what the IDE's commands depend on.
 type IdeContext struct {
 	HasWorkspace, HasActiveTab, HasEditor, IsMarkdown bool
-	// HasOutline says the open file has headings to go to.
-	HasOutline                             bool
+	// HasOutline says the open file has headings to go to, or symbols:
+	// OutlineSymbols.
+	HasOutline, OutlineSymbols             bool
 	TabCount                               int
 	CanBack, CanForward                    bool
 	Sidebar, Panel, Aux, CodeWrap, Minimap bool
@@ -145,7 +146,7 @@ func IdeCommands(ctx IdeContext) []IdeCommand {
 		{ID: "go.back", Menu: "go", Group: 1, Title: "返回", Keys: KeysOf(NavBack), Keywords: []string{"后退", "back"}, Disabled: noWorkspace || !ctx.CanBack, Run: a.NavBack},
 		{ID: "go.forward", Menu: "go", Group: 1, Title: "前进", Keys: KeysOf(NavForward), Keywords: []string{"forward"}, Disabled: noWorkspace || !ctx.CanForward, Run: a.NavForward},
 		{ID: "go.file", Menu: "go", Group: 2, Title: "转到文件", Keys: KeysOf(FilePicker), Keywords: []string{"跳转", "文件"}, Disabled: noWorkspace, Run: a.OpenFilePicker},
-		{ID: "go.heading", Menu: "go", Group: 2, Title: "转到文件中的标题…", Keywords: []string{"heading", "outline", "symbol", "标题", "大纲", "符号"}, Disabled: !ctx.HasOutline, Run: a.GoToHeading},
+		{ID: "go.heading", Menu: "go", Group: 2, Title: map[bool]string{false: "转到文件中的标题…", true: "转到文件中的符号…"}[ctx.OutlineSymbols], Keywords: []string{"heading", "outline", "symbol", "标题", "大纲", "符号"}, Disabled: !ctx.HasOutline, Run: a.GoToHeading},
 		{ID: "go.line", Menu: "go", Group: 2, Title: "转到行", Keys: KeysOf("editor.goToLine"), Keywords: []string{"跳转行", "goto line"}, Disabled: noEditor, Run: editor("editor.action.gotoLine")},
 
 		{ID: "run.file", Menu: "run", Group: 1, Title: runFile, Keys: KeysOf(FileRun), Keywords: []string{"脚本", "run"}, Disabled: noWorkspace || len(ctx.FileScripts) == 0, Run: func() {

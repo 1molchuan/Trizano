@@ -94,6 +94,7 @@ var (
 	Keyboard           = lucide("keyboard")
 	Laptop             = lucide("laptop")
 	Layers             = lucide("layers")
+	Lightbulb          = lucide("lightbulb")
 	Link2              = lucide("link-2")
 	List               = lucide("list")
 	ListChecks         = lucide("list-checks")

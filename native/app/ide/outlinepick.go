@@ -7,6 +7,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/fuzzy"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/outline"
@@ -15,7 +16,9 @@ import (
 )
 
 // "转到文件中的标题…": the headings of the open file in a list found by typing,
-// built as the command palette is, and Enter goes to the one chosen.
+// built as the command palette is, and Enter goes to the one chosen. Of a
+// file of code it is "转到文件中的符号…": its symbols, each with the icon of
+// its kind and the name of the one it is in.
 
 const (
 	// gotoTop and gotoWidth are the palette's place: its top 12% down, 640
@@ -33,36 +36,60 @@ var (
 	// A row: h-9 gap-2.5 rounded-lg px-2.5, text-sm; the active one on bg-accent.
 	gotoRow  = s.Of(s.Height(36), s.Gap(10), s.Padding(0, 10), s.Radius(theme.RadiusLG), theme.TextSM)
 	gotoLine = s.Of(s.NoShrink(true), theme.TextXS, s.TextColor(s.Palette.TextMuted), s.FontFeatures("tnum"))
-	gotoList = s.Of(s.Padding(8), s.MinHeight(0))
-	gotoNone = s.Of(s.Padding(40, 0), s.Align(s.Center), s.TextColor(s.Palette.TextMuted), theme.TextSM)
+	// The name of the symbol a symbol is in, after its own.
+	gotoParent = s.Of(s.MinWidth(0), s.SingleLine(true), theme.TextXS, s.TextColor(s.Palette.TextMuted))
+	gotoList   = s.Of(s.Padding(8), s.MinHeight(0))
+	gotoNone   = s.Of(s.Padding(40, 0), s.Align(s.Center), s.TextColor(s.Palette.TextMuted), theme.TextSM)
 )
 
-// pick is a heading the list offers, with the letters of its name that the
-// query matched.
+// pick is a heading or a symbol the list offers, with the letters of its
+// name that the query matched; a symbol's parent is the name of the one it
+// is in.
 type pick struct {
-	anchor, name string
-	depth, line  int
-	positions    []int
+	anchor, name, parent string
+	depth, line          int
+	symbol               int32
+	positions            []int
 }
 
 // goTo shows the list of headings.
 func (o *outlineState) goTo() { o.picking.Set(true) }
+
+// ofSymbols says the outline is of symbols, not headings.
+func (o *outlineState) ofSymbols() bool {
+	nodes := o.nodes.Peek()
+	return len(nodes) > 0 && nodes[0].Kind == outline.Symbol
+}
+
+// pickable are the nodes of the outline the list offers: headings indented
+// by level, symbols flat with the names of their parents.
+func pickable(nodes []*outline.Node, parent string) []*pick {
+	var out []*pick
+	for _, n := range nodes {
+		p := &pick{anchor: n.Anchor, name: n.Name, depth: n.Level - 1, line: n.Line, symbol: n.Symbol}
+		if n.Kind == outline.Symbol {
+			p.parent, p.depth = parent, 0
+		}
+		out = append(append(out, p), pickable(n.Children, n.Name)...)
+	}
+	return out
+}
 
 func (o *outlineState) dialog(backdrop, panel ui.Element) {
 	c := o.b.c
 	overlay.Cover()
 	size := c.Size()
 	backdrop.Style(s.Background(theme.CommandScrim), s.Justify(s.Start), s.Dynamic(func() s.Attr { return s.Padding(size.Get().Height*gotoTop, 0, 0, 0) }))
-	panel.Label("转到文件中的标题").Style(gotoBox, s.Dynamic(func() s.Attr { return s.Width(min(gotoMax, size.Get().Width*gotoWidth)) }))
+	what := map[bool]string{false: "标题", true: "符号"}[o.ofSymbols()]
+	panel.Label("转到文件中的"+what).Style(gotoBox, s.Dynamic(func() s.Attr { return s.Width(min(gotoMax, size.Get().Width*gotoWidth)) }))
 
 	query := ui.NewSignal("")
 	active := ui.NewSignal(0)
 	picks := ui.NewMemoFunc(func() []*pick {
 		var out []*pick
-		for _, n := range outline.Flatten(o.nodes.Get()) {
-			p := &pick{anchor: n.Anchor, name: n.Name, depth: n.Level - 1, line: n.Line}
+		for _, p := range pickable(o.nodes.Get(), "") {
 			if strings.TrimSpace(query.Get()) != "" {
-				m, ok := fuzzy.Find(query.Get(), n.Name)
+				m, ok := fuzzy.Find(query.Get(), p.name)
 				if !ok {
 					continue
 				}
@@ -91,11 +118,11 @@ func (o *outlineState) dialog(backdrop, panel ui.Element) {
 	}
 	ui.Row().Style(gotoField).Children(func() {
 		icon.Of(icon.ListTree, 16).Style(s.TextColor(s.Palette.TextMuted))
-		ui.TextInputBase(query).Placeholder("转到文件中的标题…").OnSubmit(func() {
+		ui.TextInputBase(query).Placeholder("转到文件中的" + what + "…").OnSubmit(func() {
 			if list := picks.Peek(); len(list) > 0 {
 				choose(list[current.Peek()])
 			}
-		}).Label("转到文件中的标题").Style(gotoInput).Focus()
+		}).Label("转到文件中的" + what).Style(gotoInput).Focus()
 	}).OnKey(func(k ui.KeyEvent) bool {
 		if k.Mods != 0 {
 			return false
@@ -112,15 +139,20 @@ func (o *outlineState) dialog(backdrop, panel ui.Element) {
 	})
 	ui.Column().Style(gotoList, s.Dynamic(func() s.Attr { return s.MaxHeight(size.Get().Height * gotoListShare) })).Children(func() {
 		ui.Show(func() bool { return len(picks.Get()) == 0 }, func() {
-			ui.Column().Style(gotoNone).Children(func() { ui.Text("没有匹配的标题").Style(s.TextColor(s.Palette.TextMuted), theme.TextSM) })
+			ui.Column().Style(gotoNone).Children(func() { ui.Text("没有匹配的"+what).Style(s.TextColor(s.Palette.TextMuted), theme.TextSM) })
 		}, func() {
 			list = ui.List(picks, func(p *pick) string { return p.anchor }, func(p *pick, row ui.ListRow) {
 				ui.Row().Label(p.name).Style(gotoRow, s.PaddingLeft(float32(10+p.depth*outlineIndent)), s.When(func() bool { return chosen.Is(row.Index()) }, s.Background(s.Palette.SurfaceHover))).
 					OnClick(func() { choose(p) }).OnPointerMove(func(float32, float32) { active.Set(row.Index()) }).Children(func() {
-					ui.Spans(func() []ui.Span { return highlight(p.name, p.positions) }).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+					if p.symbol != 0 {
+						icon.Of(editor.SymbolIcon(p.symbol), 16).Style(outlineKind)
+					}
+					ui.Spans(func() []ui.Span { return highlight(p.name, p.positions) }).Style(s.MinWidth(0), s.SingleLine(true), s.NoShrink(p.parent != ""))
+					ui.Text(p.parent).Style(gotoParent).Hidden(p.parent == "")
+					ui.Box().Style(s.Grow(1))
 					ui.Textf("第 %d 行", p.line).Style(gotoLine)
 				})
-			}).Label("标题").EstimatedRowHeight(36).Style(s.MinHeight(0))
+			}).Label(what).EstimatedRowHeight(36).Style(s.MinHeight(0))
 		})
 	})
 }

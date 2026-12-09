@@ -92,8 +92,10 @@ type Space struct {
 	// users are the views that hold the lease, the first one's scope running
 	// the stream and the documents' calls.
 	users []*user
-	// absent says the node has no language service.
-	absent bool
+	// absent says the node has no language service, and lacking the calls
+	// of it the node answered Unimplemented (Quietly), until the next lease.
+	absent  bool
+	lacking *ui.Signal[[]string]
 	// cancel ends the stream, nil while none runs; gen counts the streams, so
 	// that what an ended one told is dropped.
 	cancel func()
@@ -109,7 +111,7 @@ func (cl *Client) Of(node, workspace string) *Space {
 	if !ok {
 		sp = &Space{cl: cl, node: node, workspace: workspace, Lease: ui.NewSignal(""),
 			Servers: ui.NewSignalFunc[[]*nodev1.LanguageServerStatus](nil, nil), rev: ui.NewSignal(0), docRev: ui.NewSignal(0),
-			diags: map[string][]*nodev1.DocumentDiagnostics{}}
+			diags: map[string][]*nodev1.DocumentDiagnostics{}, lacking: ui.NewSignalFunc[[]string](nil, nil)}
 		cl.spaces[key] = sp
 	}
 	return sp
@@ -248,8 +250,9 @@ func (sp *Space) drop() {
 func (sp *Space) take(res *nodev1.WatchLanguageResponse) {
 	switch ev := res.GetEvent().(type) {
 	case *nodev1.WatchLanguageResponse_Lease:
-		// The node tells all it knows again.
+		// The node tells all it knows again, and may be a newer one.
 		sp.Servers.Set(nil)
+		sp.lacking.Set(nil)
 		sp.diags = map[string][]*nodev1.DocumentDiagnostics{}
 		sp.rev.Set(sp.rev.Peek() + 1)
 		sp.Lease.Set(ev.Lease)

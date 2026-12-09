@@ -1,11 +1,16 @@
 package filespane
 
 import (
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/editor"
+	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/lsp"
+	"github.com/1molchuan/trizano/native/app/outline"
 	"github.com/1molchuan/trizano/native/app/theme"
 )
 
@@ -16,6 +21,10 @@ var (
 	crumbSegment = s.Of(theme.Ghost, s.Height(24), s.Padding(0, 4), s.Radius(theme.RadiusMD), s.FontWeight(s.Regular), theme.TextXS, s.TextColor(theme.Subtle), s.NoShrink(true),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
 	crumbLast = s.Of(s.NoShrink(false), s.MinWidth(0))
+	// A symbol of the trail: its kind's icon before its name; in the list
+	// of those beside it, the one the caret is in stands out.
+	crumbSymbol = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.NoShrink(false), s.MinWidth(0))
+	crumbHere   = s.Of(s.FontWeight(s.Medium))
 	// Without a file, the workspace's name: min-w-0 truncate px-1.
 	crumbTitle = s.Of(s.MinWidth(0), s.Padding(0, 4), theme.TextXS, s.TextColor(theme.Subtle), s.SingleLine(true))
 	// A file outside the workspace: a tag, then its whole path cut at the
@@ -67,7 +76,54 @@ func (pn *pane) breadcrumb() {
 					el.Children(func() { ui.Text(seg.name).Style(oneLine) })
 				}
 			}
+			pn.symbolTrail(path)
 		})
+	})
+}
+
+// link is a symbol of the breadcrumb's trail, with those beside it.
+type link struct {
+	node     *outline.Node
+	siblings []*outline.Node
+}
+
+// symbolTrail follows the path with the symbols the caret is in, as
+// "main.go › Server › handle", while the file's language server gives them:
+// a symbol lists those beside it, to go to one.
+func (pn *pane) symbolTrail(path string) {
+	symbols := lsp.For(pn.p.M, pn.p.Act).Of(pn.node, pn.p.Workspace.Peek().GetName()).Symbols(func() string { return path })
+	h := editor.Active()
+	trail := ui.NewMemoFunc(func() []*link {
+		st, nodes := h.Status.Get(), symbols.Get()
+		if st == nil || st.WsKey != pn.wsKey || st.Path != path {
+			return nil
+		}
+		var out []*link
+		for _, n := range outline.PathLine(nodes, st.Line) {
+			out = append(out, &link{n, nodes})
+			nodes = n.Children
+		}
+		return out
+	}, func(a, b []*link) bool {
+		return slices.EqualFunc(a, b, func(x, y *link) bool { return x.node == y.node })
+	})
+	ui.For(trail, func(l *link) *outline.Node { return l.node }, func(l *link) {
+		icon.Of(icon.ChevronRight, 12).Style(s.NoShrink(true))
+		open := ui.NewSignal(false)
+		mb := ui.MenuBase(open)
+		mb.Trigger.Label(l.node.Name).Style(crumbSegment, crumbSymbol).Children(func() {
+			icon.Of(editor.SymbolIcon(l.node.Symbol), 12).Style(s.NoShrink(true))
+			ui.Text(l.node.Name).Style(oneLine)
+		})
+		mb.Popup(func(p ui.Element) {
+			panel(p, 0)
+			for _, n := range l.siblings {
+				it := menuItem(mb, editor.SymbolIcon(n.Symbol), n.Name).OnClick(func() { h.GoToLine(n.Line) })
+				if n == l.node {
+					it.Style(crumbHere)
+				}
+			}
+		}, ui.Placement{Align: s.Start})
 	})
 }
 

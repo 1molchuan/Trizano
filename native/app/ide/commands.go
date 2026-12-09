@@ -55,7 +55,7 @@ func (b *bench) buildCommands() []IdeCommand {
 	}
 	cmds := keys.IdeCommands(keys.IdeContext{
 		HasWorkspace: true, HasActiveTab: active != "", HasEditor: st != nil && st.WsKey == key && st.Path == active,
-		IsMarkdown: icon.IsMarkdown(active), HasOutline: len(b.outline.nodes.Peek()) > 0, TabCount: len(files.Tabs), CanBack: b.hist.of(key).Peek().CanBack(), CanForward: b.hist.of(key).Peek().CanForward(),
+		IsMarkdown: icon.IsMarkdown(active), HasOutline: len(b.outline.nodes.Peek()) > 0, OutlineSymbols: b.outline.ofSymbols(), TabCount: len(files.Tabs), CanBack: b.hist.of(key).Peek().CanBack(), CanForward: b.hist.of(key).Peek().CanForward(),
 		Sidebar: b.lay.Sidebar.Peek(), Panel: b.lay.Panel.Peek(), Aux: b.lay.Aux.Peek(), CodeWrap: b.set.CodeWrap.Peek(), Minimap: b.set.EditorMinimap.Peek(),
 		FileScripts: fileScripts, WorkspaceScripts: wsScripts,
 		CanFetch: b.sync.CanFetch(), CanPull: b.sync.CanPull(), CanPush: b.sync.CanPush(),

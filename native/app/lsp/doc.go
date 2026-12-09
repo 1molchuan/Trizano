@@ -49,6 +49,8 @@ type Doc struct {
 	waiting  []func()
 	versions []version
 	closed   bool
+	// syms are the symbols last asked for (symbols.go).
+	syms *symbolCache
 }
 
 // version is a version of the node's and the buffer's text it was.

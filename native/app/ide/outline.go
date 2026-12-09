@@ -13,6 +13,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/filespane"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
+	"github.com/1molchuan/trizano/native/app/lsp"
 	"github.com/1molchuan/trizano/native/app/menu"
 	"github.com/1molchuan/trizano/native/app/outline"
 	"github.com/1molchuan/trizano/native/app/panes"
@@ -23,7 +24,8 @@ import (
 
 // The outline of the open file, in the explorer under its tree: a block that
 // folds, as VS Code's and Cursor's. Its nodes come from outlineOf, the one
-// place that knows where an outline comes from.
+// place that knows where an outline comes from: a Markdown file's headings,
+// another's symbols from its language server.
 
 const (
 	// outlineKey is where the block's fold and height are kept on this
@@ -53,6 +55,7 @@ var (
 	outlineHere   = s.Of(s.Background(s.Palette.Text.Alpha(0.1)), s.Hover(s.Background(s.Palette.Text.Alpha(0.1))))
 	outlineCursor = s.Of(s.BorderWidth(1), s.BorderColor(s.Palette.Focus))
 	outlineMark   = s.Of(bare, s.Justify(s.Center), s.Width(16), s.Height(16), s.NoShrink(true), s.TextColor(theme.Subtle))
+	outlineKind   = s.Of(s.NoShrink(true), s.TextColor(theme.Subtle))
 	outlineList   = s.Of(s.Grow(1), s.MinHeight(0), s.Padding(4, 0))
 )
 
@@ -70,6 +73,8 @@ type orow struct {
 	anchor, name string
 	depth        int
 	kids, folded bool
+	// symbol is a symbol's kind, whose icon the row shows; 0 for a heading.
+	symbol int32
 }
 
 // outlineState is the window's outline of the file open: kept as the
@@ -83,9 +88,11 @@ type outlineState struct {
 	open         *ui.Signal[bool]
 	height, live *ui.Signal[float64]
 	key          *ui.Memo[srcKey]
-	// nodes are the headings, and note what the block says in their place.
-	nodes *ui.Signal[[]*outline.Node]
-	note  *ui.Signal[string]
+	// nodes are the headings or the symbols, and note what the block says in
+	// their place; symbols are the language server's of a file of code.
+	nodes   *ui.Signal[[]*outline.Node]
+	note    *ui.Signal[string]
+	symbols *ui.Signal[[]*outline.Node]
 	// folded are the headings folded, by file and anchor; picked the heading
 	// last gone to while a preview shows no caret.
 	folded *ui.Signal[map[[2]string]bool]
@@ -137,7 +144,7 @@ func newOutline(b *bench) *outlineState {
 		walk = func(nodes []*outline.Node, depth int) {
 			for _, n := range nodes {
 				fold := folded[[2]string{path, n.Anchor}]
-				out = append(out, &orow{anchor: n.Anchor, name: n.Name, depth: depth, kids: len(n.Children) > 0, folded: fold})
+				out = append(out, &orow{anchor: n.Anchor, name: n.Name, depth: depth, kids: len(n.Children) > 0, folded: fold, symbol: n.Symbol})
 				if !fold {
 					walk(n.Children, depth+1)
 				}
@@ -148,15 +155,23 @@ func newOutline(b *bench) *outlineState {
 	}, func(a, b []*orow) bool { return slices.EqualFunc(a, b, func(x, y *orow) bool { return *x == *y }) })
 	o.at = ui.NewSignal("")
 	o.atOf, o.kbOf = ui.NewSelector(o.at), ui.NewSelector(o.kb)
+	o.symbols = lsp.For(b.m, b.act).Of(b.node, b.wsName).Symbols(func() string {
+		if k := o.key.Get(); k.rendered == nil && !editor.IsMarkdown(k.language) {
+			return k.path
+		}
+		return ""
+	})
 	o.follow()
 	return o
 }
 
 // outlineOf is what the outline of a file is made of: the heading tree of a
-// Markdown text, and why there is none of another file. A language server's
-// document symbols are made into nodes here when it has them.
-func outlineOf(language, text string) (nodes []*outline.Node, note string) {
+// Markdown text, the symbols a language server finds in another, and why
+// there is none.
+func outlineOf(language, text string, symbols []*outline.Node) (nodes []*outline.Node, note string) {
 	switch {
+	case !editor.IsMarkdown(language) && len(symbols) > 0:
+		return symbols, ""
 	case !editor.IsMarkdown(language):
 		return nil, "当前文件没有大纲"
 	case len(text) > outlineMax:
@@ -180,7 +195,7 @@ func (o *outlineState) make() {
 	if editor.IsMarkdown(k.language) {
 		text = o.textOf(k)
 	}
-	nodes, note := outlineOf(k.language, text)
+	nodes, note := outlineOf(k.language, text, o.symbols.Peek())
 	o.nodes.Set(nodes)
 	o.note.Set(note)
 }
@@ -194,6 +209,8 @@ func (o *outlineState) follow() {
 		o.picked.Set("")
 		o.make()
 	})
+	// The server's symbols come after the text rested already.
+	ui.WatchFunc(o.symbols.Get, func([]*outline.Node, []*outline.Node) { o.make() }, slices.Equal)
 	later := func() {
 		o.stop()
 		o.stop = b.c.After(outlineDelay, o.make)
@@ -366,16 +383,20 @@ func (o *outlineState) row(r *orow) {
 		if r.kids {
 			mark.OnClick(func() { o.toggle(r.anchor) }).Children(func() { icon.Of(icon.ChevronRight, 14).Style(s.When(func() bool { return !r.folded }, s.Rotate(90))) })
 		}
+		if r.symbol != 0 {
+			icon.Of(editor.SymbolIcon(r.symbol), 14).Style(outlineKind)
+		}
 		ui.Text(r.name).Style(s.MinWidth(0), s.SingleLine(true))
 	})
+	copied := map[bool]string{false: "标题文字", true: "名称"}[r.symbol != 0]
 	menu.Context(el, 0, func(m *ui.MenuParts) {
-		menu.Web.Item(m, icon.Copy, "复制标题文字").OnClick(func() {
+		menu.Web.Item(m, icon.Copy, "复制"+copied).OnClick(func() {
 			o.b.c.WriteClipboardThen(r.name, func(err error) {
 				if err != nil {
 					toast.Show(o.b.c, toast.Toast{Title: "复制失败", Description: err.Error(), Tone: toast.Error})
 					return
 				}
-				toast.Show(o.b.c, toast.Toast{Title: "已复制标题文字", Duration: 2 * time.Second})
+				toast.Show(o.b.c, toast.Toast{Title: "已复制" + copied, Duration: 2 * time.Second})
 			})
 		})
 	})
