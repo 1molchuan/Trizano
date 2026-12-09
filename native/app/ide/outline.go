@@ -63,7 +63,9 @@ type srcKey struct {
 	rendered       *filespane.Rendered
 }
 
-// orow is a row of the outline.
+// orow is a row of the outline. Lists of pointers share one compiled list
+// among them, which a list of a struct of its own would not: it costs the
+// browser build some 400 KB each.
 type orow struct {
 	anchor, name string
 	depth        int
@@ -88,7 +90,7 @@ type outlineState struct {
 	// last gone to while a preview shows no caret.
 	folded *ui.Signal[map[[2]string]bool]
 	picked *ui.Signal[string]
-	rows   *ui.Memo[[]orow]
+	rows   *ui.Memo[[]*orow]
 	// at is the heading the caret is in, or its nearest one in sight; kb the
 	// row of the keyboard.
 	at, kb  *ui.Signal[string]
@@ -96,7 +98,7 @@ type outlineState struct {
 	kbOf    *ui.Selector[string]
 	focused *ui.Signal[bool]
 	// list and root are the explorer's, nil while it shows another view.
-	list *ui.ListElement[orow, string]
+	list *ui.ListElement[*orow, string]
 	root ui.Element
 	// stop cancels the outline being made after a pause.
 	stop func()
@@ -128,14 +130,14 @@ func newOutline(b *bench) *outlineState {
 		}
 		return srcKey{path: path}
 	})
-	o.rows = ui.NewMemoFunc(func() []orow {
+	o.rows = ui.NewMemoFunc(func() []*orow {
 		path, folded := o.key.Get().path, o.folded.Get()
-		var out []orow
+		var out []*orow
 		var walk func(nodes []*outline.Node, depth int)
 		walk = func(nodes []*outline.Node, depth int) {
 			for _, n := range nodes {
 				fold := folded[[2]string{path, n.Anchor}]
-				out = append(out, orow{anchor: n.Anchor, name: n.Name, depth: depth, kids: len(n.Children) > 0, folded: fold})
+				out = append(out, &orow{anchor: n.Anchor, name: n.Name, depth: depth, kids: len(n.Children) > 0, folded: fold})
 				if !fold {
 					walk(n.Children, depth+1)
 				}
@@ -143,7 +145,7 @@ func newOutline(b *bench) *outlineState {
 		}
 		walk(o.nodes.Get(), 0)
 		return out
-	}, slices.Equal[[]orow])
+	}, func(a, b []*orow) bool { return slices.EqualFunc(a, b, func(x, y *orow) bool { return *x == *y }) })
 	o.at = ui.NewSignal("")
 	o.atOf, o.kbOf = ui.NewSelector(o.at), ui.NewSelector(o.kb)
 	o.follow()
@@ -236,7 +238,7 @@ func (o *outlineState) follow() {
 	}, func(anchor, _ string) {
 		o.at.Set(anchor)
 		o.kb.Set(anchor)
-		if i := slices.IndexFunc(o.rows.Peek(), func(r orow) bool { return r.anchor == anchor }); i >= 0 && o.list != nil && o.open.Peek() {
+		if i := slices.IndexFunc(o.rows.Peek(), func(r *orow) bool { return r.anchor == anchor }); i >= 0 && o.list != nil && o.open.Peek() {
 			o.list.ScrollTo(i, 0)
 		}
 	})
@@ -343,11 +345,11 @@ func (o *outlineState) tree() {
 	o.root = ui.Column().Style(s.Grow(1), s.MinHeight(0)).Role(ui.RoleTree).Label("大纲树").Focusable().FocusRing(false).OnFocus(o.focused.Set).OnKey(o.onKey)
 	ui.OnCleanup(func() { o.root, o.list = ui.Element{}, nil })
 	o.root.Children(func() {
-		o.list = ui.List(o.rows, func(r orow) string { return r.anchor }, func(r orow, _ ui.ListRow) { o.row(r) }).RowHeight(28).Label("标题").Style(outlineList)
+		o.list = ui.List(o.rows, func(r *orow) string { return r.anchor }, func(r *orow, _ ui.ListRow) { o.row(r) }).RowHeight(28).Label("标题").Style(outlineList)
 	})
 }
 
-func (o *outlineState) row(r orow) {
+func (o *outlineState) row(r *orow) {
 	el := ui.Row().Style(outlineRow, s.PaddingLeft(float32(8+r.depth*outlineIndent)),
 		s.When(func() bool { return o.atOf.Is(r.anchor) }, outlineHere),
 		s.When(func() bool { return o.focused.Get() && o.kbOf.Is(r.anchor) }, outlineCursor))
@@ -390,7 +392,7 @@ func (o *outlineState) onKey(k ui.KeyEvent) bool {
 		return false
 	}
 	// With the keyboard's row not in sight, the first is where it starts.
-	i := max(0, slices.IndexFunc(rows, func(r orow) bool { return r.anchor == o.kb.Peek() }))
+	i := max(0, slices.IndexFunc(rows, func(r *orow) bool { return r.anchor == o.kb.Peek() }))
 	step := func(to int) {
 		to = max(0, min(to, len(rows)-1))
 		o.kb.Set(rows[to].anchor)

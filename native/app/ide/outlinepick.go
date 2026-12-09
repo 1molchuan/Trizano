@@ -57,10 +57,10 @@ func (o *outlineState) dialog(backdrop, panel ui.Element) {
 
 	query := ui.NewSignal("")
 	active := ui.NewSignal(0)
-	picks := ui.NewMemoFunc(func() []pick {
-		var out []pick
+	picks := ui.NewMemoFunc(func() []*pick {
+		var out []*pick
 		for _, n := range outline.Flatten(o.nodes.Get()) {
-			p := pick{anchor: n.Anchor, name: n.Name, depth: n.Level - 1, line: n.Line}
+			p := &pick{anchor: n.Anchor, name: n.Name, depth: n.Level - 1, line: n.Line}
 			if strings.TrimSpace(query.Get()) != "" {
 				m, ok := fuzzy.Find(query.Get(), n.Name)
 				if !ok {
@@ -71,12 +71,12 @@ func (o *outlineState) dialog(backdrop, panel ui.Element) {
 			out = append(out, p)
 		}
 		return out
-	}, func(a, b []pick) bool {
-		return slices.EqualFunc(a, b, func(x, y pick) bool { return x.anchor == y.anchor && slices.Equal(x.positions, y.positions) })
+	}, func(a, b []*pick) bool {
+		return slices.EqualFunc(a, b, func(x, y *pick) bool { return x.anchor == y.anchor && slices.Equal(x.positions, y.positions) })
 	})
 	current := ui.NewMemo(func() int { return min(active.Get(), len(picks.Get())-1) })
 	chosen := ui.NewSelector(current)
-	var list *ui.ListElement[pick, string]
+	var list *ui.ListElement[*pick, string]
 	ui.Watch(query.Get, func(string, string) { active.Set(0) })
 	move := func(by int) {
 		if n := len(picks.Peek()); n > 0 {
@@ -85,7 +85,7 @@ func (o *outlineState) dialog(backdrop, panel ui.Element) {
 		}
 	}
 	// The jump waits for the list to close and give the focus back.
-	choose := func(p pick) {
+	choose := func(p *pick) {
 		o.picking.Set(false)
 		c.Post(func() { o.jump(p.anchor) })
 	}
@@ -114,7 +114,7 @@ func (o *outlineState) dialog(backdrop, panel ui.Element) {
 		ui.Show(func() bool { return len(picks.Get()) == 0 }, func() {
 			ui.Column().Style(gotoNone).Children(func() { ui.Text("没有匹配的标题").Style(s.TextColor(s.Palette.TextMuted), theme.TextSM) })
 		}, func() {
-			list = ui.List(picks, func(p pick) string { return p.anchor }, func(p pick, row ui.ListRow) {
+			list = ui.List(picks, func(p *pick) string { return p.anchor }, func(p *pick, row ui.ListRow) {
 				ui.Row().Label(p.name).Style(gotoRow, s.PaddingLeft(float32(10+p.depth*outlineIndent)), s.When(func() bool { return chosen.Is(row.Index()) }, s.Background(s.Palette.SurfaceHover))).
 					OnClick(func() { choose(p) }).OnPointerMove(func(float32, float32) { active.Set(row.Index()) }).Children(func() {
 					ui.Spans(func() []ui.Span { return highlight(p.name, p.positions) }).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
