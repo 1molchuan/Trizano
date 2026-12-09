@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/lsp"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -144,7 +145,10 @@ func contextMenu(st *editor.State, ls *session) {
 		if ls != nil && ls.answers(func(s *nodev1.LanguageServerStatus) bool { return s.GetHover() }) {
 			m.Item("显示悬停").OnClick(func() { st.Run(editor.ShowHover) })
 		}
-		m.Item("触发补全").Shortcut(ui.Ctrl, ui.KeySpace).OnClick(func() { st.Run(editor.ShowCompletions) })
+		it := m.Item("触发补全").OnClick(func() { st.Run(editor.ShowCompletions) })
+		if mods, key, ok := keys.Stroke("editor.showCompletions"); ok {
+			it.Shortcut(mods, key)
+		}
 	}
 }
 

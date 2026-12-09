@@ -33,11 +33,10 @@ type Place struct {
 }
 
 // Navigation is what a window does for its editors: going to a place of a
-// workspace's files, recorded in its history, and to the next or the
-// previous problem of the workspace.
+// workspace's files, recorded in its history. (The next and the previous
+// problem are keys of the window's: keys.ProblemNext.)
 type Navigation struct {
-	GoTo    func(wsKey string, at Place)
-	Problem func(next bool)
+	GoTo func(wsKey string, at Place)
 }
 
 var (

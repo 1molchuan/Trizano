@@ -131,7 +131,9 @@ func build(user []settings.Keybinding) *Table {
 			t.byID[a.ID] = a
 			t.Actions = append(t.Actions, a)
 		}
-		a.Defaults = append(a.Defaults, b.Keys)
+		if b.Keys != "" {
+			a.Defaults = append(a.Defaults, b.Keys)
+		}
 	}
 	// The first actions are the window's and the views' own.
 	windowActions := len(t.Actions)
@@ -271,6 +273,17 @@ func Matches(ev ui.KeyEvent, id Command) bool {
 	return slices.ContainsFunc(Current().keys[id], func(k *Key) bool {
 		return k.Lost == nil && !strings.Contains(k.Keys, " ") && Match(ev, k.Keys)
 	})
+}
+
+// Stroke is the keys that run an action as MyGo names them, for a menu
+// item's Shortcut: KeysOf, when they are one stroke.
+func Stroke(id Command) (ui.Modifiers, ui.Key, bool) {
+	k := KeysOf(id)
+	if k == "" || strings.Contains(k, " ") {
+		return 0, 0, false
+	}
+	mods, key := combo(k)
+	return mods, key, true
 }
 
 // Has reports whether one of the strokes of the keys is stroke, as Record

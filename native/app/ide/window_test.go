@@ -80,9 +80,12 @@ package ide
 //     rest in submenus ("行操作", "转换", "折叠"), with the keys of MyGo's
 //     table but for those the window takes (TestMenusOfTheEditorsCommands).
 // 31. "全部保存" given new keys in the settings shows them in the File menu,
-//     saves on them and not on its old ones (TestChangedKeysOfAnIDECommand).
+//     saves on them and not on its old ones; so do the language service's
+//     next and previous problem, and its restart, which has keys only once
+//     given some (TestChangedKeysOfAnIDECommand).
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -97,6 +100,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/settings"
+	"github.com/1molchuan/trizano/native/fixture"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -895,6 +899,54 @@ func TestChangedKeysOfAnIDECommand(t *testing.T) {
 	if dirty() != 0 {
 		t.Errorf("the new keys left %d files to save", dirty())
 	}
+
+	// The language service's: the next and the previous problem from the
+	// first line of a file with one at line 10 (the fixture's gopls errs on
+	// "ERROR"), and starting the server anew, which has no keys but those
+	// given.
+	for _, c := range []struct {
+		cmd      keys.Command
+		keys     string
+		old, now ui.KeyEvent
+		did      func(r *rig) bool
+	}{
+		{keys.ProblemNext, "mod+alt+shift+n", ui.KeyEvent{Key: ui.KeyF8}, ui.KeyEvent{Mods: ui.Ctrl | ui.Alt | ui.Shift, Key: ui.KeyN}, movedFromTheTop},
+		{keys.ProblemPrevious, "mod+alt+shift+p", ui.KeyEvent{Mods: ui.Shift, Key: ui.KeyF8}, ui.KeyEvent{Mods: ui.Ctrl | ui.Alt | ui.Shift, Key: ui.KeyP}, movedFromTheTop},
+		{keys.LanguageRestart, "mod+alt+shift+r", ui.KeyEvent{}, ui.KeyEvent{Mods: ui.Ctrl | ui.Alt | ui.Shift, Key: ui.KeyR}, func(r *rig) bool {
+			calls, _ := fixture.LanguageCalls(r.act, "mac-mini")
+			return slices.Contains(calls, "restart gopls")
+		}},
+	} {
+		r := languageRig(t, func(act state.Actions) {
+			fixture.SetFile(act, "mac-mini", "workspaces/trizano", "src/main.go", "package main\n"+strings.Repeat("\n", 8)+"// ERROR\n")
+		})
+		t.Cleanup(func() { r.set.Keybindings.Set(nil) })
+		r.openProject()
+		r.showFile("src/main.go")
+		r.until("gopls and the problem", func() bool { return r.tt.HasExactText("gopls") && r.exists("问题") })
+		r.set.Keybindings.Set(keys.Current().Set(c.cmd, c.keys))
+		press := func(k ui.KeyEvent) {
+			r.focusEditor("src/main.go")
+			r.active.RevealPosition(1, 1)
+			r.settle()
+			if k.Key != 0 {
+				r.tt.Key(k.Mods, k.Key)
+			}
+			r.settle()
+		}
+		press(c.old)
+		if c.did(r) {
+			t.Fatalf("%s: its old keys ran it", c.cmd)
+		}
+		press(c.now)
+		r.until(string(c.cmd)+" on its new keys", func() bool { return c.did(r) })
+	}
+}
+
+// movedFromTheTop says the caret left the first line of the file shown.
+func movedFromTheTop(r *rig) bool {
+	st := r.active.Status.Peek()
+	return st != nil && (st.Path != "src/main.go" || st.Line != 1)
 }
 
 func TestCloseAllTabsAsksOnce(t *testing.T) {

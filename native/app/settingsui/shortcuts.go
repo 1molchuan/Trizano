@@ -91,6 +91,12 @@ func keybindings(p *page) {
 		}
 		members[a.Group] = append(members[a.Group], a.ID)
 	}
+	// The groups of the IDE's menus go after the others, in the menus' order.
+	menus := map[string]int{}
+	for i, m := range keys.IdeMenus {
+		menus[m.Label] = i + 1
+	}
+	slices.SortStableFunc(groups, func(a, b string) int { return menus[a] - menus[b] })
 	p.rows["keybindings"] = ui.Column().Style(s.Gap(12), s.When(p.flashes("keybindings"), flash)).Children(func() {
 		ui.Row().Style(sectionHead, s.Margin(0), pad).Children(func() {
 			ui.Text("快捷键").Style(sectionTitle)

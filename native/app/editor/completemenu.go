@@ -107,10 +107,11 @@ func (c *completer) menu(panel ui.Element, m *editor.CompletionMenu) {
 					// A press leaves the editor, whose list closes once it has
 					// not the keyboard: it is given it back.
 					ui.Box().Role(ui.RoleButton).Label("说明").Tooltip(func() string {
-						if ls.docs.Get() {
-							return "收起说明 (" + keys.Label("ctrl+space") + ")"
+						words := map[bool]string{true: "收起说明", false: "展开说明"}[ls.docs.Get()]
+						if k := keys.KeysOf("editor.showCompletions"); k != "" {
+							return words + " (" + keys.Label(k) + ")"
 						}
-						return "展开说明 (" + keys.Label("ctrl+space") + ")"
+						return words
 					}).Style(menuMore).OnPointer(func(e ui.PointerEvent) {
 						if e.Kind == ui.PointerPress {
 							ls.focus()

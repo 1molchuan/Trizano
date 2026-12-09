@@ -83,6 +83,10 @@ const (
 	NavBack        Command = "nav.back"
 	NavForward     Command = "nav.forward"
 	EditorQuote    Command = "editor.quote"
+	// The language service's, which the IDE handles.
+	ProblemNext     Command = "go.nextProblem"
+	ProblemPrevious Command = "go.previousProblem"
+	LanguageRestart Command = "view.restartLanguageServer"
 )
 
 // When is where a shortcut works: anywhere, outside a terminal, in one, or
@@ -113,8 +117,8 @@ type Binding struct {
 }
 
 // Bindings are the shortcuts, as the web's BINDINGS, one row a key: a
-// command of the window's is one row here, and a Handle where a view does
-// it. The browser keeps Ctrl+N/T/W, Ctrl+Shift+N/T/W and Ctrl+Tab to
+// command of the window's is one row here, of keys "" when it has none by
+// default, and a Handle where a view does it. The browser keeps Ctrl+N/T/W, Ctrl+Shift+N/T/W and Ctrl+Tab to
 // itself, and on a Mac ⌘⇧[ and ⌘⇧], which switch its tabs: none is used.
 var Bindings = []Binding{
 	{PaletteToggle, "mod+k", "命令面板", "通用", NotTerminal},
@@ -152,6 +156,9 @@ var Bindings = []Binding{
 	{NavBack, "alt+arrowleft", "返回上一个编辑位置", "窗格", NotTerminal},
 	{NavForward, "alt+arrowright", "前进到下一个编辑位置", "窗格", NotTerminal},
 	{EditorQuote, "mod+l", "将选区添加到对话", "编辑", InEditor},
+	{ProblemNext, "f8", "下一个问题", "转到", InEditor},
+	{ProblemPrevious, "shift+f8", "上一个问题", "转到", InEditor},
+	{LanguageRestart, "", "重启语言服务器", "查看", NotTerminal},
 }
 
 // mac is a Mac, where mod is Command: the desktop's, or a browser's there.

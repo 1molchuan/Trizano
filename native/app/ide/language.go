@@ -12,6 +12,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/lsp"
 	"github.com/1molchuan/trizano/native/app/menu"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -51,11 +52,18 @@ var (
 	problemNone = s.Of(s.Padding(12, 14), s.FontSize(12), muted)
 )
 
-// language holds the workspace's lease and serves the editors' going to
-// places.
+// language holds the workspace's lease, serves the editors' going to places
+// and handles the keys of the problems and of starting the server anew.
 func (b *bench) language() {
 	b.ls = lsp.For(b.m, b.act).Watch(b.node, b.wsName)
-	editor.ServeNavigation(editor.Navigation{GoTo: func(_ string, at editor.Place) { b.goTo(Location{at.Path, at.Line, at.Column}) }, Problem: b.stepProblem})
+	editor.ServeNavigation(editor.Navigation{GoTo: func(_ string, at editor.Place) { b.goTo(Location{at.Path, at.Line, at.Column}) }})
+	keys.Handle(keys.ProblemNext, func() { b.stepProblem(true) })
+	keys.Handle(keys.ProblemPrevious, func() { b.stepProblem(false) })
+	keys.Handle(keys.LanguageRestart, func() {
+		if b.serverOf() != nil {
+			b.restartServer(func() {})
+		}
+	})
 	// A file opened to go somewhere in it gets the caret there once shown.
 	ui.Watch(func() *editor.Status { return editor.Active().Status.Get() }, func(st, _ *editor.Status) {
 		if p := b.pending; p != nil && st != nil && st.WsKey == b.wsKey && st.Path == p.Path {
@@ -407,15 +415,15 @@ func (b *bench) languageCommands(noEditor bool, trigger func(id string)) []IdeCo
 	none := len(ui.Untrack(b.ls.Problems)) == 0
 	run := func(id string) func() { return func() { trigger(id) } }
 	return []IdeCommand{
-		{ID: "go.definition", Menu: "go", Group: 4, Title: "转到定义", Keys: "f12", Keywords: []string{"definition", "定义", "跳转"},
+		{ID: "go.definition", Menu: "go", Group: 4, Title: "转到定义", Keys: keys.KeysOf("editor.goToDefinition"), Keywords: []string{"definition", "定义", "跳转"},
 			Disabled: noEditor || !st.GetDefinition(), Run: run("goToDefinition")},
-		{ID: "go.nextProblem", Menu: "go", Group: 4, Title: "下一个问题", Keys: "f8", Keywords: []string{"problem", "error", "错误", "诊断"}, Disabled: none,
+		{ID: "go.nextProblem", Menu: "go", Group: 4, Title: "下一个问题", Keys: keys.KeysOf(keys.ProblemNext), Keywords: []string{"problem", "error", "错误", "诊断"}, Disabled: none,
 			Run: func() { b.stepProblem(true) }},
-		{ID: "go.previousProblem", Menu: "go", Group: 4, Title: "上一个问题", Keys: "shift+f8", Keywords: []string{"problem", "error", "错误", "诊断"}, Disabled: none,
+		{ID: "go.previousProblem", Menu: "go", Group: 4, Title: "上一个问题", Keys: keys.KeysOf(keys.ProblemPrevious), Keywords: []string{"problem", "error", "错误", "诊断"}, Disabled: none,
 			Run: func() { b.stepProblem(false) }},
-		{ID: "edit.showHover", Menu: "edit", Group: 4, Title: "显示悬停", Keys: "mod+k mod+i", Keywords: []string{"hover", "悬停", "说明"},
+		{ID: "edit.showHover", Menu: "edit", Group: 4, Title: "显示悬停", Keys: keys.KeysOf("editor.showHover"), Keywords: []string{"hover", "悬停", "说明"},
 			Disabled: noEditor || !st.GetHover(), Run: run("showHover")},
-		{ID: "view.restartLanguageServer", Menu: "view", Group: 6, Title: "重启语言服务器", Keywords: []string{"language server", "lsp", "语言服务", "重启"},
+		{ID: "view.restartLanguageServer", Menu: "view", Group: 6, Title: "重启语言服务器", Keys: keys.KeysOf(keys.LanguageRestart), Keywords: []string{"language server", "lsp", "语言服务", "重启"},
 			Disabled: st == nil, Run: func() { b.restartServer(func() {}) }},
 	}
 }

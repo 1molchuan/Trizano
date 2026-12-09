@@ -38,6 +38,7 @@ var editorCommands = []editorCommand{
 	{editor.Find, "edit", 0, "", 0, "查找", nil},
 	{editor.FindReplace, "edit", 0, "", 0, "替换", nil},
 	{editor.RevertHunk, "edit", 0, "", 0, "还原此处改动", nil},
+	{editor.ShowHover, "edit", 0, "", 0, "显示悬停", nil},
 	{editor.SelectAll, "selection", 0, "", 0, "全选", nil},
 	{editor.SelectNext, "selection", 0, "", 0, "选择下一个相同词", nil},
 	{editor.AddCursorBelow, "selection", 0, "", 0, "向下添加光标", nil},
@@ -95,6 +96,7 @@ var editorCommands = []editorCommand{
 	{editor.UnfoldAll, "view", 5, "折叠", 3, "全部展开", []string{"unfold all"}},
 
 	{editor.GoToLine, "go", 0, "", 0, "转到行", nil},
+	{editor.GoToDefinition, "go", 0, "", 0, "转到定义", nil},
 	{editor.NextHunk, "go", 0, "", 0, "下一处改动", nil},
 	{editor.PreviousHunk, "go", 0, "", 0, "上一处改动", nil},
 	{editor.MoveWordLeft, "go", 0, "", 0, "光标移到上一个词", nil},

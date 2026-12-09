@@ -239,8 +239,6 @@ func (v *view) lines(reveal func(line int)) {
 func (v *view) own(k ui.KeyEvent, mode Mode, st *editor.State, r *review) bool {
 	switch {
 	case st != nil && v.lang != nil && v.lang.menuKey(k):
-	case k.Key == ui.KeyF8 && (k.Mods == 0 || k.Mods == ui.Shift) && navigationOf(v.c) != nil:
-		navigationOf(v.c).Problem(k.Mods == 0)
 	case keys.Matches(k, keys.FileSave):
 		v.save(false)
 	case keys.Matches(k, keys.EditorQuote):
