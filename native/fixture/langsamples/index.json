@@ -1,0 +1,4 @@
+[
+  { "id": "astro", "file": "astro.txt", "path": "lang/app.astro" },
+  { "id": "cmake", "file": "cmake.txt", "path": "lang/CMakeLists.txt" }
+]

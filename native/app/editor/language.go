@@ -3,6 +3,7 @@ package editor
 import (
 	"path"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -154,11 +155,22 @@ func LanguageLabel(id string) string {
 	return id
 }
 
-// syntaxOf is MyGo's highlighting of a language, nil for plain text: of its
-// name or of the extension it is known by, as tsx's or ini's.
+// own are the languages MyGo has none of and this package tokenizes, by the
+// picker's id; each is made when first used.
+var own = map[string]func() *editor.Language{
+	"astro": sync.OnceValue(astroLanguage),
+	"cmake": sync.OnceValue(cmakeLanguage),
+}
+
+// syntaxOf is the highlighting of a language, nil for plain text: of this
+// package's, else MyGo's by its name or by the extension it is known by, as
+// tsx's or ini's.
 func syntaxOf(id string) *editor.Language {
 	if id == "" || id == "plaintext" {
 		return nil
+	}
+	if l, ok := own[canonical(id)]; ok {
+		return l()
 	}
 	return editor.LanguageNamed(id)
 }
