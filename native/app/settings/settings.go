@@ -44,6 +44,8 @@
 //	lines changed against the index, beside the line numbers)
 //	editorLanguageServices → EditorLanguageServices (nor this one: whether
 //	the IDE asks the nodes' language servers about its files)
+//	editorSnippets → EditorSnippets (nor this one: whether the completions
+//	offer code snippets)
 //	ideActivityBarLocation → IDEActivityBarLocation
 //	ideSideBarLocation → IDESideBarLocation
 //	ideStatusBarVisible → IDEStatusBarVisible
@@ -266,6 +268,7 @@ type Settings struct {
 	EditorBlame            *Setting[bool]
 	EditorChangeMarks      *Setting[bool]
 	EditorLanguageServices *Setting[bool]
+	EditorSnippets         *Setting[bool]
 	IDEActivityBarLocation *Setting[ActivityBarLocation]
 	IDESideBarLocation     *Setting[SideBarLocation]
 	IDEStatusBarVisible    *Setting[bool]
@@ -346,6 +349,7 @@ func New(st *store.Store) *Settings {
 	s.EditorBlame = add(s, "editorBlame", true)
 	s.EditorChangeMarks = add(s, "editorChangeMarks", true)
 	s.EditorLanguageServices = add(s, "editorLanguageServices", true)
+	s.EditorSnippets = add(s, "editorSnippets", true)
 	s.IDEActivityBarLocation = add(s, "ideActivityBarLocation", BarTop, BarTop, BarDefault, BarHidden)
 	s.IDESideBarLocation = add(s, "ideSideBarLocation", SideLeft, SideLeft, SideRight)
 	s.IDEStatusBarVisible = add(s, "ideStatusBarVisible", true)

@@ -30,6 +30,46 @@ const (
 	guideMd  = "# 使用指南\n\n回到 [README](../README.md)。\n\n- 打开文件\n- 修改并保存\n"
 	utilGo   = "package util\n\n// Join joins the words.\nfunc Join(a, b string) string { return a + b }\n"
 	makefile = "build:\n\tgo build ./...\n"
+	// demoSnippets is a workspace's snippet file in VS Code's format: one for
+	// Go, one for every language, and one that wraps the selection.
+	demoSnippets = `{
+  // 示例工作区片段，VS Code 也读这个文件。
+  "表驱动测试": {
+    "scope": "go",
+    "prefix": ["tdt", "tabletest"],
+    "body": [
+      "func Test${1:Name}(t *testing.T) {",
+      "\ttests := []struct{ name string }{",
+      "\t\t{name: \"${2:case}\"},",
+      "\t}",
+      "\tfor _, tt := range tests {",
+      "\t\tt.Run(tt.name, func(t *testing.T) {",
+      "\t\t\t$0",
+      "\t\t})",
+      "\t}",
+      "}"
+    ],
+    "description": "表驱动测试"
+  },
+  "文件头": {
+    "prefix": "hdr",
+    "body": ["// $TM_FILENAME: ${1:说明}", "// $CURRENT_YEAR $WORKSPACE_NAME"],
+    "description": "文件头注释，所有语言"
+  },
+  "用 if 包裹": {
+    "scope": "go,typescript",
+    "prefix": "wif",
+    "body": ["if ${1:ok} {", "\t$TM_SELECTED_TEXT", "}"],
+    "description": "用 if 包裹选区"
+  },
+  "请求方法": {
+    "scope": "typescript",
+    "prefix": "method",
+    "body": "method: '${1|GET,POST,PUT|}'",
+    "description": "请求方法，三选一"
+  }
+}
+`
 	// outlineMd has headings six levels deep, one of Setext's, a "#" in front
 	// matter and in code, which are none, and a heading twice.
 	outlineMd = "---\ntitle: 架构说明\ntags: [design]\n# 这一行不是标题\n---\n\n# 架构说明\n\n概述。\n\n## 总体设计\n\n### 进程\n\n#### hub\n\n##### 事件同步\n\n###### 回放窗口\n\n```sh\n# 这是代码里的注释\ngo test ./...\n```\n\n#### node\n\n### 路由\n\n按路径前缀转发。\n\n## 授权\n\n设备配对\n---\n\n### 进程\n\n## 附录\n\n    # 缩进代码块里的 #\n"
@@ -46,7 +86,7 @@ func sampleFiles() map[string]string {
 		"README.md": readmeMd, "Makefile": makefile, "docs/guide.md": guideMd, "docs/outline.md": outlineMd, "docs/shot.png": "\x89PNG shot", "docs/spec.pdf": "%PDF-1.4 spec",
 		"docs/report.docx": "PK docx", "assets/clip.mp4": "mp4", "assets/song.mp3": "mp3", "bin/tool.bin": "\x00\x01\x02 tool", "src/util/helpers.go": utilGo,
 		"src/util/strings.go": "package util\n", "src/long.go": long.String(), "node_modules/left-pad/index.js": "module.exports = 1\n",
-		"big/a.txt": "a\n", "big/b.txt": "b\n",
+		"big/a.txt": "a\n", "big/b.txt": "b\n", ".vscode/demo.code-snippets": demoSnippets,
 	}
 }
 
