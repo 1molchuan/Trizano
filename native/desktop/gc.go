@@ -42,6 +42,7 @@ func gcParams(live uint64) (percent int, limit int64) {
 func tuneGC() {
 	retune()
 	armTuner()
+	go releaseWhenQuiet()
 }
 
 // tuner holds a pointer: the allocator packs small objects without one, whose finalizers may never run.
