@@ -336,6 +336,19 @@ func (l *live) release(key state.SessionKey) {
 	}
 }
 
+// Trim forgets the loaded timelines no view watches, which the model keeps
+// only so that going back to one loads nothing: a window out of sight has no
+// one to go back, and watching one again loads it as it was. The window's
+// program calls it, through the Trimmer the actions are.
+func (l *live) Trim() {
+	for _, key := range slices.Clone(l.released) {
+		l.forget(key)
+	}
+}
+
+// Trimmer is what the actions of Start are besides state.Actions.
+type Trimmer interface{ Trim() }
+
 // LoadEarlier loads all of the timeline, as the web client does.
 func (l *live) LoadEarlier(key state.SessionKey) { l.load(key, true, 0) }
 

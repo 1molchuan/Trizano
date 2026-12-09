@@ -67,6 +67,8 @@ type Handle struct {
 	hub    *ui.Signal[*client.Hub]
 	status *ui.Signal[string]
 	pops   *popouts
+	// away is whether the shell has the window out of sight, in the tray.
+	away *ui.Signal[bool]
 }
 
 // SetHub has the window sign in to hub, or, with nil, show the screen that
@@ -76,6 +78,12 @@ func (h *Handle) SetHub(hub *client.Hub) { h.c.Post(func() { h.hub.Set(hub) }) }
 // Status shows what the program is doing before the window has a hub, in
 // place of the screen that pairs with one; "" brings the screen back.
 func (h *Handle) Status(text string) { h.c.Post(func() { h.status.Set(text) }) }
+
+// Away tells that the shell has hidden the window, as closing it does, or shown
+// it again. The window learns it no other way: a hidden window is not one that
+// c.WindowHidden reports, which is a minimized one (on Windows and Linux), or
+// one nothing of shows.
+func (h *Handle) Away(away bool) { h.c.Post(func() { h.away.Set(away) }) }
 
 // OpenTerminal shows the terminal, a node's terminal by its id, in a window of
 // its own, or brings the one it has to the front.
@@ -111,7 +119,7 @@ func (p *Program) view() {
 		return
 	}
 	c := ui.Current()
-	h := &Handle{c: c, n: nav.Use(), hub: ui.NewSignalFunc(p.Saved(), nil), status: ui.NewSignal(""), pops: &popouts{wins: map[[2]string]popup{}}}
+	h := &Handle{c: c, n: nav.Use(), hub: ui.NewSignalFunc(p.Saved(), nil), status: ui.NewSignal(""), away: ui.NewSignal(false), pops: &popouts{wins: map[[2]string]popup{}}}
 	diag.Source("popouts", func() any { return len(h.pops.wins) })
 	if p.Host != nil {
 		p.Host.Opened(h)
@@ -127,6 +135,7 @@ func (p *Program) view() {
 		}
 		setHub(hub)
 		act := live.Start(m, hub)
+		trimWhenHidden(c, h.away, act.(live.Trimmer).Trim)
 		h.pops.open = openWindow(p.Popout, m, act)
 		// The terminals' windows show what this hub's events tell, and go
 		// with it: as the window turns to another hub, or is signed out.

@@ -195,6 +195,7 @@ func (s *shell) closeMain(e *mygo.CloseEvent, hide func()) {
 	if !s.quitting {
 		e.PreventDefault()
 		hide()
+		s.away(true)
 	}
 }
 
@@ -250,6 +251,7 @@ func (s *shell) showWindow() {
 		win.Show()
 		win.Focus()
 		mygo.App.Focus()
+		s.away(false)
 	})
 }
 
