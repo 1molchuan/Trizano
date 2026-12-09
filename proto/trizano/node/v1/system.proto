@@ -170,6 +170,46 @@ message NodeSettings {
   // Controls which sessions may share one agent process for drivers that
   // support it; UNSPECIFIED behaves as REPO.
   AgentPoolScope agent_pool_scope = 5;
+  // Language servers (LanguageService) by name. A name in the node's table,
+  // e.g. "gopls", changes that server: the fields set replace the table's.
+  // Another name adds a server. A running server takes a change the next time
+  // it starts.
+  map<string, LanguageServerSettings> language_servers = 6;
+  // How many language servers may run at once; 0 is 4. When one more must
+  // start, the one idle longest is stopped.
+  int32 max_language_servers = 7;
+  // A language server whose processes hold more resident memory is stopped;
+  // 0 is 2 GiB.
+  int64 language_server_memory_limit = 8;
+}
+
+// LanguageServerSettings changes a language server of the node's table or
+// adds one. An added one needs a command and languages or file types.
+message LanguageServerSettings {
+  // Not started: documents of its languages are served by the next server
+  // for them, if any.
+  bool disabled = 1;
+  // Executable name on PATH or absolute path, with args replacing the
+  // table's. Empty keeps the table's command and args.
+  string command = 2;
+  repeated string args = 3;
+  // Extra environment variables, each "KEY=VALUE".
+  repeated string env = 4;
+  // LSP language ids, e.g. "python". Empty keeps the table's; for an added
+  // server, the name.
+  repeated string languages = 5;
+  // Lowercase extensions (".pyi") or exact file names ("Jenkinsfile") whose
+  // documents it serves, added to the table's.
+  repeated string file_types = 6;
+  // Files whose directory, the outermost between the workspace and the first
+  // document, the server runs in, e.g. "go.mod". Empty keeps the table's.
+  repeated string root_markers = 7;
+  // JSON sent as initializationOptions; ${workspaceFolder} in its strings is
+  // the directory the server runs in. Empty keeps the table's.
+  string initialization_options = 8;
+  // A JSON object answering the server's workspace/configuration requests.
+  // Empty keeps the table's.
+  string settings = 9;
 }
 
 // CustomAgent configures a user-defined ACP agent launched over stdio.

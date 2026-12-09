@@ -15,6 +15,9 @@ export function patchNodeSettings(settings: NodeSettings, patch: Partial<NodeSet
     titleInstructions: settings.titleInstructions,
     customAgents: settings.customAgents,
     agentPoolScope: settings.agentPoolScope,
+    languageServers: settings.languageServers,
+    maxLanguageServers: settings.maxLanguageServers,
+    languageServerMemoryLimit: settings.languageServerMemoryLimit,
   };
   return create(NodeSettingsSchema, { ...fields, ...patch });
 }

@@ -1,0 +1,344 @@
+syntax = "proto3";
+
+package trizano.node.v1;
+
+option java_multiple_files = true;
+
+// LanguageService gives code intelligence for the files of a workspace from
+// language servers (LSP) that run on the node. The node alone speaks LSP;
+// clients ask typed questions. One server process runs per workspace and
+// server, shared by every client: it starts when the first document of its
+// languages opens and stops 10 minutes after the last one closes.
+//
+// Leases: a client first opens WatchLanguage for a workspace. Its first
+// message is a lease that every other call names; the documents the client
+// opens stay open while that stream does, and close when it ends. An unknown
+// or ended lease is FAILED_PRECONDITION.
+//
+// Versions: the node numbers the text of each open document, from 1 up, one
+// more for each change from any client. OpenDocument and ChangeDocument
+// return the version of the text the caller sent. The last client to send
+// text writes the document: the language server sees its unsaved text. A
+// change from another client names a base_version that is no longer current
+// and fails with FAILED_PRECONDITION; that client sends its whole text again,
+// which makes it the writer. Questions (Complete, Hover, Definition) name the
+// version they are about and fail with FAILED_PRECONDITION when it is not
+// the current one. When the writer closes the document while others keep it
+// open, the language server sees the file on disk again.
+//
+// Positions are zero-based lines and characters, characters counted in the
+// encoding the lease chose. Paths are relative to the workspace, with
+// slashes; a path the node gives may also be absolute (with slashes) when it
+// lies outside the workspace.
+//
+// A file a client saves through FileService.WriteFile, an agent edits or a
+// git operation changes is passed on to the language servers by the node.
+service LanguageService {
+  // The client's language session in a workspace: a lease, then the state of
+  // the workspace's language servers, their diagnostics and messages as they
+  // change. On opening it sends what it already has.
+  rpc WatchLanguage(WatchLanguageRequest) returns (stream WatchLanguageResponse);
+  // Stops the named server of the lease's workspace if it runs and starts it
+  // anew with the documents open, also after it crashed or went over the
+  // memory limit.
+  rpc RestartLanguageServer(RestartLanguageServerRequest) returns (RestartLanguageServerResponse);
+  // Opens a document for the lease and starts its language server if needed.
+  // Opening again only counts; the document closes when every open is closed.
+  // RESOURCE_EXHAUSTED when the server would have to start but as many
+  // servers as allowed run and none is idle.
+  rpc OpenDocument(OpenDocumentRequest) returns (OpenDocumentResponse);
+  rpc ChangeDocument(ChangeDocumentRequest) returns (ChangeDocumentResponse);
+  rpc CloseDocument(CloseDocumentRequest) returns (CloseDocumentResponse);
+  // Questions wait while the server starts. FAILED_PRECONDITION when it is
+  // missing (the message names how to install it) or the server does not
+  // answer this kind of question; UNAVAILABLE when it crashed.
+  rpc Complete(CompleteRequest) returns (CompleteResponse);
+  // Fills in what the server left out of a completion item until chosen, such
+  // as its documentation and the imports it adds.
+  rpc ResolveCompletion(ResolveCompletionRequest) returns (ResolveCompletionResponse);
+  rpc Hover(HoverRequest) returns (HoverResponse);
+  rpc Definition(DefinitionRequest) returns (DefinitionResponse);
+}
+
+// How Position.character counts.
+enum PositionEncoding {
+  // As UTF16, the default of LSP.
+  POSITION_ENCODING_UNSPECIFIED = 0;
+  // Bytes of UTF-8, as the native client's editor counts.
+  POSITION_ENCODING_UTF8 = 1;
+  // UTF-16 code units, as JavaScript strings (Monaco) count.
+  POSITION_ENCODING_UTF16 = 2;
+}
+
+message Position {
+  int32 line = 1;
+  int32 character = 2;
+}
+
+message Range {
+  Position start = 1;
+  Position end = 2;
+}
+
+message TextEdit {
+  Range range = 1;
+  string text = 2;
+}
+
+message WatchLanguageRequest {
+  string workspace = 1;
+  PositionEncoding encoding = 2;
+}
+
+message WatchLanguageResponse {
+  oneof event {
+    // The first message: the lease the client's other calls name.
+    string lease = 1;
+    LanguageServerStatus status = 2;
+    DocumentDiagnostics diagnostics = 3;
+    LanguageServerMessage message = 4;
+  }
+}
+
+enum LanguageServerState {
+  LANGUAGE_SERVER_STATE_UNSPECIFIED = 0;
+  // Its command is not on the node's PATH; install_hint says how to get it.
+  LANGUAGE_SERVER_STATE_MISSING = 1;
+  LANGUAGE_SERVER_STATE_STARTING = 2;
+  LANGUAGE_SERVER_STATE_READY = 3;
+  // It kept exiting: after 3 restarts, 1, 2 and 4 seconds apart, it stays
+  // down until RestartLanguageServer.
+  LANGUAGE_SERVER_STATE_CRASHED = 4;
+  // Stopped after 10 minutes without open documents, or to make room for
+  // another server; it starts again when a document of its languages opens.
+  LANGUAGE_SERVER_STATE_STOPPED = 5;
+  // Stopped for holding more memory than the limit in the node's settings;
+  // it stays down until RestartLanguageServer.
+  LANGUAGE_SERVER_STATE_OVER_MEMORY = 6;
+}
+
+// LanguageServerStatus is one language server of the workspace, sent each
+// time it changes.
+message LanguageServerStatus {
+  // Its name in the node's table, e.g. "gopls".
+  string name = 1;
+  // The LSP language ids it serves, e.g. "go".
+  repeated string languages = 2;
+  LanguageServerState state = 3;
+  // As the server gives it once ready.
+  string version = 4;
+  // Why it is missing, crashed or over the limit.
+  string error = 5;
+  // The end of what it wrote to stderr before it last crashed, at most 4 KiB.
+  string stderr = 6;
+  // A command that installs it, e.g. "go install golang.org/x/tools/gopls@latest".
+  string install_hint = 7;
+  // Restarts after crashes since it was last started on purpose.
+  int32 restarts = 8;
+  // Work the server reports under way, oldest first.
+  repeated LanguageServerProgress progress = 9;
+  // Resident memory of its processes when last checked, every 15 seconds; 0
+  // before the first check.
+  int64 resident_bytes = 10;
+  int64 memory_limit_bytes = 11;
+  // Characters after which the server offers completions as one types.
+  repeated string completion_triggers = 12;
+  // The questions it answers, known once READY; asking another is
+  // FAILED_PRECONDITION.
+  bool completion = 13;
+  bool hover = 14;
+  bool definition = 15;
+}
+
+message LanguageServerProgress {
+  string title = 1;
+  string message = 2;
+  // 0 to 100; unset when the server gives none.
+  optional int32 percentage = 3;
+}
+
+// DocumentDiagnostics replaces what a server last said about a path.
+message DocumentDiagnostics {
+  // The server they are from; each server's diagnostics of a path are kept
+  // apart.
+  string server = 1;
+  string path = 2;
+  // The version of the open document they are about; 0 when it was not open.
+  int64 version = 3;
+  // Lowercase hex SHA-256 of the UTF-8 text they are about. A client shows
+  // them on a buffer whose text hashes the same, and on no other.
+  string sha256 = 4;
+  // Empty clears the path.
+  repeated Diagnostic items = 5;
+}
+
+enum DiagnosticSeverity {
+  // The server gave none; clients show it as an error.
+  DIAGNOSTIC_SEVERITY_UNSPECIFIED = 0;
+  DIAGNOSTIC_SEVERITY_ERROR = 1;
+  DIAGNOSTIC_SEVERITY_WARNING = 2;
+  DIAGNOSTIC_SEVERITY_INFORMATION = 3;
+  DIAGNOSTIC_SEVERITY_HINT = 4;
+}
+
+enum DiagnosticTag {
+  DIAGNOSTIC_TAG_UNSPECIFIED = 0;
+  // Unused code, which clients fade.
+  DIAGNOSTIC_TAG_UNNECESSARY = 1;
+  DIAGNOSTIC_TAG_DEPRECATED = 2;
+}
+
+message Diagnostic {
+  Range range = 1;
+  DiagnosticSeverity severity = 2;
+  string message = 3;
+  // e.g. "compiler".
+  string source = 4;
+  string code = 5;
+  repeated DiagnosticTag tags = 6;
+}
+
+// LanguageServerMessage is an error or warning a server shows the user
+// (window/showMessage); the same text is passed on at most once in 10
+// seconds.
+message LanguageServerMessage {
+  string server = 1;
+  bool error = 2;
+  // At most 200 characters.
+  string text = 3;
+}
+
+message DocumentRef {
+  string lease = 1;
+  string path = 2;
+}
+
+message RestartLanguageServerRequest {
+  string lease = 1;
+  // LanguageServerStatus.name.
+  string server = 2;
+}
+
+message RestartLanguageServerResponse {}
+
+message OpenDocumentRequest {
+  DocumentRef doc = 1;
+  // The client's whole text of the document.
+  string text = 2;
+  // The LSP language id. Empty: the node knows it from the file name.
+  string language = 3;
+}
+
+message OpenDocumentResponse {
+  // The version of the text sent. 0 when server is empty.
+  int64 version = 1;
+  // The server that serves the document. Empty when none serves its language:
+  // the document is not open and the client sends nothing more for it.
+  string server = 2;
+  // The language id the document opened with.
+  string language = 3;
+}
+
+message ChangeDocumentRequest {
+  DocumentRef doc = 1;
+  // The version edits apply to; not checked when text is set.
+  int64 base_version = 2;
+  // Ranges are in the text of base_version, none overlapping.
+  repeated TextEdit edits = 3;
+  // The client's whole text, instead of edits.
+  optional string text = 4;
+}
+
+message ChangeDocumentResponse {
+  int64 version = 1;
+}
+
+message CloseDocumentRequest {
+  DocumentRef doc = 1;
+}
+
+message CloseDocumentResponse {}
+
+message CompleteRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Position position = 3;
+  // The character typed that asks for completions; empty when the user
+  // asked.
+  string trigger_character = 4;
+}
+
+message CompleteResponse {
+  repeated CompletionItem items = 1;
+  // The server did not give every item: typing on asks again.
+  bool incomplete = 2;
+  // Names this list for ResolveCompletion; only the lease's last list resolves.
+  uint64 list = 3;
+  // The server fills items in on ResolveCompletion; otherwise they are whole.
+  bool resolvable = 4;
+}
+
+message CompletionItem {
+  string label = 1;
+  // LSP's CompletionItemKind: 1 Text to 25 TypeParameter; 0 when none.
+  int32 kind = 2;
+  string detail = 3;
+  string documentation = 4;
+  // documentation is Markdown, else plain text.
+  bool markdown = 5;
+  // What to insert; LSP snippet syntax when snippet.
+  string insert_text = 6;
+  bool snippet = 7;
+  // The span insert_text replaces when inserting and when replacing the word
+  // the cursor is in; unset: the word before the cursor.
+  Range insert = 8;
+  Range replace = 9;
+  string sort_text = 10;
+  string filter_text = 11;
+  // Edits elsewhere in the document, such as an import.
+  repeated TextEdit additional_edits = 12;
+}
+
+message ResolveCompletionRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  // CompleteResponse.list.
+  uint64 list = 3;
+  // The item's index in CompleteResponse.items.
+  int32 index = 4;
+}
+
+message ResolveCompletionResponse {
+  CompletionItem item = 1;
+}
+
+message HoverRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Position position = 3;
+}
+
+message HoverResponse {
+  // Empty when there is nothing to say there.
+  string contents = 1;
+  // contents is Markdown, else plain text.
+  bool markdown = 2;
+  // What the hover is about; unset when the server did not say.
+  Range range = 3;
+}
+
+message DefinitionRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Position position = 3;
+}
+
+message DefinitionResponse {
+  // Empty when nothing is defined there.
+  repeated Location locations = 1;
+}
+
+message Location {
+  string path = 1;
+  Range range = 2;
+}
