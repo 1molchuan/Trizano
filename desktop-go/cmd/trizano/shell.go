@@ -10,15 +10,20 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/coder/websocket"
 	"github.com/egoist/mygo"
 
 	"github.com/1molchuan/trizano/desktop-go/internal/forward"
 	"github.com/1molchuan/trizano/desktop-go/internal/standalone"
 	"github.com/1molchuan/trizano/desktop-go/internal/store"
+	appshell "github.com/1molchuan/trizano/native/app/shell"
 	"github.com/1molchuan/trizano/native/client"
 	"github.com/1molchuan/trizano/native/desktop"
 	"github.com/1molchuan/trizano/native/state"
+	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/hub/v1/hubv1connect"
 )
 
 // settingsKey is where the client keeps its device settings, and the key of
@@ -51,9 +56,21 @@ type shell struct {
 	// show brings the main window to the front; tests replace it.
 	show func()
 
+	// connect signs in to a kept hub, stopLocal stops the local endpoint;
+	// tests replace them.
+	connect   func(ctx context.Context, id string) (*client.Hub, error)
+	stopLocal func()
+
+	// watchers are told as what State says changes.
+	watchMu  sync.Mutex
+	watchers map[int]func()
+	watchSeq int
+
 	mu sync.Mutex
 	// window drives the client's view, from the moment it is made.
 	window window
+	// notice and failure are why the connect page shows, until it takes them.
+	notice, failure string
 	// pending is the session a notification that launched the app names,
 	// until the view is made.
 	pending       *state.SessionKey
@@ -136,57 +153,56 @@ func (s *shell) attach(w window) {
 }
 
 // signedOut is called as the hub refuses this device: what signed it in is
-// forgotten, and the local endpoint, which has no one to ask, lets it in again.
+// forgotten, and the connect page shows. The local endpoint is entered from
+// there as the person asks: one who signed out of it would find the app
+// signed in again.
 func (s *shell) signedOut() {
-	mode := s.hubs.Mode()
+	// The window is on the hub of the mode: a switch that failed restored it.
 	if err := s.hubs.ClearHubToken(""); err != nil {
 		s.report("无法清除登录信息", err)
 	}
-	if mode == store.ModeStandalone {
-		go s.enterLocal()
-	}
+	s.notify()
 }
 
-// enterLocal starts the local endpoint and signs the window in to it.
+// enterLocal starts the local endpoint the app was last in and signs the
+// window in to it, as the app launches; if it cannot, the connect page says
+// why.
 func (s *shell) enterLocal() {
 	s.mu.Lock()
 	w := s.window
 	s.mu.Unlock()
 	w.Status("正在启动本机端点…")
-	hub, err := s.connectLocal(context.Background())
+	cfg := s.hubs.StandaloneConfig()
+	hub, err := s.connectLocal(context.Background(), cfg.Port, cfg.ListenAll, s.deviceTitle)
 	w.Status("")
 	if err != nil {
-		s.report("无法启动本机端点", err)
+		s.Leave(err)
 		return
 	}
 	w.SetHub(hub)
 }
 
-// connectLocal starts the endpoint on the port it was last on, and returns
-// the hub signed in: with the ticket it kept, or paired, the owner being this
-// app, which approves the pairing itself.
-func (s *shell) connectLocal(ctx context.Context) (*client.Hub, error) {
-	cfg := s.hubs.StandaloneConfig()
-	port, err := s.standalone.Start(ctx, cfg.Port, cfg.ListenAll)
+// connectLocal starts the endpoint on port, and returns the hub signed in:
+// with the ticket it kept, or the device key of an earlier pairing, or paired,
+// the owner being this app, which approves the pairing itself.
+func (s *shell) connectLocal(ctx context.Context, port uint16, listenAll bool, device string) (*client.Hub, error) {
+	port, err := s.standalone.Start(ctx, port, listenAll)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.hubs.UpdateStandaloneSettings(port, cfg.ListenAll); err != nil {
+	if err := s.hubs.UpdateStandaloneSettings(port, listenAll); err != nil {
 		return nil, err
 	}
-	s.setWebURL(fmt.Sprintf("http://localhost:%d", port))
+	defer s.notify()
 	vault := store.NewVault(s.hubs, s.key, store.StandaloneHubID)
-	ticket, _, err := vault.Ticket()
-	if err != nil {
-		return nil, err
-	}
-	if ticket != "" {
-		return client.Open(vault)
+	hub, err := s.signIn(ctx, vault)
+	if !errors.Is(err, appshell.ErrNotPaired) {
+		return hub, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var approval error
-	hub, err := client.Pair(ctx, vault, fmt.Sprintf("http://127.0.0.1:%d", port), s.deviceTitle, func(code string) {
+	hub, err = client.Pair(ctx, vault, fmt.Sprintf("http://127.0.0.1:%d", port), device, func(code string) {
 		// The hub waits for the owner to approve, who is this app.
 		if approval = s.standalone.AutoApprove(ctx, code); approval != nil {
 			cancel()
@@ -195,14 +211,38 @@ func (s *shell) connectLocal(ctx context.Context) (*client.Hub, error) {
 	return hub, errors.Join(approval, err)
 }
 
-// pairRemote pairs with the hub at addr, which becomes the one the app enters
-// on launch: the connect page's pairing.
-func (s *shell) pairRemote(ctx context.Context, addr string, code func(string)) (*client.Hub, error) {
-	if err := s.hubs.SaveHub("", "", addr); err != nil {
+// signIn opens the hub of the vault and has it answer: signed in with the
+// ticket the vault holds, or else with the device key of an earlier pairing.
+// A hub that does not know this device is ErrNotPaired; one that does not
+// answer is the error.
+func (s *shell) signIn(ctx context.Context, v *store.Vault) (*client.Hub, error) {
+	ticket, device, err := v.Ticket()
+	if err != nil {
 		return nil, err
 	}
-	route, _ := s.hubs.ActiveRoute()
-	return client.Pair(ctx, store.NewVault(s.hubs, s.key, route.HubID), route.Entries[0].Origin, s.deviceTitle, code)
+	if ticket == "" && device == "" {
+		return nil, appshell.ErrNotPaired
+	}
+	hub, err := client.Open(v)
+	if err != nil {
+		return nil, err
+	}
+	auth := hubv1connect.NewAuthServiceClient(connect.NewClient(connecthttp.NewTransport(hub.HTTP, hub.BaseURL)))
+	_, err = auth.Me(ctx, &hubv1.MeRequest{})
+	switch connect.CodeOf(err) {
+	case connect.CodeUnauthenticated, connect.CodeNotFound, connect.CodePermissionDenied:
+		return nil, appshell.ErrNotPaired
+	}
+	return hub, err
+}
+
+// enterHub makes the kept hub the app's mode and signs in to it.
+func (s *shell) enterHub(ctx context.Context, id string) (*client.Hub, error) {
+	if err := s.hubs.SelectHub(id); err != nil {
+		return nil, err
+	}
+	defer s.notify()
+	return s.signIn(ctx, store.NewVault(s.hubs, s.key, id))
 }
 
 // onNotificationClick takes the window to the session a notification names,

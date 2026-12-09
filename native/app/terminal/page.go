@@ -14,6 +14,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/titlebar"
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
 	"github.com/1molchuan/trizano/native/term"
@@ -60,7 +61,10 @@ func Page(m *state.App, act state.Actions, node, name string, hooks Hooks) {
 	ui.Column().Style(page).Children(func() {
 		ui.DynamicOn(found.Get, func(t *state.Terminal) {
 			if t == nil {
-				ui.Row().Style(pageHeader).Children(hooks.Trigger)
+				ui.Row().Style(pageHeader, titlebar.Inset(hooks.Away, titlebar.Always, 12, 12)).Children(func() {
+					titlebar.Handle(nil)
+					hooks.Trigger()
+				})
 				ui.Column().Style(gone).Children(func() {
 					ui.Show(func() bool { return m.Stream.Get() == state.Live }, func() {
 						ui.Text("这个终端已经关闭")
@@ -173,7 +177,8 @@ func pageOf(m *state.App, act state.Actions, node string, t *state.Terminal, hoo
 	}
 	findLabel := "在终端中查找 · " + keys.Label(keys.TerminalFindKeys())
 
-	ui.Row().Style(pageHeader).Children(func() {
+	ui.Row().Style(pageHeader, titlebar.Inset(hooks.Away, titlebar.Always, 12, 12)).Children(func() {
+		titlebar.Handle(nil)
 		hooks.Trigger()
 		if agent := t.Info.Peek().GetAgent(); agent != "" {
 			icon.Agent(agent, 16)

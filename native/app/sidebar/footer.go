@@ -1,12 +1,10 @@
 package sidebar
 
 import (
-	"fmt"
-	"math"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/hubupdate"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/session"
@@ -51,6 +49,7 @@ var streams = map[state.StreamState]struct {
 func (sb *side) footer() {
 	stream := func() state.StreamState { return sb.m.Stream.Get() }
 	ui.Column().Style(foot).Children(func() {
+		sb.modeBar()
 		sb.hubPill()
 		ui.Row().Style(s.Gap(4)).Children(func() {
 			hint(ui.Row().Style(settingsRow).Label("设置").OnClick(func() { sb.openSettings("general") }).Children(func() {
@@ -62,7 +61,7 @@ func (sb *side) footer() {
 				ui.Text(func() string { return streams[stream()].label }).Hidden(func() bool {
 					return stream() == state.Live || sb.c.Size().Get().Width < sm
 				})
-			}), func() string { return streams[stream()].label })
+			}), func() string { return sb.streamHint(streams[stream()].label) })
 			ui.Show(func() bool { return sb.undo.Pending.Get() != nil }, func() {
 				ui.Row().Style(undoBar).Children(func() {
 					icon.Of(icon.Archive, 14).Style(toneMuted)
@@ -77,24 +76,17 @@ func (sb *side) footer() {
 }
 
 // hubPill is the hub's upgrade, while it can be had, runs or is needed,
-// opening the settings' about; as the web's deriveHubUpdate, for a hub this
-// client does not run itself.
+// opening the settings' about; as the web's deriveHubUpdate: not for the
+// desktop app's own endpoint, which updates with the app.
 func (sb *side) hubPill() {
 	notice := func() (warn bool, label string) {
-		u, to := sb.m.HubUpdate.Get(), sb.m.UpgradingTo.Get()
-		switch {
-		case sb.m.Stream.Get() != state.Live && (u.GetUpgrading() || to != ""):
-			return false, "Hub 正在重启…"
-		case u.GetUpgrading() && u.GetTotalBytes() > 0:
-			return false, fmt.Sprintf("Hub 升级中 %d%%", int(min(100, math.Round(float64(u.GetDownloadedBytes())/float64(u.GetTotalBytes())*100))))
-		case u.GetUpgrading():
-			return false, "Hub 升级中…"
-		case sb.m.HubTooOld.Get():
-			return true, "Hub 版本过旧，需要升级"
-		case u.GetAvailableVersion() != "":
-			return false, "Hub 可升级到 " + u.GetAvailableVersion()
+		version, mode := desktopInfo()
+		d := hubupdate.Derive(hubupdate.Snapshot{HubUpdate: sb.m.HubUpdate.Get(), HubTooOld: sb.m.HubTooOld.Get(), Stream: sb.m.Stream.Get(),
+			UpgradingTo: sb.m.UpgradingTo.Get(), DesktopVersion: version, DesktopMode: mode})
+		if d.SidebarNotice == nil {
+			return false, ""
 		}
-		return false, ""
+		return d.SidebarNotice.Tone == hubupdate.Warning, d.SidebarNotice.Label
 	}
 	warn := func() bool { w, _ := notice(); return w }
 	ui.Row().Style(s.Dynamic(func() s.Attr {

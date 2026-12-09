@@ -17,7 +17,6 @@ import (
 	"github.com/1molchuan/trizano/desktop-go/internal/standalone"
 	"github.com/1molchuan/trizano/desktop-go/internal/store"
 	"github.com/1molchuan/trizano/native/app/browserpane"
-	"github.com/1molchuan/trizano/native/app/connect"
 	nativestore "github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/desktop"
@@ -116,8 +115,7 @@ func (s *shell) start(dataDir string) error {
 	s.updater = newShellUpdater(s)
 	_, s.deviceTitle = detectDeviceNames()
 	s.plan = planOf(hubs)
-	// The connect page pairs into hubs.json, as the app enters it on launch.
-	connect.Pair = s.pairRemote
+	s.connect, s.stopLocal = s.enterHub, s.standalone.Stop
 	// The browser pane's forwards are the shell's, which stops them as it quits.
 	browserpane.UseForwarder(s.startForward, s.stopForward)
 
@@ -151,7 +149,7 @@ func (s *shell) start(dataDir string) error {
 // createWindow makes the main window on the main thread, hidden until the
 // client has painted, and restores its previous bounds via StateKey.
 func (s *shell) createWindow() {
-	win := desktop.NewWindow(mygo.WindowOptions{
+	opts := mygo.WindowOptions{
 		Title:           appName,
 		Width:           1340,
 		Height:          860,
@@ -160,8 +158,18 @@ func (s *shell) createWindow() {
 		Hidden:          true,
 		BackgroundColor: windowBackgroundColor,
 		StateKey:        "main",
-	}, &desktop.Program{
+	}
+	// The client draws the title bar under the system's window buttons.
+	if runtime.GOOS == "darwin" {
+		opts.TitleBarStyle = mygo.TitleBarHiddenInset
+	} else {
+		opts.TitleBarStyle = mygo.TitleBarHidden
+		// The height of the client's own headers' bar.
+		opts.TitleBarHeight = 36
+	}
+	win := desktop.NewWindow(opts, &desktop.Program{
 		Saved: s.saved,
+		Shell: s,
 		Host:  &desktop.Host{Opened: s.opened, SignedOut: s.signedOut, Summary: s.updateTrayState},
 	})
 	// MyGo fires OnReadyToShow once per window, so a tray hide never pops the

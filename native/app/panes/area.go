@@ -12,6 +12,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/titlebar"
 	"github.com/1molchuan/trizano/native/state"
 )
 
@@ -78,7 +79,9 @@ type Hooks struct {
 // corner.
 type Place struct {
 	PaneID string
-	Left   func() bool
+	// Top, Left and Right say whether the pane touches the window's top
+	// edge, and its left and right edges.
+	Top, Left, Right func() bool
 }
 
 // area is the panes of one session beside its chat.
@@ -312,7 +315,8 @@ func (a *area) sheet() {
 func (a *area) emptyLauncher() {
 	ps, scope := a.ps, a.p.Scope
 	ui.Column().Style(columnBox).Children(func() {
-		ui.Row().Style(header).Children(func() {
+		ui.Row().Style(header, titlebar.Inset(nil, a.place.Right, 6, 8)).Children(func() {
+			titlebar.Handle(a.place.Top)
 			ui.Row().Style(launcherTab).Children(func() {
 				ui.Text("新标签页").Style(tabTitle).Role(ui.RoleTab)
 				ui.Button("").Label("关闭新标签页").Style(tabClose).OnClick(func() { ps.SetAway(scope, true) }).Children(func() { icon.Of(icon.X, 12) })

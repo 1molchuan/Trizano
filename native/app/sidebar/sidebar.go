@@ -28,6 +28,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/titlebar"
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/app/usage"
 	"github.com/1molchuan/trizano/native/app/workspace"
@@ -146,7 +147,8 @@ func View(m *state.App, act state.Actions, hooks Hooks) {
 // putting the sidebar away: beside the page, or in a narrow window its
 // drawer.
 func (sb *side) header() {
-	ui.Row().Style(head).Children(func() {
+	ui.Row().Style(head, titlebar.Inset(titlebar.Always, nil, 12, 12)).Children(func() {
+		titlebar.Handle(nil)
 		ui.Row().Style(brandLink).Label("Trizano").OnClick(func() { sb.nav.Go(nav.Route{}) }).Children(func() {
 			ui.Image(icon.Logo).Style(logo)
 			ui.Text("Trizano").Style(brandName)

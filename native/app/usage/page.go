@@ -20,6 +20,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/limits"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/titlebar"
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
@@ -30,6 +31,9 @@ type Hooks struct {
 	// Trigger makes the sidebar's button in the page's bar, which shows
 	// while the sidebar is away.
 	Trigger func()
+	// Away says the sidebar is away, which leaves the bar's start to the
+	// window's buttons.
+	Away func() bool
 	// Save writes a file the person exports where downloads go.
 	Save func(name string, data []byte) error
 }
@@ -222,7 +226,8 @@ func (p *page) refreshButton(name string, busy *ui.Signal[bool], lock bool, onCl
 }
 
 func (p *page) header() {
-	ui.Row().Style(bar, either(p.sm, barWide, barNarr)).Children(func() {
+	ui.Row().Style(bar, either(p.sm, barWide, barNarr), titlebar.Inset(p.hooks.Away, titlebar.Always, 12, 12)).Children(func() {
+		titlebar.Handle(nil)
 		p.hooks.Trigger()
 		icon.Of(icon.ChartColumn, 16).Style(s.TextColor(theme.Clay))
 		ui.Text("多智能体用量统计").Style(h2)

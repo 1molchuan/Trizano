@@ -11,6 +11,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/titlebar"
 )
 
 // The pane header's widths under which tab titles give way, as its
@@ -159,12 +160,18 @@ func (cl *column) header(active func() layout.Kind, places *ui.Signal[map[layout
 			ps.Maximize(scope, cl.col().Active)
 		}
 	}
-	head := ui.Row().Style(header).Label("窗格栏").OnPointer(func(ev ui.PointerEvent) {
-		if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks == 2 {
+	// With the window's own title bar a double click on a header along the
+	// top edge maximizes the window, as the system's would.
+	flushTop := func() bool { return titlebar.Active() && a.place.Top() }
+	flushStart := func() bool { return a.place.Left() && cl.lifted() && a.hooks.Sidebar.Away() }
+	flushEnd := func() bool { return a.place.Right() && (cl.areaToggle() || cl.lifted()) }
+	head := ui.Row().Style(header, titlebar.Inset(flushStart, flushEnd, 6, 8)).Label("窗格栏").OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks == 2 && !flushTop() {
 			toggleMaximized()
 		}
 	})
 	head.Children(func() {
+		titlebar.Handle(a.place.Top)
 		width := head.Size()
 		// With the sidebar away, a maximized column at the window's left
 		// holds the sidebar's toggle.

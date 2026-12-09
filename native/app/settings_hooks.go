@@ -7,11 +7,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/composer"
+	"github.com/1molchuan/trizano/native/app/hubupdate"
 	"github.com/1molchuan/trizano/native/app/ide"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/notify"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/settingsui"
+	appshell "github.com/1molchuan/trizano/native/app/shell"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -26,7 +28,7 @@ func settingsHooks(c *ui.Context, m *state.App, act state.Actions) settingsui.Ho
 	// nothing they choose is on its way.
 	free := composer.Footer{Width: func() float32 { return math.MaxFloat32 }, Touch: func() bool { return false }}
 	idle := func() bool { return false }
-	return settingsui.Hooks{
+	hooks := settingsui.Hooks{
 		Pickers: func(n *state.Node, value func() *settings.NewSessionPrefs, choose func(*settings.NewSessionPrefs)) {
 			composer.ModelPicker(act, n, func() composer.Choice {
 				v := value()
@@ -55,4 +57,11 @@ func settingsHooks(c *ui.Context, m *state.App, act state.Actions) settingsui.Ho
 		Beep:             func() { notify.PlaySound(notify.Completed) },
 		Notify:           func(title, body string, fail func(error)) { notify.Show(c, title, body, fail) },
 	}
+	if appshell.Current != nil {
+		hooks.DesktopVersion = func() (string, hubupdate.Mode) {
+			st := appshell.Current.State()
+			return st.Version, hubupdate.Mode(st.Mode)
+		}
+	}
+	return hooks
 }

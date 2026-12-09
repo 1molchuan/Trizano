@@ -19,6 +19,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/app/stage"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/titlebar"
 	"github.com/1molchuan/trizano/native/app/usage"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -39,7 +40,7 @@ var (
 	// a line below.
 	bar = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(theme.TopBar), s.NoShrink(true), s.Gap(8), s.Padding(0, 12),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider), s.Background(s.Palette.Background.Alpha(0.86)))
-	away    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.NoShrink(true), s.Margin(0, 0, 0, -4))
+	awayBox = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(2), s.NoShrink(true), s.Margin(0, 0, 0, -4))
 	iconBtn = s.Of(theme.Ghost, theme.ButtonIconSM, s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
 	crumbs  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Grow(1), s.MinWidth(0), s.Gap(6), theme.TextSM)
 	place   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.MinWidth(0), s.TextColor(s.Palette.TextMuted))
@@ -87,7 +88,16 @@ func Header(m *state.App, act state.Actions, key state.SessionKey, pane *stage.P
 	n := ui.Untrack(func() *state.Node { return nodeOf(m, key.Node) })
 	info := se.Info.Get
 	ws := ui.NewMemo(func() *nodev1.Workspace { return workspaceOf(n, info().GetWorkspace()) })
-	el := ui.Row().Style(bar).Label("会话头部")
+	ps := panes.Use()
+	// The panes' toggle sits in this header unless the panes show beside the
+	// chat, where their last column's header holds it.
+	toggle := func() bool {
+		v, l := ps.View(scopeOf(key)), ps.Layout(scopeOf(key))
+		shown := (len(l.Columns) > 0 || v.Launcher) && !v.Away
+		return !(shown && v.Mode == layout.ModeColumns)
+	}
+	away := func() bool { return pane.TopLeft() && sidebar.Away() }
+	el := ui.Row().Style(bar, titlebar.Inset(away, func() bool { return pane.TopRight() && toggle() }, 12, 12)).Label("会话头部")
 	width := el.Size()
 	below := func(w float32) func() bool { return func() bool { return width.Get().Width < w } }
 	window := c.Size()
@@ -101,8 +111,9 @@ func Header(m *state.App, act state.Actions, key state.SessionKey, pane *stage.P
 	})
 
 	el.Children(func() {
-		ui.Show(func() bool { return pane.TopLeft() && sidebar.Away() }, func() {
-			ui.Row().Style(away).Children(func() {
+		titlebar.Handle(pane.Top)
+		ui.Show(away, func() {
+			ui.Row().Style(awayBox).Children(func() {
 				ui.Box().Tooltip(panes.Hint("展开侧边栏", keys.SidebarToggle)).Children(sidebar.Trigger)
 				usage.QuotaRing(m, act, usage.RingOptions{Size: 26, Side: ui.SideBottom, Align: s.Start})
 				ui.Button("").Label("新会话").Tooltip(panes.Hint("新会话", keys.SessionNew)).Style(iconBtn).Hidden(phone).

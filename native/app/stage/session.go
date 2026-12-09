@@ -126,7 +126,7 @@ func (st *stage) page(p panes.Props, pane *Pane) {
 			area.Children(func() { st.hooks.Timeline(p.Key) })
 			st.hooks.Composer(p.Key)
 		})
-		panes.Area(p, func() float32 { return width.Get().Width }, panes.Place{PaneID: pane.ID, Left: pane.TopLeft}, st.hooks.Hooks)
+		panes.Area(p, func() float32 { return width.Get().Width }, panes.Place{PaneID: pane.ID, Top: pane.Top, Left: pane.TopLeft, Right: pane.TopRight}, st.hooks.Hooks)
 	})
 }
 
