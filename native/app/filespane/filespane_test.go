@@ -63,6 +63,10 @@ package filespane
 //     makes no row of the tree anew (TestTreeRowsStay).
 // 24. The settings of the code font size and wrapping restyle the preview
 //     (TestCodeSettings).
+// 25. The tabs fade out at an end with more tabs scrolled away past it
+//     (TestTabsFadeOutWhereMoreAreScrolledAway).
+// 26. A Word file where there is no web view to show it says so and offers
+//     the way out, as a PDF does (TestDocxWithoutWebView).
 
 import (
 	"os"
@@ -772,4 +776,35 @@ func TestCodeSettings(t *testing.T) {
 	if same {
 		t.Fatal("the font size left the preview as it was")
 	}
+}
+
+func TestTabsFadeOutWhereMoreAreScrolledAway(t *testing.T) {
+	r := newRig(t, 520, 800)
+	r.open("src/main.go", "src/server.go", "README.md", "native/app/app.go", "native/state/state.go", "native/app/sidebar/sidebar.go")
+	// The last tab shows, the first ones away to the left: a hovered tab at
+	// that end fades into the pane's background.
+	strip := r.element("打开的文件").Bounds
+	at := ui.Point{X: strip.X + 30, Y: strip.Y + 4}
+	r.tt.MoveTo(at)
+	r.settle()
+	edge, inside := r.tt.Image().RGBAAt(int(strip.X)+1, int(strip.Y+strip.H/2)), r.tt.Image().RGBAAt(int(strip.X)+60, int(strip.Y+strip.H/2))
+	if edge.R < inside.R+8 {
+		t.Errorf("the left end is %v, inside it %v", edge, inside)
+	}
+	// With the first tab shown there is nothing away to the left.
+	r.ps.SelectFile(trizanoWs, "src/main.go")
+	r.settle()
+	r.tt.MoveTo(at)
+	r.settle()
+	edge, inside = r.tt.Image().RGBAAt(int(strip.X)+1, int(strip.Y+strip.H/2)), r.tt.Image().RGBAAt(int(strip.X)+60, int(strip.Y+strip.H/2))
+	if edge.R > inside.R+2 {
+		t.Errorf("the left end is faded with nothing away: %v, inside it %v", edge, inside)
+	}
+}
+
+func TestDocxWithoutWebView(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open("docs/report.docx")
+	r.has("无法预览此文件。", true)
+	r.element("用本机默认程序打开")
 }
