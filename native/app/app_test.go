@@ -13,6 +13,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/connect"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/nav"
+	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/client"
@@ -152,6 +153,22 @@ func TestNarrowWindowOpensTheSidebarAsADrawer(t *testing.T) {
 		t.Fatalf("session shown: %q", tt.Texts())
 	}
 	at(t, n, "/s/mac-mini/s1")
+}
+
+// The sidebar and the panes agree where a phone ends: the web's md, 768.
+func TestSidebarAndPanesAgreeWhereAPhoneEnds(t *testing.T) {
+	for _, c := range []struct {
+		width  float32
+		beside bool
+	}{{740, false}, {800, true}} {
+		tt, _, _ := win(t, c.width, 800, func() {})
+		if got := tt.HasText("部署脚本"); got != c.beside {
+			t.Errorf("at %v the sidebar beside is %v, want %v", c.width, got, c.beside)
+		}
+	}
+	if panes.PhoneMax != 768 {
+		t.Errorf("the panes' phone ends at %d", panes.PhoneMax)
+	}
 }
 
 func TestDraggingItsLineResizesTheSidebar(t *testing.T) {

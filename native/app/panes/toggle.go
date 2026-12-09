@@ -9,13 +9,14 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
+	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/theme"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 // PhoneMax is the window width under which the panes are a phone's sheet,
 // as the web's useIsMobile (Tailwind's md).
-const PhoneMax = 768
+const PhoneMax = screen.WideMin
 
 var (
 	// PaneAreaToggle: a round 28 DIP button, bordered and filled while the
