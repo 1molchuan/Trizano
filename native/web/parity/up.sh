@@ -4,6 +4,11 @@
 # free port, seeds it with sessions and signs a browser in. What shoot.mjs
 # needs it leaves in <work>: port, seed.json and signin.json.
 #
+# With PARITY_SECOND_NODE set, a second node, "Mac mini 二号", joins the hub
+# and runs beside the first, for the scenes that need two machines online (the
+# add-workspace dialog's step of choosing one); it changes what other scenes
+# show, so run those without it.
+#
 # Builds stay in <work> and are skipped while their sources are older; the
 # hub's state starts empty every time. Needs PLAYWRIGHT_CORE, and in a
 # worktree without web/node_modules, LINK_NODE_MODULES (see README.md).
@@ -86,6 +91,26 @@ done
 
 step seed
 node "$here/seed.mjs" "$state"
+if [ -n "${PARITY_SECOND_NODE:-}" ]; then
+	step "second node"
+	mkdir -p "$state/home2"
+	(cd "$state" && HOME=$state/home2 PATH=$work/fakebin:$PATH "$work/bin/trizano-h3" join --root "$state/node2" --title "Mac mini 二号" "http://127.0.0.1:$port" \
+		> "$work/join.log" 2>&1 < /dev/null &)
+	# The code it shows is what the hub's operator approves.
+	i=0
+	until code=$(grep -o '验证码: *[0-9]*' "$work/join.log" | grep -o '[0-9]*$') && [ -n "$code" ]; do
+		i=$((i + 1))
+		[ $i -lt 150 ] || { cat "$work/join.log"; exit 1; }
+		sleep 0.2
+	done
+	"$work/bin/trizano-carbon" approve --data "$state/data" "$code"
+	until grep -q '注册成功' "$work/join.log"; do sleep 0.2; done
+	(cd "$state" && HOME=$state/home2 PATH=$work/fakebin:$PATH setsid -f "$work/bin/trizano-h3" serve --root "$state/node2" > "$work/node2.log" 2>&1 < /dev/null)
+	until [ -S "$state/node2/run/node.sock" ]; do sleep 0.2; done
+	# Up to ten seconds for the hub to list it online.
+	sleep 3
+	touch "$work/second-node"
+fi
 step sign in
 node "$here/signin.mjs" "$work"
 step ready
