@@ -152,9 +152,15 @@ func (p *palette) generalItems() []*item {
 }
 
 // memoryReport is the item that writes the memory report, which a desktop
-// program with a data folder offers.
+// program with a data folder offers; it says whether the report has the
+// heap's samples, which only a program started with TRIZANO_MEMPROFILE=1
+// takes (diag.Profiling).
 func (p *palette) memoryReport() *item {
-	return &item{id: "diag-memory", title: "导出内存报告", icon: svg(icon.MemoryStick), keywords: []string{"内存", "诊断", "memory", "diagnostics"}, run: func() {
+	hint := "不含堆采样：要带上，设环境变量 TRIZANO_MEMPROFILE=1 后重启"
+	if diag.Profiling {
+		hint = "含堆采样 heap.pprof"
+	}
+	return &item{id: "diag-memory", title: "导出内存报告", hint: hint, icon: svg(icon.MemoryStick), keywords: []string{"内存", "诊断", "memory", "diagnostics"}, run: func() {
 		dir, err := diag.Export()
 		if err != nil {
 			p.m.Report(err)

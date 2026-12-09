@@ -53,7 +53,7 @@ node "$here/bulk.mjs" "$state" "${SMALL_SESSIONS:-120}" "${LONG_TURNS:-300}"
 
 step "start the program"
 docker run -d --rm --name "$container" --network host -v "$work/bin/trizano":/app/trizano:ro -v "$work/run":/run/membudget \
-	-v "$work/data":/data -e XDG_DATA_HOME=/data -e MYGO_AUTOMATION=/run/membudget/auto.sock "$image" sh -c '
+	-v "$work/data":/data -e XDG_DATA_HOME=/data -e MYGO_AUTOMATION=/run/membudget/auto.sock -e TRIZANO_MEMPROFILE "$image" sh -c '
 	Xvfb :1 -screen 0 1920x1200x24 > /dev/null 2>&1 &
 	sleep 1
 	DISPLAY=:1 exec /app/trizano > /run/membudget/program.log 2>&1' > /dev/null

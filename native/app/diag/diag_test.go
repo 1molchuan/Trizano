@@ -57,7 +57,8 @@ func TestExportWritesTheReportAndTheProfile(t *testing.T) {
 		since.Frames == nil || since.Frames.Count != 1 || since.Frames.Total.P95 != 17.3 || since.Frames.Present.Max != 14.4 || since.Frames.Path != "drawn on the CPU" {
 		t.Errorf("since = %s, %v", r["since"], err)
 	}
-	if info, err := os.Stat(filepath.Join(dir, "heap.pprof")); err != nil || info.Size() == 0 {
-		t.Errorf("heap.pprof: %v, %v", info, err)
+	// Started without TRIZANO_MEMPROFILE=1, the program samples nothing.
+	if _, err := os.Stat(filepath.Join(dir, "heap.pprof")); !os.IsNotExist(err) {
+		t.Errorf("heap.pprof without TRIZANO_MEMPROFILE: %v", err)
 	}
 }

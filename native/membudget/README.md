@@ -34,6 +34,6 @@ native/membudget/run.sh /tmp/membudget
 - `anon`：进程的匿名内存，取 `smaps_rollup` 的 `Pss_Anon`。
 - `goLive`：Go 堆里活着的对象，取程序自己导出的内存报告里的 `heap/objects`（导出前先做一次 GC）。
 
-`budget.json` 里每个数是 2026-12-09 三次实测里的最大值加约 25% 的余量。改了什么让内存涨了，先弄清楚涨在哪：结果在 `<工作目录>/result.json`，每站的内存报告和 heap.pprof 在 `<工作目录>/data/top.onemolchuan.code.desktop/diagnostics/`。只有确实该涨时才改上限，并在提交说明里写理由。
+`budget.json` 里每个数是 2026-12-09 三次实测里的最大值加约 25% 的余量。改了什么让内存涨了，先弄清楚涨在哪：结果在 `<工作目录>/result.json`，每站的内存报告在 `<工作目录>/data/top.onemolchuan.code.desktop/diagnostics/`；要每站的 heap.pprof，用 `TRIZANO_MEMPROFILE=1 native/membudget/run.sh <工作目录>` 跑（程序默认不采样堆，采样本身常驻约 2 MiB）。只有确实该涨时才改上限，并在提交说明里写理由。
 
 这里量的是 CPU 绘制：Windows 上 Direct3D、macOS 上 Metal 那一层的内存这里没有（见内存报告的 `gpu`、`regions`）。

@@ -2,9 +2,9 @@
 
 // Package diag writes the memory report the command palette's "导出内存报告"
 // asks for: what the Go runtime holds, what the system says the process
-// holds, what the window has open, and a heap profile, in a folder of the
-// app's data. It is for a person's machine, where the numbers a developer
-// cannot see come from; a browser has none of it.
+// holds, what the window has open, and, while Profiling, a heap profile, in
+// a folder of the app's data. It is for a person's machine, where the numbers
+// a developer cannot see come from; a browser has none of it.
 package diag
 
 import (
@@ -20,6 +20,22 @@ import (
 	"sync"
 	"time"
 )
+
+// Profiling says the program samples its heap for the report's heap.pprof,
+// as TRIZANO_MEMPROFILE=1 in the environment it starts in asks: it samples
+// none else. The runtime makes its table of samples, 1.4 MiB, as it samples
+// its first allocation, before any package starts, and keeps it; what stops
+// is the samples that add to it as the program runs, a few hundred KiB more.
+// Only GODEBUG=memprofilerate=0 in the environment, or a program that never
+// reads the samples, keeps the table from being made.
+var Profiling = os.Getenv("TRIZANO_MEMPROFILE") == "1"
+
+// The rate is set as the program starts.
+func init() {
+	if !Profiling {
+		runtime.MemProfileRate = 0
+	}
+}
 
 // last is when the last report was made, or the program started, and the CPU
 // seconds the process had used then.
@@ -190,8 +206,9 @@ func classes() map[string]uint64 {
 	return out
 }
 
-// Export writes a report and a heap profile into a new folder of Dir, named
-// after the time, and returns the folder. Call it on the main thread.
+// Export writes a report, and while Profiling a heap profile, into a new
+// folder of Dir, named after the time, and returns the folder. Call it on
+// the main thread.
 func Export() (string, error) {
 	now := time.Now()
 	dir := filepath.Join(Dir, "mem-"+now.Format("20060102-150405"))
@@ -227,6 +244,9 @@ func Export() (string, error) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, "mem.json"), data, 0o644); err != nil {
 		return "", err
+	}
+	if !Profiling {
+		return dir, nil
 	}
 	f, err := os.Create(filepath.Join(dir, "heap.pprof"))
 	if err != nil {

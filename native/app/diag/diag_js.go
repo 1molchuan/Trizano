@@ -4,6 +4,9 @@
 // browser's own tools.
 package diag
 
+// Profiling is false: a browser samples nothing for a report.
+var Profiling bool
+
 // Enabled is false.
 func Enabled() bool { return false }
 
