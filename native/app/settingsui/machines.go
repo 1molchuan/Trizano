@@ -2,6 +2,8 @@ package settingsui
 
 import (
 	"context"
+	"slices"
+	"strconv"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -14,6 +16,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 var (
@@ -31,18 +34,33 @@ func (p *page) xsIcon(svg *ui.SVG) ui.Element {
 	return icon.Of(svg, 14).Style(pick(p.sm, none, xsIconNarrow))
 }
 
-// machines lists the machines in the sidebar's order, each with its state,
-// and adds one (MachineSettings).
+// machines is the page of the machines and their agents: the machines in the
+// sidebar's order, each in a card with what it runs, its agents, its custom
+// agents, what a new session on it starts with and the editor's ssh host for
+// it; adding one stands atop (MachineSettings, AgentSettingsPage).
 func machines(p *page) {
 	adding := ui.NewSignal(false)
-	p.block("machines", func() string { return "机器" }, "", func() {
+	// The index names the agents, the defaults and the hosts of "a machine":
+	// the first machine online holds them.
+	p.reveal = func(id string) string {
+		if prefix, ok := map[string]string{"agents": "agents-", "new-session": "new-session-", "editor-hosts": "editor-host-"}[id]; ok {
+			online := p.online()
+			if len(online) == 0 {
+				return id
+			}
+			id = prefix + online[0].ID
+		}
+		if n := p.ownerOf(id, "machine-", "agents-", "agent-", "agent-pool-scope-", "custom-agents-", "custom-agent-", "new-session-", "editor-host-"); n != nil {
+			p.openCard(n.ID)
+		}
+		return id
+	}
+	p.cardsOf("machines", "机器", func() {
 		ui.Button("").Label("添加机器").Style(theme.Outline, p.xs()).OnClick(func() { adding.Set(true) }).Children(func() {
 			p.xsIcon(icon.Plus)
 			ui.Text("添加机器")
 		})
-	}, func() {
-		ui.For(p.m.Nodes, func(n *state.Node) *state.Node { return n }, p.machineRow)
-	})
+	}, func() { p.cardsOfNodes(p.m.Nodes.Get, p.machineCard) })
 	ui.Show(adding.Get, func() { p.addNode(func() { adding.Set(false) }) })
 }
 
@@ -65,13 +83,15 @@ func kindLabel(n *hubv1.Node) string {
 	return "SSH"
 }
 
-// machineRow is a machine: its state, its title and how it is reached, what
-// it runs, and its removal, but for the entry's own (MachineRow).
-func (p *page) machineRow(n *state.Node) {
+// machineCard is a machine: its state, its title and how it is reached, and
+// what it runs and how many of its agents can run, in its head, with its
+// removal but for the entry's own (MachineRow); open, what is told of it
+// and, online, what it keeps.
+func (p *page) machineCard(n *state.Node, count func() int) {
 	info := n.Info.Get
 	is := func(st hubv1.NodeState) func() bool { return func() bool { return info().GetState() == st } }
-	l := line{
-		id: "machine-" + n.ID,
+	c := foldCard{
+		key: n.ID, name: ui.Untrack(info).GetTitle(), count: count,
 		title: func() {
 			ui.Show(is(hubv1.NodeState_NODE_STATE_CONNECTING), func() { icon.Spinner(12, "Loading") }, func() {
 				ui.Box().Style(pick(is(hubv1.NodeState_NODE_STATE_ONLINE), dotOn, dotOff))
@@ -79,60 +99,92 @@ func (p *page) machineRow(n *state.Node) {
 			ui.Text(func() string { return info().GetTitle() })
 			p.badge(func() string { return kindLabel(info()) }, theme.BadgeOutline, nil)
 		},
-		desc: func() { p.machineState(n) },
+		summary: func() { p.machineSummary(n) },
+		body:    func() { p.machineBody(n) },
 	}
 	// A machine stays on the entry's own or not.
 	if !n.Info.Peek().GetEntryHost() {
-		l.control = func() {
+		c.actions = func() {
 			ui.Button("移除").Style(theme.Ghost, p.xs(), dangerText).OnClick(func() { p.removeMachine(n.Info.Peek()) })
 		}
 	}
-	p.line(l)
+	p.fold(c)
 }
 
-// machineState is what a machine runs while online, what connecting does,
-// or why it is offline and when it was last seen (MachineState).
-func (p *page) machineState(n *state.Node) {
+// agentsAvailable is how many of a machine's agents are on and can run.
+func agentsAvailable(n *state.Node) int {
+	own := n.Settings.Get().GetAgents()
+	return len(slices.DeleteFunc(slices.Clone(n.Agents.Get()), func(a *nodev1.Agent) bool {
+		return a.GetUnavailableReason() != "" || own[a.GetId()].GetDisabled()
+	}))
+}
+
+// machineSummary is what a machine runs and how many agents can, while
+// online, with the update it waits for; what connecting does; or why it is
+// offline (MachineState).
+func (p *page) machineSummary(n *state.Node) {
 	info := n.Info.Get
 	ui.DynamicOn(func() hubv1.NodeState { return info().GetState() }, func(st hubv1.NodeState) {
 		switch st {
 		case hubv1.NodeState_NODE_STATE_ONLINE:
-			ui.Row().Style(wrapped).Children(func() {
-				ui.Text(func() string {
-					i := info()
-					parts := []string{i.GetInfo().GetOs() + "/" + i.GetInfo().GetArch(), "节点 " + i.GetInfo().GetVersion(), i.GetInfo().GetUser() + "@" + i.GetInfo().GetHostname()}
-					switch {
-					case i.GetKeyFingerprint() != "":
-						parts = append(parts, i.GetKeyFingerprint())
-					case i.GetTransport() != "":
-						parts = append(parts, i.GetTransport())
-					}
-					return strings.Join(parts, " · ")
-				})
-				update := func() string { return notices.PendingUpdate(info()) }
-				ui.Text(update).Style(warningText).Hidden(func() bool { return update() == "" })
+			ui.Text(func() string {
+				i := info().GetInfo()
+				return strings.Join([]string{i.GetOs() + "/" + i.GetArch(), "节点 " + i.GetVersion(), strconv.Itoa(agentsAvailable(n)) + " 个智能体可用"}, " · ")
 			})
+			update := func() string { return notices.PendingUpdate(info()) }
+			ui.Text(update).Style(warningText).Hidden(func() bool { return update() == "" })
 		case hubv1.NodeState_NODE_STATE_CONNECTING:
 			ui.Text(func() string { return info().GetPhase() + "…" })
 		default:
-			meta := func() string {
-				i := info()
-				var out []string
-				if i.GetLastSeenTime() != nil {
-					out = append(out, "上次在线于 "+format.Clock(i.GetLastSeenTime().AsTime(), p.c.Now(), p.set.TimeFormat.Get()))
-				}
-				if i.GetKeyFingerprint() != "" {
-					out = append(out, i.GetKeyFingerprint())
-				}
-				return strings.Join(out, " · ")
-			}
-			ui.Row().Style(wrapped).Children(func() {
-				ui.Show(func() bool { return info().GetError() != "" }, func() {
-					ui.Text(func() string { return info().GetError() }).Style(dangerText)
-				}, func() { ui.Text("离线") })
-				ui.Text(meta).Style(metaText).Hidden(func() bool { return meta() == "" })
-			})
+			ui.Show(func() bool { return info().GetError() != "" }, func() {
+				ui.Text(func() string { return info().GetError() }).Style(dangerText)
+			}, func() { ui.Text("离线") })
 		}
+	})
+}
+
+// machineDetail is how a machine is reached, who runs it and its key, or
+// when it was last seen.
+func (p *page) machineDetail(n *state.Node) {
+	info := n.Info.Get
+	detail := func() string {
+		i := info()
+		var out []string
+		switch i.GetState() {
+		case hubv1.NodeState_NODE_STATE_ONLINE:
+			out = append(out, i.GetInfo().GetUser()+"@"+i.GetInfo().GetHostname())
+			if i.GetKeyFingerprint() != "" {
+				out = append(out, i.GetKeyFingerprint())
+			} else if i.GetTransport() != "" {
+				out = append(out, i.GetTransport())
+			}
+		case hubv1.NodeState_NODE_STATE_CONNECTING:
+			out = append(out, i.GetTransport())
+		default:
+			if i.GetLastSeenTime() != nil {
+				out = append(out, "上次在线于 "+format.Clock(i.GetLastSeenTime().AsTime(), p.c.Now(), p.set.TimeFormat.Get()))
+			}
+			if i.GetKeyFingerprint() != "" {
+				out = append(out, i.GetKeyFingerprint())
+			}
+		}
+		return strings.Join(out, " · ")
+	}
+	p.line(line{
+		id:    "machine-" + n.ID,
+		title: func() { ui.Text("连接信息") },
+		desc:  func() { ui.Text(detail).Style(metaText) },
+	})
+}
+
+// machineBody is what an open card shows: the machine's connection, and
+// online what it keeps.
+func (p *page) machineBody(n *state.Node) {
+	p.machineDetail(n)
+	ui.Show(func() bool { return n.Info.Get().GetState() == hubv1.NodeState_NODE_STATE_ONLINE }, func() {
+		ui.Show(func() bool { return n.Settings.Get() != nil }, func() { p.nodeAgents(n) })
+		p.nodeDefaults(n)
+		p.hostRow(n)
 	})
 }
 

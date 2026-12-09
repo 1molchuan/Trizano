@@ -101,3 +101,25 @@ func (n hubNodes) RemoveNode(_ context.Context, req *hubv1.RemoveNodeRequest) (*
 
 // customAgentID is what a node takes as a custom agent's id.
 var customAgentID = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+// Fleet brings the Windows PC and its WSL distribution online, as a user with
+// many machines has: four are online then and one is not. The Mac mini names
+// new sessions by its own instructions and the VPS does not name them, so
+// that the settings' unified naming has two machines of its own. Call it as
+// the samples arrived, outside a view's body.
+func Fleet(m *state.App) {
+	for _, id := range []string{"win", "ubuntu"} {
+		var n *state.Node
+		for _, x := range m.Nodes.Peek() {
+			if x.ID == id {
+				n = x
+			}
+		}
+		info := proto.CloneOf(n.Info.Peek())
+		info.State, info.Phase = hubv1.NodeState_NODE_STATE_ONLINE, ""
+		info.Info = &nodev1.NodeInfo{Version: "0.13.0", Hostname: "win-pc", Os: "windows", Arch: "amd64", User: "me"}
+		n.Info.Set(info)
+		n.Settings.Set(&nodev1.NodeSettings{})
+		n.Agents.Set([]*nodev1.Agent{claude, codex})
+	}
+}

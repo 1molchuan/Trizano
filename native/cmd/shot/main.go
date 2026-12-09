@@ -57,6 +57,7 @@ func main() {
 	open := flag.String("open", "", "the session to show, as node/session: -route /s/node/session")
 	confirm := flag.Bool("confirm", false, "a question over the page")
 	requests := flag.Bool("requests", false, "a device and a node asking to be let in")
+	fleet := flag.Bool("fleet", false, "four machines online and one not, as a user with many has")
 	toasts := flag.Bool("toasts", false, "a toast of each kind")
 	w := flag.Float64("w", 1200, "width in DIPs")
 	h := flag.Float64("h", 800, "height in DIPs")
@@ -135,6 +136,9 @@ func main() {
 	}
 	if *requests {
 		fixture.Requests(m, time.Now())
+	}
+	if *fleet {
+		fixture.Fleet(m)
 	}
 	if *confirm {
 		toast.Confirm(c, toast.Request{

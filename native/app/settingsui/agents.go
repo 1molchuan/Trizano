@@ -17,13 +17,10 @@ import (
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
-	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 var (
-	// A machine's agents and its custom ones: gap-6.
-	nodeAgentsBox = s.Gap(24)
 	// The badges of an agent: its version secondary, font-normal muted; "不可用"
 	// warning.
 	versionBadge = s.Of(theme.BadgeSecondary, s.FontWeight(s.Regular), muted)
@@ -88,22 +85,9 @@ func controlled[T comparable](get func() T, change func(v T, done func(error))) 
 	return sig
 }
 
-// agents are the agents each machine online offers, and with which
-// executable, which the machines keep (AgentSettingsPage).
-func agents(p *page) {
-	p.rows["agents"] = ui.Column().Style(s.Gap(32), s.When(p.flashes("agents"), flash)).Children(func() {
-		p.online(func(n *state.Node, _ bool) {
-			multi := len(slices.DeleteFunc(slices.Clone(p.m.Nodes.Peek()), func(x *state.Node) bool {
-				return x.Info.Peek().GetState() != hubv1.NodeState_NODE_STATE_ONLINE
-			})) > 1
-			ui.Show(func() bool { return n.Settings.Get() != nil }, func() { p.nodeAgents(n, multi) })
-		})
-	})
-}
-
 // nodeAgents is a machine's agents, probed again on demand, how its
 // sessions share agent processes, and its custom agents (NodeAgents).
-func (p *page) nodeAgents(n *state.Node, multi bool) {
+func (p *page) nodeAgents(n *state.Node) {
 	probing := ui.NewSignal(false)
 	reprobe := func() {
 		probing.Set(true)
@@ -124,16 +108,12 @@ func (p *page) nodeAgents(n *state.Node, multi bool) {
 		}
 		return out
 	}, slices.Equal)
-	title := func() string { return n.Info.Get().GetTitle() }
-	ui.Column().Style(nodeAgentsBox).Children(func() {
-		p.block("", title, "", func() {
-			ui.Button(func() string { return pickText(probing.Get(), "正在探测…", "重新探测") }).Style(theme.Outline, p.xs()).Disabled(probing.Get).OnClick(reprobe)
-		}, func() {
-			ui.For(ids, func(id string) string { return id }, func(id string) { p.agentRow(n, id) })
-			p.poolScopeRow(n)
-		})
-		p.customAgents(n, title, multi)
+	p.part("agents-"+n.ID, "智能体", "", func() {
+		ui.Button(func() string { return pickText(probing.Get(), "正在探测…", "重新探测") }).Style(theme.Outline, p.xs()).Disabled(probing.Get).OnClick(reprobe)
 	})
+	ui.For(ids, func(id string) string { return id }, func(id string) { p.agentRow(n, id) })
+	p.poolScopeRow(n)
+	p.customAgents(n)
 }
 
 // poolScopeRow is how the machine's sessions share agent processes
@@ -327,7 +307,7 @@ func (p *page) agentAdvanced(command *ui.Signal[string], agent func() *nodev1.Ag
 
 // customAgents are the machine's own ACP agents, added, edited and
 // removed here (CustomAgentsSection).
-func (p *page) customAgents(n *state.Node, title func() string, multi bool) {
+func (p *page) customAgents(n *state.Node) {
 	// editing is the agent the dialog edits, a new one for adding, nil
 	// while it is closed.
 	editing := ui.NewSignal[*nodev1.CustomAgent](nil)
@@ -343,41 +323,35 @@ func (p *page) customAgents(n *state.Node, title func() string, multi bool) {
 		list := n.Settings.Get().GetCustomAgents()
 		return list[slices.IndexFunc(list, func(c *nodev1.CustomAgent) bool { return c.GetId() == id })]
 	}
-	p.block("custom-agents-"+n.ID, func() string {
-		if multi {
-			return title() + " · 自定义 ACP 智能体"
-		}
-		return "自定义 ACP 智能体"
-	}, "添加支持 ACP（stdio）协议的智能体 CLI，保存后立即探测其模型与模式。", func() {
+	p.part("custom-agents-"+n.ID, "自定义 ACP 智能体", "添加支持 ACP（stdio）协议的智能体 CLI，保存后立即探测其模型与模式。", func() {
 		ui.Button("").Label("添加").Style(theme.Outline, p.xs()).OnClick(func() { editing.Set(adding) }).Children(func() {
 			p.xsIcon(icon.Plus)
 			ui.Text("添加")
 		})
+	})
+	ui.Show(func() bool { return len(ids.Get()) == 0 }, func() {
+		ui.Column().Style(emptyShort).Children(func() { ui.Text("还没有自定义 ACP 智能体").Style(emptyText) })
 	}, func() {
-		ui.Show(func() bool { return len(ids.Get()) == 0 }, func() {
-			ui.Column().Style(emptyShort).Children(func() { ui.Text("还没有自定义 ACP 智能体").Style(emptyText) })
-		}, func() {
-			ui.For(ids, func(id string) string { return id }, func(id string) {
-				c := func() *nodev1.CustomAgent { return custom(id) }
-				p.line(line{
-					id: "custom-agent-" + n.ID + "-" + id,
-					title: func() {
-						icon.Agent(id, 16)
-						ui.Text(func() string { return c().GetTitle() })
-						p.badge(id, idBadge, nil)
-					},
-					desc: func() {
-						ui.Row().Style(wrapped).Children(func() {
-							ui.Text(func() string { return strings.Join(append([]string{c().GetCommand()}, c().GetArgs()...), " ") }).Style(mono)
-							ui.Text(func() string { return fmt.Sprintf("· %d 个环境变量", len(c().GetEnv())) }).Hidden(func() bool { return len(c().GetEnv()) == 0 })
-						})
-					},
-					control: func() {
-						ui.Button("编辑").Style(theme.Outline, p.xs()).OnClick(func() { editing.Set(custom(id)) })
-						ui.Button("").Label(func() string { return "删除 " + c().GetTitle() }).Tooltip("删除自定义智能体").Style(mutedIcon, p.iconXS()).
-							OnClick(func() { p.removeCustom(n, custom(id)) }).Children(func() { p.xsIcon(icon.Trash2) })
-					},
-				})
+		ui.For(ids, func(id string) string { return id }, func(id string) {
+			c := func() *nodev1.CustomAgent { return custom(id) }
+			p.line(line{
+				id: "custom-agent-" + n.ID + "-" + id,
+				title: func() {
+					icon.Agent(id, 16)
+					ui.Text(func() string { return c().GetTitle() })
+					p.badge(id, idBadge, nil)
+				},
+				desc: func() {
+					ui.Row().Style(wrapped).Children(func() {
+						ui.Text(func() string { return strings.Join(append([]string{c().GetCommand()}, c().GetArgs()...), " ") }).Style(mono)
+						ui.Text(func() string { return fmt.Sprintf("· %d 个环境变量", len(c().GetEnv())) }).Hidden(func() bool { return len(c().GetEnv()) == 0 })
+					})
+				},
+				control: func() {
+					ui.Button("编辑").Style(theme.Outline, p.xs()).OnClick(func() { editing.Set(custom(id)) })
+					ui.Button("").Label(func() string { return "删除 " + c().GetTitle() }).Tooltip("删除自定义智能体").Style(mutedIcon, p.iconXS()).
+						OnClick(func() { p.removeCustom(n, custom(id)) }).Children(func() { p.xsIcon(icon.Trash2) })
+				},
 			})
 		})
 	})

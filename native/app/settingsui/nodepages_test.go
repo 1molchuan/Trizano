@@ -34,10 +34,10 @@ package settingsui
 //     the dialog.                     TestAddOverSSH
 //  8. Under 640 the dialog is a sheet at the window's bottom, its buttons
 //     across it, 44 high.             TestAddNodeSheetOnPhone
-// Agents
-//  9. Each machine online lists its agents as probed: version, models and
-//     path, or why it cannot run (不可用) or what to know; its custom
-//     agents under its title, none said so; no machine online says so.
+// Agents (in the machines' cards; the old agents page id comes to them)
+//  9. A machine online lists its agents as probed in its open card: version,
+//     models and path, or why it cannot run (不可用) or what to know; its
+//     custom agents, none said so; offline, its card has none of them.
 //                                     TestAgentsAsProbed
 // 10. An agent's switch turns it off and on, keeping the machine's other
 //     settings; off, 不可用 goes.      TestAgentSwitch
@@ -53,7 +53,7 @@ package settingsui
 //     dialog kept), edited (its id fixed) and removed once confirmed, with
 //     its settings.                   TestCustomAgents
 // Workspaces
-// 15. Each machine online lists its workspaces, their paths from ~; 重命名
+// 15. Each machine online has a card of its workspaces, their paths from ~; 重命名
 //     takes Enter, Escape drops what was typed and leaves the settings, an
 //     empty title keeps the old one; a workspace changing changes its row
 //     alone.                          TestRenameWorkspace
@@ -154,10 +154,13 @@ func openPage(t *testing.T, w, h float32, route string, prepare func(m *state.Ap
 	e.tt = ui.NewTesterWith(func() {
 		st := store.Use()
 		st.Local.Remove("trizano:settings:v1")
+		st.Local.Remove(cardsKey)
 		theme.Use()
 		e.m, e.n, e.set, e.st = state.New(), nav.Use(), settings.Use(), st
 		sp.Actions = fixture.NewInstant(e.m)
-		View(e.m, sp, Hooks{})
+		View(e.m, sp, Hooks{Pickers: func(n *state.Node, value func() *settings.NewSessionPrefs, _ func(*settings.NewSessionPrefs)) {
+			ui.Text(func() string { return n.ID + " " + value().Agent + " " + value().Mode })
+		}})
 		keys.Root()
 		overlay.Root()
 		toast.Viewport()
@@ -239,18 +242,36 @@ func lastSeenAtNoon(m *state.App) {
 	editInfo(m, "home", func(i *hubv1.Node) { i.LastSeenTime = timestamppb.New(testNow.Add(-3 * time.Hour)) })
 }
 
+// expand opens the cards of machines, the lowest first so that none moves
+// the next out of the window.
+func (e *env) expand(names ...string) {
+	e.t.Helper()
+	for i := len(names) - 1; i >= 0; i-- {
+		e.click("展开 " + names[i])
+	}
+}
+
+// scroll scrolls the page of the settings by dy.
+func (e *env) scroll(dy float32) {
+	e.tt.Wheel(ui.Point{X: 700, Y: 500}, 0, dy, false, 0)
+	e.settle()
+}
+
 func TestMachinesTellTheirState(t *testing.T) {
-	e, _ := openPage(t, 1200, 800, "/?settings=machines", lastSeenAtNoon)
-	e.has("Mac mini", "本机", "darwin/arm64 · 节点 0.13.0 · me@mac-mini.local · local",
-		"VPS", "linux/amd64 · 节点 0.12.0 · root@vps-hk · ssh vps", "节点有新版本（3f2a9c1d0e4b），当前对话结束后自动更新",
-		"家里电脑", "主动接入", "离线", "上次在线于 12:00 · sha256:9f2c41d07ab3",
+	e, _ := openPage(t, 1200, 1600, "/?settings=machines", lastSeenAtNoon)
+	e.has("Mac mini", "本机", "darwin/arm64 · 节点 0.13.0 · 3 个智能体可用",
+		"VPS", "linux/amd64 · 节点 0.12.0 · 2 个智能体可用", "节点有新版本（3f2a9c1d0e4b），当前对话结束后自动更新",
+		"家里电脑", "主动接入", "离线",
 		"Windows 台式机", "正在探测 Windows…", "Ubuntu (WSL)", "正在安装节点程序…", "Loading")
+	e.lacks("连接信息")
 	if n := e.count("移除"); n != 4 {
 		t.Errorf("%d to remove, want all but the entry's own", n)
 	}
 	if n := e.count("SSH"); n != 3 {
 		t.Errorf("%d over SSH", n)
 	}
+	e.expand("Mac mini", "VPS", "家里电脑")
+	e.has("me@mac-mini.local · local", "root@vps-hk · ssh vps", "上次在线于 12:00 · sha256:9f2c41d07ab3")
 	e.set.TimeFormat.Set(settings.Time12h)
 	editInfo(e.m, "vps", func(i *hubv1.Node) { i.PendingBuild = "" })
 	editInfo(e.m, "home", func(i *hubv1.Node) { i.Error = "连接被拒绝" })
@@ -408,11 +429,16 @@ func probed(m *state.App) {
 }
 
 func TestAgentsAsProbed(t *testing.T) {
-	e, _ := openPage(t, 1200, 1600, "/?settings=agents", probed)
-	e.has("Mac mini", "Claude Code", "4 个模型 · /usr/local/bin/claude", "Codex 未登录", "Antigravity", "未安装 agy", "不可用",
-		"我的智能体", "1 个模型 · /usr/local/bin/my-acp", "VPS", "OpenCode", "智能体进程合用",
-		"Mac mini · 自定义 ACP 智能体", "my-agent", "my-acp acp --stdio", "· 1 个环境变量", "VPS · 自定义 ACP 智能体", "还没有自定义 ACP 智能体")
-	e.lacks("家里电脑")
+	e, _ := openPage(t, 1200, 2400, "/?settings=agents", probed)
+	e.lacks("Claude Code", "智能体进程合用")
+	e.has("darwin/arm64 · 节点 0.13.0 · 3 个智能体可用")
+	e.expand("Mac mini", "VPS", "家里电脑")
+	e.has("Claude Code", "4 个模型 · /usr/local/bin/claude", "Codex 未登录", "Antigravity", "未安装 agy", "不可用",
+		"我的智能体", "1 个模型 · /usr/local/bin/my-acp", "OpenCode", "智能体进程合用",
+		"自定义 ACP 智能体", "my-agent", "my-acp acp --stdio", "· 1 个环境变量", "还没有自定义 ACP 智能体")
+	if n := e.count("每个会话一个进程。"); n != 2 {
+		t.Errorf("%d pools, want the two machines online's", n)
+	}
 	if !e.tt.Checked("全部") {
 		t.Error("the pool is not the machine's")
 	}
@@ -420,11 +446,13 @@ func TestAgentsAsProbed(t *testing.T) {
 		editInfo(e.m, id, func(i *hubv1.Node) { i.State = hubv1.NodeState_NODE_STATE_OFFLINE })
 	}
 	e.settle()
-	e.has("没有在线的机器")
+	e.lacks("智能体进程合用", "Claude Code")
+	e.has("连接信息")
 }
 
 func TestAgentSwitch(t *testing.T) {
 	e, _ := openPage(t, 1200, 1600, "/?settings=agents", probed)
+	e.expand("Mac mini")
 	mac := node(e.m, "mac-mini")
 	e.click("启用 Antigravity")
 	ns := mac.Settings.Peek()
@@ -441,6 +469,7 @@ func TestAgentSwitch(t *testing.T) {
 
 func TestAgentAdvanced(t *testing.T) {
 	e, _ := openPage(t, 1200, 1600, "/?settings=agents", probed)
+	e.expand("Mac mini")
 	own := func() *nodev1.AgentSettings { return node(e.m, "mac-mini").Settings.Peek().GetAgents()["claude"] }
 	e.click("高级")
 	e.has("可执行文件", "被委派时默认模型", "被委派时默认权限模式", "思考力度", "Fast", "Ultracode", "扩展思考")
@@ -464,6 +493,7 @@ func TestAgentAdvanced(t *testing.T) {
 
 func TestReprobe(t *testing.T) {
 	e, sp := openPage(t, 1200, 1600, "/?settings=agents", probed)
+	e.expand("Mac mini")
 	e.click("重新探测")
 	if len(sp.probes) != 1 || !sp.probes[0].GetRefresh() {
 		t.Errorf("probes %v", sp.probes)
@@ -473,6 +503,7 @@ func TestReprobe(t *testing.T) {
 
 func TestPoolScope(t *testing.T) {
 	e, sp := openPage(t, 1200, 1600, "/?settings=agents", probed)
+	e.expand("Mac mini")
 	e.click("不合用")
 	if got := node(e.m, "mac-mini").Settings.Peek().GetAgentPoolScope(); got != nodev1.AgentPoolScope_AGENT_POOL_SCOPE_NONE || !e.tt.Checked("不合用") {
 		t.Errorf("pool %v", got)
@@ -487,7 +518,9 @@ func TestPoolScope(t *testing.T) {
 
 func TestCustomAgents(t *testing.T) {
 	e, _ := openPage(t, 1200, 1600, "/?settings=agents", probed)
+	e.expand("Mac mini")
 	mac := node(e.m, "mac-mini")
+	e.scroll(1000)
 	e.click("添加")
 	e.has("添加自定义 ACP 智能体", "仅支持小写字母、数字和短横线（-），也用于 #委派 标识。")
 	e.fill("ID", "Bad_ID")
@@ -534,6 +567,7 @@ func homes(m *state.App) {
 
 func TestRenameWorkspace(t *testing.T) {
 	e, _ := openPage(t, 1200, 800, "/?settings=workspaces", homes)
+	e.expand("Mac mini", "VPS")
 	e.has("Mac mini", "trizano", "~/trizano", "notes", "~/notes", "VPS", "site", "/srv/site")
 	title := func(name string) string {
 		for _, ws := range node(e.m, "mac-mini").Workspaces.Peek() {
@@ -577,6 +611,7 @@ func TestRenameWorkspace(t *testing.T) {
 
 func TestWorkspaceActions(t *testing.T) {
 	e, _ := openPage(t, 1200, 800, "/?settings=workspaces", homes)
+	e.expand("Mac mini", "VPS")
 	e.click("脚本（3）")
 	e.has("项目脚本")
 	e.key(0, ui.KeyEscape)
@@ -596,6 +631,7 @@ func TestWorkspaceActions(t *testing.T) {
 
 func TestRemoveWorkspace(t *testing.T) {
 	e, _ := openPage(t, 1200, 800, "/?settings=workspaces", homes)
+	e.expand("Mac mini", "VPS")
 	e.clickBeside("trizano", "删除工作区")
 	e.has("删除工作区「trizano」？", "只是不再列出它，目录和其中的文件不会动。还有会话或终端的工作区不能删除。")
 	e.click("删除")
@@ -687,7 +723,7 @@ func TestTitleSettingsKeepPoolScope(t *testing.T) {
 		mac.Settings.Set(ns)
 	})
 	mac := node(e.m, "mac-mini")
-	e.click("启用 Mac mini 新会话自动命名")
+	e.click("启用 新会话自动命名")
 	if ns := mac.Settings.Peek(); !ns.GetDisableAutoTitle() || ns.GetAgentPoolScope() != nodev1.AgentPoolScope_AGENT_POOL_SCOPE_NONE {
 		t.Errorf("settings %v", ns)
 	}

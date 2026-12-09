@@ -1,19 +1,17 @@
 package settingsui
 
 import (
-	"context"
+	"slices"
 	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"google.golang.org/protobuf/proto"
 
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
-	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
@@ -43,119 +41,120 @@ func chat(p *page) {
 		p.switchRow("show-reasoning", "显示思考过程", "关掉后时间线里不显示智能体的思考条目。", set.ShowReasoning)
 		p.switchRow("expand-work-groups", "工作过程默认展开", "时间线里已结束的工作过程（工具调用、思考）一开始就展开。", set.ExpandWorkGroups)
 	})
-	p.section("auto-title", "会话自动命名", nil, func() { p.online(p.autoTitle) })
+	p.autoTitle()
 }
 
-// online makes a row for each machine online, in the sidebar's order, anew
-// as they come and go, and says so while none is (useOnlineNodes).
-func (p *page) online(row func(n *state.Node, first bool)) {
-	ui.DynamicOn(func() string {
-		var ids []string
-		for _, n := range p.m.Nodes.Get() {
-			if n.Info.Get().GetState() == hubv1.NodeState_NODE_STATE_ONLINE {
-				ids = append(ids, n.ID)
-			}
-		}
-		return strings.Join(ids, "\n")
-	}, func(ids string) {
-		if ids == "" {
-			empty("没有在线的机器")
-			return
-		}
-		first := true
-		for _, n := range p.m.Nodes.Peek() {
-			if n.Info.Peek().GetState() == hubv1.NodeState_NODE_STATE_ONLINE {
-				row(n, first)
-				first = false
-			}
-		}
+// titleEditor is what the controls of the naming edit: the machines'
+// unified values, or one machine's own.
+type titleEditor struct {
+	// name is what the toasts and the controls' names call the machine, ""
+	// for the unified values.
+	name            string
+	enabled         func() bool
+	instructions    func() string
+	setEnabled      func(v bool, done func(error))
+	setInstructions func(text string, done func(error))
+}
+
+// autoTitle is how the machines name new sessions (NodeAutoTitleSettings):
+// on or off, and what their titles are made with. They are unified, shown
+// once for all the machines online; 个性化 lists the machines, each with its
+// own. A machine shows once its settings are loaded.
+func (p *page) autoTitle() {
+	on := fleetSetting[bool]{p, "无法保存标题设置",
+		func(ns *nodev1.NodeSettings) bool { return !ns.GetDisableAutoTitle() },
+		func(ns *nodev1.NodeSettings, v bool) { ns.DisableAutoTitle = !v }}
+	text := fleetSetting[string]{p, "无法保存标题设置",
+		func(ns *nodev1.NodeSettings) string { return ns.GetTitleInstructions() },
+		func(ns *nodev1.NodeSettings, v string) { ns.TitleInstructions = v }}
+	both := fleet{on, text}
+	open := ui.NewSignal(false)
+	count := func() int { return both.personal(p) }
+	p.section("auto-title", "会话自动命名", func() { p.personalize(open, count) }, func() {
+		ui.Show(func() bool { return len(p.online()) == 0 }, func() { empty("没有在线的机器") }, func() {
+			ui.Show(func() bool { return len(p.settled()) > 0 }, func() {
+				p.titleRow("auto-title-instructions", "新会话自动重命名",
+					"仿照 T3code：新建会话发首条消息后在后台自动提炼简洁标题；若首句较模糊，首轮完成后还会自动二次精炼，且绝不覆盖手动重命名。",
+					titleEditor{
+						name: "", enabled: on.common, instructions: text.common, setEnabled: on.setAll, setInstructions: text.setAll,
+					}, nil)
+				ui.Show(open.Get, func() {
+					settled := ui.NewMemoFunc(p.settled, slices.Equal)
+					ui.For(settled, func(n *state.Node) *state.Node { return n }, func(n *state.Node) {
+						title := func() string { return n.Info.Get().GetTitle() }
+						p.titleRow("auto-title-"+n.ID, title, "", titleEditor{
+							name: ui.Untrack(title), enabled: func() bool { return on.of(n) }, instructions: func() string { return text.of(n) },
+							setEnabled:      func(v bool, done func(error)) { on.setOne(n, v, done) },
+							setInstructions: func(t string, done func(error)) { text.setOne(n, t, done) },
+						}, func() {
+							p.following(func() bool { return both.differs(n) }, func() { both.follow(p, n, "无法保存标题设置") })
+						})
+					})
+				})
+			})
+		})
 	})
 }
 
-// autoTitle is a machine's naming of new sessions (NodeAutoTitleSettings):
-// on or off, and what its titles are made with; the first machine's row is
-// the one the index names. It shows once the machine's settings are loaded.
-func (p *page) autoTitle(n *state.Node, first bool) {
-	id := "auto-title-" + n.ID
-	if first {
-		id = "auto-title-instructions"
+// titleRow is the switch of the naming and the instructions under it, of
+// the editor's values; before makes what stands before the switch, nil for
+// none.
+func (p *page) titleRow(id string, title any, desc string, ed titleEditor, before func()) {
+	label := func(words string) string {
+		if ed.name == "" {
+			return words
+		}
+		return ed.name + " " + words
 	}
-	ui.Show(func() bool { return n.Settings.Get() != nil }, func() {
-		title := func() string { return n.Info.Get().GetTitle() }
-		saved := func() string { return n.Settings.Get().GetTitleInstructions() }
-		draft := ui.NewSignal(ui.Untrack(saved))
-		ui.Watch(saved, func(v, _ string) { draft.Set(v) })
-		saving := ui.NewSignal(false)
-		// save puts the machine's settings with patch applied, as the web's
-		// patchNodeSettings keeps the rest; done gets the outcome.
-		save := func(patch func(*nodev1.NodeSettings), done func(error)) {
-			next := proto.CloneOf(n.Settings.Peek())
-			patch(next)
-			var got *nodev1.NodeSettings
-			p.scope.Do(func(ctx context.Context) error {
-				res, err := p.act.Node(n.ID).System.UpdateSettings(ctx, &nodev1.UpdateSettingsRequest{Settings: next})
-				got = res.GetSettings()
-				return err
-			}, func(err error) {
-				if err != nil {
-					toast.Show(p.c, toast.Toast{Title: "无法保存标题设置", Description: toast.Message(err), Tone: toast.Error})
-				} else {
-					n.Settings.Set(got)
-				}
-				done(err)
-			})
-		}
-		saveText := func(text string) {
-			saving.Set(true)
-			save(func(ns *nodev1.NodeSettings) { ns.TitleInstructions = strings.TrimSpace(text) }, func(err error) {
-				saving.Set(false)
-				if err == nil {
-					toast.Show(p.c, toast.Toast{Title: "自动命名指令已保存", Description: title(), Tone: toast.Success, Duration: savedTime})
-				}
-			})
-		}
-		// The switch shows the machine's setting, and goes back to it when
-		// saving fails.
-		enabled := func() bool { return !n.Settings.Get().GetDisableAutoTitle() }
-		on := ui.NewSignal(ui.Untrack(enabled))
-		ui.Watch(enabled, func(v, _ bool) { on.Set(v) })
-		ui.Watch(on.Get, func(v, _ bool) {
-			if v != ui.Untrack(enabled) {
-				save(func(ns *nodev1.NodeSettings) { ns.DisableAutoTitle = !v }, func(err error) {
-					if err != nil {
-						on.Set(ui.Untrack(enabled))
-					}
-				})
+	where := "所有在线机器"
+	if ed.name != "" {
+		where = ed.name
+	}
+	draft := ui.NewSignal(ui.Untrack(ed.instructions))
+	ui.Watch(ed.instructions, func(v, _ string) { draft.Set(v) })
+	saving := ui.NewSignal(false)
+	saveText := func(text string) {
+		saving.Set(true)
+		ed.setInstructions(strings.TrimSpace(text), func(err error) {
+			saving.Set(false)
+			if err == nil {
+				toast.Show(p.c, toast.Toast{Title: "自动命名指令已保存", Description: where, Tone: toast.Success, Duration: savedTime})
 			}
 		})
-		p.row(row{
-			id: id, title: func() string { return title() + " · 新会话自动重命名" }, toggle: true,
-			desc:    "仿照 T3code：新建会话发首条消息后在后台自动提炼简洁标题；若首句较模糊，首轮完成后还会自动二次精炼，且绝不覆盖手动重命名。",
-			control: func() { toggle(p.shell, on, "启用 "+ui.Untrack(title)+" 新会话自动命名") },
-			under: func() {
-				ui.Column().Style(instructions).Children(func() {
-					ui.Column().Style(fieldLabel).Children(func() {
-						ui.Text("标题生成补充指令（可选）").Style(fieldWords)
-						ui.TextArea(draft).Placeholder("例如：优先用简洁中文（8-14字），以动词开头，例如「修复登录态过期」").Label("标题生成补充指令（可选）").Style(area, pick(p.sm, areaWide, areaNarrow))
-					})
-					ui.Row().Style(buttons).Children(func() {
-						ui.Show(func() bool { return saved() != "" }, func() {
-							ui.Button("清空").Style(theme.Ghost, p.xs()).Disabled(saving.Get).OnClick(func() {
-								draft.Set("")
-								saveText("")
-							})
-						})
-						ui.Button(func() string {
-							if saving.Get() {
-								return "保存中…"
-							}
-							return "保存指令"
-						}).Style(theme.Outline, p.xs()).Disabled(func() bool {
-							return saving.Get() || strings.TrimSpace(draft.Get()) == strings.TrimSpace(saved())
-						}).OnClick(func() { saveText(draft.Peek()) })
-					})
+	}
+	// The switch shows the setting, and goes back to it when saving fails.
+	on := controlled(ed.enabled, ed.setEnabled)
+	p.row(row{
+		id: id, title: title, desc: desc, toggle: true,
+		control: func() {
+			if before != nil {
+				before()
+			}
+			toggle(p.shell, on, "启用 "+label("新会话自动命名"))
+		},
+		under: func() {
+			ui.Column().Style(instructions).Children(func() {
+				ui.Column().Style(fieldLabel).Children(func() {
+					ui.Text("标题生成补充指令（可选）").Style(fieldWords)
+					ui.TextArea(draft).Placeholder("例如：优先用简洁中文（8-14字），以动词开头，例如「修复登录态过期」").Label(label("标题生成补充指令（可选）")).Style(area, pick(p.sm, areaWide, areaNarrow))
 				})
-			},
-		})
+				ui.Row().Style(buttons).Children(func() {
+					ui.Show(func() bool { return ed.instructions() != "" }, func() {
+						ui.Button("清空").Label(label("清空指令")).Style(theme.Ghost, p.xs()).Disabled(saving.Get).OnClick(func() {
+							draft.Set("")
+							saveText("")
+						})
+					})
+					ui.Button(func() string {
+						if saving.Get() {
+							return "保存中…"
+						}
+						return "保存指令"
+					}).Label(label("保存指令")).Style(theme.Outline, p.xs()).Disabled(func() bool {
+						return saving.Get() || strings.TrimSpace(draft.Get()) == strings.TrimSpace(ed.instructions())
+					}).OnClick(func() { saveText(draft.Peek()) })
+				})
+			})
+		},
 	})
 }

@@ -44,15 +44,9 @@ package settingsui
 //                                     TestAppearanceColors
 // 14. The shortcuts in their five groups, where each works hidden under
 //     640.                            TestKeybindingsTable
-// 15. Chat: a row of each machine online names its new sessions on or off
-//     and keeps instructions, saved and cleared; none online says so.
-//                                     TestAutoTitlePerMachine
-// 16. New session: a row of each machine online, its pickers the hook's;
-//     another agent starts in its default mode without plan mode; a machine
-//     without agents says so.         TestNewSessionDefaults
-// 17. Editor: the preferred editor; a machine's ssh host, its placeholder
-//     by its kind, saved on Enter and dropped emptied.
-//                                     TestEditorHosts
+// 15. Chat's naming of new sessions, and the machines' cards of new-session
+//     defaults and ssh hosts, which the new-session and editor pages point
+//     to: see restrained_test.go.
 // 18. 打开 settings.json and the notifications' test go to the hooks; the
 //     test says what it did.          TestHooksOfThePages
 
@@ -76,7 +70,6 @@ import (
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/fixture"
 	"github.com/1molchuan/trizano/native/state"
-	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 )
 
 // TestMain keeps the store the views write in a directory of the tests'.
@@ -111,7 +104,7 @@ func windowWith(t *testing.T, w, h float32, route string, more func(*Hooks)) *en
 	e := &env{t: t}
 	e.tt = ui.NewTester(func() {
 		st := store.Use()
-		for _, k := range []string{"trizano:theme", "trizano:theme-variant", "trizano:custom-colors", "trizano:settings:v1", ideExtraKey, "trizano:new-session:mac-mini"} {
+		for _, k := range []string{"trizano:theme", "trizano:theme-variant", "trizano:custom-colors", "trizano:settings:v1", cardsKey, ideExtraKey, "trizano:new-session:mac-mini"} {
 			st.Local.Remove(k)
 		}
 		theme.Use()
@@ -611,75 +604,6 @@ func TestKeybindingsTable(t *testing.T) {
 	e.tt.Resize(390, 844)
 	e.settle()
 	e.lacks("终端外", "任何时候")
-}
-
-func TestAutoTitlePerMachine(t *testing.T) {
-	e := window(t, 1200, 800, "/?settings=chat")
-	e.has("Mac mini · 新会话自动重命名", "VPS · 新会话自动重命名")
-	e.lacks("家里电脑 · 新会话自动重命名")
-	vps := e.m.Nodes.Peek()[1]
-	if e.tt.Checked("启用 VPS 新会话自动命名") {
-		t.Error("VPS's naming shows on")
-	}
-	e.press(ui.RoleSwitch, "启用 VPS 新会话自动命名")
-	if vps.Settings.Peek().GetDisableAutoTitle() {
-		t.Error("the switch saved nothing")
-	}
-	mac := e.m.Nodes.Peek()[0]
-	if a, _ := e.tt.AccessNamed("保存指令"); !a.Disabled {
-		t.Error("保存指令 on with nothing changed")
-	}
-	e.typeIn("标题生成补充指令（可选）", " 用英文 ")
-	e.click("保存指令")
-	if got := mac.Settings.Peek().GetTitleInstructions(); got != "用英文" {
-		t.Errorf("instructions %q", got)
-	}
-	e.has("自动命名指令已保存")
-	e.click("清空")
-	if got := mac.Settings.Peek().GetTitleInstructions(); got != "" {
-		t.Errorf("cleared to %q", got)
-	}
-	for _, n := range e.m.Nodes.Peek() {
-		n.Info.Set(&hubv1.Node{Name: "nodes/" + n.ID, Title: n.ID, State: hubv1.NodeState_NODE_STATE_OFFLINE})
-	}
-	e.settle()
-	e.has("没有在线的机器")
-}
-
-func TestNewSessionDefaults(t *testing.T) {
-	e := window(t, 1200, 800, "/?settings=new-session")
-	e.has("Mac mini", "VPS", "mac-mini claude ask", "在这台机器上新建会话时预选这些。新建页上换了选择，这里也跟着变。")
-	e.click("换成 Codex")
-	if p := e.set.Prefs("mac-mini").Peek(); p.Agent != "codex" || p.Mode != "ask" || p.Plan {
-		t.Errorf("prefs %+v", p)
-	}
-	e.has("mac-mini codex ask")
-	e.m.Nodes.Peek()[1].Agents.Set(nil)
-	e.settle()
-	e.has("这台机器上没有可用的智能体。")
-}
-
-func TestEditorHosts(t *testing.T) {
-	e := window(t, 1200, 800, "/?settings=editor")
-	e.press(ui.RolePopUpButton, "首选编辑器")
-	e.click("Zed")
-	if e.set.Editor.Peek() != settings.EditorZed {
-		t.Errorf("editor %q", e.set.Editor.Peek())
-	}
-	if f, _ := e.tt.AccessNamed("VPS 的 SSH 主机"); f.Placeholder != "vps" {
-		t.Errorf("VPS's placeholder %q", f.Placeholder)
-	}
-	e.has("这台设备的 SSH 配置里连到 VPS 的主机名或 user@host。VS Code 需要装 Remote-SSH 扩展。")
-	e.typeIn("VPS 的 SSH 主机", "me@vps")
-	e.key(0, ui.KeyEnter)
-	if got := e.set.EditorHosts.Peek(); !reflect.DeepEqual(got, map[string]string{"vps": "me@vps"}) {
-		t.Errorf("hosts %v", got)
-	}
-	e.typeIn("VPS 的 SSH 主机", "")
-	e.key(0, ui.KeyEnter)
-	if got := e.set.EditorHosts.Peek(); len(got) != 0 {
-		t.Errorf("hosts %v", got)
-	}
 }
 
 func TestHooksOfThePages(t *testing.T) {
