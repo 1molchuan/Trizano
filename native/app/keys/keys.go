@@ -32,6 +32,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/1molchuan/trizano/native/app/screen"
 )
 
 // Command names what a shortcut does.
@@ -277,6 +279,7 @@ func win() *window {
 			w.counts[b.Command] = ui.NewSignal(0).OwnedWrite()
 		}
 		windows[c] = w
+		screen.OnClose(c, func() { delete(windows, c) })
 	}
 	return w
 }

@@ -99,6 +99,9 @@ func (s *Shells) serve(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	// An open Conn has a finalizer, in a cycle with its own goroutines'
+	// closures, which keeps it for good.
+	defer ws.CloseNow()
 	ctx := context.Background()
 	start := new(nodev1.AttachTerminalRequest)
 	_, data, err := ws.Read(ctx)
@@ -255,6 +258,8 @@ func (s *Shells) detached(name string, p *peer) {
 	defer s.mu.Unlock()
 	sh := s.get(name)
 	sh.peers = slices.DeleteFunc(sh.peers, func(o *peer) bool { return o == p })
+	// Nothing sends to it once it is out of the peers: its writer ends.
+	close(p.out)
 }
 
 // resized tells a terminal's size.

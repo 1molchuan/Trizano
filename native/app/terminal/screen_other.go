@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/dnd"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -121,6 +122,9 @@ func mount(conn *term.Conn, sc *Screen, p screenProps) (emulator, error) {
 	}
 	conn.Term = t
 	ui.OnCleanup(func() { t.Close() })
+	// The view takes files dropped on it: its screen stays with MyGo's
+	// drop handlers unless told.
+	ui.OnCleanup(func() { dnd.Forget(c) })
 	el := terminal.View(t).Style(fill)
 	keys.Terminal(el)
 	ui.Watch(lookOf, func(l, prev look) {

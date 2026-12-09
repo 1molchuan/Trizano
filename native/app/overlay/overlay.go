@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/keys"
+	"github.com/1molchuan/trizano/native/app/screen"
 )
 
 // Level is how high a layer is: a bar over a pane over an approval over the
@@ -57,6 +58,7 @@ func win() *window {
 		// Both are set as the components holding layers come and go.
 		w = &window{layers: ui.NewSignalFunc[[]*layer](nil, nil).OwnedWrite(), covers: ui.NewSignal(0).OwnedWrite()}
 		windows[c] = w
+		screen.OnClose(c, func() { delete(windows, c) })
 	}
 	return w
 }
