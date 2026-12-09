@@ -162,6 +162,15 @@ func (s *shell) TakeReason() (notice, failure string) {
 	return notice, failure
 }
 
+func (s *shell) OpenTerminal(node, terminal string) {
+	s.mu.Lock()
+	w := s.window
+	s.mu.Unlock()
+	w.OpenTerminal(node, terminal)
+}
+
+func (s *shell) SetUnsaved(unsaved bool) { s.unsaved.Store(unsaved) }
+
 func (s *shell) CheckUpdate() {
 	updater.CheckForUpdates()
 	s.notify()

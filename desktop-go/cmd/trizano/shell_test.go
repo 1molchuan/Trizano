@@ -76,6 +76,7 @@ func (d *driven) SetHub(h *client.Hub) {
 }
 func (*driven) Status(string)                      {}
 func (d *driven) OpenSession(key state.SessionKey) { d.opened = append(d.opened, key) }
+func (*driven) OpenTerminal(string, string)        {}
 
 // TestNotificationClick: clicking a notification brings the window to the
 // session its id names, also one that launched the app before the window had

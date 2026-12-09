@@ -125,6 +125,10 @@ func (sh *Shell) EnterLocal(_ context.Context, port uint16, listenAll bool, devi
 	return shellHub, sh.LocalErr
 }
 
+func (sh *Shell) OpenTerminal(node, terminal string) { sh.call("OpenTerminal "+node+" "+terminal, nil) }
+
+func (sh *Shell) SetUnsaved(unsaved bool) { sh.call("SetUnsaved "+strconv.FormatBool(unsaved), nil) }
+
 func (sh *Shell) StopLocal() {
 	sh.call("StopLocal", func(st *appshell.State) { st.Endpoint.Running = false })
 }

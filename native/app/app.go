@@ -248,8 +248,7 @@ func View(m *state.App, act state.Actions) {
 		CanOpenIn: func() bool { return session.CanOpenIn(c) },
 	})
 	sh.browser = browserpane.Host(m, act)
-	// The desktop's shell is still to come (D1).
-	editor.Host(m, act, editor.Hooks{ReloadScripts: func(node, workspace string) { scripts.Of(m).Reload(node, workspace) }, Dirty: func(bool) {}})
+	editor.Host(m, act, editor.Hooks{ReloadScripts: func(node, workspace string) { scripts.Of(m).Reload(node, workspace) }, Dirty: unsaved})
 	// What the pages make at once may ask for the scripts, which the host keeps.
 	ps := panes.Use()
 	session.Host(m, act, session.Hooks{
@@ -531,7 +530,7 @@ func (sh *shell) terminalHooks() terminal.Hooks {
 		Trigger:  sh.trigger,
 		Away:     sh.away,
 		OpenFile: func(p panes.Props, path string, line int) { sh.files.Open(p.Key, path, line) },
-		PopOut:   func(string, string) { migrating(c) },
+		PopOut:   func(node, terminal string) { openTerminal(c, node, terminal) },
 	}
 }
 
@@ -573,7 +572,6 @@ func step(m *state.App, n *nav.Nav, by int) {
 // sidebarHooks are the sidebar's ways into what other packages do; those
 // still to come say so.
 func (sh *shell) sidebarHooks(c *ui.Context) sidebar.Hooks {
-	later := func() { migrating(c) }
 	return sidebar.Hooks{
 		Shown: func() bool {
 			if sh.wide.Get() {
@@ -587,7 +585,7 @@ func (sh *shell) sidebarHooks(c *ui.Context) sidebar.Hooks {
 			session.ImportNative(c, node, ws.GetName(), ws.GetTitle(), nil)
 		},
 		Scripts:        func(node string, ws *nodev1.Workspace) { session.EditScripts(c, node, ws, false) },
-		TerminalWindow: func(string, string) { later() },
+		TerminalWindow: func(node, name string) { openTerminal(c, node, strings.TrimPrefix(name, "terminals/")) },
 	}
 }
 

@@ -39,6 +39,7 @@ type window interface {
 	SetHub(*client.Hub)
 	Status(string)
 	OpenSession(state.SessionKey)
+	OpenTerminal(node, terminal string)
 }
 
 type shell struct {
@@ -81,7 +82,14 @@ type shell struct {
 
 	explicitQuit atomic.Bool
 	// quitting is read and written on the main thread only (OnBeforeQuit, OnClose).
-	quitting     bool
+	quitting bool
+	// unsaved says an editor has edits that are not saved; it is set on the
+	// main thread, and read by the update that waits for the tasks too.
+	unsaved atomic.Bool
+	// discard asks whether to quit with them, which tests replace; asking
+	// is true while it does, on the main thread.
+	discard      func() bool
+	asking       bool
 	shutdownOnce sync.Once
 }
 

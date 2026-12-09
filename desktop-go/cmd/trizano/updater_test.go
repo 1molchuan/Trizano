@@ -7,13 +7,18 @@ import (
 )
 
 // pendingTasks is the tasks the local endpoint has, which the test ends.
-type pendingTasks struct{ n atomic.Int32 }
+type pendingTasks struct {
+	n atomic.Int32
+	// unsaved says an editor has edits that are not saved.
+	unsaved atomic.Bool
+}
 
 func newTestUpdater(tasks *pendingTasks) (u *shellUpdater, relaunched chan struct{}, changes *atomic.Int32) {
 	relaunched, changes = make(chan struct{}, 4), new(atomic.Int32)
 	return &shellUpdater{
 		local:    func() bool { return true },
 		turns:    func() int { return int(tasks.n.Load()) },
+		unsaved:  tasks.unsaved.Load,
 		poll:     time.Millisecond,
 		relaunch: func() { relaunched <- struct{}{} },
 		changed:  func() { changes.Add(1) },
