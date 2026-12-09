@@ -291,7 +291,7 @@ func (sh *shell) todoRow(name string, readOnly, tagged bool, ruledBelow func() b
 			sendOpen := ui.NewSignal(false)
 			send := ui.MenuBase(sendOpen)
 			send.Trigger.Label("发送到会话").Tooltip("发送到会话").Style(sendMark, s.When(sendOpen.Get, s.Of(triggerOpen, shown))).Children(func() { icon.Of(icon.SendPlane, 12) })
-			popupMenu(send, sh.c, 208, sendItems)
+			popupMenu(send, 208, sendItems)
 			open := ui.NewSignal(false)
 			more := sh.menuButton("待办操作", 208, open, func(m menu) {
 				m.item(icon.Pencil, "编辑", startEdit)
@@ -343,7 +343,7 @@ func (sh *shell) todoRow(name string, readOnly, tagged bool, ruledBelow func() b
 			})
 			more.Style(reveal, s.When(open.Get, shown))
 		})
-		contextMenu(sh.c, row, 208, func(m menu) {
+		contextMenu(row, 208, func(m menu) {
 			m.item(icon.Pencil, "编辑", startEdit)
 			sendItems(m)
 			m.separator()

@@ -206,7 +206,7 @@ func pinLabel(pinned bool) string {
 func (sh *shell) menuButton(label string, w float32, open *ui.Signal[bool], fn func(m menu)) ui.Element {
 	parts := ui.MenuBase(open)
 	parts.Trigger.Label(label).Style(trigger, s.When(open.Get, triggerOpen)).Children(func() { icon.Of(icon.Ellipsis, 14) })
-	popupMenu(parts, sh.c, w, fn)
+	popupMenu(parts, w, fn)
 	return parts.Trigger
 }
 
