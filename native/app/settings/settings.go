@@ -50,6 +50,8 @@
 //	ideMenuBarVisibility → IDEMenuBarVisibility
 //	ideAuxDefaultVisible → IDEAuxDefaultVisible
 //	idePanelDefaultVisible → IDEPanelDefaultVisible
+//	formatOnSave → FormatOnSave (nor this one: whether saving formats the
+//	file first, with the formatter its node has for it)
 //	ideCloseUnsaved → IDECloseUnsaved (the web has no such setting: what
 //	closing a tab with unsaved edits does)
 //	ideConfirmFileDelete → IDEConfirmFileDelete (nor this one: whether deleting in
@@ -284,6 +286,7 @@ type Settings struct {
 	EditorBlame            *Setting[bool]
 	EditorChangeMarks      *Setting[bool]
 	EditorLanguageServices *Setting[bool]
+	FormatOnSave           *Setting[bool]
 	IDEActivityBarLocation *Setting[ActivityBarLocation]
 	IDESideBarLocation     *Setting[SideBarLocation]
 	IDEStatusBarVisible    *Setting[bool]
@@ -367,6 +370,8 @@ func New(st *store.Store) *Settings {
 	s.EditorBlame = add(s, "editorBlame", true)
 	s.EditorChangeMarks = add(s, "editorChangeMarks", true)
 	s.EditorLanguageServices = add(s, "editorLanguageServices", true)
+	// Off: saving writes what the person typed, as it always did.
+	s.FormatOnSave = add(s, "formatOnSave", false)
 	s.IDEActivityBarLocation = add(s, "ideActivityBarLocation", BarTop, BarTop, BarDefault, BarHidden)
 	s.IDESideBarLocation = add(s, "ideSideBarLocation", SideLeft, SideLeft, SideRight)
 	s.IDEStatusBarVisible = add(s, "ideStatusBarVisible", true)
