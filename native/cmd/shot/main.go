@@ -58,6 +58,7 @@ func main() {
 	confirm := flag.Bool("confirm", false, "a question over the page")
 	requests := flag.Bool("requests", false, "a device and a node asking to be let in")
 	fleet := flag.Bool("fleet", false, "four machines online and one not, as a user with many has")
+	crowd := flag.Bool("crowd", false, "ten devices and six entries, as a user with many has")
 	toasts := flag.Bool("toasts", false, "a toast of each kind")
 	w := flag.Float64("w", 1200, "width in DIPs")
 	h := flag.Float64("h", 800, "height in DIPs")
@@ -145,6 +146,9 @@ func main() {
 	}
 	if *fleet {
 		fixture.Fleet(m)
+	}
+	if *crowd {
+		fixture.Crowd(m, act)
 	}
 	if *confirm {
 		toast.Confirm(c, toast.Request{

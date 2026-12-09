@@ -33,7 +33,6 @@ var Groups = []Group{
 		{"general", "通用", icon.Settings2}, {"appearance", "外观", icon.Palette}, {"chat", "聊天", icon.MessageSquareText},
 		{"terminal", "终端", icon.SquareTerminal}, {"diffs", "差异", icon.FileDiff}, {"keybindings", "快捷键", icon.Keyboard},
 	}},
-	{Title: "智能体", Sections: []Section{{"new-session", "新会话", icon.MessagesSquare}}},
 	{Title: "代码", Sections: []Section{{"ide", "IDE", icon.AppWindow}, {"workspaces", "工作区", icon.FolderTree}, {"editor", "编辑器", icon.CodeXml}}},
 	{Title: "连接", Sections: []Section{{"machines", "机器与智能体", icon.Server}, {"devices", "设备与登录", icon.ShieldCheck}, {"notify", "通知渠道", icon.Bell}}},
 	{Sections: []Section{{"archived", "归档", icon.Archive}, {"about", "关于", icon.Info}}},
@@ -48,9 +47,10 @@ var All = func() []Section {
 	return out
 }()
 
-// Renamed are the ids of pages that are part of another now: the agents'
-// page is the machines', whose cards hold each machine's agents.
-var Renamed = map[string]string{"agents": "machines"}
+// Renamed are the ids of pages that are part of another now: the agents' and
+// the new session's pages are the machines', whose cards hold each machine's
+// agents and what a new session starts with.
+var Renamed = map[string]string{"agents": "machines", "new-session": "machines"}
 
 // Of returns the page of an id, or of the page it became, false for none.
 func Of(id string) (Section, bool) {
@@ -140,7 +140,6 @@ var Entries = []Entry{
 	{"keybindings", "快捷键", "keybindings", []string{"快捷键", "键盘", "按键"}},
 	{"agents", "智能体", "machines", []string{"机器", "启用", "停用", "可执行文件", "路径", "重新探测", "自定义", "进程合用", "acp", "claude", "codex"}},
 	{"new-session", "默认智能体与模型", "machines", []string{"机器", "新会话", "模型", "模式", "计划"}},
-	{"new-session-moved", "新会话默认值", "new-session", []string{"新会话", "默认", "模型", "模式", "计划", "机器"}},
 	{"workspaces", "工作区", "workspaces", []string{"工作区", "项目", "脚本", "重命名", "删除"}},
 	{"ide-activity-bar-location", "活动栏位置", "ide", []string{"ide", "活动栏", "侧栏", "左侧", "顶部", "隐藏", "settings.json"}},
 	{"ide-side-bar-location", "主侧栏位置", "ide", []string{"ide", "主侧栏", "左侧", "右侧", "布局", "settings.json"}},
@@ -174,5 +173,5 @@ var Entries = []Entry{
 	{"devices", "设备与登录", "devices", []string{"设备", "登录", "passkey", "配对", "退出登录"}},
 	{"notify", "通知渠道", "notify", []string{"通知", "渠道", "插件", "Telegram", "飞书", "微信", "Webhook", "机器人", "Server酱", "钉钉", "企业微信", "ntfy"}},
 	{"archived", "归档的会话", "archived", []string{"归档", "取回"}},
-	{"about", "关于", "about", []string{"版本", "构建", "关于", "t3code", "Hub", "升级", "更新"}},
+	{"about-hub", "关于", "about", []string{"版本", "构建", "关于", "t3code", "Hub", "升级", "更新"}},
 }

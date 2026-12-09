@@ -44,8 +44,8 @@ package settingsui
 //                                     TestAppearanceColors
 // 14. The shortcuts, which a press changes: see shortcuts_test.go.
 // 15. Chat's naming of new sessions, and the machines' cards of new-session
-//     defaults and ssh hosts, which the new-session and editor pages point
-//     to: see restrained_test.go.
+//     defaults and ssh hosts, which the editor page points to: see
+//     restrained_test.go. The pages that fold the rest: foldsections_test.go.
 // 18. 打开 settings.json and the notifications' test go to the hooks; the
 //     test says what it did.          TestHooksOfThePages
 
@@ -501,7 +501,7 @@ func TestEveryRowFollowsItsSetting(t *testing.T) {
 			continue
 		}
 		id := strings.ToLower(strings.Join(splitWords(f.Name), "-"))
-		e.n.Replace(nav.Route{Settings: ids[id]})
+		e.n.Replace(nav.Route{Settings: ids[id], Row: id})
 		e.settle()
 		st := set.Field(i)
 		st.MethodByName("Set").Call([]reflect.Value{changed(st, st.MethodByName("Peek").Call(nil)[0])})
@@ -567,6 +567,7 @@ func TestAppearanceColors(t *testing.T) {
 	if a.Mode.Peek() != theme.Dark {
 		t.Errorf("mode %v", a.Mode.Peek())
 	}
+	e.click("展开自定义颜色")
 	e.click("系统强调色：翠绿")
 	if a.Custom.Peek().Accent != "#10b981" {
 		t.Errorf("accent %q", a.Custom.Peek().Accent)

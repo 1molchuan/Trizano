@@ -24,12 +24,12 @@ package settingsui
 //  7. A link to a row of a card opens it; the index's rows for "a machine"
 //     come to the first machine online's.
 //                                     TestLinkToARowOpensItsCard
-//  8. The agents' page id is the machines' page now.
+//  8. The agents' and the new session's page ids are the machines' now.
 //                                     TestOldPageIDsComeToTheMachines
 //  9. An offline machine's card has its connection and no agents.
 //                                     TestOfflineMachineCard
-// 10. The cards hold the new-session defaults and the ssh host, which the
-//     pages they came from point to.  TestDefaultsAndHostsInCards
+// 10. The cards hold the new-session defaults and the ssh host; the editor's
+//     page points to them.           TestDefaultsAndHostsInCards
 
 import (
 	"reflect"
@@ -237,7 +237,7 @@ func TestLinkToARowOpensItsCard(t *testing.T) {
 }
 
 func TestOldPageIDsComeToTheMachines(t *testing.T) {
-	for _, id := range []string{"machines", "agents"} {
+	for _, id := range []string{"machines", "agents", "new-session"} {
 		e := window(t, 1200, 800, "/?settings="+id)
 		e.has("添加机器", "darwin/arm64 · 节点 0.13.0 · 3 个智能体可用")
 		// The navigation's page and the breadcrumb.
@@ -291,12 +291,10 @@ func TestDefaultsAndHostsInCards(t *testing.T) {
 	}
 
 	// The pages they came from point to them.
-	for route, want := range map[string]string{"new-session": "/?row=new-session&settings=machines", "editor": "/?row=editor-hosts&settings=machines"} {
-		f := window(t, 1200, 800, "/?settings="+route)
-		f.lacks("在这台机器上新建会话时预选这些。新建页上换了选择，这里也跟着变。", "VPS 的 SSH 主机")
-		f.click("前往机器与智能体")
-		f.at(want)
-	}
+	f := window(t, 1200, 800, "/?settings=editor")
+	f.lacks("VPS 的 SSH 主机")
+	f.click("前往机器与智能体")
+	f.at("/?row=editor-hosts&settings=machines")
 	g := window(t, 1200, 800, "/?settings=editor")
 	g.press(ui.RolePopUpButton, "首选编辑器")
 	g.click("Zed")

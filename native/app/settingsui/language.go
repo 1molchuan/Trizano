@@ -64,27 +64,29 @@ func (p *page) languageServices() {
 				selectOf(p.shell, controlled(getMemory, setMemory), choices(memoryLimits, sizes...), name+"单个语言服务器的内存上限")
 			}
 	}
-	p.section("language-services", "语言服务", func() { p.personalize("语言服务", open, func() int { return both.personal(p) }) }, func() {
-		p.switchRow("editor-language-services", "启用语言服务", "IDE 打开工作区时，请机器上的语言服务器检查问题、显示悬停说明、跳到定义和补全代码。关掉后这台设备不再请求，机器上也不会为它启动语言服务器。",
-			p.set.EditorLanguageServices)
-		ui.Show(func() bool { return len(p.settled()) > 0 }, func() {
-			countRow, memoryRow := controls("", count.common, count.setAll, memory.common, memory.setAll)
-			p.row(row{id: "language-server-count", title: "同时运行的语言服务器数", desc: "每台机器上同时运行的语言服务器最多几个；满了先停掉最久没用的。", control: countRow})
-			p.row(row{id: "language-server-memory", title: "单个语言服务器的内存上限", desc: "占用超过上限的语言服务器会被停掉，可在 IDE 状态栏里重启。", control: memoryRow})
-			ui.Show(open.Get, func() {
-				settled := ui.NewMemoFunc(p.settled, slices.Equal)
-				ui.For(settled, func(n *state.Node) *state.Node { return n }, func(n *state.Node) {
-					title := func() string { return n.Info.Get().GetTitle() }
-					name := ui.Untrack(title) + " "
-					countRow, memoryRow := controls(name, func() int32 { return count.of(n) }, func(v int32, done func(error)) { count.setOne(n, v, done) },
-						func() int64 { return memory.of(n) }, func(v int64, done func(error)) { memory.setOne(n, v, done) })
-					p.row(row{id: "language-services-" + n.ID, title: title, control: func() {
-						p.following(func() bool { return both.differs(n) }, func() { both.follow(p, n, "无法保存语言服务设置") })
-						countRow()
-						memoryRow()
-					}})
+	p.foldSection(foldSection{id: "ide-language", title: "语言服务", desc: "诊断、补全和跳转定义，以及语言服务器的数量和内存",
+		rows:   []string{"editor-language-services", "language-server-count", "language-server-memory", "language-services"},
+		action: func() { p.personalize("语言服务", open, func() int { return both.personal(p) }) }, body: func() {
+			p.switchRow("editor-language-services", "启用语言服务", "IDE 打开工作区时，请机器上的语言服务器检查问题、显示悬停说明、跳到定义和补全代码。关掉后这台设备不再请求，机器上也不会为它启动语言服务器。",
+				p.set.EditorLanguageServices)
+			ui.Show(func() bool { return len(p.settled()) > 0 }, func() {
+				countRow, memoryRow := controls("", count.common, count.setAll, memory.common, memory.setAll)
+				p.row(row{id: "language-server-count", title: "同时运行的语言服务器数", desc: "每台机器上同时运行的语言服务器最多几个；满了先停掉最久没用的。", control: countRow})
+				p.row(row{id: "language-server-memory", title: "单个语言服务器的内存上限", desc: "占用超过上限的语言服务器会被停掉，可在 IDE 状态栏里重启。", control: memoryRow})
+				ui.Show(open.Get, func() {
+					settled := ui.NewMemoFunc(p.settled, slices.Equal)
+					ui.For(settled, func(n *state.Node) *state.Node { return n }, func(n *state.Node) {
+						title := func() string { return n.Info.Get().GetTitle() }
+						name := ui.Untrack(title) + " "
+						countRow, memoryRow := controls(name, func() int32 { return count.of(n) }, func(v int32, done func(error)) { count.setOne(n, v, done) },
+							func() int64 { return memory.of(n) }, func(v int64, done func(error)) { memory.setOne(n, v, done) })
+						p.row(row{id: "language-services-" + n.ID, title: title, control: func() {
+							p.following(func() bool { return both.differs(n) }, func() { both.follow(p, n, "无法保存语言服务设置") })
+							countRow()
+							memoryRow()
+						}})
+					})
 				})
 			})
-		})
-	})
+		}})
 }

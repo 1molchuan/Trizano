@@ -615,25 +615,27 @@ func TestHubOlderThanDesktop(t *testing.T) {
 	mode.Set(hubupdate.Standalone)
 	e.settle()
 	e.lacks("Hub 更新", "当前版本 0.13.0 · https://hub.example.ts.net")
-	e.has("版本")
 }
 
-func TestMachineVersions(t *testing.T) {
+func TestAboutHasNoVersionOfEachMachine(t *testing.T) {
 	e := window(t, 1200, 800, "/?settings=about")
 	fixture.Versions(e.m)
 	e.settle()
-	e.has("版本", "Mac mini", "节点 0.13.0 · 构建 a1b2c3d4", "VPS", "节点 0.12.0 · 构建 9f8e7d6c", "待更新",
-		"节点有新版本（a1b2c3d4），当前对话结束后自动更新", "家里电脑", "离线", "Web 界面的部分代码来自 t3code（MIT 许可）。")
-	before := e.tt.Stats().Made
-	vps := e.m.Nodes.Peek()[1]
-	next := proto.Clone(vps.Info.Peek()).(*hubv1.Node)
-	next.PendingBuild = ""
-	vps.Info.Set(next)
+	e.has("Web 界面的部分代码来自 t3code（MIT 许可）。")
+	e.lacks("版本", "节点 0.13.0 · 构建 a1b2c3d4", "节点 0.12.0 · 构建 9f8e7d6c", "家里电脑", "离线")
+	// A machine waiting for an update is one line, which goes to the machines.
+	e.has("1 台机器待更新")
+	e.click("前往机器与智能体")
+	e.at("/?row=machines&settings=machines")
+	e = window(t, 1200, 800, "/?settings=about")
+	e.has("1 台机器待更新")
+	editInfo(e.m, "vps", func(i *hubv1.Node) { i.PendingBuild = "" })
 	e.settle()
 	e.lacks("待更新")
-	if made := e.tt.Stats().Made - before; made != 0 {
-		t.Errorf("a machine updated made %d nodes", made)
-	}
+	editInfo(e.m, "mac-mini", func(i *hubv1.Node) { i.PendingBuild = "a1b2c3d4" })
+	editInfo(e.m, "vps", func(i *hubv1.Node) { i.PendingBuild = "a1b2c3d4" })
+	e.settle()
+	e.has("2 台机器待更新")
 }
 
 func TestNarrowPages(t *testing.T) {

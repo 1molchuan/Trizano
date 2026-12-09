@@ -52,7 +52,7 @@ func (p *page) nodeWorkspaces(n *state.Node, count func() int) {
 		return out
 	}, slices.Equal)
 	p.fold(foldCard{
-		key: n.ID, name: ui.Untrack(n.Info.Get).GetTitle(), count: count,
+		key: n.ID, name: ui.Untrack(n.Info.Get).GetTitle(), open: alone(count),
 		title:   func() { ui.Text(func() string { return n.Info.Get().GetTitle() }) },
 		summary: func() { ui.Text(func() string { return strconv.Itoa(len(names.Get())) + " 个工作区" }) },
 		body: func() {

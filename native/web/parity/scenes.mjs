@@ -1586,11 +1586,11 @@ export default [
 
   // The settings over the page: both open them at a section by the URL, the
   // web's ?settings= over Home, which the native router reads the same.
-  { name: "settings-general", title: "设置：通用页", ...settingsScene("general") },
-  { name: "settings-appearance", title: "设置：外观页，配色预设与自定义配色", ...settingsScene("appearance") },
+  { name: "settings-general", title: "设置：通用页（有意不同：原生收起了一部分设置，只看原生一侧）", ...settingsScene("general") },
+  { name: "settings-appearance", title: "设置：外观页，配色预设与自定义配色（有意不同：原生收起了一部分设置，只看原生一侧）", ...settingsScene("appearance") },
   {
     name: "settings-accent",
-    title: "设置：外观页，选了自定义强调色",
+    title: "设置：外观页，选了自定义强调色（有意不同：原生收起了一部分设置，只看原生一侧）",
     web: async (w, size) => {
       await settingsScene("appearance").web(w, size);
       await w.page.getByRole("button", { name: "系统强调色：翠绿" }).click();
@@ -1598,17 +1598,18 @@ export default [
     },
     native: async (n, size) => {
       await settingsScene("appearance").native(n, size);
+      await n.click("展开自定义颜色");
       await n.click("系统强调色：翠绿");
       await n.still();
     },
   },
   { name: "settings-chat", title: "设置：聊天页，机器的自动命名（有意不同：原生按机器折叠，只看原生一侧）", ...settingsScene("chat") },
   { name: "settings-keys", title: "设置：快捷键页", ...settingsScene("keybindings") },
-  { name: "settings-ide", title: "设置：IDE 页", ...settingsScene("ide") },
+  { name: "settings-ide", title: "设置：IDE 页（有意不同：原生每节折成一行，只看原生一侧）", ...settingsScene("ide") },
   { name: "settings-editor", title: "设置：编辑器页，机器的 SSH 主机（有意不同：原生按机器折叠，只看原生一侧）", ...settingsScene("editor") },
   {
     name: "settings-search",
-    title: "设置：搜索“字号”，结果按页分组（窄屏没有导航，只有页面选择）",
+    title: "设置：搜索“字号”，结果按页分组（窄屏没有导航，只有页面选择）（有意不同：原生收起了一部分设置，只看原生一侧）",
     web: async (w, size) => {
       await settingsScene("general").web(w, size);
       if (!size.wide) return;
@@ -1624,7 +1625,7 @@ export default [
   },
   {
     name: "settings-nomatch",
-    title: "设置：搜索找不到的字",
+    title: "设置：搜索找不到的字（有意不同：原生收起了一部分设置，只看原生一侧）",
     web: async (w, size) => {
       await settingsScene("general").web(w, size);
       if (!size.wide) return;
@@ -2171,7 +2172,7 @@ export default [
       await n.still();
     },
   },
-  { name: "settings-about", title: "设置：关于页（开发构建的 Hub 不自己升级）", ...settingsScene("about") },
+  { name: "settings-about", title: "设置：关于页（开发构建的 Hub 不自己升级；有意不同：原生没有按机器的版本一节）", ...settingsScene("about") },
   {
     name: "settings-about-update",
     title: "设置：关于页，Hub 有新版（更新状态是假的）",

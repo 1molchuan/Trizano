@@ -1,6 +1,9 @@
 package settingsui
 
 import (
+	"strings"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/icon"
@@ -41,14 +44,35 @@ func general(p *page) {
 		p.notifications()
 		p.switchRow("in-app-notifications", "应用内通知", "窗口在前台时，别的会话完成、失败或等你确认时弹出提示。", set.InAppNotifications)
 	})
+	more := ui.NewSignal(false)
+	// A link to one of the display switches opens them.
+	p.reveal = func(id string) string {
+		if strings.HasPrefix(id, "sidebar-show-") {
+			more.Set(true)
+		}
+		return id
+	}
 	p.section("", "侧栏", nil, func() {
 		selectRow(p, "sidebar-group", "侧栏分组", "侧栏列表的分组方式，也可在侧栏筛选菜单中切换。", set.SidebarGroup, "机器", "工作区", "时间", "状态")
 		selectRow(p, "session-sort", "会话排序", "侧栏每个工作区里会话的顺序，命令面板里的会话同序。", set.SessionSort, "最近活动", "创建时间")
 		p.switchRow("hide-child-sessions", "隐藏子会话", "不在侧栏中展开或显示由主会话派生的子会话。", set.HideChildSessions)
-		p.switchRow("sidebar-show-time", "显示时间", "在侧栏会话行末尾显示最近活动时间。", set.SidebarShowTime)
-		p.switchRow("sidebar-show-workspace", "显示工作区", "在侧栏会话行下方显示所属工作区。", set.SidebarShowWorkspace)
-		p.switchRow("sidebar-show-machine", "显示机器", "在侧栏会话行下方显示所属机器。", set.SidebarShowMachine)
-		p.switchRow("sidebar-show-branch", "显示分支", "在侧栏会话行下方显示 Git 分支。", set.SidebarShowBranch)
+		p.row(row{id: "sidebar-display", title: "显示项", desc: "会话行里显示的内容：时间、工作区、机器和分支。", control: func() {
+			ui.Button("").Label("更多显示项").Style(theme.Outline, p.xs()).OnClick(func() { more.Set(!more.Peek()) }).Children(func() {
+				ui.Text("更多显示项")
+				icon.Of(icon.ChevronRight, 12).Style(s.Rotate(func() float32 {
+					if more.Get() {
+						return 90
+					}
+					return 0
+				}), ui.Animate(&ui.Transition{Pose: true}))
+			})
+		}})
+		ui.Show(more.Get, func() {
+			p.switchRow("sidebar-show-time", "显示时间", "在侧栏会话行末尾显示最近活动时间。", set.SidebarShowTime)
+			p.switchRow("sidebar-show-workspace", "显示工作区", "在侧栏会话行下方显示所属工作区。", set.SidebarShowWorkspace)
+			p.switchRow("sidebar-show-machine", "显示机器", "在侧栏会话行下方显示所属机器。", set.SidebarShowMachine)
+			p.switchRow("sidebar-show-branch", "显示分支", "在侧栏会话行下方显示 Git 分支。", set.SidebarShowBranch)
+		})
 	})
 	p.section("", "确认", nil, func() {
 		p.switchRow("confirm-archive", "归档前确认", "点会话行上的归档按钮后，要在 3 秒内再点一次才归档。", set.ConfirmArchive)

@@ -1,6 +1,7 @@
 package settingsui
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -56,13 +57,18 @@ type foldCard struct {
 	title, summary, actions func()
 	// body makes the rows that show while it is open.
 	body func()
-	// count is how many cards the page lists: one alone is open, unless it
-	// was shut by hand.
-	count func() int
+	// open is whether it starts open, until pressed.
+	open func() bool
+	// whileOpen has the actions show only while the card is open.
+	whileOpen bool
 }
 
+// alone is the default of a card among count: open when it is the only one,
+// unless it was shut by hand.
+func alone(count func() int) func() bool { return func() bool { return count() == 1 } }
+
 func (p *page) fold(c foldCard) {
-	open := p.openState(c.key, func() bool { return c.count() == 1 })
+	open := p.openState(c.key, c.open)
 	pad := pick(p.sm, padWide, padNarrow)
 	ui.Column().Style(cardBox).Children(func() {
 		ui.Row().Style(cardHead, pad).Children(func() {
@@ -80,7 +86,11 @@ func (p *page) fold(c foldCard) {
 					}
 				})
 			})
-			if c.actions != nil {
+			switch {
+			case c.actions == nil:
+			case c.whileOpen:
+				ui.Show(open.Get, func() { ui.Row().Style(controlBox).Children(c.actions) })
+			default:
 				ui.Row().Style(controlBox).Children(c.actions)
 			}
 		})
@@ -123,6 +133,86 @@ func loadCards(p *page) map[string]bool {
 		}
 	}
 	return out
+}
+
+// foldSection is a section of rows, as page.section makes one, folded in a
+// head of its own, whose card is the machines' (foldCard): the section's
+// name, a line that says what is in it (the same whatever the values are),
+// and an arrow. It starts shut and opens on a press; which sections are open
+// is kept on this device. A page of them gets links to their rows for free:
+// the route's Row opens the section that holds it, so rows lists the ids of
+// those inside (a row id counts for the ones that begin with it and "-").
+type foldSection struct {
+	// id names it among the page's sections, where its open state is kept.
+	id, title, desc string
+	rows            []string
+	// action makes what stands at the head's end while it is open (a section's
+	// button), nil for none.
+	action func()
+	// open is whether it starts open, until pressed; nil for shut.
+	open func() bool
+	// body makes the rows.
+	body func()
+}
+
+func (p *page) foldSection(f foldSection) {
+	if p.folds == nil {
+		p.folds = map[string][]string{}
+		p.reveal = p.revealFolds
+	}
+	p.folds[f.id] = f.rows
+	if f.open == nil {
+		f.open = func() bool { return false }
+	}
+	p.fold(foldCard{
+		key: f.id, name: f.title, open: f.open, whileOpen: true, actions: f.action, body: f.body,
+		title:   func() { ui.Text(f.title) },
+		summary: func() { ui.Text(f.desc) },
+	})
+}
+
+// revealFolds opens the section of a row the route names.
+func (p *page) revealFolds(id string) string {
+	for key, rows := range p.folds {
+		if slices.ContainsFunc(rows, func(r string) bool { return id == r || strings.HasPrefix(id, r+"-") }) {
+			p.openCard(key)
+		}
+	}
+	return id
+}
+
+// listLimit is how many rows a list shows before the rest are folded: more
+// than five is a screen of rows nobody reads.
+const listLimit = 5
+
+// cut limits a list to its first listLimit, and makes the row that lists
+// the rest, "其余 N <unit>", and folds them again; name is what they are, which
+// the button is named after.
+func cut[T any](p *page, id string, list func() []T, unit, name string) (shown func() []T, rest func()) {
+	all := ui.NewSignal(false)
+	over := func() int { return len(list()) - listLimit }
+	shown = func() []T {
+		if l := list(); all.Get() || len(l) <= listLimit {
+			return l
+		}
+		return list()[:listLimit]
+	}
+	rest = func() {
+		ui.Show(func() bool { return over() > 0 }, func() {
+			p.row(row{id: id, title: func() string { return fmt.Sprintf("其余 %d %s", over(), unit) }, control: func() {
+				ui.Button("").Label(func() string { return pickText(all.Get(), "收起", "显示全部") + name }).Style(theme.Outline, p.xs()).OnClick(func() { all.Set(!all.Peek()) }).Children(func() {
+					ui.Text(func() string { return pickText(all.Get(), "收起", "显示全部") })
+					icon.Of(icon.ChevronRight, 12).Style(s.Rotate(func() float32 {
+						if all.Get() {
+							return 90
+						}
+						return 0
+					}), ui.Animate(&ui.Transition{Pose: true}))
+				})
+			}})
+		})
+	}
+	return shown, rest
 }
 
 // part is a titled part of a card's body: its title with what stands at the

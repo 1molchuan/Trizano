@@ -130,3 +130,27 @@ func Fleet(m *state.App) {
 		n.Agents.Set([]*nodev1.Agent{claude, codex})
 	}
 }
+
+// Crowd gives the hub more devices and entries than the settings list at
+// first, as a person with many has: ten devices (this one, the samples, and six seen
+// from an hour to a month ago) and six entries. Call it as the
+// samples arrived, outside a view's body.
+func Crowd(m *state.App, act state.Actions) {
+	a := act.(*actions)
+	now := time.Now()
+	seen := func(ago time.Duration) *timestamppb.Timestamp { return timestamppb.New(now.Add(-ago)) }
+	key, pass := hubv1.DeviceKind_DEVICE_KIND_DEVICE_KEY, hubv1.DeviceKind_DEVICE_KIND_PASSKEY
+	a.devices = append(a.devices,
+		&hubv1.Device{Name: "devices/d5", Title: "iPad", Kind: key, LastSeenTime: seen(2 * 24 * time.Hour)},
+		&hubv1.Device{Name: "devices/d6", Title: "Chrome · 办公室", Kind: pass, LastSeenTime: seen(5 * time.Hour)},
+		&hubv1.Device{Name: "devices/d7", Title: "Firefox · Ubuntu", Kind: pass, LastSeenTime: seen(9 * 24 * time.Hour)},
+		&hubv1.Device{Name: "devices/d8", Title: "Pixel 7", Kind: key, LastSeenTime: seen(30 * 24 * time.Hour)},
+		&hubv1.Device{Name: "devices/d9", Title: "桌面端 · macOS", Kind: key, LastSeenTime: seen(40 * time.Minute)},
+		&hubv1.Device{Name: "devices/d10", Title: "Edge · 笔记本", Kind: pass, LastSeenTime: seen(14 * 24 * time.Hour)})
+	entries := slices.Clone(m.Entries.Peek())
+	for i, host := range []string{"nuc", "pi", "cloud-a", "cloud-b"} {
+		entries = append(entries, &hubv1.Entry{Name: fmt.Sprintf("entries/%s", host), Title: strings.ToUpper(host[:1]) + host[1:], Origin: fmt.Sprintf("https://%s.example.net:%d", host, 8441+i)})
+	}
+	m.Entries.Set(entries)
+	m.RosterRev.Set(m.RosterRev.Peek() + 1)
+}

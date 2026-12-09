@@ -104,26 +104,49 @@ func appearance(p *page) {
 			return of(light)
 		}
 	}
+	custom := ui.NewSignal(false)
+	customized := func() bool { return a.Custom.Get() != (theme.Custom{}) }
+	// A link to a custom color opens them.
+	p.reveal = func(id string) string {
+		if id == "system-accent-color" || id == "system-background-color" {
+			custom.Set(true)
+		}
+		return id
+	}
 	p.section("", "外观", nil, func() {
 		p.row(row{id: "color-scheme", title: "配色方案", desc: "浅色、深色，或跟随系统。", control: func() {
 			segmented(a.Mode, []choice[theme.Mode]{{value: theme.Light, label: "浅色"}, {value: theme.Dark, label: "深色"}, {value: theme.System, label: "跟随系统"}}, "配色方案")
 		}})
 		p.row(row{id: "theme", title: "主题预设", desc: "内置星曜、纯黑极夜、Claude 暖纸、深海、森影、鸢尾等主题，切换后自动适配明暗高对比文字。", under: func() { p.presets(a) }})
-		p.row(row{id: "system-accent-color", title: "系统强调色", desc: "像 T3code 一样自由指定按钮、焦点环与消息气泡主题色，按钮文字自动保持高对比度。", under: func() {
-			p.color("系统强调色", func() string { return a.Custom.Get().Accent }, fallback(func(l look) string { return l.accent }), accentSwatches, func(hex string) {
-				a.Custom.Set(theme.Custom{Background: a.Custom.Peek().Background, Accent: hex})
+		p.row(row{id: "custom-colors", title: "自定义颜色", desc: "单独指定强调色和背景底色，不用预设里的。", control: func() {
+			p.badge("已自定义", theme.BadgeSecondary, nil).Hidden(func() bool { return !customized() })
+			ui.Button("").Label(func() string { return pickText(custom.Get(), "收起", "展开") + "自定义颜色" }).Style(theme.Outline, p.xs()).OnClick(func() { custom.Set(!custom.Peek()) }).Children(func() {
+				ui.Text(func() string { return pickText(custom.Get(), "收起", "展开") })
+				icon.Of(icon.ChevronRight, 12).Style(s.Rotate(func() float32 {
+					if custom.Get() {
+						return 90
+					}
+					return 0
+				}), ui.Animate(&ui.Transition{Pose: true}))
 			})
 		}})
-		p.row(row{id: "system-background-color", title: "背景底色", desc: func() string {
-			if a.Dark.Get() {
-				return "当前为深色底色：所有正文、卡片与侧栏文字自动切换为纯白高对比显示。"
-			}
-			return "当前为浅色底色：所有正文与卡片文字自动切换为深墨色显示；选纯黑或深色将自动翻白。"
-		}, under: func() {
-			p.color("背景底色", func() string { return a.Custom.Get().Background }, fallback(func(l look) string { return l.background }), backgroundSwatches, func(hex string) {
-				a.Custom.Set(theme.Custom{Background: hex, Accent: a.Custom.Peek().Accent})
-			})
-		}})
+		ui.Show(custom.Get, func() {
+			p.row(row{id: "system-accent-color", title: "系统强调色", desc: "像 T3code 一样自由指定按钮、焦点环与消息气泡主题色，按钮文字自动保持高对比度。", under: func() {
+				p.color("系统强调色", func() string { return a.Custom.Get().Accent }, fallback(func(l look) string { return l.accent }), accentSwatches, func(hex string) {
+					a.Custom.Set(theme.Custom{Background: a.Custom.Peek().Background, Accent: hex})
+				})
+			}})
+			p.row(row{id: "system-background-color", title: "背景底色", desc: func() string {
+				if a.Dark.Get() {
+					return "当前为深色底色：所有正文、卡片与侧栏文字自动切换为纯白高对比显示。"
+				}
+				return "当前为浅色底色：所有正文与卡片文字自动切换为深墨色显示；选纯黑或深色将自动翻白。"
+			}, under: func() {
+				p.color("背景底色", func() string { return a.Custom.Get().Background }, fallback(func(l look) string { return l.background }), backgroundSwatches, func(hex string) {
+					a.Custom.Set(theme.Custom{Background: hex, Accent: a.Custom.Peek().Accent})
+				})
+			}})
+		})
 		selectRow(p, "chat-width", "对话宽度", "时间线和输入框的最大宽度。", set.ChatWidth, "舒适", "宽", "全宽")
 		p.numberRow("ui-font-size", "界面字号", "整个界面等比缩放。", set.UIFontSize)
 		p.numberRow("code-font-size", "代码字号", "代码块、文件预览和差异。", set.CodeFontSize)

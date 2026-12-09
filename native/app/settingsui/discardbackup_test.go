@@ -31,6 +31,7 @@ func daysOf(e *env, id string) *int32 { return node(e.m, id).Settings.Peek().Dis
 
 func TestDiscardBackupRowIsUnified(t *testing.T) {
 	e := fleetWindow(t, "/?settings=ide")
+	e.expand("源代码管理")
 	e.has("丢弃改动前备份", "源代码管理")
 	if !e.tt.Checked(backupSwitch) {
 		t.Fatal("the backup shows off, three of four keep it")
@@ -51,6 +52,7 @@ func TestDiscardBackupRowIsUnified(t *testing.T) {
 
 func TestDiscardBackupUnifiedWritesFollowersOnly(t *testing.T) {
 	e := fleetWindow(t, "/?settings=ide")
+	e.expand("源代码管理")
 	editSettings(e.m, "win", func(ns *nodev1.NodeSettings) { ns.DiscardBackupDays = nil })
 	e.settle()
 	e.scroll(2000)
@@ -78,6 +80,7 @@ func TestDiscardBackupUnifiedWritesFollowersOnly(t *testing.T) {
 
 func TestDiscardBackupPersonalizes(t *testing.T) {
 	e := fleetWindow(t, "/?settings=ide")
+	e.expand("源代码管理")
 	e.scroll(2000)
 	e.press(ui.RoleButton, "个性化：源代码管理")
 	for _, name := range []string{"Mac mini", "VPS", "Windows 台式机", "Ubuntu (WSL)"} {

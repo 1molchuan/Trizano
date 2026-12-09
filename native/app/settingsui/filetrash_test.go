@@ -20,6 +20,7 @@ func trashDaysOf(e *env, id string) *int32 { return node(e.m, id).Settings.Peek(
 
 func TestConfirmFileDeleteIsADeviceSetting(t *testing.T) {
 	e := fleetWindow(t, "/?settings=ide")
+	e.expand("文件")
 	e.has("删除前确认")
 	on := func() bool { a, _ := e.tt.AccessByRole(ui.RoleSwitch, "删除前确认"); return a.Checked }
 	if !on() || !e.set.IDEConfirmFileDelete.Peek() {
@@ -33,6 +34,7 @@ func TestConfirmFileDeleteIsADeviceSetting(t *testing.T) {
 
 func TestTrashDaysAreUnified(t *testing.T) {
 	e := fleetWindow(t, "/?settings=ide")
+	e.expand("文件")
 	e.has("回收区保留天数", "7 天")
 	editSettings(e.m, "mac-mini", func(ns *nodev1.NodeSettings) { d := int32(30); ns.TrashRetentionDays = &d })
 	e.settle()
