@@ -294,9 +294,13 @@ func (v *view) thumb(a *nodev1.Attachment, expanded *ui.Signal[bool]) {
 				return 56
 			}
 			return 48
-		}), s.When(expanded, s.MaxHeight(208), s.MaxWidth(256)))
+		}), s.When(expanded, s.MaxHeight(thumbMaxH), s.MaxWidth(thumbMaxW)))
 	})
 }
+
+// thumbMaxW and thumbMaxH bound an attached image opened in its strip
+// (max-w-64 max-h-52), the largest it shows in the timeline.
+const thumbMaxW, thumbMaxH = 256, 208
 
 // image loads an attachment's image once for the timeline.
 // attachment is where the hub serves an attachment of the session's node
@@ -330,7 +334,7 @@ func (v *view) image(a *nodev1.Attachment) *ui.Signal[ui.ImageSource] {
 		if err != nil {
 			return err
 		}
-		bm, err = picture.Decode(v.c, data)
+		bm, err = picture.Thumbnail(v.c, data, thumbMaxW, thumbMaxH)
 		return err
 	}, func(err error) {
 		if err != nil {
