@@ -176,6 +176,9 @@ const sessions = [
     ].join("\n\n"),
   },
   { title: "置顶的会话", ws: "demo-docs", text: "hello", pinned: true },
+  // A parent and the child it delegated, which the sidebar folds under it.
+  { title: "委派的父会话", ws: "demo-docs", text: "hello" },
+  { title: "委派的子会话", ws: "demo-docs", text: "hello", parent: "委派的父会话" },
   // The one the notice scenes make finish a turn, idle as they find it.
   { title: "通知用的会话", ws: "demo-docs", text: "hello" },
   // The one whose panes show demo-app's knowledge, with a note and a plan
@@ -210,6 +213,7 @@ for (const s of sessions) {
     title: s.title,
     text: first,
     discussion: s.discussion,
+    parent: s.parent && { session: `sessions/${seeded[s.parent]}` },
   });
   await settled(session.name, 1);
   for (const text of s.queue ?? []) {

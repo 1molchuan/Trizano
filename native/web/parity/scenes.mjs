@@ -7,7 +7,8 @@ import { cleanup, enrollment, entries, mock, pairing, pb, proxy } from "./reques
 // index.html), and how to bring each client to the same view: web(w) and
 // native(n), given the driver of the client (see shoot.mjs) and the size
 // ({ size: "wide" | "narrow", wide, hub: the hub's URL }). Each starts in a new browser context, signed
-// in unless signedOut, at no page: begin with home() or open(title).
+// in unless signedOut, at no page: begin with home() or open(title); with
+// touch, on a touch screen alone.
 //
 // The sessions are those seed.mjs makes, opened by their titles. A scene must
 // not change them: those after it would see the change.
@@ -329,6 +330,13 @@ const browserScenes = [
 // the native one is to show too.
 let noticeTitle;
 
+// compose has the page's input method compose text in the focused input,
+// uncommitted, as Pinyin before a candidate is chosen.
+async function compose(page, text) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+}
+
 export default [
   {
     name: "signin",
@@ -356,6 +364,21 @@ export default [
       await n.home();
       if (!wide) await n.click("显示侧栏");
       await n.see("置顶的会话");
+    },
+  },
+  {
+    name: "list-touch",
+    title: "会话列表，触屏：折叠着子会话的父会话",
+    touch: true,
+    web: async (w, { wide }) => {
+      await w.home();
+      if (!wide) await w.page.getByRole("button", { name: "Toggle Sidebar" }).click();
+      await w.see("委派的父会话");
+    },
+    native: async (n, { wide }) => {
+      await n.home();
+      if (!wide) await n.click("显示侧栏");
+      await n.see("委派的父会话");
     },
   },
   {
@@ -512,6 +535,20 @@ export default [
       await n.open("置顶的会话");
       await n.click("消息");
       await n.type("第一行\n第二行，稍微长一点的一行文字\n第三行");
+    },
+  },
+  {
+    name: "composer-composing",
+    title: "输入框里输入法正在组字，未上屏",
+    web: async (w) => {
+      await w.open("置顶的会话");
+      await w.page.locator("[contenteditable=true]").click();
+      await compose(w.page, "hiq y");
+    },
+    native: async (n) => {
+      await n.open("置顶的会话");
+      await n.click("消息");
+      await compose(n.page, "hiq y");
     },
   },
   // The command palette: both clients open it with Ctrl+K, over a session or
