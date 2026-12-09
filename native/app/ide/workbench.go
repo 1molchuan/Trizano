@@ -194,6 +194,7 @@ func (w *window) workbench(node, wsName string) {
 	b.effects()
 	b.language()
 	b.snippets()
+	b.vim()
 	b.followFileOps()
 	title := func() string {
 		if ws := b.ws.Get(); ws != nil {

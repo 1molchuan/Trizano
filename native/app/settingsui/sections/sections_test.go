@@ -41,10 +41,10 @@ func TestEveryDeviceSettingHasARow(t *testing.T) {
 	// The web's 42, and the editor's blame and change marks, what closing
 	// an unsaved tab does, the language services, whether saving formats
 	// the file, whether deleting a file asks, the longest side of an image
-	// looked at large, the user's shortcuts and whether the completions
-	// offer snippets, which it has not.
-	if n != 51 {
-		t.Errorf("%d device settings, want 51", n)
+	// looked at large, the user's shortcuts, whether the completions offer
+	// snippets and the Vim mode, which it has not.
+	if n != 52 {
+		t.Errorf("%d device settings, want 52", n)
 	}
 }
 

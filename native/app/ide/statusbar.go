@@ -57,6 +57,7 @@ func (w *window) statusBar(items func()) {
 // indentation, the encoding, the line ending and the language.
 func (w *window) editorItems(st func() *editor.Status) {
 	h := editor.Active()
+	w.vimItem()
 	ui.ButtonBase().Label("转到行").Tooltip("转到行 (⌃G)").Style(statusButton).OnClick(func() { h.Trigger("editor.action.gotoLine") }).Children(func() {
 		ui.Text(func() string { return "行 " + strconv.Itoa(st().Line) + "，列 " + strconv.Itoa(st().Column) })
 	})

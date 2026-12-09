@@ -46,6 +46,8 @@
 //	the IDE asks the nodes' language servers about its files)
 //	editorSnippets → EditorSnippets (nor this one: whether the completions
 //	offer code snippets)
+//	editorVim → EditorVim (nor this one: whether the IDE's editor takes its
+//	keys as Vim's modes do)
 //	ideActivityBarLocation → IDEActivityBarLocation
 //	ideSideBarLocation → IDESideBarLocation
 //	ideStatusBarVisible → IDEStatusBarVisible
@@ -290,6 +292,7 @@ type Settings struct {
 	EditorLanguageServices *Setting[bool]
 	EditorSnippets         *Setting[bool]
 	FormatOnSave           *Setting[bool]
+	EditorVim              *Setting[bool]
 	IDEActivityBarLocation *Setting[ActivityBarLocation]
 	IDESideBarLocation     *Setting[SideBarLocation]
 	IDEStatusBarVisible    *Setting[bool]
@@ -376,6 +379,8 @@ func New(st *store.Store) *Settings {
 	s.EditorSnippets = add(s, "editorSnippets", true)
 	// Off: saving writes what the person typed, as it always did.
 	s.FormatOnSave = add(s, "formatOnSave", false)
+	// Off: the editor keeps the keys it has always had.
+	s.EditorVim = add(s, "editorVim", false)
 	s.IDEActivityBarLocation = add(s, "ideActivityBarLocation", BarTop, BarTop, BarDefault, BarHidden)
 	s.IDESideBarLocation = add(s, "ideSideBarLocation", SideLeft, SideLeft, SideRight)
 	s.IDEStatusBarVisible = add(s, "ideStatusBarVisible", true)

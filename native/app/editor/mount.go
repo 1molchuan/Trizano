@@ -85,7 +85,9 @@ func (v *view) code(e *Entry) {
 			st.Fold(line)
 		}
 	}
-	el := editor.View(st).Style(fill).OnKey(func(k ui.KeyEvent) bool { return v.own(k, Normal, st, nil) || keys.Dispatch(k) })
+	vm := v.vimOf(e, st)
+	el := editor.View(st).Style(fill).OnKey(func(k ui.KeyEvent) bool { return vm.key(k) || v.own(k, Normal, st, nil) || keys.Dispatch(k) })
+	vm.focus = func() { el.Focus() }
 	keys.Editor(el)
 	if v.lang != nil {
 		v.lang.focus = func() { el.Focus() }

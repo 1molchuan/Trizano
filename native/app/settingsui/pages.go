@@ -50,6 +50,7 @@ func ide(p *page) {
 		p.switchRow("editor-minimap", "小地图", "在编辑器右侧显示代码缩略图。", set.EditorMinimap)
 		p.switchRow("editor-sticky-scroll", "粘性滚动", "滚动时在顶部固定当前所在的作用域标题。", set.EditorStickyScroll)
 		p.switchRow("editor-blame", "行内 Git blame", "在光标所在行的末尾显示最后改动这一行的人、时间和提交说明。", set.EditorBlame)
+		p.switchRow("editor-vim", "Vim 模式", "用 Vim 的普通、插入、可视模式处理按键，复制和粘贴走系统剪贴板。带 Ctrl 或 ⌘ 的窗口快捷键照常使用。", set.EditorVim)
 		p.switchRow("editor-change-marks", "行号旁的改动标记", "在行号旁用色条标出相对暂存区新增、修改和删除的行。", set.EditorChangeMarks)
 		selectRow(p, "ide-close-unsaved", "关闭未保存的标签时", "关闭有未保存修改的标签时先询问，或直接保存、直接放弃；退出应用和关闭网页时始终询问。", set.IDECloseUnsaved, "询问", "直接保存", "直接放弃")
 		selectRow(p, "ide-preview-image-side", "图片预览的最大边长", "放大查看时，长边超过它的图缩小后显示，并标出原图尺寸；不限制则按原图解码，大图占内存很多。对之后打开的图生效。", set.IDEPreviewImageSide, "2048 像素", "4096 像素", "8192 像素", "不限制")

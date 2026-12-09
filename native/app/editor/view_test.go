@@ -173,8 +173,11 @@ func open(t *testing.T, path string, reviewing, slow bool) *bench {
 			Dirty:         func(d bool) { b.said("dirty %v", d) },
 		})
 		b.h = editor.Active()
+		b.h.ServeVimBar()
 		keys.Handle(keys.SidebarToggle, func() { b.said("sidebar") })
 		keys.Handle(keys.SessionSearch, func() { b.said("search") })
+		keys.Handle(keys.FileRun, func() { b.said("run") })
+		keys.Handle(keys.EditorOpen, func() { b.said("open") })
 		ui.DynamicOn(b.path.Get, func(p string) { editor.View(b.m, b.act, b.tab(p)) })
 		keys.Root()
 		overlay.Root()
@@ -199,6 +202,7 @@ func (b *bench) tab(path string) editor.Tab {
 			b.said("reason %d-%d %q %q", h.StartLine, h.EndLine, h.Original, h.Modified)
 		},
 		OnUserEdit: func() { b.said("edit") },
+		OnClose:    func() { b.said("close") },
 		OnCursor:   func(line, col int) { b.said("cursor %d:%d", line, col) },
 	}
 }
