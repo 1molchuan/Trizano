@@ -7,6 +7,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/theme"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -22,6 +24,9 @@ var (
 	// What the server says, Markdown in the size of the window's tips,
 	// scrolled past a third of a screen.
 	hoverScroll = s.Of(s.MaxHeight(320))
+	// The way to a problem's quick fixes: a link in the accent's color.
+	fixLinkBox = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Cursor(s.CursorPointer), theme.TextXS, s.TextColor(s.Palette.Accent),
+		s.Hover(s.Opacity(0.8)))
 )
 
 // hovers makes the plain editor's hover: on the text at the end of the
@@ -133,5 +138,38 @@ func hoverCard(panel ui.Element, h *editor.HoverCard, ls *session) {
 		default:
 			ui.Text(res.GetContents()).Style(s.Font(h.Font().Family), s.FontSize(h.Font().Size), s.TextColor(ct.Text)).Selectable()
 		}
+	})
+	if len(ds) > 0 && ui.Untrack(func() bool { return ls.offers("quickfix") }) {
+		ls.fixLink(ds[0])
+	}
+}
+
+// fixLink is the hover's way to the quick fixes of a problem it shows, once
+// the server says it has some: the caret goes to the problem, and the menu
+// of the actions there opens.
+func (ls *session) fixLink(d editor.Diagnostic) {
+	some := ui.NewSignal(false)
+	n := 0
+	stop := ls.ask(ls.e.Buffer.Version(), func(ctx context.Context, doc *nodev1.DocumentRef, node int64, snap editor.Snapshot) error {
+		res, err := ls.sp.Client().CodeActions(ctx, &nodev1.CodeActionsRequest{Doc: doc, Version: node,
+			Range: &nodev1.Range{Start: positionAt(snap, d.Start), End: positionAt(snap, d.End)}, Only: []string{"quickfix"}})
+		n = len(res.GetActions())
+		return err
+	}, func(err error) {
+		if err != nil && err != errStale {
+			ls.sp.Quietly("CodeActions", err)
+		}
+		some.Set(err == nil && n > 0)
+	})
+	ui.OnCleanup(stop)
+	ui.Show(some.Get, func() {
+		ui.ButtonBase().Label("快速修复…").Style(fixLinkBox).OnClick(func() {
+			ls.st.GoTo(ls.e.Buffer.Pos(d.Start))
+			ls.acts.show()
+		}).Children(func() {
+			icon.Of(icon.Lightbulb, 12)
+			ui.Text("快速修复…")
+			ui.Text(func() string { return keys.Label(keys.KeysOf(keys.EditorQuickFix)) }).Style(s.TextColor(s.Palette.TextMuted))
+		})
 	})
 }

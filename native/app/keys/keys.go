@@ -87,6 +87,10 @@ const (
 	ProblemNext     Command = "go.nextProblem"
 	ProblemPrevious Command = "go.previousProblem"
 	LanguageRestart Command = "view.restartLanguageServer"
+	// The code actions of the file's server, which the IDE handles.
+	EditorQuickFix        Command = "editor.quickFix"
+	EditorOrganizeImports Command = "editor.organizeImports"
+	EditorFixAll          Command = "editor.fixAll"
 )
 
 // When is where a shortcut works: anywhere, outside a terminal, in one, or
@@ -159,6 +163,9 @@ var Bindings = []Binding{
 	{ProblemNext, "f8", "下一个问题", "转到", InEditor},
 	{ProblemPrevious, "shift+f8", "上一个问题", "转到", InEditor},
 	{LanguageRestart, "", "重启语言服务器", "查看", NotTerminal},
+	{EditorQuickFix, "mod+.", "快速修复…", "编辑", InEditor},
+	{EditorOrganizeImports, "shift+alt+o", "整理 import", "编辑", InEditor},
+	{EditorFixAll, "", "修复全部可自动修复的问题", "编辑", InEditor},
 }
 
 // mac is a Mac, where mod is Command: the desktop's, or a browser's there.
