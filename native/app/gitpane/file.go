@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -125,11 +126,14 @@ func (ch *changes) filesView() {
 		case headRow:
 			ch.header(r.f)
 		case bodyRow:
-			ui.Column().Style(fileEnd).Children(func() { ch.fileBody(r.f) })
+			ui.Column().Style(fileEnd).Children(func() {
+				ch.fileBody(r.f)
+				ch.flashed(r.f.Path)
+			})
 		default:
 			ui.Text("差异超过 4 MiB，只显示了前面的文件").Style(cutNote)
 		}
-	}).Header(func(r row) bool { return r.kind == headRow }).EstimatedRowHeight(headHeight).Label("差异").Style(s.Grow(1), s.MinHeight(0))
+	}).Header(func(r row) bool { return r.kind == headRow }).EstimatedRowHeight(headHeight).Label("差异").Style(s.Grow(1), s.MinHeight(0), floatRoom(ch.p, 0))
 	ui.OnCleanup(func() {
 		if ch.files == fl {
 			ch.files = nil
@@ -540,6 +544,46 @@ func (ch *changes) jumpTo(path string, line int) {
 	}
 }
 
+// flashAt is a line of a file's diff, by where it is in the file's section.
+type flashAt struct {
+	path        string
+	top, height float32
+}
+
+// flashFor is how long a line flashes: the web's two fades of 500 ms.
+const flashFor = time.Second
+
+// flashing is the line's two pulses, which the web makes of the row's
+// opacity (.35 to 1, twice in 500 ms each).
+func flashing() s.Attr {
+	return ui.LiveOpacity(ui.Keyframes([]ui.Keyframe{{Value: 0}, {At: flashFor / 4, Value: 1}, {At: flashFor / 2, Value: 0}, {At: flashFor * 3 / 4, Value: 1}, {At: flashFor, Value: 0}}, ui.KeyframeOptions{}))
+}
+
+// flashBox lies over the line, where the viewer, one control for the whole
+// file, has no row of it to dim.
+var flashBox = s.Of(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Background(theme.Info.Alpha(0.3)))
+
+// flashLine makes a line flash, for as long as flashFor.
+func (ch *changes) flashLine(at flashAt) {
+	ch.flashStop()
+	ch.flash.Set(at)
+	ch.flashStop = ch.c.After(flashFor+100*time.Millisecond, func() { ch.flash.Set(flashAt{}) })
+}
+
+// flashed is the flash over a file's section, while it is on one of its lines.
+func (ch *changes) flashed(path string) {
+	ui.DynamicOn(func() flashAt {
+		if f := ch.flash.Get(); f.path == path {
+			return f
+		}
+		return flashAt{}
+	}, func(f flashAt) {
+		if f.path != "" {
+			ui.Box().Style(flashBox, s.Top(f.top), s.Height(f.height), flashing()).PassThrough(true).Label("跳转到的行")
+		}
+	})
+}
+
 // reveal scrolls to the line a jump asked for, in its file's diff.
 func (ch *changes) reveal() {
 	fl, j := ch.files, ch.line
@@ -556,7 +600,9 @@ func (ch *changes) reveal() {
 				continue
 			}
 			if l.New == j.Line {
-				fl.list.Reveal(i, float32(fl.states[j.Path].LineTop(editor.DiffNew, at)), float32(ch.set.CodeFontSize.Peek())*1.5)
+				top, height := float32(fl.states[j.Path].LineTop(editor.DiffNew, at)), float32(ch.set.CodeFontSize.Peek())*1.5
+				fl.list.Reveal(i, top, height)
+				ch.flashLine(flashAt{j.Path, top, height})
 				return
 			}
 			at++

@@ -228,7 +228,7 @@ func worktreesView(p panes.Props, worktree string) {
 						},
 						remove: func() { removing.Set(wt.GetPath()) },
 					})
-				}).RowStyle(s.Padding(12, 12, 0, 12)).Label("Worktrees").Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 0, 12, 0))
+				}).RowStyle(s.Padding(12, 12, 0, 12)).Label("Worktrees").Style(s.Grow(1), s.MinHeight(0), floatRoom(p, 12))
 			}
 		})
 		back(p)

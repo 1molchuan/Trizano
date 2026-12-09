@@ -40,6 +40,10 @@ type View struct {
 	// (another layout, a session come back to) leaves it be.
 	Asked Kind
 	Mode  Mode
+	// Float is the room at the bottom that the composer floating over the
+	// maximized Git pane takes, 0 while it does not float; the views of the
+	// pane leave it at the end of what they scroll (--composer-float).
+	Float float32
 }
 
 var noView = View{Mode: ModeColumns}
@@ -442,6 +446,12 @@ func (p *Panes) setView(scope string, change func(*View)) {
 	v := p.viewOf(scope)
 	change(&v)
 	p.views.set(scope, v)
+}
+
+// SetFloat tells the panes how much room the composer floating over them
+// takes at the bottom, 0 when it stops floating.
+func (p *Panes) SetFloat(scope string, room float32) {
+	p.setView(scope, func(v *View) { v.Float = room })
 }
 
 // SetMode tells the panes how the pane area places them now.

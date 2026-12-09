@@ -20,7 +20,10 @@ var (
 	mainRow = s.Of(s.Direction(s.Horizontal), s.Align(s.Stretch), s.Grow(1), s.MinWidth(0), s.MinHeight(0))
 	chat    = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
 	covered = s.Invisible(true)
-	swipes  = s.Of(s.Grow(1), s.MinHeight(0))
+	// The composer floating over a maximized Git pane: the lane along the
+	// bottom of main, above the pane (z-40), whose gaps let a press through.
+	floatLane = s.Of(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.ZIndex(40))
+	swipes    = s.Of(s.Grow(1), s.MinHeight(0))
 	// The header of a page without its session: .glass-header (whose blur
 	// MyGo does not draw), px-3, gap-2.
 	bar        = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(theme.TopBar), s.NoShrink(true), s.Gap(8), s.Padding(0, 12), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider), s.Background(s.Palette.Background.Alpha(0.86)))
@@ -107,6 +110,14 @@ func (st *stage) page(p panes.Props, pane *Pane) {
 		keys.Handle(keys.PaneMaximize, func() { ps.ToggleMaximized(scope) })
 	})
 
+	// A maximized Git pane viewing the session's own work tree has the composer
+	// float over it, to ask for what the diff shows; viewing another's, it
+	// stays under the chat, covered with it (SessionView's floatComposer).
+	floating := func() bool {
+		v, gv := ps.View(scope), ps.GitView(scope)
+		own := gv.Worktree == nil || *gv.Worktree == p.Session.Info.Get().GetWorktreePath()
+		return ps.Layout(scope).Maximized == layout.Diff && !v.Away && !v.Launcher && v.Mode != layout.ModeSheet && own
+	}
 	main := ui.Row().Style(mainRow)
 	width := main.Size()
 	main.Children(func() {
@@ -124,9 +135,15 @@ func (st *stage) page(p panes.Props, pane *Pane) {
 			area := ui.Column().Style(swipes)
 			panes.Swipe(area, func() bool { return !maximized() }, func() { st.hooks.Sidebar.Drawer(true) }, func() { ps.Reveal(scope) })
 			area.Children(func() { st.hooks.Timeline(p.Key) })
-			st.hooks.Composer(p.Key)
+			ui.Show(func() bool { return !floating() }, func() { st.hooks.Composer(p.Key) })
 		})
 		panes.Area(p, func() float32 { return width.Get().Width }, panes.Place{PaneID: pane.ID, Top: pane.Top, Left: pane.TopLeft, Right: pane.TopRight}, st.hooks.Hooks)
+		ui.Show(floating, func() {
+			lane := ui.Column().Style(floatLane).PassThrough(true)
+			ui.Watch(lane.Size().Get, func(sz, _ ui.Size) { ps.SetFloat(scope, sz.Height) })
+			ui.OnCleanup(func() { ps.SetFloat(scope, 0) })
+			lane.Children(func() { st.hooks.Composer(p.Key) })
+		})
 	})
 }
 

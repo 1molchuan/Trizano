@@ -182,17 +182,21 @@ type fold struct {
 
 // changes is the changes view of a work tree (DiffPane).
 type changes struct {
-	p     panes.Props
-	h     Hooks
-	c     *ui.Context
-	ps    *layout.Panes
-	set   *settings.Settings
-	g     *git.Git
-	key   git.Key
-	wsKey string
-	scope state.Scope
-	tree  *git.Tree
-	wts   *git.WorktreeList
+	// flash is the line a jump went to while it flashes, and flashStop ends
+	// the flash early.
+	flash     *ui.Signal[flashAt]
+	flashStop func()
+	p         panes.Props
+	h         Hooks
+	c         *ui.Context
+	ps        *layout.Panes
+	set       *settings.Settings
+	g         *git.Git
+	key       git.Key
+	wsKey     string
+	scope     state.Scope
+	tree      *git.Tree
+	wts       *git.WorktreeList
 	// refreshWTs loads the work trees again.
 	refreshWTs func()
 	review     *review.Entry
@@ -241,6 +245,7 @@ func changesView(p panes.Props, h Hooks, worktree string) {
 		diffRes: ui.NewSignalFunc[*result](nil, nil), reviewRes: ui.NewSignalFunc[*result](nil, nil),
 		asked: ui.NewSignalFunc(map[string]bool{}, nil), treePref: ui.NewSignal[*bool](nil),
 		comment: ui.NewSignalFunc[*comment](nil, nil), width: ui.NewSignal(ui.Size{}), top: ui.NewSignal(""),
+		flash: ui.NewSignal(flashAt{}), flashStop: func() {},
 	}
 	ch.w = &writes{scope: ch.scope, busy: ui.NewSignal(0)}
 	ch.tree = ch.g.Watch(ch.key, true)
@@ -252,6 +257,7 @@ func changesView(p panes.Props, h Hooks, worktree string) {
 	ch.derive()
 	ch.fetch()
 	ch.jumps()
+	ui.OnCleanup(func() { ch.flashStop() })
 
 	panes.Frame(p, layout.Diff, panes.FrameOptions{Tabs: tabs(p, layout.GitChanges), Actions: ch.actions, Toolbar: ch.toolbar}, func() {
 		body := ui.Row().Style(fill)
