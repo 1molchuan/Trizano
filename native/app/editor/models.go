@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/1molchuan/trizano/native/app/git"
 	"github.com/1molchuan/trizano/native/app/lsp"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/snippets"
@@ -35,6 +36,8 @@ const (
 	DiskChanged
 	// SaveConflict: a save found the file changed since it was read.
 	SaveConflict
+	// DiskDeleted: the file is gone from disk; saving makes it again.
+	DiskDeleted
 )
 
 // Hooks are what saving asks of other parts of the window.
@@ -145,6 +148,12 @@ type Models struct {
 	anyDirty bool
 	// fmt is the window's formatting (format.go).
 	fmt *formatHost
+	// shown are the files views show, by modelKey; onDisk are told of the
+	// workspaces a check found changed (disk.go); git is the window's git
+	// state, fetched again then.
+	shown  map[string]*showing
+	onDisk []*func(wsKey string)
+	git    *git.Git
 }
 
 var (
@@ -158,9 +167,11 @@ var (
 func Host(m *state.App, act state.Actions, hooks Hooks) *Models {
 	poolsMu.Lock()
 	defer poolsMu.Unlock()
-	p := &Models{m: m, act: act, scope: act.Scope(), hooks: hooks, entries: map[string]*Entry{}, rev: ui.NewSignal(0)}
+	p := &Models{m: m, act: act, scope: act.Scope(), hooks: hooks, entries: map[string]*Entry{}, rev: ui.NewSignal(0),
+		shown: map[string]*showing{}, git: git.For(m, act)}
 	pools[m] = p
 	p.hostFormat()
+	p.followWindow(ui.Current())
 	ui.OnCleanup(func() {
 		poolsMu.Lock()
 		defer poolsMu.Unlock()
@@ -389,8 +400,9 @@ func (p *Models) write(e *Entry, force bool, encoding string, done func(error)) 
 		p.saveSnippets(e, done)
 		return
 	}
+	// A file gone from disk is made again, as a new one.
 	text, expected := textOf(e.Buffer), e.Sha
-	if force {
+	if force || e.Conflict == DiskDeleted {
 		expected = ""
 	}
 	var res *nodev1.WriteFileResponse

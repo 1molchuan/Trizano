@@ -228,7 +228,9 @@ func View(m *state.App, act state.Actions) {
 		}
 	}
 
-	// The files panes and the editor's pool are made before the pages that may show them.
+	// The files panes and the editor's pool are made before the pages that may
+	// show them, the pool first: the panes follow what it finds on disk.
+	editor.Host(m, act, editor.Hooks{ReloadScripts: func(node, workspace string) { scripts.Of(m).Reload(node, workspace) }, Dirty: unsaved})
 	sh.files = filespane.Host(m, act, filespane.Hooks{
 		OpenIn:    func(node, path string, line int, dir bool) { session.OpenFile(c, node, path, line, dir) },
 		Editor:    func() (string, func(float32) ui.Element) { return session.Editor(c) },
@@ -236,7 +238,6 @@ func View(m *state.App, act state.Actions) {
 	})
 	sh.browser = browserpane.Host(m, act)
 	reportOpen(m, n)
-	editor.Host(m, act, editor.Hooks{ReloadScripts: func(node, workspace string) { scripts.Of(m).Reload(node, workspace) }, Dirty: unsaved})
 	serveSaveAll(m)
 	// What the pages make at once may ask for the scripts, which the host keeps.
 	ps := panes.Use()

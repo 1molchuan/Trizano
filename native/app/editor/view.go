@@ -175,13 +175,28 @@ func View(m *state.App, act state.Actions, tab Tab) ui.Element {
 	v.reveals = ui.Untrack(tab.RevealHunk)
 	v.pendingHunk = v.reveals > 0 && !v.entryOrNil().viewSet()
 
-	// The file is read again as the review or its rev changes; what is not
-	// saved stays.
+	// The file is read again as the review or its rev changes, and as it is
+	// found changed on disk; what is not saved stays. Shown again, a file
+	// already open is read only if the node says it changed.
+	disk := func() int { return 0 }
+	if !settings.IsDocument(tab.Path) {
+		disk = v.p.Shown(tab.Node, tab.Workspace, tab.WsKey, tab.Path, func() string {
+			if e := v.entryOrNil(); e != nil {
+				return e.Sha
+			}
+			return ""
+		})
+	}
 	type ask struct {
 		reviewing bool
 		rev       uint64
+		disk      int
 	}
-	ui.Watch(func() ask { return ask{tab.Reviewing(), tab.ReviewRev()} }, func(a, _ ask) { v.load(a.reviewing) })
+	first := true
+	ui.Watch(func() ask { return ask{tab.Reviewing(), tab.ReviewRev(), disk()} }, func(a, _ ask) {
+		v.load(a.reviewing, first)
+		first = false
+	})
 	// The baseline goes as the review ends and with the view.
 	ui.Watch(tab.Reviewing, func(on, _ bool) {
 		if !on {
@@ -245,12 +260,15 @@ type fileData struct {
 
 // load reads the file, or the review's pair, and puts what it read in the
 // pool: a clean buffer takes the disk's text, keeping its view; one with
-// unsaved edits goes into a conflict if the file changed under it. Only the
-// last load counts.
-func (v *view) load(reviewing bool) {
+// unsaved edits goes into a conflict if the file changed under it; a file
+// gone is DiskDeleted. With verify, a file the pool holds is read only if
+// StatFiles says it changed, which also has its workspace's git status and
+// folders fetched again. Only the last load counts.
+func (v *view) load(reviewing, verify bool) {
 	t := v.tab
 	e := v.p.get(t.WsKey, t.Path)
 	already := e != nil && (!reviewing || e.Base != nil)
+	verify = verify && already && !reviewing && e.Sha != ""
 	if already {
 		v.status.Set(ready)
 	} else if v.status.Peek() != largeFile {
@@ -266,11 +284,32 @@ func (v *view) load(reviewing bool) {
 		return
 	}
 	var d fileData
-	pickedEncoding := ""
+	pickedEncoding, sha := "", ""
 	if e != nil && e.picked {
 		pickedEncoding = e.Encoding
 	}
+	if verify {
+		sha = e.Sha
+	}
+	// What StatFiles said: a node without it has the file read.
+	same, changed, gone := false, false, false
 	v.cancel = v.scope.Do(func(ctx context.Context) error {
+		if verify {
+			res, err := v.act.Node(t.Node).Files.StatFiles(ctx, &nodev1.StatFilesRequest{Workspace: t.Workspace, Files: []*nodev1.FileStamp{{Path: t.Path, Sha256: sha}}})
+			switch st := res.GetFiles(); {
+			case connect.CodeOf(err) == connect.CodeUnimplemented:
+			case err != nil:
+				return err
+			case !st[0].GetExists():
+				changed, gone = true, true
+				return nil
+			case st[0].GetSha256() == sha:
+				same = true
+				return nil
+			default:
+				changed = true
+			}
+		}
 		if reviewing {
 			res, err := v.act.Node(t.Node).Review.GetReviewFile(ctx, &nodev1.GetReviewFileRequest{Workspace: t.Workspace, Path: t.Path})
 			d = fileData{binary: res.GetBinary(), truncated: res.GetTruncated(), text: res.GetText(), sha: res.GetSha256(),
@@ -282,16 +321,22 @@ func (v *view) load(reviewing bool) {
 			encoding: res.GetEncoding(), lossy: res.GetLossy()}
 		return err
 	}, func(err error) {
-		if err != nil {
-			if already {
-				toast.Show(v.c, toast.Toast{Title: "刷新文件失败", Description: toast.Message(err), Tone: toast.Error})
-				return
-			}
+		if changed {
+			v.p.diskChanged(t.Node, t.Workspace, t.WsKey)
+		}
+		switch {
+		case gone || already && connect.CodeOf(err) == connect.CodeNotFound:
+			e.Conflict, e.DiskText, e.DiskSha = DiskDeleted, nil, ""
+			v.disk.Set(false)
+			v.p.emit()
+		case already && err != nil:
+			toast.Show(v.c, toast.Toast{Title: "刷新文件失败", Description: toast.Message(err), Tone: toast.Error})
+		case err != nil:
 			v.err = err
 			v.status.Set(failed)
-			return
+		case !same:
+			v.take(d)
 		}
-		v.take(d)
 	})
 }
 
@@ -316,7 +361,7 @@ func (v *view) take(d fileData) {
 		v.newFile(e)
 		v.p.register(e)
 	} else if !e.dirty {
-		if d.text != textOf(e.Buffer) || d.sha != e.Sha {
+		if d.text != textOf(e.Buffer) || d.sha != e.Sha || e.Conflict == DiskDeleted {
 			v.p.sync(e, d.text, d.sha)
 		}
 		// The review's file has no encoding to tell.
@@ -326,6 +371,9 @@ func (v *view) take(d fileData) {
 	} else if d.sha != e.Sha {
 		e.DiskEncoding, e.DiskLossy = d.encoding, d.lossy
 		v.p.conflict(e, DiskChanged, &d.text, d.sha)
+	} else if e.Conflict == DiskDeleted {
+		// Back as it was, as a branch switched back brings it.
+		v.p.conflict(e, NoConflict, nil, "")
 	}
 	if d.reviews {
 		if e.Base == nil {

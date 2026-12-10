@@ -40,7 +40,8 @@ func (v *view) ready() {
 	if e.Path == settings.IDEJSONPath {
 		v.followSettings(e)
 	}
-	ui.Show(func() bool { v.p.rev.Get(); return e.Conflict != NoConflict }, func() { v.banner(e) })
+	ui.Show(func() bool { v.p.rev.Get(); return e.Conflict == DiskChanged || e.Conflict == SaveConflict }, func() { v.banner(e) })
+	ui.Show(func() bool { v.p.rev.Get(); return e.Conflict == DiskDeleted }, func() { v.deletedBanner() })
 	ui.Show(func() bool { v.p.rev.Get(); return e.Lossy }, func() { v.lossyBanner(e) })
 	ui.Box().Style(area).Children(func() {
 		ui.DynamicOn(mode.Get, func(k key) {

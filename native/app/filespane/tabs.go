@@ -131,7 +131,7 @@ func (pn *pane) tab(path string) ui.Element {
 				}
 			}).Children(func() {
 			icon.Seti(path, 14, 13)
-			ui.Text(name).Style(tabName, s.Italic(preview))
+			ui.Text(name).Style(tabName, s.Italic(preview), s.Strikethrough(func() bool { return pn.ed.Deleted(pn.wsKey, path) }))
 			ui.Show(editing, func() {
 				ui.Box().Style(editingDot).Role(ui.RoleStatus).Label("智能体正在修改").Tooltip("智能体正在修改")
 			})

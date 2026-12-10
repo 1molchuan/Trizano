@@ -305,6 +305,23 @@ func (v *view) banner(e *Entry) {
 	})
 }
 
+// deletedBanner tells that the file is gone from disk, and offers to make it
+// again with the buffer's text, or to close it.
+func (v *view) deletedBanner() {
+	ui.Row().Style(bannerBox, diskChanged).Role(ui.RoleAlert).Children(func() {
+		icon.Of(icon.TriangleAlert, 14).Style(s.NoShrink(true))
+		ui.Text("磁盘上的文件已被删除").Style(medium)
+		ui.Spacer()
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Button("重新创建").Style(bannerButton).Disabled(v.busy.Get).OnClick(func() {
+				v.busy.Set(true)
+				v.save(false, func() { v.busy.Set(false) })
+			})
+			ui.Button("关闭").Style(bannerButton).OnClick(v.tab.OnClose)
+		})
+	})
+}
+
 // lossyBanner warns that bytes of the file were not valid in the encoding it
 // was read in, and offers the menu of encodings, as far as a status bar has it.
 func (v *view) lossyBanner(e *Entry) {
