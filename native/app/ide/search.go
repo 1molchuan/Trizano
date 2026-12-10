@@ -2,20 +2,30 @@ package ide
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"connectrpc.com/connect/v2"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
+	"github.com/1molchuan/trizano/native/app/settings"
+	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/node/files/grep"
 )
 
 const (
@@ -23,7 +33,11 @@ const (
 	// (SEARCH_DEBOUNCE_MS), and searchMax how many matches a search asks for
 	// (SEARCH_MAX_MATCHES).
 	searchDebounce = 180 * time.Millisecond
-	searchMax      = 500
+	// searchMax is how many matches a streamed search asks for: it shows them
+	// as they come, so it can take many (huncrow's 20000). oldSearchMax is
+	// what a node without the stream is asked for, the one answer's 500.
+	searchMax    = 20_000
+	oldSearchMax = 500
 	// leadRoom is how far into a matched line its first match may sit before
 	// the line is cut at its start, and keepBefore how much of the line stays
 	// before the match then.
@@ -51,7 +65,105 @@ var (
 	lineNo   = s.Of(s.Width(28), s.NoShrink(true), s.TextAlign(s.End), theme.Mono, s.FontSize(11), s.FixedLineHeight(16), s.FontFeatures("tnum"), s.TextColor(s.Palette.TextMuted.Alpha(0.7)))
 	hitCount = s.Of(s.Margin(0, 0, 0, s.AutoMargin), s.NoShrink(true), s.Padding(0, 6), s.Radius(999), s.Background(s.Palette.SurfaceHover), theme.Mono, s.FontSize(10), s.FixedLineHeight(16), muted, s.FontFeatures("tnum"))
 	hitMark  = s.Of(s.Background(theme.WarningForeground.Alpha(0.3)), s.TextColor(s.Palette.Text))
+	// The notice under a search that hit its limit.
+	tooMany = s.Of(s.NoShrink(true), s.Padding(6, 12), s.Background(theme.Amber.Alpha(0.12)), s.TextColor(theme.AmberText), s.FontSize(12), s.FixedLineHeight(16))
 )
+
+// savedSearch is what a workspace's search remembers on this device: the
+// query, its options and whether the file filters are open.
+type savedSearch struct {
+	Query   string `json:"query,omitempty"`
+	Case    bool   `json:"case,omitempty"`
+	Word    bool   `json:"word,omitempty"`
+	Regex   bool   `json:"regex,omitempty"`
+	Include string `json:"include,omitempty"`
+	Exclude string `json:"exclude,omitempty"`
+	Filters bool   `json:"filters,omitempty"`
+}
+
+// searchStorageKey is where a workspace's search is kept.
+func searchStorageKey(wsKey string) string { return "trizano:ide-search:v1:" + wsKey }
+
+// searchAsk is what a search is asked; revision changes to ask the same again.
+type searchAsk struct {
+	query, include, exclude string
+	caseOn, wordOn, regexOn bool
+	revision                int
+}
+
+// localMatches searches the unsaved texts of files, by path, as the node
+// searches its disk, and returns the files with matches in path order.
+func localMatches(texts map[string]string, a searchAsk) ([]*nodev1.ContentMatchGroup, error) {
+	m, err := grep.NewMatcher(grep.Options{Query: a.query, Regex: a.regexOn, CaseSensitive: a.caseOn, WholeWord: a.wordOn})
+	if err != nil {
+		return nil, err
+	}
+	includes, err := grep.ParseGlobs(a.include)
+	if err != nil {
+		return nil, err
+	}
+	excludes, err := grep.ParseGlobs(a.exclude)
+	if err != nil {
+		return nil, err
+	}
+	sc := m.Scanner()
+	var out []*nodev1.ContentMatchGroup
+	for _, path := range slices.Sorted(maps.Keys(texts)) {
+		if len(includes) > 0 && !includes.Match(path) || len(excludes) > 0 && excludes.Match(path) {
+			continue
+		}
+		if matches, _ := sc.Scan([]byte(texts[path]), searchMax); len(matches) > 0 {
+			out = append(out, &nodev1.ContentMatchGroup{Path: path, Matches: matches})
+		}
+	}
+	return out, nil
+}
+
+// mergeGroups is two lists of files with matches, each in path order, as one.
+func mergeGroups(a, b []*nodev1.ContentMatchGroup) []*nodev1.ContentMatchGroup {
+	out := make([]*nodev1.ContentMatchGroup, 0, len(a)+len(b))
+	for len(a) > 0 && len(b) > 0 {
+		if a[0].GetPath() < b[0].GetPath() {
+			out, a = append(out, a[0]), a[1:]
+		} else {
+			out, b = append(out, b[0]), b[1:]
+		}
+	}
+	return append(append(out, a...), b...)
+}
+
+// streamSearch asks the node for the matches of req and hands the batches it
+// sends, with whether the last says there are more, to emit, until the stream
+// or ctx ends.
+func (b *bench) streamSearch(ctx context.Context, req *nodev1.SearchContentRequest, emit func(files []*nodev1.ContentMatchGroup, truncated bool)) error {
+	stream, err := b.act.Node(b.node).Files.StreamSearchContent(ctx, &nodev1.StreamSearchContentRequest{Search: req})
+	if err != nil {
+		return err
+	}
+	defer stream.Close()
+	for {
+		msg, err := stream.Receive()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		emit(msg.GetFiles(), msg.GetTruncated())
+	}
+}
+
+// unsavedTexts are the texts of the workspace's files with unsaved edits.
+func (b *bench) unsavedTexts() map[string]string {
+	pool := editor.For(b.m)
+	out := map[string]string{}
+	for _, path := range pool.DirtyPaths(b.wsKey) {
+		if !settings.IsDocument(path) {
+			out[path], _ = pool.DirtyText(b.wsKey, path)
+		}
+	}
+	return out
+}
 
 // searchRow is a line of the results: a file with matches, or a match of it.
 type searchRow struct {
@@ -118,42 +230,73 @@ func matchSpans(text string, ranges []*nodev1.IntRange) []ui.Span {
 
 // search is the workspace's content search (SearchView).
 func (b *bench) search() {
-	query, include, exclude := ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("")
-	caseOn, wordOn, regexOn, filters := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
+	var saved savedSearch
+	if raw, ok := store.Use().Local.Get(searchStorageKey(b.wsKey)); ok {
+		json.Unmarshal([]byte(raw), &saved)
+	}
+	query, include, exclude := ui.NewSignal(saved.Query), ui.NewSignal(saved.Include), ui.NewSignal(saved.Exclude)
+	caseOn, wordOn, regexOn, filters := ui.NewSignal(saved.Case), ui.NewSignal(saved.Word), ui.NewSignal(saved.Regex), ui.NewSignal(saved.Filters)
 	type found struct {
 		files     []*nodev1.ContentMatchGroup
 		truncated bool
+		// limit is how many matches the search asked for.
+		limit int
 	}
 	result := ui.NewSignalFunc[*found](nil, nil)
 	failure := ui.NewSignal("")
-	searching := ui.NewSignal(false)
+	searching, stopped := ui.NewSignal(false), ui.NewSignal(false)
 	collapsed := ui.NewSignalFunc(map[string]bool{}, nil)
 	revision := ui.NewSignal(0)
 	immediate := false
 
-	type ask struct {
-		query, include, exclude string
-		caseOn, wordOn, regexOn bool
-		revision                int
-	}
-	var cancel, stop func()
+	var cancel, stopTimer func()
 	cancelAll := func() {
 		if cancel != nil {
 			cancel()
 		}
-		if stop != nil {
-			stop()
+		if stopTimer != nil {
+			stopTimer()
 		}
 	}
 	ui.OnCleanup(cancelAll)
-	ui.Watch(func() ask {
-		return ask{query.Get(), include.Get(), exclude.Get(), caseOn.Get(), wordOn.Get(), regexOn.Get(), revision.Get()}
-	}, func(a, _ ask) {
+	// gen counts the searches, so that what one gave up on, which may still be
+	// on its way, is not taken for the next one's.
+	gen := 0
+	stop := func() {
 		cancelAll()
+		gen++
+		searching.Set(false)
+		stopped.Set(true)
+	}
+
+	ui.Watch(func() savedSearch {
+		return savedSearch{query.Get(), caseOn.Get(), wordOn.Get(), regexOn.Get(), include.Get(), exclude.Get(), filters.Get()}
+	}, func(v, _ savedSearch) {
+		key := searchStorageKey(b.wsKey)
+		if v == (savedSearch{}) {
+			store.Use().Local.Remove(key)
+			return
+		}
+		raw, _ := json.Marshal(v)
+		store.Use().Local.Set(key, string(raw))
+	})
+	// The saved query is shown, not searched for, until it is asked.
+	restored := saved.Query != ""
+	ui.Watch(func() searchAsk {
+		return searchAsk{query.Get(), include.Get(), exclude.Get(), caseOn.Get(), wordOn.Get(), regexOn.Get(), revision.Get()}
+	}, func(a, _ searchAsk) {
+		cancelAll()
+		gen++
+		mine := gen
+		stopped.Set(false)
 		if a.query == "" {
 			result.Set(nil)
 			failure.Set("")
 			searching.Set(false)
+			return
+		}
+		if restored {
+			restored = false
 			return
 		}
 		wait := searchDebounce
@@ -163,21 +306,60 @@ func (b *bench) search() {
 		immediate = false
 		searching.Set(true)
 		run := func() {
-			var res *nodev1.SearchContentResponse
-			cancel = b.rpc.Do(func(ctx context.Context) (err error) {
-				res, err = b.act.Node(b.node).Files.SearchContent(ctx, &nodev1.SearchContentRequest{Workspace: b.wsName, Query: a.query, Regex: a.regexOn,
-					CaseSensitive: a.caseOn, WholeWord: a.wordOn, IncludeGlob: a.include, ExcludeGlob: a.exclude, MaxMatches: searchMax})
-				return err
+			// What is unsaved in the window's editor stands for those files:
+			// the node's answer for them is left out.
+			texts := b.unsavedTexts()
+			local, err := localMatches(texts, a)
+			if err != nil {
+				failure.Set(toast.Message(err))
+				result.Set(nil)
+				searching.Set(false)
+				return
+			}
+			failure.Set("")
+			collapsed.Set(map[string]bool{})
+			var fromNode []*nodev1.ContentMatchGroup
+			show := func(truncated bool, limit int) {
+				result.Set(&found{mergeGroups(fromNode, local), truncated, limit})
+			}
+			show(false, searchMax)
+			take := func(files []*nodev1.ContentMatchGroup, truncated bool, limit int) {
+				if mine != gen {
+					return
+				}
+				for _, g := range files {
+					if _, unsaved := texts[g.GetPath()]; !unsaved {
+						fromNode = append(fromNode, g)
+					}
+				}
+				show(truncated, limit)
+			}
+			req := &nodev1.SearchContentRequest{Workspace: b.wsName, Query: a.query, Regex: a.regexOn,
+				CaseSensitive: a.caseOn, WholeWord: a.wordOn, IncludeGlob: a.include, ExcludeGlob: a.exclude, MaxMatches: searchMax}
+			cancel = b.rpc.Do(func(ctx context.Context) error {
+				err := b.streamSearch(ctx, req, func(files []*nodev1.ContentMatchGroup, truncated bool) {
+					b.rpc.Post(func() { take(files, truncated, searchMax) })
+				})
+				if connect.CodeOf(err) != connect.CodeUnimplemented {
+					return err
+				}
+				// A node without the stream answers the once, with fewer.
+				req.MaxMatches = oldSearchMax
+				res, err := b.act.Node(b.node).Files.SearchContent(ctx, req)
+				if err != nil {
+					return err
+				}
+				b.rpc.Post(func() { take(res.GetFiles(), res.GetTruncated(), oldSearchMax) })
+				return nil
 			}, func(err error) {
+				if mine != gen {
+					return
+				}
 				searching.Set(false)
 				if err != nil {
 					failure.Set(toast.Message(err))
 					result.Set(nil)
-					return
 				}
-				result.Set(&found{res.GetFiles(), res.GetTruncated()})
-				failure.Set("")
-				collapsed.Set(map[string]bool{})
 			})
 		}
 		if wait == 0 {
@@ -185,7 +367,7 @@ func (b *bench) search() {
 			return
 		}
 		timer := time.AfterFunc(wait, func() { b.c.Post(run) })
-		stop = func() { timer.Stop() }
+		stopTimer = func() { timer.Stop() }
 	})
 	triggerNow := func() {
 		if query.Peek() != "" {
@@ -197,6 +379,13 @@ func (b *bench) search() {
 		r := result.Get()
 		return r != nil && len(r.files) > 0 && len(collapsed.Get()) == len(r.files)
 	}
+	// limitHit is the limit a search stopped at, 0 when it has not.
+	limitHit := ui.NewMemo(func() int {
+		if r := result.Get(); r != nil && r.truncated {
+			return r.limit
+		}
+		return 0
+	})
 	hasFilters := func() bool { return strings.TrimSpace(include.Get()) != "" || strings.TrimSpace(exclude.Get()) != "" }
 	rows := ui.NewMemoFunc(func() []searchRow {
 		r := result.Get()
@@ -243,6 +432,9 @@ func (b *bench) search() {
 		ui.Row().Style(row, s.Gap(4)).Children(func() {
 			ui.Row().Style(queryBox, s.When(func() bool { return failure.Get() != "" }, queryError)).Children(func() {
 				ui.TextInputBase(query).Placeholder("搜索").OnSubmit(triggerNow).Label("搜索内容").Style(queryInput).Focus()
+				ui.Show(searching.Get, func() {
+					ui.ButtonBase().Label("停止搜索").Tooltip("停止搜索").Style(toggleBtn).OnClick(stop).Children(func() { icon.Spinning(icon.LoaderCircle, 14) })
+				})
 				for _, t := range []struct {
 					ic    *ui.SVG
 					label string
@@ -285,12 +477,13 @@ func (b *bench) search() {
 		return query.Get() != "" && failure.Get() == "" && (searching.Get() || result.Get() != nil)
 	}, func() {
 		ui.Row().Style(row, s.NoShrink(true), s.Gap(6), s.Padding(0, 12, 4, 12), s.FontSize(11), s.FixedLineHeight(16), muted, s.FontFeatures("tnum")).Children(func() {
-			ui.Show(searching.Get, func() { icon.Spinner(12, "正在搜索") })
 			ui.Text(func() string {
 				r := result.Get()
 				switch {
-				case r == nil:
+				case r == nil || len(r.files) == 0 && searching.Get():
 					return "正在搜索…"
+				case len(r.files) == 0 && stopped.Get():
+					return "已停止"
 				case len(r.files) == 0:
 					return "没有找到匹配结果"
 				}
@@ -299,8 +492,8 @@ func (b *bench) search() {
 					total += hits(g)
 				}
 				out := strconv.Itoa(len(r.files)) + " 个文件中找到 " + strconv.Itoa(total) + " 个结果"
-				if r.truncated {
-					out += "（已截断）"
+				if stopped.Get() {
+					out += "（已停止）"
 				}
 				return out
 			})
@@ -310,7 +503,7 @@ func (b *bench) search() {
 		path := r.group.GetPath()
 		if r.match != nil {
 			ui.ButtonBase().Label(path + ":" + strconv.Itoa(int(r.match.GetLine()))).Tooltip(path + ":" + strconv.Itoa(int(r.match.GetLine())) + "\n" + r.match.GetText()).Style(matchRow).
-				OnClick(func() { b.ps.ShowFile(b.wsKey, path, int(r.match.GetLine())) }).Children(func() {
+				OnClick(func() { b.openMatch(path, r.match) }).Children(func() {
 				ui.Text(strconv.Itoa(int(r.match.GetLine()))).Style(lineNo)
 				ui.Spans(matchSpans(r.match.GetText(), r.match.GetRanges())).Style(grow, oneLine, theme.Mono, s.FontSize(12), s.FixedLineHeight(16), s.TextColor(s.Palette.Text.Alpha(0.9)))
 			})
@@ -343,4 +536,21 @@ func (b *bench) search() {
 			ui.Text(strconv.Itoa(hits(r.group))).Style(hitCount)
 		})
 	}).Label("搜索结果").EstimatedRowHeight(24).Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 4, 8, 4))
+	ui.Show(func() bool { return limitHit.Get() > 0 }, func() {
+		ui.Text(func() string {
+			return fmt.Sprintf("结果太多，只显示前 %d 条，缩小范围再试", limitHit.Get())
+		}).Style(tooMany)
+	})
+}
+
+// openMatch shows the file of a match with the text matched selected.
+func (b *bench) openMatch(path string, m *nodev1.LineMatch) {
+	line := int(m.GetLine())
+	if len(m.GetRanges()) == 0 {
+		b.ps.ShowFile(b.wsKey, path, line)
+		return
+	}
+	first := m.GetRanges()[0]
+	off := int(m.GetTextOffset())
+	b.ps.ShowMatch(b.wsKey, path, line, int(first.GetStart())+off, int(first.GetEnd())+off)
 }

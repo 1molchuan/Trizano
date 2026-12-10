@@ -43,6 +43,9 @@ type FilesState struct {
 	// HunkNonce changes when a file is opened or followed without a line, so
 	// review mode scrolls to its first hunk.
 	HunkNonce int
+	// Col and EndCol, when EndCol is not 0, are the byte columns of the text on
+	// Line to select, as a search result asks for it.
+	Col, EndCol int
 }
 
 // DefaultFiles is what a workspace never opened a file in shows.
@@ -250,7 +253,7 @@ func filesFrom(v any) (FilesState, bool) {
 	line, _ := num(m["line"])
 	lineNonce, _ := num(m["lineNonce"])
 	hunkNonce, _ := num(m["hunkNonce"])
-	return FilesState{tabs, active, preview, tree, side, width, int(line), int(lineNonce), int(hunkNonce)}, true
+	return FilesState{tabs, active, preview, tree, side, width, int(line), int(lineNonce), int(hunkNonce), 0, 0}, true
 }
 
 // entriesOf are the entries of a stored record that read accepts.

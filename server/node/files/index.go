@@ -100,7 +100,8 @@ func (x *Index) evictExpired() {
 }
 
 // list lists the files of the workspace at dir that git does not ignore,
-// or, outside a work tree, all files but those in .git and node_modules.
+// or, outside a work tree, those the .gitignore files in it do not ignore
+// but for .git and node_modules.
 func list(ctx context.Context, dir string) ([]string, error) {
 	// A listing cut short by a canceled request would be reused.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), listTime)
@@ -115,15 +116,19 @@ func list(ctx context.Context, dir string) ([]string, error) {
 	return files[:min(len(files), maxCandidates)], nil
 }
 
-// walk lists the files under dir until it has maxCandidates or ctx ends.
+// walk lists the files under dir until it has maxCandidates or ctx ends,
+// leaving out what the .gitignore files in the tree ignore, as git does.
 func walk(ctx context.Context, dir string) ([]string, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, fileError(err)
 	}
 	defer root.Close()
+	fsys := root.FS()
 	var files []string
-	fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+	// rules are those in force in each directory walked into.
+	rules := make(map[string]*ignoreRules)
+	fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		switch {
 		case len(files) == maxCandidates || ctx.Err() != nil:
 			return fs.SkipAll
@@ -132,12 +137,36 @@ func walk(ctx context.Context, dir string) ([]string, error) {
 			return nil
 		case d.IsDir() && (d.Name() == ".git" || d.Name() == "node_modules"):
 			return fs.SkipDir
-		case !d.IsDir():
+		case p == ".":
+		case rules[path.Dir(p)].ignores(p, d.IsDir()):
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			rules[p] = ignoreRulesOf(fsys, p, rules[path.Dir(p)])
+		} else {
 			files = append(files, p)
 		}
 		return nil
 	})
 	return files, nil
+}
+
+// ignoreRulesOf is the rules in force in directory dir, with those of its
+// .gitignore, if it has one, before those of parent.
+func ignoreRulesOf(fsys fs.FS, dir string, parent *ignoreRules) *ignoreRules {
+	// A .gitignore that cannot be read ignores nothing.
+	raw, err := fs.ReadFile(fsys, path.Join(dir, ".gitignore"))
+	if err != nil {
+		return parent
+	}
+	prefix := ""
+	if dir != "." {
+		prefix = dir + "/"
+	}
+	return &ignoreRules{prefix: prefix, rules: parseIgnoreRules(raw), parent: parent}
 }
 
 // withDirectories makes files candidates, adding the directories they lie in.

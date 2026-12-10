@@ -150,6 +150,10 @@ func (v *view) code(e *Entry) {
 	}, st.Version)
 	v.lines(func(line int) {
 		st.GoTo(editor.Pos{Line: line})
+		if r := ui.Untrack(v.tab.Line); r.End > 0 {
+			text := e.Buffer.Line(line)
+			st.Select(e.Buffer.Offset(editor.Pos{Line: line, Col: min(r.Col, len(text))}), e.Buffer.Offset(editor.Pos{Line: line, Col: min(r.End, len(text))}))
+		}
 		// GoTo in an effect wakes no binding of the caret until a method of
 		// the State's runs again.
 		st.Refresh()

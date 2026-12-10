@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
 	"github.com/1molchuan/trizano/server/node/files"
 	"github.com/1molchuan/trizano/server/node/git"
 )
@@ -20,6 +21,15 @@ import (
 
 // fileIndex caches the searchable paths of every workspace.
 var fileIndex files.Index
+
+const (
+	// streamMaxMatches is how many matches a streamed content search sends
+	// when it is not asked for fewer or more, and streamMaxFile how large a
+	// file it searches: a stream shows what it finds as it goes, so it can
+	// afford more than the one answer of SearchContent.
+	streamMaxMatches = 20_000
+	streamMaxFile    = 16 << 20
+)
 
 type fileService struct{ n *Node }
 
@@ -149,6 +159,34 @@ func (s fileService) SearchContent(ctx context.Context, req *nodev1.SearchConten
 		ExcludeGlob:   req.ExcludeGlob,
 		MaxMatches:    maxMatches,
 	})
+}
+
+func (s fileService) StreamSearchContent(ctx context.Context, req *nodev1.StreamSearchContentRequest, stream nodev1connect.FileServiceStreamSearchContentServerStream) error {
+	search := req.GetSearch()
+	dir, err := s.n.workspaces.Path(search.GetWorkspace())
+	if err != nil {
+		return err
+	}
+	maxMatches, err := limit(search.GetMaxMatches(), streamMaxMatches)
+	if err != nil {
+		return err
+	}
+	truncated, err := fileIndex.StreamContent(ctx, dir, files.GrepOptions{
+		Query:         search.GetQuery(),
+		Regex:         search.GetRegex(),
+		CaseSensitive: search.GetCaseSensitive(),
+		WholeWord:     search.GetWholeWord(),
+		IncludeGlob:   search.GetIncludeGlob(),
+		ExcludeGlob:   search.GetExcludeGlob(),
+		MaxMatches:    maxMatches,
+		MaxFileBytes:  streamMaxFile,
+	}, func(batch []*nodev1.ContentMatchGroup) error {
+		return stream.Send(&nodev1.StreamSearchContentResponse{Files: batch})
+	})
+	if err != nil {
+		return err
+	}
+	return stream.Send(&nodev1.StreamSearchContentResponse{Truncated: truncated})
 }
 
 // limit is a request's limit on how many it lists, def when 0.
