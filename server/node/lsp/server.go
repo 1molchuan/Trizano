@@ -106,6 +106,9 @@ func (m *Manager) statusEvent(s *server) *nodev1.WatchLanguageResponse {
 		if r.ready {
 			st.CompletionTriggers, st.Completion, st.Hover, st.Definition = r.caps.triggers, r.caps.completion, r.caps.hover, r.caps.definition
 			st.DocumentSymbols, st.CodeActions, st.CodeActionKinds = r.caps.symbols, r.caps.actions, r.caps.actionKinds
+			st.Rename, st.References, st.Implementation, st.TypeDefinition = r.caps.rename, r.caps.references, r.caps.implementation, r.caps.typeDefinition
+			st.SignatureHelp, st.SignatureTriggers, st.SignatureRetriggers = r.caps.signatures, r.caps.sigTriggers, r.caps.sigRetriggers
+			st.Formatting, st.RangeFormatting = r.caps.formatting, r.caps.rangeFormatting
 		}
 	}
 	return &nodev1.WatchLanguageResponse{Event: &nodev1.WatchLanguageResponse_Status{Status: st}}

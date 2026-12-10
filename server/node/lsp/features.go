@@ -37,18 +37,36 @@ func (v view) rng(r protocolRange) *nodev1.Range {
 
 // question is a request about a document, sent once its server was ready.
 type question struct {
-	l     *lease
-	d     *document
-	r     *run
-	view  view
+	l    *lease
+	d    *document
+	r    *run
+	view view
+	// await waits for the server's answer; nil when build sent nothing.
 	await func(any) error
-	// open are the texts of the workspace's open documents, by path.
-	open map[string]string
+	// texts are the texts of files by the client's path: those of the
+	// workspace's open documents, and those read from disk (place).
+	texts map[string]fileText
+}
+
+// fileText is a file's text, or why it could not be read.
+type fileText struct {
+	text string
+	err  error
+}
+
+// openTexts are the texts of a workspace's open documents.
+func openTexts(sp *space) map[string]fileText {
+	out := make(map[string]fileText, len(sp.docs))
+	for p, d := range sp.docs {
+		out[p] = fileText{text: d.text}
+	}
+	return out
 }
 
 // ask sends a question about the version of a document to its server,
 // waiting while the server starts. build checks the server answers it and
-// gives the method and params.
+// gives the method and params; no method sends nothing, as for a question
+// the node answers itself.
 func (m *Manager) ask(ctx context.Context, ref *nodev1.DocumentRef, version int64, build func(q *question) (string, any, error)) (*question, error) {
 	for {
 		var q *question
@@ -75,7 +93,7 @@ func (m *Manager) ask(ctx context.Context, ref *nodev1.DocumentRef, version int6
 			s.lastUsed = m.clock.Now()
 			q = &question{l: l, d: d, r: s.run, view: view{text: d.text, server: s.run.caps.enc, client: l.enc}}
 			method, params, err := build(q)
-			if err != nil {
+			if err != nil || method == "" {
 				return err
 			}
 			q.await, err = q.r.rpc.beginCall(ctx, method, params)
@@ -412,10 +430,7 @@ func (m *Manager) Definition(ctx context.Context, req *nodev1.DefinitionRequest)
 		if !q.r.caps.definition {
 			return "", nil, unanswerable(q, "跳到定义")
 		}
-		q.open = make(map[string]string, len(q.d.space.docs))
-		for p, d := range q.d.space.docs {
-			q.open[p] = d.text
-		}
+		q.texts = openTexts(q.d.space)
 		pos, err := q.at(req.Position)
 		return "textDocument/definition", map[string]any{"textDocument": textDocument(q.d), "position": pos}, err
 	})
@@ -432,7 +447,7 @@ func (m *Manager) Definition(ctx context.Context, req *nodev1.DefinitionRequest)
 	}
 	res := &nodev1.DefinitionResponse{}
 	for _, t := range targets {
-		loc, err := q.place(t)
+		loc, _, err := q.place(t)
 		if err != nil {
 			// Only files can be opened: a location in a server's own scheme
 			// (jdt://) or a file gone since is left out.
@@ -485,20 +500,23 @@ func decodeDefinition(raw json.RawMessage) ([]definitionTarget, error) {
 }
 
 // place is a definition target as the client names it, with its range in
-// the target's text: the open document's, else the file's on disk.
-func (q *question) place(t definitionTarget) (*nodev1.Location, error) {
+// the target's text: the open document's, else the file's on disk, read
+// once; and that text.
+func (q *question) place(t definitionTarget) (*nodev1.Location, string, error) {
 	abs, err := uriPath(t.uri)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	p := q.d.space.rel(abs)
-	text, ok := q.open[p]
+	ft, ok := q.texts[p]
 	if !ok {
-		if text, err = readDisk(abs); err != nil {
-			return nil, err
-		}
+		ft.text, ft.err = readDisk(abs)
+		q.texts[p] = ft
+	}
+	if ft.err != nil {
+		return nil, "", ft.err
 	}
 	v := q.view
-	v.text = text
-	return &nodev1.Location{Path: p, Range: v.rng(t.span)}, nil
+	v.text = ft.text
+	return &nodev1.Location{Path: p, Range: v.rng(t.span)}, ft.text, nil
 }

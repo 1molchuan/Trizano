@@ -20,14 +20,21 @@ const workspaceFolderPlaceholder = "${workspaceFolder}"
 
 type initializeResult struct {
 	Capabilities struct {
-		PositionEncoding   PosEncoding     `json:"positionEncoding"`
-		TextDocumentSync   json.RawMessage `json:"textDocumentSync"`
-		CompletionProvider json.RawMessage `json:"completionProvider"`
-		HoverProvider      json.RawMessage `json:"hoverProvider"`
-		DefinitionProvider json.RawMessage `json:"definitionProvider"`
-		DiagnosticProvider json.RawMessage `json:"diagnosticProvider"`
-		SymbolProvider     json.RawMessage `json:"documentSymbolProvider"`
-		CodeActionProvider json.RawMessage `json:"codeActionProvider"`
+		PositionEncoding    PosEncoding     `json:"positionEncoding"`
+		TextDocumentSync    json.RawMessage `json:"textDocumentSync"`
+		CompletionProvider  json.RawMessage `json:"completionProvider"`
+		HoverProvider       json.RawMessage `json:"hoverProvider"`
+		DefinitionProvider  json.RawMessage `json:"definitionProvider"`
+		DiagnosticProvider  json.RawMessage `json:"diagnosticProvider"`
+		SymbolProvider      json.RawMessage `json:"documentSymbolProvider"`
+		CodeActionProvider  json.RawMessage `json:"codeActionProvider"`
+		RenameProvider      json.RawMessage `json:"renameProvider"`
+		ReferencesProvider  json.RawMessage `json:"referencesProvider"`
+		ImplProvider        json.RawMessage `json:"implementationProvider"`
+		TypeDefProvider     json.RawMessage `json:"typeDefinitionProvider"`
+		SignatureProvider   json.RawMessage `json:"signatureHelpProvider"`
+		FormatProvider      json.RawMessage `json:"documentFormattingProvider"`
+		RangeFormatProvider json.RawMessage `json:"documentRangeFormattingProvider"`
 	} `json:"capabilities"`
 	ServerInfo serverInfo `json:"serverInfo"`
 }
@@ -68,6 +75,16 @@ type capabilities struct {
 	// resolveAction whether it fills actions in on codeAction/resolve.
 	actionKinds   []string
 	resolveAction bool
+	// rename, and prepareRename whether it says ahead what a rename takes.
+	rename, prepareRename bool
+	references            bool
+	implementation        bool
+	typeDefinition        bool
+	signatures            bool
+	// sigTriggers and sigRetriggers are the characters after which it
+	// helps with signatures as one types, and again while they show.
+	sigTriggers, sigRetriggers  []string
+	formatting, rangeFormatting bool
 }
 
 // decodeCapabilities reads the server's initialize result, which is
@@ -111,6 +128,30 @@ func decodeCapabilities(result initializeResult) (capabilities, error) {
 		}
 		caps.actionKinds, caps.resolveAction = opts.Kinds, opts.Resolve
 	}
+	if caps.rename = providerEnabled(c.RenameProvider); caps.rename && bytes.HasPrefix(bytes.TrimSpace(c.RenameProvider), []byte("{")) {
+		var opts struct {
+			Prepare bool `json:"prepareProvider"`
+		}
+		if err := json.Unmarshal(c.RenameProvider, &opts); err != nil {
+			return caps, fmt.Errorf("decode renameProvider: %w", err)
+		}
+		caps.prepareRename = opts.Prepare
+	}
+	caps.references = providerEnabled(c.ReferencesProvider)
+	caps.implementation = providerEnabled(c.ImplProvider)
+	caps.typeDefinition = providerEnabled(c.TypeDefProvider)
+	if caps.signatures = providerEnabled(c.SignatureProvider); caps.signatures && bytes.HasPrefix(bytes.TrimSpace(c.SignatureProvider), []byte("{")) {
+		var opts struct {
+			Triggers   []string `json:"triggerCharacters"`
+			Retriggers []string `json:"retriggerCharacters"`
+		}
+		if err := json.Unmarshal(c.SignatureProvider, &opts); err != nil {
+			return caps, fmt.Errorf("decode signatureHelpProvider: %w", err)
+		}
+		caps.sigTriggers, caps.sigRetriggers = opts.Triggers, opts.Retriggers
+	}
+	caps.formatting = providerEnabled(c.FormatProvider)
+	caps.rangeFormatting = providerEnabled(c.RangeFormatProvider)
 	caps.pull, caps.pullID, caps.pullAcross, err = decodeDiagnosticProvider(c.DiagnosticProvider)
 	return caps, err
 }
@@ -170,6 +211,22 @@ func initializeParams(root string, options json.RawMessage) (map[string]any, err
 					"dataSupport":        true,
 					"resolveSupport":     map[string]any{"properties": []string{"edit"}},
 				},
+				// A server that cannot say what a rename takes may answer
+				// defaultBehavior: the identifier at the position.
+				"rename":         map[string]any{"prepareSupport": true, "prepareSupportDefaultBehavior": 1},
+				"references":     map[string]any{},
+				"implementation": map[string]any{"linkSupport": true},
+				"typeDefinition": map[string]any{"linkSupport": true},
+				"signatureHelp": map[string]any{
+					"contextSupport": true,
+					"signatureInformation": map[string]any{
+						"documentationFormat":    []string{"markdown", "plaintext"},
+						"parameterInformation":   map[string]any{"labelOffsetSupport": true},
+						"activeParameterSupport": true,
+					},
+				},
+				"formatting":      map[string]any{},
+				"rangeFormatting": map[string]any{},
 			},
 		},
 	}
