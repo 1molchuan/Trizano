@@ -35,6 +35,8 @@ type initializeResult struct {
 		SignatureProvider   json.RawMessage `json:"signatureHelpProvider"`
 		FormatProvider      json.RawMessage `json:"documentFormattingProvider"`
 		RangeFormatProvider json.RawMessage `json:"documentRangeFormattingProvider"`
+		InlayHintProvider   json.RawMessage `json:"inlayHintProvider"`
+		WorkspaceSymbols    json.RawMessage `json:"workspaceSymbolProvider"`
 	} `json:"capabilities"`
 	ServerInfo serverInfo `json:"serverInfo"`
 }
@@ -83,8 +85,9 @@ type capabilities struct {
 	signatures            bool
 	// sigTriggers and sigRetriggers are the characters after which it
 	// helps with signatures as one types, and again while they show.
-	sigTriggers, sigRetriggers  []string
-	formatting, rangeFormatting bool
+	sigTriggers, sigRetriggers   []string
+	formatting, rangeFormatting  bool
+	inlayHints, workspaceSymbols bool
 }
 
 // decodeCapabilities reads the server's initialize result, which is
@@ -152,6 +155,8 @@ func decodeCapabilities(result initializeResult) (capabilities, error) {
 	}
 	caps.formatting = providerEnabled(c.FormatProvider)
 	caps.rangeFormatting = providerEnabled(c.RangeFormatProvider)
+	caps.inlayHints = providerEnabled(c.InlayHintProvider)
+	caps.workspaceSymbols = providerEnabled(c.WorkspaceSymbols)
 	caps.pull, caps.pullID, caps.pullAcross, err = decodeDiagnosticProvider(c.DiagnosticProvider)
 	return caps, err
 }
@@ -179,6 +184,7 @@ func initializeParams(root string, options json.RawMessage) (map[string]any, err
 				"applyEdit":      true,
 				"workspaceEdit":  map[string]any{"documentChanges": true},
 				"executeCommand": map[string]any{},
+				"symbol":         map[string]any{"symbolKind": map[string]any{"valueSet": symbolKinds}},
 			},
 			"window": map[string]any{"workDoneProgress": true},
 			"textDocument": map[string]any{
@@ -227,6 +233,9 @@ func initializeParams(root string, options json.RawMessage) (map[string]any, err
 				},
 				"formatting":      map[string]any{},
 				"rangeFormatting": map[string]any{},
+				// Hints come whole: no resolving their tooltips or the places
+				// their parts name.
+				"inlayHint": map[string]any{},
 			},
 		},
 	}

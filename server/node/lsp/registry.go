@@ -53,6 +53,9 @@ func builtinSpecs(goos string) []ServerSpec {
 			Name: "gopls", Languages: []string{"go"}, Command: "gopls",
 			RootMarkers: []string{"go.mod"}, InstallHint: "go install golang.org/x/tools/gopls@latest",
 			FileTypes: map[string]string{".go": "go"},
+			// gopls reads its initialization options as settings, under those
+			// of workspace/configuration.
+			InitOptions: hintsOfGopls,
 		},
 		{
 			Name: "typescript-language-server", Languages: []string{"typescript", "typescriptreact", "javascript", "javascriptreact"},
@@ -63,6 +66,7 @@ func builtinSpecs(goos string) []ServerSpec {
 				".tsx": "typescriptreact", ".jsx": "javascriptreact",
 				".js": "javascript", ".mjs": "javascript", ".cjs": "javascript",
 			},
+			Settings: hintsOfTypeScript,
 		},
 		{
 			Name: "pyright", Languages: []string{"python"}, Command: "pyright-langserver", Args: []string{"--stdio"},
@@ -83,6 +87,27 @@ func builtinSpecs(goos string) []ServerSpec {
 		},
 	}
 }
+
+// The settings that have a server give inlay hints, which some give only
+// when asked to: they cost nothing until a client asks for hints. A server
+// the node's settings give settings or initialization options of their own
+// takes those instead. rust-analyzer and clangd give hints unasked.
+var (
+	// hintsOfGopls are gopls's hints but those of the types of composite
+	// literals, which write out whole anonymous struct types, and of the
+	// errors calls ignore, a comment after each.
+	hintsOfGopls = json.RawMessage(`{"hints":{"parameterNames":true,"assignVariableTypes":true,"rangeVariableTypes":true,` +
+		`"compositeLiteralFields":true,"constantValues":true,"functionTypeParameters":true}}`)
+	// hintsOfTypeScript name the parameters of literal arguments that are
+	// not named alike, and give the types the code leaves out.
+	hintsOfTypeScript = func() json.RawMessage {
+		hints := `{"inlayHints":{"includeInlayParameterNameHints":"literals","includeInlayParameterNameHintsWhenArgumentMatchesName":false,` +
+			`"includeInlayFunctionParameterTypeHints":true,"includeInlayVariableTypeHints":true,"includeInlayVariableTypeHintsWhenTypeMatchesName":false,` +
+			`"includeInlayPropertyDeclarationTypeHints":true,"includeInlayFunctionLikeReturnTypeHints":true,"includeInlayEnumMemberValueHints":true}}`
+		return json.RawMessage(`{"typescript":` + hints + `,"javascript":` + hints + `}`)
+	}()
+	hintsOfLua = json.RawMessage(`{"Lua":{"hint":{"enable":true}}}`)
+)
 
 func clangdInstallHint(goos string) string {
 	switch goos {

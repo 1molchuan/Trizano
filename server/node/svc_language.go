@@ -111,3 +111,11 @@ func (s languageService) Formatting(ctx context.Context, req *nodev1.FormattingR
 func (s languageService) RangeFormatting(ctx context.Context, req *nodev1.RangeFormattingRequest) (*nodev1.RangeFormattingResponse, error) {
 	return s.n.languages.RangeFormatting(ctx, req)
 }
+
+func (s languageService) InlayHints(ctx context.Context, req *nodev1.InlayHintsRequest) (*nodev1.InlayHintsResponse, error) {
+	return s.n.languages.InlayHints(ctx, req)
+}
+
+func (s languageService) WorkspaceSymbols(ctx context.Context, req *nodev1.WorkspaceSymbolsRequest) (*nodev1.WorkspaceSymbolsResponse, error) {
+	return s.n.languages.WorkspaceSymbols(ctx, req)
+}

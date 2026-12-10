@@ -129,6 +129,7 @@ func presets(goos string) []ServerSpec {
 				Name: "lua-language-server", Command: "lua-language-server", Languages: []string{"lua"},
 				FileTypes:   map[string]string{".lua": "lua"},
 				RootMarkers: []string{".luarc.json", ".luarc.jsonc"},
+				Settings:    hintsOfLua,
 			},
 			macOS: "brew install lua-language-server", linux: "brew install lua-language-server", windows: "scoop install lua-language-server",
 		},
