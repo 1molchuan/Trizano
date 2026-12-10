@@ -154,6 +154,7 @@ func (d disk) children(node, workspace, dir string) (entries []*nodev1.FileInfo,
 
 // ListDirectory lists a folder of the workspace.
 func (f files) ListDirectory(_ context.Context, req *nodev1.ListDirectoryRequest) (*nodev1.ListDirectoryResponse, error) {
+	f.a.disk.log("ListDirectory " + req.GetPath())
 	entries, found := f.a.disk.children(f.n.ID, req.GetWorkspace(), req.GetPath())
 	if !found {
 		return nil, connect.NewError(connect.CodeNotFound, "没有这个目录："+req.GetPath())

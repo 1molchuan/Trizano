@@ -40,6 +40,8 @@ type disk struct {
 	encodings map[fileKey]*encoded
 	// ops is the state of renaming, moving, copying and deleting (fileops.go).
 	ops *fileOps
+	// asked is what the file services were asked (stat.go).
+	asked *fileLog
 }
 
 // encoded is how a sample file is on disk: the encoding it is in, and whether
@@ -159,7 +161,7 @@ func newDisk() disk {
 			ws("logs/huge.log"): strings.Repeat("2026-12-08T10:00:00Z info a line of the log, again and again\n", readLimit/60+100),
 		},
 		bases: map[fileKey]baseline{ws("src/server.go"): {serverBase, true}, ws("src/feature.go"): {}},
-		revs:  map[[2]string]uint64{}, encodings: map[fileKey]*encoded{}, ops: &fileOps{},
+		revs:  map[[2]string]uint64{}, encodings: map[fileKey]*encoded{}, ops: &fileOps{}, asked: &fileLog{},
 	}
 	for p, f := range encodedFiles {
 		d.texts[ws(p)], d.encodings[ws(p)] = f.text, &f.encoded
@@ -199,6 +201,7 @@ func File(act state.Actions, node, workspace, path string) (string, bool) {
 func (f files) key(workspace, path string) fileKey { return fileKey{f.n.ID, workspace, path} }
 
 func (f files) ReadFile(_ context.Context, req *nodev1.ReadFileRequest) (*nodev1.ReadFileResponse, error) {
+	f.a.disk.log("ReadFile " + req.GetPath())
 	text, ok := f.a.disk.texts[f.key(req.GetWorkspace(), req.GetPath())]
 	switch {
 	case !ok:
