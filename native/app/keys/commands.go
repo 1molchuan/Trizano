@@ -122,6 +122,8 @@ func IdeCommands(ctx IdeContext) []IdeCommand {
 		{ID: "edit.find", Menu: "edit", Group: 2, Title: "查找", Keys: KeysOf("editor.find"), Keywords: []string{"find", "搜索"}, Disabled: noEditor, Run: editor("actions.find")},
 		{ID: "edit.replace", Menu: "edit", Group: 2, Title: "替换", Keys: KeysOf("editor.findReplace"), Keywords: []string{"replace"}, Disabled: noEditor, Run: editor("editor.action.startFindReplaceAction")},
 
+		{ID: "edit.convertIndentToSpaces", Menu: "edit", Group: 6, Title: "将缩进转换为空格", Keys: KeysOf(ConvertIndentToSpaces), Keywords: []string{"convert indentation", "indent", "tab", "制表符", "缩进"}, Disabled: noEditor, Run: func() { Run(ConvertIndentToSpaces) }},
+		{ID: "edit.convertIndentToTabs", Menu: "edit", Group: 6, Title: "将缩进转换为制表符", Keys: KeysOf(ConvertIndentToTabs), Keywords: []string{"convert indentation", "indent", "space", "空格", "缩进"}, Disabled: noEditor, Run: func() { Run(ConvertIndentToTabs) }},
 		{ID: "edit.restoreDiscarded", Menu: "edit", Group: 3, Title: "恢复已丢弃的文件…", Keywords: []string{"discard", "restore", "git", "撤销丢弃", "找回", "备份"}, Disabled: noWorkspace, Run: a.RestoreDiscarded},
 
 		{ID: "selection.selectAll", Menu: "selection", Group: 1, Title: "全选", Keys: KeysOf("editor.selectAll"), Disabled: noEditor, Run: editor("editor.action.selectAll")},
@@ -140,6 +142,9 @@ func IdeCommands(ctx IdeContext) []IdeCommand {
 		{ID: "view.aux", Menu: "view", Group: 3, Title: "对话面板", Keys: KeysOf(PaneToggleArea), Checked: ctx.Aux, Disabled: noWorkspace, Run: a.ToggleAux},
 		{ID: "view.wordWrap", Menu: "view", Group: 4, Title: "自动换行", Keywords: []string{"wrap"}, Checked: ctx.CodeWrap, Run: a.ToggleCodeWrap},
 		{ID: "view.minimap", Menu: "view", Group: 4, Title: "小地图", Keywords: []string{"minimap"}, Checked: ctx.Minimap, Run: a.ToggleMinimap},
+		{ID: "view.zoomIn", Menu: "view", Group: 5, Title: "放大界面", Keys: KeysOf(ZoomIn), Keywords: []string{"zoom in", "缩放", "字号"}, Run: func() { Run(ZoomIn) }},
+		{ID: "view.zoomOut", Menu: "view", Group: 5, Title: "缩小界面", Keys: KeysOf(ZoomOut), Keywords: []string{"zoom out", "缩放", "字号"}, Run: func() { Run(ZoomOut) }},
+		{ID: "view.zoomReset", Menu: "view", Group: 5, Title: "重置界面缩放", Keys: KeysOf(ZoomReset), Keywords: []string{"zoom reset", "缩放", "字号"}, Run: func() { Run(ZoomReset) }},
 		{ID: "view.markdownPreview", Menu: "view", Group: 4, Title: "切换 Markdown 预览", Keywords: []string{"markdown", "preview", "渲染", "源码"}, Disabled: !ctx.IsMarkdown, Run: a.ToggleMarkdownPreview},
 
 		{ID: "go.back", Menu: "go", Group: 1, Title: "返回", Keys: KeysOf(NavBack), Keywords: []string{"后退", "back"}, Disabled: noWorkspace || !ctx.CanBack, Run: a.NavBack},
