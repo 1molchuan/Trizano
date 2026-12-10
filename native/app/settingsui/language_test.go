@@ -37,3 +37,23 @@ func TestLanguageServiceRows(t *testing.T) {
 		t.Error("the switch left the language services on")
 	}
 }
+
+// TestInlayHintsRowIsFound: the search finds the row of the inlay hints,
+// which opens its section and lights it; it starts off.
+func TestInlayHintsRowIsFound(t *testing.T) {
+	e := window(t, 1200, 900, "/?settings=general")
+	e.typeIn("搜索设置", "内联提示")
+	e.click("显示内联提示")
+	e.at("/?row=editor-inlay-hints&settings=ide")
+	e.has("收起 语言服务", "显示内联提示")
+	if _, ok := e.tt.NextTimer(); !ok {
+		t.Error("the row is not lit")
+	}
+	if e.set.EditorInlayHints.Peek() {
+		t.Error("the hints start on")
+	}
+	e.press(ui.RoleSwitch, "显示内联提示")
+	if !e.set.EditorInlayHints.Peek() {
+		t.Error("the switch left the hints off")
+	}
+}

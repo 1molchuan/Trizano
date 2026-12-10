@@ -38,3 +38,18 @@ func ShownHint(a *Actions) (label, bold string) {
 	}
 	return label, bold
 }
+
+// ShownInlays are the inlays the plain editor the handle shows was given
+// last: the texts of the hints by their offsets, and the text at the end of
+// the caret's line, "" for none.
+func ShownInlays(h *Handle) (hints map[int]string, end string) {
+	hints = map[int]string{}
+	for _, in := range h.curVim.v.ends.set {
+		if in.Trailing {
+			end = in.Text
+		} else {
+			hints[in.Offset] = in.Text
+		}
+	}
+	return hints, end
+}
