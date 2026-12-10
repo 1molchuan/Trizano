@@ -73,7 +73,7 @@ func (p *page) builtinEditor() {
 	set := p.set
 	p.foldSection(foldSection{
 		id: "ide-editor", title: "内置编辑器", desc: "缩进、小地图、粘性滚动、Vim 模式、关闭未保存的标签和图片预览",
-		rows: []string{"editor-tab-size", "editor-insert-spaces", "editor-detect-indent", "editor-new-file-eol", "editor-minimap", "editor-sticky-scroll", "editor-blame", "editor-vim", "editor-change-marks", "ide-close-unsaved", "ide-preview-image-side"},
+		rows: []string{"editor-tab-size", "editor-insert-spaces", "editor-detect-indent", "editor-new-file-eol", "editor-minimap", "editor-sticky-scroll", "editor-blame", "editor-vim", "editor-change-marks", "ide-close-unsaved", "ide-preview-image-side", "ide-markdown-width"},
 		body: func() {
 			p.numberRow("editor-tab-size", "缩进宽度", "每个制表位对应的空格数，1 到 16。文件已有缩进时按文件自己的来，这里只在看不出来时生效。", set.EditorTabSize)
 			p.switchRow("editor-insert-spaces", "使用空格缩进", "按 Tab 键时插入空格，关闭则插入制表符。同样只在看不出文件用哪种缩进时生效。", set.EditorInsertSpaces)
@@ -86,7 +86,58 @@ func (p *page) builtinEditor() {
 			p.switchRow("editor-change-marks", "行号旁的改动标记", "在行号旁用色条标出相对暂存区新增、修改和删除的行。", set.EditorChangeMarks)
 			selectRow(p, "ide-close-unsaved", "关闭未保存的标签时", "关闭有未保存修改的标签时先询问，或直接保存、直接放弃；退出应用和关闭网页时始终询问。", set.IDECloseUnsaved, "询问", "直接保存", "直接放弃")
 			selectRow(p, "ide-preview-image-side", "图片预览的最大边长", "放大查看时，长边超过它的图缩小后显示，并标出原图尺寸；不限制则按原图解码，大图占内存很多。对之后打开的图生效。", set.IDEPreviewImageSide, "2048 像素", "4096 像素", "8192 像素", "不限制")
+			p.markdownWidthRow()
 		}})
+}
+
+// markdownModerate is the width of a Markdown preview that is neither the
+// pane's nor one asked for: what it has always been.
+const markdownModerate = 720
+
+// markdownCustom is the width a custom one starts from, wider than a
+// moderate one by a fifth.
+const markdownCustom = 880
+
+// previewMode is how wide a Markdown preview is, by what its width says.
+type previewMode string
+
+const (
+	previewModerate previewMode = "moderate"
+	previewFull     previewMode = "full"
+	previewCustom   previewMode = "custom"
+)
+
+// markdownWidthRow is the row of how wide a file's Markdown preview is: its
+// readable width, the pane's, or a number of pixels, which is asked for
+// beside the choice only while it is the one made.
+func (p *page) markdownWidthRow() {
+	st := p.set.IDEMarkdownWidth
+	custom := ui.NewSignal(false)
+	p.row(row{id: "ide-markdown-width", title: "Markdown 预览宽度", desc: "文件的 Markdown 预览有多宽，对话里的消息不受影响。适中是 720 像素；窗格比设定的窄时按窗格的宽度。", setting: dev(p, st), control: func() {
+		mode := bridge(func() previewMode {
+			switch w := st.Get(); {
+			case custom.Get() && w != 0:
+				return previewCustom
+			case w == 0:
+				return previewFull
+			case w == markdownModerate:
+				return previewModerate
+			}
+			return previewCustom
+		}, func(m previewMode) {
+			custom.Set(m == previewCustom)
+			switch {
+			case m == previewFull:
+				st.Set(0)
+			case m == previewModerate:
+				st.Set(markdownModerate)
+			case st.Peek() == 0 || st.Peek() == markdownModerate:
+				st.Set(markdownCustom)
+			}
+		})
+		ui.Show(func() bool { return mode.Get() == previewCustom }, func() { number(st, 240, st.Max, "预览宽度（像素）") })
+		selectOf(p.shell, mode, choices([]previewMode{previewModerate, previewFull, previewCustom}, "适中", "全宽", "自定义"), "Markdown 预览宽度")
+	}})
 }
 
 // editorDisplay is the section of how the editor shows its text: all device

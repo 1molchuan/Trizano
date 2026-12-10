@@ -1032,3 +1032,25 @@ func TestTaskBoxesOfAFileUnderReviewAreNotControls(t *testing.T) {
 		t.Fatal("a box under review wrote into the file")
 	}
 }
+
+func TestMarkdownPreviewWidth(t *testing.T) {
+	r := newRig(t, 1600, 800)
+	t.Cleanup(func() { r.set.IDEMarkdownWidth.Set(r.set.IDEMarkdownWidth.Default()) })
+	long := strings.TrimSpace(strings.Repeat("width ", 400))
+	fixture.SetFile(r.act, "mac-mini", "workspaces/trizano", "WIDE.md", long+"\n")
+	r.open("WIDE.md")
+	// The text fills its box, which is the setting's width less the padding.
+	for _, c := range []struct {
+		name  string
+		width int
+		min   float32
+		max   float32
+	}{{"moderate", 720, 600, 720}, {"custom", 1000, 900, 1000}, {"full", 0, 1100, 1600}} {
+		r.set.IDEMarkdownWidth.Set(c.width)
+		r.settle()
+		box, ok := r.tt.Find(long)
+		if !ok || box.W < c.min || box.W > c.max {
+			t.Errorf("%s: text %v wide, want %v to %v", c.name, box.W, c.min, c.max)
+		}
+	}
+}

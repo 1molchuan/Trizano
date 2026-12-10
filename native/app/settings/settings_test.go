@@ -32,7 +32,7 @@ func local(st *store.Store) string {
 
 // defaults is every setting with the default of lib/settings.ts, as JSON; but
 // editorBlame, editorChangeMarks, editorLanguageServices, formatOnSave, ideCloseUnsaved,
-// ideConfirmFileDelete, idePreviewImageSide, terminalFollowTitle, keybindings and the editor's display
+// ideConfirmFileDelete, idePreviewImageSide, terminalFollowTitle, ideMarkdownWidth, keybindings and the editor's display
 // settings (editorLineNumbers to editorNewFileEOL, trimOnSave, finalNewlineOnSave),
 // which the web has not.
 var defaults = map[string]string{
@@ -49,7 +49,7 @@ var defaults = map[string]string{
 	"editorScrollPastEnd": `false`, "editorIndentGuides": `true`, "editorDetectIndent": `true`, "editorNewFileEOL": `"\n"`,
 	"trimOnSave": `false`, "finalNewlineOnSave": `false`, "ideActivityBarLocation": `"top"`, "ideSideBarLocation": `"left"`,
 	"ideStatusBarVisible": `true`, "ideMenuBarVisibility": `"classic"`, "ideAuxDefaultVisible": `true`,
-	"idePanelDefaultVisible": `false`, "ideCloseUnsaved": `"ask"`, "ideConfirmFileDelete": `true`, "idePreviewImageSide": `4096`, "editor": `"vscode"`, "editorHosts": `{}`,
+	"idePanelDefaultVisible": `false`, "ideCloseUnsaved": `"ask"`, "ideConfirmFileDelete": `true`, "idePreviewImageSide": `4096`, "ideMarkdownWidth": `720`, "editor": `"vscode"`, "editorHosts": `{}`,
 	"keybindings": `[]`,
 }
 
