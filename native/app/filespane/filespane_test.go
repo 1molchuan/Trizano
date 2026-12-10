@@ -966,3 +966,22 @@ func TestOpenForTheIDEPanel(t *testing.T) {
 		t.Fatalf("files %+v", f)
 	}
 }
+
+func TestOpenInTerminal(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	r.click("src")
+	// A folder opens its own, a file the folder it is in, the tree's top the workspace's.
+	for _, c := range []struct{ row, dir string }{{"docs", "docs"}, {"main.go", "src"}, {"README.md", ""}} {
+		if err := r.tt.RightClick(c.row); err != nil {
+			t.Fatal(err)
+		}
+		r.click("在终端中打开")
+		shown := r.ps.Terminal(trizanoWs)
+		if shown == "" || r.ps.CurrentPane(scopeOf(s1)) != layout.Terminal || fixture.StartedIn(r.act, shown) != c.dir {
+			t.Fatalf("%s: terminal %q started in %q, pane %q", c.row, shown, fixture.StartedIn(r.act, shown), r.ps.CurrentPane(scopeOf(s1)))
+		}
+		r.ps.Open(scopeOf(s1), layout.Files)
+		r.settle()
+	}
+}

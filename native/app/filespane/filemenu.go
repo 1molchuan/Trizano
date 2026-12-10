@@ -1,6 +1,7 @@
 package filespane
 
 import (
+	"context"
 	"strconv"
 
 	s "github.com/egoist/mygo/style"
@@ -10,7 +11,9 @@ import (
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/toast"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 func itoa(n int) string { return strconv.Itoa(n) }
@@ -87,6 +90,11 @@ func (pn *pane) fileItems(m *ui.MenuParts, path string, directory bool, upload f
 			menuItem(m, icon.AppWindow, "打开方式…").OnClick(func() { pn.openLocally(path, "openWith") })
 		}
 	}
+	in := path
+	if !directory {
+		in = dirName(path)
+	}
+	menuItem(m, icon.SquareTerminal, "在终端中打开").OnClick(func() { pn.openInTerminal(in) })
 	menuItem(m, icon.Copy, "复制路径").OnClick(func() { pn.f.copyPath(abs, "已复制路径") })
 	if path != "" {
 		menuItem(m, icon.ClipboardCopy, "复制相对路径").OnClick(func() { pn.f.copyPath(path, "已复制相对路径") })
@@ -114,4 +122,25 @@ func (pn *pane) openLocally(path, action string) {
 	}
 	ws := pn.p.Workspace.Peek()
 	openLocal(pn.f, node, pn.node, ws, path, action)
+}
+
+// openInTerminal opens a terminal of the workspace in dir, a folder of it
+// ("" for its top), and shows it.
+func (pn *pane) openInTerminal(dir string) {
+	var res *nodev1.CreateTerminalResponse
+	pn.scope.Do(func(ctx context.Context) (err error) {
+		res, err = pn.p.Act.Node(pn.node).Terminals.CreateTerminal(ctx, &nodev1.CreateTerminalRequest{
+			Workspace: pn.p.Workspace.Peek().GetName(), Directory: dir, Shell: pn.ps.TerminalShell(pn.node), Docked: true})
+		return err
+	}, func(err error) {
+		if err != nil {
+			toast.Show(pn.c, toast.Toast{Title: "无法新建终端", Description: toast.Message(err), Tone: toast.Error})
+			return
+		}
+		if pn.ide {
+			pn.showTerminal(res.GetTerminal().GetName())
+			return
+		}
+		pn.ps.OpenTerminal(pn.at(), pn.wsKey, res.GetTerminal().GetName())
+	})
 }
