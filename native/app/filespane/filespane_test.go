@@ -77,6 +77,9 @@ package filespane
 //     the way out, as a PDF does (TestDocxWithoutWebView).
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"strings"
 	"testing"
@@ -983,5 +986,49 @@ func TestOpenInTerminal(t *testing.T) {
 		}
 		r.ps.Open(scopeOf(s1), layout.Files)
 		r.settle()
+	}
+}
+
+const tasksMd = "# Todo\n\n- [ ] milk\n- [x] eggs\n\n```\n- [ ] in code\n```\n"
+
+func TestTaskBoxesOfThePreviewEditTheFile(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	fixture.SetFile(r.act, "mac-mini", "workspaces/trizano", "TODO.md", tasksMd)
+	r.open("TODO.md")
+	r.has("milk", true)
+	r.click("milk")
+	r.click("eggs")
+	want := "# Todo\n\n- [x] milk\n- [ ] eggs\n\n```\n- [ ] in code\n```\n"
+	text, dirty := editor.For(r.m).DirtyText(trizanoWs, "TODO.md")
+	if !dirty || text != want || r.onDisk("TODO.md") != tasksMd {
+		t.Fatalf("buffer %q dirty %v, disk %q", text, dirty, r.onDisk("TODO.md"))
+	}
+	// The preview shows the edit, which a file a person typed in is as unsaved as.
+	if f := r.files(); f.Active != "TODO.md" {
+		t.Fatalf("files %+v", f)
+	}
+	r.click("milk")
+	if text, _ := editor.For(r.m).DirtyText(trizanoWs, "TODO.md"); !strings.Contains(text, "- [ ] milk") {
+		t.Fatalf("unchecking: %q", text)
+	}
+}
+
+func TestTaskBoxesOfAFileUnderReviewAreNotControls(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	// The agent changed the file: its baseline is what the file was.
+	fixture.SetFile(r.act, "mac-mini", "workspaces/trizano", "README.md", tasksMd)
+	sum := sha256.Sum256([]byte(tasksMd))
+	_, err := r.act.Node("mac-mini").Review.SetReviewBase(context.Background(), &nodev1.SetReviewBaseRequest{
+		Workspace: "workspaces/trizano", Path: "README.md", BaseText: "- [ ] old\n", ExpectedBaseSha256: hex.EncodeToString(sum[:])})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.open("README.md")
+	r.ps.SetMarkdownMode(trizanoWs, "README.md", layout.MarkdownRender)
+	r.settle()
+	r.has("milk", true)
+	r.click("milk")
+	if _, dirty := editor.For(r.m).DirtyText(trizanoWs, "README.md"); dirty || r.onDisk("README.md") != tasksMd {
+		t.Fatal("a box under review wrote into the file")
 	}
 }
