@@ -98,8 +98,9 @@ type Tab struct {
 	OnReveal   func()
 }
 
-// Reveal is a line to reveal and the nonce of the ask.
-type Reveal struct{ Line, Nonce int }
+// Reveal is a line to reveal and the nonce of the ask; Col and End, when End
+// is not 0, are the byte columns of the text on the line to select.
+type Reveal struct{ Line, Nonce, Col, End int }
 
 // Quote is lines picked to quote, from 1, both included.
 type Quote struct {

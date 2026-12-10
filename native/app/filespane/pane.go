@@ -136,7 +136,10 @@ func (f *Files) newPane(p panes.Props) *pane {
 	pn.side = ui.NewMemo(func() layout.TreeSide { return files().TreeSide })
 	pn.treeW = ui.NewMemo(func() float64 { return files().TreeWidth })
 	pn.external = ui.NewMemo(func() bool { return IsExternal(pn.active.Get()) })
-	pn.reveal = ui.NewMemoFunc(func() editor.Reveal { f := files(); return editor.Reveal{Line: f.Line, Nonce: f.LineNonce} }, func(a, b editor.Reveal) bool { return a == b })
+	pn.reveal = ui.NewMemoFunc(func() editor.Reveal {
+		f := files()
+		return editor.Reveal{Line: f.Line, Nonce: f.LineNonce, Col: f.Col, End: f.EndCol}
+	}, func(a, b editor.Reveal) bool { return a == b })
 	pn.hunk = ui.NewMemo(func() int { return files().HunkNonce })
 	pn.phone = ui.NewMemo(func() bool { return pn.c.Size().Get().Width < panes.PhoneMax })
 	pn.narrow = ui.NewMemo(func() bool { w := pn.width.Get(); return w > 0 && w < sideBySideMin })

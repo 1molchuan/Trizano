@@ -764,7 +764,15 @@ func (p *Panes) OpenFile(scope, wsKey, path string, line int) {
 
 // ShowFile makes path the workspace's file shown, at line (0 for none); in the
 // IDE window, showing another than the one shown pauses following the agent.
-func (p *Panes) ShowFile(wsKey, path string, line int) {
+func (p *Panes) ShowFile(wsKey, path string, line int) { p.show(wsKey, path, line, 0, 0) }
+
+// ShowMatch is ShowFile at line with the text from byte column col to end of
+// it selected.
+func (p *Panes) ShowMatch(wsKey, path string, line, col, end int) {
+	p.show(wsKey, path, line, col, end)
+}
+
+func (p *Panes) show(wsKey, path string, line, col, end int) {
 	if line != 0 && isMarkdown(path) {
 		p.SetMarkdownMode(wsKey, path, MarkdownSource)
 	}
@@ -775,7 +783,7 @@ func (p *Panes) ShowFile(wsKey, path string, line int) {
 	if f.Preview == path {
 		f.Preview = ""
 	}
-	f.Line = line
+	f.Line, f.Col, f.EndCol = line, col, end
 	if line != 0 {
 		f.LineNonce++
 	} else {
