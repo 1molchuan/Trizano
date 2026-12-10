@@ -22,8 +22,8 @@ option java_multiple_files = true;
 // change from another client names a base_version that is no longer current
 // and fails with FAILED_PRECONDITION; that client sends its whole text again,
 // which makes it the writer. Questions (Complete, Hover, Definition,
-// DocumentSymbols, CodeActions) name the version they are about and fail with FAILED_PRECONDITION when it is not
-// the current one. When the writer closes the document while others keep it
+// DocumentSymbols, CodeActions and those after them) name the version they
+// are about and fail with FAILED_PRECONDITION when it is not the current one. When the writer closes the document while others keep it
 // open, the language server sees the file on disk again.
 //
 // Positions are zero-based lines and characters, characters counted in the
@@ -78,6 +78,37 @@ service LanguageService {
   // create, rename or delete files is refused with FAILED_PRECONDITION
   // before anything is written; so is a list whose document changed since.
   rpc ApplyCodeAction(ApplyCodeActionRequest) returns (ApplyCodeActionResponse);
+  // What renaming the symbol at a position would rename: its range and name,
+  // or why it cannot be renamed. A server that does not say ahead has the
+  // word at the position renamed. FAILED_PRECONDITION when the server does
+  // not rename (LanguageServerStatus.rename).
+  rpc PrepareRename(PrepareRenameRequest) returns (PrepareRenameResponse);
+  // Renames the symbol at a position everywhere the server finds it. Its
+  // edits land as ApplyCodeAction's do: those of the documents the lease has
+  // open come back, the node writes the other files, skipping one changed
+  // since it read it, and an edit that would create, rename or delete files
+  // is refused with FAILED_PRECONDITION before anything is written.
+  // INVALID_ARGUMENT when the server refuses the new name; its message says
+  // why.
+  rpc Rename(RenameRequest) returns (RenameResponse);
+  // Where the symbol at a position is used, its implementations and the
+  // definition of its type: at most 500 places, in the order of their paths
+  // and positions, each with the text of its line. FAILED_PRECONDITION when
+  // the server does not answer that (LanguageServerStatus.references,
+  // .implementation, .type_definition).
+  rpc References(ReferencesRequest) returns (ReferencesResponse);
+  rpc Implementation(ImplementationRequest) returns (ImplementationResponse);
+  rpc TypeDefinition(TypeDefinitionRequest) returns (TypeDefinitionResponse);
+  // The signatures of the call a position is in, and which parameter it is
+  // at. FAILED_PRECONDITION when the server does not answer that
+  // (LanguageServerStatus.signature_help).
+  rpc SignatureHelp(SignatureHelpRequest) returns (SignatureHelpResponse);
+  // The edits that format a document, or a range of it, as its server does.
+  // The caller has the document open: the edits come back, nothing is
+  // written. FAILED_PRECONDITION when the server does not format
+  // (LanguageServerStatus.formatting, .range_formatting).
+  rpc Formatting(FormattingRequest) returns (FormattingResponse);
+  rpc RangeFormatting(RangeFormattingRequest) returns (RangeFormattingResponse);
 }
 
 // How Position.character counts.
@@ -175,6 +206,22 @@ message LanguageServerStatus {
   // The kinds of code action it says it offers, e.g. "quickfix",
   // "source.organizeImports"; empty when it did not say.
   repeated string code_action_kinds = 18;
+  // It renames symbols (PrepareRename, Rename); false on a node older than
+  // them, as are those below.
+  bool rename = 19;
+  // It answers References, Implementation and TypeDefinition.
+  bool references = 20;
+  bool implementation = 21;
+  bool type_definition = 22;
+  // It answers SignatureHelp; signature_triggers are the characters after
+  // which it is asked as one types, signature_retriggers those after which
+  // it is asked again while signatures show.
+  bool signature_help = 23;
+  repeated string signature_triggers = 24;
+  repeated string signature_retriggers = 25;
+  // It answers Formatting and RangeFormatting.
+  bool formatting = 26;
+  bool range_formatting = 27;
 }
 
 message LanguageServerProgress {
@@ -368,6 +415,10 @@ message DefinitionResponse {
 message Location {
   string path = 1;
   Range range = 2;
+  // The text of the line range starts on, without its line ending, at most
+  // its first 1000 bytes; given by References, Implementation and
+  // TypeDefinition, empty from Definition.
+  string line = 3;
 }
 
 message DocumentSymbolsRequest {
@@ -452,4 +503,136 @@ message SkippedEdit {
   string path = 1;
   // Why, in words for the user.
   string reason = 2;
+}
+
+message PrepareRenameRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Position position = 3;
+}
+
+message PrepareRenameResponse {
+  // What would be renamed, and its name now; unset when nothing can be.
+  Range range = 1;
+  string placeholder = 2;
+  // Why nothing can be renamed there, in the server's words when it gave
+  // some; empty when something can.
+  string refusal = 3;
+}
+
+message RenameRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Position position = 3;
+  string new_name = 4;
+}
+
+message RenameResponse {
+  // The edits of documents the lease has open, for the client to make.
+  repeated DocumentEdits edits = 1;
+  // The files the node wrote.
+  repeated string written = 2;
+  // The files the node left as they were, and why.
+  repeated SkippedEdit skipped = 3;
+}
+
+message ReferencesRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Position position = 3;
+  // The declaration of the symbol counts among its references.
+  bool include_declaration = 4;
+}
+
+message ReferencesResponse {
+  // Empty when nothing is found.
+  repeated Location locations = 1;
+  // The server found more than the 500 given.
+  bool more = 2;
+}
+
+message ImplementationRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Position position = 3;
+}
+
+message ImplementationResponse {
+  repeated Location locations = 1;
+  bool more = 2;
+}
+
+message TypeDefinitionRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Position position = 3;
+}
+
+message TypeDefinitionResponse {
+  repeated Location locations = 1;
+  bool more = 2;
+}
+
+message SignatureHelpRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Position position = 3;
+  // The character typed that asks; empty when the user asked, or when signatures
+  // show and the text or the caret changed (retrigger).
+  string trigger_character = 4;
+  // Signatures show already, which the server may keep to.
+  bool retrigger = 5;
+}
+
+message SignatureHelpResponse {
+  // Empty when the position is in no call the server knows.
+  repeated SignatureInformation signatures = 1;
+  // The one the server holds the call's, an index in signatures.
+  int32 active_signature = 2;
+}
+
+message SignatureInformation {
+  // e.g. "Println(a ...any) (n int, err error)".
+  string label = 1;
+  string documentation = 2;
+  // documentation is Markdown, else plain text.
+  bool markdown = 3;
+  repeated SignatureParameter parameters = 4;
+  // The parameter the position is at, an index in parameters; -1 for none.
+  int32 active_parameter = 5;
+}
+
+message SignatureParameter {
+  // Where it is in the signature's label: offsets of its start and end,
+  // counted in the encoding the lease chose.
+  int32 start = 1;
+  int32 end = 2;
+  string documentation = 3;
+  bool markdown = 4;
+}
+
+message FormattingRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  // The editor's tab size, at least 1, and whether it indents with spaces.
+  int32 tab_size = 3;
+  bool insert_spaces = 4;
+}
+
+message FormattingResponse {
+  // In the text of the request's version, in its order, none overlapping;
+  // empty when it is formatted already.
+  repeated TextEdit edits = 1;
+}
+
+message RangeFormattingRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Range range = 3;
+  int32 tab_size = 4;
+  bool insert_spaces = 5;
+}
+
+message RangeFormattingResponse {
+  repeated TextEdit edits = 1;
 }

@@ -57,6 +57,27 @@ const (
 	// LanguageServiceApplyCodeActionProcedure is the procedure name of the LanguageService's
 	// ApplyCodeAction RPC.
 	LanguageServiceApplyCodeActionProcedure = "/trizano.node.v1.LanguageService/ApplyCodeAction"
+	// LanguageServicePrepareRenameProcedure is the procedure name of the LanguageService's
+	// PrepareRename RPC.
+	LanguageServicePrepareRenameProcedure = "/trizano.node.v1.LanguageService/PrepareRename"
+	// LanguageServiceRenameProcedure is the procedure name of the LanguageService's Rename RPC.
+	LanguageServiceRenameProcedure = "/trizano.node.v1.LanguageService/Rename"
+	// LanguageServiceReferencesProcedure is the procedure name of the LanguageService's References RPC.
+	LanguageServiceReferencesProcedure = "/trizano.node.v1.LanguageService/References"
+	// LanguageServiceImplementationProcedure is the procedure name of the LanguageService's
+	// Implementation RPC.
+	LanguageServiceImplementationProcedure = "/trizano.node.v1.LanguageService/Implementation"
+	// LanguageServiceTypeDefinitionProcedure is the procedure name of the LanguageService's
+	// TypeDefinition RPC.
+	LanguageServiceTypeDefinitionProcedure = "/trizano.node.v1.LanguageService/TypeDefinition"
+	// LanguageServiceSignatureHelpProcedure is the procedure name of the LanguageService's
+	// SignatureHelp RPC.
+	LanguageServiceSignatureHelpProcedure = "/trizano.node.v1.LanguageService/SignatureHelp"
+	// LanguageServiceFormattingProcedure is the procedure name of the LanguageService's Formatting RPC.
+	LanguageServiceFormattingProcedure = "/trizano.node.v1.LanguageService/Formatting"
+	// LanguageServiceRangeFormattingProcedure is the procedure name of the LanguageService's
+	// RangeFormatting RPC.
+	LanguageServiceRangeFormattingProcedure = "/trizano.node.v1.LanguageService/RangeFormatting"
 )
 
 var (
@@ -144,6 +165,62 @@ var (
 			Procedure:  LanguageServiceApplyCodeActionProcedure,
 		}
 	})
+	languageServicePrepareRenameSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_language_proto.Services().ByName("LanguageService").Methods().ByName("PrepareRename"),
+			Procedure:  LanguageServicePrepareRenameProcedure,
+		}
+	})
+	languageServiceRenameSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_language_proto.Services().ByName("LanguageService").Methods().ByName("Rename"),
+			Procedure:  LanguageServiceRenameProcedure,
+		}
+	})
+	languageServiceReferencesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_language_proto.Services().ByName("LanguageService").Methods().ByName("References"),
+			Procedure:  LanguageServiceReferencesProcedure,
+		}
+	})
+	languageServiceImplementationSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_language_proto.Services().ByName("LanguageService").Methods().ByName("Implementation"),
+			Procedure:  LanguageServiceImplementationProcedure,
+		}
+	})
+	languageServiceTypeDefinitionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_language_proto.Services().ByName("LanguageService").Methods().ByName("TypeDefinition"),
+			Procedure:  LanguageServiceTypeDefinitionProcedure,
+		}
+	})
+	languageServiceSignatureHelpSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_language_proto.Services().ByName("LanguageService").Methods().ByName("SignatureHelp"),
+			Procedure:  LanguageServiceSignatureHelpProcedure,
+		}
+	})
+	languageServiceFormattingSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_language_proto.Services().ByName("LanguageService").Methods().ByName("Formatting"),
+			Procedure:  LanguageServiceFormattingProcedure,
+		}
+	})
+	languageServiceRangeFormattingSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_language_proto.Services().ByName("LanguageService").Methods().ByName("RangeFormatting"),
+			Procedure:  LanguageServiceRangeFormattingProcedure,
+		}
+	})
 )
 
 // LanguageServiceClient is a client for the trizano.node.v1.LanguageService service.
@@ -192,6 +269,37 @@ type LanguageServiceClient interface {
 	// create, rename or delete files is refused with FAILED_PRECONDITION
 	// before anything is written; so is a list whose document changed since.
 	ApplyCodeAction(context.Context, *v1.ApplyCodeActionRequest) (*v1.ApplyCodeActionResponse, error)
+	// What renaming the symbol at a position would rename: its range and name,
+	// or why it cannot be renamed. A server that does not say ahead has the
+	// word at the position renamed. FAILED_PRECONDITION when the server does
+	// not rename (LanguageServerStatus.rename).
+	PrepareRename(context.Context, *v1.PrepareRenameRequest) (*v1.PrepareRenameResponse, error)
+	// Renames the symbol at a position everywhere the server finds it. Its
+	// edits land as ApplyCodeAction's do: those of the documents the lease has
+	// open come back, the node writes the other files, skipping one changed
+	// since it read it, and an edit that would create, rename or delete files
+	// is refused with FAILED_PRECONDITION before anything is written.
+	// INVALID_ARGUMENT when the server refuses the new name; its message says
+	// why.
+	Rename(context.Context, *v1.RenameRequest) (*v1.RenameResponse, error)
+	// Where the symbol at a position is used, its implementations and the
+	// definition of its type: at most 500 places, in the order of their paths
+	// and positions, each with the text of its line. FAILED_PRECONDITION when
+	// the server does not answer that (LanguageServerStatus.references,
+	// .implementation, .type_definition).
+	References(context.Context, *v1.ReferencesRequest) (*v1.ReferencesResponse, error)
+	Implementation(context.Context, *v1.ImplementationRequest) (*v1.ImplementationResponse, error)
+	TypeDefinition(context.Context, *v1.TypeDefinitionRequest) (*v1.TypeDefinitionResponse, error)
+	// The signatures of the call a position is in, and which parameter it is
+	// at. FAILED_PRECONDITION when the server does not answer that
+	// (LanguageServerStatus.signature_help).
+	SignatureHelp(context.Context, *v1.SignatureHelpRequest) (*v1.SignatureHelpResponse, error)
+	// The edits that format a document, or a range of it, as its server does.
+	// The caller has the document open: the edits come back, nothing is
+	// written. FAILED_PRECONDITION when the server does not format
+	// (LanguageServerStatus.formatting, .range_formatting).
+	Formatting(context.Context, *v1.FormattingRequest) (*v1.FormattingResponse, error)
+	RangeFormatting(context.Context, *v1.RangeFormattingRequest) (*v1.RangeFormattingResponse, error)
 }
 
 // NewLanguageServiceClient constructs a client for the trizano.node.v1.LanguageService service.
@@ -267,6 +375,37 @@ type LanguageServiceHandler interface {
 	// create, rename or delete files is refused with FAILED_PRECONDITION
 	// before anything is written; so is a list whose document changed since.
 	ApplyCodeAction(context.Context, *v1.ApplyCodeActionRequest) (*v1.ApplyCodeActionResponse, error)
+	// What renaming the symbol at a position would rename: its range and name,
+	// or why it cannot be renamed. A server that does not say ahead has the
+	// word at the position renamed. FAILED_PRECONDITION when the server does
+	// not rename (LanguageServerStatus.rename).
+	PrepareRename(context.Context, *v1.PrepareRenameRequest) (*v1.PrepareRenameResponse, error)
+	// Renames the symbol at a position everywhere the server finds it. Its
+	// edits land as ApplyCodeAction's do: those of the documents the lease has
+	// open come back, the node writes the other files, skipping one changed
+	// since it read it, and an edit that would create, rename or delete files
+	// is refused with FAILED_PRECONDITION before anything is written.
+	// INVALID_ARGUMENT when the server refuses the new name; its message says
+	// why.
+	Rename(context.Context, *v1.RenameRequest) (*v1.RenameResponse, error)
+	// Where the symbol at a position is used, its implementations and the
+	// definition of its type: at most 500 places, in the order of their paths
+	// and positions, each with the text of its line. FAILED_PRECONDITION when
+	// the server does not answer that (LanguageServerStatus.references,
+	// .implementation, .type_definition).
+	References(context.Context, *v1.ReferencesRequest) (*v1.ReferencesResponse, error)
+	Implementation(context.Context, *v1.ImplementationRequest) (*v1.ImplementationResponse, error)
+	TypeDefinition(context.Context, *v1.TypeDefinitionRequest) (*v1.TypeDefinitionResponse, error)
+	// The signatures of the call a position is in, and which parameter it is
+	// at. FAILED_PRECONDITION when the server does not answer that
+	// (LanguageServerStatus.signature_help).
+	SignatureHelp(context.Context, *v1.SignatureHelpRequest) (*v1.SignatureHelpResponse, error)
+	// The edits that format a document, or a range of it, as its server does.
+	// The caller has the document open: the edits come back, nothing is
+	// written. FAILED_PRECONDITION when the server does not format
+	// (LanguageServerStatus.formatting, .range_formatting).
+	Formatting(context.Context, *v1.FormattingRequest) (*v1.FormattingResponse, error)
+	RangeFormatting(context.Context, *v1.RangeFormattingRequest) (*v1.RangeFormattingResponse, error)
 }
 
 // RegisterLanguageServiceHandler registers svc as the trizano.node.v1.LanguageService
@@ -286,6 +425,14 @@ func RegisterLanguageServiceHandler(server *connect.Server, svc LanguageServiceH
 		connect.Method{Spec: languageServiceDocumentSymbolsSpec(), Handler: adapter.documentSymbols},
 		connect.Method{Spec: languageServiceCodeActionsSpec(), Handler: adapter.codeActions},
 		connect.Method{Spec: languageServiceApplyCodeActionSpec(), Handler: adapter.applyCodeAction},
+		connect.Method{Spec: languageServicePrepareRenameSpec(), Handler: adapter.prepareRename},
+		connect.Method{Spec: languageServiceRenameSpec(), Handler: adapter.rename},
+		connect.Method{Spec: languageServiceReferencesSpec(), Handler: adapter.references},
+		connect.Method{Spec: languageServiceImplementationSpec(), Handler: adapter.implementation},
+		connect.Method{Spec: languageServiceTypeDefinitionSpec(), Handler: adapter.typeDefinition},
+		connect.Method{Spec: languageServiceSignatureHelpSpec(), Handler: adapter.signatureHelp},
+		connect.Method{Spec: languageServiceFormattingSpec(), Handler: adapter.formatting},
+		connect.Method{Spec: languageServiceRangeFormattingSpec(), Handler: adapter.rangeFormatting},
 	)
 }
 
@@ -354,6 +501,38 @@ func (UnimplementedLanguageServiceHandler) CodeActions(context.Context, *v1.Code
 
 func (UnimplementedLanguageServiceHandler) ApplyCodeAction(context.Context, *v1.ApplyCodeActionRequest) (*v1.ApplyCodeActionResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.LanguageService.ApplyCodeAction is not implemented")
+}
+
+func (UnimplementedLanguageServiceHandler) PrepareRename(context.Context, *v1.PrepareRenameRequest) (*v1.PrepareRenameResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.LanguageService.PrepareRename is not implemented")
+}
+
+func (UnimplementedLanguageServiceHandler) Rename(context.Context, *v1.RenameRequest) (*v1.RenameResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.LanguageService.Rename is not implemented")
+}
+
+func (UnimplementedLanguageServiceHandler) References(context.Context, *v1.ReferencesRequest) (*v1.ReferencesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.LanguageService.References is not implemented")
+}
+
+func (UnimplementedLanguageServiceHandler) Implementation(context.Context, *v1.ImplementationRequest) (*v1.ImplementationResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.LanguageService.Implementation is not implemented")
+}
+
+func (UnimplementedLanguageServiceHandler) TypeDefinition(context.Context, *v1.TypeDefinitionRequest) (*v1.TypeDefinitionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.LanguageService.TypeDefinition is not implemented")
+}
+
+func (UnimplementedLanguageServiceHandler) SignatureHelp(context.Context, *v1.SignatureHelpRequest) (*v1.SignatureHelpResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.LanguageService.SignatureHelp is not implemented")
+}
+
+func (UnimplementedLanguageServiceHandler) Formatting(context.Context, *v1.FormattingRequest) (*v1.FormattingResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.LanguageService.Formatting is not implemented")
+}
+
+func (UnimplementedLanguageServiceHandler) RangeFormatting(context.Context, *v1.RangeFormattingRequest) (*v1.RangeFormattingResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.LanguageService.RangeFormatting is not implemented")
 }
 
 type languageServiceClient struct {
@@ -451,6 +630,70 @@ func (c *languageServiceClient) CodeActions(ctx context.Context, req *v1.CodeAct
 func (c *languageServiceClient) ApplyCodeAction(ctx context.Context, req *v1.ApplyCodeActionRequest) (*v1.ApplyCodeActionResponse, error) {
 	var res v1.ApplyCodeActionResponse
 	if err := c.client.CallUnary(ctx, languageServiceApplyCodeActionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *languageServiceClient) PrepareRename(ctx context.Context, req *v1.PrepareRenameRequest) (*v1.PrepareRenameResponse, error) {
+	var res v1.PrepareRenameResponse
+	if err := c.client.CallUnary(ctx, languageServicePrepareRenameSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *languageServiceClient) Rename(ctx context.Context, req *v1.RenameRequest) (*v1.RenameResponse, error) {
+	var res v1.RenameResponse
+	if err := c.client.CallUnary(ctx, languageServiceRenameSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *languageServiceClient) References(ctx context.Context, req *v1.ReferencesRequest) (*v1.ReferencesResponse, error) {
+	var res v1.ReferencesResponse
+	if err := c.client.CallUnary(ctx, languageServiceReferencesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *languageServiceClient) Implementation(ctx context.Context, req *v1.ImplementationRequest) (*v1.ImplementationResponse, error) {
+	var res v1.ImplementationResponse
+	if err := c.client.CallUnary(ctx, languageServiceImplementationSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *languageServiceClient) TypeDefinition(ctx context.Context, req *v1.TypeDefinitionRequest) (*v1.TypeDefinitionResponse, error) {
+	var res v1.TypeDefinitionResponse
+	if err := c.client.CallUnary(ctx, languageServiceTypeDefinitionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *languageServiceClient) SignatureHelp(ctx context.Context, req *v1.SignatureHelpRequest) (*v1.SignatureHelpResponse, error) {
+	var res v1.SignatureHelpResponse
+	if err := c.client.CallUnary(ctx, languageServiceSignatureHelpSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *languageServiceClient) Formatting(ctx context.Context, req *v1.FormattingRequest) (*v1.FormattingResponse, error) {
+	var res v1.FormattingResponse
+	if err := c.client.CallUnary(ctx, languageServiceFormattingSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *languageServiceClient) RangeFormatting(ctx context.Context, req *v1.RangeFormattingRequest) (*v1.RangeFormattingResponse, error) {
+	var res v1.RangeFormattingResponse
+	if err := c.client.CallUnary(ctx, languageServiceRangeFormattingSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -592,6 +835,102 @@ func (h languageServiceHandler) applyCodeAction(ctx context.Context, _ connect.S
 		return err
 	}
 	res, err := h.svc.ApplyCodeAction(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h languageServiceHandler) prepareRename(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.PrepareRenameRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.PrepareRename(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h languageServiceHandler) rename(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RenameRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Rename(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h languageServiceHandler) references(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ReferencesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.References(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h languageServiceHandler) implementation(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ImplementationRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Implementation(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h languageServiceHandler) typeDefinition(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.TypeDefinitionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.TypeDefinition(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h languageServiceHandler) signatureHelp(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SignatureHelpRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SignatureHelp(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h languageServiceHandler) formatting(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.FormattingRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Formatting(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h languageServiceHandler) rangeFormatting(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RangeFormattingRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RangeFormatting(ctx, &req)
 	if err != nil {
 		return err
 	}
