@@ -6,8 +6,6 @@ import (
 	"io"
 	"net/http"
 
-	"connectrpc.com/connect/v2"
-	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/coder/websocket"
 	"google.golang.org/protobuf/proto"
 
@@ -30,7 +28,7 @@ func (n *Node) attachBrowser(w http.ResponseWriter, r *http.Request, originPatte
 	ws.SetReadLimit(-1)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	client := connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: n}, "http://node"))
+	client := NewClient(n)
 	stream, err := nodev1connect.NewBrowserServiceClient(client).AttachTab(ctx)
 	if err != nil {
 		ws.Close(closeCode(err), closeReason(err))

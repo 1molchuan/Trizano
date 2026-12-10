@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -134,6 +135,43 @@ func TestSilentLinkIsDropped(t *testing.T) {
 		return dials >= 2 && resets >= 1
 	})
 	waitUntil(t, "online again", n.online)
+}
+
+type bigSessions struct {
+	nodev1connect.UnimplementedSessionServiceHandler
+}
+
+// ListSessions answers with more than the 4 MiB a client takes by default.
+func (bigSessions) ListSessions(context.Context, *nodev1.ListSessionsRequest) (*nodev1.ListSessionsResponse, error) {
+	return &nodev1.ListSessionsResponse{Sessions: []*nodev1.Session{{Name: "sessions/s1", Title: strings.Repeat("x", 5<<20)}}}, nil
+}
+
+// The hub's clients of a node take answers of any size: the notifications,
+// the delegations across nodes and the check before replacing a node's
+// build list its sessions, which outgrow 4 MiB.
+func TestNodeClientTakesLargeAnswers(t *testing.T) {
+	server := connect.NewServer()
+	nodev1connect.RegisterSystemServiceHandler(server, fakeSystem{})
+	nodev1connect.RegisterEventServiceHandler(server, fakeEvents{})
+	nodev1connect.RegisterSessionServiceHandler(server, bigSessions{})
+	mux := http.NewServeMux()
+	connecthttp.Mount(mux, server)
+	r := NewRegistry(func(*hubv1.Event) {}, nil)
+	r.Add(t.Context(), "n", "n", &holeDialer{handler: mux})
+	t.Cleanup(r.Close)
+	waitUntil(t, "online", r.nodes["n"].online)
+
+	client, err := r.Client("n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := nodev1connect.NewSessionServiceClient(client).ListSessions(t.Context(), &nodev1.ListSessionsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(res.Sessions[0].Title); got != 5<<20 {
+		t.Errorf("title of %d bytes", got)
+	}
 }
 
 func waitUntil(t *testing.T, what string, ok func() bool) {

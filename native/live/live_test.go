@@ -49,9 +49,16 @@ type fakeHub struct {
 	update   *hubv1.HubUpdate
 	// entries are the roster's.
 	entries []*hubv1.Entry
-	// summary is the task's, and tasksErr what listing the tasks fails with.
+	// summary is the running task's, and tasksErr what listing the tasks
+	// fails with.
 	summary  string
 	tasksErr error
+	// ended are tasks that ended long ago, which a list of the active tasks
+	// leaves out unless the node is old: older than active_only.
+	ended []*nodev1.Task
+	old   bool
+	// taskLists are the requests of ListTasks.
+	taskLists []*nodev1.ListTasksRequest
 }
 
 func (h *fakeHub) send(evs ...*hubv1.Event) {
@@ -208,13 +215,33 @@ func (s nodeSessions) GetSessionView(_ context.Context, req *nodev1.GetSessionVi
 	return &nodev1.GetSessionViewResponse{Session: other(req.GetName()[len("sessions/"):]), Items: []*nodev1.Item{item("u", 1, &nodev1.UserMessage{Text: "hi"})}}, nil
 }
 
-func (s nodeSessions) ListTasks(context.Context, *nodev1.ListTasksRequest) (*nodev1.ListTasksResponse, error) {
+func (s nodeSessions) ListTasks(_ context.Context, req *nodev1.ListTasksRequest) (*nodev1.ListTasksResponse, error) {
 	s.h.mu.Lock()
 	defer s.h.mu.Unlock()
+	s.h.taskLists = append(s.h.taskLists, req)
 	if s.h.tasksErr != nil {
 		return nil, s.h.tasksErr
 	}
-	return &nodev1.ListTasksResponse{Tasks: []*nodev1.Task{{Name: "sessions/s1/tasks/k1", State: nodev1.TaskState_TASK_STATE_RUNNING, Summary: s.h.summary}}}, nil
+	res := &nodev1.ListTasksResponse{}
+	for _, t := range append([]*nodev1.Task{{Name: "sessions/s1/tasks/k1", State: nodev1.TaskState_TASK_STATE_RUNNING, Summary: s.h.summary}}, s.h.ended...) {
+		if strings.HasPrefix(t.GetName(), req.GetSession()) && (!req.GetActiveOnly() || s.h.old || t.GetState() == nodev1.TaskState_TASK_STATE_RUNNING) {
+			res.Tasks = append(res.Tasks, t)
+		}
+	}
+	return res, nil
+}
+
+// listsOf counts the ListTasks requests of a session.
+func (h *fakeHub) listsOf(session string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, req := range h.taskLists {
+		if req.GetSession() == "sessions/"+session {
+			n++
+		}
+	}
+	return n
 }
 
 func (nodeSessions) SendMessage(context.Context, *nodev1.SendMessageRequest) (*nodev1.SendMessageResponse, error) {
@@ -673,5 +700,95 @@ func TestTrimForgetsKeptTimelinesAndWatchingLoadsThemAgain(t *testing.T) {
 	until(t, tt, func() bool { return loaded(1) })
 	if after := ids(1); !slices.Equal(after, before) {
 		t.Errorf("items after loading again %v, before %v", after, before)
+	}
+}
+
+// tasksOf are the tasks of a session's that the model holds, by name, as the
+// timeline and the tasks pane pick them.
+func tasksOf(n *state.Node, session string) map[string]*state.Task {
+	out := map[string]*state.Task{}
+	for _, t := range n.Tasks.Peek() {
+		if strings.HasPrefix(t.Name, "sessions/"+session+"/tasks/") {
+			out[t.Name] = t
+		}
+	}
+	return out
+}
+
+// reloadWithEnded has the node hold ended tasks, one of s1's and one of
+// s2's, being older than active_only when old, and say hello anew, until
+// the model loaded it again.
+func reloadWithEnded(t *testing.T, h *fakeHub, tt *ui.Tester, act state.Actions, old bool) {
+	h.mu.Lock()
+	h.old = old
+	h.ended = []*nodev1.Task{
+		{Name: "sessions/s1/tasks/k0", State: nodev1.TaskState_TASK_STATE_COMPLETED, ToolItem: "a0", Summary: "done long ago"},
+		{Name: "sessions/s2/tasks/k0", State: nodev1.TaskState_TASK_STATE_FAILED},
+	}
+	h.mu.Unlock()
+	reloaded := false
+	defer act.OnNodeReloaded(func(string, bool) { reloaded = true })()
+	h.send(nodeHello(200, false))
+	until(t, tt, func() bool { return reloaded })
+}
+
+// A node loads with its active tasks; watching a session's timeline loads
+// the rest of its tasks, once, which the events then keep current.
+func TestWatchLoadsSessionTasks(t *testing.T) {
+	h, tt, m, act := start(t)
+	reloadWithEnded(t, h, tt, act, false)
+	n := m.Nodes.Peek()[0]
+	h.mu.Lock()
+	for _, req := range h.taskLists {
+		if !req.GetActiveOnly() || req.GetSession() != "" {
+			t.Errorf("the node loaded its tasks with %v", req)
+		}
+	}
+	h.mu.Unlock()
+	if got := len(n.Tasks.Peek()); got != 1 {
+		t.Fatalf("the node loaded %d tasks", got)
+	}
+
+	release := act.Watch(key)
+	until(t, tt, func() bool { return len(tasksOf(n, "s1")) == 2 })
+	old := tasksOf(n, "s1")["sessions/s1/tasks/k0"]
+	if old.Info.Peek().GetSummary() != "done long ago" || len(tasksOf(n, "s2")) != 0 {
+		t.Errorf("s1's ended task %v, s2's tasks %v", old.Info.Peek(), tasksOf(n, "s2"))
+	}
+	again := act.Watch(key)
+	release()
+	again()
+	defer act.Watch(key)()
+	act.LoadEarlier(key)
+	until(t, tt, func() bool { return h.viewsOf("s1") >= 2 })
+	settle(tt)
+	if lists := h.listsOf("s1"); lists != 1 {
+		t.Errorf("s1's tasks listed %d times", lists)
+	}
+
+	h.send(
+		nodeEvent(&nodev1.Event{Seq: 201, Kind: &nodev1.Event_Task{Task: &nodev1.TaskChanged{Task: &nodev1.Task{Name: "sessions/s1/tasks/k0", State: nodev1.TaskState_TASK_STATE_COMPLETED, Summary: "said again"}}}}),
+		nodeEvent(&nodev1.Event{Seq: 202, Kind: &nodev1.Event_Task{Task: &nodev1.TaskChanged{Task: &nodev1.Task{Name: "sessions/s1/tasks/k2", State: nodev1.TaskState_TASK_STATE_RUNNING}}}}),
+	)
+	until(t, tt, func() bool { return len(tasksOf(n, "s1")) == 3 })
+	if tasksOf(n, "s1")["sessions/s1/tasks/k0"] != old || old.Info.Peek().GetSummary() != "said again" {
+		t.Errorf("the event replaced the task or left it: %v", old.Info.Peek())
+	}
+}
+
+// A node older than active_only lists all its tasks as it loads: watching a
+// session's timeline adds none twice.
+func TestOldNodeListsAllTasks(t *testing.T) {
+	h, tt, m, act := start(t)
+	reloadWithEnded(t, h, tt, act, true)
+	n := m.Nodes.Peek()[0]
+	if len(tasksOf(n, "s1")) != 2 || len(tasksOf(n, "s2")) != 1 {
+		t.Fatalf("the node loaded %v", n.Tasks.Peek())
+	}
+	defer act.Watch(key)()
+	until(t, tt, func() bool { return h.listsOf("s1") == 1 })
+	settle(tt)
+	if len(n.Tasks.Peek()) != 3 || m.Failure.Peek() != nil {
+		t.Errorf("tasks %v, failure %v", n.Tasks.Peek(), m.Failure.Peek())
 	}
 }

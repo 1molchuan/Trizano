@@ -134,7 +134,16 @@ func (r *Registry) Client(id string) (*connect.Client, error) {
 	if !n.online() {
 		return nil, connect.Errorf(connect.CodeUnavailable, "%s 不在线", n.title)
 	}
-	return connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: n}, "http://node")), nil
+	return NewClient(n), nil
+}
+
+// NewClient is a client of the services of a node that rt reaches. It takes
+// answers of any size, where the transport's default stops at 4 MiB: a node
+// is the person's own machine, and its lists outgrow that with use (the
+// sessions of one that ran thousands), which would stop the notifications,
+// the delegations across nodes and the replacement of its build.
+func NewClient(rt http.RoundTripper) *connect.Client {
+	return connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: rt}, "http://node", connecthttp.WithReadMaxBytes(0)))
 }
 
 // NodeMeta carries optional persisted metadata for a node registered with the hub.

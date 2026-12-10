@@ -303,7 +303,7 @@ func (f *follower) nodeHello(ctx context.Context, id string, resumed bool) {
 		into(ctx, &s.sessions, c.Sessions.ListSessions, &nodev1.ListSessionsRequest{}),
 		into(ctx, &s.terminals, c.Terminals.ListTerminals, &nodev1.ListTerminalsRequest{}),
 		into(ctx, &s.tabs, c.Browser.ListTabs, &nodev1.ListTabsRequest{}),
-		into(ctx, &s.tasks, c.Sessions.ListTasks, &nodev1.ListTasksRequest{}),
+		into(ctx, &s.tasks, c.Sessions.ListTasks, &nodev1.ListTasksRequest{ActiveOnly: true}),
 		into(ctx, &s.settings, c.System.GetSettings, &nodev1.GetSettingsRequest{}),
 		into(ctx, &s.limits, c.Usage.GetRateLimits, &nodev1.GetRateLimitsRequest{}),
 	)
