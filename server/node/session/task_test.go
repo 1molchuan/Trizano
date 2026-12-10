@@ -108,11 +108,11 @@ func TestTasks(t *testing.T) {
 	d.conn(0).emit(running("b1"), ended("a1", time.Now()))
 
 	b1, a1 := data.Name+"/tasks/b1", data.Name+"/tasks/a1"
-	eventually(t, "the tasks", func() bool { return len(m.ListTasks("")) == 2 })
-	if got := taskNames(m.ListTasks(data.Name)); !slices.Equal(got, []string{b1, a1}) {
+	eventually(t, "the tasks", func() bool { return len(m.ListTasks("", false)) == 2 })
+	if got := taskNames(m.ListTasks(data.Name, false)); !slices.Equal(got, []string{b1, a1}) {
 		t.Errorf("tasks of the session %v", got)
 	}
-	if got := m.ListTasks(other.Name); len(got) != 0 {
+	if got := m.ListTasks(other.Name, false); len(got) != 0 {
 		t.Errorf("tasks of the other session %v", got)
 	}
 	if got := p.matching(func(ev *nodev1.Event) bool { return ev.GetTask() != nil }); len(got) != 2 || got[0].GetTask().Task.Name != b1 {
@@ -127,7 +127,7 @@ func TestTasks(t *testing.T) {
 	eventually(t, "the task stopped", func() bool {
 		return storedTasks(t, st)[b1].GetState() == nodev1.TaskState_TASK_STATE_STOPPED
 	})
-	for _, task := range m.ListTasks("") {
+	for _, task := range m.ListTasks("", false) {
 		if task.EndTime == nil {
 			t.Errorf("task %v has no end", task)
 		}
@@ -182,7 +182,7 @@ func TestSettleRunningToolsOnInterrupt(t *testing.T) {
 	)
 	eventually(t, "tools and task recorded", func() bool {
 		v, _ := s.View(t.Context(), 0)
-		return len(m.ListTasks("")) == 1 && slices.ContainsFunc(v.Items, func(it *nodev1.Item) bool { return it.Id == "bg-child" })
+		return len(m.ListTasks("", false)) == 1 && slices.ContainsFunc(v.Items, func(it *nodev1.Item) bool { return it.Id == "bg-child" })
 	})
 
 	if _, err := s.Interrupt(t.Context(), false); err != nil {
@@ -222,7 +222,7 @@ func TestStoredTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, _ := startManager(t, st, &fakeDriver{catalog: testCatalog()})
-	tasks := m.ListTasks("sessions/s1")
+	tasks := m.ListTasks("sessions/s1", false)
 	if len(tasks) != 1 || tasks[0].State != nodev1.TaskState_TASK_STATE_STOPPED || tasks[0].EndTime == nil {
 		t.Errorf("loaded %v", tasks)
 	}
@@ -252,7 +252,7 @@ func TestStopTask(t *testing.T) {
 	t.Cleanup(m.Close)
 	s, _ := create(t, m, &nodev1.CreateSessionRequest{Text: "long"})
 	d.conn(0).emit(running("b1"))
-	eventually(t, "the task", func() bool { return len(m.ListTasks("")) == 1 })
+	eventually(t, "the task", func() bool { return len(m.ListTasks("", false)) == 1 })
 
 	if err := s.StopTask(t.Context(), "b1"); err != nil {
 		t.Fatal(err)
@@ -269,7 +269,7 @@ func TestStopTask(t *testing.T) {
 	m = newManager(t, plain)
 	s, _ = create(t, m, &nodev1.CreateSessionRequest{Text: "long"})
 	plain.conn(0).emit(running("b1"))
-	eventually(t, "the task", func() bool { return len(m.ListTasks("")) == 1 })
+	eventually(t, "the task", func() bool { return len(m.ListTasks("", false)) == 1 })
 	if err := s.StopTask(t.Context(), "b1"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Errorf("stop by an agent without tasks: %v", err)
 	}
@@ -288,8 +288,8 @@ func TestTasksPruned(t *testing.T) {
 	}
 	d.conn(0).emit(evs...)
 	last := data.Name + fmt.Sprint("/tasks/t", store.KeptTasks+1)
-	eventually(t, "the last task", func() bool { return slices.Contains(taskNames(m.ListTasks("")), last) })
-	names := taskNames(m.ListTasks(""))
+	eventually(t, "the last task", func() bool { return slices.Contains(taskNames(m.ListTasks("", false)), last) })
+	names := taskNames(m.ListTasks("", false))
 	if len(names) != store.KeptTasks+1 || slices.Contains(names, data.Name+"/tasks/t0") || slices.Contains(names, data.Name+"/tasks/t1") ||
 		!slices.Contains(names, data.Name+"/tasks/live") {
 		t.Errorf("%d tasks kept", len(names))
@@ -447,5 +447,48 @@ func TestSetDriver(t *testing.T) {
 	next.mu.Unlock()
 	if oldStarts != 1 || nextStarts != 1 {
 		t.Errorf("%d processes of the old driver, %d of the new", oldStarts, nextStarts)
+	}
+}
+
+// With active, ListTasks keeps the tasks that run or did not end over a day
+// ago by the node's clock, whatever state they ended in; without, all of
+// them, of every session or of one.
+func TestActiveTasks(t *testing.T) {
+	d := &fakeDriver{catalog: testCatalog()}
+	m := newManager(t, d)
+	now := time.Now()
+	m.setClock(func() time.Time { return now })
+	_, data := create(t, m, &nodev1.CreateSessionRequest{Text: "long"})
+	endedAs := func(id string, state nodev1.TaskState, ago time.Duration) driver.TaskUpdate {
+		u := ended(id, now.Add(-ago))
+		u.Task.State = state
+		return u
+	}
+	unended := running("unended")
+	unended.Task.State = nodev1.TaskState_TASK_STATE_COMPLETED
+	completed, failed, stopped := nodev1.TaskState_TASK_STATE_COMPLETED, nodev1.TaskState_TASK_STATE_FAILED, nodev1.TaskState_TASK_STATE_STOPPED
+	d.conn(0).emit(running("live"), unended,
+		endedAs("day", completed, 24*time.Hour), endedAs("older", completed, 24*time.Hour+time.Second),
+		endedAs("failed", failed, time.Hour), endedAs("stopped", stopped, time.Hour),
+		endedAs("old-failed", failed, 48*time.Hour), endedAs("old-stopped", stopped, 48*time.Hour))
+	eventually(t, "the tasks", func() bool { return len(m.ListTasks("", false)) == 8 })
+
+	names := func(tasks []*nodev1.Task) []string {
+		out := taskNames(tasks)
+		for i := range out {
+			out[i] = taskID(out[i])
+		}
+		slices.Sort(out)
+		return out
+	}
+	if got, want := names(m.ListTasks("", true)), []string{"day", "failed", "live", "stopped", "unended"}; !slices.Equal(got, want) {
+		t.Errorf("active tasks %v, want %v", got, want)
+	}
+	all := []string{"day", "failed", "live", "old-failed", "old-stopped", "older", "stopped", "unended"}
+	if got := names(m.ListTasks("", false)); !slices.Equal(got, all) {
+		t.Errorf("every task %v", got)
+	}
+	if got := names(m.ListTasks(data.Name, false)); !slices.Equal(got, all) {
+		t.Errorf("the session's tasks %v", got)
 	}
 }

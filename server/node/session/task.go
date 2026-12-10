@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
@@ -70,11 +71,14 @@ func (s *Session) endTasks() {
 	}
 }
 
-func (s *Session) taskList() []*nodev1.Task {
+// taskList returns the session's tasks that did not end before since.
+func (s *Session) taskList(since time.Time) []*nodev1.Task {
 	var out []*nodev1.Task
 	s.look(context.Background(), func() error {
 		for _, t := range s.tasks {
-			out = append(out, proto.Clone(t).(*nodev1.Task))
+			if t.EndTime == nil || !t.EndTime.AsTime().Before(since) {
+				out = append(out, proto.Clone(t).(*nodev1.Task))
+			}
 		}
 		return nil
 	})
@@ -139,13 +143,23 @@ func (s *Session) taskConn(id, unable string) (driver.Tasks, error) {
 	return tasks, nil
 }
 
+// activeTasks is how long an ended task stays among the active ones: a
+// day, so that what ran before a night away is still there, while the list
+// grows with a day's work rather than with the node's history.
+const activeTasks = 24 * time.Hour
+
 // ListTasks returns the tasks of the session with the name, or of every
-// session when it is empty, oldest first.
-func (m *Manager) ListTasks(session string) []*nodev1.Task {
+// session when it is empty, oldest first; when active, only those that did
+// not end before activeTasks ago.
+func (m *Manager) ListTasks(session string, active bool) []*nodev1.Task {
+	var since time.Time
+	if active {
+		since = m.now().Add(-activeTasks)
+	}
 	var out []*nodev1.Task
 	for _, s := range m.all() {
 		if session == "" || s.id == idOf(session) {
-			out = append(out, s.taskList()...)
+			out = append(out, s.taskList(since)...)
 		}
 	}
 	slices.SortFunc(out, func(a, b *nodev1.Task) int {

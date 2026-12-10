@@ -14,7 +14,7 @@ import (
 // They only translate requests; the behavior lives in session.Manager.
 
 func (s sessionService) ListTasks(ctx context.Context, req *nodev1.ListTasksRequest) (*nodev1.ListTasksResponse, error) {
-	return &nodev1.ListTasksResponse{Tasks: s.n.sessions.ListTasks(req.Session)}, nil
+	return &nodev1.ListTasksResponse{Tasks: s.n.sessions.ListTasks(req.Session, req.ActiveOnly)}, nil
 }
 
 func (s sessionService) StopTask(ctx context.Context, req *nodev1.StopTaskRequest) (*nodev1.StopTaskResponse, error) {
