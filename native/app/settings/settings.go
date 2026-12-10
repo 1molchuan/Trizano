@@ -34,6 +34,8 @@
 //	terminalCursorStyle → TerminalCursorStyle
 //	terminalCursorBlink → TerminalCursorBlink
 //	terminalScrollback → TerminalScrollback
+//	terminalFollowTitle → TerminalFollowTitle (the web has no such setting:
+//	whether a terminal's tab shows the title its program sets)
 //	diffLayout → DiffLayout                diffIgnoreWhitespace → DiffIgnoreWhitespace
 //	diffWordDiff → DiffWordDiff            diffCollapsed → DiffCollapsed
 //	editorTabSize → EditorTabSize          editorInsertSpaces → EditorInsertSpaces
@@ -312,6 +314,7 @@ type Settings struct {
 	TerminalCursorStyle    *Setting[CursorStyle]
 	TerminalCursorBlink    *Setting[bool]
 	TerminalScrollback     *Setting[Scrollback]
+	TerminalFollowTitle    *Setting[bool]
 	DiffLayout             *Setting[DiffLayout]
 	DiffIgnoreWhitespace   *Setting[bool]
 	DiffWordDiff           *Setting[bool]
@@ -409,6 +412,9 @@ func New(st *store.Store) *Settings {
 	s.TerminalCursorStyle = add(s, "terminalCursorStyle", CursorBlock, CursorBlock, CursorBar, CursorUnderline)
 	s.TerminalCursorBlink = add(s, "terminalCursorBlink", true)
 	s.TerminalScrollback = add[Scrollback](s, "terminalScrollback", 5000, 1000, 5000, 10000, 50000)
+	// Off: many shells title the terminal with "user@host: dir" at every
+	// prompt, which would make the tabs' names jump.
+	s.TerminalFollowTitle = add(s, "terminalFollowTitle", false)
 	s.DiffLayout = add(s, "diffLayout", DiffUnified, DiffUnified, DiffSplit)
 	s.DiffIgnoreWhitespace = add(s, "diffIgnoreWhitespace", false)
 	s.DiffWordDiff = add(s, "diffWordDiff", true)

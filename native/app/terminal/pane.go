@@ -198,6 +198,8 @@ func newPane(p panes.Props, hooks Hooks) *paneState {
 	})
 	t.takeCommands()
 	keys.Handle(keys.TerminalNew, func() { t.create(nil, "", nil, nil) })
+	keys.Handle(keys.TerminalPrev, func() { t.cycle(-1) })
+	keys.Handle(keys.TerminalNext, func() { t.cycle(1) })
 	return t
 }
 
@@ -227,13 +229,30 @@ func running(tm *state.Terminal) bool {
 	return tm != nil && tm.Info.Get().GetState() == nodev1.TerminalState_TERMINAL_STATE_RUNNING
 }
 
-// labelOf is a terminal's tab, the i-th: its title, or its number while it
-// runs the node's default shell under that shell's name.
-func labelOf(tm *nodev1.Terminal, i int, shells []*nodev1.Shell) string {
+// titleRunes is the longest a title a program set shows in a tab: about what
+// a tab holds before it is cut off.
+const titleRunes = 24
+
+// labelOf is a terminal's tab, the i-th: the name it was given, else its
+// number while it runs the node's default shell under that shell's name,
+// which is the title its program set when follow says to show that.
+func labelOf(tm *nodev1.Terminal, i int, shells []*nodev1.Shell, follow bool) string {
+	number := fmt.Sprintf("终端 %d", i+1)
+	label := named(tm, number, shells)
+	if title := []rune(tm.GetProgramTitle()); follow && label == number && len(title) > 0 {
+		if len(title) > titleRunes {
+			return string(title[:titleRunes]) + "…"
+		}
+		return string(title)
+	}
+	return label
+}
+
+// named is a terminal's title, or number while it keeps its shell's name.
+func named(tm *nodev1.Terminal, number string, shells []*nodev1.Shell) string {
 	if tm.GetScript() != "" {
 		return tm.GetTitle()
 	}
-	number := fmt.Sprintf("终端 %d", i+1)
 	if at := slices.IndexFunc(shells, func(sh *nodev1.Shell) bool { return tm.GetShell() != "" && sh.GetId() == tm.GetShell() }); at >= 0 {
 		sh := shells[at]
 		def := slices.IndexFunc(shells, func(sh *nodev1.Shell) bool { return sh.GetIsDefault() })
@@ -252,6 +271,14 @@ func labelOf(tm *nodev1.Terminal, i int, shells []*nodev1.Shell) string {
 
 func fail(c *ui.Context, title string, err error) {
 	toast.Show(c, toast.Toast{Title: title, Description: toast.Message(err), Tone: toast.Error})
+}
+
+// cycle shows the terminal step places on from the one shown, round the ends.
+func (t *paneState) cycle(step int) {
+	list := t.terminals.Peek()
+	if len(list) > 1 {
+		t.show(list[(slices.Index(list, t.current.Peek())+step+len(list))%len(list)].Name)
+	}
 }
 
 // show shows a terminal, which takes the keyboard.
@@ -321,7 +348,7 @@ func (t *paneState) close(list []*state.Terminal) {
 	title := fmt.Sprintf("关闭 %d 个终端？", len(list))
 	if len(list) == 1 {
 		all := t.terminals.Peek()
-		title = fmt.Sprintf("关闭终端「%s」？", labelOf(list[0].Info.Peek(), slices.Index(all, list[0]), t.shells.Peek()))
+		title = fmt.Sprintf("关闭终端「%s」？", labelOf(list[0].Info.Peek(), slices.Index(all, list[0]), t.shells.Peek(), t.set.TerminalFollowTitle.Peek()))
 	}
 	toast.Confirm(t.c, toast.Request{Title: title, Description: "其中运行的进程会被结束。", Action: "关闭", Destructive: true}, func(ok bool) {
 		if ok {
@@ -464,11 +491,11 @@ func (t *paneState) tabs() {
 		})
 	}, func() {
 		panes.Tabs(func() []panes.Tab {
-			shells := t.shells.Get()
+			shells, follow := t.shells.Get(), t.set.TerminalFollowTitle.Get()
 			var out []panes.Tab
 			for i, tm := range t.terminals.Get() {
 				v := tm.Info.Get()
-				tab := panes.Tab{ID: tm.Name, Label: labelOf(v, i, shells)}
+				tab := panes.Tab{ID: tm.Name, Label: labelOf(v, i, shells, follow)}
 				if v.GetState() == nodev1.TerminalState_TERMINAL_STATE_EXITED {
 					tab.Look = exited
 				}

@@ -133,6 +133,7 @@ var Entries = []Entry{
 	{"terminal-cursor-style", "光标样式", "terminal", []string{"终端", "光标", "块", "竖线", "下划线"}},
 	{"terminal-cursor-blink", "光标闪烁", "terminal", []string{"终端", "光标", "闪烁"}},
 	{"terminal-scrollback", "回滚行数", "terminal", []string{"终端", "回滚", "历史", "scrollback"}},
+	{"terminal-follow-title", "终端标签跟随程序标题", "terminal", []string{"终端", "标签", "标题", "名称", "OSC", "跟随"}},
 	{"diff-layout", "布局", "diffs", []string{"差异", "统一", "并排", "diff"}},
 	{"diff-word-diff", "词级差异", "diffs", []string{"差异", "词级", "高亮", "word"}},
 	{"diff-ignore-whitespace", "忽略空白改动", "diffs", []string{"差异", "空白", "空格"}},

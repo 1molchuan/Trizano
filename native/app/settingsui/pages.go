@@ -16,6 +16,7 @@ func terminal(p *page) {
 		segmentedRow(p, "terminal-cursor-style", "光标样式", "", set.TerminalCursorStyle, "块", "竖线", "下划线")
 		p.switchRow("terminal-cursor-blink", "光标闪烁", "", set.TerminalCursorBlink)
 		selectRow(p, "terminal-scrollback", "回滚行数", "每个终端保留的历史行数。", set.TerminalScrollback, "1,000", "5,000", "10,000", "50,000")
+		p.switchRow("terminal-follow-title", "终端标签跟随程序标题", "没改过名的终端，标签上显示里面的程序设的标题。有的 shell 每出一次提示符就改一次标题，打开后标签名会跟着跳。", set.TerminalFollowTitle)
 	})
 }
 

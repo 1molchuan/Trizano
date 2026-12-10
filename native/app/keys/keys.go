@@ -80,6 +80,8 @@ const (
 	ComposerMode   Command = "composer.mode"
 	ComposerStash  Command = "composer.stash"
 	TerminalNew    Command = "terminal.new"
+	TerminalPrev   Command = "terminal.prev"
+	TerminalNext   Command = "terminal.next"
 	NavBack        Command = "nav.back"
 	NavForward     Command = "nav.forward"
 	EditorQuote    Command = "editor.quote"
@@ -168,6 +170,8 @@ var Bindings = []Binding{
 	{ComposerMode, "mod+shift+a", "权限模式", "输入框", NotTerminal},
 	{ComposerStash, "mod+shift+s", "暂存草稿", "输入框", NotTerminal},
 	{TerminalNew, "ctrl+shift+`", "新终端", "终端", Always},
+	{TerminalPrev, "mod+shift+[", "上一个终端", "终端", InTerminal},
+	{TerminalNext, "mod+shift+]", "下一个终端", "终端", InTerminal},
 	{NavBack, "alt+arrowleft", "返回上一个编辑位置", "窗格", NotTerminal},
 	{NavForward, "alt+arrowright", "前进到下一个编辑位置", "窗格", NotTerminal},
 	{EditorQuote, "mod+l", "将选区添加到对话", "编辑", InEditor},

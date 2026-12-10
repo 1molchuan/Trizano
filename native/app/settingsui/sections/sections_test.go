@@ -44,9 +44,9 @@ func TestEveryDeviceSettingHasARow(t *testing.T) {
 	// looked at large, the user's shortcuts, whether the completions offer
 	// snippets and the Vim mode, the nine of how the editor shows its text and
 	// takes a new file, and the two of what saving does to the file, which it
-	// has not.
-	if n != 63 {
-		t.Errorf("%d device settings, want 63", n)
+	// has not, whether a terminal's tab shows the title its program sets.
+	if n != 64 {
+		t.Errorf("%d device settings, want 64", n)
 	}
 }
 
