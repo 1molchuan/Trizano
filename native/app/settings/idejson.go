@@ -3,14 +3,18 @@ package settings
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"io"
 	"strings"
+	"unicode/utf8"
 )
 
 // The IDE's settings.json (web/src/lib/ideSettings.ts): the device settings
 // the IDE window shows as one JSON document under VS Code's names, which
 // saving it applies. Keys it does not know are kept as they were written.
+// The document may be written as VS Code's are, with comments and a comma
+// left after the last member (jsonc.go); what is wrong with it is told with
+// the line and the column it is at.
 
 // IDEJSONPath is the path the document is opened under in the IDE's editor.
 const IDEJSONPath = "trizano-settings://settings.json"
@@ -65,6 +69,23 @@ func boolEntry(key string, pick func(*Settings) *Setting[bool]) jsonEntry {
 	}
 }
 
+// intEntry is a whole number of the setting's range.
+func intEntry(key string, pick func(*Settings) *Setting[int]) jsonEntry {
+	return jsonEntry{key: key,
+		show: func(s *Settings) any { return pick(s).Peek() },
+		parse: func(s *Settings, raw json.RawMessage) (func(), error) {
+			var v int
+			set := pick(s)
+			// A JSON number written 4.0 is no integer to the web.
+			if json.Unmarshal(raw, &v) != nil || v < set.Min || v > set.Max {
+				return nil, fmt.Errorf("%s 必须为 %d 到 %d 之间的整数", key, set.Min, set.Max)
+			}
+			return func() { set.Set(v) }, nil
+		},
+		reset: func(s *Settings) { pick(s).Set(pick(s).Default()) },
+	}
+}
+
 // ideEntries are the keys in the order the document lists them.
 var ideEntries = []jsonEntry{
 	enumEntry("workbench.activityBar.location", func(s *Settings) *Setting[ActivityBarLocation] { return s.IDEActivityBarLocation }),
@@ -75,20 +96,7 @@ var ideEntries = []jsonEntry{
 	boolEntry("ide.panelDefaultVisible", func(s *Settings) *Setting[bool] { return s.IDEPanelDefaultVisible }),
 	enumEntry("ide.closeUnsaved", func(s *Settings) *Setting[CloseUnsaved] { return s.IDECloseUnsaved }),
 	boolEntry("explorer.confirmDelete", func(s *Settings) *Setting[bool] { return s.IDEConfirmFileDelete }),
-	{key: "editor.tabSize",
-		show: func(s *Settings) any { return s.EditorTabSize.Peek() },
-		parse: func(s *Settings, raw json.RawMessage) (func(), error) {
-			var v TabSize
-			if json.Unmarshal(raw, &v) == nil {
-				for _, c := range s.EditorTabSize.Choices {
-					if c == v {
-						return func() { s.EditorTabSize.Set(v) }, nil
-					}
-				}
-			}
-			return nil, fmt.Errorf("editor.tabSize 必须为 2 / 4 / 8")
-		},
-		reset: func(s *Settings) { s.EditorTabSize.Set(s.EditorTabSize.Default()) }},
+	intEntry("editor.tabSize", func(s *Settings) *Setting[int] { return s.EditorTabSize }),
 	boolEntry("editor.insertSpaces", func(s *Settings) *Setting[bool] { return s.EditorInsertSpaces }),
 	boolEntry("editor.minimap.enabled", func(s *Settings) *Setting[bool] { return s.EditorMinimap }),
 	boolEntry("editor.stickyScroll.enabled", func(s *Settings) *Setting[bool] { return s.EditorStickyScroll }),
@@ -117,58 +125,117 @@ var ideEntries = []jsonEntry{
 		reset: func(s *Settings) { s.CodeFontFamily.Set(s.CodeFontFamily.Default()) }},
 	{key: "editor.wordWrap",
 		show: func(s *Settings) any {
-			if s.CodeWrap.Peek() {
-				return "on"
+			switch {
+			case !s.CodeWrap.Peek():
+				return "off"
+			case s.EditorWrapColumn.Peek() > 0:
+				return "bounded"
 			}
-			return "off"
+			return "on"
 		},
 		parse: func(s *Settings, raw json.RawMessage) (func(), error) {
 			var v string
-			if json.Unmarshal(raw, &v) != nil || v != "on" && v != "off" {
-				return nil, fmt.Errorf(`editor.wordWrap 必须为 "off" / "on"`)
+			if json.Unmarshal(raw, &v) != nil || v != "on" && v != "off" && v != "bounded" {
+				return nil, fmt.Errorf(`editor.wordWrap 必须为 "off" / "on" / "bounded"`)
 			}
-			return func() { s.CodeWrap.Set(v == "on") }, nil
+			return func() { s.CodeWrap.Set(v != "off") }, nil
 		},
 		reset: func(s *Settings) { s.CodeWrap.Set(s.CodeWrap.Default()) }},
+	intEntry("editor.wordWrapColumn", func(s *Settings) *Setting[int] { return s.EditorWrapColumn }),
+	enumEntry("editor.lineNumbers", func(s *Settings) *Setting[LineNumbers] { return s.EditorLineNumbers }),
+	enumEntry("editor.renderWhitespace", func(s *Settings) *Setting[Whitespace] { return s.EditorWhitespace }),
+	enumEntry("editor.cursorStyle", func(s *Settings) *Setting[CaretShape] { return s.EditorCursorShape }),
+	intEntry("editor.ruler", func(s *Settings) *Setting[int] { return s.EditorRuler }),
+	boolEntry("editor.scrollBeyondLastLine", func(s *Settings) *Setting[bool] { return s.EditorScrollPastEnd }),
+	boolEntry("editor.guides.indentation", func(s *Settings) *Setting[bool] { return s.EditorIndentGuides }),
+	boolEntry("editor.detectIndentation", func(s *Settings) *Setting[bool] { return s.EditorDetectIndent }),
+	enumEntry("files.eol", func(s *Settings) *Setting[LineEnding] { return s.EditorNewFileEOL }),
+	boolEntry("files.trimTrailingWhitespace", func(s *Settings) *Setting[bool] { return s.TrimOnSave }),
+	boolEntry("files.insertFinalNewline", func(s *Settings) *Setting[bool] { return s.FinalNewlineOnSave }),
 }
 
-// extra is a key settings.json does not know, with the value as written.
+// extra is a key settings.json does not know, with the value as written, and
+// where in the text its member starts.
 type extra struct {
 	key string
 	raw json.RawMessage
+	at  int
 }
 
-// errNotObject is a document that is no JSON object.
-var errNotObject = errors.New("settings.json 根节点必须是一个 JSON 对象")
+// problem is what is wrong with the document, and where: the offset of the
+// byte, from 0, in the text as written.
+type problem struct {
+	at  int
+	msg string
+}
 
-// decodeObject reads the members of a JSON object in the order written.
-func decodeObject(text string) ([]extra, error) {
-	dec := json.NewDecoder(strings.NewReader(text))
+func (p *problem) Error() string { return p.msg }
+
+// errNotObject is a document that is no JSON object.
+const errNotObject = "settings.json 根节点必须是一个 JSON 对象"
+
+// decodeObject reads the members of a JSON object in the order written; the
+// text may have comments and a comma after the last member.
+func decodeObject(text string) ([]extra, *problem) {
+	clean := []byte(text)
+	if at, ok := MaskComments(clean); !ok {
+		return nil, &problem{at, "块注释没有结束"}
+	}
+	MaskTrailingCommas(clean)
+	dec := json.NewDecoder(bytes.NewReader(clean))
+	fail := func(err error) *problem {
+		if se, ok := err.(*json.SyntaxError); ok {
+			// Offset is how many bytes were read, the one that is wrong the last.
+			return &problem{max(int(se.Offset)-1, 0), err.Error()}
+		}
+		return &problem{int(dec.InputOffset()), err.Error()}
+	}
 	if t, err := dec.Token(); err != nil {
-		return nil, err
+		return nil, fail(err)
 	} else if d, ok := t.(json.Delim); !ok || d != '{' {
-		return nil, errNotObject
+		return nil, &problem{int(dec.InputOffset()) - 1, errNotObject}
+	}
+	// What is read next starts after the white space the decoder has left.
+	start := func() int {
+		at := int(dec.InputOffset())
+		for at < len(clean) && bytes.IndexByte([]byte(" \t\r\n,"), clean[at]) >= 0 {
+			at++
+		}
+		return at
 	}
 	var out []extra
 	for dec.More() {
+		at := start()
 		k, err := dec.Token()
 		if err != nil {
-			return nil, err
+			return nil, fail(err)
 		}
 		var raw json.RawMessage
 		if err := dec.Decode(&raw); err != nil {
-			return nil, err
+			return nil, fail(err)
 		}
-		out = append(out, extra{k.(string), raw})
+		out = append(out, extra{k.(string), raw, at})
 	}
 	if _, err := dec.Token(); err != nil {
-		return nil, err
+		return nil, fail(err)
 	}
 	// Anything after the object is a syntax error, as JSON.parse takes it.
+	at := start()
 	if _, err := dec.Token(); err == nil {
-		return nil, errors.New("对象之后还有内容")
+		return nil, &problem{at, "对象之后还有内容"}
+	} else if err != io.EOF {
+		return nil, fail(err)
 	}
 	return out, nil
+}
+
+// placeOf tells where the byte at offset is in the text: "第 3 行，第 5 列", both
+// from 1, the column counted in characters.
+func placeOf(text string, offset int) string {
+	offset = min(offset, len(text))
+	line := strings.Count(text[:offset], "\n") + 1
+	start := strings.LastIndexByte(text[:offset], '\n') + 1
+	return fmt.Sprintf("第 %d 行，第 %d 列", line, utf8.RuneCountInString(text[start:offset])+1)
 }
 
 // IDEJSONBound is IDEJSON, following the settings it shows: a binding reading
@@ -187,11 +254,32 @@ var ideStoreKeys = map[string]bool{
 	"ideActivityBarLocation": true, "ideSideBarLocation": true, "ideStatusBarVisible": true, "ideMenuBarVisibility": true, "ideAuxDefaultVisible": true,
 	"idePanelDefaultVisible": true, "editorTabSize": true, "editorInsertSpaces": true, "editorMinimap": true, "editorStickyScroll": true,
 	"codeFontSize": true, "codeFontFamily": true, "codeWrap": true,
+	"editorWrapColumn": true, "editorLineNumbers": true, "editorWhitespace": true, "editorCursorShape": true, "editorRuler": true,
+	"editorScrollPastEnd": true, "editorIndentGuides": true, "editorDetectIndent": true, "editorNewFileEOL": true,
+	"trimOnSave": true, "finalNewlineOnSave": true,
 }
 
-// IDEJSON is the document as the settings and the keys kept are now, two
-// spaces to a level.
+// ideTextKey is where the document as it was last saved is kept, with the
+// document the settings made of it then.
+const ideTextKey = "trizano:ide-settings-text:v1"
+
+// IDEJSON is the document: as it was last saved, comments and all, for as
+// long as the settings are what saving it made them; else as the settings and
+// the keys kept are now, two spaces to a level.
 func (s *Settings) IDEJSON() string {
+	canon := s.canonicalIDEJSON()
+	if raw, ok := s.st.Local.Get(ideTextKey); ok {
+		var saved struct{ Text, Canon string }
+		json.Unmarshal([]byte(raw), &saved)
+		if saved.Canon == canon {
+			return saved.Text
+		}
+	}
+	return canon
+}
+
+// canonicalIDEJSON is the document the settings and the keys kept make.
+func (s *Settings) canonicalIDEJSON() string {
 	var compact bytes.Buffer
 	compact.WriteByte('{')
 	put := func(k string, raw []byte) {
@@ -229,14 +317,15 @@ func isIDEKey(key string) bool {
 
 // ApplyIDEJSON checks the document and applies it: a known key left out is
 // its default, an unknown one is kept. A document that is not valid changes
-// nothing; the error names what is wrong, in the words the web shows.
+// nothing; the error names what is wrong and where, in the words the web
+// shows. The document is kept as it is written, to show again as it was.
 func (s *Settings) ApplyIDEJSON(text string) error {
-	members, err := decodeObject(text)
-	if err != nil {
-		if err == errNotObject {
-			return err
+	members, bad := decodeObject(text)
+	if bad != nil {
+		if bad.msg == errNotObject {
+			return fmt.Errorf("%s（%s）", errNotObject, placeOf(text, bad.at))
 		}
-		return fmt.Errorf("JSON 语法错误：%v", err)
+		return fmt.Errorf("JSON 语法错误（%s）：%s", placeOf(text, bad.at), bad.msg)
 	}
 	var apply []func()
 	seen := map[string]bool{}
@@ -254,7 +343,7 @@ func (s *Settings) ApplyIDEJSON(text string) error {
 		}
 		fn, err := entry.parse(s, m.raw)
 		if err != nil {
-			return err
+			return fmt.Errorf("%v（%s）", err, placeOf(text, m.at))
 		}
 		seen[m.key] = true
 		apply = append(apply, fn)
@@ -270,17 +359,24 @@ func (s *Settings) ApplyIDEJSON(text string) error {
 	}
 	if len(kept) == 0 {
 		s.st.Local.Remove(ideExtraKey)
+	} else {
+		var b strings.Builder
+		b.WriteByte('{')
+		for i, x := range kept {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			b.WriteString(quote(x.key) + ":" + string(x.raw))
+		}
+		b.WriteByte('}')
+		s.st.Local.Set(ideExtraKey, b.String())
+	}
+	canon := s.canonicalIDEJSON()
+	if text == canon {
+		s.st.Local.Remove(ideTextKey)
 		return nil
 	}
-	var b strings.Builder
-	b.WriteByte('{')
-	for i, x := range kept {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		b.WriteString(quote(x.key) + ":" + string(x.raw))
-	}
-	b.WriteByte('}')
-	s.st.Local.Set(ideExtraKey, b.String())
+	saved, _ := json.Marshal(struct{ Text, Canon string }{text, canon})
+	s.st.Local.Set(ideTextKey, string(saved))
 	return nil
 }

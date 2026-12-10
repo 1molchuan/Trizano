@@ -94,6 +94,14 @@ const (
 	EditorQuickFix        Command = "editor.quickFix"
 	EditorOrganizeImports Command = "editor.organizeImports"
 	EditorFixAll          Command = "editor.fixAll"
+	// The indentation of the editor's file, which the editor handles.
+	ConvertIndentToSpaces Command = "edit.convertIndentToSpaces"
+	ConvertIndentToTabs   Command = "edit.convertIndentToTabs"
+	// The size of the window's content, the appearance's font size, which the
+	// window handles (Root).
+	ZoomIn    Command = "view.zoomIn"
+	ZoomOut   Command = "view.zoomOut"
+	ZoomReset Command = "view.zoomReset"
 )
 
 // When is where a shortcut works: anywhere, outside a terminal, in one, or
@@ -171,6 +179,11 @@ var Bindings = []Binding{
 	{EditorQuickFix, "mod+.", "快速修复…", "编辑", InEditor},
 	{EditorOrganizeImports, "shift+alt+o", "整理 import", "编辑", InEditor},
 	{EditorFixAll, "", "修复全部可自动修复的问题", "编辑", InEditor},
+	{ConvertIndentToSpaces, "", "将缩进转换为空格", "编辑", NotTerminal},
+	{ConvertIndentToTabs, "", "将缩进转换为制表符", "编辑", NotTerminal},
+	{ZoomIn, zoomInKeys, "放大界面", "通用", Always},
+	{ZoomOut, zoomOutKeys, "缩小界面", "通用", Always},
+	{ZoomReset, zoomResetKeys, "重置界面缩放", "通用", Always},
 }
 
 // mac is a Mac, where mod is Command: the desktop's, or a browser's there.
@@ -463,6 +476,9 @@ func Dispatch(ev ui.KeyEvent) bool {
 func Root() {
 	w := win()
 	set := settings.Use()
+	Handle(ZoomIn, func() { zoom(set, 1) })
+	Handle(ZoomOut, func() { zoom(set, -1) })
+	Handle(ZoomReset, func() { set.UIFontSize.Set(set.UIFontSize.Default()) })
 	ui.WatchFunc(set.Keybindings.Get, func(user, _ []settings.Keybinding) { use(user) }, slices.Equal)
 	ui.DynamicOn(Current, func(t *Table) {
 		for _, k := range t.window {
@@ -476,4 +492,11 @@ func Root() {
 			})
 		}
 	})
+}
+
+// zoom changes the appearance's font size, which zooms the window, by steps
+// of its own, and stops at its ends.
+func zoom(set *settings.Settings, steps int) {
+	size := set.UIFontSize
+	size.Set(min(max(size.Peek()+steps, size.Min), size.Max))
 }

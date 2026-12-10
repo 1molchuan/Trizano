@@ -680,10 +680,10 @@ func TestSettingsJSON(t *testing.T) {
 	}
 	// An invalid one shows the banner and changes nothing.
 	r.tt.Key(ui.Cmd, ui.KeyA)
-	r.type_(`{"editor.tabSize": 3}`)
+	r.type_(`{"editor.tabSize": 17}`)
 	r.tt.Key(ui.Cmd, ui.KeyS)
 	r.settle()
-	r.has("无法保存 settings.json：editor.tabSize 必须为 2 / 4 / 8", true)
+	r.has("无法保存 settings.json：editor.tabSize 必须为 1 到 16 之间的整数（第 1 行，第 2 列）", true)
 	if r.set.EditorTabSize.Peek() != 8 {
 		t.Fatal("an invalid document changes nothing")
 	}

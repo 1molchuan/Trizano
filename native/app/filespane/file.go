@@ -133,6 +133,14 @@ func (pn *pane) editorTab(path string, reviewing *ui.Memo[bool], preview func())
 			pn.c.Post(func() { composer.FocusInput(pn.at()) })
 		},
 		OnClose: func() { pn.closeTabs([]string{path}) },
+		OnCopyPath: func(relative bool) {
+			if relative {
+				pn.f.copyPath(path, "已复制相对路径")
+			} else {
+				pn.f.copyPath(absolutePath(pn.p.Workspace.Peek(), path), "已复制路径")
+			}
+		},
+		OnReveal: func() { pn.showInTree(path) },
 		OnUserEdit: func() {
 			pn.ps.SetFileEditMode(pn.wsKey, path, true)
 			if pn.onEdit != nil {

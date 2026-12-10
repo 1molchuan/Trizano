@@ -391,3 +391,46 @@ func TestChangedKeysKeepTheTerminalsRules(t *testing.T) {
 		t.Errorf("elsewhere: ran %v", r)
 	}
 }
+
+// The window's zoom is the appearance's font size, 12 to 18: three commands
+// step it, and it stays at the ends. The keys are those of a browser's own zoom,
+// so a browser's window has none by default (zoom_js.go).
+func TestZoomCommandsStepTheFontSizeAndStopAtTheEnds(t *testing.T) {
+	on(t, false)
+	tt, _ := shell(t, func(ran) {})
+	focus(t, tt, "别处")
+	size := func() int { return shown.UIFontSize.Peek() }
+	tt.Key(ui.Ctrl, ui.KeyEqual)
+	if size() != 15 {
+		t.Fatalf("zoom in: %d", size())
+	}
+	tt.Key(ui.Ctrl, ui.KeyMinus)
+	tt.Key(ui.Ctrl, ui.KeyMinus)
+	if size() != 13 {
+		t.Fatalf("zoom out twice: %d", size())
+	}
+	tt.Key(ui.Ctrl, ui.Key0)
+	if size() != 14 {
+		t.Fatalf("reset: %d", size())
+	}
+	for range 10 {
+		tt.Key(ui.Ctrl, ui.KeyEqual)
+	}
+	if size() != 18 {
+		t.Fatalf("past the top: %d", size())
+	}
+	for range 10 {
+		tt.Key(ui.Ctrl, ui.KeyMinus)
+	}
+	if size() != 12 {
+		t.Fatalf("past the bottom: %d", size())
+	}
+	// The menu and the palette list them with the keys.
+	got := map[string]string{}
+	for _, c := range IdeCommands(IdeContext{}) {
+		got[c.ID] = c.Keys
+	}
+	if got["view.zoomIn"] != "mod+=" || got["view.zoomOut"] != "mod+-" || got["view.zoomReset"] != "mod+0" {
+		t.Errorf("the commands' keys: %q", got)
+	}
+}

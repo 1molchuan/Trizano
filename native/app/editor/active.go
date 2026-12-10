@@ -52,6 +52,7 @@ type Handle struct {
 // control is what a view of the editor does for the handle.
 type control struct {
 	run         func(editor.Command)
+	convert     func(tabs bool)
 	tabSize     func(int)
 	spaces      func(bool)
 	eol         func(string)
@@ -106,6 +107,14 @@ func (h *Handle) Trigger(action string) {
 			cmd, _ = editor.CommandNamed(action)
 		}
 		h.cur.run(cmd)
+	}
+}
+
+// ConvertIndent makes the indentation of the file's lines tabs, or spaces,
+// as one step of undo.
+func (h *Handle) ConvertIndent(tabs bool) {
+	if h.cur != nil {
+		h.cur.convert(tabs)
 	}
 }
 

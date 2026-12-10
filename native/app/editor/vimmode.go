@@ -73,26 +73,44 @@ func (vm *vimMode) enable(on bool) {
 	vm.refresh()
 }
 
-// refresh tells the editor and the status bar of the mode the session is in:
-// the carets' shape and whether input methods are off follow it.
-func (vm *vimMode) refresh() {
-	status := vm.sess.Status()
-	shape, noIME := editor.CursorBar, false
-	var snap *VimStatus
+// shape is the shape of the carets and whether input methods are off, as the
+// mode asks: the settings' shape while the mode is off and in Insert mode,
+// where the person types, else a block, or an underline for a command waiting
+// for its object.
+func (vm *vimMode) shape() (editor.CursorShape, bool) {
+	shape, noIME := shapes[vm.v.set.EditorCursorShape.Peek()], false
 	if vm.on {
-		shape, noIME = editor.CursorBlock, status.Mode != vim.Insert
-		if status.Operator != vim.OperatorNone || status.Awaiting != vim.AwaitingNone {
+		status := vm.sess.Status()
+		noIME = status.Mode != vim.Insert
+		switch {
+		case status.Mode == vim.Insert:
+		case status.Operator != vim.OperatorNone || status.Awaiting != vim.AwaitingNone:
 			shape = editor.CursorUnderline
+		default:
+			shape = editor.CursorBlock
 		}
-		if status.Mode == vim.Insert {
-			shape = editor.CursorBar
-		}
-		snap = &VimStatus{Mode: modeLabels[status.Mode], Pending: status.PendingKeys, Message: status.Message.Text(), Prompt: promptLabels[status.PromptKind]}
 	}
+	return shape, noIME
+}
+
+// reshape puts the carets' shape the mode asks for in the editor.
+func (vm *vimMode) reshape() {
+	shape, noIME := vm.shape()
 	if vm.st.CursorShape != shape || vm.st.NoInputMethod != noIME {
 		vm.st.CursorShape, vm.st.NoInputMethod = shape, noIME
 		vm.st.Refresh()
 	}
+}
+
+// refresh tells the editor and the status bar of the mode the session is in:
+// the carets' shape and whether input methods are off follow it.
+func (vm *vimMode) refresh() {
+	status := vm.sess.Status()
+	var snap *VimStatus
+	if vm.on {
+		snap = &VimStatus{Mode: modeLabels[status.Mode], Pending: status.PendingKeys, Message: status.Message.Text(), Prompt: promptLabels[status.PromptKind]}
+	}
+	vm.reshape()
 	vm.sel = vm.st.Selection()
 	vm.snap.Set(snap)
 	vm.cleared()
