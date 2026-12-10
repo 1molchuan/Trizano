@@ -248,6 +248,58 @@ func (DiagnosticTag) EnumDescriptor() ([]byte, []int) {
 	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{3}
 }
 
+type InlayHintKind int32
+
+const (
+	// The server did not say.
+	InlayHintKind_INLAY_HINT_KIND_UNSPECIFIED InlayHintKind = 0
+	// A type, as of a variable the code does not write it of.
+	InlayHintKind_INLAY_HINT_KIND_TYPE InlayHintKind = 1
+	// The name of a parameter, before the argument of a call.
+	InlayHintKind_INLAY_HINT_KIND_PARAMETER InlayHintKind = 2
+)
+
+// Enum value maps for InlayHintKind.
+var (
+	InlayHintKind_name = map[int32]string{
+		0: "INLAY_HINT_KIND_UNSPECIFIED",
+		1: "INLAY_HINT_KIND_TYPE",
+		2: "INLAY_HINT_KIND_PARAMETER",
+	}
+	InlayHintKind_value = map[string]int32{
+		"INLAY_HINT_KIND_UNSPECIFIED": 0,
+		"INLAY_HINT_KIND_TYPE":        1,
+		"INLAY_HINT_KIND_PARAMETER":   2,
+	}
+)
+
+func (x InlayHintKind) Enum() *InlayHintKind {
+	p := new(InlayHintKind)
+	*p = x
+	return p
+}
+
+func (x InlayHintKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (InlayHintKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_trizano_node_v1_language_proto_enumTypes[4].Descriptor()
+}
+
+func (InlayHintKind) Type() protoreflect.EnumType {
+	return &file_trizano_node_v1_language_proto_enumTypes[4]
+}
+
+func (x InlayHintKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use InlayHintKind.Descriptor instead.
+func (InlayHintKind) EnumDescriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{4}
+}
+
 type Position struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Line          int32                  `protobuf:"varint,1,opt,name=line,proto3" json:"line,omitempty"`
@@ -626,8 +678,12 @@ type LanguageServerStatus struct {
 	// It answers Formatting and RangeFormatting.
 	Formatting      bool `protobuf:"varint,26,opt,name=formatting,proto3" json:"formatting,omitempty"`
 	RangeFormatting bool `protobuf:"varint,27,opt,name=range_formatting,json=rangeFormatting,proto3" json:"range_formatting,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// It answers InlayHints, and has its symbols searched by
+	// WorkspaceSymbols; false on a node older than them.
+	InlayHints       bool `protobuf:"varint,28,opt,name=inlay_hints,json=inlayHints,proto3" json:"inlay_hints,omitempty"`
+	WorkspaceSymbols bool `protobuf:"varint,29,opt,name=workspace_symbols,json=workspaceSymbols,proto3" json:"workspace_symbols,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *LanguageServerStatus) Reset() {
@@ -845,6 +901,20 @@ func (x *LanguageServerStatus) GetFormatting() bool {
 func (x *LanguageServerStatus) GetRangeFormatting() bool {
 	if x != nil {
 		return x.RangeFormatting
+	}
+	return false
+}
+
+func (x *LanguageServerStatus) GetInlayHints() bool {
+	if x != nil {
+		return x.InlayHints
+	}
+	return false
+}
+
+func (x *LanguageServerStatus) GetWorkspaceSymbols() bool {
+	if x != nil {
+		return x.WorkspaceSymbols
 	}
 	return false
 }
@@ -2230,8 +2300,8 @@ type Location struct {
 	Path  string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
 	Range *Range                 `protobuf:"bytes,2,opt,name=range,proto3" json:"range,omitempty"`
 	// The text of the line range starts on, without its line ending, at most
-	// its first 1000 bytes; given by References, Implementation and
-	// TypeDefinition, empty from Definition.
+	// its first 1000 bytes; given by References, Implementation,
+	// TypeDefinition and WorkspaceSymbols, empty from Definition.
 	Line          string `protobuf:"bytes,3,opt,name=line,proto3" json:"line,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4023,6 +4093,403 @@ func (x *RangeFormattingResponse) GetEdits() []*TextEdit {
 	return nil
 }
 
+type InlayHintsRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Doc     *DocumentRef           `protobuf:"bytes,1,opt,name=doc,proto3" json:"doc,omitempty"`
+	Version int64                  `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	// The part of the document whose hints are asked for, as the lines an
+	// editor shows.
+	Range         *Range `protobuf:"bytes,3,opt,name=range,proto3" json:"range,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InlayHintsRequest) Reset() {
+	*x = InlayHintsRequest{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[57]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InlayHintsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InlayHintsRequest) ProtoMessage() {}
+
+func (x *InlayHintsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[57]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InlayHintsRequest.ProtoReflect.Descriptor instead.
+func (*InlayHintsRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{57}
+}
+
+func (x *InlayHintsRequest) GetDoc() *DocumentRef {
+	if x != nil {
+		return x.Doc
+	}
+	return nil
+}
+
+func (x *InlayHintsRequest) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *InlayHintsRequest) GetRange() *Range {
+	if x != nil {
+		return x.Range
+	}
+	return nil
+}
+
+type InlayHintsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// In the order of their positions; empty when there are none.
+	Hints         []*InlayHint `protobuf:"bytes,1,rep,name=hints,proto3" json:"hints,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InlayHintsResponse) Reset() {
+	*x = InlayHintsResponse{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[58]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InlayHintsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InlayHintsResponse) ProtoMessage() {}
+
+func (x *InlayHintsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[58]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InlayHintsResponse.ProtoReflect.Descriptor instead.
+func (*InlayHintsResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{58}
+}
+
+func (x *InlayHintsResponse) GetHints() []*InlayHint {
+	if x != nil {
+		return x.Hints
+	}
+	return nil
+}
+
+// InlayHint is text shown in a document that is not part of it.
+type InlayHint struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// It shows before the character at this position.
+	Position *Position `protobuf:"bytes,1,opt,name=position,proto3" json:"position,omitempty"`
+	// Its text; a hint the server gives in parts is their texts joined.
+	Label string        `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	Kind  InlayHintKind `protobuf:"varint,3,opt,name=kind,proto3,enum=trizano.node.v1.InlayHintKind" json:"kind,omitempty"`
+	// A space shows before it, after it.
+	PaddingLeft  bool `protobuf:"varint,4,opt,name=padding_left,json=paddingLeft,proto3" json:"padding_left,omitempty"`
+	PaddingRight bool `protobuf:"varint,5,opt,name=padding_right,json=paddingRight,proto3" json:"padding_right,omitempty"`
+	// What it is about, when the server gave that with the hint; empty
+	// otherwise.
+	Tooltip string `protobuf:"bytes,6,opt,name=tooltip,proto3" json:"tooltip,omitempty"`
+	// tooltip is Markdown, else plain text.
+	Markdown      bool `protobuf:"varint,7,opt,name=markdown,proto3" json:"markdown,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InlayHint) Reset() {
+	*x = InlayHint{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[59]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InlayHint) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InlayHint) ProtoMessage() {}
+
+func (x *InlayHint) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[59]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InlayHint.ProtoReflect.Descriptor instead.
+func (*InlayHint) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{59}
+}
+
+func (x *InlayHint) GetPosition() *Position {
+	if x != nil {
+		return x.Position
+	}
+	return nil
+}
+
+func (x *InlayHint) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *InlayHint) GetKind() InlayHintKind {
+	if x != nil {
+		return x.Kind
+	}
+	return InlayHintKind_INLAY_HINT_KIND_UNSPECIFIED
+}
+
+func (x *InlayHint) GetPaddingLeft() bool {
+	if x != nil {
+		return x.PaddingLeft
+	}
+	return false
+}
+
+func (x *InlayHint) GetPaddingRight() bool {
+	if x != nil {
+		return x.PaddingRight
+	}
+	return false
+}
+
+func (x *InlayHint) GetTooltip() string {
+	if x != nil {
+		return x.Tooltip
+	}
+	return ""
+}
+
+func (x *InlayHint) GetMarkdown() bool {
+	if x != nil {
+		return x.Markdown
+	}
+	return false
+}
+
+type WorkspaceSymbolsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The lease, which names the workspace and the encoding of the positions.
+	Lease string `protobuf:"bytes,1,opt,name=lease,proto3" json:"lease,omitempty"`
+	// As typed; the servers match it as they do, loosely.
+	Query         string `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorkspaceSymbolsRequest) Reset() {
+	*x = WorkspaceSymbolsRequest{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[60]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkspaceSymbolsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkspaceSymbolsRequest) ProtoMessage() {}
+
+func (x *WorkspaceSymbolsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[60]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkspaceSymbolsRequest.ProtoReflect.Descriptor instead.
+func (*WorkspaceSymbolsRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{60}
+}
+
+func (x *WorkspaceSymbolsRequest) GetLease() string {
+	if x != nil {
+		return x.Lease
+	}
+	return ""
+}
+
+func (x *WorkspaceSymbolsRequest) GetQuery() string {
+	if x != nil {
+		return x.Query
+	}
+	return ""
+}
+
+type WorkspaceSymbolsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// At most 200, taken from the servers in turn, each server's in its order.
+	Symbols []*WorkspaceSymbol `protobuf:"bytes,1,rep,name=symbols,proto3" json:"symbols,omitempty"`
+	// The servers gave more than the 200 given.
+	More bool `protobuf:"varint,2,opt,name=more,proto3" json:"more,omitempty"`
+	// No language server of the workspace runs that answers this, so none was
+	// asked and symbols is empty: one starts as a document of its languages
+	// opens.
+	NoServer      bool `protobuf:"varint,3,opt,name=no_server,json=noServer,proto3" json:"no_server,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorkspaceSymbolsResponse) Reset() {
+	*x = WorkspaceSymbolsResponse{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[61]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkspaceSymbolsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkspaceSymbolsResponse) ProtoMessage() {}
+
+func (x *WorkspaceSymbolsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[61]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkspaceSymbolsResponse.ProtoReflect.Descriptor instead.
+func (*WorkspaceSymbolsResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{61}
+}
+
+func (x *WorkspaceSymbolsResponse) GetSymbols() []*WorkspaceSymbol {
+	if x != nil {
+		return x.Symbols
+	}
+	return nil
+}
+
+func (x *WorkspaceSymbolsResponse) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
+}
+
+func (x *WorkspaceSymbolsResponse) GetNoServer() bool {
+	if x != nil {
+		return x.NoServer
+	}
+	return false
+}
+
+type WorkspaceSymbol struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// LSP's SymbolKind: 1 File to 26 TypeParameter; 0 when none.
+	Kind int32 `protobuf:"varint,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	// The name of the symbol it is in, as a type of a method or a package;
+	// empty when the server gave none.
+	Container string `protobuf:"bytes,3,opt,name=container,proto3" json:"container,omitempty"`
+	// Where it is, with the text of its line, as References gives places.
+	Location      *Location `protobuf:"bytes,4,opt,name=location,proto3" json:"location,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorkspaceSymbol) Reset() {
+	*x = WorkspaceSymbol{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[62]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkspaceSymbol) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkspaceSymbol) ProtoMessage() {}
+
+func (x *WorkspaceSymbol) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[62]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkspaceSymbol.ProtoReflect.Descriptor instead.
+func (*WorkspaceSymbol) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{62}
+}
+
+func (x *WorkspaceSymbol) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *WorkspaceSymbol) GetKind() int32 {
+	if x != nil {
+		return x.Kind
+	}
+	return 0
+}
+
+func (x *WorkspaceSymbol) GetContainer() string {
+	if x != nil {
+		return x.Container
+	}
+	return ""
+}
+
+func (x *WorkspaceSymbol) GetLocation() *Location {
+	if x != nil {
+		return x.Location
+	}
+	return nil
+}
+
 var File_trizano_node_v1_language_proto protoreflect.FileDescriptor
 
 const file_trizano_node_v1_language_proto_rawDesc = "" +
@@ -4045,7 +4512,7 @@ const file_trizano_node_v1_language_proto_rawDesc = "" +
 	"\x06status\x18\x02 \x01(\v2%.trizano.node.v1.LanguageServerStatusH\x00R\x06status\x12H\n" +
 	"\vdiagnostics\x18\x03 \x01(\v2$.trizano.node.v1.DocumentDiagnosticsH\x00R\vdiagnostics\x12B\n" +
 	"\amessage\x18\x04 \x01(\v2&.trizano.node.v1.LanguageServerMessageH\x00R\amessageB\a\n" +
-	"\x05event\"\x83\b\n" +
+	"\x05event\"\xd1\b\n" +
 	"\x14LanguageServerStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\tlanguages\x18\x02 \x03(\tR\tlanguages\x12:\n" +
@@ -4082,7 +4549,10 @@ const file_trizano_node_v1_language_proto_rawDesc = "" +
 	"\n" +
 	"formatting\x18\x1a \x01(\bR\n" +
 	"formatting\x12)\n" +
-	"\x10range_formatting\x18\x1b \x01(\bR\x0frangeFormatting\"|\n" +
+	"\x10range_formatting\x18\x1b \x01(\bR\x0frangeFormatting\x12\x1f\n" +
+	"\vinlay_hints\x18\x1c \x01(\bR\n" +
+	"inlayHints\x12+\n" +
+	"\x11workspace_symbols\x18\x1d \x01(\bR\x10workspaceSymbols\"|\n" +
 	"\x16LanguageServerProgress\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12#\n" +
@@ -4306,7 +4776,33 @@ const file_trizano_node_v1_language_proto_rawDesc = "" +
 	"\btab_size\x18\x04 \x01(\x05R\atabSize\x12#\n" +
 	"\rinsert_spaces\x18\x05 \x01(\bR\finsertSpaces\"J\n" +
 	"\x17RangeFormattingResponse\x12/\n" +
-	"\x05edits\x18\x01 \x03(\v2\x19.trizano.node.v1.TextEditR\x05edits*n\n" +
+	"\x05edits\x18\x01 \x03(\v2\x19.trizano.node.v1.TextEditR\x05edits\"\x8b\x01\n" +
+	"\x11InlayHintsRequest\x12.\n" +
+	"\x03doc\x18\x01 \x01(\v2\x1c.trizano.node.v1.DocumentRefR\x03doc\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\x03R\aversion\x12,\n" +
+	"\x05range\x18\x03 \x01(\v2\x16.trizano.node.v1.RangeR\x05range\"F\n" +
+	"\x12InlayHintsResponse\x120\n" +
+	"\x05hints\x18\x01 \x03(\v2\x1a.trizano.node.v1.InlayHintR\x05hints\"\x8a\x02\n" +
+	"\tInlayHint\x125\n" +
+	"\bposition\x18\x01 \x01(\v2\x19.trizano.node.v1.PositionR\bposition\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x122\n" +
+	"\x04kind\x18\x03 \x01(\x0e2\x1e.trizano.node.v1.InlayHintKindR\x04kind\x12!\n" +
+	"\fpadding_left\x18\x04 \x01(\bR\vpaddingLeft\x12#\n" +
+	"\rpadding_right\x18\x05 \x01(\bR\fpaddingRight\x12\x18\n" +
+	"\atooltip\x18\x06 \x01(\tR\atooltip\x12\x1a\n" +
+	"\bmarkdown\x18\a \x01(\bR\bmarkdown\"E\n" +
+	"\x17WorkspaceSymbolsRequest\x12\x14\n" +
+	"\x05lease\x18\x01 \x01(\tR\x05lease\x12\x14\n" +
+	"\x05query\x18\x02 \x01(\tR\x05query\"\x87\x01\n" +
+	"\x18WorkspaceSymbolsResponse\x12:\n" +
+	"\asymbols\x18\x01 \x03(\v2 .trizano.node.v1.WorkspaceSymbolR\asymbols\x12\x12\n" +
+	"\x04more\x18\x02 \x01(\bR\x04more\x12\x1b\n" +
+	"\tno_server\x18\x03 \x01(\bR\bnoServer\"\x8e\x01\n" +
+	"\x0fWorkspaceSymbol\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\x05R\x04kind\x12\x1c\n" +
+	"\tcontainer\x18\x03 \x01(\tR\tcontainer\x125\n" +
+	"\blocation\x18\x04 \x01(\v2\x19.trizano.node.v1.LocationR\blocation*n\n" +
 	"\x10PositionEncoding\x12!\n" +
 	"\x1dPOSITION_ENCODING_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16POSITION_ENCODING_UTF8\x10\x01\x12\x1b\n" +
@@ -4328,7 +4824,11 @@ const file_trizano_node_v1_language_proto_rawDesc = "" +
 	"\rDiagnosticTag\x12\x1e\n" +
 	"\x1aDIAGNOSTIC_TAG_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aDIAGNOSTIC_TAG_UNNECESSARY\x10\x01\x12\x1d\n" +
-	"\x19DIAGNOSTIC_TAG_DEPRECATED\x10\x022\xf2\x0e\n" +
+	"\x19DIAGNOSTIC_TAG_DEPRECATED\x10\x02*i\n" +
+	"\rInlayHintKind\x12\x1f\n" +
+	"\x1bINLAY_HINT_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14INLAY_HINT_KIND_TYPE\x10\x01\x12\x1d\n" +
+	"\x19INLAY_HINT_KIND_PARAMETER\x10\x022\xb2\x10\n" +
 	"\x0fLanguageService\x12`\n" +
 	"\rWatchLanguage\x12%.trizano.node.v1.WatchLanguageRequest\x1a&.trizano.node.v1.WatchLanguageResponse0\x01\x12v\n" +
 	"\x15RestartLanguageServer\x12-.trizano.node.v1.RestartLanguageServerRequest\x1a..trizano.node.v1.RestartLanguageServerResponse\x12[\n" +
@@ -4352,7 +4852,10 @@ const file_trizano_node_v1_language_proto_rawDesc = "" +
 	"\rSignatureHelp\x12%.trizano.node.v1.SignatureHelpRequest\x1a&.trizano.node.v1.SignatureHelpResponse\x12U\n" +
 	"\n" +
 	"Formatting\x12\".trizano.node.v1.FormattingRequest\x1a#.trizano.node.v1.FormattingResponse\x12d\n" +
-	"\x0fRangeFormatting\x12'.trizano.node.v1.RangeFormattingRequest\x1a(.trizano.node.v1.RangeFormattingResponseB\xc2\x01\n" +
+	"\x0fRangeFormatting\x12'.trizano.node.v1.RangeFormattingRequest\x1a(.trizano.node.v1.RangeFormattingResponse\x12U\n" +
+	"\n" +
+	"InlayHints\x12\".trizano.node.v1.InlayHintsRequest\x1a#.trizano.node.v1.InlayHintsResponse\x12g\n" +
+	"\x10WorkspaceSymbols\x12(.trizano.node.v1.WorkspaceSymbolsRequest\x1a).trizano.node.v1.WorkspaceSymbolsResponseB\xc2\x01\n" +
 	"\x13com.trizano.node.v1B\rLanguageProtoP\x01Z>github.com/1molchuan/trizano/server/gen/trizano/node/v1;nodev1\xa2\x02\x03TNX\xaa\x02\x0fTrizano.Node.V1\xca\x02\x0fTrizano\\Node\\V1\xe2\x02\x1bTrizano\\Node\\V1\\GPBMetadata\xea\x02\x11Trizano::Node::V1b\x06proto3"
 
 var (
@@ -4367,186 +4870,204 @@ func file_trizano_node_v1_language_proto_rawDescGZIP() []byte {
 	return file_trizano_node_v1_language_proto_rawDescData
 }
 
-var file_trizano_node_v1_language_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_trizano_node_v1_language_proto_msgTypes = make([]protoimpl.MessageInfo, 57)
+var file_trizano_node_v1_language_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_trizano_node_v1_language_proto_msgTypes = make([]protoimpl.MessageInfo, 63)
 var file_trizano_node_v1_language_proto_goTypes = []any{
 	(PositionEncoding)(0),                 // 0: trizano.node.v1.PositionEncoding
 	(LanguageServerState)(0),              // 1: trizano.node.v1.LanguageServerState
 	(DiagnosticSeverity)(0),               // 2: trizano.node.v1.DiagnosticSeverity
 	(DiagnosticTag)(0),                    // 3: trizano.node.v1.DiagnosticTag
-	(*Position)(nil),                      // 4: trizano.node.v1.Position
-	(*Range)(nil),                         // 5: trizano.node.v1.Range
-	(*TextEdit)(nil),                      // 6: trizano.node.v1.TextEdit
-	(*WatchLanguageRequest)(nil),          // 7: trizano.node.v1.WatchLanguageRequest
-	(*WatchLanguageResponse)(nil),         // 8: trizano.node.v1.WatchLanguageResponse
-	(*LanguageServerStatus)(nil),          // 9: trizano.node.v1.LanguageServerStatus
-	(*LanguageServerProgress)(nil),        // 10: trizano.node.v1.LanguageServerProgress
-	(*DocumentDiagnostics)(nil),           // 11: trizano.node.v1.DocumentDiagnostics
-	(*Diagnostic)(nil),                    // 12: trizano.node.v1.Diagnostic
-	(*LanguageServerMessage)(nil),         // 13: trizano.node.v1.LanguageServerMessage
-	(*DocumentRef)(nil),                   // 14: trizano.node.v1.DocumentRef
-	(*RestartLanguageServerRequest)(nil),  // 15: trizano.node.v1.RestartLanguageServerRequest
-	(*RestartLanguageServerResponse)(nil), // 16: trizano.node.v1.RestartLanguageServerResponse
-	(*OpenDocumentRequest)(nil),           // 17: trizano.node.v1.OpenDocumentRequest
-	(*OpenDocumentResponse)(nil),          // 18: trizano.node.v1.OpenDocumentResponse
-	(*ChangeDocumentRequest)(nil),         // 19: trizano.node.v1.ChangeDocumentRequest
-	(*ChangeDocumentResponse)(nil),        // 20: trizano.node.v1.ChangeDocumentResponse
-	(*CloseDocumentRequest)(nil),          // 21: trizano.node.v1.CloseDocumentRequest
-	(*CloseDocumentResponse)(nil),         // 22: trizano.node.v1.CloseDocumentResponse
-	(*CompleteRequest)(nil),               // 23: trizano.node.v1.CompleteRequest
-	(*CompleteResponse)(nil),              // 24: trizano.node.v1.CompleteResponse
-	(*CompletionItem)(nil),                // 25: trizano.node.v1.CompletionItem
-	(*ResolveCompletionRequest)(nil),      // 26: trizano.node.v1.ResolveCompletionRequest
-	(*ResolveCompletionResponse)(nil),     // 27: trizano.node.v1.ResolveCompletionResponse
-	(*HoverRequest)(nil),                  // 28: trizano.node.v1.HoverRequest
-	(*HoverResponse)(nil),                 // 29: trizano.node.v1.HoverResponse
-	(*DefinitionRequest)(nil),             // 30: trizano.node.v1.DefinitionRequest
-	(*DefinitionResponse)(nil),            // 31: trizano.node.v1.DefinitionResponse
-	(*Location)(nil),                      // 32: trizano.node.v1.Location
-	(*DocumentSymbolsRequest)(nil),        // 33: trizano.node.v1.DocumentSymbolsRequest
-	(*DocumentSymbolsResponse)(nil),       // 34: trizano.node.v1.DocumentSymbolsResponse
-	(*DocumentSymbol)(nil),                // 35: trizano.node.v1.DocumentSymbol
-	(*CodeActionsRequest)(nil),            // 36: trizano.node.v1.CodeActionsRequest
-	(*CodeActionsResponse)(nil),           // 37: trizano.node.v1.CodeActionsResponse
-	(*CodeAction)(nil),                    // 38: trizano.node.v1.CodeAction
-	(*ApplyCodeActionRequest)(nil),        // 39: trizano.node.v1.ApplyCodeActionRequest
-	(*ApplyCodeActionResponse)(nil),       // 40: trizano.node.v1.ApplyCodeActionResponse
-	(*DocumentEdits)(nil),                 // 41: trizano.node.v1.DocumentEdits
-	(*SkippedEdit)(nil),                   // 42: trizano.node.v1.SkippedEdit
-	(*PrepareRenameRequest)(nil),          // 43: trizano.node.v1.PrepareRenameRequest
-	(*PrepareRenameResponse)(nil),         // 44: trizano.node.v1.PrepareRenameResponse
-	(*RenameRequest)(nil),                 // 45: trizano.node.v1.RenameRequest
-	(*RenameResponse)(nil),                // 46: trizano.node.v1.RenameResponse
-	(*ReferencesRequest)(nil),             // 47: trizano.node.v1.ReferencesRequest
-	(*ReferencesResponse)(nil),            // 48: trizano.node.v1.ReferencesResponse
-	(*ImplementationRequest)(nil),         // 49: trizano.node.v1.ImplementationRequest
-	(*ImplementationResponse)(nil),        // 50: trizano.node.v1.ImplementationResponse
-	(*TypeDefinitionRequest)(nil),         // 51: trizano.node.v1.TypeDefinitionRequest
-	(*TypeDefinitionResponse)(nil),        // 52: trizano.node.v1.TypeDefinitionResponse
-	(*SignatureHelpRequest)(nil),          // 53: trizano.node.v1.SignatureHelpRequest
-	(*SignatureHelpResponse)(nil),         // 54: trizano.node.v1.SignatureHelpResponse
-	(*SignatureInformation)(nil),          // 55: trizano.node.v1.SignatureInformation
-	(*SignatureParameter)(nil),            // 56: trizano.node.v1.SignatureParameter
-	(*FormattingRequest)(nil),             // 57: trizano.node.v1.FormattingRequest
-	(*FormattingResponse)(nil),            // 58: trizano.node.v1.FormattingResponse
-	(*RangeFormattingRequest)(nil),        // 59: trizano.node.v1.RangeFormattingRequest
-	(*RangeFormattingResponse)(nil),       // 60: trizano.node.v1.RangeFormattingResponse
+	(InlayHintKind)(0),                    // 4: trizano.node.v1.InlayHintKind
+	(*Position)(nil),                      // 5: trizano.node.v1.Position
+	(*Range)(nil),                         // 6: trizano.node.v1.Range
+	(*TextEdit)(nil),                      // 7: trizano.node.v1.TextEdit
+	(*WatchLanguageRequest)(nil),          // 8: trizano.node.v1.WatchLanguageRequest
+	(*WatchLanguageResponse)(nil),         // 9: trizano.node.v1.WatchLanguageResponse
+	(*LanguageServerStatus)(nil),          // 10: trizano.node.v1.LanguageServerStatus
+	(*LanguageServerProgress)(nil),        // 11: trizano.node.v1.LanguageServerProgress
+	(*DocumentDiagnostics)(nil),           // 12: trizano.node.v1.DocumentDiagnostics
+	(*Diagnostic)(nil),                    // 13: trizano.node.v1.Diagnostic
+	(*LanguageServerMessage)(nil),         // 14: trizano.node.v1.LanguageServerMessage
+	(*DocumentRef)(nil),                   // 15: trizano.node.v1.DocumentRef
+	(*RestartLanguageServerRequest)(nil),  // 16: trizano.node.v1.RestartLanguageServerRequest
+	(*RestartLanguageServerResponse)(nil), // 17: trizano.node.v1.RestartLanguageServerResponse
+	(*OpenDocumentRequest)(nil),           // 18: trizano.node.v1.OpenDocumentRequest
+	(*OpenDocumentResponse)(nil),          // 19: trizano.node.v1.OpenDocumentResponse
+	(*ChangeDocumentRequest)(nil),         // 20: trizano.node.v1.ChangeDocumentRequest
+	(*ChangeDocumentResponse)(nil),        // 21: trizano.node.v1.ChangeDocumentResponse
+	(*CloseDocumentRequest)(nil),          // 22: trizano.node.v1.CloseDocumentRequest
+	(*CloseDocumentResponse)(nil),         // 23: trizano.node.v1.CloseDocumentResponse
+	(*CompleteRequest)(nil),               // 24: trizano.node.v1.CompleteRequest
+	(*CompleteResponse)(nil),              // 25: trizano.node.v1.CompleteResponse
+	(*CompletionItem)(nil),                // 26: trizano.node.v1.CompletionItem
+	(*ResolveCompletionRequest)(nil),      // 27: trizano.node.v1.ResolveCompletionRequest
+	(*ResolveCompletionResponse)(nil),     // 28: trizano.node.v1.ResolveCompletionResponse
+	(*HoverRequest)(nil),                  // 29: trizano.node.v1.HoverRequest
+	(*HoverResponse)(nil),                 // 30: trizano.node.v1.HoverResponse
+	(*DefinitionRequest)(nil),             // 31: trizano.node.v1.DefinitionRequest
+	(*DefinitionResponse)(nil),            // 32: trizano.node.v1.DefinitionResponse
+	(*Location)(nil),                      // 33: trizano.node.v1.Location
+	(*DocumentSymbolsRequest)(nil),        // 34: trizano.node.v1.DocumentSymbolsRequest
+	(*DocumentSymbolsResponse)(nil),       // 35: trizano.node.v1.DocumentSymbolsResponse
+	(*DocumentSymbol)(nil),                // 36: trizano.node.v1.DocumentSymbol
+	(*CodeActionsRequest)(nil),            // 37: trizano.node.v1.CodeActionsRequest
+	(*CodeActionsResponse)(nil),           // 38: trizano.node.v1.CodeActionsResponse
+	(*CodeAction)(nil),                    // 39: trizano.node.v1.CodeAction
+	(*ApplyCodeActionRequest)(nil),        // 40: trizano.node.v1.ApplyCodeActionRequest
+	(*ApplyCodeActionResponse)(nil),       // 41: trizano.node.v1.ApplyCodeActionResponse
+	(*DocumentEdits)(nil),                 // 42: trizano.node.v1.DocumentEdits
+	(*SkippedEdit)(nil),                   // 43: trizano.node.v1.SkippedEdit
+	(*PrepareRenameRequest)(nil),          // 44: trizano.node.v1.PrepareRenameRequest
+	(*PrepareRenameResponse)(nil),         // 45: trizano.node.v1.PrepareRenameResponse
+	(*RenameRequest)(nil),                 // 46: trizano.node.v1.RenameRequest
+	(*RenameResponse)(nil),                // 47: trizano.node.v1.RenameResponse
+	(*ReferencesRequest)(nil),             // 48: trizano.node.v1.ReferencesRequest
+	(*ReferencesResponse)(nil),            // 49: trizano.node.v1.ReferencesResponse
+	(*ImplementationRequest)(nil),         // 50: trizano.node.v1.ImplementationRequest
+	(*ImplementationResponse)(nil),        // 51: trizano.node.v1.ImplementationResponse
+	(*TypeDefinitionRequest)(nil),         // 52: trizano.node.v1.TypeDefinitionRequest
+	(*TypeDefinitionResponse)(nil),        // 53: trizano.node.v1.TypeDefinitionResponse
+	(*SignatureHelpRequest)(nil),          // 54: trizano.node.v1.SignatureHelpRequest
+	(*SignatureHelpResponse)(nil),         // 55: trizano.node.v1.SignatureHelpResponse
+	(*SignatureInformation)(nil),          // 56: trizano.node.v1.SignatureInformation
+	(*SignatureParameter)(nil),            // 57: trizano.node.v1.SignatureParameter
+	(*FormattingRequest)(nil),             // 58: trizano.node.v1.FormattingRequest
+	(*FormattingResponse)(nil),            // 59: trizano.node.v1.FormattingResponse
+	(*RangeFormattingRequest)(nil),        // 60: trizano.node.v1.RangeFormattingRequest
+	(*RangeFormattingResponse)(nil),       // 61: trizano.node.v1.RangeFormattingResponse
+	(*InlayHintsRequest)(nil),             // 62: trizano.node.v1.InlayHintsRequest
+	(*InlayHintsResponse)(nil),            // 63: trizano.node.v1.InlayHintsResponse
+	(*InlayHint)(nil),                     // 64: trizano.node.v1.InlayHint
+	(*WorkspaceSymbolsRequest)(nil),       // 65: trizano.node.v1.WorkspaceSymbolsRequest
+	(*WorkspaceSymbolsResponse)(nil),      // 66: trizano.node.v1.WorkspaceSymbolsResponse
+	(*WorkspaceSymbol)(nil),               // 67: trizano.node.v1.WorkspaceSymbol
 }
 var file_trizano_node_v1_language_proto_depIdxs = []int32{
-	4,  // 0: trizano.node.v1.Range.start:type_name -> trizano.node.v1.Position
-	4,  // 1: trizano.node.v1.Range.end:type_name -> trizano.node.v1.Position
-	5,  // 2: trizano.node.v1.TextEdit.range:type_name -> trizano.node.v1.Range
+	5,  // 0: trizano.node.v1.Range.start:type_name -> trizano.node.v1.Position
+	5,  // 1: trizano.node.v1.Range.end:type_name -> trizano.node.v1.Position
+	6,  // 2: trizano.node.v1.TextEdit.range:type_name -> trizano.node.v1.Range
 	0,  // 3: trizano.node.v1.WatchLanguageRequest.encoding:type_name -> trizano.node.v1.PositionEncoding
-	9,  // 4: trizano.node.v1.WatchLanguageResponse.status:type_name -> trizano.node.v1.LanguageServerStatus
-	11, // 5: trizano.node.v1.WatchLanguageResponse.diagnostics:type_name -> trizano.node.v1.DocumentDiagnostics
-	13, // 6: trizano.node.v1.WatchLanguageResponse.message:type_name -> trizano.node.v1.LanguageServerMessage
+	10, // 4: trizano.node.v1.WatchLanguageResponse.status:type_name -> trizano.node.v1.LanguageServerStatus
+	12, // 5: trizano.node.v1.WatchLanguageResponse.diagnostics:type_name -> trizano.node.v1.DocumentDiagnostics
+	14, // 6: trizano.node.v1.WatchLanguageResponse.message:type_name -> trizano.node.v1.LanguageServerMessage
 	1,  // 7: trizano.node.v1.LanguageServerStatus.state:type_name -> trizano.node.v1.LanguageServerState
-	10, // 8: trizano.node.v1.LanguageServerStatus.progress:type_name -> trizano.node.v1.LanguageServerProgress
-	12, // 9: trizano.node.v1.DocumentDiagnostics.items:type_name -> trizano.node.v1.Diagnostic
-	5,  // 10: trizano.node.v1.Diagnostic.range:type_name -> trizano.node.v1.Range
+	11, // 8: trizano.node.v1.LanguageServerStatus.progress:type_name -> trizano.node.v1.LanguageServerProgress
+	13, // 9: trizano.node.v1.DocumentDiagnostics.items:type_name -> trizano.node.v1.Diagnostic
+	6,  // 10: trizano.node.v1.Diagnostic.range:type_name -> trizano.node.v1.Range
 	2,  // 11: trizano.node.v1.Diagnostic.severity:type_name -> trizano.node.v1.DiagnosticSeverity
 	3,  // 12: trizano.node.v1.Diagnostic.tags:type_name -> trizano.node.v1.DiagnosticTag
-	14, // 13: trizano.node.v1.OpenDocumentRequest.doc:type_name -> trizano.node.v1.DocumentRef
-	14, // 14: trizano.node.v1.ChangeDocumentRequest.doc:type_name -> trizano.node.v1.DocumentRef
-	6,  // 15: trizano.node.v1.ChangeDocumentRequest.edits:type_name -> trizano.node.v1.TextEdit
-	14, // 16: trizano.node.v1.CloseDocumentRequest.doc:type_name -> trizano.node.v1.DocumentRef
-	14, // 17: trizano.node.v1.CompleteRequest.doc:type_name -> trizano.node.v1.DocumentRef
-	4,  // 18: trizano.node.v1.CompleteRequest.position:type_name -> trizano.node.v1.Position
-	25, // 19: trizano.node.v1.CompleteResponse.items:type_name -> trizano.node.v1.CompletionItem
-	5,  // 20: trizano.node.v1.CompletionItem.insert:type_name -> trizano.node.v1.Range
-	5,  // 21: trizano.node.v1.CompletionItem.replace:type_name -> trizano.node.v1.Range
-	6,  // 22: trizano.node.v1.CompletionItem.additional_edits:type_name -> trizano.node.v1.TextEdit
-	14, // 23: trizano.node.v1.ResolveCompletionRequest.doc:type_name -> trizano.node.v1.DocumentRef
-	25, // 24: trizano.node.v1.ResolveCompletionResponse.item:type_name -> trizano.node.v1.CompletionItem
-	14, // 25: trizano.node.v1.HoverRequest.doc:type_name -> trizano.node.v1.DocumentRef
-	4,  // 26: trizano.node.v1.HoverRequest.position:type_name -> trizano.node.v1.Position
-	5,  // 27: trizano.node.v1.HoverResponse.range:type_name -> trizano.node.v1.Range
-	14, // 28: trizano.node.v1.DefinitionRequest.doc:type_name -> trizano.node.v1.DocumentRef
-	4,  // 29: trizano.node.v1.DefinitionRequest.position:type_name -> trizano.node.v1.Position
-	32, // 30: trizano.node.v1.DefinitionResponse.locations:type_name -> trizano.node.v1.Location
-	5,  // 31: trizano.node.v1.Location.range:type_name -> trizano.node.v1.Range
-	14, // 32: trizano.node.v1.DocumentSymbolsRequest.doc:type_name -> trizano.node.v1.DocumentRef
-	35, // 33: trizano.node.v1.DocumentSymbolsResponse.symbols:type_name -> trizano.node.v1.DocumentSymbol
-	5,  // 34: trizano.node.v1.DocumentSymbol.range:type_name -> trizano.node.v1.Range
-	5,  // 35: trizano.node.v1.DocumentSymbol.selection:type_name -> trizano.node.v1.Range
-	35, // 36: trizano.node.v1.DocumentSymbol.children:type_name -> trizano.node.v1.DocumentSymbol
-	14, // 37: trizano.node.v1.CodeActionsRequest.doc:type_name -> trizano.node.v1.DocumentRef
-	5,  // 38: trizano.node.v1.CodeActionsRequest.range:type_name -> trizano.node.v1.Range
-	38, // 39: trizano.node.v1.CodeActionsResponse.actions:type_name -> trizano.node.v1.CodeAction
-	14, // 40: trizano.node.v1.ApplyCodeActionRequest.doc:type_name -> trizano.node.v1.DocumentRef
-	41, // 41: trizano.node.v1.ApplyCodeActionResponse.edits:type_name -> trizano.node.v1.DocumentEdits
-	42, // 42: trizano.node.v1.ApplyCodeActionResponse.skipped:type_name -> trizano.node.v1.SkippedEdit
-	6,  // 43: trizano.node.v1.DocumentEdits.edits:type_name -> trizano.node.v1.TextEdit
-	14, // 44: trizano.node.v1.PrepareRenameRequest.doc:type_name -> trizano.node.v1.DocumentRef
-	4,  // 45: trizano.node.v1.PrepareRenameRequest.position:type_name -> trizano.node.v1.Position
-	5,  // 46: trizano.node.v1.PrepareRenameResponse.range:type_name -> trizano.node.v1.Range
-	14, // 47: trizano.node.v1.RenameRequest.doc:type_name -> trizano.node.v1.DocumentRef
-	4,  // 48: trizano.node.v1.RenameRequest.position:type_name -> trizano.node.v1.Position
-	41, // 49: trizano.node.v1.RenameResponse.edits:type_name -> trizano.node.v1.DocumentEdits
-	42, // 50: trizano.node.v1.RenameResponse.skipped:type_name -> trizano.node.v1.SkippedEdit
-	14, // 51: trizano.node.v1.ReferencesRequest.doc:type_name -> trizano.node.v1.DocumentRef
-	4,  // 52: trizano.node.v1.ReferencesRequest.position:type_name -> trizano.node.v1.Position
-	32, // 53: trizano.node.v1.ReferencesResponse.locations:type_name -> trizano.node.v1.Location
-	14, // 54: trizano.node.v1.ImplementationRequest.doc:type_name -> trizano.node.v1.DocumentRef
-	4,  // 55: trizano.node.v1.ImplementationRequest.position:type_name -> trizano.node.v1.Position
-	32, // 56: trizano.node.v1.ImplementationResponse.locations:type_name -> trizano.node.v1.Location
-	14, // 57: trizano.node.v1.TypeDefinitionRequest.doc:type_name -> trizano.node.v1.DocumentRef
-	4,  // 58: trizano.node.v1.TypeDefinitionRequest.position:type_name -> trizano.node.v1.Position
-	32, // 59: trizano.node.v1.TypeDefinitionResponse.locations:type_name -> trizano.node.v1.Location
-	14, // 60: trizano.node.v1.SignatureHelpRequest.doc:type_name -> trizano.node.v1.DocumentRef
-	4,  // 61: trizano.node.v1.SignatureHelpRequest.position:type_name -> trizano.node.v1.Position
-	55, // 62: trizano.node.v1.SignatureHelpResponse.signatures:type_name -> trizano.node.v1.SignatureInformation
-	56, // 63: trizano.node.v1.SignatureInformation.parameters:type_name -> trizano.node.v1.SignatureParameter
-	14, // 64: trizano.node.v1.FormattingRequest.doc:type_name -> trizano.node.v1.DocumentRef
-	6,  // 65: trizano.node.v1.FormattingResponse.edits:type_name -> trizano.node.v1.TextEdit
-	14, // 66: trizano.node.v1.RangeFormattingRequest.doc:type_name -> trizano.node.v1.DocumentRef
-	5,  // 67: trizano.node.v1.RangeFormattingRequest.range:type_name -> trizano.node.v1.Range
-	6,  // 68: trizano.node.v1.RangeFormattingResponse.edits:type_name -> trizano.node.v1.TextEdit
-	7,  // 69: trizano.node.v1.LanguageService.WatchLanguage:input_type -> trizano.node.v1.WatchLanguageRequest
-	15, // 70: trizano.node.v1.LanguageService.RestartLanguageServer:input_type -> trizano.node.v1.RestartLanguageServerRequest
-	17, // 71: trizano.node.v1.LanguageService.OpenDocument:input_type -> trizano.node.v1.OpenDocumentRequest
-	19, // 72: trizano.node.v1.LanguageService.ChangeDocument:input_type -> trizano.node.v1.ChangeDocumentRequest
-	21, // 73: trizano.node.v1.LanguageService.CloseDocument:input_type -> trizano.node.v1.CloseDocumentRequest
-	23, // 74: trizano.node.v1.LanguageService.Complete:input_type -> trizano.node.v1.CompleteRequest
-	26, // 75: trizano.node.v1.LanguageService.ResolveCompletion:input_type -> trizano.node.v1.ResolveCompletionRequest
-	28, // 76: trizano.node.v1.LanguageService.Hover:input_type -> trizano.node.v1.HoverRequest
-	30, // 77: trizano.node.v1.LanguageService.Definition:input_type -> trizano.node.v1.DefinitionRequest
-	33, // 78: trizano.node.v1.LanguageService.DocumentSymbols:input_type -> trizano.node.v1.DocumentSymbolsRequest
-	36, // 79: trizano.node.v1.LanguageService.CodeActions:input_type -> trizano.node.v1.CodeActionsRequest
-	39, // 80: trizano.node.v1.LanguageService.ApplyCodeAction:input_type -> trizano.node.v1.ApplyCodeActionRequest
-	43, // 81: trizano.node.v1.LanguageService.PrepareRename:input_type -> trizano.node.v1.PrepareRenameRequest
-	45, // 82: trizano.node.v1.LanguageService.Rename:input_type -> trizano.node.v1.RenameRequest
-	47, // 83: trizano.node.v1.LanguageService.References:input_type -> trizano.node.v1.ReferencesRequest
-	49, // 84: trizano.node.v1.LanguageService.Implementation:input_type -> trizano.node.v1.ImplementationRequest
-	51, // 85: trizano.node.v1.LanguageService.TypeDefinition:input_type -> trizano.node.v1.TypeDefinitionRequest
-	53, // 86: trizano.node.v1.LanguageService.SignatureHelp:input_type -> trizano.node.v1.SignatureHelpRequest
-	57, // 87: trizano.node.v1.LanguageService.Formatting:input_type -> trizano.node.v1.FormattingRequest
-	59, // 88: trizano.node.v1.LanguageService.RangeFormatting:input_type -> trizano.node.v1.RangeFormattingRequest
-	8,  // 89: trizano.node.v1.LanguageService.WatchLanguage:output_type -> trizano.node.v1.WatchLanguageResponse
-	16, // 90: trizano.node.v1.LanguageService.RestartLanguageServer:output_type -> trizano.node.v1.RestartLanguageServerResponse
-	18, // 91: trizano.node.v1.LanguageService.OpenDocument:output_type -> trizano.node.v1.OpenDocumentResponse
-	20, // 92: trizano.node.v1.LanguageService.ChangeDocument:output_type -> trizano.node.v1.ChangeDocumentResponse
-	22, // 93: trizano.node.v1.LanguageService.CloseDocument:output_type -> trizano.node.v1.CloseDocumentResponse
-	24, // 94: trizano.node.v1.LanguageService.Complete:output_type -> trizano.node.v1.CompleteResponse
-	27, // 95: trizano.node.v1.LanguageService.ResolveCompletion:output_type -> trizano.node.v1.ResolveCompletionResponse
-	29, // 96: trizano.node.v1.LanguageService.Hover:output_type -> trizano.node.v1.HoverResponse
-	31, // 97: trizano.node.v1.LanguageService.Definition:output_type -> trizano.node.v1.DefinitionResponse
-	34, // 98: trizano.node.v1.LanguageService.DocumentSymbols:output_type -> trizano.node.v1.DocumentSymbolsResponse
-	37, // 99: trizano.node.v1.LanguageService.CodeActions:output_type -> trizano.node.v1.CodeActionsResponse
-	40, // 100: trizano.node.v1.LanguageService.ApplyCodeAction:output_type -> trizano.node.v1.ApplyCodeActionResponse
-	44, // 101: trizano.node.v1.LanguageService.PrepareRename:output_type -> trizano.node.v1.PrepareRenameResponse
-	46, // 102: trizano.node.v1.LanguageService.Rename:output_type -> trizano.node.v1.RenameResponse
-	48, // 103: trizano.node.v1.LanguageService.References:output_type -> trizano.node.v1.ReferencesResponse
-	50, // 104: trizano.node.v1.LanguageService.Implementation:output_type -> trizano.node.v1.ImplementationResponse
-	52, // 105: trizano.node.v1.LanguageService.TypeDefinition:output_type -> trizano.node.v1.TypeDefinitionResponse
-	54, // 106: trizano.node.v1.LanguageService.SignatureHelp:output_type -> trizano.node.v1.SignatureHelpResponse
-	58, // 107: trizano.node.v1.LanguageService.Formatting:output_type -> trizano.node.v1.FormattingResponse
-	60, // 108: trizano.node.v1.LanguageService.RangeFormatting:output_type -> trizano.node.v1.RangeFormattingResponse
-	89, // [89:109] is the sub-list for method output_type
-	69, // [69:89] is the sub-list for method input_type
-	69, // [69:69] is the sub-list for extension type_name
-	69, // [69:69] is the sub-list for extension extendee
-	0,  // [0:69] is the sub-list for field type_name
+	15, // 13: trizano.node.v1.OpenDocumentRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	15, // 14: trizano.node.v1.ChangeDocumentRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	7,  // 15: trizano.node.v1.ChangeDocumentRequest.edits:type_name -> trizano.node.v1.TextEdit
+	15, // 16: trizano.node.v1.CloseDocumentRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	15, // 17: trizano.node.v1.CompleteRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	5,  // 18: trizano.node.v1.CompleteRequest.position:type_name -> trizano.node.v1.Position
+	26, // 19: trizano.node.v1.CompleteResponse.items:type_name -> trizano.node.v1.CompletionItem
+	6,  // 20: trizano.node.v1.CompletionItem.insert:type_name -> trizano.node.v1.Range
+	6,  // 21: trizano.node.v1.CompletionItem.replace:type_name -> trizano.node.v1.Range
+	7,  // 22: trizano.node.v1.CompletionItem.additional_edits:type_name -> trizano.node.v1.TextEdit
+	15, // 23: trizano.node.v1.ResolveCompletionRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	26, // 24: trizano.node.v1.ResolveCompletionResponse.item:type_name -> trizano.node.v1.CompletionItem
+	15, // 25: trizano.node.v1.HoverRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	5,  // 26: trizano.node.v1.HoverRequest.position:type_name -> trizano.node.v1.Position
+	6,  // 27: trizano.node.v1.HoverResponse.range:type_name -> trizano.node.v1.Range
+	15, // 28: trizano.node.v1.DefinitionRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	5,  // 29: trizano.node.v1.DefinitionRequest.position:type_name -> trizano.node.v1.Position
+	33, // 30: trizano.node.v1.DefinitionResponse.locations:type_name -> trizano.node.v1.Location
+	6,  // 31: trizano.node.v1.Location.range:type_name -> trizano.node.v1.Range
+	15, // 32: trizano.node.v1.DocumentSymbolsRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	36, // 33: trizano.node.v1.DocumentSymbolsResponse.symbols:type_name -> trizano.node.v1.DocumentSymbol
+	6,  // 34: trizano.node.v1.DocumentSymbol.range:type_name -> trizano.node.v1.Range
+	6,  // 35: trizano.node.v1.DocumentSymbol.selection:type_name -> trizano.node.v1.Range
+	36, // 36: trizano.node.v1.DocumentSymbol.children:type_name -> trizano.node.v1.DocumentSymbol
+	15, // 37: trizano.node.v1.CodeActionsRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	6,  // 38: trizano.node.v1.CodeActionsRequest.range:type_name -> trizano.node.v1.Range
+	39, // 39: trizano.node.v1.CodeActionsResponse.actions:type_name -> trizano.node.v1.CodeAction
+	15, // 40: trizano.node.v1.ApplyCodeActionRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	42, // 41: trizano.node.v1.ApplyCodeActionResponse.edits:type_name -> trizano.node.v1.DocumentEdits
+	43, // 42: trizano.node.v1.ApplyCodeActionResponse.skipped:type_name -> trizano.node.v1.SkippedEdit
+	7,  // 43: trizano.node.v1.DocumentEdits.edits:type_name -> trizano.node.v1.TextEdit
+	15, // 44: trizano.node.v1.PrepareRenameRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	5,  // 45: trizano.node.v1.PrepareRenameRequest.position:type_name -> trizano.node.v1.Position
+	6,  // 46: trizano.node.v1.PrepareRenameResponse.range:type_name -> trizano.node.v1.Range
+	15, // 47: trizano.node.v1.RenameRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	5,  // 48: trizano.node.v1.RenameRequest.position:type_name -> trizano.node.v1.Position
+	42, // 49: trizano.node.v1.RenameResponse.edits:type_name -> trizano.node.v1.DocumentEdits
+	43, // 50: trizano.node.v1.RenameResponse.skipped:type_name -> trizano.node.v1.SkippedEdit
+	15, // 51: trizano.node.v1.ReferencesRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	5,  // 52: trizano.node.v1.ReferencesRequest.position:type_name -> trizano.node.v1.Position
+	33, // 53: trizano.node.v1.ReferencesResponse.locations:type_name -> trizano.node.v1.Location
+	15, // 54: trizano.node.v1.ImplementationRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	5,  // 55: trizano.node.v1.ImplementationRequest.position:type_name -> trizano.node.v1.Position
+	33, // 56: trizano.node.v1.ImplementationResponse.locations:type_name -> trizano.node.v1.Location
+	15, // 57: trizano.node.v1.TypeDefinitionRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	5,  // 58: trizano.node.v1.TypeDefinitionRequest.position:type_name -> trizano.node.v1.Position
+	33, // 59: trizano.node.v1.TypeDefinitionResponse.locations:type_name -> trizano.node.v1.Location
+	15, // 60: trizano.node.v1.SignatureHelpRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	5,  // 61: trizano.node.v1.SignatureHelpRequest.position:type_name -> trizano.node.v1.Position
+	56, // 62: trizano.node.v1.SignatureHelpResponse.signatures:type_name -> trizano.node.v1.SignatureInformation
+	57, // 63: trizano.node.v1.SignatureInformation.parameters:type_name -> trizano.node.v1.SignatureParameter
+	15, // 64: trizano.node.v1.FormattingRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	7,  // 65: trizano.node.v1.FormattingResponse.edits:type_name -> trizano.node.v1.TextEdit
+	15, // 66: trizano.node.v1.RangeFormattingRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	6,  // 67: trizano.node.v1.RangeFormattingRequest.range:type_name -> trizano.node.v1.Range
+	7,  // 68: trizano.node.v1.RangeFormattingResponse.edits:type_name -> trizano.node.v1.TextEdit
+	15, // 69: trizano.node.v1.InlayHintsRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	6,  // 70: trizano.node.v1.InlayHintsRequest.range:type_name -> trizano.node.v1.Range
+	64, // 71: trizano.node.v1.InlayHintsResponse.hints:type_name -> trizano.node.v1.InlayHint
+	5,  // 72: trizano.node.v1.InlayHint.position:type_name -> trizano.node.v1.Position
+	4,  // 73: trizano.node.v1.InlayHint.kind:type_name -> trizano.node.v1.InlayHintKind
+	67, // 74: trizano.node.v1.WorkspaceSymbolsResponse.symbols:type_name -> trizano.node.v1.WorkspaceSymbol
+	33, // 75: trizano.node.v1.WorkspaceSymbol.location:type_name -> trizano.node.v1.Location
+	8,  // 76: trizano.node.v1.LanguageService.WatchLanguage:input_type -> trizano.node.v1.WatchLanguageRequest
+	16, // 77: trizano.node.v1.LanguageService.RestartLanguageServer:input_type -> trizano.node.v1.RestartLanguageServerRequest
+	18, // 78: trizano.node.v1.LanguageService.OpenDocument:input_type -> trizano.node.v1.OpenDocumentRequest
+	20, // 79: trizano.node.v1.LanguageService.ChangeDocument:input_type -> trizano.node.v1.ChangeDocumentRequest
+	22, // 80: trizano.node.v1.LanguageService.CloseDocument:input_type -> trizano.node.v1.CloseDocumentRequest
+	24, // 81: trizano.node.v1.LanguageService.Complete:input_type -> trizano.node.v1.CompleteRequest
+	27, // 82: trizano.node.v1.LanguageService.ResolveCompletion:input_type -> trizano.node.v1.ResolveCompletionRequest
+	29, // 83: trizano.node.v1.LanguageService.Hover:input_type -> trizano.node.v1.HoverRequest
+	31, // 84: trizano.node.v1.LanguageService.Definition:input_type -> trizano.node.v1.DefinitionRequest
+	34, // 85: trizano.node.v1.LanguageService.DocumentSymbols:input_type -> trizano.node.v1.DocumentSymbolsRequest
+	37, // 86: trizano.node.v1.LanguageService.CodeActions:input_type -> trizano.node.v1.CodeActionsRequest
+	40, // 87: trizano.node.v1.LanguageService.ApplyCodeAction:input_type -> trizano.node.v1.ApplyCodeActionRequest
+	44, // 88: trizano.node.v1.LanguageService.PrepareRename:input_type -> trizano.node.v1.PrepareRenameRequest
+	46, // 89: trizano.node.v1.LanguageService.Rename:input_type -> trizano.node.v1.RenameRequest
+	48, // 90: trizano.node.v1.LanguageService.References:input_type -> trizano.node.v1.ReferencesRequest
+	50, // 91: trizano.node.v1.LanguageService.Implementation:input_type -> trizano.node.v1.ImplementationRequest
+	52, // 92: trizano.node.v1.LanguageService.TypeDefinition:input_type -> trizano.node.v1.TypeDefinitionRequest
+	54, // 93: trizano.node.v1.LanguageService.SignatureHelp:input_type -> trizano.node.v1.SignatureHelpRequest
+	58, // 94: trizano.node.v1.LanguageService.Formatting:input_type -> trizano.node.v1.FormattingRequest
+	60, // 95: trizano.node.v1.LanguageService.RangeFormatting:input_type -> trizano.node.v1.RangeFormattingRequest
+	62, // 96: trizano.node.v1.LanguageService.InlayHints:input_type -> trizano.node.v1.InlayHintsRequest
+	65, // 97: trizano.node.v1.LanguageService.WorkspaceSymbols:input_type -> trizano.node.v1.WorkspaceSymbolsRequest
+	9,  // 98: trizano.node.v1.LanguageService.WatchLanguage:output_type -> trizano.node.v1.WatchLanguageResponse
+	17, // 99: trizano.node.v1.LanguageService.RestartLanguageServer:output_type -> trizano.node.v1.RestartLanguageServerResponse
+	19, // 100: trizano.node.v1.LanguageService.OpenDocument:output_type -> trizano.node.v1.OpenDocumentResponse
+	21, // 101: trizano.node.v1.LanguageService.ChangeDocument:output_type -> trizano.node.v1.ChangeDocumentResponse
+	23, // 102: trizano.node.v1.LanguageService.CloseDocument:output_type -> trizano.node.v1.CloseDocumentResponse
+	25, // 103: trizano.node.v1.LanguageService.Complete:output_type -> trizano.node.v1.CompleteResponse
+	28, // 104: trizano.node.v1.LanguageService.ResolveCompletion:output_type -> trizano.node.v1.ResolveCompletionResponse
+	30, // 105: trizano.node.v1.LanguageService.Hover:output_type -> trizano.node.v1.HoverResponse
+	32, // 106: trizano.node.v1.LanguageService.Definition:output_type -> trizano.node.v1.DefinitionResponse
+	35, // 107: trizano.node.v1.LanguageService.DocumentSymbols:output_type -> trizano.node.v1.DocumentSymbolsResponse
+	38, // 108: trizano.node.v1.LanguageService.CodeActions:output_type -> trizano.node.v1.CodeActionsResponse
+	41, // 109: trizano.node.v1.LanguageService.ApplyCodeAction:output_type -> trizano.node.v1.ApplyCodeActionResponse
+	45, // 110: trizano.node.v1.LanguageService.PrepareRename:output_type -> trizano.node.v1.PrepareRenameResponse
+	47, // 111: trizano.node.v1.LanguageService.Rename:output_type -> trizano.node.v1.RenameResponse
+	49, // 112: trizano.node.v1.LanguageService.References:output_type -> trizano.node.v1.ReferencesResponse
+	51, // 113: trizano.node.v1.LanguageService.Implementation:output_type -> trizano.node.v1.ImplementationResponse
+	53, // 114: trizano.node.v1.LanguageService.TypeDefinition:output_type -> trizano.node.v1.TypeDefinitionResponse
+	55, // 115: trizano.node.v1.LanguageService.SignatureHelp:output_type -> trizano.node.v1.SignatureHelpResponse
+	59, // 116: trizano.node.v1.LanguageService.Formatting:output_type -> trizano.node.v1.FormattingResponse
+	61, // 117: trizano.node.v1.LanguageService.RangeFormatting:output_type -> trizano.node.v1.RangeFormattingResponse
+	63, // 118: trizano.node.v1.LanguageService.InlayHints:output_type -> trizano.node.v1.InlayHintsResponse
+	66, // 119: trizano.node.v1.LanguageService.WorkspaceSymbols:output_type -> trizano.node.v1.WorkspaceSymbolsResponse
+	98, // [98:120] is the sub-list for method output_type
+	76, // [76:98] is the sub-list for method input_type
+	76, // [76:76] is the sub-list for extension type_name
+	76, // [76:76] is the sub-list for extension extendee
+	0,  // [0:76] is the sub-list for field type_name
 }
 
 func init() { file_trizano_node_v1_language_proto_init() }
@@ -4567,8 +5088,8 @@ func file_trizano_node_v1_language_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_trizano_node_v1_language_proto_rawDesc), len(file_trizano_node_v1_language_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   57,
+			NumEnums:      5,
+			NumMessages:   63,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

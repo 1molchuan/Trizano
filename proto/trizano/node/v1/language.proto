@@ -109,6 +109,15 @@ service LanguageService {
   // (LanguageServerStatus.formatting, .range_formatting).
   rpc Formatting(FormattingRequest) returns (FormattingResponse);
   rpc RangeFormatting(RangeFormattingRequest) returns (RangeFormattingResponse);
+  // The inlay hints of a range of a document: text an editor shows in it
+  // that is not written, as the names of a call's parameters and the types
+  // it infers. FAILED_PRECONDITION when the server gives none
+  // (LanguageServerStatus.inlay_hints).
+  rpc InlayHints(InlayHintsRequest) returns (InlayHintsResponse);
+  // The symbols of the whole workspace whose names match a query, from each
+  // of its language servers that runs and answers that; a server that is
+  // not running is not started for it.
+  rpc WorkspaceSymbols(WorkspaceSymbolsRequest) returns (WorkspaceSymbolsResponse);
 }
 
 // How Position.character counts.
@@ -222,6 +231,10 @@ message LanguageServerStatus {
   // It answers Formatting and RangeFormatting.
   bool formatting = 26;
   bool range_formatting = 27;
+  // It answers InlayHints, and has its symbols searched by
+  // WorkspaceSymbols; false on a node older than them.
+  bool inlay_hints = 28;
+  bool workspace_symbols = 29;
 }
 
 message LanguageServerProgress {
@@ -416,8 +429,8 @@ message Location {
   string path = 1;
   Range range = 2;
   // The text of the line range starts on, without its line ending, at most
-  // its first 1000 bytes; given by References, Implementation and
-  // TypeDefinition, empty from Definition.
+  // its first 1000 bytes; given by References, Implementation,
+  // TypeDefinition and WorkspaceSymbols, empty from Definition.
   string line = 3;
 }
 
@@ -635,4 +648,72 @@ message RangeFormattingRequest {
 
 message RangeFormattingResponse {
   repeated TextEdit edits = 1;
+}
+
+message InlayHintsRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  // The part of the document whose hints are asked for, as the lines an
+  // editor shows.
+  Range range = 3;
+}
+
+message InlayHintsResponse {
+  // In the order of their positions; empty when there are none.
+  repeated InlayHint hints = 1;
+}
+
+enum InlayHintKind {
+  // The server did not say.
+  INLAY_HINT_KIND_UNSPECIFIED = 0;
+  // A type, as of a variable the code does not write it of.
+  INLAY_HINT_KIND_TYPE = 1;
+  // The name of a parameter, before the argument of a call.
+  INLAY_HINT_KIND_PARAMETER = 2;
+}
+
+// InlayHint is text shown in a document that is not part of it.
+message InlayHint {
+  // It shows before the character at this position.
+  Position position = 1;
+  // Its text; a hint the server gives in parts is their texts joined.
+  string label = 2;
+  InlayHintKind kind = 3;
+  // A space shows before it, after it.
+  bool padding_left = 4;
+  bool padding_right = 5;
+  // What it is about, when the server gave that with the hint; empty
+  // otherwise.
+  string tooltip = 6;
+  // tooltip is Markdown, else plain text.
+  bool markdown = 7;
+}
+
+message WorkspaceSymbolsRequest {
+  // The lease, which names the workspace and the encoding of the positions.
+  string lease = 1;
+  // As typed; the servers match it as they do, loosely.
+  string query = 2;
+}
+
+message WorkspaceSymbolsResponse {
+  // At most 200, taken from the servers in turn, each server's in its order.
+  repeated WorkspaceSymbol symbols = 1;
+  // The servers gave more than the 200 given.
+  bool more = 2;
+  // No language server of the workspace runs that answers this, so none was
+  // asked and symbols is empty: one starts as a document of its languages
+  // opens.
+  bool no_server = 3;
+}
+
+message WorkspaceSymbol {
+  string name = 1;
+  // LSP's SymbolKind: 1 File to 26 TypeParameter; 0 when none.
+  int32 kind = 2;
+  // The name of the symbol it is in, as a type of a method or a package;
+  // empty when the server gave none.
+  string container = 3;
+  // Where it is, with the text of its line, as References gives places.
+  Location location = 4;
 }
