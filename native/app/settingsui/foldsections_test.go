@@ -27,11 +27,12 @@ import (
 var ideHeads = []struct{ head, desc, row string }{
 	{"工作台布局", "活动栏、侧栏、状态栏、菜单栏和默认面板", "活动栏位置"},
 	{"内置编辑器", "缩进、小地图、粘性滚动、Vim 模式、关闭未保存的标签和图片预览", "缩进宽度"},
+	{"编辑器显示", "行号、空白字符、光标、标尺和缩进线", "显示空白字符"},
 	{"文件", "删除文件前的确认和回收区保留天数", "删除前确认"},
 	{"源代码管理", "丢弃改动前的备份", "丢弃改动前备份"},
 	{"语言服务", "诊断、补全和跳转定义，以及语言服务器的数量和内存", "启用语言服务"},
 	{"代码片段", "补全里的片段和用户自己的片段", "在补全里显示片段"},
-	{"格式化", "保存时格式化和默认格式化器", "保存时格式化"},
+	{"格式化", "保存时格式化和整理空白，以及默认格式化器", "保存时格式化"},
 }
 
 func TestIDESectionsStartShutAndOpenOnPress(t *testing.T) {
@@ -134,4 +135,24 @@ func TestDevicesAreCutAtFive(t *testing.T) {
 	e.scroll(5000)
 	e.click("收起设备")
 	e.lacks("iPad")
+}
+
+func TestSearchFindsTheEditorDisplayRowsAndOpensTheirSection(t *testing.T) {
+	e := window(t, 1200, 900, "/?settings=general")
+	e.typeIn("搜索设置", "标尺")
+	e.click("标尺列")
+	e.at("/?row=editor-ruler&settings=ide")
+	e.has("收起 编辑器显示", "标尺列", "行号", "显示空白字符", "光标形状", "自动换行", "可以滚过最后一行", "缩进参考线")
+	e.lacks("缩进宽度", "活动栏位置")
+	// The column of wrapping is asked for only once the line is wrapped at one.
+	e.lacks("换行列")
+	e.set.CodeWrap.Set(true)
+	e.set.EditorWrapColumn.Set(100)
+	e.settle()
+	e.has("换行列")
+	f := window(t, 1200, 900, "/?settings=general")
+	f.typeIn("搜索设置", "去掉行尾")
+	f.click("保存时去掉行尾空白")
+	f.at("/?row=trim-on-save&settings=ide")
+	f.has("收起 格式化", "保存时补上末尾换行")
 }

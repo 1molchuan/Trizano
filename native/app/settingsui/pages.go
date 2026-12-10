@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
 )
 
@@ -43,6 +44,7 @@ func ide(p *page) {
 	p.cardsOf("", "", nil, func() {
 		p.workbench()
 		p.builtinEditor()
+		p.editorDisplay()
 		p.fileOps()
 		p.discardBackup()
 		p.languageServices()
@@ -70,10 +72,12 @@ func (p *page) builtinEditor() {
 	set := p.set
 	p.foldSection(foldSection{
 		id: "ide-editor", title: "内置编辑器", desc: "缩进、小地图、粘性滚动、Vim 模式、关闭未保存的标签和图片预览",
-		rows: []string{"editor-tab-size", "editor-insert-spaces", "editor-minimap", "editor-sticky-scroll", "editor-blame", "editor-vim", "editor-change-marks", "ide-close-unsaved", "ide-preview-image-side"},
+		rows: []string{"editor-tab-size", "editor-insert-spaces", "editor-detect-indent", "editor-new-file-eol", "editor-minimap", "editor-sticky-scroll", "editor-blame", "editor-vim", "editor-change-marks", "ide-close-unsaved", "ide-preview-image-side"},
 		body: func() {
-			selectRow(p, "editor-tab-size", "缩进宽度", "每个制表位对应的空格数。文件已有缩进时按文件自己的来，这里只在看不出来时生效。", set.EditorTabSize, "2 格", "4 格", "8 格")
+			p.numberRow("editor-tab-size", "缩进宽度", "每个制表位对应的空格数，1 到 16。文件已有缩进时按文件自己的来，这里只在看不出来时生效。", set.EditorTabSize)
 			p.switchRow("editor-insert-spaces", "使用空格缩进", "按 Tab 键时插入空格，关闭则插入制表符。同样只在看不出文件用哪种缩进时生效。", set.EditorInsertSpaces)
+			p.switchRow("editor-detect-indent", "按文件内容检测缩进", "打开文件时看它自己用空格还是制表符、缩进几格，并照着来；关闭后一律用上面两项。", set.EditorDetectIndent)
+			selectRow(p, "editor-new-file-eol", "新文件默认换行符", "新建的空文件用哪种换行符；已有内容的文件保持它自己的。", set.EditorNewFileEOL, "LF", "CRLF")
 			p.switchRow("editor-minimap", "小地图", "在编辑器右侧显示代码缩略图。", set.EditorMinimap)
 			p.switchRow("editor-sticky-scroll", "粘性滚动", "滚动时在顶部固定当前所在的作用域标题。", set.EditorStickyScroll)
 			p.switchRow("editor-blame", "行内 Git blame", "在光标所在行的末尾显示最后改动这一行的人、时间和提交说明。", set.EditorBlame)
@@ -82,4 +86,79 @@ func (p *page) builtinEditor() {
 			selectRow(p, "ide-close-unsaved", "关闭未保存的标签时", "关闭有未保存修改的标签时先询问，或直接保存、直接放弃；退出应用和关闭网页时始终询问。", set.IDECloseUnsaved, "询问", "直接保存", "直接放弃")
 			selectRow(p, "ide-preview-image-side", "图片预览的最大边长", "放大查看时，长边超过它的图缩小后显示，并标出原图尺寸；不限制则按原图解码，大图占内存很多。对之后打开的图生效。", set.IDEPreviewImageSide, "2048 像素", "4096 像素", "8192 像素", "不限制")
 		}})
+}
+
+// editorDisplay is the section of how the editor shows its text: all device
+// settings, which an editor already open follows at once.
+func (p *page) editorDisplay() {
+	set := p.set
+	p.foldSection(foldSection{
+		id: "ide-editor-display", title: "编辑器显示", desc: "行号、空白字符、光标、标尺和缩进线",
+		rows: []string{"editor-line-numbers", "editor-whitespace", "editor-cursor-shape", "editor-ruler", "editor-wrap-column", "editor-scroll-past-end", "editor-indent-guides"},
+		body: func() {
+			selectRow(p, "editor-line-numbers", "行号", "编辑器左侧行号的样式；相对行号按离光标所在行的距离编号。", set.EditorLineNumbers, "显示", "相对行号", "隐藏")
+			selectRow(p, "editor-whitespace", "显示空白字符", "空格和制表符显示为点和箭头的范围。", set.EditorWhitespace, "只在选区里", "不显示", "全部", "仅行尾", "除单词间的单个空格")
+			selectRow(p, "editor-cursor-shape", "光标形状", "开着 Vim 模式时，普通模式的块和待输入命令的下划线由 Vim 决定，这里只管插入模式和没开 Vim 的时候。", set.EditorCursorShape, "竖线", "块", "下划线")
+			p.numberRow("editor-ruler", "标尺列", "在这一列画一条竖线，比如 80；0 是不画。", set.EditorRuler)
+			p.wrapRow()
+			p.switchRow("editor-scroll-past-end", "可以滚过最后一行", "最后一行可以滚到窗口顶部，下面留白。", set.EditorScrollPastEnd)
+			p.switchRow("editor-indent-guides", "缩进参考线", "在缩进的每一级画一条竖线。", set.EditorIndentGuides)
+		}})
+}
+
+// wrapMode is how the editor wraps its long lines.
+type wrapMode string
+
+const (
+	wrapOff    wrapMode = "off"
+	wrapWindow wrapMode = "window"
+	wrapColumn wrapMode = "column"
+)
+
+// wrapDevice is the setting of wrapping to its row: the code's wrapping and
+// the column it wraps at.
+type wrapDevice struct{ set *settings.Settings }
+
+func (d wrapDevice) changed() bool {
+	d.set.CodeWrap.Get()
+	d.set.EditorWrapColumn.Get()
+	return !d.set.CodeWrap.IsDefault() || !d.set.EditorWrapColumn.IsDefault()
+}
+func (d wrapDevice) reset() {
+	d.set.CodeWrap.Set(d.set.CodeWrap.Default())
+	d.set.EditorWrapColumn.Set(d.set.EditorWrapColumn.Default())
+}
+
+// defaultWrapColumn is the column a wrap at one starts from, as VS Code's.
+const defaultWrapColumn = 80
+
+// wrapRow is the row of wrapping: off, at the window's width, or at a column
+// (when narrower than the window), which is asked for beside the choice only
+// while it is the one made. It sets the code's wrapping, which the page of
+// appearance sets too.
+func (p *page) wrapRow() {
+	set := p.set
+	p.row(row{id: "editor-wrap-column", title: "自动换行", desc: "编辑器里的长行折到下一行。按指定列时，窗口比这一列窄就按窗口的宽度折。", setting: wrapDevice{set}, control: func() {
+		mode := bridge(func() wrapMode {
+			switch {
+			case !set.CodeWrap.Get():
+				return wrapOff
+			case set.EditorWrapColumn.Get() > 0:
+				return wrapColumn
+			}
+			return wrapWindow
+		}, func(m wrapMode) {
+			set.CodeWrap.Set(m != wrapOff)
+			switch {
+			case m == wrapWindow:
+				set.EditorWrapColumn.Set(0)
+			case m == wrapColumn && set.EditorWrapColumn.Peek() == 0:
+				set.EditorWrapColumn.Set(defaultWrapColumn)
+			}
+		})
+		ui.Show(func() bool { return mode.Get() == wrapColumn }, func() {
+			number(set.EditorWrapColumn, 1, set.EditorWrapColumn.Max, "换行列")
+		})
+		selectOf(p.shell, mode, choices([]wrapMode{wrapOff, wrapWindow, wrapColumn}, "关", "按窗口宽度", "按指定列"), "自动换行")
+	}})
 }

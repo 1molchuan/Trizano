@@ -48,6 +48,12 @@
 //	offer code snippets)
 //	editorVim → EditorVim (nor this one: whether the IDE's editor takes its
 //	keys as Vim's modes do)
+//	editorLineNumbers → EditorLineNumbers   editorWhitespace → EditorWhitespace
+//	editorCursorShape → EditorCursorShape   editorRuler → EditorRuler
+//	editorWrapColumn → EditorWrapColumn     editorScrollPastEnd → EditorScrollPastEnd
+//	editorIndentGuides → EditorIndentGuides editorDetectIndent → EditorDetectIndent
+//	editorNewFileEOL → EditorNewFileEOL (none of these has a setting in the
+//	web: what the IDE's editor shows and how it takes a new file)
 //	ideActivityBarLocation → IDEActivityBarLocation
 //	ideSideBarLocation → IDESideBarLocation
 //	ideStatusBarVisible → IDEStatusBarVisible
@@ -56,6 +62,9 @@
 //	idePanelDefaultVisible → IDEPanelDefaultVisible
 //	formatOnSave → FormatOnSave (nor this one: whether saving formats the
 //	file first, with the formatter its node has for it)
+//	trimOnSave → TrimOnSave, finalNewlineOnSave → FinalNewlineOnSave (nor
+//	these: whether saving takes the spaces off the ends of lines, and ends
+//	the file with a line break)
 //	ideCloseUnsaved → IDECloseUnsaved (the web has no such setting: what
 //	closing a tab with unsaved edits does)
 //	ideConfirmFileDelete → IDEConfirmFileDelete (nor this one: whether deleting in
@@ -120,8 +129,15 @@ type (
 	}
 	// Scrollback is the lines a terminal keeps.
 	Scrollback int
-	// TabSize is the spaces of an editor's tab.
-	TabSize int
+	// LineNumbers is how the editor's gutter numbers lines, Whitespace where
+	// it shows spaces and tabs, CaretShape the shape of its carets: VS Code's
+	// names of them (editor.lineNumbers, editor.renderWhitespace,
+	// editor.cursorStyle).
+	LineNumbers string
+	Whitespace  string
+	CaretShape  string
+	// LineEnding is "\n" or "\r\n", as VS Code's files.eol has them.
+	LineEnding string
 	// ImageSide is the longest side, in pixels, an image looked at large is
 	// decoded to, which a larger one is shrunk to; 0 is no limit.
 	ImageSide int
@@ -173,6 +189,23 @@ const (
 	CloseAsk     CloseUnsaved = "ask"
 	CloseSave    CloseUnsaved = "save"
 	CloseDiscard CloseUnsaved = "discard"
+
+	LinesOn       LineNumbers = "on"
+	LinesRelative LineNumbers = "relative"
+	LinesOff      LineNumbers = "off"
+
+	SpaceSelection Whitespace = "selection"
+	SpaceNone      Whitespace = "none"
+	SpaceAll       Whitespace = "all"
+	SpaceTrailing  Whitespace = "trailing"
+	SpaceBoundary  Whitespace = "boundary"
+
+	CaretLine      CaretShape = "line"
+	CaretBlock     CaretShape = "block"
+	CaretUnderline CaretShape = "underline"
+
+	EndLF   LineEnding = "\n"
+	EndCRLF LineEnding = "\r\n"
 
 	EditorVSCode         Editor = "vscode"
 	EditorCursor         Editor = "cursor"
@@ -283,7 +316,7 @@ type Settings struct {
 	DiffIgnoreWhitespace   *Setting[bool]
 	DiffWordDiff           *Setting[bool]
 	DiffCollapsed          *Setting[bool]
-	EditorTabSize          *Setting[TabSize]
+	EditorTabSize          *Setting[int]
 	EditorInsertSpaces     *Setting[bool]
 	EditorMinimap          *Setting[bool]
 	EditorStickyScroll     *Setting[bool]
@@ -293,6 +326,17 @@ type Settings struct {
 	EditorSnippets         *Setting[bool]
 	FormatOnSave           *Setting[bool]
 	EditorVim              *Setting[bool]
+	EditorLineNumbers      *Setting[LineNumbers]
+	EditorWhitespace       *Setting[Whitespace]
+	EditorCursorShape      *Setting[CaretShape]
+	EditorRuler            *Setting[int]
+	EditorWrapColumn       *Setting[int]
+	EditorScrollPastEnd    *Setting[bool]
+	EditorIndentGuides     *Setting[bool]
+	EditorDetectIndent     *Setting[bool]
+	EditorNewFileEOL       *Setting[LineEnding]
+	TrimOnSave             *Setting[bool]
+	FinalNewlineOnSave     *Setting[bool]
 	IDEActivityBarLocation *Setting[ActivityBarLocation]
 	IDESideBarLocation     *Setting[SideBarLocation]
 	IDEStatusBarVisible    *Setting[bool]
@@ -369,7 +413,9 @@ func New(st *store.Store) *Settings {
 	s.DiffIgnoreWhitespace = add(s, "diffIgnoreWhitespace", false)
 	s.DiffWordDiff = add(s, "diffWordDiff", true)
 	s.DiffCollapsed = add(s, "diffCollapsed", false)
-	s.EditorTabSize = add[TabSize](s, "editorTabSize", 2, 2, 4, 8)
+	// 1 to 16: the widths of Monaco's tabSize a person sets; the web's three
+	// choices, 2, 4 and 8, are in it, so a stored one reads as it did.
+	s.EditorTabSize = number(s, "editorTabSize", 2, 1, 16)
 	s.EditorInsertSpaces = add(s, "editorInsertSpaces", true)
 	s.EditorMinimap = add(s, "editorMinimap", false)
 	s.EditorStickyScroll = add(s, "editorStickyScroll", true)
@@ -379,8 +425,24 @@ func New(st *store.Store) *Settings {
 	s.EditorSnippets = add(s, "editorSnippets", true)
 	// Off: saving writes what the person typed, as it always did.
 	s.FormatOnSave = add(s, "formatOnSave", false)
+	s.TrimOnSave = add(s, "trimOnSave", false)
+	s.FinalNewlineOnSave = add(s, "finalNewlineOnSave", false)
 	// Off: the editor keeps the keys it has always had.
 	s.EditorVim = add(s, "editorVim", false)
+	// The editor as it has always been: numbered lines, spaces shown in the
+	// selection, bar carets, no ruler, wrapping at the window, no scrolling
+	// past the last line, indentation guides, indentation read from the file,
+	// new files ended with LF.
+	s.EditorLineNumbers = add(s, "editorLineNumbers", LinesOn, LinesOn, LinesRelative, LinesOff)
+	s.EditorWhitespace = add(s, "editorWhitespace", SpaceSelection, SpaceSelection, SpaceNone, SpaceAll, SpaceTrailing, SpaceBoundary)
+	s.EditorCursorShape = add(s, "editorCursorShape", CaretLine, CaretLine, CaretBlock, CaretUnderline)
+	// 400 columns is wider than any window shows; 0 is none.
+	s.EditorRuler = number(s, "editorRuler", 0, 0, 400)
+	s.EditorWrapColumn = number(s, "editorWrapColumn", 0, 0, 400)
+	s.EditorScrollPastEnd = add(s, "editorScrollPastEnd", false)
+	s.EditorIndentGuides = add(s, "editorIndentGuides", true)
+	s.EditorDetectIndent = add(s, "editorDetectIndent", true)
+	s.EditorNewFileEOL = add(s, "editorNewFileEOL", EndLF, EndLF, EndCRLF)
 	s.IDEActivityBarLocation = add(s, "ideActivityBarLocation", BarTop, BarTop, BarDefault, BarHidden)
 	s.IDESideBarLocation = add(s, "ideSideBarLocation", SideLeft, SideLeft, SideRight)
 	s.IDEStatusBarVisible = add(s, "ideStatusBarVisible", true)
