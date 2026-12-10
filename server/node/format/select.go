@@ -118,7 +118,7 @@ func (r *Resolution) chooseConfigured(table map[string]*nodev1.FormatterSettings
 	case r.Configured == "off":
 		r.Err = connect.Errorf(connect.CodeNotFound, "节点设置里关闭了 %s 的格式化（format_default 的 %q）", file, r.Key)
 	case r.Configured == "lsp":
-		r.Err = connect.Errorf(connect.CodeFailedPrecondition, "节点设置里指定 %s 用语言服务器格式化（format_default 的 %q），这还不支持", file, r.Key)
+		r.Err = connect.Errorf(connect.CodeFailedPrecondition, "节点设置里指定 %s 用语言服务器格式化（format_default 的 %q），但这个文件的语言服务器没在运行或不支持格式化", file, r.Key)
 	case !known:
 		r.Err = connect.Errorf(connect.CodeFailedPrecondition, "节点设置里 format_default 的 %q 指定了不存在的格式化器 %q", r.Key, r.Configured)
 	case f.Disabled:

@@ -18,7 +18,24 @@
 //     "Run a command" (fake.noop), "Add a header" (fake.header, which asks
 //     the client to apply an edit putting "// header" first), "Create a
 //     file" (an edit making new.fk), and "Organize imports" when there are
-//     lines "import <name>" out of order.
+//     lines "import <name>" out of order;
+//   - rename: the whole words alike of the word at the position, in the
+//     open documents and in the files the document's lines "ALSO <path>"
+//     name, on disk; asked ahead, the word, refused for a keyword (func,
+//     class, import). A new name with a space is refused; "RENAMEFILE"
+//     also renames the file to renamed.fk. $FAKELSP_PREPARE=0 makes it
+//     not say ahead;
+//   - references: those words, in the same files, without those after
+//     "func " unless the declaration is asked for; implementation: each
+//     "impl <word>"; type definition: for a line "var <word> <type>", the
+//     line "type <type>", as a link;
+//   - signature help after "(" and ",", again after ")": the signatures
+//     "name(params) result" of each line "func name(params) result" of
+//     the open documents, the first with its parameters' labels as text,
+//     the others as offsets, at the parameter the commas before the
+//     position count;
+//   - formatting, of the whole document or of a range of lines: lines
+//     without trailing spaces, their leading tabs spaces when asked.
 //
 // A document that holds "CRASH" makes it exit; one that holds "EATMEM <n>"
 // makes it take n MiB, after which it shows a warning "ate <n> MiB".
@@ -49,6 +66,7 @@ type message struct {
 	Method  string          `json:"method,omitempty"`
 	Params  json.RawMessage `json:"params,omitempty"`
 	Result  any             `json:"result,omitempty"`
+	Error   any             `json:"error,omitempty"`
 }
 
 type position struct {
@@ -189,13 +207,23 @@ func handle(msg message) {
 	switch msg.Method {
 	case "initialize":
 		caps := map[string]any{
-			"textDocumentSync":       map[string]any{"openClose": true, "change": 2, "save": map[string]any{"includeText": true}},
-			"completionProvider":     map[string]any{"triggerCharacters": []string{"."}, "resolveProvider": true},
-			"hoverProvider":          true,
-			"definitionProvider":     true,
-			"documentSymbolProvider": true,
-			"codeActionProvider":     map[string]any{"codeActionKinds": []string{"quickfix", "refactor.rewrite", "source.organizeImports"}, "resolveProvider": true},
-			"executeCommandProvider": map[string]any{"commands": []string{"fake.noop", "fake.header"}},
+			"textDocumentSync":                map[string]any{"openClose": true, "change": 2, "save": map[string]any{"includeText": true}},
+			"completionProvider":              map[string]any{"triggerCharacters": []string{"."}, "resolveProvider": true},
+			"hoverProvider":                   true,
+			"definitionProvider":              true,
+			"documentSymbolProvider":          true,
+			"codeActionProvider":              map[string]any{"codeActionKinds": []string{"quickfix", "refactor.rewrite", "source.organizeImports"}, "resolveProvider": true},
+			"executeCommandProvider":          map[string]any{"commands": []string{"fake.noop", "fake.header"}},
+			"renameProvider":                  map[string]any{"prepareProvider": true},
+			"referencesProvider":              true,
+			"implementationProvider":          true,
+			"typeDefinitionProvider":          true,
+			"signatureHelpProvider":           map[string]any{"triggerCharacters": []string{"(", ","}, "retriggerCharacters": []string{")"}},
+			"documentFormattingProvider":      true,
+			"documentRangeFormattingProvider": true,
+		}
+		if os.Getenv("FAKELSP_PREPARE") == "0" {
+			caps["renameProvider"] = true
 		}
 		if encoding != "" {
 			caps["positionEncoding"] = encoding
@@ -299,6 +327,117 @@ func handle(msg message) {
 		json.Unmarshal(msg.Params, &item)
 		item["edit"] = map[string]any{"documentChanges": everywhere(action.Data.URI)}
 		reply(msg, item)
+	case "textDocument/prepareRename":
+		text := docs[uri]
+		start, end := word(text, offset(text, p.Position))
+		switch w := text[start:end]; w {
+		case "":
+			reply(msg, nil)
+		case "func", "class", "import":
+			send(message{ID: msg.ID, Error: map[string]any{"code": -32803, "message": "the keyword " + w + " cannot be renamed"}})
+		default:
+			reply(msg, map[string]any{"range": span{at(text, start), at(text, end)}, "placeholder": w})
+		}
+	case "textDocument/rename":
+		var params struct {
+			NewName string `json:"newName"`
+		}
+		json.Unmarshal(msg.Params, &params)
+		if params.NewName == "" || strings.Contains(params.NewName, " ") {
+			send(message{ID: msg.ID, Error: map[string]any{"code": -32803, "message": fmt.Sprintf("%q is not a valid name", params.NewName)}})
+			break
+		}
+		text := docs[uri]
+		start, end := word(text, offset(text, p.Position))
+		var changes []map[string]any
+		for _, f := range related(uri) {
+			var edits []map[string]any
+			for _, i := range wholeWords(f.text, text[start:end]) {
+				edits = append(edits, map[string]any{"range": span{at(f.text, i), at(f.text, i+end-start)}, "newText": params.NewName})
+			}
+			if edits != nil {
+				changes = append(changes, map[string]any{"textDocument": map[string]any{"uri": f.uri, "version": f.version}, "edits": edits})
+			}
+		}
+		if params.NewName == "RENAMEFILE" {
+			changes = append(changes, map[string]any{"kind": "rename", "oldUri": uri, "newUri": uri[:strings.LastIndexByte(uri, '/')+1] + "renamed.fk"})
+		}
+		reply(msg, map[string]any{"documentChanges": changes})
+	case "textDocument/references":
+		var params struct {
+			Context struct {
+				IncludeDeclaration bool `json:"includeDeclaration"`
+			} `json:"context"`
+		}
+		json.Unmarshal(msg.Params, &params)
+		text := docs[uri]
+		start, end := word(text, offset(text, p.Position))
+		found := []map[string]any{}
+		for _, f := range related(uri) {
+			for _, i := range wholeWords(f.text, text[start:end]) {
+				if params.Context.IncludeDeclaration || !strings.HasSuffix(f.text[:i], "func ") {
+					found = append(found, map[string]any{"uri": f.uri, "range": span{at(f.text, i), at(f.text, i+end-start)}})
+				}
+			}
+		}
+		// Last first: the node puts them in order.
+		slices.Reverse(found)
+		reply(msg, found)
+	case "textDocument/implementation":
+		text := docs[uri]
+		start, end := word(text, offset(text, p.Position))
+		found := []map[string]any{}
+		for u, t := range docs {
+			for _, i := range wholeWords(t, "impl "+text[start:end]) {
+				found = append(found, map[string]any{"uri": u, "range": span{at(t, i), at(t, i+5+end-start)}})
+			}
+		}
+		reply(msg, found)
+	case "textDocument/typeDefinition":
+		text := docs[uri]
+		start, end := word(text, offset(text, p.Position))
+		var found []map[string]any
+		for _, l := range strings.Split(text, "\n") {
+			if f := strings.Fields(l); len(f) == 3 && f[0] == "var" && f[1] == text[start:end] {
+				for u, t := range docs {
+					if i := strings.Index(t, "type "+f[2]); i >= 0 {
+						lineEnd := i + strings.IndexByte(t[i:]+"\n", '\n')
+						found = append(found, map[string]any{"targetUri": u, "targetRange": span{at(t, i), at(t, lineEnd)}, "targetSelectionRange": span{at(t, i+5), at(t, i+5+len(f[2]))}})
+					}
+				}
+			}
+		}
+		reply(msg, found)
+	case "textDocument/signatureHelp":
+		reply(msg, signatures(docs[uri], offset(docs[uri], p.Position)))
+	case "textDocument/formatting", "textDocument/rangeFormatting":
+		var params struct {
+			Options struct {
+				TabSize      int  `json:"tabSize"`
+				InsertSpaces bool `json:"insertSpaces"`
+			} `json:"options"`
+			Range *span `json:"range"`
+		}
+		json.Unmarshal(msg.Params, &params)
+		text := docs[uri]
+		edits := []map[string]any{}
+		at0 := 0
+		for i, l := range strings.Split(text, "\n") {
+			lineStart := at0
+			at0 += len(l) + 1
+			if params.Range != nil && (i < params.Range.Start.Line || i > params.Range.End.Line) {
+				continue
+			}
+			body := strings.TrimLeft(l, "\t")
+			formatted := strings.TrimRight(l, " \t")
+			if params.Options.InsertSpaces {
+				formatted = strings.Repeat(" ", params.Options.TabSize*(len(l)-len(body))) + strings.TrimRight(body, " \t")
+			}
+			if formatted != l {
+				edits = append(edits, map[string]any{"range": span{at(text, lineStart), at(text, lineStart+len(l))}, "newText": formatted})
+			}
+		}
+		reply(msg, edits)
 	case "workspace/executeCommand":
 		var params struct {
 			Command   string   `json:"command"`
@@ -530,4 +669,117 @@ func at(text string, off int) position {
 		p.Character += units(r)
 	}
 	return p
+}
+
+// file is a document's text, open or on disk.
+type file struct {
+	uri, text string
+	// version is the open document's, nil on disk.
+	version any
+}
+
+// related are the open documents and the files the lines "ALSO <path>" of
+// the document at uri name, on disk, in the order of their URIs.
+func related(uri string) []file {
+	var out []file
+	for u, t := range docs {
+		out = append(out, file{u, t, versions[u]})
+	}
+	for _, l := range strings.Split(docs[uri], "\n") {
+		if other, ok := strings.CutPrefix(l, "ALSO "); ok {
+			otherURI := uri[:strings.LastIndexByte(uri, '/')+1] + other
+			if _, open := docs[otherURI]; open {
+				continue
+			}
+			data, err := os.ReadFile(strings.TrimPrefix(otherURI, "file://"))
+			if err != nil {
+				fail(err)
+			}
+			out = append(out, file{uri: otherURI, text: string(data)})
+		}
+	}
+	slices.SortFunc(out, func(a, b file) int { return strings.Compare(a.uri, b.uri) })
+	return out
+}
+
+// wholeWords are the offsets of needle in text where no letter or digit
+// goes on either side of it.
+func wholeWords(text, needle string) []int {
+	isWord := func(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+	var out []int
+	for i := 0; needle != ""; i += len(needle) {
+		j := strings.Index(text[i:], needle)
+		if j < 0 {
+			return out
+		}
+		i += j
+		before, _ := utf8.DecodeLastRuneInString(text[:i])
+		after, _ := utf8.DecodeRuneInString(text[i+len(needle):])
+		if !isWord(before) && !isWord(after) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// signatures is the signature help at off of text: the call it is in, of
+// the innermost "(" not closed before it, and the parameter its commas
+// count; nil outside any.
+func signatures(text string, off int) any {
+	depth, commas, open := 0, 0, -1
+scan:
+	for i := off - 1; i >= 0; i-- {
+		switch text[i] {
+		case ')':
+			depth++
+		case '(':
+			if depth == 0 {
+				open = i
+				break scan
+			}
+			depth--
+		case ',':
+			if depth == 0 {
+				commas++
+			}
+		}
+	}
+	if open < 0 {
+		return nil
+	}
+	start, _ := word(text, open)
+	name := text[start:open]
+	var sigs []map[string]any
+	for _, t := range docs {
+		for _, l := range strings.Split(t, "\n") {
+			rest, ok := strings.CutPrefix(l, "func "+name+"(")
+			if !ok {
+				continue
+			}
+			label := name + "(" + rest
+			args := rest[:strings.IndexByte(rest, ')')]
+			var params []map[string]any
+			at := len(name) + 1
+			for _, a := range strings.Split(args, ", ") {
+				param := map[string]any{"label": a, "documentation": "the " + strings.Fields(a + " x")[0]}
+				if len(sigs) > 0 {
+					param["label"] = []int{count(label[:at]), count(label[:at+len(a)])}
+				}
+				params = append(params, param)
+				at += len(a) + 2
+			}
+			sigs = append(sigs, map[string]any{"label": label, "documentation": map[string]string{"kind": "markdown", "value": "Calls **" + name + "**."}, "parameters": params})
+		}
+	}
+	slices.SortFunc(sigs, func(a, b map[string]any) int { return strings.Compare(a["label"].(string), b["label"].(string)) })
+	return map[string]any{"signatures": sigs, "activeSignature": 0, "activeParameter": commas}
+}
+
+// count is the length of s in the announced encoding.
+func count(s string) int {
+	n := 0
+	for _, r := range s {
+		n += units(r)
+	}
+	return n
 }

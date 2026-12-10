@@ -79,3 +79,35 @@ func (s languageService) CodeActions(ctx context.Context, req *nodev1.CodeAction
 func (s languageService) ApplyCodeAction(ctx context.Context, req *nodev1.ApplyCodeActionRequest) (*nodev1.ApplyCodeActionResponse, error) {
 	return s.n.languages.ApplyCodeAction(ctx, req)
 }
+
+func (s languageService) PrepareRename(ctx context.Context, req *nodev1.PrepareRenameRequest) (*nodev1.PrepareRenameResponse, error) {
+	return s.n.languages.PrepareRename(ctx, req)
+}
+
+func (s languageService) Rename(ctx context.Context, req *nodev1.RenameRequest) (*nodev1.RenameResponse, error) {
+	return s.n.languages.Rename(ctx, req)
+}
+
+func (s languageService) References(ctx context.Context, req *nodev1.ReferencesRequest) (*nodev1.ReferencesResponse, error) {
+	return s.n.languages.References(ctx, req)
+}
+
+func (s languageService) Implementation(ctx context.Context, req *nodev1.ImplementationRequest) (*nodev1.ImplementationResponse, error) {
+	return s.n.languages.Implementation(ctx, req)
+}
+
+func (s languageService) TypeDefinition(ctx context.Context, req *nodev1.TypeDefinitionRequest) (*nodev1.TypeDefinitionResponse, error) {
+	return s.n.languages.TypeDefinition(ctx, req)
+}
+
+func (s languageService) SignatureHelp(ctx context.Context, req *nodev1.SignatureHelpRequest) (*nodev1.SignatureHelpResponse, error) {
+	return s.n.languages.SignatureHelp(ctx, req)
+}
+
+func (s languageService) Formatting(ctx context.Context, req *nodev1.FormattingRequest) (*nodev1.FormattingResponse, error) {
+	return s.n.languages.Formatting(ctx, req)
+}
+
+func (s languageService) RangeFormatting(ctx context.Context, req *nodev1.RangeFormattingRequest) (*nodev1.RangeFormattingResponse, error) {
+	return s.n.languages.RangeFormatting(ctx, req)
+}

@@ -610,6 +610,22 @@ type LanguageServerStatus struct {
 	// The kinds of code action it says it offers, e.g. "quickfix",
 	// "source.organizeImports"; empty when it did not say.
 	CodeActionKinds []string `protobuf:"bytes,18,rep,name=code_action_kinds,json=codeActionKinds,proto3" json:"code_action_kinds,omitempty"`
+	// It renames symbols (PrepareRename, Rename); false on a node older than
+	// them, as are those below.
+	Rename bool `protobuf:"varint,19,opt,name=rename,proto3" json:"rename,omitempty"`
+	// It answers References, Implementation and TypeDefinition.
+	References     bool `protobuf:"varint,20,opt,name=references,proto3" json:"references,omitempty"`
+	Implementation bool `protobuf:"varint,21,opt,name=implementation,proto3" json:"implementation,omitempty"`
+	TypeDefinition bool `protobuf:"varint,22,opt,name=type_definition,json=typeDefinition,proto3" json:"type_definition,omitempty"`
+	// It answers SignatureHelp; signature_triggers are the characters after
+	// which it is asked as one types, signature_retriggers those after which
+	// it is asked again while signatures show.
+	SignatureHelp       bool     `protobuf:"varint,23,opt,name=signature_help,json=signatureHelp,proto3" json:"signature_help,omitempty"`
+	SignatureTriggers   []string `protobuf:"bytes,24,rep,name=signature_triggers,json=signatureTriggers,proto3" json:"signature_triggers,omitempty"`
+	SignatureRetriggers []string `protobuf:"bytes,25,rep,name=signature_retriggers,json=signatureRetriggers,proto3" json:"signature_retriggers,omitempty"`
+	// It answers Formatting and RangeFormatting.
+	Formatting      bool `protobuf:"varint,26,opt,name=formatting,proto3" json:"formatting,omitempty"`
+	RangeFormatting bool `protobuf:"varint,27,opt,name=range_formatting,json=rangeFormatting,proto3" json:"range_formatting,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -768,6 +784,69 @@ func (x *LanguageServerStatus) GetCodeActionKinds() []string {
 		return x.CodeActionKinds
 	}
 	return nil
+}
+
+func (x *LanguageServerStatus) GetRename() bool {
+	if x != nil {
+		return x.Rename
+	}
+	return false
+}
+
+func (x *LanguageServerStatus) GetReferences() bool {
+	if x != nil {
+		return x.References
+	}
+	return false
+}
+
+func (x *LanguageServerStatus) GetImplementation() bool {
+	if x != nil {
+		return x.Implementation
+	}
+	return false
+}
+
+func (x *LanguageServerStatus) GetTypeDefinition() bool {
+	if x != nil {
+		return x.TypeDefinition
+	}
+	return false
+}
+
+func (x *LanguageServerStatus) GetSignatureHelp() bool {
+	if x != nil {
+		return x.SignatureHelp
+	}
+	return false
+}
+
+func (x *LanguageServerStatus) GetSignatureTriggers() []string {
+	if x != nil {
+		return x.SignatureTriggers
+	}
+	return nil
+}
+
+func (x *LanguageServerStatus) GetSignatureRetriggers() []string {
+	if x != nil {
+		return x.SignatureRetriggers
+	}
+	return nil
+}
+
+func (x *LanguageServerStatus) GetFormatting() bool {
+	if x != nil {
+		return x.Formatting
+	}
+	return false
+}
+
+func (x *LanguageServerStatus) GetRangeFormatting() bool {
+	if x != nil {
+		return x.RangeFormatting
+	}
+	return false
 }
 
 type LanguageServerProgress struct {
@@ -2147,9 +2226,13 @@ func (x *DefinitionResponse) GetLocations() []*Location {
 }
 
 type Location struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	Range         *Range                 `protobuf:"bytes,2,opt,name=range,proto3" json:"range,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Path  string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Range *Range                 `protobuf:"bytes,2,opt,name=range,proto3" json:"range,omitempty"`
+	// The text of the line range starts on, without its line ending, at most
+	// its first 1000 bytes; given by References, Implementation and
+	// TypeDefinition, empty from Definition.
+	Line          string `protobuf:"bytes,3,opt,name=line,proto3" json:"line,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2196,6 +2279,13 @@ func (x *Location) GetRange() *Range {
 		return x.Range
 	}
 	return nil
+}
+
+func (x *Location) GetLine() string {
+	if x != nil {
+		return x.Line
+	}
+	return ""
 }
 
 type DocumentSymbolsRequest struct {
@@ -2815,6 +2905,1124 @@ func (x *SkippedEdit) GetReason() string {
 	return ""
 }
 
+type PrepareRenameRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Doc           *DocumentRef           `protobuf:"bytes,1,opt,name=doc,proto3" json:"doc,omitempty"`
+	Version       int64                  `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	Position      *Position              `protobuf:"bytes,3,opt,name=position,proto3" json:"position,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PrepareRenameRequest) Reset() {
+	*x = PrepareRenameRequest{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareRenameRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareRenameRequest) ProtoMessage() {}
+
+func (x *PrepareRenameRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareRenameRequest.ProtoReflect.Descriptor instead.
+func (*PrepareRenameRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *PrepareRenameRequest) GetDoc() *DocumentRef {
+	if x != nil {
+		return x.Doc
+	}
+	return nil
+}
+
+func (x *PrepareRenameRequest) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *PrepareRenameRequest) GetPosition() *Position {
+	if x != nil {
+		return x.Position
+	}
+	return nil
+}
+
+type PrepareRenameResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// What would be renamed, and its name now; unset when nothing can be.
+	Range       *Range `protobuf:"bytes,1,opt,name=range,proto3" json:"range,omitempty"`
+	Placeholder string `protobuf:"bytes,2,opt,name=placeholder,proto3" json:"placeholder,omitempty"`
+	// Why nothing can be renamed there, in the server's words when it gave
+	// some; empty when something can.
+	Refusal       string `protobuf:"bytes,3,opt,name=refusal,proto3" json:"refusal,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PrepareRenameResponse) Reset() {
+	*x = PrepareRenameResponse{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareRenameResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareRenameResponse) ProtoMessage() {}
+
+func (x *PrepareRenameResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareRenameResponse.ProtoReflect.Descriptor instead.
+func (*PrepareRenameResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *PrepareRenameResponse) GetRange() *Range {
+	if x != nil {
+		return x.Range
+	}
+	return nil
+}
+
+func (x *PrepareRenameResponse) GetPlaceholder() string {
+	if x != nil {
+		return x.Placeholder
+	}
+	return ""
+}
+
+func (x *PrepareRenameResponse) GetRefusal() string {
+	if x != nil {
+		return x.Refusal
+	}
+	return ""
+}
+
+type RenameRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Doc           *DocumentRef           `protobuf:"bytes,1,opt,name=doc,proto3" json:"doc,omitempty"`
+	Version       int64                  `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	Position      *Position              `protobuf:"bytes,3,opt,name=position,proto3" json:"position,omitempty"`
+	NewName       string                 `protobuf:"bytes,4,opt,name=new_name,json=newName,proto3" json:"new_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RenameRequest) Reset() {
+	*x = RenameRequest{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenameRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenameRequest) ProtoMessage() {}
+
+func (x *RenameRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenameRequest.ProtoReflect.Descriptor instead.
+func (*RenameRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *RenameRequest) GetDoc() *DocumentRef {
+	if x != nil {
+		return x.Doc
+	}
+	return nil
+}
+
+func (x *RenameRequest) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *RenameRequest) GetPosition() *Position {
+	if x != nil {
+		return x.Position
+	}
+	return nil
+}
+
+func (x *RenameRequest) GetNewName() string {
+	if x != nil {
+		return x.NewName
+	}
+	return ""
+}
+
+type RenameResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The edits of documents the lease has open, for the client to make.
+	Edits []*DocumentEdits `protobuf:"bytes,1,rep,name=edits,proto3" json:"edits,omitempty"`
+	// The files the node wrote.
+	Written []string `protobuf:"bytes,2,rep,name=written,proto3" json:"written,omitempty"`
+	// The files the node left as they were, and why.
+	Skipped       []*SkippedEdit `protobuf:"bytes,3,rep,name=skipped,proto3" json:"skipped,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RenameResponse) Reset() {
+	*x = RenameResponse{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RenameResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RenameResponse) ProtoMessage() {}
+
+func (x *RenameResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RenameResponse.ProtoReflect.Descriptor instead.
+func (*RenameResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *RenameResponse) GetEdits() []*DocumentEdits {
+	if x != nil {
+		return x.Edits
+	}
+	return nil
+}
+
+func (x *RenameResponse) GetWritten() []string {
+	if x != nil {
+		return x.Written
+	}
+	return nil
+}
+
+func (x *RenameResponse) GetSkipped() []*SkippedEdit {
+	if x != nil {
+		return x.Skipped
+	}
+	return nil
+}
+
+type ReferencesRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Doc      *DocumentRef           `protobuf:"bytes,1,opt,name=doc,proto3" json:"doc,omitempty"`
+	Version  int64                  `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	Position *Position              `protobuf:"bytes,3,opt,name=position,proto3" json:"position,omitempty"`
+	// The declaration of the symbol counts among its references.
+	IncludeDeclaration bool `protobuf:"varint,4,opt,name=include_declaration,json=includeDeclaration,proto3" json:"include_declaration,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *ReferencesRequest) Reset() {
+	*x = ReferencesRequest{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReferencesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReferencesRequest) ProtoMessage() {}
+
+func (x *ReferencesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReferencesRequest.ProtoReflect.Descriptor instead.
+func (*ReferencesRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *ReferencesRequest) GetDoc() *DocumentRef {
+	if x != nil {
+		return x.Doc
+	}
+	return nil
+}
+
+func (x *ReferencesRequest) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *ReferencesRequest) GetPosition() *Position {
+	if x != nil {
+		return x.Position
+	}
+	return nil
+}
+
+func (x *ReferencesRequest) GetIncludeDeclaration() bool {
+	if x != nil {
+		return x.IncludeDeclaration
+	}
+	return false
+}
+
+type ReferencesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty when nothing is found.
+	Locations []*Location `protobuf:"bytes,1,rep,name=locations,proto3" json:"locations,omitempty"`
+	// The server found more than the 500 given.
+	More          bool `protobuf:"varint,2,opt,name=more,proto3" json:"more,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReferencesResponse) Reset() {
+	*x = ReferencesResponse{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[44]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReferencesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReferencesResponse) ProtoMessage() {}
+
+func (x *ReferencesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[44]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReferencesResponse.ProtoReflect.Descriptor instead.
+func (*ReferencesResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{44}
+}
+
+func (x *ReferencesResponse) GetLocations() []*Location {
+	if x != nil {
+		return x.Locations
+	}
+	return nil
+}
+
+func (x *ReferencesResponse) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
+}
+
+type ImplementationRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Doc           *DocumentRef           `protobuf:"bytes,1,opt,name=doc,proto3" json:"doc,omitempty"`
+	Version       int64                  `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	Position      *Position              `protobuf:"bytes,3,opt,name=position,proto3" json:"position,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImplementationRequest) Reset() {
+	*x = ImplementationRequest{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[45]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImplementationRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImplementationRequest) ProtoMessage() {}
+
+func (x *ImplementationRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[45]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImplementationRequest.ProtoReflect.Descriptor instead.
+func (*ImplementationRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *ImplementationRequest) GetDoc() *DocumentRef {
+	if x != nil {
+		return x.Doc
+	}
+	return nil
+}
+
+func (x *ImplementationRequest) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *ImplementationRequest) GetPosition() *Position {
+	if x != nil {
+		return x.Position
+	}
+	return nil
+}
+
+type ImplementationResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Locations     []*Location            `protobuf:"bytes,1,rep,name=locations,proto3" json:"locations,omitempty"`
+	More          bool                   `protobuf:"varint,2,opt,name=more,proto3" json:"more,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImplementationResponse) Reset() {
+	*x = ImplementationResponse{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[46]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImplementationResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImplementationResponse) ProtoMessage() {}
+
+func (x *ImplementationResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[46]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImplementationResponse.ProtoReflect.Descriptor instead.
+func (*ImplementationResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{46}
+}
+
+func (x *ImplementationResponse) GetLocations() []*Location {
+	if x != nil {
+		return x.Locations
+	}
+	return nil
+}
+
+func (x *ImplementationResponse) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
+}
+
+type TypeDefinitionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Doc           *DocumentRef           `protobuf:"bytes,1,opt,name=doc,proto3" json:"doc,omitempty"`
+	Version       int64                  `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	Position      *Position              `protobuf:"bytes,3,opt,name=position,proto3" json:"position,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TypeDefinitionRequest) Reset() {
+	*x = TypeDefinitionRequest{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TypeDefinitionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TypeDefinitionRequest) ProtoMessage() {}
+
+func (x *TypeDefinitionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TypeDefinitionRequest.ProtoReflect.Descriptor instead.
+func (*TypeDefinitionRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *TypeDefinitionRequest) GetDoc() *DocumentRef {
+	if x != nil {
+		return x.Doc
+	}
+	return nil
+}
+
+func (x *TypeDefinitionRequest) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *TypeDefinitionRequest) GetPosition() *Position {
+	if x != nil {
+		return x.Position
+	}
+	return nil
+}
+
+type TypeDefinitionResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Locations     []*Location            `protobuf:"bytes,1,rep,name=locations,proto3" json:"locations,omitempty"`
+	More          bool                   `protobuf:"varint,2,opt,name=more,proto3" json:"more,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TypeDefinitionResponse) Reset() {
+	*x = TypeDefinitionResponse{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TypeDefinitionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TypeDefinitionResponse) ProtoMessage() {}
+
+func (x *TypeDefinitionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TypeDefinitionResponse.ProtoReflect.Descriptor instead.
+func (*TypeDefinitionResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *TypeDefinitionResponse) GetLocations() []*Location {
+	if x != nil {
+		return x.Locations
+	}
+	return nil
+}
+
+func (x *TypeDefinitionResponse) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
+}
+
+type SignatureHelpRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Doc      *DocumentRef           `protobuf:"bytes,1,opt,name=doc,proto3" json:"doc,omitempty"`
+	Version  int64                  `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	Position *Position              `protobuf:"bytes,3,opt,name=position,proto3" json:"position,omitempty"`
+	// The character typed that asks; empty when the user asked, or when signatures
+	// show and the text or the caret changed (retrigger).
+	TriggerCharacter string `protobuf:"bytes,4,opt,name=trigger_character,json=triggerCharacter,proto3" json:"trigger_character,omitempty"`
+	// Signatures show already, which the server may keep to.
+	Retrigger     bool `protobuf:"varint,5,opt,name=retrigger,proto3" json:"retrigger,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SignatureHelpRequest) Reset() {
+	*x = SignatureHelpRequest{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignatureHelpRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignatureHelpRequest) ProtoMessage() {}
+
+func (x *SignatureHelpRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignatureHelpRequest.ProtoReflect.Descriptor instead.
+func (*SignatureHelpRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *SignatureHelpRequest) GetDoc() *DocumentRef {
+	if x != nil {
+		return x.Doc
+	}
+	return nil
+}
+
+func (x *SignatureHelpRequest) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *SignatureHelpRequest) GetPosition() *Position {
+	if x != nil {
+		return x.Position
+	}
+	return nil
+}
+
+func (x *SignatureHelpRequest) GetTriggerCharacter() string {
+	if x != nil {
+		return x.TriggerCharacter
+	}
+	return ""
+}
+
+func (x *SignatureHelpRequest) GetRetrigger() bool {
+	if x != nil {
+		return x.Retrigger
+	}
+	return false
+}
+
+type SignatureHelpResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty when the position is in no call the server knows.
+	Signatures []*SignatureInformation `protobuf:"bytes,1,rep,name=signatures,proto3" json:"signatures,omitempty"`
+	// The one the server holds the call's, an index in signatures.
+	ActiveSignature int32 `protobuf:"varint,2,opt,name=active_signature,json=activeSignature,proto3" json:"active_signature,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SignatureHelpResponse) Reset() {
+	*x = SignatureHelpResponse{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignatureHelpResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignatureHelpResponse) ProtoMessage() {}
+
+func (x *SignatureHelpResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignatureHelpResponse.ProtoReflect.Descriptor instead.
+func (*SignatureHelpResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *SignatureHelpResponse) GetSignatures() []*SignatureInformation {
+	if x != nil {
+		return x.Signatures
+	}
+	return nil
+}
+
+func (x *SignatureHelpResponse) GetActiveSignature() int32 {
+	if x != nil {
+		return x.ActiveSignature
+	}
+	return 0
+}
+
+type SignatureInformation struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// e.g. "Println(a ...any) (n int, err error)".
+	Label         string `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
+	Documentation string `protobuf:"bytes,2,opt,name=documentation,proto3" json:"documentation,omitempty"`
+	// documentation is Markdown, else plain text.
+	Markdown   bool                  `protobuf:"varint,3,opt,name=markdown,proto3" json:"markdown,omitempty"`
+	Parameters []*SignatureParameter `protobuf:"bytes,4,rep,name=parameters,proto3" json:"parameters,omitempty"`
+	// The parameter the position is at, an index in parameters; -1 for none.
+	ActiveParameter int32 `protobuf:"varint,5,opt,name=active_parameter,json=activeParameter,proto3" json:"active_parameter,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SignatureInformation) Reset() {
+	*x = SignatureInformation{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignatureInformation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignatureInformation) ProtoMessage() {}
+
+func (x *SignatureInformation) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignatureInformation.ProtoReflect.Descriptor instead.
+func (*SignatureInformation) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{51}
+}
+
+func (x *SignatureInformation) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *SignatureInformation) GetDocumentation() string {
+	if x != nil {
+		return x.Documentation
+	}
+	return ""
+}
+
+func (x *SignatureInformation) GetMarkdown() bool {
+	if x != nil {
+		return x.Markdown
+	}
+	return false
+}
+
+func (x *SignatureInformation) GetParameters() []*SignatureParameter {
+	if x != nil {
+		return x.Parameters
+	}
+	return nil
+}
+
+func (x *SignatureInformation) GetActiveParameter() int32 {
+	if x != nil {
+		return x.ActiveParameter
+	}
+	return 0
+}
+
+type SignatureParameter struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Where it is in the signature's label: offsets of its start and end,
+	// counted in the encoding the lease chose.
+	Start         int32  `protobuf:"varint,1,opt,name=start,proto3" json:"start,omitempty"`
+	End           int32  `protobuf:"varint,2,opt,name=end,proto3" json:"end,omitempty"`
+	Documentation string `protobuf:"bytes,3,opt,name=documentation,proto3" json:"documentation,omitempty"`
+	Markdown      bool   `protobuf:"varint,4,opt,name=markdown,proto3" json:"markdown,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SignatureParameter) Reset() {
+	*x = SignatureParameter{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SignatureParameter) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SignatureParameter) ProtoMessage() {}
+
+func (x *SignatureParameter) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SignatureParameter.ProtoReflect.Descriptor instead.
+func (*SignatureParameter) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{52}
+}
+
+func (x *SignatureParameter) GetStart() int32 {
+	if x != nil {
+		return x.Start
+	}
+	return 0
+}
+
+func (x *SignatureParameter) GetEnd() int32 {
+	if x != nil {
+		return x.End
+	}
+	return 0
+}
+
+func (x *SignatureParameter) GetDocumentation() string {
+	if x != nil {
+		return x.Documentation
+	}
+	return ""
+}
+
+func (x *SignatureParameter) GetMarkdown() bool {
+	if x != nil {
+		return x.Markdown
+	}
+	return false
+}
+
+type FormattingRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Doc     *DocumentRef           `protobuf:"bytes,1,opt,name=doc,proto3" json:"doc,omitempty"`
+	Version int64                  `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	// The editor's tab size, at least 1, and whether it indents with spaces.
+	TabSize       int32 `protobuf:"varint,3,opt,name=tab_size,json=tabSize,proto3" json:"tab_size,omitempty"`
+	InsertSpaces  bool  `protobuf:"varint,4,opt,name=insert_spaces,json=insertSpaces,proto3" json:"insert_spaces,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FormattingRequest) Reset() {
+	*x = FormattingRequest{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FormattingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FormattingRequest) ProtoMessage() {}
+
+func (x *FormattingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FormattingRequest.ProtoReflect.Descriptor instead.
+func (*FormattingRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *FormattingRequest) GetDoc() *DocumentRef {
+	if x != nil {
+		return x.Doc
+	}
+	return nil
+}
+
+func (x *FormattingRequest) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *FormattingRequest) GetTabSize() int32 {
+	if x != nil {
+		return x.TabSize
+	}
+	return 0
+}
+
+func (x *FormattingRequest) GetInsertSpaces() bool {
+	if x != nil {
+		return x.InsertSpaces
+	}
+	return false
+}
+
+type FormattingResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// In the text of the request's version, in its order, none overlapping;
+	// empty when it is formatted already.
+	Edits         []*TextEdit `protobuf:"bytes,1,rep,name=edits,proto3" json:"edits,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FormattingResponse) Reset() {
+	*x = FormattingResponse{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[54]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FormattingResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FormattingResponse) ProtoMessage() {}
+
+func (x *FormattingResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[54]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FormattingResponse.ProtoReflect.Descriptor instead.
+func (*FormattingResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *FormattingResponse) GetEdits() []*TextEdit {
+	if x != nil {
+		return x.Edits
+	}
+	return nil
+}
+
+type RangeFormattingRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Doc           *DocumentRef           `protobuf:"bytes,1,opt,name=doc,proto3" json:"doc,omitempty"`
+	Version       int64                  `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	Range         *Range                 `protobuf:"bytes,3,opt,name=range,proto3" json:"range,omitempty"`
+	TabSize       int32                  `protobuf:"varint,4,opt,name=tab_size,json=tabSize,proto3" json:"tab_size,omitempty"`
+	InsertSpaces  bool                   `protobuf:"varint,5,opt,name=insert_spaces,json=insertSpaces,proto3" json:"insert_spaces,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RangeFormattingRequest) Reset() {
+	*x = RangeFormattingRequest{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[55]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RangeFormattingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RangeFormattingRequest) ProtoMessage() {}
+
+func (x *RangeFormattingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[55]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RangeFormattingRequest.ProtoReflect.Descriptor instead.
+func (*RangeFormattingRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{55}
+}
+
+func (x *RangeFormattingRequest) GetDoc() *DocumentRef {
+	if x != nil {
+		return x.Doc
+	}
+	return nil
+}
+
+func (x *RangeFormattingRequest) GetVersion() int64 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *RangeFormattingRequest) GetRange() *Range {
+	if x != nil {
+		return x.Range
+	}
+	return nil
+}
+
+func (x *RangeFormattingRequest) GetTabSize() int32 {
+	if x != nil {
+		return x.TabSize
+	}
+	return 0
+}
+
+func (x *RangeFormattingRequest) GetInsertSpaces() bool {
+	if x != nil {
+		return x.InsertSpaces
+	}
+	return false
+}
+
+type RangeFormattingResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Edits         []*TextEdit            `protobuf:"bytes,1,rep,name=edits,proto3" json:"edits,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RangeFormattingResponse) Reset() {
+	*x = RangeFormattingResponse{}
+	mi := &file_trizano_node_v1_language_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RangeFormattingResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RangeFormattingResponse) ProtoMessage() {}
+
+func (x *RangeFormattingResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_language_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RangeFormattingResponse.ProtoReflect.Descriptor instead.
+func (*RangeFormattingResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_language_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *RangeFormattingResponse) GetEdits() []*TextEdit {
+	if x != nil {
+		return x.Edits
+	}
+	return nil
+}
+
 var File_trizano_node_v1_language_proto protoreflect.FileDescriptor
 
 const file_trizano_node_v1_language_proto_rawDesc = "" +
@@ -2837,7 +4045,7 @@ const file_trizano_node_v1_language_proto_rawDesc = "" +
 	"\x06status\x18\x02 \x01(\v2%.trizano.node.v1.LanguageServerStatusH\x00R\x06status\x12H\n" +
 	"\vdiagnostics\x18\x03 \x01(\v2$.trizano.node.v1.DocumentDiagnosticsH\x00R\vdiagnostics\x12B\n" +
 	"\amessage\x18\x04 \x01(\v2&.trizano.node.v1.LanguageServerMessageH\x00R\amessageB\a\n" +
-	"\x05event\"\xa6\x05\n" +
+	"\x05event\"\x83\b\n" +
 	"\x14LanguageServerStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\tlanguages\x18\x02 \x03(\tR\tlanguages\x12:\n" +
@@ -2861,7 +4069,20 @@ const file_trizano_node_v1_language_proto_rawDesc = "" +
 	"definition\x12)\n" +
 	"\x10document_symbols\x18\x10 \x01(\bR\x0fdocumentSymbols\x12!\n" +
 	"\fcode_actions\x18\x11 \x01(\bR\vcodeActions\x12*\n" +
-	"\x11code_action_kinds\x18\x12 \x03(\tR\x0fcodeActionKinds\"|\n" +
+	"\x11code_action_kinds\x18\x12 \x03(\tR\x0fcodeActionKinds\x12\x16\n" +
+	"\x06rename\x18\x13 \x01(\bR\x06rename\x12\x1e\n" +
+	"\n" +
+	"references\x18\x14 \x01(\bR\n" +
+	"references\x12&\n" +
+	"\x0eimplementation\x18\x15 \x01(\bR\x0eimplementation\x12'\n" +
+	"\x0ftype_definition\x18\x16 \x01(\bR\x0etypeDefinition\x12%\n" +
+	"\x0esignature_help\x18\x17 \x01(\bR\rsignatureHelp\x12-\n" +
+	"\x12signature_triggers\x18\x18 \x03(\tR\x11signatureTriggers\x121\n" +
+	"\x14signature_retriggers\x18\x19 \x03(\tR\x13signatureRetriggers\x12\x1e\n" +
+	"\n" +
+	"formatting\x18\x1a \x01(\bR\n" +
+	"formatting\x12)\n" +
+	"\x10range_formatting\x18\x1b \x01(\bR\x0frangeFormatting\"|\n" +
 	"\x16LanguageServerProgress\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12#\n" +
@@ -2963,10 +4184,11 @@ const file_trizano_node_v1_language_proto_rawDesc = "" +
 	"\aversion\x18\x02 \x01(\x03R\aversion\x125\n" +
 	"\bposition\x18\x03 \x01(\v2\x19.trizano.node.v1.PositionR\bposition\"M\n" +
 	"\x12DefinitionResponse\x127\n" +
-	"\tlocations\x18\x01 \x03(\v2\x19.trizano.node.v1.LocationR\tlocations\"L\n" +
+	"\tlocations\x18\x01 \x03(\v2\x19.trizano.node.v1.LocationR\tlocations\"`\n" +
 	"\bLocation\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12,\n" +
-	"\x05range\x18\x02 \x01(\v2\x16.trizano.node.v1.RangeR\x05range\"b\n" +
+	"\x05range\x18\x02 \x01(\v2\x16.trizano.node.v1.RangeR\x05range\x12\x12\n" +
+	"\x04line\x18\x03 \x01(\tR\x04line\"b\n" +
 	"\x16DocumentSymbolsRequest\x12.\n" +
 	"\x03doc\x18\x01 \x01(\v2\x1c.trizano.node.v1.DocumentRefR\x03doc\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x03R\aversion\"T\n" +
@@ -3006,7 +4228,85 @@ const file_trizano_node_v1_language_proto_rawDesc = "" +
 	"\x05edits\x18\x03 \x03(\v2\x19.trizano.node.v1.TextEditR\x05edits\"9\n" +
 	"\vSkippedEdit\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason*n\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x97\x01\n" +
+	"\x14PrepareRenameRequest\x12.\n" +
+	"\x03doc\x18\x01 \x01(\v2\x1c.trizano.node.v1.DocumentRefR\x03doc\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\x03R\aversion\x125\n" +
+	"\bposition\x18\x03 \x01(\v2\x19.trizano.node.v1.PositionR\bposition\"\x81\x01\n" +
+	"\x15PrepareRenameResponse\x12,\n" +
+	"\x05range\x18\x01 \x01(\v2\x16.trizano.node.v1.RangeR\x05range\x12 \n" +
+	"\vplaceholder\x18\x02 \x01(\tR\vplaceholder\x12\x18\n" +
+	"\arefusal\x18\x03 \x01(\tR\arefusal\"\xab\x01\n" +
+	"\rRenameRequest\x12.\n" +
+	"\x03doc\x18\x01 \x01(\v2\x1c.trizano.node.v1.DocumentRefR\x03doc\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\x03R\aversion\x125\n" +
+	"\bposition\x18\x03 \x01(\v2\x19.trizano.node.v1.PositionR\bposition\x12\x19\n" +
+	"\bnew_name\x18\x04 \x01(\tR\anewName\"\x98\x01\n" +
+	"\x0eRenameResponse\x124\n" +
+	"\x05edits\x18\x01 \x03(\v2\x1e.trizano.node.v1.DocumentEditsR\x05edits\x12\x18\n" +
+	"\awritten\x18\x02 \x03(\tR\awritten\x126\n" +
+	"\askipped\x18\x03 \x03(\v2\x1c.trizano.node.v1.SkippedEditR\askipped\"\xc5\x01\n" +
+	"\x11ReferencesRequest\x12.\n" +
+	"\x03doc\x18\x01 \x01(\v2\x1c.trizano.node.v1.DocumentRefR\x03doc\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\x03R\aversion\x125\n" +
+	"\bposition\x18\x03 \x01(\v2\x19.trizano.node.v1.PositionR\bposition\x12/\n" +
+	"\x13include_declaration\x18\x04 \x01(\bR\x12includeDeclaration\"a\n" +
+	"\x12ReferencesResponse\x127\n" +
+	"\tlocations\x18\x01 \x03(\v2\x19.trizano.node.v1.LocationR\tlocations\x12\x12\n" +
+	"\x04more\x18\x02 \x01(\bR\x04more\"\x98\x01\n" +
+	"\x15ImplementationRequest\x12.\n" +
+	"\x03doc\x18\x01 \x01(\v2\x1c.trizano.node.v1.DocumentRefR\x03doc\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\x03R\aversion\x125\n" +
+	"\bposition\x18\x03 \x01(\v2\x19.trizano.node.v1.PositionR\bposition\"e\n" +
+	"\x16ImplementationResponse\x127\n" +
+	"\tlocations\x18\x01 \x03(\v2\x19.trizano.node.v1.LocationR\tlocations\x12\x12\n" +
+	"\x04more\x18\x02 \x01(\bR\x04more\"\x98\x01\n" +
+	"\x15TypeDefinitionRequest\x12.\n" +
+	"\x03doc\x18\x01 \x01(\v2\x1c.trizano.node.v1.DocumentRefR\x03doc\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\x03R\aversion\x125\n" +
+	"\bposition\x18\x03 \x01(\v2\x19.trizano.node.v1.PositionR\bposition\"e\n" +
+	"\x16TypeDefinitionResponse\x127\n" +
+	"\tlocations\x18\x01 \x03(\v2\x19.trizano.node.v1.LocationR\tlocations\x12\x12\n" +
+	"\x04more\x18\x02 \x01(\bR\x04more\"\xe2\x01\n" +
+	"\x14SignatureHelpRequest\x12.\n" +
+	"\x03doc\x18\x01 \x01(\v2\x1c.trizano.node.v1.DocumentRefR\x03doc\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\x03R\aversion\x125\n" +
+	"\bposition\x18\x03 \x01(\v2\x19.trizano.node.v1.PositionR\bposition\x12+\n" +
+	"\x11trigger_character\x18\x04 \x01(\tR\x10triggerCharacter\x12\x1c\n" +
+	"\tretrigger\x18\x05 \x01(\bR\tretrigger\"\x89\x01\n" +
+	"\x15SignatureHelpResponse\x12E\n" +
+	"\n" +
+	"signatures\x18\x01 \x03(\v2%.trizano.node.v1.SignatureInformationR\n" +
+	"signatures\x12)\n" +
+	"\x10active_signature\x18\x02 \x01(\x05R\x0factiveSignature\"\xde\x01\n" +
+	"\x14SignatureInformation\x12\x14\n" +
+	"\x05label\x18\x01 \x01(\tR\x05label\x12$\n" +
+	"\rdocumentation\x18\x02 \x01(\tR\rdocumentation\x12\x1a\n" +
+	"\bmarkdown\x18\x03 \x01(\bR\bmarkdown\x12C\n" +
+	"\n" +
+	"parameters\x18\x04 \x03(\v2#.trizano.node.v1.SignatureParameterR\n" +
+	"parameters\x12)\n" +
+	"\x10active_parameter\x18\x05 \x01(\x05R\x0factiveParameter\"~\n" +
+	"\x12SignatureParameter\x12\x14\n" +
+	"\x05start\x18\x01 \x01(\x05R\x05start\x12\x10\n" +
+	"\x03end\x18\x02 \x01(\x05R\x03end\x12$\n" +
+	"\rdocumentation\x18\x03 \x01(\tR\rdocumentation\x12\x1a\n" +
+	"\bmarkdown\x18\x04 \x01(\bR\bmarkdown\"\x9d\x01\n" +
+	"\x11FormattingRequest\x12.\n" +
+	"\x03doc\x18\x01 \x01(\v2\x1c.trizano.node.v1.DocumentRefR\x03doc\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\x03R\aversion\x12\x19\n" +
+	"\btab_size\x18\x03 \x01(\x05R\atabSize\x12#\n" +
+	"\rinsert_spaces\x18\x04 \x01(\bR\finsertSpaces\"E\n" +
+	"\x12FormattingResponse\x12/\n" +
+	"\x05edits\x18\x01 \x03(\v2\x19.trizano.node.v1.TextEditR\x05edits\"\xd0\x01\n" +
+	"\x16RangeFormattingRequest\x12.\n" +
+	"\x03doc\x18\x01 \x01(\v2\x1c.trizano.node.v1.DocumentRefR\x03doc\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\x03R\aversion\x12,\n" +
+	"\x05range\x18\x03 \x01(\v2\x16.trizano.node.v1.RangeR\x05range\x12\x19\n" +
+	"\btab_size\x18\x04 \x01(\x05R\atabSize\x12#\n" +
+	"\rinsert_spaces\x18\x05 \x01(\bR\finsertSpaces\"J\n" +
+	"\x17RangeFormattingResponse\x12/\n" +
+	"\x05edits\x18\x01 \x03(\v2\x19.trizano.node.v1.TextEditR\x05edits*n\n" +
 	"\x10PositionEncoding\x12!\n" +
 	"\x1dPOSITION_ENCODING_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16POSITION_ENCODING_UTF8\x10\x01\x12\x1b\n" +
@@ -3028,7 +4328,7 @@ const file_trizano_node_v1_language_proto_rawDesc = "" +
 	"\rDiagnosticTag\x12\x1e\n" +
 	"\x1aDIAGNOSTIC_TAG_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aDIAGNOSTIC_TAG_UNNECESSARY\x10\x01\x12\x1d\n" +
-	"\x19DIAGNOSTIC_TAG_DEPRECATED\x10\x022\x8d\t\n" +
+	"\x19DIAGNOSTIC_TAG_DEPRECATED\x10\x022\xf2\x0e\n" +
 	"\x0fLanguageService\x12`\n" +
 	"\rWatchLanguage\x12%.trizano.node.v1.WatchLanguageRequest\x1a&.trizano.node.v1.WatchLanguageResponse0\x01\x12v\n" +
 	"\x15RestartLanguageServer\x12-.trizano.node.v1.RestartLanguageServerRequest\x1a..trizano.node.v1.RestartLanguageServerResponse\x12[\n" +
@@ -3042,7 +4342,17 @@ const file_trizano_node_v1_language_proto_rawDesc = "" +
 	"Definition\x12\".trizano.node.v1.DefinitionRequest\x1a#.trizano.node.v1.DefinitionResponse\x12d\n" +
 	"\x0fDocumentSymbols\x12'.trizano.node.v1.DocumentSymbolsRequest\x1a(.trizano.node.v1.DocumentSymbolsResponse\x12X\n" +
 	"\vCodeActions\x12#.trizano.node.v1.CodeActionsRequest\x1a$.trizano.node.v1.CodeActionsResponse\x12d\n" +
-	"\x0fApplyCodeAction\x12'.trizano.node.v1.ApplyCodeActionRequest\x1a(.trizano.node.v1.ApplyCodeActionResponseB\xc2\x01\n" +
+	"\x0fApplyCodeAction\x12'.trizano.node.v1.ApplyCodeActionRequest\x1a(.trizano.node.v1.ApplyCodeActionResponse\x12^\n" +
+	"\rPrepareRename\x12%.trizano.node.v1.PrepareRenameRequest\x1a&.trizano.node.v1.PrepareRenameResponse\x12I\n" +
+	"\x06Rename\x12\x1e.trizano.node.v1.RenameRequest\x1a\x1f.trizano.node.v1.RenameResponse\x12U\n" +
+	"\n" +
+	"References\x12\".trizano.node.v1.ReferencesRequest\x1a#.trizano.node.v1.ReferencesResponse\x12a\n" +
+	"\x0eImplementation\x12&.trizano.node.v1.ImplementationRequest\x1a'.trizano.node.v1.ImplementationResponse\x12a\n" +
+	"\x0eTypeDefinition\x12&.trizano.node.v1.TypeDefinitionRequest\x1a'.trizano.node.v1.TypeDefinitionResponse\x12^\n" +
+	"\rSignatureHelp\x12%.trizano.node.v1.SignatureHelpRequest\x1a&.trizano.node.v1.SignatureHelpResponse\x12U\n" +
+	"\n" +
+	"Formatting\x12\".trizano.node.v1.FormattingRequest\x1a#.trizano.node.v1.FormattingResponse\x12d\n" +
+	"\x0fRangeFormatting\x12'.trizano.node.v1.RangeFormattingRequest\x1a(.trizano.node.v1.RangeFormattingResponseB\xc2\x01\n" +
 	"\x13com.trizano.node.v1B\rLanguageProtoP\x01Z>github.com/1molchuan/trizano/server/gen/trizano/node/v1;nodev1\xa2\x02\x03TNX\xaa\x02\x0fTrizano.Node.V1\xca\x02\x0fTrizano\\Node\\V1\xe2\x02\x1bTrizano\\Node\\V1\\GPBMetadata\xea\x02\x11Trizano::Node::V1b\x06proto3"
 
 var (
@@ -3058,7 +4368,7 @@ func file_trizano_node_v1_language_proto_rawDescGZIP() []byte {
 }
 
 var file_trizano_node_v1_language_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_trizano_node_v1_language_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
+var file_trizano_node_v1_language_proto_msgTypes = make([]protoimpl.MessageInfo, 57)
 var file_trizano_node_v1_language_proto_goTypes = []any{
 	(PositionEncoding)(0),                 // 0: trizano.node.v1.PositionEncoding
 	(LanguageServerState)(0),              // 1: trizano.node.v1.LanguageServerState
@@ -3103,6 +4413,24 @@ var file_trizano_node_v1_language_proto_goTypes = []any{
 	(*ApplyCodeActionResponse)(nil),       // 40: trizano.node.v1.ApplyCodeActionResponse
 	(*DocumentEdits)(nil),                 // 41: trizano.node.v1.DocumentEdits
 	(*SkippedEdit)(nil),                   // 42: trizano.node.v1.SkippedEdit
+	(*PrepareRenameRequest)(nil),          // 43: trizano.node.v1.PrepareRenameRequest
+	(*PrepareRenameResponse)(nil),         // 44: trizano.node.v1.PrepareRenameResponse
+	(*RenameRequest)(nil),                 // 45: trizano.node.v1.RenameRequest
+	(*RenameResponse)(nil),                // 46: trizano.node.v1.RenameResponse
+	(*ReferencesRequest)(nil),             // 47: trizano.node.v1.ReferencesRequest
+	(*ReferencesResponse)(nil),            // 48: trizano.node.v1.ReferencesResponse
+	(*ImplementationRequest)(nil),         // 49: trizano.node.v1.ImplementationRequest
+	(*ImplementationResponse)(nil),        // 50: trizano.node.v1.ImplementationResponse
+	(*TypeDefinitionRequest)(nil),         // 51: trizano.node.v1.TypeDefinitionRequest
+	(*TypeDefinitionResponse)(nil),        // 52: trizano.node.v1.TypeDefinitionResponse
+	(*SignatureHelpRequest)(nil),          // 53: trizano.node.v1.SignatureHelpRequest
+	(*SignatureHelpResponse)(nil),         // 54: trizano.node.v1.SignatureHelpResponse
+	(*SignatureInformation)(nil),          // 55: trizano.node.v1.SignatureInformation
+	(*SignatureParameter)(nil),            // 56: trizano.node.v1.SignatureParameter
+	(*FormattingRequest)(nil),             // 57: trizano.node.v1.FormattingRequest
+	(*FormattingResponse)(nil),            // 58: trizano.node.v1.FormattingResponse
+	(*RangeFormattingRequest)(nil),        // 59: trizano.node.v1.RangeFormattingRequest
+	(*RangeFormattingResponse)(nil),       // 60: trizano.node.v1.RangeFormattingResponse
 }
 var file_trizano_node_v1_language_proto_depIdxs = []int32{
 	4,  // 0: trizano.node.v1.Range.start:type_name -> trizano.node.v1.Position
@@ -3149,35 +4477,76 @@ var file_trizano_node_v1_language_proto_depIdxs = []int32{
 	41, // 41: trizano.node.v1.ApplyCodeActionResponse.edits:type_name -> trizano.node.v1.DocumentEdits
 	42, // 42: trizano.node.v1.ApplyCodeActionResponse.skipped:type_name -> trizano.node.v1.SkippedEdit
 	6,  // 43: trizano.node.v1.DocumentEdits.edits:type_name -> trizano.node.v1.TextEdit
-	7,  // 44: trizano.node.v1.LanguageService.WatchLanguage:input_type -> trizano.node.v1.WatchLanguageRequest
-	15, // 45: trizano.node.v1.LanguageService.RestartLanguageServer:input_type -> trizano.node.v1.RestartLanguageServerRequest
-	17, // 46: trizano.node.v1.LanguageService.OpenDocument:input_type -> trizano.node.v1.OpenDocumentRequest
-	19, // 47: trizano.node.v1.LanguageService.ChangeDocument:input_type -> trizano.node.v1.ChangeDocumentRequest
-	21, // 48: trizano.node.v1.LanguageService.CloseDocument:input_type -> trizano.node.v1.CloseDocumentRequest
-	23, // 49: trizano.node.v1.LanguageService.Complete:input_type -> trizano.node.v1.CompleteRequest
-	26, // 50: trizano.node.v1.LanguageService.ResolveCompletion:input_type -> trizano.node.v1.ResolveCompletionRequest
-	28, // 51: trizano.node.v1.LanguageService.Hover:input_type -> trizano.node.v1.HoverRequest
-	30, // 52: trizano.node.v1.LanguageService.Definition:input_type -> trizano.node.v1.DefinitionRequest
-	33, // 53: trizano.node.v1.LanguageService.DocumentSymbols:input_type -> trizano.node.v1.DocumentSymbolsRequest
-	36, // 54: trizano.node.v1.LanguageService.CodeActions:input_type -> trizano.node.v1.CodeActionsRequest
-	39, // 55: trizano.node.v1.LanguageService.ApplyCodeAction:input_type -> trizano.node.v1.ApplyCodeActionRequest
-	8,  // 56: trizano.node.v1.LanguageService.WatchLanguage:output_type -> trizano.node.v1.WatchLanguageResponse
-	16, // 57: trizano.node.v1.LanguageService.RestartLanguageServer:output_type -> trizano.node.v1.RestartLanguageServerResponse
-	18, // 58: trizano.node.v1.LanguageService.OpenDocument:output_type -> trizano.node.v1.OpenDocumentResponse
-	20, // 59: trizano.node.v1.LanguageService.ChangeDocument:output_type -> trizano.node.v1.ChangeDocumentResponse
-	22, // 60: trizano.node.v1.LanguageService.CloseDocument:output_type -> trizano.node.v1.CloseDocumentResponse
-	24, // 61: trizano.node.v1.LanguageService.Complete:output_type -> trizano.node.v1.CompleteResponse
-	27, // 62: trizano.node.v1.LanguageService.ResolveCompletion:output_type -> trizano.node.v1.ResolveCompletionResponse
-	29, // 63: trizano.node.v1.LanguageService.Hover:output_type -> trizano.node.v1.HoverResponse
-	31, // 64: trizano.node.v1.LanguageService.Definition:output_type -> trizano.node.v1.DefinitionResponse
-	34, // 65: trizano.node.v1.LanguageService.DocumentSymbols:output_type -> trizano.node.v1.DocumentSymbolsResponse
-	37, // 66: trizano.node.v1.LanguageService.CodeActions:output_type -> trizano.node.v1.CodeActionsResponse
-	40, // 67: trizano.node.v1.LanguageService.ApplyCodeAction:output_type -> trizano.node.v1.ApplyCodeActionResponse
-	56, // [56:68] is the sub-list for method output_type
-	44, // [44:56] is the sub-list for method input_type
-	44, // [44:44] is the sub-list for extension type_name
-	44, // [44:44] is the sub-list for extension extendee
-	0,  // [0:44] is the sub-list for field type_name
+	14, // 44: trizano.node.v1.PrepareRenameRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	4,  // 45: trizano.node.v1.PrepareRenameRequest.position:type_name -> trizano.node.v1.Position
+	5,  // 46: trizano.node.v1.PrepareRenameResponse.range:type_name -> trizano.node.v1.Range
+	14, // 47: trizano.node.v1.RenameRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	4,  // 48: trizano.node.v1.RenameRequest.position:type_name -> trizano.node.v1.Position
+	41, // 49: trizano.node.v1.RenameResponse.edits:type_name -> trizano.node.v1.DocumentEdits
+	42, // 50: trizano.node.v1.RenameResponse.skipped:type_name -> trizano.node.v1.SkippedEdit
+	14, // 51: trizano.node.v1.ReferencesRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	4,  // 52: trizano.node.v1.ReferencesRequest.position:type_name -> trizano.node.v1.Position
+	32, // 53: trizano.node.v1.ReferencesResponse.locations:type_name -> trizano.node.v1.Location
+	14, // 54: trizano.node.v1.ImplementationRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	4,  // 55: trizano.node.v1.ImplementationRequest.position:type_name -> trizano.node.v1.Position
+	32, // 56: trizano.node.v1.ImplementationResponse.locations:type_name -> trizano.node.v1.Location
+	14, // 57: trizano.node.v1.TypeDefinitionRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	4,  // 58: trizano.node.v1.TypeDefinitionRequest.position:type_name -> trizano.node.v1.Position
+	32, // 59: trizano.node.v1.TypeDefinitionResponse.locations:type_name -> trizano.node.v1.Location
+	14, // 60: trizano.node.v1.SignatureHelpRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	4,  // 61: trizano.node.v1.SignatureHelpRequest.position:type_name -> trizano.node.v1.Position
+	55, // 62: trizano.node.v1.SignatureHelpResponse.signatures:type_name -> trizano.node.v1.SignatureInformation
+	56, // 63: trizano.node.v1.SignatureInformation.parameters:type_name -> trizano.node.v1.SignatureParameter
+	14, // 64: trizano.node.v1.FormattingRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	6,  // 65: trizano.node.v1.FormattingResponse.edits:type_name -> trizano.node.v1.TextEdit
+	14, // 66: trizano.node.v1.RangeFormattingRequest.doc:type_name -> trizano.node.v1.DocumentRef
+	5,  // 67: trizano.node.v1.RangeFormattingRequest.range:type_name -> trizano.node.v1.Range
+	6,  // 68: trizano.node.v1.RangeFormattingResponse.edits:type_name -> trizano.node.v1.TextEdit
+	7,  // 69: trizano.node.v1.LanguageService.WatchLanguage:input_type -> trizano.node.v1.WatchLanguageRequest
+	15, // 70: trizano.node.v1.LanguageService.RestartLanguageServer:input_type -> trizano.node.v1.RestartLanguageServerRequest
+	17, // 71: trizano.node.v1.LanguageService.OpenDocument:input_type -> trizano.node.v1.OpenDocumentRequest
+	19, // 72: trizano.node.v1.LanguageService.ChangeDocument:input_type -> trizano.node.v1.ChangeDocumentRequest
+	21, // 73: trizano.node.v1.LanguageService.CloseDocument:input_type -> trizano.node.v1.CloseDocumentRequest
+	23, // 74: trizano.node.v1.LanguageService.Complete:input_type -> trizano.node.v1.CompleteRequest
+	26, // 75: trizano.node.v1.LanguageService.ResolveCompletion:input_type -> trizano.node.v1.ResolveCompletionRequest
+	28, // 76: trizano.node.v1.LanguageService.Hover:input_type -> trizano.node.v1.HoverRequest
+	30, // 77: trizano.node.v1.LanguageService.Definition:input_type -> trizano.node.v1.DefinitionRequest
+	33, // 78: trizano.node.v1.LanguageService.DocumentSymbols:input_type -> trizano.node.v1.DocumentSymbolsRequest
+	36, // 79: trizano.node.v1.LanguageService.CodeActions:input_type -> trizano.node.v1.CodeActionsRequest
+	39, // 80: trizano.node.v1.LanguageService.ApplyCodeAction:input_type -> trizano.node.v1.ApplyCodeActionRequest
+	43, // 81: trizano.node.v1.LanguageService.PrepareRename:input_type -> trizano.node.v1.PrepareRenameRequest
+	45, // 82: trizano.node.v1.LanguageService.Rename:input_type -> trizano.node.v1.RenameRequest
+	47, // 83: trizano.node.v1.LanguageService.References:input_type -> trizano.node.v1.ReferencesRequest
+	49, // 84: trizano.node.v1.LanguageService.Implementation:input_type -> trizano.node.v1.ImplementationRequest
+	51, // 85: trizano.node.v1.LanguageService.TypeDefinition:input_type -> trizano.node.v1.TypeDefinitionRequest
+	53, // 86: trizano.node.v1.LanguageService.SignatureHelp:input_type -> trizano.node.v1.SignatureHelpRequest
+	57, // 87: trizano.node.v1.LanguageService.Formatting:input_type -> trizano.node.v1.FormattingRequest
+	59, // 88: trizano.node.v1.LanguageService.RangeFormatting:input_type -> trizano.node.v1.RangeFormattingRequest
+	8,  // 89: trizano.node.v1.LanguageService.WatchLanguage:output_type -> trizano.node.v1.WatchLanguageResponse
+	16, // 90: trizano.node.v1.LanguageService.RestartLanguageServer:output_type -> trizano.node.v1.RestartLanguageServerResponse
+	18, // 91: trizano.node.v1.LanguageService.OpenDocument:output_type -> trizano.node.v1.OpenDocumentResponse
+	20, // 92: trizano.node.v1.LanguageService.ChangeDocument:output_type -> trizano.node.v1.ChangeDocumentResponse
+	22, // 93: trizano.node.v1.LanguageService.CloseDocument:output_type -> trizano.node.v1.CloseDocumentResponse
+	24, // 94: trizano.node.v1.LanguageService.Complete:output_type -> trizano.node.v1.CompleteResponse
+	27, // 95: trizano.node.v1.LanguageService.ResolveCompletion:output_type -> trizano.node.v1.ResolveCompletionResponse
+	29, // 96: trizano.node.v1.LanguageService.Hover:output_type -> trizano.node.v1.HoverResponse
+	31, // 97: trizano.node.v1.LanguageService.Definition:output_type -> trizano.node.v1.DefinitionResponse
+	34, // 98: trizano.node.v1.LanguageService.DocumentSymbols:output_type -> trizano.node.v1.DocumentSymbolsResponse
+	37, // 99: trizano.node.v1.LanguageService.CodeActions:output_type -> trizano.node.v1.CodeActionsResponse
+	40, // 100: trizano.node.v1.LanguageService.ApplyCodeAction:output_type -> trizano.node.v1.ApplyCodeActionResponse
+	44, // 101: trizano.node.v1.LanguageService.PrepareRename:output_type -> trizano.node.v1.PrepareRenameResponse
+	46, // 102: trizano.node.v1.LanguageService.Rename:output_type -> trizano.node.v1.RenameResponse
+	48, // 103: trizano.node.v1.LanguageService.References:output_type -> trizano.node.v1.ReferencesResponse
+	50, // 104: trizano.node.v1.LanguageService.Implementation:output_type -> trizano.node.v1.ImplementationResponse
+	52, // 105: trizano.node.v1.LanguageService.TypeDefinition:output_type -> trizano.node.v1.TypeDefinitionResponse
+	54, // 106: trizano.node.v1.LanguageService.SignatureHelp:output_type -> trizano.node.v1.SignatureHelpResponse
+	58, // 107: trizano.node.v1.LanguageService.Formatting:output_type -> trizano.node.v1.FormattingResponse
+	60, // 108: trizano.node.v1.LanguageService.RangeFormatting:output_type -> trizano.node.v1.RangeFormattingResponse
+	89, // [89:109] is the sub-list for method output_type
+	69, // [69:89] is the sub-list for method input_type
+	69, // [69:69] is the sub-list for extension type_name
+	69, // [69:69] is the sub-list for extension extendee
+	0,  // [0:69] is the sub-list for field type_name
 }
 
 func init() { file_trizano_node_v1_language_proto_init() }
@@ -3199,7 +4568,7 @@ func file_trizano_node_v1_language_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_trizano_node_v1_language_proto_rawDesc), len(file_trizano_node_v1_language_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   39,
+			NumMessages:   57,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

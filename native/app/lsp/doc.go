@@ -288,3 +288,15 @@ func PositionOf(text string, off int) *nodev1.Position {
 	line := strings.Count(text[:off], "\n")
 	return &nodev1.Position{Line: int32(line), Character: int32(off - strings.LastIndexByte(text[:off], '\n') - 1)}
 }
+
+// Status is the state of the document's server, nil while it has none; a
+// binding calling it follows it.
+func (d *Doc) Status() *nodev1.LanguageServerStatus {
+	if server := d.Server.Get(); server != "" {
+		return d.sp.Status(server)
+	}
+	return nil
+}
+
+// Space is the session of the document's workspace.
+func (d *Doc) Space() *Space { return d.sp }

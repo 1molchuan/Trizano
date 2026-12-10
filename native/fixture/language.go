@@ -110,7 +110,9 @@ func (l *langs) of(node string) *langNode {
 func gopls() *nodev1.LanguageServerStatus {
 	return &nodev1.LanguageServerStatus{Name: "gopls", Languages: []string{"go"}, State: nodev1.LanguageServerState_LANGUAGE_SERVER_STATE_READY,
 		Version: "v0.17.1", ResidentBytes: 182 << 20, MemoryLimitBytes: 2 << 30, CompletionTriggers: []string{"."}, Completion: true, Hover: true, Definition: true,
-		DocumentSymbols: true, CodeActions: true, CodeActionKinds: []string{"quickfix", "refactor.extract", "refactor.inline", "source.organizeImports", "source.fixAll"}}
+		DocumentSymbols: true, CodeActions: true, CodeActionKinds: []string{"quickfix", "refactor.extract", "refactor.inline", "source.organizeImports", "source.fixAll"},
+		Rename: true, References: true, Implementation: true, TypeDefinition: true, SignatureHelp: true, SignatureTriggers: []string{"(", ","}, SignatureRetriggers: []string{")"},
+		Formatting: true, RangeFormatting: true}
 }
 
 // serverOf is the server of a path, "" for none.

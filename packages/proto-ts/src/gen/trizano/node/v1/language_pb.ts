@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file trizano/node/v1/language.proto.
  */
 export const file_trizano_node_v1_language: GenFile = /*@__PURE__*/
-  fileDesc("Ch50cml6YW5vL25vZGUvdjEvbGFuZ3VhZ2UucHJvdG8SD3RyaXphbm8ubm9kZS52MSIrCghQb3NpdGlvbhIMCgRsaW5lGAEgASgFEhEKCWNoYXJhY3RlchgCIAEoBSJZCgVSYW5nZRIoCgVzdGFydBgBIAEoCzIZLnRyaXphbm8ubm9kZS52MS5Qb3NpdGlvbhImCgNlbmQYAiABKAsyGS50cml6YW5vLm5vZGUudjEuUG9zaXRpb24iPwoIVGV4dEVkaXQSJQoFcmFuZ2UYASABKAsyFi50cml6YW5vLm5vZGUudjEuUmFuZ2USDAoEdGV4dBgCIAEoCSJeChRXYXRjaExhbmd1YWdlUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSMwoIZW5jb2RpbmcYAiABKA4yIS50cml6YW5vLm5vZGUudjEuUG9zaXRpb25FbmNvZGluZyLiAQoVV2F0Y2hMYW5ndWFnZVJlc3BvbnNlEg8KBWxlYXNlGAEgASgJSAASNwoGc3RhdHVzGAIgASgLMiUudHJpemFuby5ub2RlLnYxLkxhbmd1YWdlU2VydmVyU3RhdHVzSAASOwoLZGlhZ25vc3RpY3MYAyABKAsyJC50cml6YW5vLm5vZGUudjEuRG9jdW1lbnREaWFnbm9zdGljc0gAEjkKB21lc3NhZ2UYBCABKAsyJi50cml6YW5vLm5vZGUudjEuTGFuZ3VhZ2VTZXJ2ZXJNZXNzYWdlSABCBwoFZXZlbnQi0gMKFExhbmd1YWdlU2VydmVyU3RhdHVzEgwKBG5hbWUYASABKAkSEQoJbGFuZ3VhZ2VzGAIgAygJEjMKBXN0YXRlGAMgASgOMiQudHJpemFuby5ub2RlLnYxLkxhbmd1YWdlU2VydmVyU3RhdGUSDwoHdmVyc2lvbhgEIAEoCRINCgVlcnJvchgFIAEoCRIOCgZzdGRlcnIYBiABKAkSFAoMaW5zdGFsbF9oaW50GAcgASgJEhAKCHJlc3RhcnRzGAggASgFEjkKCHByb2dyZXNzGAkgAygLMicudHJpemFuby5ub2RlLnYxLkxhbmd1YWdlU2VydmVyUHJvZ3Jlc3MSFgoOcmVzaWRlbnRfYnl0ZXMYCiABKAMSGgoSbWVtb3J5X2xpbWl0X2J5dGVzGAsgASgDEhsKE2NvbXBsZXRpb25fdHJpZ2dlcnMYDCADKAkSEgoKY29tcGxldGlvbhgNIAEoCBINCgVob3ZlchgOIAEoCBISCgpkZWZpbml0aW9uGA8gASgIEhgKEGRvY3VtZW50X3N5bWJvbHMYECABKAgSFAoMY29kZV9hY3Rpb25zGBEgASgIEhkKEWNvZGVfYWN0aW9uX2tpbmRzGBIgAygJImAKFkxhbmd1YWdlU2VydmVyUHJvZ3Jlc3MSDQoFdGl0bGUYASABKAkSDwoHbWVzc2FnZRgCIAEoCRIXCgpwZXJjZW50YWdlGAMgASgFSACIAQFCDQoLX3BlcmNlbnRhZ2UigAEKE0RvY3VtZW50RGlhZ25vc3RpY3MSDgoGc2VydmVyGAEgASgJEgwKBHBhdGgYAiABKAkSDwoHdmVyc2lvbhgDIAEoAxIOCgZzaGEyNTYYBCABKAkSKgoFaXRlbXMYBSADKAsyGy50cml6YW5vLm5vZGUudjEuRGlhZ25vc3RpYyLHAQoKRGlhZ25vc3RpYxIlCgVyYW5nZRgBIAEoCzIWLnRyaXphbm8ubm9kZS52MS5SYW5nZRI1CghzZXZlcml0eRgCIAEoDjIjLnRyaXphbm8ubm9kZS52MS5EaWFnbm9zdGljU2V2ZXJpdHkSDwoHbWVzc2FnZRgDIAEoCRIOCgZzb3VyY2UYBCABKAkSDAoEY29kZRgFIAEoCRIsCgR0YWdzGAYgAygOMh4udHJpemFuby5ub2RlLnYxLkRpYWdub3N0aWNUYWciRAoVTGFuZ3VhZ2VTZXJ2ZXJNZXNzYWdlEg4KBnNlcnZlchgBIAEoCRINCgVlcnJvchgCIAEoCBIMCgR0ZXh0GAMgASgJIioKC0RvY3VtZW50UmVmEg0KBWxlYXNlGAEgASgJEgwKBHBhdGgYAiABKAkiPQocUmVzdGFydExhbmd1YWdlU2VydmVyUmVxdWVzdBINCgVsZWFzZRgBIAEoCRIOCgZzZXJ2ZXIYAiABKAkiHwodUmVzdGFydExhbmd1YWdlU2VydmVyUmVzcG9uc2UiYAoTT3BlbkRvY3VtZW50UmVxdWVzdBIpCgNkb2MYASABKAsyHC50cml6YW5vLm5vZGUudjEuRG9jdW1lbnRSZWYSDAoEdGV4dBgCIAEoCRIQCghsYW5ndWFnZRgDIAEoCSJJChRPcGVuRG9jdW1lbnRSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgDEg4KBnNlcnZlchgCIAEoCRIQCghsYW5ndWFnZRgDIAEoCSKeAQoVQ2hhbmdlRG9jdW1lbnRSZXF1ZXN0EikKA2RvYxgBIAEoCzIcLnRyaXphbm8ubm9kZS52MS5Eb2N1bWVudFJlZhIUCgxiYXNlX3ZlcnNpb24YAiABKAMSKAoFZWRpdHMYAyADKAsyGS50cml6YW5vLm5vZGUudjEuVGV4dEVkaXQSEQoEdGV4dBgEIAEoCUgAiAEBQgcKBV90ZXh0IikKFkNoYW5nZURvY3VtZW50UmVzcG9uc2USDwoHdmVyc2lvbhgBIAEoAyJBChRDbG9zZURvY3VtZW50UmVxdWVzdBIpCgNkb2MYASABKAsyHC50cml6YW5vLm5vZGUudjEuRG9jdW1lbnRSZWYiFwoVQ2xvc2VEb2N1bWVudFJlc3BvbnNlIpUBCg9Db21wbGV0ZVJlcXVlc3QSKQoDZG9jGAEgASgLMhwudHJpemFuby5ub2RlLnYxLkRvY3VtZW50UmVmEg8KB3ZlcnNpb24YAiABKAMSKwoIcG9zaXRpb24YAyABKAsyGS50cml6YW5vLm5vZGUudjEuUG9zaXRpb24SGQoRdHJpZ2dlcl9jaGFyYWN0ZXIYBCABKAkieAoQQ29tcGxldGVSZXNwb25zZRIuCgVpdGVtcxgBIAMoCzIfLnRyaXphbm8ubm9kZS52MS5Db21wbGV0aW9uSXRlbRISCgppbmNvbXBsZXRlGAIgASgIEgwKBGxpc3QYAyABKAQSEgoKcmVzb2x2YWJsZRgEIAEoCCK6AgoOQ29tcGxldGlvbkl0ZW0SDQoFbGFiZWwYASABKAkSDAoEa2luZBgCIAEoBRIOCgZkZXRhaWwYAyABKAkSFQoNZG9jdW1lbnRhdGlvbhgEIAEoCRIQCghtYXJrZG93bhgFIAEoCBITCgtpbnNlcnRfdGV4dBgGIAEoCRIPCgdzbmlwcGV0GAcgASgIEiYKBmluc2VydBgIIAEoCzIWLnRyaXphbm8ubm9kZS52MS5SYW5nZRInCgdyZXBsYWNlGAkgASgLMhYudHJpemFuby5ub2RlLnYxLlJhbmdlEhEKCXNvcnRfdGV4dBgKIAEoCRITCgtmaWx0ZXJfdGV4dBgLIAEoCRIzChBhZGRpdGlvbmFsX2VkaXRzGAwgAygLMhkudHJpemFuby5ub2RlLnYxLlRleHRFZGl0InMKGFJlc29sdmVDb21wbGV0aW9uUmVxdWVzdBIpCgNkb2MYASABKAsyHC50cml6YW5vLm5vZGUudjEuRG9jdW1lbnRSZWYSDwoHdmVyc2lvbhgCIAEoAxIMCgRsaXN0GAMgASgEEg0KBWluZGV4GAQgASgFIkoKGVJlc29sdmVDb21wbGV0aW9uUmVzcG9uc2USLQoEaXRlbRgBIAEoCzIfLnRyaXphbm8ubm9kZS52MS5Db21wbGV0aW9uSXRlbSJ3CgxIb3ZlclJlcXVlc3QSKQoDZG9jGAEgASgLMhwudHJpemFuby5ub2RlLnYxLkRvY3VtZW50UmVmEg8KB3ZlcnNpb24YAiABKAMSKwoIcG9zaXRpb24YAyABKAsyGS50cml6YW5vLm5vZGUudjEuUG9zaXRpb24iWgoNSG92ZXJSZXNwb25zZRIQCghjb250ZW50cxgBIAEoCRIQCghtYXJrZG93bhgCIAEoCBIlCgVyYW5nZRgDIAEoCzIWLnRyaXphbm8ubm9kZS52MS5SYW5nZSJ8ChFEZWZpbml0aW9uUmVxdWVzdBIpCgNkb2MYASABKAsyHC50cml6YW5vLm5vZGUudjEuRG9jdW1lbnRSZWYSDwoHdmVyc2lvbhgCIAEoAxIrCghwb3NpdGlvbhgDIAEoCzIZLnRyaXphbm8ubm9kZS52MS5Qb3NpdGlvbiJCChJEZWZpbml0aW9uUmVzcG9uc2USLAoJbG9jYXRpb25zGAEgAygLMhkudHJpemFuby5ub2RlLnYxLkxvY2F0aW9uIj8KCExvY2F0aW9uEgwKBHBhdGgYASABKAkSJQoFcmFuZ2UYAiABKAsyFi50cml6YW5vLm5vZGUudjEuUmFuZ2UiVAoWRG9jdW1lbnRTeW1ib2xzUmVxdWVzdBIpCgNkb2MYASABKAsyHC50cml6YW5vLm5vZGUudjEuRG9jdW1lbnRSZWYSDwoHdmVyc2lvbhgCIAEoAyJLChdEb2N1bWVudFN5bWJvbHNSZXNwb25zZRIwCgdzeW1ib2xzGAEgAygLMh8udHJpemFuby5ub2RlLnYxLkRvY3VtZW50U3ltYm9sIsEBCg5Eb2N1bWVudFN5bWJvbBIMCgRuYW1lGAEgASgJEgwKBGtpbmQYAiABKAUSDgoGZGV0YWlsGAMgASgJEiUKBXJhbmdlGAQgASgLMhYudHJpemFuby5ub2RlLnYxLlJhbmdlEikKCXNlbGVjdGlvbhgFIAEoCzIWLnRyaXphbm8ubm9kZS52MS5SYW5nZRIxCghjaGlsZHJlbhgGIAMoCzIfLnRyaXphbm8ubm9kZS52MS5Eb2N1bWVudFN5bWJvbCKFAQoSQ29kZUFjdGlvbnNSZXF1ZXN0EikKA2RvYxgBIAEoCzIcLnRyaXphbm8ubm9kZS52MS5Eb2N1bWVudFJlZhIPCgd2ZXJzaW9uGAIgASgDEiUKBXJhbmdlGAMgASgLMhYudHJpemFuby5ub2RlLnYxLlJhbmdlEgwKBG9ubHkYBCADKAkiUQoTQ29kZUFjdGlvbnNSZXNwb25zZRIsCgdhY3Rpb25zGAEgAygLMhsudHJpemFuby5ub2RlLnYxLkNvZGVBY3Rpb24SDAoEbGlzdBgCIAEoBCI8CgpDb2RlQWN0aW9uEg0KBXRpdGxlGAEgASgJEgwKBGtpbmQYAiABKAkSEQoJcHJlZmVycmVkGAMgASgIImAKFkFwcGx5Q29kZUFjdGlvblJlcXVlc3QSKQoDZG9jGAEgASgLMhwudHJpemFuby5ub2RlLnYxLkRvY3VtZW50UmVmEgwKBGxpc3QYAiABKAQSDQoFaW5kZXgYAyABKAUiiAEKF0FwcGx5Q29kZUFjdGlvblJlc3BvbnNlEi0KBWVkaXRzGAEgAygLMh4udHJpemFuby5ub2RlLnYxLkRvY3VtZW50RWRpdHMSDwoHd3JpdHRlbhgCIAMoCRItCgdza2lwcGVkGAMgAygLMhwudHJpemFuby5ub2RlLnYxLlNraXBwZWRFZGl0IlgKDURvY3VtZW50RWRpdHMSDAoEcGF0aBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgDEigKBWVkaXRzGAMgAygLMhkudHJpemFuby5ub2RlLnYxLlRleHRFZGl0IisKC1NraXBwZWRFZGl0EgwKBHBhdGgYASABKAkSDgoGcmVhc29uGAIgASgJKm4KEFBvc2l0aW9uRW5jb2RpbmcSIQodUE9TSVRJT05fRU5DT0RJTkdfVU5TUEVDSUZJRUQQABIaChZQT1NJVElPTl9FTkNPRElOR19VVEY4EAESGwoXUE9TSVRJT05fRU5DT0RJTkdfVVRGMTYQAiqRAgoTTGFuZ3VhZ2VTZXJ2ZXJTdGF0ZRIlCiFMQU5HVUFHRV9TRVJWRVJfU1RBVEVfVU5TUEVDSUZJRUQQABIhCh1MQU5HVUFHRV9TRVJWRVJfU1RBVEVfTUlTU0lORxABEiIKHkxBTkdVQUdFX1NFUlZFUl9TVEFURV9TVEFSVElORxACEh8KG0xBTkdVQUdFX1NFUlZFUl9TVEFURV9SRUFEWRADEiEKHUxBTkdVQUdFX1NFUlZFUl9TVEFURV9DUkFTSEVEEAQSIQodTEFOR1VBR0VfU0VSVkVSX1NUQVRFX1NUT1BQRUQQBRIlCiFMQU5HVUFHRV9TRVJWRVJfU1RBVEVfT1ZFUl9NRU1PUlkQBiq8AQoSRGlhZ25vc3RpY1NldmVyaXR5EiMKH0RJQUdOT1NUSUNfU0VWRVJJVFlfVU5TUEVDSUZJRUQQABIdChlESUFHTk9TVElDX1NFVkVSSVRZX0VSUk9SEAESHwobRElBR05PU1RJQ19TRVZFUklUWV9XQVJOSU5HEAISIwofRElBR05PU1RJQ19TRVZFUklUWV9JTkZPUk1BVElPThADEhwKGERJQUdOT1NUSUNfU0VWRVJJVFlfSElOVBAEKm4KDURpYWdub3N0aWNUYWcSHgoaRElBR05PU1RJQ19UQUdfVU5TUEVDSUZJRUQQABIeChpESUFHTk9TVElDX1RBR19VTk5FQ0VTU0FSWRABEh0KGURJQUdOT1NUSUNfVEFHX0RFUFJFQ0FURUQQAjKNCQoPTGFuZ3VhZ2VTZXJ2aWNlEmAKDVdhdGNoTGFuZ3VhZ2USJS50cml6YW5vLm5vZGUudjEuV2F0Y2hMYW5ndWFnZVJlcXVlc3QaJi50cml6YW5vLm5vZGUudjEuV2F0Y2hMYW5ndWFnZVJlc3BvbnNlMAESdgoVUmVzdGFydExhbmd1YWdlU2VydmVyEi0udHJpemFuby5ub2RlLnYxLlJlc3RhcnRMYW5ndWFnZVNlcnZlclJlcXVlc3QaLi50cml6YW5vLm5vZGUudjEuUmVzdGFydExhbmd1YWdlU2VydmVyUmVzcG9uc2USWwoMT3BlbkRvY3VtZW50EiQudHJpemFuby5ub2RlLnYxLk9wZW5Eb2N1bWVudFJlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuT3BlbkRvY3VtZW50UmVzcG9uc2USYQoOQ2hhbmdlRG9jdW1lbnQSJi50cml6YW5vLm5vZGUudjEuQ2hhbmdlRG9jdW1lbnRSZXF1ZXN0GicudHJpemFuby5ub2RlLnYxLkNoYW5nZURvY3VtZW50UmVzcG9uc2USXgoNQ2xvc2VEb2N1bWVudBIlLnRyaXphbm8ubm9kZS52MS5DbG9zZURvY3VtZW50UmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5DbG9zZURvY3VtZW50UmVzcG9uc2USTwoIQ29tcGxldGUSIC50cml6YW5vLm5vZGUudjEuQ29tcGxldGVSZXF1ZXN0GiEudHJpemFuby5ub2RlLnYxLkNvbXBsZXRlUmVzcG9uc2USagoRUmVzb2x2ZUNvbXBsZXRpb24SKS50cml6YW5vLm5vZGUudjEuUmVzb2x2ZUNvbXBsZXRpb25SZXF1ZXN0GioudHJpemFuby5ub2RlLnYxLlJlc29sdmVDb21wbGV0aW9uUmVzcG9uc2USRgoFSG92ZXISHS50cml6YW5vLm5vZGUudjEuSG92ZXJSZXF1ZXN0Gh4udHJpemFuby5ub2RlLnYxLkhvdmVyUmVzcG9uc2USVQoKRGVmaW5pdGlvbhIiLnRyaXphbm8ubm9kZS52MS5EZWZpbml0aW9uUmVxdWVzdBojLnRyaXphbm8ubm9kZS52MS5EZWZpbml0aW9uUmVzcG9uc2USZAoPRG9jdW1lbnRTeW1ib2xzEicudHJpemFuby5ub2RlLnYxLkRvY3VtZW50U3ltYm9sc1JlcXVlc3QaKC50cml6YW5vLm5vZGUudjEuRG9jdW1lbnRTeW1ib2xzUmVzcG9uc2USWAoLQ29kZUFjdGlvbnMSIy50cml6YW5vLm5vZGUudjEuQ29kZUFjdGlvbnNSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLkNvZGVBY3Rpb25zUmVzcG9uc2USZAoPQXBwbHlDb2RlQWN0aW9uEicudHJpemFuby5ub2RlLnYxLkFwcGx5Q29kZUFjdGlvblJlcXVlc3QaKC50cml6YW5vLm5vZGUudjEuQXBwbHlDb2RlQWN0aW9uUmVzcG9uc2VCwgEKE2NvbS50cml6YW5vLm5vZGUudjFCDUxhbmd1YWdlUHJvdG9QAVo+Z2l0aHViLmNvbS8xbW9sY2h1YW4vdHJpemFuby9zZXJ2ZXIvZ2VuL3RyaXphbm8vbm9kZS92MTtub2RldjGiAgNUTliqAg9Ucml6YW5vLk5vZGUuVjHKAg9Ucml6YW5vXE5vZGVcVjHiAhtUcml6YW5vXE5vZGVcVjFcR1BCTWV0YWRhdGHqAhFUcml6YW5vOjpOb2RlOjpWMWIGcHJvdG8z");
+  fileDesc("Ch50cml6YW5vL25vZGUvdjEvbGFuZ3VhZ2UucHJvdG8SD3RyaXphbm8ubm9kZS52MSIrCghQb3NpdGlvbhIMCgRsaW5lGAEgASgFEhEKCWNoYXJhY3RlchgCIAEoBSJZCgVSYW5nZRIoCgVzdGFydBgBIAEoCzIZLnRyaXphbm8ubm9kZS52MS5Qb3NpdGlvbhImCgNlbmQYAiABKAsyGS50cml6YW5vLm5vZGUudjEuUG9zaXRpb24iPwoIVGV4dEVkaXQSJQoFcmFuZ2UYASABKAsyFi50cml6YW5vLm5vZGUudjEuUmFuZ2USDAoEdGV4dBgCIAEoCSJeChRXYXRjaExhbmd1YWdlUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSMwoIZW5jb2RpbmcYAiABKA4yIS50cml6YW5vLm5vZGUudjEuUG9zaXRpb25FbmNvZGluZyLiAQoVV2F0Y2hMYW5ndWFnZVJlc3BvbnNlEg8KBWxlYXNlGAEgASgJSAASNwoGc3RhdHVzGAIgASgLMiUudHJpemFuby5ub2RlLnYxLkxhbmd1YWdlU2VydmVyU3RhdHVzSAASOwoLZGlhZ25vc3RpY3MYAyABKAsyJC50cml6YW5vLm5vZGUudjEuRG9jdW1lbnREaWFnbm9zdGljc0gAEjkKB21lc3NhZ2UYBCABKAsyJi50cml6YW5vLm5vZGUudjEuTGFuZ3VhZ2VTZXJ2ZXJNZXNzYWdlSABCBwoFZXZlbnQipwUKFExhbmd1YWdlU2VydmVyU3RhdHVzEgwKBG5hbWUYASABKAkSEQoJbGFuZ3VhZ2VzGAIgAygJEjMKBXN0YXRlGAMgASgOMiQudHJpemFuby5ub2RlLnYxLkxhbmd1YWdlU2VydmVyU3RhdGUSDwoHdmVyc2lvbhgEIAEoCRINCgVlcnJvchgFIAEoCRIOCgZzdGRlcnIYBiABKAkSFAoMaW5zdGFsbF9oaW50GAcgASgJEhAKCHJlc3RhcnRzGAggASgFEjkKCHByb2dyZXNzGAkgAygLMicudHJpemFuby5ub2RlLnYxLkxhbmd1YWdlU2VydmVyUHJvZ3Jlc3MSFgoOcmVzaWRlbnRfYnl0ZXMYCiABKAMSGgoSbWVtb3J5X2xpbWl0X2J5dGVzGAsgASgDEhsKE2NvbXBsZXRpb25fdHJpZ2dlcnMYDCADKAkSEgoKY29tcGxldGlvbhgNIAEoCBINCgVob3ZlchgOIAEoCBISCgpkZWZpbml0aW9uGA8gASgIEhgKEGRvY3VtZW50X3N5bWJvbHMYECABKAgSFAoMY29kZV9hY3Rpb25zGBEgASgIEhkKEWNvZGVfYWN0aW9uX2tpbmRzGBIgAygJEg4KBnJlbmFtZRgTIAEoCBISCgpyZWZlcmVuY2VzGBQgASgIEhYKDmltcGxlbWVudGF0aW9uGBUgASgIEhcKD3R5cGVfZGVmaW5pdGlvbhgWIAEoCBIWCg5zaWduYXR1cmVfaGVscBgXIAEoCBIaChJzaWduYXR1cmVfdHJpZ2dlcnMYGCADKAkSHAoUc2lnbmF0dXJlX3JldHJpZ2dlcnMYGSADKAkSEgoKZm9ybWF0dGluZxgaIAEoCBIYChByYW5nZV9mb3JtYXR0aW5nGBsgASgIImAKFkxhbmd1YWdlU2VydmVyUHJvZ3Jlc3MSDQoFdGl0bGUYASABKAkSDwoHbWVzc2FnZRgCIAEoCRIXCgpwZXJjZW50YWdlGAMgASgFSACIAQFCDQoLX3BlcmNlbnRhZ2UigAEKE0RvY3VtZW50RGlhZ25vc3RpY3MSDgoGc2VydmVyGAEgASgJEgwKBHBhdGgYAiABKAkSDwoHdmVyc2lvbhgDIAEoAxIOCgZzaGEyNTYYBCABKAkSKgoFaXRlbXMYBSADKAsyGy50cml6YW5vLm5vZGUudjEuRGlhZ25vc3RpYyLHAQoKRGlhZ25vc3RpYxIlCgVyYW5nZRgBIAEoCzIWLnRyaXphbm8ubm9kZS52MS5SYW5nZRI1CghzZXZlcml0eRgCIAEoDjIjLnRyaXphbm8ubm9kZS52MS5EaWFnbm9zdGljU2V2ZXJpdHkSDwoHbWVzc2FnZRgDIAEoCRIOCgZzb3VyY2UYBCABKAkSDAoEY29kZRgFIAEoCRIsCgR0YWdzGAYgAygOMh4udHJpemFuby5ub2RlLnYxLkRpYWdub3N0aWNUYWciRAoVTGFuZ3VhZ2VTZXJ2ZXJNZXNzYWdlEg4KBnNlcnZlchgBIAEoCRINCgVlcnJvchgCIAEoCBIMCgR0ZXh0GAMgASgJIioKC0RvY3VtZW50UmVmEg0KBWxlYXNlGAEgASgJEgwKBHBhdGgYAiABKAkiPQocUmVzdGFydExhbmd1YWdlU2VydmVyUmVxdWVzdBINCgVsZWFzZRgBIAEoCRIOCgZzZXJ2ZXIYAiABKAkiHwodUmVzdGFydExhbmd1YWdlU2VydmVyUmVzcG9uc2UiYAoTT3BlbkRvY3VtZW50UmVxdWVzdBIpCgNkb2MYASABKAsyHC50cml6YW5vLm5vZGUudjEuRG9jdW1lbnRSZWYSDAoEdGV4dBgCIAEoCRIQCghsYW5ndWFnZRgDIAEoCSJJChRPcGVuRG9jdW1lbnRSZXNwb25zZRIPCgd2ZXJzaW9uGAEgASgDEg4KBnNlcnZlchgCIAEoCRIQCghsYW5ndWFnZRgDIAEoCSKeAQoVQ2hhbmdlRG9jdW1lbnRSZXF1ZXN0EikKA2RvYxgBIAEoCzIcLnRyaXphbm8ubm9kZS52MS5Eb2N1bWVudFJlZhIUCgxiYXNlX3ZlcnNpb24YAiABKAMSKAoFZWRpdHMYAyADKAsyGS50cml6YW5vLm5vZGUudjEuVGV4dEVkaXQSEQoEdGV4dBgEIAEoCUgAiAEBQgcKBV90ZXh0IikKFkNoYW5nZURvY3VtZW50UmVzcG9uc2USDwoHdmVyc2lvbhgBIAEoAyJBChRDbG9zZURvY3VtZW50UmVxdWVzdBIpCgNkb2MYASABKAsyHC50cml6YW5vLm5vZGUudjEuRG9jdW1lbnRSZWYiFwoVQ2xvc2VEb2N1bWVudFJlc3BvbnNlIpUBCg9Db21wbGV0ZVJlcXVlc3QSKQoDZG9jGAEgASgLMhwudHJpemFuby5ub2RlLnYxLkRvY3VtZW50UmVmEg8KB3ZlcnNpb24YAiABKAMSKwoIcG9zaXRpb24YAyABKAsyGS50cml6YW5vLm5vZGUudjEuUG9zaXRpb24SGQoRdHJpZ2dlcl9jaGFyYWN0ZXIYBCABKAkieAoQQ29tcGxldGVSZXNwb25zZRIuCgVpdGVtcxgBIAMoCzIfLnRyaXphbm8ubm9kZS52MS5Db21wbGV0aW9uSXRlbRISCgppbmNvbXBsZXRlGAIgASgIEgwKBGxpc3QYAyABKAQSEgoKcmVzb2x2YWJsZRgEIAEoCCK6AgoOQ29tcGxldGlvbkl0ZW0SDQoFbGFiZWwYASABKAkSDAoEa2luZBgCIAEoBRIOCgZkZXRhaWwYAyABKAkSFQoNZG9jdW1lbnRhdGlvbhgEIAEoCRIQCghtYXJrZG93bhgFIAEoCBITCgtpbnNlcnRfdGV4dBgGIAEoCRIPCgdzbmlwcGV0GAcgASgIEiYKBmluc2VydBgIIAEoCzIWLnRyaXphbm8ubm9kZS52MS5SYW5nZRInCgdyZXBsYWNlGAkgASgLMhYudHJpemFuby5ub2RlLnYxLlJhbmdlEhEKCXNvcnRfdGV4dBgKIAEoCRITCgtmaWx0ZXJfdGV4dBgLIAEoCRIzChBhZGRpdGlvbmFsX2VkaXRzGAwgAygLMhkudHJpemFuby5ub2RlLnYxLlRleHRFZGl0InMKGFJlc29sdmVDb21wbGV0aW9uUmVxdWVzdBIpCgNkb2MYASABKAsyHC50cml6YW5vLm5vZGUudjEuRG9jdW1lbnRSZWYSDwoHdmVyc2lvbhgCIAEoAxIMCgRsaXN0GAMgASgEEg0KBWluZGV4GAQgASgFIkoKGVJlc29sdmVDb21wbGV0aW9uUmVzcG9uc2USLQoEaXRlbRgBIAEoCzIfLnRyaXphbm8ubm9kZS52MS5Db21wbGV0aW9uSXRlbSJ3CgxIb3ZlclJlcXVlc3QSKQoDZG9jGAEgASgLMhwudHJpemFuby5ub2RlLnYxLkRvY3VtZW50UmVmEg8KB3ZlcnNpb24YAiABKAMSKwoIcG9zaXRpb24YAyABKAsyGS50cml6YW5vLm5vZGUudjEuUG9zaXRpb24iWgoNSG92ZXJSZXNwb25zZRIQCghjb250ZW50cxgBIAEoCRIQCghtYXJrZG93bhgCIAEoCBIlCgVyYW5nZRgDIAEoCzIWLnRyaXphbm8ubm9kZS52MS5SYW5nZSJ8ChFEZWZpbml0aW9uUmVxdWVzdBIpCgNkb2MYASABKAsyHC50cml6YW5vLm5vZGUudjEuRG9jdW1lbnRSZWYSDwoHdmVyc2lvbhgCIAEoAxIrCghwb3NpdGlvbhgDIAEoCzIZLnRyaXphbm8ubm9kZS52MS5Qb3NpdGlvbiJCChJEZWZpbml0aW9uUmVzcG9uc2USLAoJbG9jYXRpb25zGAEgAygLMhkudHJpemFuby5ub2RlLnYxLkxvY2F0aW9uIk0KCExvY2F0aW9uEgwKBHBhdGgYASABKAkSJQoFcmFuZ2UYAiABKAsyFi50cml6YW5vLm5vZGUudjEuUmFuZ2USDAoEbGluZRgDIAEoCSJUChZEb2N1bWVudFN5bWJvbHNSZXF1ZXN0EikKA2RvYxgBIAEoCzIcLnRyaXphbm8ubm9kZS52MS5Eb2N1bWVudFJlZhIPCgd2ZXJzaW9uGAIgASgDIksKF0RvY3VtZW50U3ltYm9sc1Jlc3BvbnNlEjAKB3N5bWJvbHMYASADKAsyHy50cml6YW5vLm5vZGUudjEuRG9jdW1lbnRTeW1ib2wiwQEKDkRvY3VtZW50U3ltYm9sEgwKBG5hbWUYASABKAkSDAoEa2luZBgCIAEoBRIOCgZkZXRhaWwYAyABKAkSJQoFcmFuZ2UYBCABKAsyFi50cml6YW5vLm5vZGUudjEuUmFuZ2USKQoJc2VsZWN0aW9uGAUgASgLMhYudHJpemFuby5ub2RlLnYxLlJhbmdlEjEKCGNoaWxkcmVuGAYgAygLMh8udHJpemFuby5ub2RlLnYxLkRvY3VtZW50U3ltYm9sIoUBChJDb2RlQWN0aW9uc1JlcXVlc3QSKQoDZG9jGAEgASgLMhwudHJpemFuby5ub2RlLnYxLkRvY3VtZW50UmVmEg8KB3ZlcnNpb24YAiABKAMSJQoFcmFuZ2UYAyABKAsyFi50cml6YW5vLm5vZGUudjEuUmFuZ2USDAoEb25seRgEIAMoCSJRChNDb2RlQWN0aW9uc1Jlc3BvbnNlEiwKB2FjdGlvbnMYASADKAsyGy50cml6YW5vLm5vZGUudjEuQ29kZUFjdGlvbhIMCgRsaXN0GAIgASgEIjwKCkNvZGVBY3Rpb24SDQoFdGl0bGUYASABKAkSDAoEa2luZBgCIAEoCRIRCglwcmVmZXJyZWQYAyABKAgiYAoWQXBwbHlDb2RlQWN0aW9uUmVxdWVzdBIpCgNkb2MYASABKAsyHC50cml6YW5vLm5vZGUudjEuRG9jdW1lbnRSZWYSDAoEbGlzdBgCIAEoBBINCgVpbmRleBgDIAEoBSKIAQoXQXBwbHlDb2RlQWN0aW9uUmVzcG9uc2USLQoFZWRpdHMYASADKAsyHi50cml6YW5vLm5vZGUudjEuRG9jdW1lbnRFZGl0cxIPCgd3cml0dGVuGAIgAygJEi0KB3NraXBwZWQYAyADKAsyHC50cml6YW5vLm5vZGUudjEuU2tpcHBlZEVkaXQiWAoNRG9jdW1lbnRFZGl0cxIMCgRwYXRoGAEgASgJEg8KB3ZlcnNpb24YAiABKAMSKAoFZWRpdHMYAyADKAsyGS50cml6YW5vLm5vZGUudjEuVGV4dEVkaXQiKwoLU2tpcHBlZEVkaXQSDAoEcGF0aBgBIAEoCRIOCgZyZWFzb24YAiABKAkifwoUUHJlcGFyZVJlbmFtZVJlcXVlc3QSKQoDZG9jGAEgASgLMhwudHJpemFuby5ub2RlLnYxLkRvY3VtZW50UmVmEg8KB3ZlcnNpb24YAiABKAMSKwoIcG9zaXRpb24YAyABKAsyGS50cml6YW5vLm5vZGUudjEuUG9zaXRpb24iZAoVUHJlcGFyZVJlbmFtZVJlc3BvbnNlEiUKBXJhbmdlGAEgASgLMhYudHJpemFuby5ub2RlLnYxLlJhbmdlEhMKC3BsYWNlaG9sZGVyGAIgASgJEg8KB3JlZnVzYWwYAyABKAkiigEKDVJlbmFtZVJlcXVlc3QSKQoDZG9jGAEgASgLMhwudHJpemFuby5ub2RlLnYxLkRvY3VtZW50UmVmEg8KB3ZlcnNpb24YAiABKAMSKwoIcG9zaXRpb24YAyABKAsyGS50cml6YW5vLm5vZGUudjEuUG9zaXRpb24SEAoIbmV3X25hbWUYBCABKAkifwoOUmVuYW1lUmVzcG9uc2USLQoFZWRpdHMYASADKAsyHi50cml6YW5vLm5vZGUudjEuRG9jdW1lbnRFZGl0cxIPCgd3cml0dGVuGAIgAygJEi0KB3NraXBwZWQYAyADKAsyHC50cml6YW5vLm5vZGUudjEuU2tpcHBlZEVkaXQimQEKEVJlZmVyZW5jZXNSZXF1ZXN0EikKA2RvYxgBIAEoCzIcLnRyaXphbm8ubm9kZS52MS5Eb2N1bWVudFJlZhIPCgd2ZXJzaW9uGAIgASgDEisKCHBvc2l0aW9uGAMgASgLMhkudHJpemFuby5ub2RlLnYxLlBvc2l0aW9uEhsKE2luY2x1ZGVfZGVjbGFyYXRpb24YBCABKAgiUAoSUmVmZXJlbmNlc1Jlc3BvbnNlEiwKCWxvY2F0aW9ucxgBIAMoCzIZLnRyaXphbm8ubm9kZS52MS5Mb2NhdGlvbhIMCgRtb3JlGAIgASgIIoABChVJbXBsZW1lbnRhdGlvblJlcXVlc3QSKQoDZG9jGAEgASgLMhwudHJpemFuby5ub2RlLnYxLkRvY3VtZW50UmVmEg8KB3ZlcnNpb24YAiABKAMSKwoIcG9zaXRpb24YAyABKAsyGS50cml6YW5vLm5vZGUudjEuUG9zaXRpb24iVAoWSW1wbGVtZW50YXRpb25SZXNwb25zZRIsCglsb2NhdGlvbnMYASADKAsyGS50cml6YW5vLm5vZGUudjEuTG9jYXRpb24SDAoEbW9yZRgCIAEoCCKAAQoVVHlwZURlZmluaXRpb25SZXF1ZXN0EikKA2RvYxgBIAEoCzIcLnRyaXphbm8ubm9kZS52MS5Eb2N1bWVudFJlZhIPCgd2ZXJzaW9uGAIgASgDEisKCHBvc2l0aW9uGAMgASgLMhkudHJpemFuby5ub2RlLnYxLlBvc2l0aW9uIlQKFlR5cGVEZWZpbml0aW9uUmVzcG9uc2USLAoJbG9jYXRpb25zGAEgAygLMhkudHJpemFuby5ub2RlLnYxLkxvY2F0aW9uEgwKBG1vcmUYAiABKAgirQEKFFNpZ25hdHVyZUhlbHBSZXF1ZXN0EikKA2RvYxgBIAEoCzIcLnRyaXphbm8ubm9kZS52MS5Eb2N1bWVudFJlZhIPCgd2ZXJzaW9uGAIgASgDEisKCHBvc2l0aW9uGAMgASgLMhkudHJpemFuby5ub2RlLnYxLlBvc2l0aW9uEhkKEXRyaWdnZXJfY2hhcmFjdGVyGAQgASgJEhEKCXJldHJpZ2dlchgFIAEoCCJsChVTaWduYXR1cmVIZWxwUmVzcG9uc2USOQoKc2lnbmF0dXJlcxgBIAMoCzIlLnRyaXphbm8ubm9kZS52MS5TaWduYXR1cmVJbmZvcm1hdGlvbhIYChBhY3RpdmVfc2lnbmF0dXJlGAIgASgFIqEBChRTaWduYXR1cmVJbmZvcm1hdGlvbhINCgVsYWJlbBgBIAEoCRIVCg1kb2N1bWVudGF0aW9uGAIgASgJEhAKCG1hcmtkb3duGAMgASgIEjcKCnBhcmFtZXRlcnMYBCADKAsyIy50cml6YW5vLm5vZGUudjEuU2lnbmF0dXJlUGFyYW1ldGVyEhgKEGFjdGl2ZV9wYXJhbWV0ZXIYBSABKAUiWQoSU2lnbmF0dXJlUGFyYW1ldGVyEg0KBXN0YXJ0GAEgASgFEgsKA2VuZBgCIAEoBRIVCg1kb2N1bWVudGF0aW9uGAMgASgJEhAKCG1hcmtkb3duGAQgASgIIngKEUZvcm1hdHRpbmdSZXF1ZXN0EikKA2RvYxgBIAEoCzIcLnRyaXphbm8ubm9kZS52MS5Eb2N1bWVudFJlZhIPCgd2ZXJzaW9uGAIgASgDEhAKCHRhYl9zaXplGAMgASgFEhUKDWluc2VydF9zcGFjZXMYBCABKAgiPgoSRm9ybWF0dGluZ1Jlc3BvbnNlEigKBWVkaXRzGAEgAygLMhkudHJpemFuby5ub2RlLnYxLlRleHRFZGl0IqQBChZSYW5nZUZvcm1hdHRpbmdSZXF1ZXN0EikKA2RvYxgBIAEoCzIcLnRyaXphbm8ubm9kZS52MS5Eb2N1bWVudFJlZhIPCgd2ZXJzaW9uGAIgASgDEiUKBXJhbmdlGAMgASgLMhYudHJpemFuby5ub2RlLnYxLlJhbmdlEhAKCHRhYl9zaXplGAQgASgFEhUKDWluc2VydF9zcGFjZXMYBSABKAgiQwoXUmFuZ2VGb3JtYXR0aW5nUmVzcG9uc2USKAoFZWRpdHMYASADKAsyGS50cml6YW5vLm5vZGUudjEuVGV4dEVkaXQqbgoQUG9zaXRpb25FbmNvZGluZxIhCh1QT1NJVElPTl9FTkNPRElOR19VTlNQRUNJRklFRBAAEhoKFlBPU0lUSU9OX0VOQ09ESU5HX1VURjgQARIbChdQT1NJVElPTl9FTkNPRElOR19VVEYxNhACKpECChNMYW5ndWFnZVNlcnZlclN0YXRlEiUKIUxBTkdVQUdFX1NFUlZFUl9TVEFURV9VTlNQRUNJRklFRBAAEiEKHUxBTkdVQUdFX1NFUlZFUl9TVEFURV9NSVNTSU5HEAESIgoeTEFOR1VBR0VfU0VSVkVSX1NUQVRFX1NUQVJUSU5HEAISHwobTEFOR1VBR0VfU0VSVkVSX1NUQVRFX1JFQURZEAMSIQodTEFOR1VBR0VfU0VSVkVSX1NUQVRFX0NSQVNIRUQQBBIhCh1MQU5HVUFHRV9TRVJWRVJfU1RBVEVfU1RPUFBFRBAFEiUKIUxBTkdVQUdFX1NFUlZFUl9TVEFURV9PVkVSX01FTU9SWRAGKrwBChJEaWFnbm9zdGljU2V2ZXJpdHkSIwofRElBR05PU1RJQ19TRVZFUklUWV9VTlNQRUNJRklFRBAAEh0KGURJQUdOT1NUSUNfU0VWRVJJVFlfRVJST1IQARIfChtESUFHTk9TVElDX1NFVkVSSVRZX1dBUk5JTkcQAhIjCh9ESUFHTk9TVElDX1NFVkVSSVRZX0lORk9STUFUSU9OEAMSHAoYRElBR05PU1RJQ19TRVZFUklUWV9ISU5UEAQqbgoNRGlhZ25vc3RpY1RhZxIeChpESUFHTk9TVElDX1RBR19VTlNQRUNJRklFRBAAEh4KGkRJQUdOT1NUSUNfVEFHX1VOTkVDRVNTQVJZEAESHQoZRElBR05PU1RJQ19UQUdfREVQUkVDQVRFRBACMvIOCg9MYW5ndWFnZVNlcnZpY2USYAoNV2F0Y2hMYW5ndWFnZRIlLnRyaXphbm8ubm9kZS52MS5XYXRjaExhbmd1YWdlUmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5XYXRjaExhbmd1YWdlUmVzcG9uc2UwARJ2ChVSZXN0YXJ0TGFuZ3VhZ2VTZXJ2ZXISLS50cml6YW5vLm5vZGUudjEuUmVzdGFydExhbmd1YWdlU2VydmVyUmVxdWVzdBouLnRyaXphbm8ubm9kZS52MS5SZXN0YXJ0TGFuZ3VhZ2VTZXJ2ZXJSZXNwb25zZRJbCgxPcGVuRG9jdW1lbnQSJC50cml6YW5vLm5vZGUudjEuT3BlbkRvY3VtZW50UmVxdWVzdBolLnRyaXphbm8ubm9kZS52MS5PcGVuRG9jdW1lbnRSZXNwb25zZRJhCg5DaGFuZ2VEb2N1bWVudBImLnRyaXphbm8ubm9kZS52MS5DaGFuZ2VEb2N1bWVudFJlcXVlc3QaJy50cml6YW5vLm5vZGUudjEuQ2hhbmdlRG9jdW1lbnRSZXNwb25zZRJeCg1DbG9zZURvY3VtZW50EiUudHJpemFuby5ub2RlLnYxLkNsb3NlRG9jdW1lbnRSZXF1ZXN0GiYudHJpemFuby5ub2RlLnYxLkNsb3NlRG9jdW1lbnRSZXNwb25zZRJPCghDb21wbGV0ZRIgLnRyaXphbm8ubm9kZS52MS5Db21wbGV0ZVJlcXVlc3QaIS50cml6YW5vLm5vZGUudjEuQ29tcGxldGVSZXNwb25zZRJqChFSZXNvbHZlQ29tcGxldGlvbhIpLnRyaXphbm8ubm9kZS52MS5SZXNvbHZlQ29tcGxldGlvblJlcXVlc3QaKi50cml6YW5vLm5vZGUudjEuUmVzb2x2ZUNvbXBsZXRpb25SZXNwb25zZRJGCgVIb3ZlchIdLnRyaXphbm8ubm9kZS52MS5Ib3ZlclJlcXVlc3QaHi50cml6YW5vLm5vZGUudjEuSG92ZXJSZXNwb25zZRJVCgpEZWZpbml0aW9uEiIudHJpemFuby5ub2RlLnYxLkRlZmluaXRpb25SZXF1ZXN0GiMudHJpemFuby5ub2RlLnYxLkRlZmluaXRpb25SZXNwb25zZRJkCg9Eb2N1bWVudFN5bWJvbHMSJy50cml6YW5vLm5vZGUudjEuRG9jdW1lbnRTeW1ib2xzUmVxdWVzdBooLnRyaXphbm8ubm9kZS52MS5Eb2N1bWVudFN5bWJvbHNSZXNwb25zZRJYCgtDb2RlQWN0aW9ucxIjLnRyaXphbm8ubm9kZS52MS5Db2RlQWN0aW9uc1JlcXVlc3QaJC50cml6YW5vLm5vZGUudjEuQ29kZUFjdGlvbnNSZXNwb25zZRJkCg9BcHBseUNvZGVBY3Rpb24SJy50cml6YW5vLm5vZGUudjEuQXBwbHlDb2RlQWN0aW9uUmVxdWVzdBooLnRyaXphbm8ubm9kZS52MS5BcHBseUNvZGVBY3Rpb25SZXNwb25zZRJeCg1QcmVwYXJlUmVuYW1lEiUudHJpemFuby5ub2RlLnYxLlByZXBhcmVSZW5hbWVSZXF1ZXN0GiYudHJpemFuby5ub2RlLnYxLlByZXBhcmVSZW5hbWVSZXNwb25zZRJJCgZSZW5hbWUSHi50cml6YW5vLm5vZGUudjEuUmVuYW1lUmVxdWVzdBofLnRyaXphbm8ubm9kZS52MS5SZW5hbWVSZXNwb25zZRJVCgpSZWZlcmVuY2VzEiIudHJpemFuby5ub2RlLnYxLlJlZmVyZW5jZXNSZXF1ZXN0GiMudHJpemFuby5ub2RlLnYxLlJlZmVyZW5jZXNSZXNwb25zZRJhCg5JbXBsZW1lbnRhdGlvbhImLnRyaXphbm8ubm9kZS52MS5JbXBsZW1lbnRhdGlvblJlcXVlc3QaJy50cml6YW5vLm5vZGUudjEuSW1wbGVtZW50YXRpb25SZXNwb25zZRJhCg5UeXBlRGVmaW5pdGlvbhImLnRyaXphbm8ubm9kZS52MS5UeXBlRGVmaW5pdGlvblJlcXVlc3QaJy50cml6YW5vLm5vZGUudjEuVHlwZURlZmluaXRpb25SZXNwb25zZRJeCg1TaWduYXR1cmVIZWxwEiUudHJpemFuby5ub2RlLnYxLlNpZ25hdHVyZUhlbHBSZXF1ZXN0GiYudHJpemFuby5ub2RlLnYxLlNpZ25hdHVyZUhlbHBSZXNwb25zZRJVCgpGb3JtYXR0aW5nEiIudHJpemFuby5ub2RlLnYxLkZvcm1hdHRpbmdSZXF1ZXN0GiMudHJpemFuby5ub2RlLnYxLkZvcm1hdHRpbmdSZXNwb25zZRJkCg9SYW5nZUZvcm1hdHRpbmcSJy50cml6YW5vLm5vZGUudjEuUmFuZ2VGb3JtYXR0aW5nUmVxdWVzdBooLnRyaXphbm8ubm9kZS52MS5SYW5nZUZvcm1hdHRpbmdSZXNwb25zZULCAQoTY29tLnRyaXphbm8ubm9kZS52MUINTGFuZ3VhZ2VQcm90b1ABWj5naXRodWIuY29tLzFtb2xjaHVhbi90cml6YW5vL3NlcnZlci9nZW4vdHJpemFuby9ub2RlL3YxO25vZGV2MaICA1ROWKoCD1RyaXphbm8uTm9kZS5WMcoCD1RyaXphbm9cTm9kZVxWMeICG1RyaXphbm9cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEVRyaXphbm86Ok5vZGU6OlYxYgZwcm90bzM");
 
 /**
  * @generated from message trizano.node.v1.Position
@@ -269,6 +269,62 @@ export type LanguageServerStatus = Message<"trizano.node.v1.LanguageServerStatus
    * @generated from field: repeated string code_action_kinds = 18;
    */
   codeActionKinds: string[];
+
+  /**
+   * It renames symbols (PrepareRename, Rename); false on a node older than
+   * them, as are those below.
+   *
+   * @generated from field: bool rename = 19;
+   */
+  rename: boolean;
+
+  /**
+   * It answers References, Implementation and TypeDefinition.
+   *
+   * @generated from field: bool references = 20;
+   */
+  references: boolean;
+
+  /**
+   * @generated from field: bool implementation = 21;
+   */
+  implementation: boolean;
+
+  /**
+   * @generated from field: bool type_definition = 22;
+   */
+  typeDefinition: boolean;
+
+  /**
+   * It answers SignatureHelp; signature_triggers are the characters after
+   * which it is asked as one types, signature_retriggers those after which
+   * it is asked again while signatures show.
+   *
+   * @generated from field: bool signature_help = 23;
+   */
+  signatureHelp: boolean;
+
+  /**
+   * @generated from field: repeated string signature_triggers = 24;
+   */
+  signatureTriggers: string[];
+
+  /**
+   * @generated from field: repeated string signature_retriggers = 25;
+   */
+  signatureRetriggers: string[];
+
+  /**
+   * It answers Formatting and RangeFormatting.
+   *
+   * @generated from field: bool formatting = 26;
+   */
+  formatting: boolean;
+
+  /**
+   * @generated from field: bool range_formatting = 27;
+   */
+  rangeFormatting: boolean;
 };
 
 /**
@@ -970,6 +1026,15 @@ export type Location = Message<"trizano.node.v1.Location"> & {
    * @generated from field: trizano.node.v1.Range range = 2;
    */
   range?: Range | undefined;
+
+  /**
+   * The text of the line range starts on, without its line ending, at most
+   * its first 1000 bytes; given by References, Implementation and
+   * TypeDefinition, empty from Definition.
+   *
+   * @generated from field: string line = 3;
+   */
+  line: string;
 };
 
 /**
@@ -1291,6 +1356,542 @@ export const SkippedEditSchema: GenMessage<SkippedEdit> = /*@__PURE__*/
   messageDesc(file_trizano_node_v1_language, 38);
 
 /**
+ * @generated from message trizano.node.v1.PrepareRenameRequest
+ */
+export type PrepareRenameRequest = Message<"trizano.node.v1.PrepareRenameRequest"> & {
+  /**
+   * @generated from field: trizano.node.v1.DocumentRef doc = 1;
+   */
+  doc?: DocumentRef | undefined;
+
+  /**
+   * @generated from field: int64 version = 2;
+   */
+  version: bigint;
+
+  /**
+   * @generated from field: trizano.node.v1.Position position = 3;
+   */
+  position?: Position | undefined;
+};
+
+/**
+ * Describes the message trizano.node.v1.PrepareRenameRequest.
+ * Use `create(PrepareRenameRequestSchema)` to create a new message.
+ */
+export const PrepareRenameRequestSchema: GenMessage<PrepareRenameRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_language, 39);
+
+/**
+ * @generated from message trizano.node.v1.PrepareRenameResponse
+ */
+export type PrepareRenameResponse = Message<"trizano.node.v1.PrepareRenameResponse"> & {
+  /**
+   * What would be renamed, and its name now; unset when nothing can be.
+   *
+   * @generated from field: trizano.node.v1.Range range = 1;
+   */
+  range?: Range | undefined;
+
+  /**
+   * @generated from field: string placeholder = 2;
+   */
+  placeholder: string;
+
+  /**
+   * Why nothing can be renamed there, in the server's words when it gave
+   * some; empty when something can.
+   *
+   * @generated from field: string refusal = 3;
+   */
+  refusal: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.PrepareRenameResponse.
+ * Use `create(PrepareRenameResponseSchema)` to create a new message.
+ */
+export const PrepareRenameResponseSchema: GenMessage<PrepareRenameResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_language, 40);
+
+/**
+ * @generated from message trizano.node.v1.RenameRequest
+ */
+export type RenameRequest = Message<"trizano.node.v1.RenameRequest"> & {
+  /**
+   * @generated from field: trizano.node.v1.DocumentRef doc = 1;
+   */
+  doc?: DocumentRef | undefined;
+
+  /**
+   * @generated from field: int64 version = 2;
+   */
+  version: bigint;
+
+  /**
+   * @generated from field: trizano.node.v1.Position position = 3;
+   */
+  position?: Position | undefined;
+
+  /**
+   * @generated from field: string new_name = 4;
+   */
+  newName: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.RenameRequest.
+ * Use `create(RenameRequestSchema)` to create a new message.
+ */
+export const RenameRequestSchema: GenMessage<RenameRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_language, 41);
+
+/**
+ * @generated from message trizano.node.v1.RenameResponse
+ */
+export type RenameResponse = Message<"trizano.node.v1.RenameResponse"> & {
+  /**
+   * The edits of documents the lease has open, for the client to make.
+   *
+   * @generated from field: repeated trizano.node.v1.DocumentEdits edits = 1;
+   */
+  edits: DocumentEdits[];
+
+  /**
+   * The files the node wrote.
+   *
+   * @generated from field: repeated string written = 2;
+   */
+  written: string[];
+
+  /**
+   * The files the node left as they were, and why.
+   *
+   * @generated from field: repeated trizano.node.v1.SkippedEdit skipped = 3;
+   */
+  skipped: SkippedEdit[];
+};
+
+/**
+ * Describes the message trizano.node.v1.RenameResponse.
+ * Use `create(RenameResponseSchema)` to create a new message.
+ */
+export const RenameResponseSchema: GenMessage<RenameResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_language, 42);
+
+/**
+ * @generated from message trizano.node.v1.ReferencesRequest
+ */
+export type ReferencesRequest = Message<"trizano.node.v1.ReferencesRequest"> & {
+  /**
+   * @generated from field: trizano.node.v1.DocumentRef doc = 1;
+   */
+  doc?: DocumentRef | undefined;
+
+  /**
+   * @generated from field: int64 version = 2;
+   */
+  version: bigint;
+
+  /**
+   * @generated from field: trizano.node.v1.Position position = 3;
+   */
+  position?: Position | undefined;
+
+  /**
+   * The declaration of the symbol counts among its references.
+   *
+   * @generated from field: bool include_declaration = 4;
+   */
+  includeDeclaration: boolean;
+};
+
+/**
+ * Describes the message trizano.node.v1.ReferencesRequest.
+ * Use `create(ReferencesRequestSchema)` to create a new message.
+ */
+export const ReferencesRequestSchema: GenMessage<ReferencesRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_language, 43);
+
+/**
+ * @generated from message trizano.node.v1.ReferencesResponse
+ */
+export type ReferencesResponse = Message<"trizano.node.v1.ReferencesResponse"> & {
+  /**
+   * Empty when nothing is found.
+   *
+   * @generated from field: repeated trizano.node.v1.Location locations = 1;
+   */
+  locations: Location[];
+
+  /**
+   * The server found more than the 500 given.
+   *
+   * @generated from field: bool more = 2;
+   */
+  more: boolean;
+};
+
+/**
+ * Describes the message trizano.node.v1.ReferencesResponse.
+ * Use `create(ReferencesResponseSchema)` to create a new message.
+ */
+export const ReferencesResponseSchema: GenMessage<ReferencesResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_language, 44);
+
+/**
+ * @generated from message trizano.node.v1.ImplementationRequest
+ */
+export type ImplementationRequest = Message<"trizano.node.v1.ImplementationRequest"> & {
+  /**
+   * @generated from field: trizano.node.v1.DocumentRef doc = 1;
+   */
+  doc?: DocumentRef | undefined;
+
+  /**
+   * @generated from field: int64 version = 2;
+   */
+  version: bigint;
+
+  /**
+   * @generated from field: trizano.node.v1.Position position = 3;
+   */
+  position?: Position | undefined;
+};
+
+/**
+ * Describes the message trizano.node.v1.ImplementationRequest.
+ * Use `create(ImplementationRequestSchema)` to create a new message.
+ */
+export const ImplementationRequestSchema: GenMessage<ImplementationRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_language, 45);
+
+/**
+ * @generated from message trizano.node.v1.ImplementationResponse
+ */
+export type ImplementationResponse = Message<"trizano.node.v1.ImplementationResponse"> & {
+  /**
+   * @generated from field: repeated trizano.node.v1.Location locations = 1;
+   */
+  locations: Location[];
+
+  /**
+   * @generated from field: bool more = 2;
+   */
+  more: boolean;
+};
+
+/**
+ * Describes the message trizano.node.v1.ImplementationResponse.
+ * Use `create(ImplementationResponseSchema)` to create a new message.
+ */
+export const ImplementationResponseSchema: GenMessage<ImplementationResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_language, 46);
+
+/**
+ * @generated from message trizano.node.v1.TypeDefinitionRequest
+ */
+export type TypeDefinitionRequest = Message<"trizano.node.v1.TypeDefinitionRequest"> & {
+  /**
+   * @generated from field: trizano.node.v1.DocumentRef doc = 1;
+   */
+  doc?: DocumentRef | undefined;
+
+  /**
+   * @generated from field: int64 version = 2;
+   */
+  version: bigint;
+
+  /**
+   * @generated from field: trizano.node.v1.Position position = 3;
+   */
+  position?: Position | undefined;
+};
+
+/**
+ * Describes the message trizano.node.v1.TypeDefinitionRequest.
+ * Use `create(TypeDefinitionRequestSchema)` to create a new message.
+ */
+export const TypeDefinitionRequestSchema: GenMessage<TypeDefinitionRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_language, 47);
+
+/**
+ * @generated from message trizano.node.v1.TypeDefinitionResponse
+ */
+export type TypeDefinitionResponse = Message<"trizano.node.v1.TypeDefinitionResponse"> & {
+  /**
+   * @generated from field: repeated trizano.node.v1.Location locations = 1;
+   */
+  locations: Location[];
+
+  /**
+   * @generated from field: bool more = 2;
+   */
+  more: boolean;
+};
+
+/**
+ * Describes the message trizano.node.v1.TypeDefinitionResponse.
+ * Use `create(TypeDefinitionResponseSchema)` to create a new message.
+ */
+export const TypeDefinitionResponseSchema: GenMessage<TypeDefinitionResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_language, 48);
+
+/**
+ * @generated from message trizano.node.v1.SignatureHelpRequest
+ */
+export type SignatureHelpRequest = Message<"trizano.node.v1.SignatureHelpRequest"> & {
+  /**
+   * @generated from field: trizano.node.v1.DocumentRef doc = 1;
+   */
+  doc?: DocumentRef | undefined;
+
+  /**
+   * @generated from field: int64 version = 2;
+   */
+  version: bigint;
+
+  /**
+   * @generated from field: trizano.node.v1.Position position = 3;
+   */
+  position?: Position | undefined;
+
+  /**
+   * The character typed that asks; empty when the user asked, or when signatures
+   * show and the text or the caret changed (retrigger).
+   *
+   * @generated from field: string trigger_character = 4;
+   */
+  triggerCharacter: string;
+
+  /**
+   * Signatures show already, which the server may keep to.
+   *
+   * @generated from field: bool retrigger = 5;
+   */
+  retrigger: boolean;
+};
+
+/**
+ * Describes the message trizano.node.v1.SignatureHelpRequest.
+ * Use `create(SignatureHelpRequestSchema)` to create a new message.
+ */
+export const SignatureHelpRequestSchema: GenMessage<SignatureHelpRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_language, 49);
+
+/**
+ * @generated from message trizano.node.v1.SignatureHelpResponse
+ */
+export type SignatureHelpResponse = Message<"trizano.node.v1.SignatureHelpResponse"> & {
+  /**
+   * Empty when the position is in no call the server knows.
+   *
+   * @generated from field: repeated trizano.node.v1.SignatureInformation signatures = 1;
+   */
+  signatures: SignatureInformation[];
+
+  /**
+   * The one the server holds the call's, an index in signatures.
+   *
+   * @generated from field: int32 active_signature = 2;
+   */
+  activeSignature: number;
+};
+
+/**
+ * Describes the message trizano.node.v1.SignatureHelpResponse.
+ * Use `create(SignatureHelpResponseSchema)` to create a new message.
+ */
+export const SignatureHelpResponseSchema: GenMessage<SignatureHelpResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_language, 50);
+
+/**
+ * @generated from message trizano.node.v1.SignatureInformation
+ */
+export type SignatureInformation = Message<"trizano.node.v1.SignatureInformation"> & {
+  /**
+   * e.g. "Println(a ...any) (n int, err error)".
+   *
+   * @generated from field: string label = 1;
+   */
+  label: string;
+
+  /**
+   * @generated from field: string documentation = 2;
+   */
+  documentation: string;
+
+  /**
+   * documentation is Markdown, else plain text.
+   *
+   * @generated from field: bool markdown = 3;
+   */
+  markdown: boolean;
+
+  /**
+   * @generated from field: repeated trizano.node.v1.SignatureParameter parameters = 4;
+   */
+  parameters: SignatureParameter[];
+
+  /**
+   * The parameter the position is at, an index in parameters; -1 for none.
+   *
+   * @generated from field: int32 active_parameter = 5;
+   */
+  activeParameter: number;
+};
+
+/**
+ * Describes the message trizano.node.v1.SignatureInformation.
+ * Use `create(SignatureInformationSchema)` to create a new message.
+ */
+export const SignatureInformationSchema: GenMessage<SignatureInformation> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_language, 51);
+
+/**
+ * @generated from message trizano.node.v1.SignatureParameter
+ */
+export type SignatureParameter = Message<"trizano.node.v1.SignatureParameter"> & {
+  /**
+   * Where it is in the signature's label: offsets of its start and end,
+   * counted in the encoding the lease chose.
+   *
+   * @generated from field: int32 start = 1;
+   */
+  start: number;
+
+  /**
+   * @generated from field: int32 end = 2;
+   */
+  end: number;
+
+  /**
+   * @generated from field: string documentation = 3;
+   */
+  documentation: string;
+
+  /**
+   * @generated from field: bool markdown = 4;
+   */
+  markdown: boolean;
+};
+
+/**
+ * Describes the message trizano.node.v1.SignatureParameter.
+ * Use `create(SignatureParameterSchema)` to create a new message.
+ */
+export const SignatureParameterSchema: GenMessage<SignatureParameter> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_language, 52);
+
+/**
+ * @generated from message trizano.node.v1.FormattingRequest
+ */
+export type FormattingRequest = Message<"trizano.node.v1.FormattingRequest"> & {
+  /**
+   * @generated from field: trizano.node.v1.DocumentRef doc = 1;
+   */
+  doc?: DocumentRef | undefined;
+
+  /**
+   * @generated from field: int64 version = 2;
+   */
+  version: bigint;
+
+  /**
+   * The editor's tab size, at least 1, and whether it indents with spaces.
+   *
+   * @generated from field: int32 tab_size = 3;
+   */
+  tabSize: number;
+
+  /**
+   * @generated from field: bool insert_spaces = 4;
+   */
+  insertSpaces: boolean;
+};
+
+/**
+ * Describes the message trizano.node.v1.FormattingRequest.
+ * Use `create(FormattingRequestSchema)` to create a new message.
+ */
+export const FormattingRequestSchema: GenMessage<FormattingRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_language, 53);
+
+/**
+ * @generated from message trizano.node.v1.FormattingResponse
+ */
+export type FormattingResponse = Message<"trizano.node.v1.FormattingResponse"> & {
+  /**
+   * In the text of the request's version, in its order, none overlapping;
+   * empty when it is formatted already.
+   *
+   * @generated from field: repeated trizano.node.v1.TextEdit edits = 1;
+   */
+  edits: TextEdit[];
+};
+
+/**
+ * Describes the message trizano.node.v1.FormattingResponse.
+ * Use `create(FormattingResponseSchema)` to create a new message.
+ */
+export const FormattingResponseSchema: GenMessage<FormattingResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_language, 54);
+
+/**
+ * @generated from message trizano.node.v1.RangeFormattingRequest
+ */
+export type RangeFormattingRequest = Message<"trizano.node.v1.RangeFormattingRequest"> & {
+  /**
+   * @generated from field: trizano.node.v1.DocumentRef doc = 1;
+   */
+  doc?: DocumentRef | undefined;
+
+  /**
+   * @generated from field: int64 version = 2;
+   */
+  version: bigint;
+
+  /**
+   * @generated from field: trizano.node.v1.Range range = 3;
+   */
+  range?: Range | undefined;
+
+  /**
+   * @generated from field: int32 tab_size = 4;
+   */
+  tabSize: number;
+
+  /**
+   * @generated from field: bool insert_spaces = 5;
+   */
+  insertSpaces: boolean;
+};
+
+/**
+ * Describes the message trizano.node.v1.RangeFormattingRequest.
+ * Use `create(RangeFormattingRequestSchema)` to create a new message.
+ */
+export const RangeFormattingRequestSchema: GenMessage<RangeFormattingRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_language, 55);
+
+/**
+ * @generated from message trizano.node.v1.RangeFormattingResponse
+ */
+export type RangeFormattingResponse = Message<"trizano.node.v1.RangeFormattingResponse"> & {
+  /**
+   * @generated from field: repeated trizano.node.v1.TextEdit edits = 1;
+   */
+  edits: TextEdit[];
+};
+
+/**
+ * Describes the message trizano.node.v1.RangeFormattingResponse.
+ * Use `create(RangeFormattingResponseSchema)` to create a new message.
+ */
+export const RangeFormattingResponseSchema: GenMessage<RangeFormattingResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_language, 56);
+
+/**
  * How Position.character counts.
  *
  * @generated from enum trizano.node.v1.PositionEncoding
@@ -1466,8 +2067,8 @@ export const DiagnosticTagSchema: GenEnum<DiagnosticTag> = /*@__PURE__*/
  * change from another client names a base_version that is no longer current
  * and fails with FAILED_PRECONDITION; that client sends its whole text again,
  * which makes it the writer. Questions (Complete, Hover, Definition,
- * DocumentSymbols, CodeActions) name the version they are about and fail with FAILED_PRECONDITION when it is not
- * the current one. When the writer closes the document while others keep it
+ * DocumentSymbols, CodeActions and those after them) name the version they
+ * are about and fail with FAILED_PRECONDITION when it is not the current one. When the writer closes the document while others keep it
  * open, the language server sees the file on disk again.
  *
  * Positions are zero-based lines and characters, characters counted in the
@@ -1616,6 +2217,98 @@ export const LanguageService: GenService<{
     methodKind: "unary";
     input: typeof ApplyCodeActionRequestSchema;
     output: typeof ApplyCodeActionResponseSchema;
+  },
+  /**
+   * What renaming the symbol at a position would rename: its range and name,
+   * or why it cannot be renamed. A server that does not say ahead has the
+   * word at the position renamed. FAILED_PRECONDITION when the server does
+   * not rename (LanguageServerStatus.rename).
+   *
+   * @generated from rpc trizano.node.v1.LanguageService.PrepareRename
+   */
+  prepareRename: {
+    methodKind: "unary";
+    input: typeof PrepareRenameRequestSchema;
+    output: typeof PrepareRenameResponseSchema;
+  },
+  /**
+   * Renames the symbol at a position everywhere the server finds it. Its
+   * edits land as ApplyCodeAction's do: those of the documents the lease has
+   * open come back, the node writes the other files, skipping one changed
+   * since it read it, and an edit that would create, rename or delete files
+   * is refused with FAILED_PRECONDITION before anything is written.
+   * INVALID_ARGUMENT when the server refuses the new name; its message says
+   * why.
+   *
+   * @generated from rpc trizano.node.v1.LanguageService.Rename
+   */
+  rename: {
+    methodKind: "unary";
+    input: typeof RenameRequestSchema;
+    output: typeof RenameResponseSchema;
+  },
+  /**
+   * Where the symbol at a position is used, its implementations and the
+   * definition of its type: at most 500 places, in the order of their paths
+   * and positions, each with the text of its line. FAILED_PRECONDITION when
+   * the server does not answer that (LanguageServerStatus.references,
+   * .implementation, .type_definition).
+   *
+   * @generated from rpc trizano.node.v1.LanguageService.References
+   */
+  references: {
+    methodKind: "unary";
+    input: typeof ReferencesRequestSchema;
+    output: typeof ReferencesResponseSchema;
+  },
+  /**
+   * @generated from rpc trizano.node.v1.LanguageService.Implementation
+   */
+  implementation: {
+    methodKind: "unary";
+    input: typeof ImplementationRequestSchema;
+    output: typeof ImplementationResponseSchema;
+  },
+  /**
+   * @generated from rpc trizano.node.v1.LanguageService.TypeDefinition
+   */
+  typeDefinition: {
+    methodKind: "unary";
+    input: typeof TypeDefinitionRequestSchema;
+    output: typeof TypeDefinitionResponseSchema;
+  },
+  /**
+   * The signatures of the call a position is in, and which parameter it is
+   * at. FAILED_PRECONDITION when the server does not answer that
+   * (LanguageServerStatus.signature_help).
+   *
+   * @generated from rpc trizano.node.v1.LanguageService.SignatureHelp
+   */
+  signatureHelp: {
+    methodKind: "unary";
+    input: typeof SignatureHelpRequestSchema;
+    output: typeof SignatureHelpResponseSchema;
+  },
+  /**
+   * The edits that format a document, or a range of it, as its server does.
+   * The caller has the document open: the edits come back, nothing is
+   * written. FAILED_PRECONDITION when the server does not format
+   * (LanguageServerStatus.formatting, .range_formatting).
+   *
+   * @generated from rpc trizano.node.v1.LanguageService.Formatting
+   */
+  formatting: {
+    methodKind: "unary";
+    input: typeof FormattingRequestSchema;
+    output: typeof FormattingResponseSchema;
+  },
+  /**
+   * @generated from rpc trizano.node.v1.LanguageService.RangeFormatting
+   */
+  rangeFormatting: {
+    methodKind: "unary";
+    input: typeof RangeFormattingRequestSchema;
+    output: typeof RangeFormattingResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_trizano_node_v1_language, 0);

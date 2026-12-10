@@ -95,6 +95,7 @@ func (v *view) code(e *Entry) {
 	st.OnInput = func(ev editor.InputEvent) bool {
 		if lang != nil {
 			lang.acts.input(ev)
+			lang.observe(ev)
 		}
 		return vm.input(ev)
 	}

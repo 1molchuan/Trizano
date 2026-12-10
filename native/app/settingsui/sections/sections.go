@@ -167,6 +167,7 @@ var Entries = []Entry{
 	{"ide-close-unsaved", "关闭未保存的标签时", "ide", []string{"内置编辑器", "未保存", "关闭标签", "保存", "放弃", "settings.json"}},
 	{"ide-preview-image-side", "图片预览的最大边长", "ide", []string{"图片", "预览", "灯箱", "放大", "大图", "分辨率", "内存", "文件面板"}},
 	{"editor-language-services", "启用语言服务", "ide", []string{"语言服务", "lsp", "诊断", "补全", "跳转定义", "悬停"}},
+	{"editor-parameter-hints", "输入时显示参数提示", "ide", []string{"参数提示", "签名", "parameter hints", "signature help"}},
 	{"language-server-count", "同时运行的语言服务器数", "ide", []string{"语言服务", "lsp", "语言服务器", "机器", "个性化"}},
 	{"language-server-memory", "单个语言服务器的内存上限", "ide", []string{"语言服务", "lsp", "语言服务器", "内存", "机器", "个性化"}},
 	{"editor-snippets", "在补全里显示片段", "ide", []string{"代码片段", "snippet", "补全", "前缀"}},
