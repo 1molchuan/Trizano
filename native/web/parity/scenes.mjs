@@ -152,7 +152,7 @@ const filesScenes = [
   { name: "files-docx", title: "文件窗格：Word 文档（内嵌页）", open: [["docs", "docs"], ["report.docx", "docs/report.docx"]], see: "report.docx", role: "tab", wait: 2500 },
   { name: "files-pdf", title: "文件窗格：PDF", open: [["docs", "docs"], ["spec.pdf", "docs/spec.pdf"]], see: "spec.pdf", role: "tab", wait: 1500 },
   { name: "files-large", title: "文件窗格：大文件查看器", open: [["logs", "logs"], ["big.log", "logs/big.log"]], see: "文件较大，只读查看" },
-  { name: "files-menu", title: "文件窗格：文件的右键菜单", menu: ["README.md", "README.md"], see: "复制相对路径" },
+  { name: "files-menu", title: "文件窗格：文件的右键菜单（有意不同：原生把打开方式、复制路径收进二级菜单，只看原生一侧）", menu: ["README.md", "README.md"], see: "复制相对路径", nativeSee: "复制路径" },
 ].map((f) => ({
   name: f.name,
   title: f.title,
@@ -178,7 +178,7 @@ const filesScenes = [
       const { bounds: b } = await n.see(f.menu[1]);
       await n.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { button: "right" });
     }
-    await n.see(wide ? f.see : (f.narrowSee ?? f.see));
+    await n.see(f.nativeSee ?? (wide ? f.see : (f.narrowSee ?? f.see)));
     await n.page.waitForTimeout(f.wait ?? 0);
     await n.still();
   },
