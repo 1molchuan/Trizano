@@ -1054,3 +1054,36 @@ func TestMarkdownPreviewWidth(t *testing.T) {
 		}
 	}
 }
+
+func TestHostingLinksInTheTreeMenu(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	if err := r.tt.RightClick("README.md"); err != nil {
+		t.Fatal(err)
+	}
+	r.has("在 GitHub 中打开", true)
+	r.click("复制 GitHub 链接")
+	if got := r.tt.Clipboard(); got != "https://github.com/acme/trizano/blob/feat/native/README.md" {
+		t.Fatalf("copied %q", got)
+	}
+	// A folder has no page of its own here.
+	if err := r.tt.RightClick("docs"); err != nil {
+		t.Fatal(err)
+	}
+	r.has("复制路径", true)
+	r.has("在 GitHub 中打开", false)
+}
+
+func TestNoHostingLinksWithoutAPlatform(t *testing.T) {
+	for _, mode := range []fixture.Hosting{fixture.HostingUnknown, fixture.HostingNone, fixture.HostingOldNode} {
+		r := newRig(t, 1400, 800)
+		fixture.SetGitHosting(r.act, mode)
+		r.open()
+		if err := r.tt.RightClick("README.md"); err != nil {
+			t.Fatal(err)
+		}
+		r.has("复制路径", true)
+		r.has("在 GitHub 中打开", false)
+		r.has("复制 GitHub 链接", false)
+	}
+}

@@ -69,6 +69,7 @@ func (v *view) code(e *Entry) {
 	v.formatMenu(st)
 	if !settings.IsDocument(e.Path) {
 		v.pathMenu(st)
+		v.hostingMenu(e, st)
 	}
 	ui.Watch(v.lookOf(e), func(l, _ look) {
 		st.Font, st.LineHeight, st.SoftWrap, st.TabSize, st.Theme, st.Scrollbar = l.font, l.line, l.wrap, l.indent.tabSize, l.theme, l.bar

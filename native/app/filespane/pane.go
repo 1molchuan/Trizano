@@ -9,6 +9,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/dnd"
 	"github.com/1molchuan/trizano/native/app/editor"
+	"github.com/1molchuan/trizano/native/app/git"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
@@ -74,6 +75,9 @@ type pane struct {
 	// reviewing is the files awaiting review, by path.
 	review      *review.Entry
 	reviewFiles *ui.Memo[map[string]*nodev1.ReviewFile]
+	// tree is the work tree of the workspace, whose remotes the menus' links
+	// to the platform that hosts them are of.
+	gitTree *git.Tree
 	// editing is the file the running agent changes now.
 	editing *ui.Memo[string]
 	ed      *editor.Models
@@ -138,6 +142,7 @@ func (f *Files) newPane(p panes.Props) *pane {
 	pn.narrow = ui.NewMemo(func() bool { w := pn.width.Get(); return w > 0 && w < sideBySideMin })
 	pn.floating = ui.NewMemo(func() bool { return pn.narrow.Get() && (pn.floatingOn.Get() || pn.active.Get() == "") })
 	pn.watchReview()
+	pn.gitTree = git.For(p.M, p.Act).Watch(git.Key{Node: pn.node, Workspace: p.Workspace.Peek().GetName()}, false)
 	pn.watchRefreshes()
 	// A tree and a width that change shape drop the floating tree.
 	ui.Watch(pn.narrow.Get, func(bool, bool) { pn.floatingOn.Set(false) })

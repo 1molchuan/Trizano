@@ -7,6 +7,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/hosting"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/markdown"
@@ -95,6 +96,10 @@ func (pn *pane) fileItems(m *ui.MenuParts, path string, directory bool, upload f
 		in = dirName(path)
 	}
 	menuItem(m, icon.SquareTerminal, "在终端中打开").OnClick(func() { pn.openInTerminal(in) })
+	if link, ok := pn.gitTree.FileLink(path, 0, 0); ok && !directory {
+		menuItem(m, icon.ExternalLink, hosting.OpenWords(link)).OnClick(func() { hosting.Open(pn.c, link) })
+		menuItem(m, icon.Link2, hosting.CopyWords(link)).OnClick(func() { hosting.Copy(pn.c, link) })
+	}
 	menuItem(m, icon.Copy, "复制路径").OnClick(func() { pn.f.copyPath(abs, "已复制路径") })
 	if path != "" {
 		menuItem(m, icon.ClipboardCopy, "复制相对路径").OnClick(func() { pn.f.copyPath(path, "已复制相对路径") })
