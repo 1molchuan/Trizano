@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/1molchuan/trizano/native/app/outline"
+	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
@@ -161,3 +162,24 @@ func (sp *Space) Quietly(call string, err error) {
 // Unimplemented, as a node too old to have it; a binding calling it
 // follows that.
 func (sp *Space) Lacks(call string) bool { return slices.Contains(sp.lacking.Get(), call) }
+
+// WorkspaceSymbols asks, in a view's scope, for the symbols of the
+// workspace whose names match query, which done gets: none, no server
+// running, while no lease is held; Unimplemented from a node without the
+// language service or too old for the call. cancel drops the answer.
+func (sp *Space) WorkspaceSymbols(scope state.Scope, query string, done func(*nodev1.WorkspaceSymbolsResponse, error)) (cancel func()) {
+	lease := sp.Lease.Peek()
+	switch {
+	case sp.absent:
+		done(nil, connect.NewError(connect.CodeUnimplemented, "这台机器的节点没有语言服务"))
+		return func() {}
+	case lease == "":
+		done(&nodev1.WorkspaceSymbolsResponse{NoServer: true}, nil)
+		return func() {}
+	}
+	var res *nodev1.WorkspaceSymbolsResponse
+	return scope.Do(func(ctx context.Context) (err error) {
+		res, err = sp.Client().WorkspaceSymbols(ctx, &nodev1.WorkspaceSymbolsRequest{Lease: lease, Query: query})
+		return err
+	}, func(err error) { done(res, err) })
+}

@@ -60,6 +60,8 @@ func (b *bench) language() {
 	keys.Handle(keys.ProblemNext, func() { b.stepProblem(true) })
 	keys.Handle(keys.ProblemPrevious, func() { b.stepProblem(false) })
 	b.codeActions()
+	keys.Handle(keys.InlayHintsToggle, func() { b.set.EditorInlayHints.Set(!b.set.EditorInlayHints.Peek()) })
+	keys.Handle(keys.GoWorkspaceSymbol, b.outline.goToWorkspace)
 	keys.Handle(keys.LanguageRestart, func() {
 		if b.serverOf() != nil {
 			b.restartServer(func() {})
@@ -410,7 +412,8 @@ func (b *bench) problemRow(p lsp.Problem) {
 
 // languageCommands are the commands of the language service: to the
 // definition of the word at the caret and its hover, to the next and the
-// previous problem, and starting the open file's server anew.
+// previous problem, starting the open file's server anew, to a symbol of
+// the workspace, and turning the inlay hints on or off.
 func (b *bench) languageCommands(noEditor bool, trigger func(id string)) []IdeCommand {
 	st := ui.Untrack(b.serverOf)
 	none := len(ui.Untrack(b.ls.Problems)) == 0
@@ -426,5 +429,9 @@ func (b *bench) languageCommands(noEditor bool, trigger func(id string)) []IdeCo
 			Disabled: noEditor || !st.GetHover(), Run: run("showHover")},
 		{ID: "view.restartLanguageServer", Menu: "view", Group: 6, Title: "重启语言服务器", Keys: keys.KeysOf(keys.LanguageRestart), Keywords: []string{"language server", "lsp", "语言服务", "重启"},
 			Disabled: st == nil, Run: func() { b.restartServer(func() {}) }},
+		{ID: "go.workspaceSymbol", Menu: "go", Group: 2, Title: "转到工作区中的符号…", Keys: keys.KeysOf(keys.GoWorkspaceSymbol),
+			Keywords: []string{"workspace symbol", "symbol", "符号", "工作区", "项目", "跳转"}, Run: func() { keys.Run(keys.GoWorkspaceSymbol) }},
+		{ID: "view.toggleInlayHints", Title: "切换内联提示", Keys: keys.KeysOf(keys.InlayHintsToggle), Keywords: []string{"inlay hints", "内联提示", "参数名", "类型提示"},
+			Run: func() { keys.Run(keys.InlayHintsToggle) }},
 	}
 }
