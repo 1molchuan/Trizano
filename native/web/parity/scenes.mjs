@@ -1330,7 +1330,8 @@ export default [
       await w.page.getByRole("menuitemradio", { name: "时间" }).click();
       await w.page.keyboard.press("Escape");
       await w.page.keyboard.press("Escape");
-      await w.see("今天");
+      // The seeded sessions are today's until midnight, then the last week's.
+      await w.see(/今天|最近 7 天/);
     },
     native: async (n, { wide }) => {
       await n.home();
@@ -1340,7 +1341,7 @@ export default [
       await n.click("时间");
       await n.page.keyboard.press("Escape");
       await n.page.keyboard.press("Escape");
-      await n.see("今天");
+      await n.see(/今天|最近 7 天/);
     },
   },
   {
