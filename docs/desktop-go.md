@@ -1,6 +1,6 @@
 # 桌面端（MyGo 原生界面）
 
-状态：2026-12 起，桌面端的界面是 MyGo 1.0（`v1.0.0-beta.6`）自己绘制的原生界面，不再有 WebView 里的网页。界面本身的迁移计划和差异台账在 [plans/native-ui.md](plans/native-ui.md) 与 [plans/native-ui-deviations.md](plans/native-ui-deviations.md)，这一页讲桌面程序（外壳）本身：它由什么组成、数据放在哪、怎么出包、哪些只能在真机上验证。
+状态：2026-12 起，桌面端的界面是 MyGo 1.0（`v1.0.0-beta.10`）自己绘制的原生界面，不再有 WebView 里的网页。界面本身的迁移计划和差异台账在 [plans/native-ui.md](plans/native-ui.md) 与 [plans/native-ui-deviations.md](plans/native-ui-deviations.md)，这一页讲桌面程序（外壳）本身：它由什么组成、数据放在哪、怎么出包、哪些只能在真机上验证。
 
 ## 1. 现在是什么样
 
@@ -77,7 +77,7 @@ make desktop-go                                   # 本机平台
 make desktop-go DESKTOP_PLATFORM=linux/amd64,windows/amd64
 ```
 
-`make desktop-go` 先跑 `make native-web`（旧网页加原生浏览器版，放进 `server/hub/webui/dist`，进程内的 hub 用 `-tags embedweb` 内嵌它们），再调 `desktop-go/scripts/build.sh`：放好 mermaid 和 Word 页的第三方文件（`native/web/prepare-embeds.sh`，来自 `web/node_modules`，缺了会出空白页，所以构建前必须就位）、组装六个平台的 `trizano-h3`（`stage-resources.sh`）、调 `mygo build`（版本 `v1.0.0-beta.6`，`go run` 取）。Windows 安装包经 `scripts/nsis/makensis` 补丁后编译，补丁的匹配次数和 MyGo 写出的不一致时构建直接失败。
+`make desktop-go` 先跑 `make native-web`（旧网页加原生浏览器版，放进 `server/hub/webui/dist`，进程内的 hub 用 `-tags embedweb` 内嵌它们），再调 `desktop-go/scripts/build.sh`：放好 mermaid 和 Word 页的第三方文件（`native/web/prepare-embeds.sh`，来自 `web/node_modules`，缺了会出空白页，所以构建前必须就位）、组装六个平台的 `trizano-h3`（`stage-resources.sh`）、调 `mygo build`（版本 `v1.0.0-beta.10`，`go run` 取；beta.10 写出的 `install.sh` 在 GTK 低于 4.14 的系统上拒绝安装并说明原因）。Windows 安装包经 `scripts/nsis/makensis` 补丁后编译，补丁的匹配次数和 MyGo 写出的不一致时构建直接失败。
 
 `mygo.json` 的字段在 1.0 里没有改名；相对旧版改了两处：`macos.minimumSystemVersion` 为 `13.0`，Linux 的 `depends` 去掉了 `libayatana-appindicator3-1`（GTK 和 WebKitGTK 的依赖由 MyGo 自己写进包里）。`NSAllowsLocalNetworking` 保留：预览转发的 WebView 要访问 `http://127.0.0.1:<端口>`。
 
@@ -87,13 +87,14 @@ CI 是 `.github/workflows/desktop-go.yml`（main 上改到 `desktop-go/**` 或 `
 
 ### MyGo 的补丁
 
-桌面程序和原生界面编译时用的不是上游原样的 MyGo，而是我们维护的一条带补丁的分支（`github.com/1molchuan/mygo` 的 `trizano`，两个模块的 `go.mod` 里各有一条 `replace`）。补丁都和内存、空闲时不出帧有关：Windows 上用 CPU 绘制时只把变化的部分送上屏、空闲 2 秒后放掉整窗大小的画面；显卡绘制空闲时放掉纹理、藏起后放掉设备；macOS 在 60 Hz 及以下的屏上少留一张画面缓冲；输入框的光标 30 秒后停闪；回收界面元素时一并放掉它登记的处理函数。清单与每一项的说明在那条分支的 `TRIZANO.md`。macOS 的三项只做过静态检查，Windows 的几项只在 Linux 的测试里跑过，见下一节。
+桌面程序和原生界面编译时用的不是上游原样的 MyGo，而是我们维护的一条带补丁的分支（`github.com/1molchuan/mygo` 的 `trizano-beta10`，基于上游 `v1.0.0-beta.10`，两个模块的 `go.mod` 里各有一条 `replace`）。补丁都和内存、空闲时不出帧有关：Windows 上用 CPU 绘制时只把变化的部分送上屏、空闲 2 秒后放掉整窗大小的画面；显卡绘制空闲时放掉纹理、藏起后放掉设备；macOS 在 60 Hz 及以下的屏上少留一张画面缓冲；输入框的光标 30 秒后停闪；回收界面元素时一并放掉它登记的处理函数。另有几项小功能：富文本编辑器能告诉外面输入法是否在组字、触屏笔记本不再被当成没有鼠标的平板、编辑器右键菜单显示实际生效的快捷键、编辑器的行内提示可以单独设颜色。从 beta.6 升到 beta.10 时没有补丁被上游覆盖；Windows 上 CPU 绘制“只送变化部分”的补丁按上游“隐藏窗口的首帧显示时补画”的新做法改了一处。清单与每一项的说明在那条分支的 `TRIZANO.md`。macOS 的三项只做过静态检查，Windows 的几项只在 Linux 的测试里跑过，见下一节。
 
 ## 7. 只能在真机上验证的
 
 容器里（Debian 13、GTK 4.18、虚拟屏幕）验证过：全新数据目录出连接页、预置单机 `hubs.json` 自动拉起本机端点并进入主界面、远程配对后重启直接进入、本机端点的 `/` 与 `/native/` 都能打开。下面这些没有真机验证过，清单在 [plans/native-ui-deviations.md](plans/native-ui-deviations.md) 的“待补”里逐条登记：
 
 - 窗口隐藏后的内存和 CPU（这个数字决定“不销毁窗口”是否站得住）。
+- Windows 上窗口藏到托盘再打开：CPU 绘制（默认）时有没有白屏或旧画面闪一下、首次启动就藏在托盘的窗口第一次显示是否正常；显卡绘制藏起 10 秒后再打开能否正常重建设备（都牵涉 MyGo 补丁和上游 beta.10 的改动）。
 - 三平台的托盘、系统通知（含点击跳转）、角标；macOS 的通知权限弹窗和退出后点通知拉起应用。
 - 自绘标题栏的拖动、双击最大化、系统按钮让位（macOS 红绿灯、Windows 右上角三键、Linux 按钮）。
 - 更新：从 v0.13 覆盖安装、自动更新到新版、有任务时的三选一。
