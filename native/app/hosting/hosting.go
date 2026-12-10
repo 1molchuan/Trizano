@@ -1,14 +1,12 @@
+// Adapted from github.com/Licoy/huncrow, internal/gitx/hosting.go (v0.6.0,
+// commit 9d6b5c0, AGPL-3.0); modified for Trizano on 2026-12-10: the
+// settings' hint of what a self-hosted remote is is gone (a remote of a host
+// it does not know has no links).
+
 // Package hosting is the web pages of a git remote on the platform that
 // hosts it: the link to a file at a line, to a commit and to a new pull
 // request. The node lists a work tree's remotes (GitService.GetGitHosting);
 // what the links are built from is here, as pure functions.
-//
-// Parse and the link builders are huncrow's gitx/hosting.go and
-// hosting_links.go (github.com/Licoy/huncrow, v0.6.0, commit 9d6b5c0,
-// AGPL-3.0), modified for Trizano on 2026-12-10: the settings' hint of what
-// a self-hosted remote is, and the checks of the arguments of the builders,
-// are gone (a remote of a host it does not know has no links), and lines
-// are counted from 1, both ends inclusive.
 package hosting
 
 import (

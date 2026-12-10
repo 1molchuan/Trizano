@@ -1,3 +1,8 @@
+// Adapted from github.com/Licoy/huncrow, internal/gitx/hosting_links.go
+// (v0.6.0, commit 9d6b5c0, AGPL-3.0); modified for Trizano on 2026-12-10:
+// lines are from 1 and both ends are included, refs are branch names or full
+// commit hashes, and the arguments are no longer checked.
+
 package hosting
 
 import (
