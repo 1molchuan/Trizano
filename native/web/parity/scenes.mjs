@@ -1600,6 +1600,13 @@ export default [
     native: async (n, size) => {
       await settingsScene("appearance").native(n, size);
       await n.click("展开自定义颜色");
+      // A phone's page is shorter than the presets and the colors under them.
+      if (!size.wide) {
+        const { width, height } = n.page.viewportSize();
+        await n.page.mouse.move(width / 2, height / 2);
+        await n.page.mouse.wheel(0, 400);
+        await n.still();
+      }
       await n.click("系统强调色：翠绿");
       await n.still();
     },
