@@ -292,7 +292,8 @@ func (ls *session) pick(off int, head string, ts []target) {
 			if r.place < 0 {
 				ui.Row().Style(pickFileRow).Children(func() {
 					ui.Text(path.Base(r.path)).Style(pickFile)
-					ui.Text(path.Dir(r.path)).Style(pickDir)
+					// The workspace's own folder goes without saying.
+					ui.Text(map[bool]string{true: path.Dir(r.path)}[path.Dir(r.path) != "."]).Style(pickDir)
 					ui.Text(strconv.Itoa(r.count)).Style(pickCount)
 				})
 				return
