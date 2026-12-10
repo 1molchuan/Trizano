@@ -50,6 +50,8 @@
 //	offer code snippets)
 //	editorParameterHints → EditorParameterHints (nor this one: whether the
 //	signatures of a call show as one types it)
+//	editorInlayHints → EditorInlayHints (nor this one: whether the code shows
+//	the names and types its language server tells it leaves unwritten)
 //	editorVim → EditorVim (nor this one: whether the IDE's editor takes its
 //	keys as Vim's modes do)
 //	editorLineNumbers → EditorLineNumbers   editorWhitespace → EditorWhitespace
@@ -332,6 +334,7 @@ type Settings struct {
 	EditorLanguageServices *Setting[bool]
 	EditorSnippets         *Setting[bool]
 	EditorParameterHints   *Setting[bool]
+	EditorInlayHints       *Setting[bool]
 	FormatOnSave           *Setting[bool]
 	EditorVim              *Setting[bool]
 	EditorLineNumbers      *Setting[LineNumbers]
@@ -436,6 +439,8 @@ func New(st *store.Store) *Settings {
 	s.EditorLanguageServices = add(s, "editorLanguageServices", true)
 	s.EditorSnippets = add(s, "editorSnippets", true)
 	s.EditorParameterHints = add(s, "editorParameterHints", true)
+	// Off: the hints change how the code looks.
+	s.EditorInlayHints = add(s, "editorInlayHints", false)
 	// Off: saving writes what the person typed, as it always did.
 	s.FormatOnSave = add(s, "formatOnSave", false)
 	s.TrimOnSave = add(s, "trimOnSave", false)

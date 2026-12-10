@@ -1,8 +1,12 @@
 package ide
 
 import (
+	"fmt"
 	"slices"
 	"strings"
+	"time"
+
+	"connectrpc.com/connect/v2"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -13,12 +17,20 @@ import (
 	"github.com/1molchuan/trizano/native/app/outline"
 	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/toast"
+	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 // "转到文件中的标题…": the headings of the open file in a list found by typing,
 // built as the command palette is, and Enter goes to the one chosen. Of a
 // file of code it is "转到文件中的符号…": its symbols, each with the icon of
 // its kind and the name of the one it is in.
+//
+// A query that starts with "#" finds the symbols of the whole workspace
+// instead, as VS Code's quick open does: its language servers search them
+// once typing rests for workspaceDelay, a new query dropping the one under
+// way, and each is listed with its file, ranked by how well its name
+// matches. "转到工作区中的符号…" opens the list with "#" typed.
 
 const (
 	// gotoTop and gotoWidth are the palette's place: its top 12% down, 640
@@ -26,6 +38,9 @@ const (
 	gotoTop, gotoWidth, gotoMax = 0.12, 0.92, 640
 	// gotoListShare is how much of the window's height the list takes at most.
 	gotoListShare = 0.6
+	// workspaceDelay is how long typing rests before the workspace's
+	// symbols are searched: a search a word, not a letter.
+	workspaceDelay = 200 * time.Millisecond
 )
 
 var (
@@ -38,8 +53,10 @@ var (
 	gotoLine = s.Of(s.NoShrink(true), theme.TextXS, s.TextColor(s.Palette.TextMuted), s.FontFeatures("tnum"))
 	// The name of the symbol a symbol is in, after its own.
 	gotoParent = s.Of(s.MinWidth(0), s.SingleLine(true), theme.TextXS, s.TextColor(s.Palette.TextMuted))
-	gotoList   = s.Of(s.Padding(8), s.MinHeight(0))
-	gotoNone   = s.Of(s.Padding(40, 0), s.Align(s.Center), s.TextColor(s.Palette.TextMuted), theme.TextSM)
+	// The file of a symbol of the workspace, in place of the line.
+	gotoPath = s.Of(s.MinWidth(0), s.Shrink(1), s.SingleLine(true), theme.TextXS, s.TextColor(s.Palette.TextMuted))
+	gotoList = s.Of(s.Padding(8), s.MinHeight(0))
+	gotoNone = s.Of(s.Padding(40, 0), s.Align(s.Center), s.TextColor(s.Palette.TextMuted), theme.TextSM)
 )
 
 // pick is a heading or a symbol the list offers, with the letters of its
@@ -50,10 +67,80 @@ type pick struct {
 	depth, line          int
 	symbol               int32
 	positions            []int
+	// at is where a symbol of the workspace is, nil for the file's.
+	at *Location
 }
 
 // goTo shows the list of headings.
-func (o *outlineState) goTo() { o.picking.Set(true) }
+func (o *outlineState) goTo() {
+	o.typed = ""
+	o.picking.Set(true)
+}
+
+// goToWorkspace shows the list of the workspace's symbols.
+func (o *outlineState) goToWorkspace() {
+	o.typed = "#"
+	o.picking.Set(true)
+}
+
+// searched is what a search of the workspace's symbols gave: the symbols, or
+// what the list says in their place; none while the first is under way.
+type searched struct {
+	symbols []*nodev1.WorkspaceSymbol
+	note    string
+	done    bool
+}
+
+// searchWorkspace searches the workspace's symbols as the query after "#"
+// rests, the last search alone telling result.
+func (o *outlineState) searchWorkspace(query func() string, result *ui.Signal[searched]) {
+	scope := o.b.act.Scope()
+	later, stop := func() {}, func() {}
+	ui.Watch(query, func(q, _ string) {
+		later()
+		stop()
+		if !strings.HasPrefix(q, "#") {
+			return
+		}
+		later = o.b.c.After(workspaceDelay, func() {
+			stop = o.b.ls.WorkspaceSymbols(scope, strings.TrimSpace(q[1:]), func(res *nodev1.WorkspaceSymbolsResponse, err error) {
+				switch code := connect.CodeOf(err); {
+				case code == connect.CodeUnimplemented:
+					result.Set(searched{note: "这台机器的节点版本过旧，升级节点后可用", done: true})
+				case err != nil:
+					result.Set(searched{note: "语言服务没有回答：" + toast.Message(err), done: true})
+				case res.GetNoServer():
+					result.Set(searched{note: "打开一个代码文件，语言服务启动后可用", done: true})
+				default:
+					result.Set(searched{symbols: res.GetSymbols(), done: true})
+				}
+			})
+		})
+	})
+	ui.OnCleanup(func() {
+		later()
+		stop()
+	})
+}
+
+// workspacePicks are the symbols of the workspace found, those whose names
+// match the query best first.
+func workspacePicks(symbols []*nodev1.WorkspaceSymbol, query string) []*pick {
+	out := make([]*pick, len(symbols))
+	scores := make(map[*pick]int, len(symbols))
+	for i, sym := range symbols {
+		loc := sym.GetLocation()
+		start := loc.GetRange().GetStart()
+		at := &Location{loc.GetPath(), int(start.GetLine()) + 1, editor.ColumnOf(loc.GetLine(), 1, int(start.GetCharacter()))}
+		out[i] = &pick{anchor: fmt.Sprintf("%s:%d:%d:%s", at.Path, at.Line, at.Column, sym.GetName()), name: sym.GetName(), parent: sym.GetContainer(), symbol: sym.GetKind(), at: at}
+		scores[out[i]] = -1
+		if m, ok := fuzzy.Find(query, sym.GetName()); ok {
+			out[i].positions, scores[out[i]] = m.Positions, m.Score
+		}
+	}
+	slices.SortStableFunc(out, func(a, b *pick) int { return scores[b] - scores[a] })
+	return out
+}
 
 // ofSymbols says the outline is of symbols, not headings.
 func (o *outlineState) ofSymbols() bool {
@@ -81,11 +168,21 @@ func (o *outlineState) dialog(backdrop, panel ui.Element) {
 	size := c.Size()
 	backdrop.Style(s.Background(theme.CommandScrim), s.Justify(s.Start), s.Dynamic(func() s.Attr { return s.Padding(size.Get().Height*gotoTop, 0, 0, 0) }))
 	what := map[bool]string{false: "标题", true: "符号"}[o.ofSymbols()]
-	panel.Label("转到文件中的"+what).Style(gotoBox, s.Dynamic(func() s.Attr { return s.Width(min(gotoMax, size.Get().Width*gotoWidth)) }))
+	title := "转到文件中的" + what
+	if o.typed == "#" {
+		title = "转到工作区中的符号"
+	}
+	panel.Label(title).Style(gotoBox, s.Dynamic(func() s.Attr { return s.Width(min(gotoMax, size.Get().Width*gotoWidth)) }))
 
-	query := ui.NewSignal("")
+	query := ui.NewSignal(o.typed)
+	workspace := ui.NewMemo(func() bool { return strings.HasPrefix(query.Get(), "#") })
+	result := ui.NewSignalFunc(searched{}, nil)
+	o.searchWorkspace(query.Get, result)
 	active := ui.NewSignal(0)
 	picks := ui.NewMemoFunc(func() []*pick {
+		if workspace.Get() {
+			return workspacePicks(result.Get().symbols, strings.TrimSpace(query.Get()[1:]))
+		}
 		var out []*pick
 		for _, p := range pickable(o.nodes.Get(), "") {
 			if strings.TrimSpace(query.Get()) != "" {
@@ -114,7 +211,13 @@ func (o *outlineState) dialog(backdrop, panel ui.Element) {
 	// The jump waits for the list to close and give the focus back.
 	choose := func(p *pick) {
 		o.picking.Set(false)
-		c.Post(func() { o.jump(p.anchor) })
+		c.Post(func() {
+			if p.at != nil {
+				o.b.goTo(*p.at)
+			} else {
+				o.jump(p.anchor)
+			}
+		})
 	}
 	ui.Row().Style(gotoField).Children(func() {
 		icon.Of(icon.ListTree, 16).Style(s.TextColor(s.Palette.TextMuted))
@@ -139,7 +242,20 @@ func (o *outlineState) dialog(backdrop, panel ui.Element) {
 	})
 	ui.Column().Style(gotoList, s.Dynamic(func() s.Attr { return s.MaxHeight(size.Get().Height * gotoListShare) })).Children(func() {
 		ui.Show(func() bool { return len(picks.Get()) == 0 }, func() {
-			ui.Column().Style(gotoNone).Children(func() { ui.Text("没有匹配的"+what).Style(s.TextColor(s.Palette.TextMuted), theme.TextSM) })
+			ui.Column().Style(gotoNone).Children(func() {
+				ui.Text(func() string {
+					r := result.Get()
+					switch {
+					case !workspace.Get():
+						return "没有匹配的" + what
+					case !r.done:
+						return "正在查找…"
+					case r.note != "":
+						return r.note
+					}
+					return "没有匹配的符号"
+				}).Style(s.TextColor(s.Palette.TextMuted), theme.TextSM)
+			})
 		}, func() {
 			list = ui.List(picks, func(p *pick) string { return p.anchor }, func(p *pick, row ui.ListRow) {
 				label := p.name
@@ -154,7 +270,11 @@ func (o *outlineState) dialog(backdrop, panel ui.Element) {
 					ui.Spans(func() []ui.Span { return highlight(p.name, p.positions) }).Style(s.MinWidth(0), s.SingleLine(true), s.NoShrink(p.parent != ""))
 					ui.Text(p.parent).Style(gotoParent).Hidden(p.parent == "")
 					ui.Box().Style(s.Grow(1))
-					ui.Textf("第 %d 行", p.line).Style(gotoLine)
+					if p.at != nil {
+						ui.Text(p.at.Path).Style(gotoPath)
+					} else {
+						ui.Textf("第 %d 行", p.line).Style(gotoLine)
+					}
 				})
 			}).Label(what).EstimatedRowHeight(36).Style(s.MinHeight(0))
 		})

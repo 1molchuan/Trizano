@@ -55,6 +55,9 @@ type langNode struct {
 	// old answers the outline's and the code actions' calls with
 	// Unimplemented (OldLanguageNode).
 	old bool
+	// slow holds the answers of inlay hints and workspace symbols
+	// (SlowAnswers).
+	slow time.Duration
 }
 
 type langKey struct{ workspace, path string }
@@ -112,7 +115,7 @@ func gopls() *nodev1.LanguageServerStatus {
 		Version: "v0.17.1", ResidentBytes: 182 << 20, MemoryLimitBytes: 2 << 30, CompletionTriggers: []string{"."}, Completion: true, Hover: true, Definition: true,
 		DocumentSymbols: true, CodeActions: true, CodeActionKinds: []string{"quickfix", "refactor.extract", "refactor.inline", "source.organizeImports", "source.fixAll"},
 		Rename: true, References: true, Implementation: true, TypeDefinition: true, SignatureHelp: true, SignatureTriggers: []string{"(", ","}, SignatureRetriggers: []string{")"},
-		Formatting: true, RangeFormatting: true}
+		Formatting: true, RangeFormatting: true, InlayHints: true, WorkspaceSymbols: true}
 }
 
 // serverOf is the server of a path, "" for none.

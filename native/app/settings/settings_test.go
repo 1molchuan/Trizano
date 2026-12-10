@@ -31,7 +31,7 @@ func local(st *store.Store) string {
 }
 
 // defaults is every setting with the default of lib/settings.ts, as JSON; but
-// editorBlame, editorChangeMarks, editorLanguageServices, editorParameterHints, formatOnSave, ideCloseUnsaved,
+// editorBlame, editorChangeMarks, editorLanguageServices, editorParameterHints, editorInlayHints, formatOnSave, ideCloseUnsaved,
 // ideConfirmFileDelete, idePreviewImageSide, terminalFollowTitle, ideMarkdownWidth, keybindings and the editor's display
 // settings (editorLineNumbers to editorNewFileEOL, trimOnSave, finalNewlineOnSave),
 // which the web has not.
@@ -44,7 +44,7 @@ var defaults = map[string]string{
 	"expandWorkGroups": `false`, "terminalFontSize": `13`, "terminalFontFamily": `""`, "terminalCursorStyle": `"block"`,
 	"terminalCursorBlink": `true`, "terminalScrollback": `5000`, "terminalFollowTitle": `false`, "diffLayout": `"unified"`, "diffIgnoreWhitespace": `false`,
 	"diffWordDiff": `true`, "diffCollapsed": `false`, "editorTabSize": `2`, "editorInsertSpaces": `true`,
-	"editorMinimap": `false`, "editorStickyScroll": `true`, "editorBlame": `true`, "editorChangeMarks": `true`, "editorLanguageServices": `true`, "editorSnippets": `true`, "editorParameterHints": `true`, "formatOnSave": `false`, "editorVim": `false`,
+	"editorMinimap": `false`, "editorStickyScroll": `true`, "editorBlame": `true`, "editorChangeMarks": `true`, "editorLanguageServices": `true`, "editorSnippets": `true`, "editorParameterHints": `true`, "editorInlayHints": `false`, "formatOnSave": `false`, "editorVim": `false`,
 	"editorLineNumbers": `"on"`, "editorWhitespace": `"selection"`, "editorCursorShape": `"line"`, "editorRuler": `0`, "editorWrapColumn": `0`,
 	"editorScrollPastEnd": `false`, "editorIndentGuides": `true`, "editorDetectIndent": `true`, "editorNewFileEOL": `"\n"`,
 	"trimOnSave": `false`, "finalNewlineOnSave": `false`, "ideActivityBarLocation": `"top"`, "ideSideBarLocation": `"left"`,

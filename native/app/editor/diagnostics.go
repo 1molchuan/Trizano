@@ -52,6 +52,8 @@ type session struct {
 	acts  *fixes
 	ren   *renaming
 	hints *hinting
+	// inlays are its inlay hints (inlayhints.go).
+	inlays *inlaying
 }
 
 // errStale is a question about a text the buffer has moved on from, which a
@@ -132,6 +134,7 @@ func (ls *session) mount() {
 	ls.codeActions()
 	ls.renames()
 	ls.signatures()
+	ls.inlayHints()
 	st := ls.st
 	ui.Watch(func() bool {
 		s := ls.status()

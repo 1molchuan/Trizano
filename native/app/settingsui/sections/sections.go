@@ -170,6 +170,7 @@ var Entries = []Entry{
 	{"ide-markdown-width", "Markdown 预览宽度", "ide", []string{"Markdown", "预览", "宽度", "全宽", "适中", "自定义", "md"}},
 	{"editor-language-services", "启用语言服务", "ide", []string{"语言服务", "lsp", "诊断", "补全", "跳转定义", "悬停"}},
 	{"editor-parameter-hints", "输入时显示参数提示", "ide", []string{"参数提示", "签名", "parameter hints", "signature help"}},
+	{"editor-inlay-hints", "显示内联提示", "ide", []string{"内联提示", "参数名", "类型提示", "inlay hints"}},
 	{"language-server-count", "同时运行的语言服务器数", "ide", []string{"语言服务", "lsp", "语言服务器", "机器", "个性化"}},
 	{"language-server-memory", "单个语言服务器的内存上限", "ide", []string{"语言服务", "lsp", "语言服务器", "内存", "机器", "个性化"}},
 	{"editor-snippets", "在补全里显示片段", "ide", []string{"代码片段", "snippet", "补全", "前缀"}},

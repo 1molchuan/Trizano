@@ -503,20 +503,25 @@ func decodeDefinition(raw json.RawMessage) ([]definitionTarget, error) {
 // the target's text: the open document's, else the file's on disk, read
 // once; and that text.
 func (q *question) place(t definitionTarget) (*nodev1.Location, string, error) {
+	return placeIn(q.d.space, q.texts, q.view, t)
+}
+
+// placeIn is place of a target of a workspace's, its range converted as v
+// does, the texts of its files kept in texts.
+func placeIn(sp *space, texts map[string]fileText, v view, t definitionTarget) (*nodev1.Location, string, error) {
 	abs, err := uriPath(t.uri)
 	if err != nil {
 		return nil, "", err
 	}
-	p := q.d.space.rel(abs)
-	ft, ok := q.texts[p]
+	p := sp.rel(abs)
+	ft, ok := texts[p]
 	if !ok {
 		ft.text, ft.err = readDisk(abs)
-		q.texts[p] = ft
+		texts[p] = ft
 	}
 	if ft.err != nil {
 		return nil, "", ft.err
 	}
-	v := q.view
 	v.text = ft.text
 	return &nodev1.Location{Path: p, Range: v.rng(t.span)}, ft.text, nil
 }

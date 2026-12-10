@@ -78,6 +78,11 @@ const (
 	// LanguageServiceRangeFormattingProcedure is the procedure name of the LanguageService's
 	// RangeFormatting RPC.
 	LanguageServiceRangeFormattingProcedure = "/trizano.node.v1.LanguageService/RangeFormatting"
+	// LanguageServiceInlayHintsProcedure is the procedure name of the LanguageService's InlayHints RPC.
+	LanguageServiceInlayHintsProcedure = "/trizano.node.v1.LanguageService/InlayHints"
+	// LanguageServiceWorkspaceSymbolsProcedure is the procedure name of the LanguageService's
+	// WorkspaceSymbols RPC.
+	LanguageServiceWorkspaceSymbolsProcedure = "/trizano.node.v1.LanguageService/WorkspaceSymbols"
 )
 
 var (
@@ -221,6 +226,20 @@ var (
 			Procedure:  LanguageServiceRangeFormattingProcedure,
 		}
 	})
+	languageServiceInlayHintsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_language_proto.Services().ByName("LanguageService").Methods().ByName("InlayHints"),
+			Procedure:  LanguageServiceInlayHintsProcedure,
+		}
+	})
+	languageServiceWorkspaceSymbolsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_language_proto.Services().ByName("LanguageService").Methods().ByName("WorkspaceSymbols"),
+			Procedure:  LanguageServiceWorkspaceSymbolsProcedure,
+		}
+	})
 )
 
 // LanguageServiceClient is a client for the trizano.node.v1.LanguageService service.
@@ -300,6 +319,15 @@ type LanguageServiceClient interface {
 	// (LanguageServerStatus.formatting, .range_formatting).
 	Formatting(context.Context, *v1.FormattingRequest) (*v1.FormattingResponse, error)
 	RangeFormatting(context.Context, *v1.RangeFormattingRequest) (*v1.RangeFormattingResponse, error)
+	// The inlay hints of a range of a document: text an editor shows in it
+	// that is not written, as the names of a call's parameters and the types
+	// it infers. FAILED_PRECONDITION when the server gives none
+	// (LanguageServerStatus.inlay_hints).
+	InlayHints(context.Context, *v1.InlayHintsRequest) (*v1.InlayHintsResponse, error)
+	// The symbols of the whole workspace whose names match a query, from each
+	// of its language servers that runs and answers that; a server that is
+	// not running is not started for it.
+	WorkspaceSymbols(context.Context, *v1.WorkspaceSymbolsRequest) (*v1.WorkspaceSymbolsResponse, error)
 }
 
 // NewLanguageServiceClient constructs a client for the trizano.node.v1.LanguageService service.
@@ -406,6 +434,15 @@ type LanguageServiceHandler interface {
 	// (LanguageServerStatus.formatting, .range_formatting).
 	Formatting(context.Context, *v1.FormattingRequest) (*v1.FormattingResponse, error)
 	RangeFormatting(context.Context, *v1.RangeFormattingRequest) (*v1.RangeFormattingResponse, error)
+	// The inlay hints of a range of a document: text an editor shows in it
+	// that is not written, as the names of a call's parameters and the types
+	// it infers. FAILED_PRECONDITION when the server gives none
+	// (LanguageServerStatus.inlay_hints).
+	InlayHints(context.Context, *v1.InlayHintsRequest) (*v1.InlayHintsResponse, error)
+	// The symbols of the whole workspace whose names match a query, from each
+	// of its language servers that runs and answers that; a server that is
+	// not running is not started for it.
+	WorkspaceSymbols(context.Context, *v1.WorkspaceSymbolsRequest) (*v1.WorkspaceSymbolsResponse, error)
 }
 
 // RegisterLanguageServiceHandler registers svc as the trizano.node.v1.LanguageService
@@ -433,6 +470,8 @@ func RegisterLanguageServiceHandler(server *connect.Server, svc LanguageServiceH
 		connect.Method{Spec: languageServiceSignatureHelpSpec(), Handler: adapter.signatureHelp},
 		connect.Method{Spec: languageServiceFormattingSpec(), Handler: adapter.formatting},
 		connect.Method{Spec: languageServiceRangeFormattingSpec(), Handler: adapter.rangeFormatting},
+		connect.Method{Spec: languageServiceInlayHintsSpec(), Handler: adapter.inlayHints},
+		connect.Method{Spec: languageServiceWorkspaceSymbolsSpec(), Handler: adapter.workspaceSymbols},
 	)
 }
 
@@ -533,6 +572,14 @@ func (UnimplementedLanguageServiceHandler) Formatting(context.Context, *v1.Forma
 
 func (UnimplementedLanguageServiceHandler) RangeFormatting(context.Context, *v1.RangeFormattingRequest) (*v1.RangeFormattingResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.LanguageService.RangeFormatting is not implemented")
+}
+
+func (UnimplementedLanguageServiceHandler) InlayHints(context.Context, *v1.InlayHintsRequest) (*v1.InlayHintsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.LanguageService.InlayHints is not implemented")
+}
+
+func (UnimplementedLanguageServiceHandler) WorkspaceSymbols(context.Context, *v1.WorkspaceSymbolsRequest) (*v1.WorkspaceSymbolsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.LanguageService.WorkspaceSymbols is not implemented")
 }
 
 type languageServiceClient struct {
@@ -694,6 +741,22 @@ func (c *languageServiceClient) Formatting(ctx context.Context, req *v1.Formatti
 func (c *languageServiceClient) RangeFormatting(ctx context.Context, req *v1.RangeFormattingRequest) (*v1.RangeFormattingResponse, error) {
 	var res v1.RangeFormattingResponse
 	if err := c.client.CallUnary(ctx, languageServiceRangeFormattingSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *languageServiceClient) InlayHints(ctx context.Context, req *v1.InlayHintsRequest) (*v1.InlayHintsResponse, error) {
+	var res v1.InlayHintsResponse
+	if err := c.client.CallUnary(ctx, languageServiceInlayHintsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *languageServiceClient) WorkspaceSymbols(ctx context.Context, req *v1.WorkspaceSymbolsRequest) (*v1.WorkspaceSymbolsResponse, error) {
+	var res v1.WorkspaceSymbolsResponse
+	if err := c.client.CallUnary(ctx, languageServiceWorkspaceSymbolsSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -931,6 +994,30 @@ func (h languageServiceHandler) rangeFormatting(ctx context.Context, _ connect.S
 		return err
 	}
 	res, err := h.svc.RangeFormatting(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h languageServiceHandler) inlayHints(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.InlayHintsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.InlayHints(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h languageServiceHandler) workspaceSymbols(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.WorkspaceSymbolsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.WorkspaceSymbols(ctx, &req)
 	if err != nil {
 		return err
 	}

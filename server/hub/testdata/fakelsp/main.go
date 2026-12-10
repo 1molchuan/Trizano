@@ -36,6 +36,14 @@
 //     position count;
 //   - formatting, of the whole document or of a range of lines: lines
 //     without trailing spaces, their leading tabs spaces when asked.
+//   - inlay hints, of those in the range asked: before each " :=" the type
+//     ": int" in two parts; after each "(" that follows a letter and is not
+//     followed by ")" the parameter "n:", padded on its right, with the
+//     Markdown tooltip "the **n**";
+//   - workspace symbols: a function for each "func <name>" of the open
+//     documents whose name holds the query, in the container "fake"; for
+//     the query "many", 150 functions many1 to many150, at the start of the
+//     first open document.
 //
 // A document that holds "CRASH" makes it exit; one that holds "EATMEM <n>"
 // makes it take n MiB, after which it shows a warning "ate <n> MiB".
@@ -45,6 +53,8 @@
 // makes it exit at once; $FAKELSP_HANG=1 makes it ignore shutdown and exit.
 // $FAKELSP_ENCODING is the position encoding it announces; it counts in
 // UTF-16 otherwise.
+// $FAKELSP_OLD=1 makes it announce neither inlay hints nor workspace
+// symbols, as a server before them.
 package main
 
 import (
@@ -52,6 +62,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -221,6 +232,12 @@ func handle(msg message) {
 			"signatureHelpProvider":           map[string]any{"triggerCharacters": []string{"(", ","}, "retriggerCharacters": []string{")"}},
 			"documentFormattingProvider":      true,
 			"documentRangeFormattingProvider": true,
+			"inlayHintProvider":               true,
+			"workspaceSymbolProvider":         true,
+		}
+		if os.Getenv("FAKELSP_OLD") == "1" {
+			delete(caps, "inlayHintProvider")
+			delete(caps, "workspaceSymbolProvider")
 		}
 		if os.Getenv("FAKELSP_PREPARE") == "0" {
 			caps["renameProvider"] = true
@@ -438,6 +455,18 @@ func handle(msg message) {
 			}
 		}
 		reply(msg, edits)
+	case "textDocument/inlayHint":
+		var params struct {
+			Range span `json:"range"`
+		}
+		json.Unmarshal(msg.Params, &params)
+		reply(msg, inlayHints(docs[uri], offset(docs[uri], params.Range.Start), offset(docs[uri], params.Range.End)))
+	case "workspace/symbol":
+		var params struct {
+			Query string `json:"query"`
+		}
+		json.Unmarshal(msg.Params, &params)
+		reply(msg, workspaceSymbols(params.Query))
 	case "workspace/executeCommand":
 		var params struct {
 			Command   string   `json:"command"`
@@ -782,4 +811,52 @@ func count(s string) int {
 		n += units(r)
 	}
 	return n
+}
+
+// inlayHints are the hints of text from byte from to byte to.
+func inlayHints(text string, from, to int) []map[string]any {
+	hints := []map[string]any{}
+	for i := 0; i < len(text); i++ {
+		switch {
+		case i < from || i > to:
+		case strings.HasPrefix(text[i:], " :="):
+			hints = append(hints, map[string]any{"position": at(text, i), "kind": 1,
+				"label": []map[string]string{{"value": ": "}, {"value": "int"}}})
+		case text[i] == '(' && i > 0 && unicode.IsLetter(rune(text[i-1])) && !strings.HasPrefix(text[i+1:], ")"):
+			hints = append(hints, map[string]any{"position": at(text, i+1), "kind": 2, "label": "n:", "paddingRight": true,
+				"tooltip": map[string]string{"kind": "markdown", "value": "the **n**"}})
+		}
+	}
+	return hints
+}
+
+// workspaceSymbols are the functions of the open documents whose names hold
+// query.
+func workspaceSymbols(query string) []map[string]any {
+	uris := slices.Sorted(maps.Keys(docs))
+	found := []map[string]any{}
+	if query == "many" {
+		for i := range 150 {
+			found = append(found, map[string]any{"name": fmt.Sprintf("many%d", i+1), "kind": 12, "containerName": "fake",
+				"location": map[string]any{"uri": uris[0], "range": span{}}})
+		}
+		return found
+	}
+	for _, u := range uris {
+		t := docs[u]
+		for i := 0; ; {
+			j := strings.Index(t[i:], "func ")
+			if j < 0 {
+				break
+			}
+			start := i + j + 5
+			end := start + strings.IndexAny(t[start:]+"(", "( \n")
+			if strings.Contains(strings.ToLower(t[start:end]), strings.ToLower(query)) {
+				found = append(found, map[string]any{"name": t[start:end], "kind": 12, "containerName": "fake",
+					"location": map[string]any{"uri": u, "range": span{at(t, start), at(t, end)}}})
+			}
+			i = end
+		}
+	}
+	return found
 }

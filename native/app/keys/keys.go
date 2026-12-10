@@ -112,6 +112,10 @@ const (
 	GoTypeDefinition     Command = "go.typeDefinition"
 	EditorParameterHints Command = "editor.parameterHints"
 	FormatSelection      Command = "edit.formatSelection"
+
+	// The language service's inlay hints, and its symbols of the workspace.
+	InlayHintsToggle  Command = "editor.toggleInlayHints"
+	GoWorkspaceSymbol Command = "go.workspaceSymbol"
 )
 
 // When is where a shortcut works: anywhere, outside a terminal, in one, or
@@ -202,6 +206,8 @@ var Bindings = []Binding{
 	{GoTypeDefinition, "", "转到类型定义", "转到", InEditor},
 	{EditorParameterHints, "mod+shift+space", "触发参数提示", "编辑", InEditor},
 	{FormatSelection, "", "格式化选区", "编辑", InEditor},
+	{InlayHintsToggle, "", "切换内联提示", "查看", NotTerminal},
+	{GoWorkspaceSymbol, workspaceSymbolKeys, "转到工作区中的符号…", "转到", NotTerminal},
 }
 
 // mac is a Mac, where mod is Command: the desktop's, or a browser's there.

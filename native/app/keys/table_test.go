@@ -14,6 +14,7 @@ package keys
 
 import (
 	"cmp"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -166,5 +167,24 @@ func TestDefaultConflictsAreThoseMeasured(t *testing.T) {
 	slices.SortFunc(macs, byKeys)
 	if got := slices.SortedFunc(slices.Values(conflicts()), byKeys); !slices.Equal(got, macs) {
 		t.Errorf("a Mac's conflicts\n%v\nwant\n%v", got, macs)
+	}
+}
+
+// TestWorkspaceSymbolKeys: 转到工作区中的符号… is VS Code's mod+t on the
+// desktop, which no other action has there, and has no key in a browser,
+// which keeps mod+t to itself for a new tab.
+func TestWorkspaceSymbolKeys(t *testing.T) {
+	want := map[bool]string{false: "mod+t", true: ""}[runtime.GOOS == "js"]
+	for _, onMac := range []bool{false, true} {
+		on(t, onMac)
+		if got := KeysOf(GoWorkspaceSymbol); got != want {
+			t.Errorf("keys %q, want %q (Mac %v)", got, want, onMac)
+		}
+		if c := Current().Conflicts(GoWorkspaceSymbol); len(c) != 0 {
+			t.Errorf("in conflict with %v (Mac %v)", c[0].ID, onMac)
+		}
+		if a := Current().Action(InlayHintsToggle); a == nil || len(a.Defaults) != 0 {
+			t.Errorf("the inlay hints' toggle %+v", a)
+		}
 	}
 }

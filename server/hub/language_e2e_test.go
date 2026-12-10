@@ -216,3 +216,69 @@ func TestRenameAndReferencesThroughHub(t *testing.T) {
 		t.Errorf("review %v, %v", rev, err)
 	}
 }
+
+// languageThroughHub opens a Go file of a new workspace through the hub, the
+// fake language server as gopls, and waits until the server is ready: the
+// client, the document and its version.
+func languageThroughHub(t *testing.T, text string) (nodev1connect.LanguageServiceClient, context.Context, *nodev1.DocumentRef, int64) {
+	bin := tools(t)
+	build(t, filepath.Join(bin, "gopls"+exe), "./testdata/fakelsp")
+	th := startHub(t, bin, hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	api := th.client("/nodes/" + th.local)
+	ws, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lang := nodev1connect.NewLanguageServiceClient(api)
+	ctx, cancel := context.WithCancel(th.ctx)
+	t.Cleanup(cancel)
+	stream, err := lang.WatchLanguage(ctx, &nodev1.WatchLanguageRequest{Workspace: ws.Workspace.Name, Encoding: nodev1.PositionEncoding_POSITION_ENCODING_UTF8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { stream.Close() })
+	first, err := stream.Receive()
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := &nodev1.DocumentRef{Lease: first.GetLease(), Path: "main.go"}
+	opened, err := lang.OpenDocument(th.ctx, &nodev1.OpenDocumentRequest{Doc: doc, Text: text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		msg, err := stream.Receive()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st := msg.GetStatus(); st.GetName() == "gopls" && st.GetState() == nodev1.LanguageServerState_LANGUAGE_SERVER_STATE_READY {
+			if !st.InlayHints || !st.WorkspaceSymbols {
+				t.Errorf("state %v", st)
+			}
+			return lang, th.ctx, doc, opened.Version
+		}
+	}
+}
+
+// TestInlayHintsThroughHub asks for the hints of a Go file's lines through
+// the hub.
+func TestInlayHintsThroughHub(t *testing.T) {
+	lang, ctx, doc, version := languageThroughHub(t, "package main\n\nfunc main() {\n\tx := add(1)\n}\n")
+	res, err := lang.InlayHints(ctx, &nodev1.InlayHintsRequest{Doc: doc, Version: version, Range: &nodev1.Range{Start: &nodev1.Position{}, End: &nodev1.Position{Line: 5}}})
+	if err != nil || len(res.Hints) != 2 || res.Hints[0].Label != ": int" || res.Hints[0].Position.Line != 3 || res.Hints[0].Position.Character != 2 ||
+		res.Hints[1].Label != "n:" || res.Hints[1].Kind != nodev1.InlayHintKind_INLAY_HINT_KIND_PARAMETER || res.Hints[1].Position.Character != 10 {
+		t.Errorf("hints %v, %v", res, err)
+	}
+}
+
+// TestWorkspaceSymbolsThroughHub searches the symbols of a workspace through
+// the hub.
+func TestWorkspaceSymbolsThroughHub(t *testing.T) {
+	lang, ctx, doc, _ := languageThroughHub(t, "package main\n\nfunc main() {}\n\nfunc mainly() {}\n")
+	res, err := lang.WorkspaceSymbols(ctx, &nodev1.WorkspaceSymbolsRequest{Lease: doc.Lease, Query: "main"})
+	if err != nil || len(res.Symbols) != 2 || res.Symbols[1].Name != "mainly" || res.Symbols[1].Location.Path != "main.go" ||
+		res.Symbols[1].Location.Range.Start.Line != 4 || res.Symbols[1].Location.Line != "func mainly() {}" || res.More || res.NoServer {
+		t.Errorf("symbols %v, %v", res, err)
+	}
+}

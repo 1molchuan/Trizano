@@ -109,8 +109,10 @@ type outlineState struct {
 	root ui.Element
 	// stop cancels the outline being made after a pause.
 	stop func()
-	// picking says the list of headings to go to shows.
+	// picking says the list of headings to go to shows, typed what its
+	// query starts with: "#" for the workspace's symbols.
 	picking *ui.Signal[bool]
+	typed   string
 }
 
 type outlineSaved struct {

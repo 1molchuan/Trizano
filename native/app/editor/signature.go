@@ -272,4 +272,5 @@ func docOf(sig *nodev1.SignatureInformation) hintDocs {
 func (ls *session) observe(ev editor.InputEvent) {
 	ls.ren.input(ev)
 	ls.hints.observe(ev)
+	ls.inlays.observe(ev)
 }
