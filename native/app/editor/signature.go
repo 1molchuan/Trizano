@@ -54,9 +54,13 @@ type hinting struct {
 	x, y  *ui.Signal[float32]
 	below *ui.Signal[bool]
 	// typed is the character typed last, which asks with the change it
-	// makes; opening says it is one the server triggers hints with.
+	// makes; opening says one the server triggers hints with was typed.
 	typed   string
 	opening bool
+	// wanted says the hints are to show, from a trigger typed or the
+	// command until they close: each change asks again, as an answer about
+	// a text the buffer moved on from is dropped.
+	wanted bool
 	// vim is the Vim mode's status of the window's editor, nil while off.
 	vim  *ui.Signal[*VimStatus]
 	stop func()
@@ -82,7 +86,8 @@ func (ls *session) signatures() {
 	ui.Watch(func() key { return key{ls.st.Version(), ls.st.Cursor()} }, func(key, key) {
 		typed, opening := h.typed, h.opening
 		h.typed, h.opening = "", false
-		if h.help.Peek() == nil && !opening {
+		h.wanted = h.wanted || opening
+		if !h.wanted {
 			return
 		}
 		st := ls.status()
@@ -144,10 +149,12 @@ func (h *hinting) observe(ev editor.InputEvent) {
 	case strings.HasSuffix(ev.Text, ")") && h.help.Peek() != nil:
 		h.close()
 	default:
+		// Several may be typed before the editor changes: one trigger among
+		// them opens the hints.
 		r, _ := utf8.DecodeLastRuneInString(ev.Text)
 		h.typed = string(r)
 		st := ui.Untrack(h.ls.status)
-		h.opening = h.ls.v.set.EditorParameterHints.Peek() && !h.ls.sp.Lacks("SignatureHelp") && slices.Contains(st.GetSignatureTriggers(), h.typed)
+		h.opening = h.opening || h.ls.v.set.EditorParameterHints.Peek() && !h.ls.sp.Lacks("SignatureHelp") && slices.Contains(st.GetSignatureTriggers(), h.typed)
 	}
 }
 
@@ -166,8 +173,10 @@ func (h *hinting) ask(trigger string, retrigger, asked bool) {
 		switch {
 		case err == errStale:
 		case err != nil && asked:
+			h.close()
 			ls.failed(err, true)
 		case err != nil:
+			h.close()
 			ls.sp.Quietly("SignatureHelp", err)
 		case len(res.GetSignatures()) == 0:
 			h.close()
@@ -184,11 +193,13 @@ func (h *hinting) ask(trigger string, retrigger, asked bool) {
 
 // show asks for the signatures at the caret, as 触发参数提示 does.
 func (h *hinting) show() {
+	h.wanted = true
 	h.ask("", h.help.Peek() != nil, true)
 }
 
 // close takes the hints away.
 func (h *hinting) close() {
+	h.wanted = false
 	h.stop()
 	h.help.Set(nil)
 }

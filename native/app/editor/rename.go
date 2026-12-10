@@ -80,7 +80,7 @@ func (ls *session) renames() {
 		}
 		box := ui.Box().Style(renameFrame, s.Top(func() s.Length { return s.Px(r.top.Get()) }), s.Left(func() s.Length { return s.Px(r.left.Get()) }))
 		if b.refusal != "" {
-			box.Role(ui.RoleStatus).Children(func() { ui.Text("无法重命名：" + b.refusal).Style(renameRefusal) })
+			box.Role(ui.RoleStatus).Style(s.BorderColor(theme.Divider)).Children(func() { ui.Text("无法重命名：" + b.refusal).Style(renameRefusal) })
 			return
 		}
 		value := ui.NewSignal(b.name)
