@@ -55,7 +55,7 @@ func (v *view) ready() {
 
 // code is the plain editor of the file.
 func (v *view) code(e *Entry) {
-	st := &editor.State{Buffer: e.Buffer, GutterDigits: 4, NoScrollPastEnd: true, Label: e.Path, RenderFindBar: v.findBar, RenderGoToLine: goToBar}
+	st := &editor.State{Buffer: e.Buffer, GutterDigits: 4, Label: e.Path, RenderFindBar: v.findBar, RenderGoToLine: goToBar}
 	v.ends = &lineEnds{st: st, buf: e.Buffer, out: &e.trailing}
 	v.lang = v.language(e, st)
 	v.snips = v.snippetsOf(e, st)
@@ -67,6 +67,9 @@ func (v *view) code(e *Entry) {
 	v.hovers(e, st, v.lang)
 	contextMenu(st, v.lang)
 	v.formatMenu(st)
+	if !settings.IsDocument(e.Path) {
+		v.pathMenu(st)
+	}
 	ui.Watch(v.lookOf(e), func(l, _ look) {
 		st.Font, st.LineHeight, st.SoftWrap, st.TabSize, st.Theme, st.Scrollbar = l.font, l.line, l.wrap, l.indent.tabSize, l.theme, l.bar
 		st.Indent = map[bool]editor.IndentStyle{true: editor.IndentSpaces, false: editor.IndentTabs}[l.indent.spaces]
@@ -86,6 +89,10 @@ func (v *view) code(e *Entry) {
 		}
 	}
 	vm := v.vimOf(e, st)
+	v.display(st, vm)
+	h := Active()
+	keys.Handle(keys.ConvertIndentToSpaces, func() { h.ConvertIndent(false) })
+	keys.Handle(keys.ConvertIndentToTabs, func() { h.ConvertIndent(true) })
 	el := editor.View(st).Style(fill).OnKey(func(k ui.KeyEvent) bool { return vm.key(k) || v.own(k, Normal, st, nil) || keys.Dispatch(k) })
 	vm.focus = func() { el.Focus() }
 	keys.Editor(el)
@@ -325,6 +332,7 @@ func (v *view) handle(e *Entry, run func(editor.Command), reveal func(line, col 
 		snips:   func() bool { return v.snips != nil },
 		snippet: func(sn snippets.Snippet) { v.snips.insert(sn) },
 		goTop:   func(line int) { top(max(1, min(line, e.Buffer.LineCount())) - 1) },
+		convert: func(tabs bool) { v.convertIndent(e, tabs) },
 		tabSize: func(n int) {
 			ind := v.indentationOf(e)
 			e.indent = &indentation{n, ind.spaces}

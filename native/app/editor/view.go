@@ -91,6 +91,11 @@ type Tab struct {
 	// OnCursor gets the caret's line and column, from 1, as the editor shows
 	// and as the caret moves.
 	OnCursor func(line, column int)
+	// OnCopyPath copies the file's path, from the workspace's directory or
+	// whole, and OnReveal shows the file in the tree; the editor's context
+	// menu offers both, and neither when OnCopyPath is nil.
+	OnCopyPath func(relative bool)
+	OnReveal   func()
 }
 
 // Reveal is a line to reveal and the nonce of the ask.
@@ -308,6 +313,7 @@ func (v *view) take(d fileData) {
 	if e == nil {
 		e = &Entry{Node: t.Node, Workspace: t.Workspace, WsKey: t.WsKey, Path: t.Path, Buffer: editor.NewBuffer(d.text), Sha: d.sha, Disk: d.text,
 			Encoding: d.encoding, Lossy: d.lossy, detected: editor.DetectIndent(d.text)}
+		v.newFile(e)
 		v.p.register(e)
 	} else if !e.dirty {
 		if d.text != textOf(e.Buffer) || d.sha != e.Sha {
@@ -393,18 +399,20 @@ func (v *view) applyLanguage(e *Entry) {
 }
 
 // indentationOf is the file's indentation: the one picked, else what the
-// text showed, else the settings, as Monaco detects it before the defaults.
+// text showed (unless the settings ask not to look), else the settings, as
+// Monaco detects it before the defaults.
 func (v *view) indentationOf(e *Entry) indentation {
 	v.opts.Get()
 	switch {
 	case e.indent != nil:
 		return *e.indent
+	case !v.set.EditorDetectIndent.Get():
 	case e.detected.Style == editor.IndentSpaces:
 		return indentation{e.detected.Width, true}
 	case e.detected.Style == editor.IndentTabs:
-		return indentation{int(v.set.EditorTabSize.Get()), false}
+		return indentation{v.set.EditorTabSize.Get(), false}
 	}
-	return indentation{int(v.set.EditorTabSize.Get()), v.set.EditorInsertSpaces.Get()}
+	return indentation{v.set.EditorTabSize.Get(), v.set.EditorInsertSpaces.Get()}
 }
 
 // look is what the settings and the theme make of the editor's options.

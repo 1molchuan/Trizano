@@ -82,21 +82,23 @@ func (e *Entry) indentNow(set *settings.Settings) indentation {
 	switch {
 	case e.indent != nil:
 		return *e.indent
+	case !set.EditorDetectIndent.Peek():
 	case e.detected.Style == editor.IndentSpaces:
 		return indentation{e.detected.Width, true}
 	case e.detected.Style == editor.IndentTabs:
-		return indentation{int(set.EditorTabSize.Peek()), false}
+		return indentation{set.EditorTabSize.Peek(), false}
 	}
-	return indentation{int(set.EditorTabSize.Peek()), set.EditorInsertSpaces.Peek()}
+	return indentation{set.EditorTabSize.Peek(), set.EditorInsertSpaces.Peek()}
 }
 
-// formatText has the node format the buffer's text with the formatter name, or
+// formatted has the node format a text of the file with the formatter name, or
 // the one it has for the file when name is "", waiting no longer than wait
-// unless that is 0, and puts the result in the buffer. done is told which
-// formatter ran, and what went wrong, errEdited for a result let go.
-func (p *Models) formatText(e *Entry, name string, wait time.Duration, done func(used string, err error)) {
+// unless that is 0. done is told the text it made, which formatter ran, and
+// what went wrong, errEdited when the buffer was edited meanwhile, which
+// leaves the text no place to go.
+func (p *Models) formatted(e *Entry, text, name string, wait time.Duration, done func(out, used string, err error)) {
 	ind := e.indentNow(p.fmt.set)
-	req := &nodev1.FormatFileRequest{Workspace: e.Workspace, Path: e.Path, Text: e.Buffer.String(), TabSize: int32(ind.tabSize), InsertSpaces: ind.spaces, Formatter: name}
+	req := &nodev1.FormatFileRequest{Workspace: e.Workspace, Path: e.Path, Text: text, TabSize: int32(ind.tabSize), InsertSpaces: ind.spaces, Formatter: name}
 	was := e.Buffer.Version()
 	var res *nodev1.FormatFileResponse
 	p.scope.Do(func(ctx context.Context) (err error) {
@@ -108,17 +110,31 @@ func (p *Models) formatText(e *Entry, name string, wait time.Duration, done func
 		res, err = p.act.Node(e.Node).Format.FormatFile(ctx, req)
 		return err
 	}, func(err error) {
-		switch {
-		case err != nil:
-		case p.entries[modelKey(e.WsKey, e.Path)] != e || e.Buffer.Version() != was:
+		if err == nil && (p.entries[modelKey(e.WsKey, e.Path)] != e || e.Buffer.Version() != was) {
 			err = errEdited
-		default:
-			if edits := lineEdits(req.Text, res.GetText()); len(edits) > 0 {
-				e.Buffer.Edit(edits...)
-				p.refresh(e)
-			}
 		}
-		done(res.GetFormatter(), err)
+		done(res.GetText(), res.GetFormatter(), err)
+	})
+}
+
+// put makes the buffer's text out of before, which it is, as one step of undo
+// that changes only the lines that differ.
+func (p *Models) put(e *Entry, before, text string) {
+	if edits := lineEdits(before, text); len(edits) > 0 {
+		e.Buffer.Edit(edits...)
+		p.refresh(e)
+	}
+}
+
+// formatText has the node format the buffer's text, as formatted does, and
+// puts the result in the buffer.
+func (p *Models) formatText(e *Entry, name string, wait time.Duration, done func(used string, err error)) {
+	before := e.Buffer.String()
+	p.formatted(e, before, name, wait, func(out, used string, err error) {
+		if err == nil {
+			p.put(e, before, out)
+		}
+		done(used, err)
 	})
 }
 
@@ -187,16 +203,63 @@ func (h *formatHost) savedUnformatted(err error) {
 	}
 }
 
-// save writes the file, formatted first when the setting says so.
+// save writes the file, made ready as the settings say: the spaces taken off
+// the ends of its lines (but a Markdown file's, which two make a line break),
+// then formatted, then ended with a line break. The three are one step of undo.
 func (p *Models) save(e *Entry, force bool, encoding string, done func(error)) {
-	if e.Path == settings.IDEJSONPath || e.Path == settings.SnippetsPath || !p.fmt.set.FormatOnSave.Peek() {
+	set := p.fmt.set
+	trim := set.TrimOnSave.Peek() && !IsMarkdown(e.languageOf())
+	final, format := set.FinalNewlineOnSave.Peek(), set.FormatOnSave.Peek()
+	if settings.IsDocument(e.Path) || !trim && !final && !format {
 		p.write(e, force, encoding, done)
 		return
 	}
-	p.formatText(e, "", saveWait, func(_ string, err error) {
-		p.fmt.savedUnformatted(err)
+	before := e.Buffer.String()
+	text := before
+	if trim {
+		text = trimTrailingSpace(text)
+	}
+	finish := func(text string) {
+		if final {
+			text = endWithNewline(text)
+		}
+		p.put(e, before, text)
 		p.write(e, force, encoding, done)
+	}
+	if !format {
+		finish(text)
+		return
+	}
+	p.formatted(e, text, "", saveWait, func(out, _ string, err error) {
+		p.fmt.savedUnformatted(err)
+		switch {
+		case err == nil:
+			finish(out)
+		case errors.Is(err, errEdited):
+			p.write(e, force, encoding, done)
+		default:
+			finish(text)
+		}
 	})
+}
+
+// trimTrailingSpace is the text with the spaces and tabs taken off the end of
+// each line.
+func trimTrailingSpace(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimRight(l, " \t")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// endWithNewline is the text with a line break at its end, unless it is empty
+// or has one: the line it ends with is the last.
+func endWithNewline(text string) string {
+	if text == "" || strings.HasSuffix(text, "\n") {
+		return text
+	}
+	return text + "\n"
 }
 
 // setFormatDefault makes the formatter name the default of the files whose
