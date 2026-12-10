@@ -126,12 +126,14 @@ func (p *Models) CommandEnded(node, workspace, wsKey string) {
 // checkShown asks the nodes about the files shown of the workspace of wsKey,
 // of every one for "", that a view holds the SHA-256 of, one call for each
 // workspace, and has those found other read again; found is told of each
-// workspace that had any. A node without StatFiles is left as it was.
+// workspace that had any. A workspace being asked about already is not asked
+// again: in a browser, the keyboard back from a terminal to the editor is the
+// window back too. A node without StatFiles is left as it was.
 func (p *Models) checkShown(wsKey string, found func(node, workspace, wsKey string)) {
 	type group struct{ node, workspace, wsKey string }
 	groups := map[group][]*showing{}
 	for _, sh := range p.shown {
-		if sh.sha() != "" && (wsKey == "" || sh.wsKey == wsKey) {
+		if sh.sha() != "" && (wsKey == "" || sh.wsKey == wsKey) && !p.checking[sh.wsKey] {
 			g := group{sh.node, sh.workspace, sh.wsKey}
 			groups[g] = append(groups[g], sh)
 		}
@@ -142,10 +144,12 @@ func (p *Models) checkShown(wsKey string, found func(node, workspace, wsKey stri
 			req.Files = append(req.Files, &nodev1.FileStamp{Path: sh.path, Sha256: sh.sha()})
 		}
 		var res *nodev1.StatFilesResponse
+		p.checking[g.wsKey] = true
 		p.scope.Do(func(ctx context.Context) (err error) {
 			res, err = p.act.Node(g.node).Files.StatFiles(ctx, req)
 			return err
 		}, func(err error) {
+			delete(p.checking, g.wsKey)
 			switch {
 			case connect.CodeOf(err) == connect.CodeUnimplemented:
 				return

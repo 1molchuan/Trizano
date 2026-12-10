@@ -154,6 +154,8 @@ type Models struct {
 	shown  map[string]*showing
 	onDisk []*func(wsKey string)
 	git    *git.Git
+	// checking are the workspaces a check asks about now, by wsKey.
+	checking map[string]bool
 }
 
 var (
@@ -168,10 +170,12 @@ func Host(m *state.App, act state.Actions, hooks Hooks) *Models {
 	poolsMu.Lock()
 	defer poolsMu.Unlock()
 	p := &Models{m: m, act: act, scope: act.Scope(), hooks: hooks, entries: map[string]*Entry{}, rev: ui.NewSignal(0),
-		shown: map[string]*showing{}, git: git.For(m, act)}
+		shown: map[string]*showing{}, git: git.For(m, act), checking: map[string]bool{}}
 	pools[m] = p
 	p.hostFormat()
 	p.followWindow(ui.Current())
+	// A check asked of a hub before the model reset tells nothing.
+	ui.Watch(m.Epoch.Get, func(int, int) { clear(p.checking) })
 	ui.OnCleanup(func() {
 		poolsMu.Lock()
 		defer poolsMu.Unlock()

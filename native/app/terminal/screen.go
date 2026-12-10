@@ -7,7 +7,6 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/client"
@@ -128,12 +127,11 @@ func screenView(act state.Actions, p screenProps) {
 					}
 				})
 			}
-			active, hidden := c.WindowActive(), screen.Hidden(c)
 			conn := term.New(p.name, func(ctx context.Context) (*websocket.Conn, error) { return h.DialWS(ctx, path) },
 				func(st term.Status) { post(func() { p.status(st) }) },
 				func() {
 					post(func() {
-						if active.Peek() && !hidden.Peek() {
+						if inFront(c) {
 							p.settled()
 						}
 					})
