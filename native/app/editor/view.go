@@ -322,7 +322,7 @@ func (v *view) load(reviewing, verify bool) {
 		return err
 	}, func(err error) {
 		if changed {
-			v.p.diskChanged(t.Node, t.Workspace, t.WsKey)
+			v.p.diskChanged(t.Node, t.Workspace, t.WsKey, true)
 		}
 		switch {
 		case gone || already && connect.CodeOf(err) == connect.CodeNotFound:

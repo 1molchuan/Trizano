@@ -141,18 +141,21 @@ func (p *Models) checkShown() {
 					found = true
 				}
 			}
+			// The window coming back fetches the git status itself (git.Watch).
 			if found {
-				p.diskChanged(g.node, g.workspace, g.wsKey)
+				p.diskChanged(g.node, g.workspace, g.wsKey, false)
 			}
 		})
 	}
 }
 
-// diskChanged tells that files of a workspace were found changed on disk
-// other than through the window: its git status, the branch among it, and
-// what follows OnDiskChanged are fetched again.
-func (p *Models) diskChanged(node, workspace, wsKey string) {
-	p.git.RefreshWorkspace(node, workspace)
+// diskChanged tells what follows OnDiskChanged that files of a workspace
+// were found changed on disk other than through the window, and with git
+// fetches its git status again, the branch among it.
+func (p *Models) diskChanged(node, workspace, wsKey string, git bool) {
+	if git {
+		p.git.RefreshWorkspace(node, workspace)
+	}
 	for _, fn := range slices.Clone(p.onDisk) {
 		(*fn)(wsKey)
 	}
