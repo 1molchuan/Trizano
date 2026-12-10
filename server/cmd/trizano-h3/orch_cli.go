@@ -175,11 +175,12 @@ func runThreadCLI(ctx context.Context, sub string, args []string) error {
 	case "send":
 		ref, rest, err := popRef(args)
 		if err != nil {
-			return errors.New("usage: trizano-h3 thread send <ref> --text <msg> [--interrupt] [--watch]")
+			return errors.New("usage: trizano-h3 thread send <ref> --text <msg> [--steer | --interrupt] [--watch]")
 		}
 		fs := flag.NewFlagSet("thread send", flag.ContinueOnError)
 		text := fs.String("text", "", "message text")
 		interrupt := fs.Bool("interrupt", false, "interrupt active turn before sending")
+		steer := fs.Bool("steer", false, "deliver into the active turn instead of queuing after it")
 		watch := fs.Bool("watch", false, "subscribe until the sent turn finishes (stays active across needs_input and stall)")
 		note := fs.String("note", "", "optional watch note")
 		if err := fs.Parse(rest); err != nil {
@@ -188,6 +189,9 @@ func runThreadCLI(ctx context.Context, sub string, args []string) error {
 		if *text == "" && fs.NArg() > 0 {
 			*text = strings.Join(fs.Args(), " ")
 		}
+		if *steer && *interrupt {
+			return errors.New("thread send: --steer and --interrupt are exclusive")
+		}
 		nodeID, sess := splitSessionRef(ref)
 		var res orch.ThreadSendResponse
 		if err := callOrch(ctx, orch.MethodThreadSend, orch.ThreadSendRequest{
@@ -195,6 +199,7 @@ func runThreadCLI(ctx context.Context, sub string, args []string) error {
 			Session:    sess,
 			Text:       *text,
 			Interrupt:  *interrupt,
+			Steer:      *steer,
 			Watch:      *watch,
 			Note:       *note,
 		}, &res); err != nil {

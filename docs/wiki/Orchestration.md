@@ -64,7 +64,7 @@ Orchestration subcommands live in `server/cmd/trizano-h3/orch_cli.go`. Every com
 | `thread list` | `--node`, `--parent <sessions/...>` | List unarchived Sessions, optionally filtered by Node or parent Session |
 | `thread read <ref>` | `--messages`, `--from N`, `--to M` | Read the latest result, pending prompts, or historical messages by 1-based Turn range |
 | `thread wait <ref>` | `--timeout` (default `5m`) | Poll (every 250 ms) until the target leaves `running` or surfaces a pending prompt |
-| `thread send <ref>` | `--text` (or positional), `--interrupt`, `--watch`, `--note` | Send a follow-up message to a Subagent session, optionally interrupting the current Turn and attaching a watch |
+| `thread send <ref>` | `--text` (or positional), `--steer` or `--interrupt`, `--watch`, `--note` | Send a follow-up message to a Subagent session. Mid-Turn it waits until that Turn ends; `--steer` delivers it into the running Turn instead (Claude and Codex read it at their next step, other agents have their Turn interrupted and get it at once); `--interrupt` stops the Turn first. Optionally attaches a watch |
 | `thread answer <ref>` | `--item` (required), `--option` (defaults to primary allow/submit option), `--text`, `--answers-json` | Respond to an Approval, plan, or question card on a Subagent session |
 | `thread cancel <ref>` | None | Interrupt the currently running Turn of the target Session |
 | `thread archive <ref>` | None | Archive an idle Subagent session **spawned by the current Session**, releasing its process and unsubscribing watches |

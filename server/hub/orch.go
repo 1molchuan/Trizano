@@ -352,7 +352,11 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 				return nil, connect.NewError(connect.CodeDeadlineExceeded, "等待远端会话中断超时")
 			}
 		}
-		sendRes, err := api.SendMessage(ctx, &nodev1.SendMessageRequest{Session: req.Session, Text: req.Text})
+		mode := nodev1.SendMode_SEND_MODE_UNSPECIFIED
+		if req.Steer {
+			mode = nodev1.SendMode_SEND_MODE_STEER
+		}
+		sendRes, err := api.SendMessage(ctx, &nodev1.SendMessageRequest{Session: req.Session, Text: req.Text, Mode: mode})
 		if err != nil {
 			return nil, err
 		}

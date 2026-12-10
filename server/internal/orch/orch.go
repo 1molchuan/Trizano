@@ -181,8 +181,13 @@ type ThreadSendRequest struct {
 	Session    string `json:"session"`
 	Text       string `json:"text"`
 	Interrupt  bool   `json:"interrupt,omitempty"`
-	Watch      bool   `json:"watch,omitempty"`
-	Note       string `json:"note,omitempty"`
+	// Steer delivers the text into the turn the session is running, as the
+	// composer's steer does, rather than queuing it after that turn; an agent
+	// that cannot take it mid-turn has its turn interrupted and the text sent.
+	// Nodes older than this field queue it.
+	Steer bool   `json:"steer,omitempty"`
+	Watch bool   `json:"watch,omitempty"`
+	Note  string `json:"note,omitempty"`
 
 	CallerNodeID  string `json:"callerNodeId,omitempty"`
 	CallerSession string `json:"callerSession,omitempty"`
