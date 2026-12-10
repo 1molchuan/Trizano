@@ -135,6 +135,10 @@ type Node struct {
 	// RateLimits are the account rate limits each agent last told, by agent
 	// id (RateLimitsChanged).
 	RateLimits *ui.Signal[map[string]*nodev1.AgentRateLimits]
+	// LoadError is why the node's state could not be loaded as it said hello:
+	// the node then shows what it had before, nothing at first, and what its
+	// events bring. nil once it is loaded; Actions.RetryNodes loads it again.
+	LoadError *ui.Signal[error]
 }
 
 // Session is one session of a node. Info is replaced whole as the node tells
@@ -229,6 +233,9 @@ type Actions interface {
 	// when what was kept about the node may be stale, and as the node goes
 	// from the model (gone).
 	OnNodeReloaded(fn func(node string, gone bool)) (stop func())
+	// RetryNodes loads again the nodes whose state could not be loaded
+	// (Node.LoadError).
+	RetryNodes()
 }
 
 // Scope makes the RPCs of one component. All of it is called on the main
@@ -419,6 +426,7 @@ func NewNode(id string, info *hubv1.Node) *Node {
 		Tasks:       ui.NewSignalFunc[[]*Task](nil, nil),
 		Settings:    ui.NewSignalFunc[*nodev1.NodeSettings](nil, nil),
 		RateLimits:  ui.NewSignalFunc(map[string]*nodev1.AgentRateLimits{}, nil),
+		LoadError:   ui.NewSignalFunc[error](nil, nil),
 	}
 }
 

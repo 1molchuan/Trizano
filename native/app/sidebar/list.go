@@ -17,6 +17,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -356,6 +357,12 @@ func (sb *side) nodeHead(r row) {
 				return info().GetError()
 			}
 			return "离线"
+		})
+		// Its state did not load: what shows under it is not all it has.
+		ui.Show(func() bool { return n.LoadError.Get() != nil }, func() {
+			hint(ui.Button("加载失败 · 重试").Style(badge, s.Cursor(s.CursorPointer)).OnClick(sb.act.RetryNodes), func() string {
+				return "这台机器的工作区和会话没能加载：" + toast.Message(n.LoadError.Get())
+			})
 		})
 		ui.Row().Style(s.Dynamic(sb.hoverOnly)).Children(func() {
 			hint(ui.Button("").Label("添加工作区").Style(hoverButton).Disabled(func() bool { return !online(n) }).

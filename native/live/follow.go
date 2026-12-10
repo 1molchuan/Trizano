@@ -29,6 +29,8 @@ const (
 var (
 	errStalled = connect.NewError(connect.CodeDeadlineExceeded, "事件流超过 25 秒没有消息")
 	errEnded   = connect.NewError(connect.CodeUnavailable, "hub 结束了事件流")
+	// errAgain ends a Watch for the next to load the nodes that are behind.
+	errAgain = errors.New("watch again")
 )
 
 // cursor is where the model stands in an event log: the log's boot and the
@@ -78,6 +80,9 @@ func (f *follower) run() {
 		if f.ctx.Err() != nil || connect.CodeOf(err) == connect.CodeUnauthenticated {
 			return
 		}
+		if errors.Is(err, errAgain) {
+			continue
+		}
 		// The first break is told; the banner stands for the retries after it.
 		first := f.backoff == minBackoff
 		f.post(func() {
@@ -101,6 +106,14 @@ func (f *follower) watch() error {
 	defer cancel(nil)
 	stall := time.AfterFunc(stallTimeout, func() { cancel(errStalled) })
 	defer stall.Stop()
+	// RetryNodes: the nodes behind load at their hello of the next Watch.
+	go func() {
+		select {
+		case <-f.l.again:
+			cancel(errAgain)
+		case <-ctx.Done():
+		}
+	}()
 	req := &hubv1.WatchRequest{Nodes: map[string]*hubv1.Cursor{}, BriefTools: true}
 	if f.entry != nil {
 		req.Entry = &hubv1.Cursor{Boot: f.entry.boot, Seq: f.entry.seq}
@@ -295,7 +308,7 @@ func (f *follower) nodeHello(ctx context.Context, id string, resumed bool) {
 		into(ctx, &s.limits, c.Usage.GetRateLimits, &nodev1.GetRateLimitsRequest{}),
 	)
 	if err != nil {
-		f.post(func() { f.l.m.Report(err) })
+		f.post(func() { f.l.nodeFailed(id, err) })
 		return
 	}
 	delete(f.behind, id)

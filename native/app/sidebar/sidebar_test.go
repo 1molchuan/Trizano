@@ -605,6 +605,22 @@ func TestOfflineMachineSaysWhenItWasSeen(t *testing.T) {
 	b.want("离线 · 上次在线于 上午9:05")
 }
 
+// A machine whose state did not load says so on its head, where a press
+// loads it again.
+func TestMachineThatDidNotLoadOffersToRetry(t *testing.T) {
+	b := open(t, false, nil)
+	b.wantNo("加载失败 · 重试")
+	n := b.m.Nodes.Peek()[0]
+	n.LoadError.Set(connectrpc.NewError(connectrpc.CodeResourceExhausted, "message is larger than configured max 4194304"))
+	b.tt.Frame()
+	b.want("加载失败 · 重试")
+	b.click("加载失败 · 重试")
+	b.wantNo("加载失败 · 重试")
+	if n.LoadError.Peek() != nil {
+		t.Errorf("still %v", n.LoadError.Peek())
+	}
+}
+
 func TestFooterOpensSettingsAndTellsTheHub(t *testing.T) {
 	b := open(t, false, nil)
 	b.click("设置")

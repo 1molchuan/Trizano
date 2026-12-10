@@ -49,8 +49,9 @@ type fakeHub struct {
 	update   *hubv1.HubUpdate
 	// entries are the roster's.
 	entries []*hubv1.Entry
-	// summary is the task's.
-	summary string
+	// summary is the task's, and tasksErr what listing the tasks fails with.
+	summary  string
+	tasksErr error
 }
 
 func (h *fakeHub) send(evs ...*hubv1.Event) {
@@ -210,6 +211,9 @@ func (s nodeSessions) GetSessionView(_ context.Context, req *nodev1.GetSessionVi
 func (s nodeSessions) ListTasks(context.Context, *nodev1.ListTasksRequest) (*nodev1.ListTasksResponse, error) {
 	s.h.mu.Lock()
 	defer s.h.mu.Unlock()
+	if s.h.tasksErr != nil {
+		return nil, s.h.tasksErr
+	}
 	return &nodev1.ListTasksResponse{Tasks: []*nodev1.Task{{Name: "sessions/s1/tasks/k1", State: nodev1.TaskState_TASK_STATE_RUNNING, Summary: s.h.summary}}}, nil
 }
 
@@ -466,6 +470,32 @@ func TestReloadTakesLargeLists(t *testing.T) {
 	})
 	if err := m.Failure.Peek(); err != nil {
 		t.Fatalf("the reload failed: %v", err)
+	}
+}
+
+// A node whose state cannot be loaded says why until it is: RetryNodes
+// watches anew, and the node's hello loads it though it replays its events.
+func TestNodeThatFailedToLoadLoadsOnRetry(t *testing.T) {
+	h, tt, m, act := start(t)
+	n := m.Nodes.Peek()[0]
+	h.mu.Lock()
+	h.tasksErr = connect.NewError(connect.CodeInternal, "boom")
+	h.mu.Unlock()
+	h.send(nodeHello(200, false))
+	until(t, tt, func() bool { return n.LoadError.Peek() != nil })
+	if connect.CodeOf(m.Failure.Peek()) != connect.CodeInternal {
+		t.Errorf("reported %v", m.Failure.Peek())
+	}
+	h.mu.Lock()
+	h.tasksErr, h.summary = nil, "loaded"
+	h.mu.Unlock()
+	act.RetryNodes()
+	<-h.watches
+	<-h.watches
+	h.send(entryHello(11, true), nodeHello(201, true))
+	until(t, tt, func() bool { return n.LoadError.Peek() == nil })
+	if got := n.Tasks.Peek()[0].Info.Peek().GetSummary(); got != "loaded" || m.Stream.Peek() != state.Live {
+		t.Errorf("the task says %q, the stream is %v", got, m.Stream.Peek())
 	}
 }
 

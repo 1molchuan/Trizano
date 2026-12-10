@@ -211,6 +211,15 @@ func setNamed[T named](list *ui.Signal[[]*state.Named[T]], vs []T) {
 	}
 }
 
+// nodeFailed tells that a node's state could not be loaded: the error is
+// shown, and stays with the node until it loads.
+func (l *live) nodeFailed(id string, err error) {
+	if n := l.node(id); n != nil {
+		n.LoadError.Set(err)
+	}
+	l.m.Report(err)
+}
+
 // nodeReloaded replaces what the model knows of a node, keeping the
 // sessions, terminals, browser tabs and tasks it still has, loads again the
 // watched timelines of its sessions, and tells the hooks. Its other
@@ -221,6 +230,7 @@ func (l *live) nodeReloaded(id string, s *nodeState) {
 	if n == nil {
 		return
 	}
+	n.LoadError.Set(nil)
 	n.Agents.Set(s.agents.GetAgents())
 	n.Workspaces.Set(s.workspaces.GetWorkspaces())
 	setNamed(n.Terminals, s.terminals.GetTerminals())

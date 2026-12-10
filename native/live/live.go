@@ -28,8 +28,10 @@ import (
 // live is the Actions of one view, and what the main thread knows of the
 // hub beyond the model.
 type live struct {
-	m   *state.App
-	hub *client.Hub
+	// again asks the follower to watch anew (RetryNodes).
+	again chan struct{}
+	m     *state.App
+	hub   *client.Hub
 	// clients are the clients of the hub's own services.
 	clients *state.HubClients
 	c       *ui.Context
@@ -76,6 +78,7 @@ func Start(m *state.App, hub *client.Hub) state.Actions {
 		opened:   map[state.SessionKey]*state.Timeline{},
 		fetching: map[state.SessionKey]*fetch{},
 		watched:  map[state.SessionKey]int{},
+		again:    make(chan struct{}, 1),
 	}
 	ui.OnCleanup(func() {
 		cancel()
@@ -365,6 +368,15 @@ type Trimmer interface {
 
 // LoadEarlier loads all of the timeline, as the web client does.
 func (l *live) LoadEarlier(key state.SessionKey) { l.load(key, true, 0) }
+
+// RetryNodes has the follower watch anew: the nodes whose load failed load
+// at their hello.
+func (l *live) RetryNodes() {
+	select {
+	case l.again <- struct{}{}:
+	default:
+	}
+}
 
 func (l *live) Send(key state.SessionKey, text string) {
 	l.call(func(ctx context.Context) error {

@@ -754,6 +754,14 @@ func (a *actions) PutSession(node string, s *nodev1.Session) {
 func (a *actions) OnNodeEvent(fn func(string, *nodev1.Event)) func() { return hook(&a.events, fn) }
 func (a *actions) OnNodeReloaded(fn func(string, bool)) func()       { return hook(&a.reloads, fn) }
 
+// RetryNodes loads the nodes whose load failed, as the hub's would at their
+// hello: the fixture's are loaded once it takes the error off.
+func (a *actions) RetryNodes() {
+	for _, n := range a.m.Nodes.Peek() {
+		n.LoadError.Set(nil)
+	}
+}
+
 // hook adds fn to hooks, and returns what takes it out.
 func hook[F any](hooks *[]*F, fn F) func() {
 	p := &fn
