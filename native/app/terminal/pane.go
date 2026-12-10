@@ -17,6 +17,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
@@ -650,6 +651,9 @@ func (t *paneState) body() {
 						status:   func(st term.Status) { t.status.Set(viewStatus{view, st}) },
 						ready:    func() { t.ready.Set(view) },
 						api:      t.api,
+						settled: func() {
+							editor.For(t.p.M).CommandEnded(t.p.Key.Node, t.p.Workspace.Peek().GetName(), t.p.WsKey())
+						},
 					})
 				})
 				connNotice(func() (term.Status, bool) {

@@ -6,6 +6,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/filespane"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
@@ -76,7 +77,7 @@ func (b *bench) bodyColumn(place *panes.Placement, props panes.Props) {
 		return clamp(l.PanelHeight.Peek()-float64(offset), panelMin, float64(col.Size().Peek().Height)*panelShare)
 	}
 	col.Children(func() {
-		b.editorArea()
+		area := b.editorArea()
 		// The terminals stay made while the panel is folded, for a while.
 		ui.Show(b.panelMounted.Get, func() {
 			ui.Column().Style(s.NoShrink(true)).Hidden(func() bool { return !l.Panel.Get() }).Children(func() {
@@ -90,7 +91,7 @@ func (b *bench) bodyColumn(place *panes.Placement, props panes.Props) {
 						return s.Px(float32(live))
 					}
 					return s.Px(float32(l.PanelHeight.Get()))
-				})).Children(func() {
+				})).OnFocusLeave(func() { b.backToEditor(area) }).Children(func() {
 					terminals := func() bool { return b.panelTab.Get() == tabTerminal }
 					ui.Row().Style(panelTitle, s.Gap(16)).Children(func() {
 						b.panelTabs()
@@ -106,15 +107,26 @@ func (b *bench) bodyColumn(place *panes.Placement, props panes.Props) {
 	})
 }
 
+// backToEditor checks the files shown against the disk as the keyboard
+// went from the panel to the editor group: what was run in a terminal may
+// have changed them.
+func (b *bench) backToEditor(area ui.Element) {
+	b.c.Post(func() {
+		if area.FocusWithin() {
+			editor.For(b.m).Check(b.wsKey)
+		}
+	})
+}
+
 // editorArea is the editor group: the open files as tabs, the open file's
 // path, and the file in the editor; with none open, the shortcuts to start
-// from (EditorArea).
-func (b *bench) editorArea() {
+// from (EditorArea). It returns the group.
+func (b *bench) editorArea() ui.Element {
 	key := b.wsKey
 	active := func() string { return b.ps.Files(key).Active }
 	settingsFile := func() bool { return settings.IsDocument(active()) }
 	external := func() bool { return filespane.IsExternal(active()) }
-	ui.Column().Role(ui.RoleRegion).Label("编辑器").Style(editorBox).Children(func() {
+	return ui.Column().Role(ui.RoleRegion).Label("编辑器").Style(editorBox).Children(func() {
 		ui.Show(func() bool { return len(b.ps.Files(key).Tabs) > 0 }, func() {
 			ui.Row().Style(tabsBox).Children(func() {
 				ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {

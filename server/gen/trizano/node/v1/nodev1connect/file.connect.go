@@ -59,6 +59,8 @@ const (
 	FileServiceRestoreFilesProcedure = "/trizano.node.v1.FileService/RestoreFiles"
 	// FileServiceEmptyTrashProcedure is the procedure name of the FileService's EmptyTrash RPC.
 	FileServiceEmptyTrashProcedure = "/trizano.node.v1.FileService/EmptyTrash"
+	// FileServiceStatFilesProcedure is the procedure name of the FileService's StatFiles RPC.
+	FileServiceStatFilesProcedure = "/trizano.node.v1.FileService/StatFiles"
 )
 
 var (
@@ -174,6 +176,13 @@ var (
 			Procedure:  FileServiceEmptyTrashProcedure,
 		}
 	})
+	fileServiceStatFilesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_file_proto.Services().ByName("FileService").Methods().ByName("StatFiles"),
+			Procedure:  FileServiceStatFilesProcedure,
+		}
+	})
 )
 
 // FileServiceClient is a client for the trizano.node.v1.FileService service.
@@ -235,6 +244,12 @@ type FileServiceClient interface {
 	RestoreFiles(context.Context, *v1.RestoreFilesRequest) (*v1.RestoreFilesResponse, error)
 	// Removes trashed entries for good.
 	EmptyTrash(context.Context, *v1.EmptyTrashRequest) (*v1.EmptyTrashResponse, error)
+	// Tells, for each file, whether it is there and the SHA-256 of its bytes:
+	// for a client to check the files it shows against the disk without
+	// reading them. A file given with the sha256 the caller holds that is no
+	// longer that, or gone, is told to the workspace's language servers as
+	// changed or deleted, since they watch no files themselves.
+	StatFiles(context.Context, *v1.StatFilesRequest) (*v1.StatFilesResponse, error)
 }
 
 // NewFileServiceClient constructs a client for the trizano.node.v1.FileService service. Multiple
@@ -323,6 +338,12 @@ type FileServiceHandler interface {
 	RestoreFiles(context.Context, *v1.RestoreFilesRequest) (*v1.RestoreFilesResponse, error)
 	// Removes trashed entries for good.
 	EmptyTrash(context.Context, *v1.EmptyTrashRequest) (*v1.EmptyTrashResponse, error)
+	// Tells, for each file, whether it is there and the SHA-256 of its bytes:
+	// for a client to check the files it shows against the disk without
+	// reading them. A file given with the sha256 the caller holds that is no
+	// longer that, or gone, is told to the workspace's language servers as
+	// changed or deleted, since they watch no files themselves.
+	StatFiles(context.Context, *v1.StatFilesRequest) (*v1.StatFilesResponse, error)
 }
 
 // RegisterFileServiceHandler registers svc as the trizano.node.v1.FileService implementation on
@@ -346,6 +367,7 @@ func RegisterFileServiceHandler(server *connect.Server, svc FileServiceHandler) 
 		connect.Method{Spec: fileServiceListTrashSpec(), Handler: adapter.listTrash},
 		connect.Method{Spec: fileServiceRestoreFilesSpec(), Handler: adapter.restoreFiles},
 		connect.Method{Spec: fileServiceEmptyTrashSpec(), Handler: adapter.emptyTrash},
+		connect.Method{Spec: fileServiceStatFilesSpec(), Handler: adapter.statFiles},
 	)
 }
 
@@ -430,6 +452,10 @@ func (UnimplementedFileServiceHandler) RestoreFiles(context.Context, *v1.Restore
 
 func (UnimplementedFileServiceHandler) EmptyTrash(context.Context, *v1.EmptyTrashRequest) (*v1.EmptyTrashResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.FileService.EmptyTrash is not implemented")
+}
+
+func (UnimplementedFileServiceHandler) StatFiles(context.Context, *v1.StatFilesRequest) (*v1.StatFilesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.FileService.StatFiles is not implemented")
 }
 
 type fileServiceClient struct {
@@ -559,6 +585,14 @@ func (c *fileServiceClient) RestoreFiles(ctx context.Context, req *v1.RestoreFil
 func (c *fileServiceClient) EmptyTrash(ctx context.Context, req *v1.EmptyTrashRequest) (*v1.EmptyTrashResponse, error) {
 	var res v1.EmptyTrashResponse
 	if err := c.client.CallUnary(ctx, fileServiceEmptyTrashSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *fileServiceClient) StatFiles(ctx context.Context, req *v1.StatFilesRequest) (*v1.StatFilesResponse, error) {
+	var res v1.StatFilesResponse
+	if err := c.client.CallUnary(ctx, fileServiceStatFilesSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -748,6 +782,18 @@ func (h fileServiceHandler) emptyTrash(ctx context.Context, _ connect.Spec, stre
 		return err
 	}
 	res, err := h.svc.EmptyTrash(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h fileServiceHandler) statFiles(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.StatFilesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.StatFiles(ctx, &req)
 	if err != nil {
 		return err
 	}

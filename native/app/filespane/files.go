@@ -107,8 +107,8 @@ func For(m *state.App) *Files {
 }
 
 // Host makes the window's files panes and registers their view. Call it
-// once, in the window's view: the folders' listings load in its scope, which
-// ends with it.
+// once, in the window's view, after editor.Host: the folders' listings load
+// in its scope, which ends with it.
 func Host(m *state.App, act state.Actions, hooks Hooks) *Files {
 	f := &Files{m: m, act: act, c: ui.Current(), scope: act.Scope(), ps: panes.Use(), hooks: hooks, set: settings.Use(),
 		views: map[string]*workspaceView{}, loading: map[string]bool{}, held: map[string]*nodev1.ReadExternalFileResponse{}}
@@ -128,8 +128,10 @@ func Host(m *state.App, act state.Actions, hooks Hooks) *Files {
 			}
 		}
 	})
+	stopAgents := f.followAgents()
 	ui.OnCleanup(func() {
 		stop()
+		stopAgents()
 		hostsMu.Lock()
 		delete(hosts, m)
 		hostsMu.Unlock()

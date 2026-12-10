@@ -100,6 +100,9 @@ type screenProps struct {
 	status func(term.Status)
 	ready  func()
 	api    *ui.Signal[*Screen]
+	// settled is told, while the window is in front, as a command typed in
+	// the terminal ended: its output was still for a while after the line.
+	settled func()
 }
 
 // screenView shows a terminal, attached for as long as it shows: it follows
@@ -125,7 +128,14 @@ func screenView(act state.Actions, p screenProps) {
 				})
 			}
 			conn := term.New(p.name, func(ctx context.Context) (*websocket.Conn, error) { return h.DialWS(ctx, path) },
-				func(st term.Status) { post(func() { p.status(st) }) })
+				func(st term.Status) { post(func() { p.status(st) }) },
+				func() {
+					post(func() {
+						if inFront(c) {
+							p.settled()
+						}
+					})
+				})
 			ui.OnCleanup(func() { conn.Close() })
 			sc := &Screen{conn: conn, Found: ui.NewSignal(Found{-1, 0})}
 			emu, err := mount(conn, sc, p)

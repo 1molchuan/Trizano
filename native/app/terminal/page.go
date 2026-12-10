@@ -8,8 +8,10 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
+	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/settings"
@@ -261,6 +263,10 @@ func pageOf(m *state.App, act state.Actions, node string, t *state.Terminal, hoo
 			find:   func() { finding.Set(true) },
 			status: func(term.Status) {}, ready: func() {},
 			api: api,
+			settled: func() {
+				ws := t.Info.Peek().GetWorkspace()
+				editor.For(m).CommandEnded(node, ws, layout.WsKey(node, ws))
+			},
 		})
 	})
 	phoneBar(api.Get)

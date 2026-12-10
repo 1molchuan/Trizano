@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +17,10 @@ import (
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
+
+// The tests wait out settleQuiet: 200 ms, well over the gaps of the output
+// they send as going on.
+func init() { settleQuiet = 200 * time.Millisecond }
 
 // hub is a hub's bridge of AttachTerminal that the test answers and closes:
 // each WebSocket opened comes on conns.
@@ -137,7 +142,7 @@ func snapshot(s string) *nodev1.AttachTerminalResponse {
 // typed before right after the start.
 func TestConnectsOnceSized(t *testing.T) {
 	h := newHub(t)
-	c := New("terminals/t1", h.dial, func(Status) {})
+	c := New("terminals/t1", h.dial, func(Status) {}, func() {})
 	defer c.Close()
 	c.Write([]byte("npm test\r"))
 	select {
@@ -157,7 +162,7 @@ func TestConnectsOnceSized(t *testing.T) {
 func TestReattachesAfterDrop(t *testing.T) {
 	h := newHub(t)
 	var st statuses
-	c := New("terminals/t1", h.dial, st.tell)
+	c := New("terminals/t1", h.dial, st.tell, func() {})
 	defer c.Close()
 	c.Resize(80, 24)
 	p := h.next(t)
@@ -173,7 +178,7 @@ func TestReattachesAfterDrop(t *testing.T) {
 func TestStopsWhenClosedForGood(t *testing.T) {
 	h := newHub(t)
 	var st statuses
-	c := New("terminals/gone", h.dial, st.tell)
+	c := New("terminals/gone", h.dial, st.tell, func() {})
 	defer c.Close()
 	c.Term = discard{}
 	c.Resize(80, 24)
@@ -194,7 +199,7 @@ func TestStopsWhenClosedForGood(t *testing.T) {
 // socket.test.ts: neither reconnects nor writes once closed.
 func TestClosedStaysClosed(t *testing.T) {
 	h := newHub(t)
-	c := New("terminals/t1", h.dial, func(Status) {})
+	c := New("terminals/t1", h.dial, func(Status) {}, func() {})
 	c.Term = discard{}
 	c.Resize(80, 24)
 	p := h.next(t)
@@ -216,5 +221,78 @@ func TestClosedForGood(t *testing.T) {
 		if ClosedForGood(code) != want {
 			t.Errorf("ClosedForGood(%d) = %v", code, !want)
 		}
+	}
+}
+
+func output(s string) *nodev1.AttachTerminalResponse {
+	return &nodev1.AttachTerminalResponse{Kind: &nodev1.AttachTerminalResponse_Output{Output: []byte(s)}}
+}
+
+// attached is a Conn whose emulator reads everything and counts the
+// commands told settled, and the hub's side of it.
+func attached(t *testing.T) (*Conn, *peer, *atomic.Int32) {
+	h := newHub(t)
+	settled := new(atomic.Int32)
+	c := New("terminals/t1", h.dial, func(Status) {}, func() { settled.Add(1) })
+	t.Cleanup(func() { c.Close() })
+	c.Term = discard{}
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			if _, err := c.Read(buf); err != nil {
+				return
+			}
+		}
+	}()
+	c.Resize(80, 24)
+	p := h.next(t)
+	p.answer(snapshot("$ "))
+	return c, p, settled
+}
+
+// A line typed settles once its output was still for settleQuiet; output
+// after it, with nothing typed, settles nothing more.
+func TestALineTypedSettlesOnce(t *testing.T) {
+	c, p, settled := attached(t)
+	c.Write([]byte("git checkout main\r"))
+	p.answer(output("Switched to branch 'main'\r\n$ "))
+	time.Sleep(settleQuiet / 2)
+	if n := settled.Load(); n != 0 {
+		t.Fatalf("settled %d times before the output was still", n)
+	}
+	time.Sleep(3 * settleQuiet)
+	if n := settled.Load(); n != 1 {
+		t.Fatalf("settled %d times", n)
+	}
+	p.answer(output("[1]+  Done\r\n$ "))
+	time.Sleep(3 * settleQuiet)
+	if n := settled.Load(); n != 1 {
+		t.Fatalf("settled %d times after output with no line typed", n)
+	}
+}
+
+// Output that goes on, as a server's that runs, does not settle.
+func TestOutputGoingOnDoesNotSettle(t *testing.T) {
+	c, p, settled := attached(t)
+	c.Write([]byte("npm run dev\r"))
+	for range 20 {
+		p.answer(output("compiling…\r\n"))
+		time.Sleep(settleQuiet / 5)
+	}
+	if n := settled.Load(); n != 0 {
+		t.Fatalf("settled %d times while the output went on", n)
+	}
+}
+
+// Output with no line typed before, and typing with no Enter, settle
+// nothing.
+func TestOutputWithNoLineTypedDoesNotSettle(t *testing.T) {
+	c, p, settled := attached(t)
+	p.answer(output("a message from a job\r\n$ "))
+	c.Write([]byte("git sta"))
+	p.answer(output("git sta"))
+	time.Sleep(3 * settleQuiet)
+	if n := settled.Load(); n != 0 {
+		t.Fatalf("settled %d times", n)
 	}
 }

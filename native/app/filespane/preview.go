@@ -29,6 +29,8 @@ import (
 type shown struct {
 	mime, text        string
 	binary, truncated bool
+	// sha is the SHA-256 of a workspace's text file read whole.
+	sha string
 }
 
 // read is a file as read, or why it was not.
@@ -67,12 +69,25 @@ var (
 )
 
 // previewOf shows the file at path read only. version counts the refreshes,
-// each of which reads the file again; source shows Markdown as source; text
-// is the unsaved buffer, shown instead of reading while there is one.
+// each of which reads the file again, as does a change found on disk; source
+// shows Markdown as source; text is the unsaved buffer, shown instead of
+// reading while there is one.
 func (pn *pane) previewOf(path string, version func() int, source func() bool, dirtyText func() (string, bool), dirty func() bool, openLink func(from, ref string, line int)) {
 	ext, pdf := IsExternal(path), icon.IsPdf(path)
 	docx := !ext && icon.IsDocx(path)
 	ws := func() *nodev1.Workspace { return pn.p.Workspace.Peek() }
+	got := ui.NewSignalFunc[*read](nil, nil)
+	// A workspace's file is read again as it is found changed on disk too.
+	if !ext {
+		changed := pn.ed.Shown(pn.node, ws().GetName(), pn.wsKey, path, func() string {
+			if r := got.Peek(); r != nil && r.err == nil {
+				return r.file.sha
+			}
+			return ""
+		})
+		refreshes := version
+		version = func() int { return refreshes() + changed() }
+	}
 	// What the page shows carries the refresh, so that a changed image loads
 	// again; a download needs none.
 	address := func(download bool) string {
@@ -139,7 +154,6 @@ func (pn *pane) previewOf(path string, version func() int, source func() bool, d
 		return
 	}
 
-	got := ui.NewSignalFunc[*read](nil, nil)
 	cancel := func() {}
 	ui.OnCleanup(func() { cancel() })
 	ui.Watch(func() [2]int {
@@ -247,7 +261,7 @@ func (pn *pane) readShown(ctx context.Context, path string, out *shown) error {
 	files := pn.p.Act.Node(pn.node).Files
 	if !IsExternal(path) {
 		res, err := files.ReadFile(ctx, &nodev1.ReadFileRequest{Workspace: pn.p.Workspace.Peek().GetName(), Path: path})
-		*out = shown{mime: res.GetMimeType(), text: res.GetText(), binary: res.GetBinary(), truncated: res.GetTruncated()}
+		*out = shown{mime: res.GetMimeType(), text: res.GetText(), binary: res.GetBinary(), truncated: res.GetTruncated(), sha: res.GetSha256()}
 		return err
 	}
 	res := pn.held(path)
