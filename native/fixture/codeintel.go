@@ -25,9 +25,9 @@ import (
 // the lines of its import block are out of order, and "Fix all" while it
 // has an ERROR.
 
-// OldLanguageNode makes a node answer the calls of the outline and the code
-// actions Unimplemented, as a node of the language service before them,
-// though its servers say they have them.
+// OldLanguageNode makes a node answer the calls of the outline, the code
+// actions and those after them (refactor.go) Unimplemented, as a node of the
+// language service before them, though its servers say they have them.
 func OldLanguageNode(act state.Actions, node string) {
 	n := act.(*actions).langs.of(node)
 	n.mu.Lock()
