@@ -139,8 +139,11 @@ func themeOf(v Vars, dark bool) *ui.Theme {
 		FontSize:           14,
 		Font:               Font,
 		DisableAutoDimming: true,
-		Radius:             8,
-		Spacing:            4,
+		// MyGo's controls take their corners from it since beta.10, drawn
+		// for 6: at 6 they keep the corners matched to the web, a menu's
+		// panel the web's rounded-lg (8).
+		Radius:  6,
+		Spacing: 4,
 		// ::-webkit-scrollbar is 6 wide with a radius of 3.
 		ScrollbarWidth:  6,
 		FocusRingWidth:  2,

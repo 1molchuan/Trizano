@@ -662,6 +662,11 @@ func TestArchivedList(t *testing.T) {
 	if a, b, c := e.y("部署脚本"), e.y("归档的会话 1"), e.y("归档的会话 3"); !(a < b && b < c) {
 		t.Errorf("rows at %v, %v, %v", a, b, c)
 	}
+	// Rows are as high as what they hold, in the settings' dialog too.
+	row, _ := e.tt.AccessNamed("归档的会话 3 Mac mini / 已移除的工作区 · 归档于 12:00 取回 删除会话")
+	if under, _ := e.tt.Find("Mac mini / 已移除的工作区 · 归档于 12:00"); row.Bounds.Y+row.Bounds.H < under.Y+under.H {
+		t.Errorf("the last row ends at %v, its second line at %v", row.Bounds.Y+row.Bounds.H, under.Y+under.H)
+	}
 	e.set.TimeFormat.Set(settings.Time12h)
 	e.settle()
 	e.has("Mac mini / trizano · 归档于 下午2:00")

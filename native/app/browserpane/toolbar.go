@@ -86,9 +86,14 @@ func (t *toolbar) view() {
 				ui.Show(t.loading, func() { icon.Spinning(icon.RotateCw, 16) }, func() { icon.Of(icon.RotateCw, 16) })
 			})
 			ui.Row().Style(addressBox).Children(func() {
-				in := ui.TextInput(address).Placeholder("输入 URL，如 http://127.0.0.1:5173").OnSubmit(func() { t.submit(address.Peek()) })
-				in.Label("浏览器地址栏").Style(addressInput).OnFocus(func(on bool) {
-					focused.Set(on)
+				// As the web's form, a submit lets the focus go: else the bar
+				// made anew with the first tab would take it back.
+				in := ui.TextInput(address).Placeholder("输入 URL，如 http://127.0.0.1:5173").OnSubmit(func() {
+					raw := address.Peek()
+					focused.Set(false)
+					t.submit(raw)
+				})
+				in.Label("浏览器地址栏").Style(addressInput).FocusBind(focused, true).OnFocus(func(on bool) {
 					if on {
 						in.SetTextSelection(0, utf8.RuneCountInString(address.Peek()))
 					}

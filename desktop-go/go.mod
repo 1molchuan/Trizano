@@ -12,7 +12,7 @@ require (
 	github.com/1molchuan/trizano/server v0.0.0-00010101000000-000000000000
 	github.com/coder/websocket v1.8.15
 	github.com/ebitengine/purego v0.11.1
-	github.com/egoist/mygo v1.0.0-beta.6
+	github.com/egoist/mygo v1.0.0-beta.10
 	golang.org/x/sys v0.50.0
 	google.golang.org/protobuf v1.36.12
 )
@@ -49,4 +49,4 @@ require (
 	modernc.org/sqlite v1.63.0 // indirect
 )
 
-replace github.com/egoist/mygo => github.com/1molchuan/mygo v1.0.0-beta.6-trizano.3
+replace github.com/egoist/mygo => github.com/1molchuan/mygo v1.0.0-beta.10-trizano.1

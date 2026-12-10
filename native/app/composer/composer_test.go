@@ -496,6 +496,9 @@ func TestEscapeStops(t *testing.T) {
 		t.Fatal("Escape in an idle input took the focus away")
 	}
 	h.show(s2)
+	// The harness's DynamicOn keeps the focus in the composer made anew,
+	// as the app's session pages do not: a press beside it takes it away.
+	h.tt.ClickAt(ui.Point{X: 4, Y: 4})
 	h.tt.Key(0, ui.KeyEscape)
 	if len(h.rec.interrupts) != 0 || !h.tt.HasText("再按一次 Esc 停止当前回复") {
 		t.Fatalf("a first Escape outside the input: interrupts %d, texts %q", len(h.rec.interrupts), h.tt.Texts())
