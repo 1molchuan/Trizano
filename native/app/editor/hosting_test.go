@@ -37,13 +37,25 @@ func (b *bench) contextMenu() []string {
 		b.t.Fatal(err)
 	}
 	items := b.tt.Menu()
+	b.subs = map[string][]string{}
+	for _, it := range b.tt.SystemMenu().Items {
+		if it.Submenu != nil {
+			for _, sub := range it.Submenu.Items {
+				b.subs[it.Label] = append(b.subs[it.Label], sub.Label)
+			}
+		}
+	}
 	b.tt.CloseMenu()
 	return items
 }
 
+// subMenu is the labels of the items of a submenu of the context menu last
+// taken.
+func (b *bench) subMenu(label string) []string { return b.subs[label] }
+
 func TestHostingMenu(t *testing.T) {
 	b := hostedOpen(t, "src/main.go", fixture.HostingGitHub)
-	if menu := b.contextMenu(); !slices.Contains(menu, "在 GitHub 中打开") || !slices.Contains(menu, "复制 GitHub 链接") {
+	if menu := b.contextMenu(); !slices.Contains(menu, "在 GitHub 中打开") || !slices.Contains(b.subMenu("复制路径"), "复制 GitHub 链接") {
 		t.Fatalf("the menu is %q", menu)
 	}
 	b.copyLink()
@@ -76,7 +88,7 @@ func (b *bench) copyLink() {
 	if err := b.tt.RightClick(b.path.Peek()); err != nil {
 		b.t.Fatal(err)
 	}
-	if err := b.tt.ChooseMenuItem("复制 GitHub 链接"); err != nil {
+	if err := b.tt.ChooseMenuItem("复制路径", "复制 GitHub 链接"); err != nil {
 		b.t.Fatal(err)
 	}
 }

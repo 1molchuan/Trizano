@@ -572,22 +572,15 @@ func trimmed(old string, e editor.Edit) editor.Edit {
 	return editor.Edit{Start: e.Start + i, End: e.End - j, Text: b[i : len(b)-j]}
 }
 
-// formatMenu adds formatting to the editor's context menu, after the items
-// already in it.
-func (v *view) formatMenu(st *editor.State) {
-	more := st.ContextMenu
-	st.ContextMenu = func(m *ui.Menu) {
-		more(m)
-		m.Separator()
-		it := m.Item("格式化文档").OnClick(func() { v.format(false) })
-		if mods, key, ok := keys.Stroke(keys.FormatDocument); ok {
-			it.Shortcut(mods, key)
-		}
-		m.Item("用…格式化…").OnClick(func() { v.format(true) })
-		if v.lang != nil && v.lang.selected() && serverFormats(v.entryOrNil(), true) {
-			m.Item("格式化选区").OnClick(v.lang.formatSelection)
-		}
+// formatEntries are the context menu's items of formatting: the document,
+// the selection when the file's server formats ranges, and a pick of the
+// formatter.
+func (v *view) formatEntries() []menuEntry {
+	items := []menuEntry{{"格式化文档", keys.FormatDocument, func() { v.format(false) }}}
+	if v.lang != nil && v.lang.selected() && serverFormats(v.entryOrNil(), true) {
+		items = append(items, menuEntry{"格式化选区", "", v.lang.formatSelection})
 	}
+	return append(items, menuEntry{"用…格式化…", "", func() { v.format(true) }})
 }
 
 // selected says the editor has a selection.

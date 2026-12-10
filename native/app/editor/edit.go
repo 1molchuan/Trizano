@@ -3,7 +3,6 @@ package editor
 import (
 	"strings"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -42,20 +41,14 @@ func (v *view) convertIndent(e *Entry, tabs bool) {
 	e.Buffer.Edit(indentEdits(e.Buffer.String(), v.indentationOf(e).tabSize, tabs)...)
 }
 
-// pathMenu adds to the editor's context menu what the file's path allows,
-// after the items already in it: copying it, whole or from the workspace, and
-// showing the file in the tree. A document of this device has no path to give.
-func (v *view) pathMenu(st *editor.State) {
+// pathEntries are the context menu's items of the file's path: copying it,
+// whole or from the workspace, and showing the file in the tree; none for a
+// document of this device, which has no path to give.
+func (v *view) pathEntries() (copies []menuEntry, reveal []menuEntry) {
 	t := v.tab
 	if t.OnCopyPath == nil {
-		return
+		return nil, nil
 	}
-	more := st.ContextMenu
-	st.ContextMenu = func(m *ui.Menu) {
-		more(m)
-		m.Separator()
-		m.Item("复制路径").OnClick(func() { t.OnCopyPath(false) })
-		m.Item("复制相对路径").OnClick(func() { t.OnCopyPath(true) })
-		m.Item("在文件树中显示").OnClick(t.OnReveal)
-	}
+	return []menuEntry{{"复制路径", "", func() { t.OnCopyPath(false) }}, {"复制相对路径", "", func() { t.OnCopyPath(true) }}},
+		[]menuEntry{{"在文件树中显示", "", t.OnReveal}}
 }
