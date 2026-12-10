@@ -65,6 +65,12 @@ service FileService {
   rpc RestoreFiles(RestoreFilesRequest) returns (RestoreFilesResponse);
   // Removes trashed entries for good.
   rpc EmptyTrash(EmptyTrashRequest) returns (EmptyTrashResponse);
+  // Tells, for each file, whether it is there and the SHA-256 of its bytes:
+  // for a client to check the files it shows against the disk without
+  // reading them. A file given with the sha256 the caller holds that is no
+  // longer that, or gone, is told to the workspace's language servers as
+  // changed or deleted, since they watch no files themselves.
+  rpc StatFiles(StatFilesRequest) returns (StatFilesResponse);
 }
 
 message FileInfo {
@@ -366,4 +372,34 @@ message EmptyTrashRequest {
 message EmptyTrashResponse {
   // How many entries were removed.
   int32 removed = 1;
+}
+
+message StatFilesRequest {
+  string workspace = 1;
+  repeated FileStamp files = 2;
+}
+
+// FileStamp is a file as a caller last read it.
+message FileStamp {
+  // As ReadFile takes it; a path outside the workspace is INVALID_ARGUMENT.
+  string path = 1;
+  // The sha256 ReadFile or WriteFile last gave for it. Empty when the caller
+  // holds none: the language servers are then told nothing of the file.
+  string sha256 = 2;
+}
+
+message StatFilesResponse {
+  // One for each of the request's files, in its order.
+  repeated FileStat files = 1;
+}
+
+message FileStat {
+  // Relative to the workspace.
+  string path = 1;
+  // A regular file is there, through symlinks; false for anything else, a
+  // directory included.
+  bool exists = 2;
+  // Lowercase hex SHA-256 of its bytes. Empty when it is not there or is
+  // longer than ReadFile returns (1 MiB).
+  string sha256 = 3;
 }
