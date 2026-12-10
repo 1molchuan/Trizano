@@ -3878,8 +3878,14 @@ func (x *Task) GetStoppable() bool {
 }
 
 type ListTasksRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Session       string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Session string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	// Only the tasks that run, have no end_time, or ended within the last 24
+	// hours by the node's clock. A client loading a node sets it, as a node
+	// that ran thousands of tasks lists megabytes of them, and asks for a
+	// session's tasks without it when it shows that session. Unset: every
+	// task, as before; nodes older than this field ignore it.
+	ActiveOnly    bool `protobuf:"varint,2,opt,name=active_only,json=activeOnly,proto3" json:"active_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3919,6 +3925,13 @@ func (x *ListTasksRequest) GetSession() string {
 		return x.Session
 	}
 	return ""
+}
+
+func (x *ListTasksRequest) GetActiveOnly() bool {
+	if x != nil {
+		return x.ActiveOnly
+	}
+	return false
 }
 
 type ListTasksResponse struct {
@@ -6918,9 +6931,11 @@ const file_trizano_node_v1_session_proto_rawDesc = "" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"createTime\x125\n" +
 	"\bend_time\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\x12\x1c\n" +
-	"\tstoppable\x18\f \x01(\bR\tstoppable\",\n" +
+	"\tstoppable\x18\f \x01(\bR\tstoppable\"M\n" +
 	"\x10ListTasksRequest\x12\x18\n" +
-	"\asession\x18\x01 \x01(\tR\asession\"@\n" +
+	"\asession\x18\x01 \x01(\tR\asession\x12\x1f\n" +
+	"\vactive_only\x18\x02 \x01(\bR\n" +
+	"activeOnly\"@\n" +
 	"\x11ListTasksResponse\x12+\n" +
 	"\x05tasks\x18\x01 \x03(\v2\x15.trizano.node.v1.TaskR\x05tasks\"%\n" +
 	"\x0fStopTaskRequest\x12\x12\n" +

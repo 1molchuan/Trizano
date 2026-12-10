@@ -374,7 +374,8 @@ type SessionServiceClient interface {
 	AnswerPrompt(context.Context, *v1.AnswerPromptRequest) (*v1.AnswerPromptResponse, error)
 	UpdateSession(context.Context, *v1.UpdateSessionRequest) (*v1.UpdateSessionResponse, error)
 	DeleteSession(context.Context, *v1.DeleteSessionRequest) (*v1.DeleteSessionResponse, error)
-	// Tasks of one session, or of every session when session is empty.
+	// Tasks of one session, or of every session when session is empty; only
+	// the active ones with active_only.
 	ListTasks(context.Context, *v1.ListTasksRequest) (*v1.ListTasksResponse, error)
 	// Fails with FAILED_PRECONDITION when the agent process is not running or
 	// its agent cannot stop tasks.
@@ -452,7 +453,8 @@ type SessionServiceHandler interface {
 	AnswerPrompt(context.Context, *v1.AnswerPromptRequest) (*v1.AnswerPromptResponse, error)
 	UpdateSession(context.Context, *v1.UpdateSessionRequest) (*v1.UpdateSessionResponse, error)
 	DeleteSession(context.Context, *v1.DeleteSessionRequest) (*v1.DeleteSessionResponse, error)
-	// Tasks of one session, or of every session when session is empty.
+	// Tasks of one session, or of every session when session is empty; only
+	// the active ones with active_only.
 	ListTasks(context.Context, *v1.ListTasksRequest) (*v1.ListTasksResponse, error)
 	// Fails with FAILED_PRECONDITION when the agent process is not running or
 	// its agent cannot stop tasks.
