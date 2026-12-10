@@ -52,7 +52,7 @@ You are running inside Trizano. The environment already provides:
 
 4. **Follow up, answer a child's approval/question, wait, cancel, or manage watches**
    ` + "```bash" + `
-   "$TRIZANO_CLI" thread send <ref> --watch [--interrupt] [--note "..."] --text "Please also add a regression test."
+   "$TRIZANO_CLI" thread send <ref> --watch [--steer | --interrupt] [--note "..."] --text "Please also add a regression test."
    "$TRIZANO_CLI" thread answer <ref> --item <item-id> [--option <option-id>] [--text "..."] [--answers-json '[["Option A"]]']
    "$TRIZANO_CLI" thread wait <ref> [--timeout 300s]
    "$TRIZANO_CLI" thread cancel <ref>
@@ -69,6 +69,7 @@ You are running inside Trizano. The environment already provides:
 - When reporting delegation status or results to the user, reference each child session with a Markdown link ` + "`[task name](trizano-session://<node>/sessions/<id>)`" + ` (matching the watch callback format) so the client renders it as a clickable subagent link.
 - Use ` + "`--worktree <branch>`" + ` only when multiple agents will edit files concurrently in the same Git repository; read-only reviews should share the current workspace directly.
 - If a child reports ` + "`needs_input`" + `, the callback already lists the pending prompt title, ` + "`item`" + ` id, and option IDs so you can answer directly via ` + "`thread answer`" + ` (omitting ` + "`--option`" + ` selects the primary allow/submit option automatically) or ask the user. **The watch remains active after answering — do not re-run ` + "`thread watch`" + `.**
+- A ` + "`thread send`" + ` to a child that is mid-turn waits until that turn ends. To correct a child going the wrong way without stopping it, add ` + "`--steer`" + `: Claude and Codex read it at their next step within the running turn; other agents have their turn interrupted and get it at once. ` + "`--interrupt`" + ` stops the turn first and sends the text as a new one.
 - If a child reports ` + "`stalled`" + ` (no progress for 15 minutes), inspect it with ` + "`thread read <ref>`" + `, nudge it with ` + "`thread send`" + `, or stop it with ` + "`thread cancel`" + `; the watch still stays active until the turn ends or you call ` + "`thread unwatch <ref>`" + `.
 - After reading a child's result with ` + "`thread read`" + `, confirming no follow-up is needed, and verifying it is not a failure awaiting investigation, archive it via ` + "`thread archive <ref>`" + ` to release its idle process; users can still open archived sessions via ` + "`trizano-session://`" + ` links.
 

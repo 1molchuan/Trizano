@@ -304,7 +304,11 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 				return nil, err
 			}
 		}
-		turnSeq, err := s.SendWithMode(ctx, req.Text, nil, nodev1.SendMode_SEND_MODE_UNSPECIFIED)
+		mode := nodev1.SendMode_SEND_MODE_UNSPECIFIED
+		if req.Steer {
+			mode = nodev1.SendMode_SEND_MODE_STEER
+		}
+		turnSeq, err := s.SendWithMode(ctx, req.Text, nil, mode)
 		if err != nil {
 			return nil, err
 		}
