@@ -127,6 +127,9 @@ type Node struct {
 	// BrowserTabChanged and TaskChanged tell, and terminals and tabs go as
 	// their removals do. Tasks are those of every session, named under the
 	// session's name, and go with the session.
+	// Of a session, the node's load brings the tasks that run or ended
+	// lately (ListTasksRequest.active_only), and watching its timeline the
+	// rest; so the views that show ended tasks watch the session.
 	Terminals   *ui.Signal[[]*Terminal]
 	BrowserTabs *ui.Signal[[]*BrowserTab]
 	Tasks       *ui.Signal[[]*Task]

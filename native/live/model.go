@@ -91,6 +91,7 @@ func (l *live) nodeRemoved(id string) {
 // nodeGone forgets the timelines of a node the model no longer has, and
 // tells the hooks.
 func (l *live) nodeGone(id string) {
+	l.forgetTasks(id)
 	for key := range l.opened {
 		if key.Node == id {
 			l.forget(key)
@@ -134,6 +135,7 @@ func (l *live) nodeEvent(id string, ev *nodev1.Event) {
 		l.forget(key)
 		n.Sessions.Set(slices.DeleteFunc(slices.Clone(n.Sessions.Peek()), func(s *state.Session) bool { return s.Key == key }))
 		dropNamed(n.Tasks, func(task string) bool { return strings.HasPrefix(task, name+"/tasks/") })
+		delete(l.tasksOf, key)
 	case *nodev1.Event_Items:
 		l.timelineEvent(state.KeyOf(id, k.Items.GetSession()), ev)
 	case *nodev1.Event_Delta:
@@ -235,7 +237,10 @@ func (l *live) nodeReloaded(id string, s *nodeState) {
 	n.Workspaces.Set(s.workspaces.GetWorkspaces())
 	setNamed(n.Terminals, s.terminals.GetTerminals())
 	setNamed(n.BrowserTabs, s.tabs.GetTabs())
+	// Only the active tasks: the watched timelines' reloads load the rest of
+	// their sessions'.
 	setNamed(n.Tasks, s.tasks.GetTasks())
+	l.forgetTasks(id)
 	n.Settings.Set(s.settings.GetSettings())
 	limits := make(map[string]*nodev1.AgentRateLimits, len(s.limits.GetAgents()))
 	for _, r := range s.limits.GetAgents() {
@@ -356,8 +361,12 @@ func (l *live) reload(key state.SessionKey) {
 // load fetches a session's timeline, which events then keep current: all of
 // it, or only its last turns. One fetch at a time: one of the last turns is
 // followed by one of all when asked. gaps counts the fetches in a row that
-// came back behind the events about it.
+// came back behind the events about it. The first load of a session's
+// since its node loaded loads its tasks too.
 func (l *live) load(key state.SessionKey, all bool, gaps int) {
+	if !l.tasksOf[key] {
+		l.loadTasks(key)
+	}
 	if f, ok := l.fetching[key]; ok {
 		f.upgrade = f.upgrade || all && !f.all
 		return
@@ -410,4 +419,56 @@ func (l *live) loaded(key state.SessionKey, f *fetch, res *nodev1.GetSessionView
 	if f.upgrade {
 		l.load(key, true, 0)
 	}
+}
+
+// loadTasks loads all the tasks of a session, of which its node's load
+// brought those that run or ended lately (ListTasksRequest.active_only).
+// What answers after a reset of the model goes nowhere.
+func (l *live) loadTasks(key state.SessionKey) {
+	l.tasksOf[key] = true
+	epoch := l.m.Epoch.Peek()
+	go func() {
+		res, err := l.Node(key.Node).Sessions.ListTasks(l.ctx, &nodev1.ListTasksRequest{Session: sessionName(key)})
+		l.post(func() {
+			if l.m.Epoch.Peek() == epoch {
+				l.tasksLoaded(key, res.GetTasks(), err)
+			}
+		})
+	}()
+}
+
+// tasksLoaded adds the tasks of a session's that the model lacks, keeping
+// those it holds: the events keep them as current as the answer. A session
+// the model does not know, being gone or its node not loaded yet, takes
+// none; its node's load loads its watched sessions' again.
+func (l *live) tasksLoaded(key state.SessionKey, tasks []*nodev1.Task, err error) {
+	if err != nil {
+		delete(l.tasksOf, key)
+		l.m.Report(err)
+		return
+	}
+	if !l.has(key) {
+		return
+	}
+	n := l.node(key.Node)
+	held := n.Tasks.Peek()
+	names := make(map[string]bool, len(held))
+	for _, t := range held {
+		names[t.Name] = true
+	}
+	out := slices.Clip(held)
+	for _, t := range tasks {
+		if !names[t.GetName()] {
+			out = append(out, state.NewNamed(t))
+		}
+	}
+	if len(out) != len(held) {
+		n.Tasks.Set(out)
+	}
+}
+
+// forgetTasks has the sessions of a node load their tasks again, as its
+// load replaced them.
+func (l *live) forgetTasks(id string) {
+	maps.DeleteFunc(l.tasksOf, func(key state.SessionKey, _ bool) bool { return key.Node == id })
 }

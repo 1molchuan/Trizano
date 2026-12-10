@@ -55,6 +55,10 @@ type live struct {
 	// released are the timelines no view watches that stay loaded, the
 	// last released last.
 	released []state.SessionKey
+	// tasksOf are the sessions whose tasks the model holds all of: a node
+	// loads those that run or ended lately, and the rest of a session's load
+	// once, with its timeline.
+	tasksOf map[state.SessionKey]bool
 	// nodeEvents and nodeReloads are the hooks of OnNodeEvent and
 	// OnNodeReloaded.
 	nodeEvents  []*func(string, *nodev1.Event)
@@ -78,6 +82,7 @@ func Start(m *state.App, hub *client.Hub) state.Actions {
 		opened:   map[state.SessionKey]*state.Timeline{},
 		fetching: map[state.SessionKey]*fetch{},
 		watched:  map[state.SessionKey]int{},
+		tasksOf:  map[state.SessionKey]bool{},
 		again:    make(chan struct{}, 1),
 	}
 	ui.OnCleanup(func() {
@@ -188,6 +193,7 @@ func (l *live) signOut() {
 	clear(l.fetching)
 	clear(l.opened)
 	clear(l.watched)
+	clear(l.tasksOf)
 	l.released = nil
 	l.m.Reset()
 	l.m.SignedIn.Set(false)
