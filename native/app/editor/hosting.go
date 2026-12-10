@@ -3,35 +3,26 @@ package editor
 import (
 	"strings"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/1molchuan/trizano/native/app/git"
 	"github.com/1molchuan/trizano/native/app/hosting"
 )
 
-// hostingMenu adds to the editor's context menu the file's pages on the
-// platform its repository is hosted on, "在 GitHub 中打开" and "复制 GitHub
-// 链接", after the items already in it, and only while there is such a page:
-// a remote of a known platform and a file the remote can have. A selection
-// makes the link point at its lines. The link is to the branch the work tree
-// is on, so a file with changes not pushed is not quite as the page shows it.
-func (v *view) hostingMenu(e *Entry, st *editor.State) {
-	// Only files of the workspace, as the git of the editor's view has.
+// hostedLink is where the file's page on the platform its repository is
+// hosted on is, for the context menu: only for a file of the workspace,
+// while there is such a page (a remote of a known platform and a file the
+// remote can have). A selection makes the link point at its lines. The link
+// is to the branch the work tree is on, so a file with changes not pushed is
+// not quite as the page shows it.
+func (v *view) hostedLink(e *Entry, st *editor.State) func() (hosting.Link, bool) {
 	if strings.HasPrefix(e.Path, "/") || strings.Contains(e.Path, ":") {
-		return
+		return func() (hosting.Link, bool) { return hosting.Link{}, false }
 	}
 	tree := git.For(v.m, v.act).Cached(git.Key{Node: e.Node, Workspace: e.Workspace})
-	more := st.ContextMenu
-	st.ContextMenu = func(m *ui.Menu) {
-		more(m)
+	return func() (hosting.Link, bool) {
 		first, last := selectedLines(st)
-		link, ok := tree.FileLink(e.Path, first, last)
-		if !ok {
-			return
-		}
-		m.Item(hosting.OpenWords(link)).OnClick(func() { hosting.Open(v.c, link) })
-		m.Item(hosting.CopyWords(link)).OnClick(func() { hosting.Copy(v.c, link) })
+		return tree.FileLink(e.Path, first, last)
 	}
 }
 

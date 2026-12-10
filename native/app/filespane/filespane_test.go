@@ -133,6 +133,8 @@ type rig struct {
 	set    *settings.Settings
 	f      *Files
 	opened []string
+	// noEditor says no editor is there to open files in, as in a browser.
+	noEditor bool
 	// ide stands for the IDE window's panel: the workspace, and no session.
 	ide panes.Props
 }
@@ -159,7 +161,7 @@ func newRig(t *testing.T, w, h float32) *rig {
 			Editor: func() (string, func(float32) ui.Element) {
 				return "VS Code", func(float32) ui.Element { return ui.Box() }
 			},
-			CanOpenIn: func() bool { return true },
+			CanOpenIn: func() bool { return !r.noEditor },
 		})
 		stage.Keep(r.m, r.act)
 		r.n.View(func() {
@@ -704,27 +706,18 @@ func TestExternalFiles(t *testing.T) {
 func TestTreeMenu(t *testing.T) {
 	r := newRig(t, 1400, 800)
 	r.open()
-	if err := r.tt.RightClick("README.md"); err != nil {
-		t.Fatal(err)
-	}
-	for _, item := range []string{"在 VS Code 中打开", "用本机默认程序打开", "复制路径", "复制相对路径", "下载"} {
-		r.has(item, true)
-	}
+	r.rightClick("README.md")
 	r.has("上传文件到此目录", false)
-	r.click("复制路径")
+	r.choose("复制路径", "复制路径")
 	if r.tt.Clipboard() != "/Users/me/trizano/README.md" {
 		t.Fatalf("clipboard %q", r.tt.Clipboard())
 	}
-	if err := r.tt.RightClick("README.md"); err != nil {
-		t.Fatal(err)
-	}
-	r.click("在 VS Code 中打开")
+	r.rightClick("README.md")
+	r.choose("打开方式", "在 VS Code 中打开")
 	if len(r.opened) != 1 || r.opened[0] != "/Users/me/trizano/README.md" {
 		t.Fatalf("opened %q", r.opened)
 	}
-	if err := r.tt.RightClick("docs"); err != nil {
-		t.Fatal(err)
-	}
+	r.rightClick("docs")
 	r.has("上传文件到此目录", true)
 	r.has("下载", false)
 }
@@ -975,11 +968,9 @@ func TestOpenInTerminal(t *testing.T) {
 	r.open()
 	r.click("src")
 	// A folder opens its own, a file the folder it is in, the tree's top the workspace's.
-	for _, c := range []struct{ row, dir string }{{"docs", "docs"}, {"main.go", "src"}, {"README.md", ""}} {
-		if err := r.tt.RightClick(c.row); err != nil {
-			t.Fatal(err)
-		}
-		r.click("在终端中打开")
+	for _, c := range []struct{ row, dir string }{{"docs", "docs"}, {"src/main.go", "src"}, {"README.md", ""}} {
+		r.rightClick(c.row)
+		r.choose("打开方式", "在终端中打开")
 		shown := r.ps.Terminal(trizanoWs)
 		if shown == "" || r.ps.CurrentPane(scopeOf(s1)) != layout.Terminal || fixture.StartedIn(r.act, shown) != c.dir {
 			t.Fatalf("%s: terminal %q started in %q, pane %q", c.row, shown, fixture.StartedIn(r.act, shown), r.ps.CurrentPane(scopeOf(s1)))
@@ -1061,16 +1052,13 @@ func TestHostingLinksInTheTreeMenu(t *testing.T) {
 	if err := r.tt.RightClick("README.md"); err != nil {
 		t.Fatal(err)
 	}
-	r.has("在 GitHub 中打开", true)
-	r.click("复制 GitHub 链接")
+	r.choose("复制路径", "复制 GitHub 链接")
 	if got := r.tt.Clipboard(); got != "https://github.com/acme/trizano/blob/feat/native/README.md" {
 		t.Fatalf("copied %q", got)
 	}
 	// A folder has no page of its own here.
-	if err := r.tt.RightClick("docs"); err != nil {
-		t.Fatal(err)
-	}
-	r.has("复制路径", true)
+	r.rightClick("docs")
+	r.choose("打开方式")
 	r.has("在 GitHub 中打开", false)
 }
 
@@ -1079,11 +1067,10 @@ func TestNoHostingLinksWithoutAPlatform(t *testing.T) {
 		r := newRig(t, 1400, 800)
 		fixture.SetGitHosting(r.act, mode)
 		r.open()
-		if err := r.tt.RightClick("README.md"); err != nil {
-			t.Fatal(err)
-		}
-		r.has("复制路径", true)
+		r.rightClick("README.md")
+		r.choose("打开方式")
 		r.has("在 GitHub 中打开", false)
+		r.choose("复制路径")
 		r.has("复制 GitHub 链接", false)
 	}
 }

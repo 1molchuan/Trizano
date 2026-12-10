@@ -71,27 +71,33 @@ func (pn *pane) renameField(path string, dir bool) {
 	field.OnFocusLeave(func() { end(true, false) }).AutoFocus().Style(renameInput).Label("重命名")
 }
 
-// opsItems are what can be done with a row from its menu: rename, copy, cut,
+// opsGroup is what can be done with a row from its menu: rename, copy, cut,
 // paste into the folder it is or is in, duplicate and delete; path is "" for
 // the tree's empty room, which only takes a paste.
-func (pn *pane) opsItems(m *ui.MenuParts, path string, directory bool) {
+func (pn *pane) opsGroup(path string, directory bool) []menu.Node[fileEntry] {
 	t := pn.target()
-	hint := func(k string) func() { return func() { menu.Shortcut(keys.Label(k)) } }
 	into := path
 	if !directory {
 		into = dirName(path)
 	}
-	if path != "" {
-		menu.Web.ItemAfter(m, icon.Pencil, "重命名", hint("f2")).OnClick(func() { pn.startRename(path) })
-		menu.Web.ItemAfter(m, icon.Files, "复制", hint("mod+c")).OnClick(func() { pn.f.clipCopy(pn.wsKey, path) })
-		menu.Web.ItemAfter(m, icon.Scissors, "剪切", hint("mod+x")).OnClick(func() { pn.f.clipCut(pn.wsKey, path) })
+	paste := fileEntry{icon: icon.ClipboardPaste, label: "粘贴", hint: "mod+v", disabled: !pn.f.canPaste(pn.wsKey), do: func() { pn.f.paste(t, into) }}
+	if path == "" {
+		return []menu.Node[fileEntry]{menu.Entry(paste)}
 	}
-	menu.Web.ItemAfter(m, icon.ClipboardPaste, "粘贴", hint("mod+v")).Disabled(!pn.f.canPaste(pn.wsKey)).OnClick(func() { pn.f.paste(t, into) })
-	if path != "" {
-		menu.Web.Item(m, icon.Copy, "创建副本").OnClick(func() { pn.f.copyTo(t, path, dirName(path)) })
-		menu.Web.ItemAfter(m, icon.Trash2, "删除", hint("delete")).OnClick(func() { pn.f.remove(t, path) })
+	return []menu.Node[fileEntry]{
+		menu.Entry(fileEntry{icon: icon.Pencil, label: "重命名", hint: "f2", do: func() { pn.startRename(path) }}),
+		menu.Entry(fileEntry{icon: icon.Files, label: "复制", hint: "mod+c", do: func() { pn.f.clipCopy(pn.wsKey, path) }}),
+		menu.Entry(fileEntry{icon: icon.Scissors, label: "剪切", hint: "mod+x", do: func() { pn.f.clipCut(pn.wsKey, path) }}),
+		menu.Entry(paste),
+		menu.Entry(fileEntry{icon: icon.Copy, label: "创建副本", do: func() { pn.f.copyTo(t, path, dirName(path)) }}),
+		menu.Entry(fileEntry{icon: icon.Trash2, label: "删除", hint: "delete", do: func() { pn.f.remove(t, path) }}),
 	}
-	separator(m)
+}
+
+// treeMenu fills a row's menu, or the tree's room's for path "": the
+// operations, then opening, copying the path and moving files.
+func (pn *pane) treeMenu(m *ui.MenuParts, path string, directory bool, upload func()) {
+	layFiles(m, pn.opsGroup(path, directory), pn.pathGroup(path, directory), pn.transferGroup(path, directory, upload))
 }
 
 // treeKey handles the keys that act on the row the cursor is on; it says

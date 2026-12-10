@@ -9,8 +9,10 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/hosting"
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/markdown"
+	"github.com/1molchuan/trizano/native/app/menu"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
@@ -72,41 +74,104 @@ func (pn *pane) externalItems(m *ui.MenuParts, path string) {
 // line is the line the open file is asked to show, 0 for none.
 func (pn *pane) line() int { return pn.reveal.Peek().Line }
 
-// fileItems are what can be done with a file or folder from its menus: open
-// it in the editor, copy its path, download or upload (FileMenuItems).
-func (pn *pane) fileItems(m *ui.MenuParts, path string, directory bool, upload func()) {
-	ws := pn.p.Workspace.Peek()
-	abs := absolutePath(ws, path)
-	if directory && upload != nil {
-		menuItem(m, icon.Upload, "上传文件到此目录").OnClick(upload)
+// fileEntry is an item of a file's menu.
+type fileEntry struct {
+	icon *ui.SVG
+	// mark, when set, is shown instead of icon (an editor's own).
+	mark     func(float32) ui.Element
+	label    string
+	hint     string
+	disabled bool
+	do       func()
+}
+
+// draw makes the item in m.
+func (e fileEntry) draw(m *ui.MenuParts) {
+	var it ui.Element
+	switch {
+	case e.mark != nil:
+		it = markItem(m, e.mark, e.label)
+	case e.hint != "":
+		it = menu.Web.ItemAfter(m, e.icon, e.label, func() { menu.Shortcut(keys.Label(e.hint)) })
+	default:
+		it = menuItem(m, e.icon, e.label)
 	}
+	it.Disabled(e.disabled).OnClick(e.do)
+}
+
+// layFiles puts the groups of a file's menu in m: the submenus are of
+// two items or more, and a group with none shows no separator.
+func layFiles(m *ui.MenuParts, groups ...[]menu.Node[fileEntry]) {
+	menu.Lay(groups, func() { separator(m) }, func(e fileEntry) { e.draw(m) }, func(label string, ic *ui.SVG, entries []fileEntry) {
+		subMenu(m, ic, label, func(sub *ui.MenuParts) {
+			for _, e := range entries {
+				e.draw(sub)
+			}
+		})
+	})
+}
+
+// fileItems are what can be done with the open file from the toolbar's
+// menus: opening it, copying its path, downloading it (FileMenuItems); the
+// tree's menus have the operations before them (treeMenu).
+func (pn *pane) fileItems(m *ui.MenuParts, path string, directory bool, upload func()) {
+	layFiles(m, pn.pathGroup(path, directory), pn.transferGroup(path, directory, upload))
+}
+
+// openNodes is "打开方式": the editor, this machine's programs, a terminal
+// and the hosting platform's page.
+func (pn *pane) openNodes(path string, directory bool) []menu.Node[fileEntry] {
+	abs := absolutePath(pn.p.Workspace.Peek(), path)
+	var with []fileEntry
 	if pn.f.hooks.CanOpenIn() {
 		title, mark := pn.f.hooks.Editor()
-		markItem(m, mark, "在 "+title+" 中打开").OnClick(func() { pn.f.hooks.OpenIn(pn.node, abs, pn.line(), directory) })
+		with = append(with, fileEntry{mark: mark, label: "在 " + title + " 中打开", do: func() { pn.f.hooks.OpenIn(pn.node, abs, pn.line(), directory) }})
 	}
 	if !directory && desktop {
-		menuItem(m, icon.ExternalLink, "用本机默认程序打开").OnClick(func() { pn.openLocally(path, "open") })
-		menuItem(m, icon.FolderOpen, "在本机文件夹中显示").OnClick(func() { pn.openLocally(path, "reveal") })
+		with = append(with,
+			fileEntry{icon: icon.ExternalLink, label: "用本机默认程序打开", do: func() { pn.openLocally(path, "open") }},
+			fileEntry{icon: icon.FolderOpen, label: "在本机文件夹中显示", do: func() { pn.openLocally(path, "reveal") }})
 		if windows {
-			menuItem(m, icon.AppWindow, "打开方式…").OnClick(func() { pn.openLocally(path, "openWith") })
+			with = append(with, fileEntry{icon: icon.AppWindow, label: "打开方式…", do: func() { pn.openLocally(path, "openWith") }})
 		}
 	}
 	in := path
 	if !directory {
 		in = dirName(path)
 	}
-	menuItem(m, icon.SquareTerminal, "在终端中打开").OnClick(func() { pn.openInTerminal(in) })
+	with = append(with, fileEntry{icon: icon.SquareTerminal, label: "在终端中打开", do: func() { pn.openInTerminal(in) }})
 	if link, ok := pn.gitTree.FileLink(path, 0, 0); ok && !directory {
-		menuItem(m, icon.ExternalLink, hosting.OpenWords(link)).OnClick(func() { hosting.Open(pn.c, link) })
-		menuItem(m, icon.Link2, hosting.CopyWords(link)).OnClick(func() { hosting.Copy(pn.c, link) })
+		with = append(with, fileEntry{icon: icon.ExternalLink, label: hosting.OpenWords(link), do: func() { hosting.Open(pn.c, link) }})
 	}
-	menuItem(m, icon.Copy, "复制路径").OnClick(func() { pn.f.copyPath(abs, "已复制路径") })
+	return []menu.Node[fileEntry]{menu.Fold("打开方式", icon.ExternalLink, with...)}
+}
+
+// pathGroup is what opens a file and copies its path: "打开方式", then
+// "复制路径" with the path, the one in the workspace and the hosting
+// platform's link.
+func (pn *pane) pathGroup(path string, directory bool) []menu.Node[fileEntry] {
+	abs := absolutePath(pn.p.Workspace.Peek(), path)
+	paths := []fileEntry{{icon: icon.Copy, label: "复制路径", do: func() { pn.f.copyPath(abs, "已复制路径") }}}
 	if path != "" {
-		menuItem(m, icon.ClipboardCopy, "复制相对路径").OnClick(func() { pn.f.copyPath(path, "已复制相对路径") })
+		paths = append(paths, fileEntry{icon: icon.ClipboardCopy, label: "复制相对路径", do: func() { pn.f.copyPath(path, "已复制相对路径") }})
 	}
+	if link, ok := pn.gitTree.FileLink(path, 0, 0); ok && !directory {
+		paths = append(paths, fileEntry{icon: icon.Link2, label: hosting.CopyWords(link), do: func() { hosting.Copy(pn.c, link) }})
+	}
+	return append(pn.openNodes(path, directory), menu.Fold("复制路径", icon.Copy, paths...))
+}
+
+// transferGroup is what moves files between this device and the node:
+// downloading a file, uploading to a folder.
+func (pn *pane) transferGroup(path string, directory bool, upload func()) []menu.Node[fileEntry] {
+	var nodes []menu.Node[fileEntry]
 	if !directory {
-		menuItem(m, icon.Download, "下载").OnClick(func() { pn.download(path) })
+		nodes = append(nodes, menu.Entry(fileEntry{icon: icon.Download, label: "下载", do: func() { pn.download(path) }}))
 	}
+	if directory && upload != nil {
+		nodes = append(nodes, menu.Entry(fileEntry{icon: icon.Upload, label: "上传文件到此目录", do: upload}))
+	}
+	return nodes
 }
 
 // download saves the workspace file into the Downloads folder, as the

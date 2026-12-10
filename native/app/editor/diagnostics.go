@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/lsp"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -144,24 +143,6 @@ func (ls *session) mount() {
 		}
 		st.Refresh()
 	})
-}
-
-// contextMenu adds the language service's items to the editor's own, after
-// its "转到定义": the places of the symbol at the caret, renaming it, its
-// hover, and the completions.
-func contextMenu(st *editor.State, ls *session) {
-	st.ContextMenu = func(m *ui.Menu) {
-		if ls != nil {
-			ls.placeItems(m)
-		}
-		if ls != nil && ls.answers(func(s *nodev1.LanguageServerStatus) bool { return s.GetHover() }) {
-			m.Item("显示悬停").OnClick(func() { st.Run(editor.ShowHover) })
-		}
-		it := m.Item("触发补全").OnClick(func() { st.Run(editor.ShowCompletions) })
-		if mods, key, ok := keys.Stroke("editor.showCompletions"); ok {
-			it.Shortcut(mods, key)
-		}
-	}
 }
 
 // positionAt is where an offset of a text is, as the node counts.

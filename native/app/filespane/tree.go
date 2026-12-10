@@ -186,8 +186,7 @@ func (pn *pane) tree() {
 		}).RowHeight(28).Label("文件").Style(treeList)
 		pn.takeDrops(list.Element, "")
 		contextMenu(list.Element, 0, func(m *ui.MenuParts) {
-			pn.opsItems(m, "", true)
-			pn.fileItems(m, "", true, func() { pn.pickUpload("") })
+			pn.treeMenu(m, "", true, func() { pn.pickUpload("") })
 		})
 	})
 	// The cursor's row scrolls into the list's sight once it moved (a folder
@@ -261,7 +260,6 @@ func (pn *pane) treeRow(r row, isActive, isCursor *ui.Selector[string], focused 
 		ui.Show(func() bool { return v.renaming.Get() == r.path }, func() { pn.renameField(r.path, r.dir) }, func() { ui.Text(name).Style(rowName) })
 	})
 	contextMenu(el, 0, func(m *ui.MenuParts) {
-		pn.opsItems(m, r.path, r.dir)
-		pn.fileItems(m, r.path, r.dir, func() { pn.pickUpload(into) })
+		pn.treeMenu(m, r.path, r.dir, func() { pn.pickUpload(into) })
 	})
 }

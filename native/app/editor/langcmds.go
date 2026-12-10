@@ -1,8 +1,6 @@
 package editor
 
 import (
-	"github.com/egoist/mygo/ui"
-
 	"github.com/1molchuan/trizano/native/app/keys"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -49,27 +47,30 @@ func (a *Actions) ParameterHints() { a.on(func(ls *session) { ls.hints.show() })
 // FormatSelection formats the selection as the file's server does.
 func (a *Actions) FormatSelection() { a.on((*session).formatSelection) }
 
-// placeItems are the context menu's items of the places of the symbol at
-// the caret and renaming it, those the file's server answers, with their
-// keys.
-func (ls *session) placeItems(m *ui.Menu) {
-	for _, it := range []struct {
-		title string
-		cmd   keys.Command
-		has   func(*nodev1.LanguageServerStatus) bool
-		run   func()
-	}{
-		{"转到类型定义", keys.GoTypeDefinition, (*nodev1.LanguageServerStatus).GetTypeDefinition, func() { ls.locate(typeDefinitions) }},
-		{"转到实现", keys.GoImplementations, (*nodev1.LanguageServerStatus).GetImplementation, func() { ls.locate(implementations) }},
-		{"转到引用", keys.GoReferences, (*nodev1.LanguageServerStatus).GetReferences, func() { ls.locate(references) }},
-		{"重命名符号", keys.EditorRename, (*nodev1.LanguageServerStatus).GetRename, ls.rename},
-	} {
-		if !ls.answers(it.has) {
-			continue
-		}
-		item := m.Item(it.title).OnClick(it.run)
-		if mods, key, ok := keys.Stroke(it.cmd); ok {
-			item.Shortcut(mods, key)
+// goEntries are the context menu's items for the places of the symbol at the
+// caret that the file's server answers, with their keys; the editor's own
+// item goes to the definition.
+func (ls *session) goEntries() []menuEntry {
+	return ls.answered([]answerable{
+		{menuEntry{"转到引用", keys.GoReferences, func() { ls.locate(references) }}, (*nodev1.LanguageServerStatus).GetReferences},
+		{menuEntry{"转到实现", keys.GoImplementations, func() { ls.locate(implementations) }}, (*nodev1.LanguageServerStatus).GetImplementation},
+		{menuEntry{"转到类型定义", keys.GoTypeDefinition, func() { ls.locate(typeDefinitions) }}, (*nodev1.LanguageServerStatus).GetTypeDefinition},
+	})
+}
+
+// answerable is a menu item with what the server must be able to do for it.
+type answerable struct {
+	menuEntry
+	has func(*nodev1.LanguageServerStatus) bool
+}
+
+// answered are the items of the list the file's server can do.
+func (ls *session) answered(items []answerable) []menuEntry {
+	var out []menuEntry
+	for _, it := range items {
+		if ls.answers(it.has) {
+			out = append(out, it.menuEntry)
 		}
 	}
+	return out
 }
