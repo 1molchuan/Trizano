@@ -47,6 +47,10 @@ func (t terminals) CreateTerminal(_ context.Context, req *nodev1.CreateTerminalR
 		State: nodev1.TerminalState_TERMINAL_STATE_RUNNING, CreateTime: timestamppb.New(time.Now()), Script: req.Script, Docked: req.Docked,
 	}
 	t.n.Terminals.Set(append(slices.Clip(t.n.Terminals.Peek()), state.NewNamed(made)))
+	if t.a.started == nil {
+		t.a.started = map[string]string{}
+	}
+	t.a.started[made.Name] = req.Directory
 	if req.Command != "" {
 		t.a.shells().Type(made.Name, req.Command+"\r")
 	}
@@ -72,3 +76,7 @@ func (t terminals) KillTerminal(_ context.Context, req *nodev1.KillTerminalReque
 	t.n.Terminals.Set(slices.DeleteFunc(slices.Clone(t.n.Terminals.Peek()), func(tm *state.Terminal) bool { return tm.Name == req.Name }))
 	return &nodev1.KillTerminalResponse{}, nil
 }
+
+// StartedIn is the directory, relative to its workspace, a terminal was asked
+// to start in: "" for the workspace's own.
+func StartedIn(act state.Actions, terminal string) string { return act.(*actions).started[terminal] }

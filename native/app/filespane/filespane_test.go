@@ -77,6 +77,9 @@ package filespane
 //     the way out, as a PDF does (TestDocxWithoutWebView).
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"strings"
 	"testing"
@@ -964,5 +967,123 @@ func TestOpenForTheIDEPanel(t *testing.T) {
 	r.f.OpenFor(r.ide, "/Users/me/trizano/src/main.go", 12)
 	if f := r.files(); f.Active != "src/main.go" || f.Line != 12 {
 		t.Fatalf("files %+v", f)
+	}
+}
+
+func TestOpenInTerminal(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	r.click("src")
+	// A folder opens its own, a file the folder it is in, the tree's top the workspace's.
+	for _, c := range []struct{ row, dir string }{{"docs", "docs"}, {"main.go", "src"}, {"README.md", ""}} {
+		if err := r.tt.RightClick(c.row); err != nil {
+			t.Fatal(err)
+		}
+		r.click("在终端中打开")
+		shown := r.ps.Terminal(trizanoWs)
+		if shown == "" || r.ps.CurrentPane(scopeOf(s1)) != layout.Terminal || fixture.StartedIn(r.act, shown) != c.dir {
+			t.Fatalf("%s: terminal %q started in %q, pane %q", c.row, shown, fixture.StartedIn(r.act, shown), r.ps.CurrentPane(scopeOf(s1)))
+		}
+		r.ps.Open(scopeOf(s1), layout.Files)
+		r.settle()
+	}
+}
+
+const tasksMd = "# Todo\n\n- [ ] milk\n- [x] eggs\n\n```\n- [ ] in code\n```\n"
+
+func TestTaskBoxesOfThePreviewEditTheFile(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	fixture.SetFile(r.act, "mac-mini", "workspaces/trizano", "TODO.md", tasksMd)
+	r.open("TODO.md")
+	r.has("milk", true)
+	r.click("milk")
+	r.click("eggs")
+	want := "# Todo\n\n- [x] milk\n- [ ] eggs\n\n```\n- [ ] in code\n```\n"
+	text, dirty := editor.For(r.m).DirtyText(trizanoWs, "TODO.md")
+	if !dirty || text != want || r.onDisk("TODO.md") != tasksMd {
+		t.Fatalf("buffer %q dirty %v, disk %q", text, dirty, r.onDisk("TODO.md"))
+	}
+	// The preview shows the edit, which a file a person typed in is as unsaved as.
+	if f := r.files(); f.Active != "TODO.md" {
+		t.Fatalf("files %+v", f)
+	}
+	r.click("milk")
+	if text, _ := editor.For(r.m).DirtyText(trizanoWs, "TODO.md"); !strings.Contains(text, "- [ ] milk") {
+		t.Fatalf("unchecking: %q", text)
+	}
+}
+
+func TestTaskBoxesOfAFileUnderReviewAreNotControls(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	// The agent changed the file: its baseline is what the file was.
+	fixture.SetFile(r.act, "mac-mini", "workspaces/trizano", "README.md", tasksMd)
+	sum := sha256.Sum256([]byte(tasksMd))
+	_, err := r.act.Node("mac-mini").Review.SetReviewBase(context.Background(), &nodev1.SetReviewBaseRequest{
+		Workspace: "workspaces/trizano", Path: "README.md", BaseText: "- [ ] old\n", ExpectedBaseSha256: hex.EncodeToString(sum[:])})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.open("README.md")
+	r.ps.SetMarkdownMode(trizanoWs, "README.md", layout.MarkdownRender)
+	r.settle()
+	r.has("milk", true)
+	r.click("milk")
+	if _, dirty := editor.For(r.m).DirtyText(trizanoWs, "README.md"); dirty || r.onDisk("README.md") != tasksMd {
+		t.Fatal("a box under review wrote into the file")
+	}
+}
+
+func TestMarkdownPreviewWidth(t *testing.T) {
+	r := newRig(t, 1600, 800)
+	t.Cleanup(func() { r.set.IDEMarkdownWidth.Set(r.set.IDEMarkdownWidth.Default()) })
+	long := strings.TrimSpace(strings.Repeat("width ", 400))
+	fixture.SetFile(r.act, "mac-mini", "workspaces/trizano", "WIDE.md", long+"\n")
+	r.open("WIDE.md")
+	// The text fills its box, which is the setting's width less the padding.
+	for _, c := range []struct {
+		name  string
+		width int
+		min   float32
+		max   float32
+	}{{"moderate", 720, 600, 720}, {"custom", 1000, 900, 1000}, {"full", 0, 1100, 1600}} {
+		r.set.IDEMarkdownWidth.Set(c.width)
+		r.settle()
+		box, ok := r.tt.Find(long)
+		if !ok || box.W < c.min || box.W > c.max {
+			t.Errorf("%s: text %v wide, want %v to %v", c.name, box.W, c.min, c.max)
+		}
+	}
+}
+
+func TestHostingLinksInTheTreeMenu(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open()
+	if err := r.tt.RightClick("README.md"); err != nil {
+		t.Fatal(err)
+	}
+	r.has("在 GitHub 中打开", true)
+	r.click("复制 GitHub 链接")
+	if got := r.tt.Clipboard(); got != "https://github.com/acme/trizano/blob/feat/native/README.md" {
+		t.Fatalf("copied %q", got)
+	}
+	// A folder has no page of its own here.
+	if err := r.tt.RightClick("docs"); err != nil {
+		t.Fatal(err)
+	}
+	r.has("复制路径", true)
+	r.has("在 GitHub 中打开", false)
+}
+
+func TestNoHostingLinksWithoutAPlatform(t *testing.T) {
+	for _, mode := range []fixture.Hosting{fixture.HostingUnknown, fixture.HostingNone, fixture.HostingOldNode} {
+		r := newRig(t, 1400, 800)
+		fixture.SetGitHosting(r.act, mode)
+		r.open()
+		if err := r.tt.RightClick("README.md"); err != nil {
+			t.Fatal(err)
+		}
+		r.has("复制路径", true)
+		r.has("在 GitHub 中打开", false)
+		r.has("复制 GitHub 链接", false)
 	}
 }

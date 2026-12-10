@@ -159,6 +159,7 @@ func newRig(t *testing.T, w, h float32, body func(r *rig)) *rig {
 		r.set.TerminalCursorBlink.Set(true)
 		r.set.TerminalScrollback.Set(5000)
 		r.set.ConfirmTerminalClose.Set(true)
+		r.set.TerminalFollowTitle.Set(false)
 		r.m, r.n = state.New(), nav.Use()
 		r.act = fixture.NewInstant(r.m)
 		r.ps = panes.Use()
@@ -760,5 +761,65 @@ func TestRetainedPaneStaysAttached(t *testing.T) {
 	r.tt.Frame()
 	if n := r.sh.Attaches(t2); n != 1 {
 		t.Errorf("attached %d times", n)
+	}
+}
+
+func TestPreviousAndNextTerminalRoundTheEnds(t *testing.T) {
+	r := paneRig(t, 1400, 800)
+	r.attached(t2, 1)
+	r.until("the screen takes the keyboard", func() bool { return r.tt.Focused("Terminal") })
+	r.tt.Key(ui.Ctrl|ui.Shift, ui.KeyBackquote)
+	r.tt.Key(ui.Ctrl|ui.Shift, ui.KeyBackquote)
+	list := r.docked("workspaces/trizano")
+	if len(list) != 3 {
+		t.Fatalf("%d terminals", len(list))
+	}
+	r.until("the last screen takes the keyboard", func() bool { return r.tt.Focused("Terminal") })
+	shown := func() string { return r.ps.Terminal(ws1) }
+	if shown() != list[2].GetName() {
+		t.Fatalf("shown %q, want the last", shown())
+	}
+	// Next from the last is the first, previous from the first the last.
+	r.tt.Key(ui.Ctrl|ui.Shift, ui.KeyBracketRight)
+	if shown() != list[0].GetName() {
+		t.Fatalf("next from the last: %q", shown())
+	}
+	r.until("the first screen takes the keyboard", func() bool { return r.tt.Focused("Terminal") })
+	r.tt.Key(ui.Ctrl|ui.Shift, ui.KeyBracketLeft)
+	if shown() != list[2].GetName() {
+		t.Fatalf("previous from the first: %q", shown())
+	}
+	r.until("the last screen takes the keyboard", func() bool { return r.tt.Focused("Terminal") })
+	r.tt.Key(ui.Ctrl|ui.Shift, ui.KeyBracketLeft)
+	if shown() != list[1].GetName() {
+		t.Fatalf("previous from the last: %q", shown())
+	}
+}
+
+func TestTabNameFollowsTheProgramTitleOnlyAsSet(t *testing.T) {
+	r := paneRig(t, 1400, 800)
+	r.change(t2, func(tm *nodev1.Terminal) { tm.ProgramTitle = "vim main.go" })
+	// Off, as it starts: the tab is as it was.
+	if !r.tt.HasExactText("终端 1") || r.tt.HasExactText("vim main.go") {
+		t.Fatalf("texts %q", r.tt.Texts())
+	}
+	r.set.TerminalFollowTitle.Set(true)
+	r.tt.Frame()
+	if !r.tt.HasExactText("vim main.go") || r.tt.HasExactText("终端 1") {
+		t.Fatalf("texts %q", r.tt.Texts())
+	}
+	// A long title is cut, a program that clears its title gives the number back.
+	r.change(t2, func(tm *nodev1.Terminal) { tm.ProgramTitle = strings.Repeat("长", 40) })
+	if !r.tt.HasExactText(strings.Repeat("长", titleRunes) + "…") {
+		t.Fatalf("texts %q", r.tt.Texts())
+	}
+	r.change(t2, func(tm *nodev1.Terminal) { tm.ProgramTitle = "" })
+	if !r.tt.HasExactText("终端 1") {
+		t.Fatalf("texts %q", r.tt.Texts())
+	}
+	// A name a person gave wins over the program's.
+	r.change(t2, func(tm *nodev1.Terminal) { tm.Title = "构建"; tm.ProgramTitle = "vim main.go" })
+	if !r.tt.HasExactText("构建") || r.tt.HasExactText("vim main.go") {
+		t.Fatalf("texts %q", r.tt.Texts())
 	}
 }

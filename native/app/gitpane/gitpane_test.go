@@ -704,3 +704,35 @@ func TestJumpToALineFlashesIt(t *testing.T) {
 	r.tt.Advance(2 * time.Second)
 	r.has("跳转到的行", false)
 }
+
+func TestGraphCommitMenuOpensItsPageOnThePlatform(t *testing.T) {
+	r := newRig(t, 1600, 900)
+	r.open(s1, true)
+	r.click("提交图")
+	if err := r.tt.RightClick("docs: the native plan"); err != nil {
+		t.Fatal(err)
+	}
+	r.click("在 GitHub 中打开提交")
+	urls := r.tt.OpenedURLs()
+	if len(urls) != 1 || !strings.HasPrefix(urls[0], "https://github.com/acme/trizano/commit/") || len(urls[0]) != len("https://github.com/acme/trizano/commit/")+40 {
+		t.Fatalf("opened %q", urls)
+	}
+	// Choosing is not clicking: the commit's changes did not open.
+	if scope := string(r.ps.DiffScope(trizanoWs)); strings.HasPrefix(scope, "commit:") {
+		t.Fatalf("scope %q", scope)
+	}
+}
+
+func TestGraphCommitMenuIsAbsentWithoutAPlatform(t *testing.T) {
+	for _, mode := range []fixture.Hosting{fixture.HostingUnknown, fixture.HostingNone, fixture.HostingOldNode} {
+		r := newRig(t, 1600, 900)
+		fixture.SetGitHosting(r.act, mode)
+		r.open(s1, true)
+		r.click("提交图")
+		if err := r.tt.RightClick("docs: the native plan"); err != nil {
+			t.Fatal(err)
+		}
+		r.settle()
+		r.has("在 GitHub 中打开提交", false)
+	}
+}

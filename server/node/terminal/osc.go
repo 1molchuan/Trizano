@@ -4,18 +4,21 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
 // oscUpdate captures terminal status transitions detected from ANSI OSC
 // sequences (OSC 7501 agent state, OSC 9 / 777 notifications, OSC 133 shell
-// integration prompt/running markers).
+// integration prompt/running markers, OSC 0 / 2 window titles).
 type oscUpdate struct {
 	hasAttention bool
 	attention    bool
 	reason       string
 	hasBusy      bool
 	busy         bool
+	hasTitle     bool
+	title        string
 }
 
 // oscScanner incrementally scans raw PTY output bytes for OSC sequences
@@ -78,6 +81,10 @@ func (u *oscUpdate) merge(other oscUpdate) {
 		u.hasBusy = true
 		u.busy = other.busy
 	}
+	if other.hasTitle {
+		u.hasTitle = true
+		u.title = other.title
+	}
 }
 
 func parseOSCPayload(raw []byte) (out oscUpdate) {
@@ -94,6 +101,10 @@ func parseOSCPayload(raw []byte) (out oscUpdate) {
 	// must be UTF-8.
 	rest := strings.ToValidUTF8(strings.TrimSpace(string(raw[sep+1:])), "\uFFFD")
 	switch code {
+	case "0", "2":
+		// Window title: ESC ] 0 ; <title> BEL (0 also sets the icon name).
+		out.hasTitle = true
+		out.title = cleanTitle(rest)
 	case "7501":
 		// Custom agent TUI status protocol (e.g. "waiting:Approve tool", "idle", "busy", or JSON).
 		if strings.HasPrefix(rest, "{") {
@@ -180,6 +191,16 @@ func applyAgentState(out *oscUpdate, st, reason string) {
 		out.hasBusy = true
 		out.busy = false
 	}
+}
+
+// cleanTitle drops the control characters a program can put in a title.
+func cleanTitle(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
 }
 
 func trimReason(s string) string {

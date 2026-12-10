@@ -2,6 +2,8 @@ package node
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 
 	"connectrpc.com/connect/v2"
@@ -34,6 +36,19 @@ func (s terminalService) CreateTerminal(ctx context.Context, req *nodev1.CreateT
 	if req.Agent != "" {
 		if spec.Agent, spec.Argv, err = s.n.sessions.Interactive(req.Agent); err != nil {
 			return nil, err
+		}
+	}
+	if req.Directory != "" {
+		if req.Script != "" {
+			return nil, connect.NewError(connect.CodeInvalidArgument, "脚本终端不能指定起始目录")
+		}
+		rel, err := files.Resolve(dir, req.Directory)
+		if err != nil {
+			return nil, err
+		}
+		spec.Dir = filepath.Join(dir, filepath.FromSlash(rel))
+		if info, err := os.Stat(spec.Dir); err != nil || !info.IsDir() {
+			return nil, connect.Errorf(connect.CodeInvalidArgument, "%s 不是工作区里的目录", req.Directory)
 		}
 	}
 	if req.Script != "" {

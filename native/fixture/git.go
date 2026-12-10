@@ -49,8 +49,10 @@ type repo struct {
 	trees         []*nodev1.Worktree
 	ahead, behind int32
 	upstream      string
-	// remote is how the repository's remote answers (SetGitRemote).
-	remote RemoteMode
+	// remote is how the repository's remote answers (SetGitRemote), hosting
+	// where its remotes lie (SetGitHosting).
+	remote  RemoteMode
+	hosting Hosting
 	// branches are the local and the remote ones; the work trees say which
 	// each has checked out.
 	branches []*nodev1.Branch

@@ -6,6 +6,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/discard"
 	"github.com/1molchuan/trizano/native/app/git"
+	"github.com/1molchuan/trizano/native/app/hosting"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/menu"
 	"github.com/1molchuan/trizano/native/state"
@@ -30,8 +31,8 @@ func (b *bench) restoreDialog() {
 }
 
 // scmMore is the source control view's one menu of more actions: fetch, pull
-// and push, which run runs, and the files discarded; its dots turn while a
-// fetch or a pull runs.
+// and push, which run runs, a pull request of the branch on its platform, and
+// the files discarded; its dots turn while a fetch or a pull runs.
 func (b *bench) scmMore(run func(func(state.Scope))) {
 	open := ui.NewSignal(false)
 	mb := ui.MenuBase(open)
@@ -41,6 +42,10 @@ func (b *bench) scmMore(run func(func(state.Scope))) {
 	mb.Popup(func(p ui.Element) {
 		menu.Panel(p, 208)
 		b.syncItems(mb, true, run)
+		// The page that opens a pull request of the branch, while it has one.
+		if link, ok := b.tree.PullRequestLink(); ok {
+			menu.Item(mb, icon.ExternalLink, hosting.PullRequestWords(link)).OnClick(func() { hosting.Open(b.c, link) })
+		}
 		menu.Separator(mb)
 		menu.Item(mb, nil, "恢复已丢弃的文件…").OnClick(func() { b.restoring.Set(true) })
 	}, ui.Placement{Align: s.End})

@@ -40,6 +40,8 @@ type actions struct {
 	c    *ui.Context
 	ctx  context.Context
 	next int
+	// started are the directories the terminals were asked to start in, by name.
+	started map[string]string
 	// prices are the hub's price list: the built-in ones, and the custom
 	// ones SetPricing took.
 	prices []*hubv1.ModelPrice

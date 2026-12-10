@@ -197,6 +197,7 @@ type Terminal struct {
 	attention       bool
 	attentionReason string
 	busy            bool
+	programTitle    string
 	lastCols        uint16
 	lastRows        uint16
 }
@@ -306,6 +307,12 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 				";", "set-option", "-t", candidate, "history-limit", "20000",
 				// tmux before 3.3 has no allow-passthrough; -q prevents aborting the chain.
 				";", "set-option", "-q", "-w", "-t", candidate, "allow-passthrough", "on",
+				// tmux keeps the title a program sets for itself; with set-titles it
+				// passes it on to the attached client as OSC 2. The pane starts
+				// with the host name as its title, which no program set.
+				";", "select-pane", "-t", candidate, "-T", "",
+				";", "set-option", "-t", candidate, "set-titles", "on",
+				";", "set-option", "-t", candidate, "set-titles-string", "#{pane_title}",
 				";", "set-hook", "-t", candidate, "pane-died", hook,
 			).Run()
 			attachCmd := m.tmuxCmd("attach-session", "-t", candidate)
@@ -507,6 +514,10 @@ func (t *Terminal) emit(chunk []byte) {
 			t.busy = upd.busy
 			statusChanged = true
 		}
+		if upd.hasTitle && t.programTitle != upd.title {
+			t.programTitle = upd.title
+			statusChanged = true
+		}
 	}
 	for v := range t.viewers {
 		select {
@@ -607,6 +618,7 @@ func (t *Terminal) proto() *nodev1.Terminal {
 		Attention:       t.attention,
 		AttentionReason: t.attentionReason,
 		Busy:            t.busy,
+		ProgramTitle:    t.programTitle,
 	}
 }
 

@@ -34,6 +34,8 @@
 //	terminalCursorStyle → TerminalCursorStyle
 //	terminalCursorBlink → TerminalCursorBlink
 //	terminalScrollback → TerminalScrollback
+//	terminalFollowTitle → TerminalFollowTitle (the web has no such setting:
+//	whether a terminal's tab shows the title its program sets)
 //	diffLayout → DiffLayout                diffIgnoreWhitespace → DiffIgnoreWhitespace
 //	diffWordDiff → DiffWordDiff            diffCollapsed → DiffCollapsed
 //	editorTabSize → EditorTabSize          editorInsertSpaces → EditorInsertSpaces
@@ -73,6 +75,8 @@
 //	the file tree asks first)
 //	idePreviewImageSide → IDEPreviewImageSide (nor this one: the longest side
 //	of an image looked at large)
+//	ideMarkdownWidth → IDEMarkdownWidth (nor this one: how wide, in pixels,
+//	a file's Markdown preview is, 0 for as wide as the pane)
 //	editor → Editor                        editorHosts → EditorHosts
 //	keybindings → Keybindings (nor this one: the user's changes to the
 //	shortcuts, VS Code's keybindings.json, [{"key","command","when"}])
@@ -314,6 +318,7 @@ type Settings struct {
 	TerminalCursorStyle    *Setting[CursorStyle]
 	TerminalCursorBlink    *Setting[bool]
 	TerminalScrollback     *Setting[Scrollback]
+	TerminalFollowTitle    *Setting[bool]
 	DiffLayout             *Setting[DiffLayout]
 	DiffIgnoreWhitespace   *Setting[bool]
 	DiffWordDiff           *Setting[bool]
@@ -349,6 +354,7 @@ type Settings struct {
 	IDECloseUnsaved        *Setting[CloseUnsaved]
 	IDEConfirmFileDelete   *Setting[bool]
 	IDEPreviewImageSide    *Setting[ImageSide]
+	IDEMarkdownWidth       *Setting[int]
 	// Editor is the editor "open in editor" starts.
 	Editor *Setting[Editor]
 	// EditorHosts maps a node id to the host name this device's ssh config
@@ -412,6 +418,9 @@ func New(st *store.Store) *Settings {
 	s.TerminalCursorStyle = add(s, "terminalCursorStyle", CursorBlock, CursorBlock, CursorBar, CursorUnderline)
 	s.TerminalCursorBlink = add(s, "terminalCursorBlink", true)
 	s.TerminalScrollback = add[Scrollback](s, "terminalScrollback", 5000, 1000, 5000, 10000, 50000)
+	// Off: many shells title the terminal with "user@host: dir" at every
+	// prompt, which would make the tabs' names jump.
+	s.TerminalFollowTitle = add(s, "terminalFollowTitle", false)
 	s.DiffLayout = add(s, "diffLayout", DiffUnified, DiffUnified, DiffSplit)
 	s.DiffIgnoreWhitespace = add(s, "diffIgnoreWhitespace", false)
 	s.DiffWordDiff = add(s, "diffWordDiff", true)
@@ -458,6 +467,9 @@ func New(st *store.Store) *Settings {
 	// 4096 holds a 12-megapixel photo whole and costs 64 MB decoded; 8192 holds a
 	// 50-megapixel one (256 MB); 2048 is for a machine short of memory.
 	s.IDEPreviewImageSide = add[ImageSide](s, "idePreviewImageSide", 4096, 2048, 4096, 8192, 0)
+	// 720 is the width a preview has always had; 4000 is wider than a window
+	// shows. 0 is the pane's own width.
+	s.IDEMarkdownWidth = number(s, "ideMarkdownWidth", 720, 0, 4000)
 	s.Editor = add(s, "editor", EditorVSCode, EditorVSCode, EditorCursor, EditorWindsurf, EditorVSCodeInsiders, EditorZed)
 	s.EditorHosts = declare(s, "editorHosts", map[string]string{}, maps.Equal)
 	s.Keybindings = declare(s, "keybindings", []Keybinding(nil), slices.Equal)

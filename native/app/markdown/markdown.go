@@ -49,6 +49,12 @@ type Options struct {
 	// that the text names by path show nothing.
 	Media func(path string, download bool) string
 
+	// OnTask, when set, makes the check boxes of task items controls: a click
+	// calls it with the item's line in the text, from 1, and the state asked
+	// for. The box shows what the text says, so the caller writes the change
+	// into the text. Without it the boxes only show whether the tasks are done.
+	OnTask func(line int, checked bool)
+
 	// App is the model subagent links read, and Act loads images through
 	// its hub.
 	App *state.App
@@ -179,6 +185,7 @@ func (v *view) options(l look) *markdown.Options {
 		Block:      v.block,
 		InlineMath: v.inlineMath,
 		Math:       v.mathDisplay,
+		OnTask:     v.o.OnTask,
 	}
 }
 

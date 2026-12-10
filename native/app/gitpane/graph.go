@@ -14,8 +14,10 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/git"
+	"github.com/1molchuan/trizano/native/app/hosting"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
+	"github.com/1molchuan/trizano/native/app/menu"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/sidebar"
@@ -412,6 +414,9 @@ func graphView(p panes.Props, worktree string) {
 							trees:    func() []worktreeAt { return byHead.Get()[commit.GetSha()] },
 							open:     func() { open(commit.GetSha()) },
 							session:  func(name string) { n.Go(nav.SessionOf(state.KeyOf(node, name))) },
+							follow:   tree.Remotes,
+							link:     func() (hosting.Link, bool) { return tree.CommitLink(commit.GetSha()) },
+							openLink: func(l hosting.Link) { hosting.Open(c, l) },
 							now:      c.Now(),
 						})
 					}
@@ -482,7 +487,13 @@ type graphRowOf struct {
 	trees          func() []worktreeAt
 	open           func()
 	session        func(name string)
-	now            time.Time
+	// link is the commit's page on the platform that hosts the repository,
+	// false when there is none, which a binding follows through follow;
+	// openLink opens it.
+	follow   func()
+	link     func() (hosting.Link, bool)
+	openLink func(hosting.Link)
+	now      time.Time
 }
 
 // graphRow is a commit (CommitRow): its lanes, the work trees at it, its
@@ -497,6 +508,13 @@ func graphRow(c *nodev1.Commit, r git.GraphRow, remotes map[string]bool, o graph
 			return false
 		})
 	el.Children(func() {
+		// The commit's page on its platform, while there is one.
+		ui.Show(func() bool { o.follow(); _, ok := o.link(); return ok }, func() {
+			menu.Context(el, 208, func(m *ui.MenuParts) {
+				link, _ := o.link()
+				menu.Web.Item(m, icon.ExternalLink, hosting.CommitWords(link)).OnClick(func() { o.openLink(link) })
+			})
+		})
 		var lanes ui.Element
 		lanes = ui.Box().Style(noShrink, s.Height(rowHeight), s.Width(func() s.Length { return s.Px(float32((o.columns()-1)*laneWidth + lanePad*2)) })).
 			Draw(func(p *ui.Painter, box ui.Rect) { drawLanes(p, box, r, o.head()) })

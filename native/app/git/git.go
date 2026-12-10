@@ -52,6 +52,9 @@ type Tree struct {
 	// Remote is the remote operation of the work tree under way, "" when none:
 	// the node runs one per repository, so views offer no second.
 	Remote *ui.Signal[RemoteOp]
+	// Hosting is what the node says of the remotes (hosting.go), nil until it
+	// answered, and for a node that cannot say.
+	Hosting *ui.Signal[*nodev1.GetGitHostingResponse]
 
 	g   *Git
 	key Key
@@ -66,6 +69,10 @@ type Tree struct {
 	stopSettle func()
 	// dead trees were dropped by a reset of the model; nothing is fetched for them.
 	dead bool
+	// hostedFor is where the work tree stood when Hosting was asked for, and
+	// noHosting says the node has no call for it (hosting.go).
+	hostedFor string
+	noHosting bool
 }
 
 // user is a view watching a tree.
@@ -129,6 +136,7 @@ func newTree(g *Git, key Key) *Tree {
 		Error:   ui.NewSignal(""),
 		Fetched: ui.NewSignal(0),
 		Remote:  ui.NewSignal(RemoteOp("")),
+		Hosting: ui.NewSignalFunc[*nodev1.GetGitHostingResponse](nil, func(a, b *nodev1.GetGitHostingResponse) bool { return a == b }),
 	}
 }
 
@@ -301,6 +309,7 @@ func (t *Tree) put(next *nodev1.GitStatus, fetched bool, errText string) {
 	t.Error.Set(errText)
 	if fetched {
 		t.Fetched.Set(t.Fetched.Peek() + 1)
+		t.g.loadHosting(t, next)
 	}
 }
 

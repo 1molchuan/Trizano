@@ -15,6 +15,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/picture"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/toast"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
@@ -59,8 +60,8 @@ const (
 )
 
 var (
-	// Rendered Markdown: centered, at most 720 wide, p-4.
-	mdBox = s.Of(s.MaxWidth(720), s.AlignSelf(s.Center), s.Width(s.Fill), s.Padding(16))
+	// Rendered Markdown: centered, p-4; its widest is the setting's (mdWidth).
+	mdBox = s.Of(s.AlignSelf(s.Center), s.Width(s.Fill), s.Padding(16))
 	// An image fitted into the pane: p-3, centered.
 	imageBox = s.Of(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(12), s.Cursor(s.CursorZoomIn))
 )
@@ -265,7 +266,11 @@ func (pn *pane) held(path string) *nodev1.ReadExternalFileResponse { return pn.f
 
 // textView shows a text: Markdown rendered, or numbered lines.
 func (pn *pane) textView(path string, source func() bool, text func() string, resolve func(ref string, download bool) string, openLink func(from, ref string, line int)) {
-	ui.DynamicOn(func() bool { return icon.IsMarkdown(path) && !source() }, func(rendered bool) {
+	// Its check boxes are the file's to change, which a file outside the
+	// workspace or one under review is not.
+	tasks := func() bool { return !IsExternal(path) && pn.reviewFiles.Get()[path] == nil }
+	ui.DynamicOn(func() [2]bool { return [2]bool{icon.IsMarkdown(path) && !source(), tasks()} }, func(form [2]bool) {
+		rendered, tasks := form[0], form[1]
 		if !rendered {
 			editor.Preview(path, text, func() editor.Reveal { return pn.reveal.Get() })
 			return
@@ -276,6 +281,9 @@ func (pn *pane) textView(path string, source func() bool, text func() string, re
 			Media:    resolve, App: pn.p.M, Act: pn.p.Act,
 			Scroll: func(to func(string) bool) { shown.ScrollTo = to },
 		}
+		if tasks {
+			opts.OnTask = func(line int, checked bool) { pn.setTask(path, line, checked) }
+		}
 		ui.Watch(func() int { return 0 }, func(int, int) { pn.rendered.Set(shown) })
 		ui.OnCleanup(func() {
 			if pn.rendered.Peek() == shown {
@@ -283,7 +291,7 @@ func (pn *pane) textView(path string, source func() bool, text func() string, re
 			}
 		})
 		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(mdBox).Children(func() { markdown.View(text, opts) })
+			ui.Column().Style(mdBox, s.Dynamic(pn.mdWidth)).Children(func() { markdown.View(text, opts) })
 		})
 	})
 }
@@ -310,5 +318,23 @@ func (pn *pane) imageView(src func() string, name, download string) {
 				ui.Image(func() ui.ImageSource { return loaded.Get().Source }).Fit(ui.Contain).Style(s.MaxWidth(s.Percent(100)), s.MaxHeight(s.Percent(100))).Label(name)
 			})
 		})
+	})
+}
+
+// mdWidth is the widest a Markdown preview is: the setting's, none for 0.
+func (pn *pane) mdWidth() s.Attr {
+	if w := pn.set.IDEMarkdownWidth.Get(); w > 0 {
+		return s.MaxWidth(float32(w))
+	}
+	return s.Of()
+}
+
+// setTask puts a task of the open Markdown file, the box on line, as asked:
+// an edit of the file's buffer, unsaved like one typed.
+func (pn *pane) setTask(path string, line int, checked bool) {
+	pn.ed.SetTask(pn.node, pn.p.Workspace.Peek().GetName(), pn.wsKey, path, line, checked, func(err error) {
+		if err != nil {
+			toast.Show(pn.c, toast.Toast{Title: "无法更新任务", Description: toast.Message(err), Tone: toast.Error})
+		}
 	})
 }

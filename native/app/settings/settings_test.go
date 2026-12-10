@@ -32,7 +32,7 @@ func local(st *store.Store) string {
 
 // defaults is every setting with the default of lib/settings.ts, as JSON; but
 // editorBlame, editorChangeMarks, editorLanguageServices, editorParameterHints, formatOnSave, ideCloseUnsaved,
-// ideConfirmFileDelete, idePreviewImageSide, keybindings and the editor's display
+// ideConfirmFileDelete, idePreviewImageSide, terminalFollowTitle, ideMarkdownWidth, keybindings and the editor's display
 // settings (editorLineNumbers to editorNewFileEOL, trimOnSave, finalNewlineOnSave),
 // which the web has not.
 var defaults = map[string]string{
@@ -42,14 +42,14 @@ var defaults = map[string]string{
 	"timeFormat": `"system"`, "chatWidth": `"comfortable"`, "uiFontSize": `14`, "codeFontSize": `13`,
 	"codeFontFamily": `""`, "codeWrap": `false`, "sendShortcut": `"enter"`, "showReasoning": `true`,
 	"expandWorkGroups": `false`, "terminalFontSize": `13`, "terminalFontFamily": `""`, "terminalCursorStyle": `"block"`,
-	"terminalCursorBlink": `true`, "terminalScrollback": `5000`, "diffLayout": `"unified"`, "diffIgnoreWhitespace": `false`,
+	"terminalCursorBlink": `true`, "terminalScrollback": `5000`, "terminalFollowTitle": `false`, "diffLayout": `"unified"`, "diffIgnoreWhitespace": `false`,
 	"diffWordDiff": `true`, "diffCollapsed": `false`, "editorTabSize": `2`, "editorInsertSpaces": `true`,
 	"editorMinimap": `false`, "editorStickyScroll": `true`, "editorBlame": `true`, "editorChangeMarks": `true`, "editorLanguageServices": `true`, "editorSnippets": `true`, "editorParameterHints": `true`, "formatOnSave": `false`, "editorVim": `false`,
 	"editorLineNumbers": `"on"`, "editorWhitespace": `"selection"`, "editorCursorShape": `"line"`, "editorRuler": `0`, "editorWrapColumn": `0`,
 	"editorScrollPastEnd": `false`, "editorIndentGuides": `true`, "editorDetectIndent": `true`, "editorNewFileEOL": `"\n"`,
 	"trimOnSave": `false`, "finalNewlineOnSave": `false`, "ideActivityBarLocation": `"top"`, "ideSideBarLocation": `"left"`,
 	"ideStatusBarVisible": `true`, "ideMenuBarVisibility": `"classic"`, "ideAuxDefaultVisible": `true`,
-	"idePanelDefaultVisible": `false`, "ideCloseUnsaved": `"ask"`, "ideConfirmFileDelete": `true`, "idePreviewImageSide": `4096`, "editor": `"vscode"`, "editorHosts": `{}`,
+	"idePanelDefaultVisible": `false`, "ideCloseUnsaved": `"ask"`, "ideConfirmFileDelete": `true`, "idePreviewImageSide": `4096`, "ideMarkdownWidth": `720`, "editor": `"vscode"`, "editorHosts": `{}`,
 	"keybindings": `[]`,
 }
 
