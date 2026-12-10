@@ -142,7 +142,10 @@ func (m *Manager) Rename(ctx context.Context, req *nodev1.RenameRequest) (*nodev
 		r.applying = nil
 		return nil
 	})
-	if err != nil {
+	switch {
+	case err == errFileOps:
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "这次重命名要新建、改名或删除文件，Trizano 暂不支持")
+	case err != nil:
 		return nil, err
 	}
 	return &nodev1.RenameResponse{Edits: ap.res.Edits, Written: ap.res.Written, Skipped: ap.res.Skipped}, nil
