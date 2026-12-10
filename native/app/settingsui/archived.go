@@ -46,30 +46,16 @@ func archived(p *page) {
 		})
 		return out
 	}, slices.Equal)
-	// MyGo lays a list as high as its rows out again in a dialog neither as
-	// its first rows are measured nor as rows come or go; a change of its
-	// least height, by a sixty-fourth of a DIP, does: once it is laid out,
-	// and as its rows come or go.
-	nudge := ui.NewSignal(0)
-	bump := func() { nudge.Set(nudge.Peek() + 1) }
-	ui.Watch(func() int { return len(list.Get()) }, func(int, int) { bump() })
 	p.block("archived", func() string { return "归档的会话" }, "", nil, func() {
 		ui.Show(func() bool { return len(list.Get()) == 0 }, func() { empty("没有归档的会话") }, func() {
-			el := ui.List(list, func(a archivedSession) *state.Session { return a.se }, func(a archivedSession, r ui.ListRow) {
+			ui.List(list, func(a archivedSession) *state.Session { return a.se }, func(a archivedSession, r ui.ListRow) {
 				p.archivedRow(a.n, a.se).Style(s.Dynamic(func() s.Attr {
 					if r.Index() > 0 {
 						return ruleAbove
 					}
 					return none
 				}))
-			}).MadeWhileShown(func(archivedSession) bool { return true }).EstimatedRowHeight(archivedRowHeight).Label("归档的会话").
-				Style(s.MinHeight(func() s.Length { return s.Px(float32(nudge.Get()%2) / 64) }))
-			size := el.Size()
-			ui.Watch(func() bool { return size.Get().Height > 0 }, func(laid, _ bool) {
-				if laid {
-					bump()
-				}
-			})
+			}).MadeWhileShown(func(archivedSession) bool { return true }).EstimatedRowHeight(archivedRowHeight).Label("归档的会话")
 		})
 	})
 }
