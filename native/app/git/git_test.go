@@ -26,6 +26,10 @@ type harness struct {
 	switches []*nodev1.SwitchBranchRequest
 	switched *nodev1.GitStatus
 	refused  error
+	// hosted is what the node tells of its remotes, nil for a node that has
+	// not the call; hostings are the calls.
+	hosted   *nodev1.GetGitHostingResponse
+	hostings []*nodev1.GetGitHostingRequest
 	event    func(node string, ev *nodev1.Event)
 }
 
@@ -85,6 +89,14 @@ func (g gitClient) GetGitStatus(_ context.Context, req *nodev1.GetGitStatusReque
 func (g gitClient) SwitchBranch(_ context.Context, req *nodev1.SwitchBranchRequest) (*nodev1.SwitchBranchResponse, error) {
 	g.h.switches = append(g.h.switches, req)
 	return &nodev1.SwitchBranchResponse{Status: g.h.switched}, g.h.refused
+}
+
+func (g gitClient) GetGitHosting(_ context.Context, req *nodev1.GetGitHostingRequest) (*nodev1.GetGitHostingResponse, error) {
+	g.h.hostings = append(g.h.hostings, req)
+	if g.h.hosted == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, "unknown method GetGitHosting")
+	}
+	return g.h.hosted, nil
 }
 
 // ReadGitFile answers as a node of an earlier version, which has not the call.
@@ -290,5 +302,50 @@ func TestSharedWatching(t *testing.T) {
 		// What the old views ask goes nowhere.
 		old.Refresh()
 		same(t, r.requests(), 1)
+	})
+}
+
+func TestHosting(t *testing.T) {
+	github := &nodev1.GetGitHostingResponse{
+		HeadSha: "0123456789012345678901234567890123456789", Remotes: []*nodev1.GitRemote{{Name: "origin", Url: "git@github.com:acme/app.git", DefaultBranch: "main"}},
+	}
+
+	t.Run("is asked for when the work tree stands elsewhere, not as it is fetched again", func(t *testing.T) {
+		r := newRig(false)
+		r.hosted = github
+		r.flush()
+		tree := r.trees[0]
+		same(t, len(r.hostings), 1)
+		same(t, r.hostings[0].GetWorkspace(), "workspaces/w")
+		if link, ok := tree.FileLink("a.go", 2, 3); !ok || link.URL != "https://github.com/acme/app/blob/main/a.go#L2-L3" {
+			t.Fatalf("link %+v %v", link, ok)
+		}
+		tree.Refresh()
+		r.flush()
+		same(t, len(r.hostings), 1)
+		r.branch = "topic"
+		tree.Refresh()
+		r.flush()
+		same(t, len(r.hostings), 2)
+		if link, ok := tree.FileLink("a.go", 0, 0); !ok || link.URL != "https://github.com/acme/app/blob/topic/a.go" {
+			t.Fatalf("link %+v %v", link, ok)
+		}
+	})
+
+	t.Run("a node that has not the call is not asked again, and nothing is said", func(t *testing.T) {
+		r := newRig(false)
+		r.flush()
+		tree := r.trees[0]
+		same(t, len(r.hostings), 1)
+		if tree.Hosting.Peek() != nil || r.m.Failure.Peek() != nil {
+			t.Fatalf("hosting %v, failure %v", tree.Hosting.Peek(), r.m.Failure.Peek())
+		}
+		if _, ok := tree.FileLink("a.go", 0, 0); ok {
+			t.Error("a link without remotes")
+		}
+		r.branch = "topic"
+		tree.Refresh()
+		r.flush()
+		same(t, len(r.hostings), 1)
 	})
 }
