@@ -146,6 +146,8 @@ type bench struct {
 	rev       *ui.Signal[uint64]
 	line      *ui.Signal[editor.Reveal]
 	log       []string
+	// subs are the submenus of the context menu last taken (hosting_test.go).
+	subs map[string][]string
 }
 
 func (b *bench) said(format string, args ...any) { b.log = append(b.log, fmt.Sprintf(format, args...)) }
@@ -204,6 +206,8 @@ func (b *bench) tab(path string) editor.Tab {
 		OnUserEdit: func() { b.said("edit") },
 		OnClose:    func() { b.said("close") },
 		OnCursor:   func(line, col int) { b.said("cursor %d:%d", line, col) },
+		OnCopyPath: func(relative bool) { b.said("copy path %v", relative) },
+		OnReveal:   func() { b.said("reveal") },
 	}
 }
 
