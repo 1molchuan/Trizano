@@ -14,7 +14,7 @@ DESKTOP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 VERSION="${VERSION:-$(sed -nE 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$DESKTOP_DIR/mygo.json" | head -n 1)}"
 VERSION="${VERSION#v}"
-MYGO_VERSION="${MYGO_VERSION:-v1.0.0-beta.6}"
+MYGO_VERSION="${MYGO_VERSION:-v1.0.0-beta.10}"
 
 ROOT_DIR="$(cd "$DESKTOP_DIR/.." && pwd)"
 test -f "$ROOT_DIR/server/hub/webui/dist/native/index.html" || { echo "build.sh: run 'make native-web' first" >&2; exit 1; }

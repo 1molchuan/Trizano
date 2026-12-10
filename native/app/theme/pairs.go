@@ -16,7 +16,7 @@ import (
 // is set again, which repaints it all: a color of a pair is resolved as it
 // paints, not kept by the style that holds it.
 //
-// adaptive is style's variable of that name, as of v1.0.0-beta.6; TestDynamic
+// adaptive is style's variable of that name, as of v1.0.0-beta.10; TestDynamic
 // checks the layout still holds.
 //
 //go:linkname adaptive github.com/egoist/mygo/style.adaptive
