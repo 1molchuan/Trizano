@@ -43,8 +43,8 @@ func TestEveryDeviceSettingHasARow(t *testing.T) {
 	// the file, whether deleting a file asks, the longest side of an image
 	// looked at large, the user's shortcuts, whether the completions offer
 	// snippets and the Vim mode, which it has not.
-	if n != 52 {
-		t.Errorf("%d device settings, want 52", n)
+	if n != 53 {
+		t.Errorf("%d device settings, want 53", n)
 	}
 }
 

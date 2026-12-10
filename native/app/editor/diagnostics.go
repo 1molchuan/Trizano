@@ -48,8 +48,11 @@ type session struct {
 	docs *ui.Signal[bool]
 	// focus gives the editor the keyboard.
 	focus func()
-	// acts are its code actions (codeactions.go).
-	acts *fixes
+	// acts are its code actions (codeactions.go), ren its renaming
+	// (rename.go), hints its signatures (signature.go).
+	acts  *fixes
+	ren   *renaming
+	hints *hinting
 }
 
 // errStale is a question about a text the buffer has moved on from, which a
@@ -128,6 +131,8 @@ func (ls *session) ask(version uint64, call func(ctx context.Context, doc *nodev
 func (ls *session) mount() {
 	ls.diagnostics(ls.v.ends)
 	ls.codeActions()
+	ls.renames()
+	ls.signatures()
 	st := ls.st
 	ui.Watch(func() bool {
 		s := ls.status()
@@ -142,9 +147,13 @@ func (ls *session) mount() {
 }
 
 // contextMenu adds the language service's items to the editor's own, after
-// its "转到定义": the hover of the word at the caret, and the completions.
+// its "转到定义": the places of the symbol at the caret, renaming it, its
+// hover, and the completions.
 func contextMenu(st *editor.State, ls *session) {
 	st.ContextMenu = func(m *ui.Menu) {
+		if ls != nil {
+			ls.placeItems(m)
+		}
 		if ls != nil && ls.answers(func(s *nodev1.LanguageServerStatus) bool { return s.GetHover() }) {
 			m.Item("显示悬停").OnClick(func() { st.Run(editor.ShowHover) })
 		}

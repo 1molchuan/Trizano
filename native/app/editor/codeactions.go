@@ -384,16 +384,7 @@ func (a *fixes) apply(list *nodev1.CodeActionsResponse, i int, at uint64) {
 			ls.failed(err, true)
 			return
 		}
-		skipped := ls.v.p.land(ls.e.WsKey, res.GetEdits())
-		skipped = append(skipped, res.GetSkipped()...)
-		others := len(res.GetWritten())
-		for _, e := range res.GetEdits() {
-			if e.GetPath() != ls.e.Path && !slices.ContainsFunc(skipped, func(k *nodev1.SkippedEdit) bool { return k.GetPath() == e.GetPath() }) {
-				others++
-			}
-		}
-		tellLanded(ls.v.c, others, skipped)
-		ls.focus()
+		ls.landAll(res.GetEdits(), res.GetWritten(), res.GetSkipped())
 	})
 }
 

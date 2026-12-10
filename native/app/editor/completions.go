@@ -162,12 +162,14 @@ func (ls *session) resolve(l *shownList, i int, then func(resolution)) {
 	})
 }
 
-// menuKey takes the keys of the list of the server's completions: the keys
+// menuKey takes the keys of the parameter hints (signature.go), then those
+// of the list of the server's completions: the keys
 // of 触发补全 (Ctrl+Space) show the documentation of the one chosen, or hide
 // it, as VS Code's; Enter and Tab insert it (accept), with Shift up to the
 // end of the word.
 func (ls *session) menuKey(k ui.KeyEvent) bool {
 	switch {
+	case ls.hints.key(k):
 	case ls.menu == nil || len(ls.menu.Items()) == 0:
 		return false
 	case keys.Matches(k, "editor.showCompletions"):

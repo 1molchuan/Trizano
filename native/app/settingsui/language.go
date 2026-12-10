@@ -65,10 +65,12 @@ func (p *page) languageServices() {
 			}
 	}
 	p.foldSection(foldSection{id: "ide-language", title: "语言服务", desc: "诊断、补全和跳转定义，以及语言服务器的数量和内存",
-		rows:   []string{"editor-language-services", "language-server-count", "language-server-memory", "language-services"},
+		rows:   []string{"editor-language-services", "editor-parameter-hints", "language-server-count", "language-server-memory", "language-services"},
 		action: func() { p.personalize("语言服务", open, func() int { return both.personal(p) }) }, body: func() {
 			p.switchRow("editor-language-services", "启用语言服务", "IDE 打开工作区时，请机器上的语言服务器检查问题、显示悬停说明、跳到定义和补全代码。关掉后这台设备不再请求，机器上也不会为它启动语言服务器。",
 				p.set.EditorLanguageServices)
+			p.switchRow("editor-parameter-hints", "输入时显示参数提示", "输入左括号或逗号时，在当前行上方显示函数的参数和说明。",
+				p.set.EditorParameterHints)
 			ui.Show(func() bool { return len(p.settled()) > 0 }, func() {
 				countRow, memoryRow := controls("", count.common, count.setAll, memory.common, memory.setAll)
 				p.row(row{id: "language-server-count", title: "同时运行的语言服务器数", desc: "每台机器上同时运行的语言服务器最多几个；满了先停掉最久没用的。", control: countRow})

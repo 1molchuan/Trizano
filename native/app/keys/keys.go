@@ -94,6 +94,14 @@ const (
 	EditorQuickFix        Command = "editor.quickFix"
 	EditorOrganizeImports Command = "editor.organizeImports"
 	EditorFixAll          Command = "editor.fixAll"
+	// Renaming, the places of a symbol, the parameter hints and formatting
+	// the selection, by the file's server, which the IDE handles.
+	EditorRename         Command = "editor.rename"
+	GoReferences         Command = "go.references"
+	GoImplementations    Command = "go.implementations"
+	GoTypeDefinition     Command = "go.typeDefinition"
+	EditorParameterHints Command = "editor.parameterHints"
+	FormatSelection      Command = "edit.formatSelection"
 )
 
 // When is where a shortcut works: anywhere, outside a terminal, in one, or
@@ -171,6 +179,12 @@ var Bindings = []Binding{
 	{EditorQuickFix, "mod+.", "快速修复…", "编辑", InEditor},
 	{EditorOrganizeImports, "shift+alt+o", "整理 import", "编辑", InEditor},
 	{EditorFixAll, "", "修复全部可自动修复的问题", "编辑", InEditor},
+	{EditorRename, "f2", "重命名符号", "编辑", InEditor},
+	{GoReferences, "shift+f12", "转到引用", "转到", InEditor},
+	{GoImplementations, "mod+f12", "转到实现", "转到", InEditor},
+	{GoTypeDefinition, "", "转到类型定义", "转到", InEditor},
+	{EditorParameterHints, "mod+shift+space", "触发参数提示", "编辑", InEditor},
+	{FormatSelection, "", "格式化选区", "编辑", InEditor},
 }
 
 // mac is a Mac, where mod is Command: the desktop's, or a browser's there.

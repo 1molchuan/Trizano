@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -29,6 +30,11 @@ import (
 // undo that changes only the lines that differ, so the caret and the scroll
 // stay where they were. The text is the buffer's, saved or not; a buffer
 // edited while the node worked keeps what was typed, and the result is let go.
+//
+// The file's language server formats it instead (LanguageService.Formatting)
+// when the node's settings say "lsp" for the file, or when no formatter the
+// node has for it is installed and the server formats; its edits come as
+// one step of undo too. "用…格式化" lists it as 语言服务器（名字）.
 
 // saveWait is how long saving waits for the formatter before it writes the
 // file as it is: a save is a keystroke, which should not hang on a tool that
@@ -38,6 +44,10 @@ const saveWait = 3 * time.Second
 // errEdited is why a result was let go: the buffer changed while the node
 // formatted it.
 var errEdited = errors.New("文档在格式化时被改动，已放弃这次格式化的结果")
+
+// byServer names the file's language server among the formatters, as the
+// node's settings do.
+const byServer = "lsp"
 
 // formatHost is a window's formatting: the question of which formatter to use,
 // and what saving has already told, which it does not tell again.
@@ -95,6 +105,98 @@ func (e *Entry) indentNow(set *settings.Settings) indentation {
 // unless that is 0, and puts the result in the buffer. done is told which
 // formatter ran, and what went wrong, errEdited for a result let go.
 func (p *Models) formatText(e *Entry, name string, wait time.Duration, done func(used string, err error)) {
+	switch {
+	case name == byServer:
+		p.formatByServer(e, nil, wait, done)
+		return
+	case name == "" && serverFormats(e, false):
+		// Which one formats it: the settings' choice, else the server when
+		// no formatter of the node's is installed.
+		var res *nodev1.ListFormattersResponse
+		p.scope.Do(func(ctx context.Context) (err error) {
+			res, err = p.act.Node(e.Node).Format.ListFormatters(ctx, &nodev1.ListFormattersRequest{Workspace: e.Workspace, Path: e.Path})
+			return err
+		}, func(err error) {
+			switch {
+			case err != nil:
+				done("", err)
+			case res.GetConfigured() == byServer || res.GetConfigured() == "" && !slices.ContainsFunc(res.GetFormatters(), (*nodev1.FormatterInfo).GetInstalled):
+				p.formatByServer(e, nil, wait, done)
+			default:
+				p.formatByNode(e, "", wait, done)
+			}
+		})
+		return
+	}
+	p.formatByNode(e, name, wait, done)
+}
+
+// serverFormats says the file's language server formats it, or its ranges.
+func serverFormats(e *Entry, ranges bool) bool {
+	if e.doc == nil {
+		return false
+	}
+	st := ui.Untrack(e.doc.Status)
+	call, can := "Formatting", st.GetFormatting()
+	if ranges {
+		call, can = "RangeFormatting", st.GetRangeFormatting()
+	}
+	return can && !ui.Untrack(func() bool { return e.doc.Space().Lacks(call) })
+}
+
+// formatByServer has the file's language server format the buffer's text, or
+// the range r of it (offsets of the buffer's text now), waiting no longer
+// than wait unless that is 0, and makes its edits in the buffer as one.
+func (p *Models) formatByServer(e *Entry, r *[2]int, wait time.Duration, done func(used string, err error)) {
+	ind := e.indentNow(p.fmt.set)
+	var edits []*nodev1.TextEdit
+	var at editor.Snapshot
+	over := false
+	stop := e.doc.Ask(p.scope, func(ctx context.Context, doc *nodev1.DocumentRef, node int64, snap editor.Snapshot) error {
+		at = snap
+		if r == nil {
+			res, err := e.doc.Space().Client().Formatting(ctx, &nodev1.FormattingRequest{Doc: doc, Version: node, TabSize: int32(ind.tabSize), InsertSpaces: ind.spaces})
+			edits = res.GetEdits()
+			return err
+		}
+		res, err := e.doc.Space().Client().RangeFormatting(ctx, &nodev1.RangeFormattingRequest{Doc: doc, Version: node, TabSize: int32(ind.tabSize), InsertSpaces: ind.spaces,
+			Range: &nodev1.Range{Start: positionAt(snap, r[0]), End: positionAt(snap, r[1])}})
+		edits = res.GetEdits()
+		return err
+	}, func(err error) {
+		if over {
+			return
+		}
+		over = true
+		switch {
+		case err != nil:
+		case p.entries[modelKey(e.WsKey, e.Path)] != e || e.Buffer.Version() != at.Version():
+			err = errEdited
+		case len(edits) > 0:
+			out := make([]editor.Edit, len(edits))
+			for i, t := range edits {
+				out[i] = editor.Edit{Start: offsetOf(at, t.GetRange().GetStart()), End: offsetOf(at, t.GetRange().GetEnd()), Text: t.GetText()}
+			}
+			e.Buffer.Edit(out...)
+			p.refresh(e)
+		}
+		done(byServer, err)
+	})
+	if wait > 0 {
+		// The text goes to the node first, which the wait takes in too.
+		p.fmt.c.After(wait, func() {
+			if !over {
+				over = true
+				stop()
+				done(byServer, connect.Errorf(connect.CodeDeadlineExceeded, "语言服务器超过 %d 秒没有格式化完", int(wait/time.Second)))
+			}
+		})
+	}
+}
+
+// formatByNode has the node format the buffer's text with the formatter
+// name, or the one it has for the file when name is "", as formatText.
+func (p *Models) formatByNode(e *Entry, name string, wait time.Duration, done func(used string, err error)) {
 	ind := e.indentNow(p.fmt.set)
 	req := &nodev1.FormatFileRequest{Workspace: e.Workspace, Path: e.Path, Text: e.Buffer.String(), TabSize: int32(ind.tabSize), InsertSpaces: ind.spaces, Formatter: name}
 	was := e.Buffer.Version()
@@ -142,6 +244,12 @@ func (p *Models) FormatWith(wsKey, path string) {
 		res, err = p.act.Node(e.Node).Format.ListFormatters(ctx, &nodev1.ListFormattersRequest{Workspace: e.Workspace, Path: e.Path})
 		return err
 	}, func(err error) {
+		if err == nil && serverFormats(e, false) {
+			// The file's server, listed as the formatters are.
+			name := ui.Untrack(e.doc.Status).GetName()
+			res.Formatters = append(res.Formatters, &nodev1.FormatterInfo{Name: byServer, Title: "语言服务器（" + name + "）", Program: name,
+				Installed: true, Selected: res.GetConfigured() == byServer})
+		}
 		switch {
 		case err != nil:
 			p.fmt.say(err)
@@ -393,5 +501,21 @@ func (v *view) formatMenu(st *editor.State) {
 			it.Shortcut(mods, key)
 		}
 		m.Item("用…格式化…").OnClick(func() { v.format(true) })
+		if v.lang != nil && v.lang.selected() && serverFormats(v.entryOrNil(), true) {
+			m.Item("格式化选区").OnClick(v.lang.formatSelection)
+		}
 	}
+}
+
+// selected says the editor has a selection.
+func (ls *session) selected() bool {
+	sel := ls.st.Selection()
+	return sel.Anchor != sel.Head
+}
+
+// formatSelection has the file's server format the lines of the selection.
+func (ls *session) formatSelection() {
+	sel := ls.st.Selection()
+	r := [2]int{min(sel.Anchor, sel.Head), max(sel.Anchor, sel.Head)}
+	ls.v.p.formatByServer(ls.e, &r, 0, func(_ string, err error) { ls.v.p.fmt.say(err) })
 }
