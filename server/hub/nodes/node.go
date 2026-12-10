@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
-	"connectrpc.com/connect/v2/connecthttp"
 	"golang.org/x/net/http2"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -238,7 +237,7 @@ func (n *Node) connect(ctx context.Context) error {
 		return err
 	}
 	defer cc.Close()
-	client := connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: cc}, "http://node"))
+	client := NewClient(cc)
 	system := nodev1connect.NewSystemServiceClient(client)
 
 	res, err := system.GetInfo(ctx, &nodev1.GetInfoRequest{})
