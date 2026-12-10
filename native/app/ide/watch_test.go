@@ -102,3 +102,28 @@ func TestCheckRefreshesBranchCountAndMarks(t *testing.T) {
 		t.Fatal("the marks were not read again")
 	}
 }
+
+// TestBackToTheEditorFromTheTerminalChecks: the keyboard going from the
+// terminal panel back to the editor checks the files shown, once.
+func TestBackToTheEditorFromTheTerminalChecks(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.openProject()
+	r.ps.ShowFile(trizanoWs, "src/main.go", 0)
+	// The explorer's row of the file has the editor's label too.
+	r.lay.Sidebar.Set(false)
+	r.lay.Panel.Set(true)
+	r.settle()
+	focus := func(label string) {
+		t.Helper()
+		if err := r.tt.Focus(label); err != nil {
+			t.Fatalf("%v: %q", err, r.tt.Texts())
+		}
+		r.settle()
+	}
+	focus("收起面板")
+	fixture.ClearFileCalls(r.act)
+	focus("src/main.go")
+	if c := fixture.FileCalls(r.act); !slices.Equal(c, []string{"StatFiles src/main.go"}) {
+		t.Fatalf("asked %q", c)
+	}
+}

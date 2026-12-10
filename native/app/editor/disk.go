@@ -20,7 +20,9 @@ import (
 // its text, one with unsaved edits a conflict, a file gone DiskDeleted. The
 // count goes up as an agent's tool call changed the file (Changed), and as a
 // check found it other on disk than shown (StatFiles): as the window comes
-// back, and as a view of a file already open is shown again (view.load).
+// back, as a view of a file already open is shown again (view.load), as the
+// keyboard goes back from the IDE's terminals to its editor (Check), and as
+// a command typed in a workspace's terminal ended (CommandEnded).
 
 // showing is a file the window's views show now.
 type showing struct {
@@ -99,20 +101,37 @@ func (p *Models) followWindow(c *ui.Context) {
 	first := true
 	ui.Watch(func() bool { return active.Get() && !hidden.Get() }, func(back, _ bool) {
 		if back && !first {
-			p.checkShown()
+			// The window coming back fetches the git status itself (git.Watch).
+			p.checkShown("", func(node, workspace, wsKey string) { p.diskChanged(node, workspace, wsKey, false) })
 		}
 		first = false
 	})
 }
 
-// checkShown asks the nodes about the files shown that a view holds the SHA-256
-// of, one call for each workspace, and has those found other read again. A
-// node without StatFiles is left as it was.
-func (p *Models) checkShown() {
+// Check checks the files of a workspace shown against the disk; files found
+// changed have its git status and folders fetched again.
+func (p *Models) Check(wsKey string) {
+	p.checkShown(wsKey, func(node, workspace, wsKey string) { p.diskChanged(node, workspace, wsKey, true) })
+}
+
+// CommandEnded checks the files of a workspace shown against the disk, and
+// has its git status and folders fetched again whatever they say: a command
+// typed in one of its terminals ended, which may have switched the branch
+// or changed files not shown.
+func (p *Models) CommandEnded(node, workspace, wsKey string) {
+	p.diskChanged(node, workspace, wsKey, true)
+	p.checkShown(wsKey, func(string, string, string) {})
+}
+
+// checkShown asks the nodes about the files shown of the workspace of wsKey,
+// of every one for "", that a view holds the SHA-256 of, one call for each
+// workspace, and has those found other read again; found is told of each
+// workspace that had any. A node without StatFiles is left as it was.
+func (p *Models) checkShown(wsKey string, found func(node, workspace, wsKey string)) {
 	type group struct{ node, workspace, wsKey string }
 	groups := map[group][]*showing{}
 	for _, sh := range p.shown {
-		if sh.sha() != "" {
+		if sh.sha() != "" && (wsKey == "" || sh.wsKey == wsKey) {
 			g := group{sh.node, sh.workspace, sh.wsKey}
 			groups[g] = append(groups[g], sh)
 		}
@@ -134,16 +153,15 @@ func (p *Models) checkShown() {
 				p.m.Report(fmt.Errorf("核对打开的文件失败：%w", err))
 				return
 			}
-			found := false
+			other := false
 			for i, st := range res.GetFiles() {
 				if sh := list[i]; !st.GetExists() || st.GetSha256() != sh.sha() {
 					sh.rev.Set(sh.rev.Peek() + 1)
-					found = true
+					other = true
 				}
 			}
-			// The window coming back fetches the git status itself (git.Watch).
-			if found {
-				p.diskChanged(g.node, g.workspace, g.wsKey, false)
+			if other {
+				found(g.node, g.workspace, g.wsKey)
 			}
 		})
 	}

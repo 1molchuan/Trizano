@@ -54,6 +54,12 @@ const (
 	reset = "\x1bc"
 )
 
+// settleQuiet is how long the output stays still after a line was typed
+// before the command counts as done: 1 s, past the pauses of a command
+// that prints as it works, and soon enough to follow one that ends. Tests
+// make it shorter.
+var settleQuiet = time.Second
+
 // replayEnd goes through the emulator's input queue once a snapshot was
 // processed: the answers to the queries it replayed were queued before it.
 var replayEnd = []byte("\x00trizano-replay-end\x00")
@@ -110,6 +116,14 @@ type Conn struct {
 	bracketed bool
 	grace     *time.Timer
 
+	// settled is told as a line typed was followed by settleQuiet without
+	// output (settle): line says one waits, heard is when it was typed or
+	// output came after it, and quiet is the timer that looks.
+	settled func()
+	line    bool
+	heard   time.Time
+	quiet   *time.Timer
+
 	// What Read keeps between calls, on the emulator's reader goroutine:
 	// the rest of the frame being read, and what the last call returned.
 	rest      frame
@@ -140,10 +154,14 @@ type link struct {
 
 // New attaches to the terminal named once the first Resize tells the
 // screen's size, or after sizeWait at 80×24. status is told how the
-// connection stands, from a goroutine of its own.
-func New(name string, dial Dialer, status func(Status)) *Conn {
+// connection stands, from a goroutine of its own; settled, from another,
+// once each line typed (a carriage return, as Enter sends) was followed by
+// settleQuiet without output: the command it ran likely ended, or waits.
+// Output that goes on puts it off; output with no line typed before tells
+// it nothing.
+func New(name string, dial Dialer, status func(Status), settled func()) *Conn {
 	ctx, cancel := context.WithCancel(context.Background())
-	c := &Conn{dial: dial, name: name, status: status, ctx: ctx, cancel: cancel,
+	c := &Conn{dial: dial, name: name, status: status, settled: settled, ctx: ctx, cancel: cancel,
 		frames: make(chan frame, 16), sized: make(chan struct{}), ready: make(chan struct{})}
 	c.size.Cols, c.size.Rows = 80, 24
 	go c.loop()
@@ -263,6 +281,9 @@ func (c *Conn) attach() (end *Status, attached bool) {
 			f = frame{data: append([]byte(reset), k.Resync...), count: len(k.Resync), link: l, replay: true}
 		case *nodev1.AttachTerminalResponse_Output:
 			f = frame{data: k.Output, count: len(k.Output), link: l}
+			c.mu.Lock()
+			c.heard = time.Now()
+			c.mu.Unlock()
 		case *nodev1.AttachTerminalResponse_Exited:
 			// The exit is told on the screen, and nothing reattaches.
 			c.put(frame{data: fmt.Appendf(nil, "\r\n\x1b[2m[进程已退出，退出码 %d]\x1b[0m", k.Exited.ExitCode)})
@@ -431,7 +452,11 @@ func (c *Conn) Write(p []byte) (int, error) {
 	case c.replaying > 0 && IsTerminalResponse(p):
 		c.mu.Unlock()
 		return len(p), nil
-	case c.cur == nil:
+	}
+	if bytes.IndexByte(p, '\r') >= 0 {
+		c.typedLine()
+	}
+	if c.cur == nil {
 		c.waiting = append(c.waiting, bytes.Clone(p))
 		c.mu.Unlock()
 		return len(p), nil
@@ -440,6 +465,35 @@ func (c *Conn) Write(p []byte) (int, error) {
 	c.mu.Unlock()
 	l.ws.Write(c.ctx, websocket.MessageBinary, input(p))
 	return len(p), nil
+}
+
+// typedLine waits for the output to be still for settleQuiet, as a line was
+// typed. c.mu is held.
+func (c *Conn) typedLine() {
+	c.line, c.heard = true, time.Now()
+	if c.quiet == nil {
+		c.quiet = time.AfterFunc(settleQuiet, c.settle)
+		return
+	}
+	c.quiet.Reset(settleQuiet)
+}
+
+// settle tells settled once the output after the line typed was still for
+// settleQuiet, and looks again later while it was not.
+func (c *Conn) settle() {
+	c.mu.Lock()
+	if !c.line {
+		c.mu.Unlock()
+		return
+	}
+	if wait := settleQuiet - time.Since(c.heard); wait > 0 {
+		c.quiet.Reset(wait)
+		c.mu.Unlock()
+		return
+	}
+	c.line = false
+	c.mu.Unlock()
+	c.settled()
 }
 
 // Resize is told the screen's size by the emulator's view. The first one
@@ -478,5 +532,8 @@ func (c *Conn) Size() *nodev1.TerminalSize {
 // Close detaches for good.
 func (c *Conn) Close() error {
 	c.cancel()
+	c.mu.Lock()
+	c.line = false
+	c.mu.Unlock()
 	return nil
 }
