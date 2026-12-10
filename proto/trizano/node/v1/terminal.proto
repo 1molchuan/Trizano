@@ -51,6 +51,10 @@ message Terminal {
   // Opened in a session's terminal pane or the IDE panel, which list only
   // docked terminals; the sidebar lists the others.
   bool docked = 14;
+  // The title the running program set with OSC 0 or 2, control characters
+  // removed; empty when it set none or cleared it. Unlike title it is never
+  // kept across a node restart. Clients that do not know the field show title.
+  string program_title = 15;
 }
 
 // Shell is an available interactive shell probed on the node.
@@ -103,6 +107,11 @@ message CreateTerminalRequest {
   string shell = 8;
   // Opens the terminal docked: see Terminal.docked.
   bool docked = 9;
+  // The directory the shell starts in, relative to the workspace (or absolute
+  // under it); the workspace's own directory when empty. INVALID_ARGUMENT when
+  // it is no directory of the workspace, or when script is set. Old nodes
+  // ignore it and start in the workspace's directory.
+  string directory = 10;
 }
 
 message CreateTerminalResponse {

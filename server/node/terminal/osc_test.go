@@ -62,6 +62,28 @@ func TestOSCScanner(t *testing.T) {
 	}
 }
 
+func TestOSCTitle(t *testing.T) {
+	sc := newOSCScanner()
+	// A title split across chunks, ended by ST, beside other sequences.
+	if u := sc.Feed([]byte("\x1b]133;D\x07\x1b]0;user@ho")); u.hasTitle || !u.hasBusy {
+		t.Fatalf("partial title: %+v", u)
+	}
+	u := sc.Feed([]byte("st: ~/src\x1b\\\x1b]9;done\x07"))
+	if !u.hasTitle || u.title != "user@host: ~/src" || !u.hasAttention || u.reason != "done" {
+		t.Fatalf("OSC 0 beside OSC 9: %+v", u)
+	}
+	// OSC 2 with control characters, and a ";" inside the title.
+	u = sc.Feed([]byte("\x1b]2;a;b\x01c\x7f\xc2\x85d\x07"))
+	if !u.hasTitle || u.title != "a;bcd" {
+		t.Fatalf("OSC 2 with controls: %+v", u)
+	}
+	// An empty title clears it.
+	u = sc.Feed([]byte("\x1b]2;\x07"))
+	if !u.hasTitle || u.title != "" {
+		t.Fatalf("empty title: %+v", u)
+	}
+}
+
 func TestTmuxPersistenceAcrossRestart(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux not installed")
