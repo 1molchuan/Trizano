@@ -258,6 +258,14 @@ func (s gitService) ReadGitFile(ctx context.Context, req *nodev1.ReadGitFileRequ
 	return git.ReadFile(ctx, dir, req.Path, req.Rev)
 }
 
+func (s gitService) GetGitHosting(ctx context.Context, req *nodev1.GetGitHostingRequest) (*nodev1.GetGitHostingResponse, error) {
+	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
+	if err != nil {
+		return nil, err
+	}
+	return git.Hosting(ctx, dir)
+}
+
 func (s gitService) ListWorktrees(ctx context.Context, req *nodev1.ListWorktreesRequest) (*nodev1.ListWorktreesResponse, error) {
 	dir, err := s.resolveGitDir(ctx, req.Workspace, "")
 	if err != nil {

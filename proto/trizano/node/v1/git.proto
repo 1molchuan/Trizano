@@ -63,6 +63,9 @@ service GitService {
   // Puts files of a backup back. Fails with NOT_FOUND for a backup that is
   // gone (kept for NodeSettings.discard_backup_days).
   rpc RestoreDiscardBackup(RestoreDiscardBackupRequest) returns (RestoreDiscardBackupResponse);
+  // Where the work tree's remotes lie on the web, for links to a file, a
+  // commit or a new pull request. UNIMPLEMENTED on older nodes.
+  rpc GetGitHosting(GetGitHostingRequest) returns (GetGitHostingResponse);
 }
 
 message GitStatus {
@@ -523,4 +526,28 @@ message RestoreDiscardBackupResponse {
   // Paths left alone, each with the reason.
   repeated DiscardFileNote skipped = 2;
   GitStatus status = 3;
+}
+
+message GetGitHostingRequest {
+  string workspace = 1;
+  string worktree = 2;
+}
+
+message GetGitHostingResponse {
+  // Full commit of HEAD; empty before the first commit.
+  string head_sha = 1;
+  // The remotes of the repository; none when the workspace is no work tree.
+  repeated GitRemote remotes = 2;
+  // The remote the current branch's upstream lies on; empty without an
+  // upstream (GitStatus.upstream is "<this>/<branch>").
+  string upstream_remote = 3;
+}
+
+message GitRemote {
+  string name = 1;
+  // The fetch URL, with the user's url.*.insteadOf rewrites applied.
+  string url = 2;
+  // The branch the remote's HEAD points at, e.g. "main", as last fetched;
+  // main or master when the remote has no HEAD here and one of them; else empty.
+  string default_branch = 3;
 }

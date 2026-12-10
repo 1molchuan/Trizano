@@ -65,6 +65,8 @@ const (
 	// GitServiceRestoreDiscardBackupProcedure is the procedure name of the GitService's
 	// RestoreDiscardBackup RPC.
 	GitServiceRestoreDiscardBackupProcedure = "/trizano.node.v1.GitService/RestoreDiscardBackup"
+	// GitServiceGetGitHostingProcedure is the procedure name of the GitService's GetGitHosting RPC.
+	GitServiceGetGitHostingProcedure = "/trizano.node.v1.GitService/GetGitHosting"
 )
 
 var (
@@ -201,6 +203,13 @@ var (
 			Procedure:  GitServiceRestoreDiscardBackupProcedure,
 		}
 	})
+	gitServiceGetGitHostingSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("GetGitHosting"),
+			Procedure:  GitServiceGetGitHostingProcedure,
+		}
+	})
 )
 
 // GitServiceClient is a client for the trizano.node.v1.GitService service.
@@ -255,6 +264,9 @@ type GitServiceClient interface {
 	// Puts files of a backup back. Fails with NOT_FOUND for a backup that is
 	// gone (kept for NodeSettings.discard_backup_days).
 	RestoreDiscardBackup(context.Context, *v1.RestoreDiscardBackupRequest) (*v1.RestoreDiscardBackupResponse, error)
+	// Where the work tree's remotes lie on the web, for links to a file, a
+	// commit or a new pull request. UNIMPLEMENTED on older nodes.
+	GetGitHosting(context.Context, *v1.GetGitHostingRequest) (*v1.GetGitHostingResponse, error)
 }
 
 // NewGitServiceClient constructs a client for the trizano.node.v1.GitService service. Multiple
@@ -315,6 +327,9 @@ type GitServiceHandler interface {
 	// Puts files of a backup back. Fails with NOT_FOUND for a backup that is
 	// gone (kept for NodeSettings.discard_backup_days).
 	RestoreDiscardBackup(context.Context, *v1.RestoreDiscardBackupRequest) (*v1.RestoreDiscardBackupResponse, error)
+	// Where the work tree's remotes lie on the web, for links to a file, a
+	// commit or a new pull request. UNIMPLEMENTED on older nodes.
+	GetGitHosting(context.Context, *v1.GetGitHostingRequest) (*v1.GetGitHostingResponse, error)
 }
 
 // RegisterGitServiceHandler registers svc as the trizano.node.v1.GitService implementation on
@@ -341,6 +356,7 @@ func RegisterGitServiceHandler(server *connect.Server, svc GitServiceHandler) {
 		connect.Method{Spec: gitServiceReadGitFileSpec(), Handler: adapter.readGitFile},
 		connect.Method{Spec: gitServiceListDiscardBackupsSpec(), Handler: adapter.listDiscardBackups},
 		connect.Method{Spec: gitServiceRestoreDiscardBackupSpec(), Handler: adapter.restoreDiscardBackup},
+		connect.Method{Spec: gitServiceGetGitHostingSpec(), Handler: adapter.getGitHosting},
 	)
 }
 
@@ -421,6 +437,10 @@ func (UnimplementedGitServiceHandler) ListDiscardBackups(context.Context, *v1.Li
 
 func (UnimplementedGitServiceHandler) RestoreDiscardBackup(context.Context, *v1.RestoreDiscardBackupRequest) (*v1.RestoreDiscardBackupResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.RestoreDiscardBackup is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) GetGitHosting(context.Context, *v1.GetGitHostingRequest) (*v1.GetGitHostingResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.GetGitHosting is not implemented")
 }
 
 type gitServiceClient struct {
@@ -574,6 +594,14 @@ func (c *gitServiceClient) ListDiscardBackups(ctx context.Context, req *v1.ListD
 func (c *gitServiceClient) RestoreDiscardBackup(ctx context.Context, req *v1.RestoreDiscardBackupRequest) (*v1.RestoreDiscardBackupResponse, error) {
 	var res v1.RestoreDiscardBackupResponse
 	if err := c.client.CallUnary(ctx, gitServiceRestoreDiscardBackupSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) GetGitHosting(ctx context.Context, req *v1.GetGitHostingRequest) (*v1.GetGitHostingResponse, error) {
+	var res v1.GetGitHostingResponse
+	if err := c.client.CallUnary(ctx, gitServiceGetGitHostingSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -803,6 +831,18 @@ func (h gitServiceHandler) restoreDiscardBackup(ctx context.Context, _ connect.S
 		return err
 	}
 	res, err := h.svc.RestoreDiscardBackup(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) getGitHosting(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetGitHostingRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetGitHosting(ctx, &req)
 	if err != nil {
 		return err
 	}
