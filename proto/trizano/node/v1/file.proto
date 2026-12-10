@@ -26,6 +26,12 @@ service FileService {
   // Searches text files of a workspace for lines matching query. Binary files,
   // files over 1 MiB, and files git ignores are skipped.
   rpc SearchContent(SearchContentRequest) returns (SearchContentResponse);
+  // Searches as SearchContent does, but sends the matches as it finds them,
+  // sorted by path across the messages, and stops scanning once the caller
+  // cancels. Files up to 16 MiB are searched, and up to 20000 matches are
+  // sent when max_matches is 0. The last message has truncated set when more
+  // matches exist beyond max_matches.
+  rpc StreamSearchContent(StreamSearchContentRequest) returns (stream StreamSearchContentResponse);
   // Reads a file outside the workspaces, as for a plan or report an agent
   // wrote to ~/.claude/plans or /tmp. Where its symlinks lead must lie in a
   // workspace, a session's worktree or a directory agents write to
@@ -226,6 +232,21 @@ message SearchContentResponse {
   bool truncated = 2;
 }
 
+message StreamSearchContentRequest {
+  // What to search for, as SearchContent is asked, except for max_matches
+  // being 20000 when 0.
+  SearchContentRequest search = 1;
+}
+
+// StreamSearchContentResponse is what StreamSearchContent sends at a time.
+message StreamSearchContentResponse {
+  // Files with matches, in path order after those of the earlier messages.
+  repeated ContentMatchGroup files = 1;
+  // Set on the last message only: true when more matches exist beyond
+  // max_matches.
+  bool truncated = 2;
+}
+
 message ContentMatchGroup {
   string path = 1;
   repeated LineMatch matches = 2;
@@ -238,6 +259,11 @@ message LineMatch {
   string text = 2;
   // UTF-8 byte ranges [start, end) into text for each match on this line.
   repeated IntRange ranges = 3;
+  // A range's start plus this is its byte column in the whole line. Not 0
+  // when a long line was cut around its matches: text then has "…" in place
+  // of what was cut, and the ranges count it. 0 when text is the whole line,
+  // also from nodes that do not cut lines.
+  int32 text_offset = 4;
 }
 
 message IntRange {

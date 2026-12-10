@@ -34,6 +34,9 @@ const (
 	FileServiceSearchFilesProcedure = "/trizano.node.v1.FileService/SearchFiles"
 	// FileServiceSearchContentProcedure is the procedure name of the FileService's SearchContent RPC.
 	FileServiceSearchContentProcedure = "/trizano.node.v1.FileService/SearchContent"
+	// FileServiceStreamSearchContentProcedure is the procedure name of the FileService's
+	// StreamSearchContent RPC.
+	FileServiceStreamSearchContentProcedure = "/trizano.node.v1.FileService/StreamSearchContent"
 	// FileServiceReadExternalFileProcedure is the procedure name of the FileService's ReadExternalFile
 	// RPC.
 	FileServiceReadExternalFileProcedure = "/trizano.node.v1.FileService/ReadExternalFile"
@@ -92,6 +95,13 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_trizano_node_v1_file_proto.Services().ByName("FileService").Methods().ByName("SearchContent"),
 			Procedure:  FileServiceSearchContentProcedure,
+		}
+	})
+	fileServiceStreamSearchContentSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeServer,
+			Schema:     v1.File_trizano_node_v1_file_proto.Services().ByName("FileService").Methods().ByName("StreamSearchContent"),
+			Procedure:  FileServiceStreamSearchContentProcedure,
 		}
 	})
 	fileServiceReadExternalFileSpec = sync.OnceValue(func() connect.Spec {
@@ -180,6 +190,12 @@ type FileServiceClient interface {
 	// Searches text files of a workspace for lines matching query. Binary files,
 	// files over 1 MiB, and files git ignores are skipped.
 	SearchContent(context.Context, *v1.SearchContentRequest) (*v1.SearchContentResponse, error)
+	// Searches as SearchContent does, but sends the matches as it finds them,
+	// sorted by path across the messages, and stops scanning once the caller
+	// cancels. Files up to 16 MiB are searched, and up to 20000 matches are
+	// sent when max_matches is 0. The last message has truncated set when more
+	// matches exist beyond max_matches.
+	StreamSearchContent(context.Context, *v1.StreamSearchContentRequest) (FileServiceStreamSearchContentClientStream, error)
 	// Reads a file outside the workspaces, as for a plan or report an agent
 	// wrote to ~/.claude/plans or /tmp. Where its symlinks lead must lie in a
 	// workspace, a session's worktree or a directory agents write to
@@ -227,6 +243,27 @@ func NewFileServiceClient(client *connect.Client) FileServiceClient {
 	return &fileServiceClient{client: client}
 }
 
+// FileServiceStreamSearchContentClientStream is the client stream for the FileService's
+// StreamSearchContent RPC.
+type FileServiceStreamSearchContentClientStream struct {
+	stream connect.ClientStream
+}
+
+// Receive returns the next response message from the server.
+func (s FileServiceStreamSearchContentClientStream) Receive() (*v1.StreamSearchContentResponse, error) {
+	var res v1.StreamSearchContentResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s FileServiceStreamSearchContentClientStream) Close() error {
+	return s.stream.Close()
+}
+
 // FileServiceHandler is an implementation of the trizano.node.v1.FileService service.
 type FileServiceHandler interface {
 	ListDirectory(context.Context, *v1.ListDirectoryRequest) (*v1.ListDirectoryResponse, error)
@@ -241,6 +278,12 @@ type FileServiceHandler interface {
 	// Searches text files of a workspace for lines matching query. Binary files,
 	// files over 1 MiB, and files git ignores are skipped.
 	SearchContent(context.Context, *v1.SearchContentRequest) (*v1.SearchContentResponse, error)
+	// Searches as SearchContent does, but sends the matches as it finds them,
+	// sorted by path across the messages, and stops scanning once the caller
+	// cancels. Files up to 16 MiB are searched, and up to 20000 matches are
+	// sent when max_matches is 0. The last message has truncated set when more
+	// matches exist beyond max_matches.
+	StreamSearchContent(context.Context, *v1.StreamSearchContentRequest, FileServiceStreamSearchContentServerStream) error
 	// Reads a file outside the workspaces, as for a plan or report an agent
 	// wrote to ~/.claude/plans or /tmp. Where its symlinks lead must lie in a
 	// workspace, a session's worktree or a directory agents write to
@@ -292,6 +335,7 @@ func RegisterFileServiceHandler(server *connect.Server, svc FileServiceHandler) 
 		connect.Method{Spec: fileServiceWriteFileSpec(), Handler: adapter.writeFile},
 		connect.Method{Spec: fileServiceSearchFilesSpec(), Handler: adapter.searchFiles},
 		connect.Method{Spec: fileServiceSearchContentSpec(), Handler: adapter.searchContent},
+		connect.Method{Spec: fileServiceStreamSearchContentSpec(), Handler: adapter.streamSearchContent},
 		connect.Method{Spec: fileServiceReadExternalFileSpec(), Handler: adapter.readExternalFile},
 		connect.Method{Spec: fileServiceWriteExternalFileSpec(), Handler: adapter.writeExternalFile},
 		connect.Method{Spec: fileServiceRenameFileSpec(), Handler: adapter.renameFile},
@@ -303,6 +347,22 @@ func RegisterFileServiceHandler(server *connect.Server, svc FileServiceHandler) 
 		connect.Method{Spec: fileServiceRestoreFilesSpec(), Handler: adapter.restoreFiles},
 		connect.Method{Spec: fileServiceEmptyTrashSpec(), Handler: adapter.emptyTrash},
 	)
+}
+
+// FileServiceStreamSearchContentServerStream is the server stream for the FileService's
+// StreamSearchContent RPC.
+type FileServiceStreamSearchContentServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s FileServiceStreamSearchContentServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s FileServiceStreamSearchContentServerStream) Send(res *v1.StreamSearchContentResponse) error {
+	return s.stream.Send(res)
 }
 
 // UnimplementedFileServiceHandler returns CodeUnimplemented from all methods.
@@ -326,6 +386,10 @@ func (UnimplementedFileServiceHandler) SearchFiles(context.Context, *v1.SearchFi
 
 func (UnimplementedFileServiceHandler) SearchContent(context.Context, *v1.SearchContentRequest) (*v1.SearchContentResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.FileService.SearchContent is not implemented")
+}
+
+func (UnimplementedFileServiceHandler) StreamSearchContent(context.Context, *v1.StreamSearchContentRequest, FileServiceStreamSearchContentServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.FileService.StreamSearchContent is not implemented")
 }
 
 func (UnimplementedFileServiceHandler) ReadExternalFile(context.Context, *v1.ReadExternalFileRequest) (*v1.ReadExternalFileResponse, error) {
@@ -410,6 +474,14 @@ func (c *fileServiceClient) SearchContent(ctx context.Context, req *v1.SearchCon
 		return nil, err
 	}
 	return &res, nil
+}
+
+func (c *fileServiceClient) StreamSearchContent(ctx context.Context, req *v1.StreamSearchContentRequest) (FileServiceStreamSearchContentClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, fileServiceStreamSearchContentSpec(), req)
+	if err != nil {
+		return FileServiceStreamSearchContentClientStream{}, err
+	}
+	return FileServiceStreamSearchContentClientStream{stream: stream}, nil
 }
 
 func (c *fileServiceClient) ReadExternalFile(ctx context.Context, req *v1.ReadExternalFileRequest) (*v1.ReadExternalFileResponse, error) {
@@ -552,6 +624,14 @@ func (h fileServiceHandler) searchContent(ctx context.Context, _ connect.Spec, s
 		return err
 	}
 	return stream.Send(res)
+}
+
+func (h fileServiceHandler) streamSearchContent(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.StreamSearchContentRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.StreamSearchContent(ctx, &req, FileServiceStreamSearchContentServerStream{stream: stream})
 }
 
 func (h fileServiceHandler) readExternalFile(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
