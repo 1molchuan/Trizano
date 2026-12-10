@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -48,6 +49,8 @@ type fakeHub struct {
 	update   *hubv1.HubUpdate
 	// entries are the roster's.
 	entries []*hubv1.Entry
+	// summary is the task's.
+	summary string
 }
 
 func (h *fakeHub) send(evs ...*hubv1.Event) {
@@ -204,8 +207,10 @@ func (s nodeSessions) GetSessionView(_ context.Context, req *nodev1.GetSessionVi
 	return &nodev1.GetSessionViewResponse{Session: other(req.GetName()[len("sessions/"):]), Items: []*nodev1.Item{item("u", 1, &nodev1.UserMessage{Text: "hi"})}}, nil
 }
 
-func (nodeSessions) ListTasks(context.Context, *nodev1.ListTasksRequest) (*nodev1.ListTasksResponse, error) {
-	return &nodev1.ListTasksResponse{Tasks: []*nodev1.Task{{Name: "sessions/s1/tasks/k1", State: nodev1.TaskState_TASK_STATE_RUNNING}}}, nil
+func (s nodeSessions) ListTasks(context.Context, *nodev1.ListTasksRequest) (*nodev1.ListTasksResponse, error) {
+	s.h.mu.Lock()
+	defer s.h.mu.Unlock()
+	return &nodev1.ListTasksResponse{Tasks: []*nodev1.Task{{Name: "sessions/s1/tasks/k1", State: nodev1.TaskState_TASK_STATE_RUNNING, Summary: s.h.summary}}}, nil
 }
 
 func (nodeSessions) SendMessage(context.Context, *nodev1.SendMessageRequest) (*nodev1.SendMessageResponse, error) {
@@ -444,6 +449,23 @@ func TestFollowsNodeExtras(t *testing.T) {
 	if len(n.Agents.Peek()) != 2 || term.Info.Peek().GetTitle() != "vim" || task.Info.Peek().GetState() != nodev1.TaskState_TASK_STATE_COMPLETED ||
 		n.Settings.Peek().GetTitleInstructions() != "长一点" || n.RateLimits.Peek()["claude"].GetPlan() != "Max" || n.RateLimits.Peek()["codex"].GetPlan() != "Pro" {
 		t.Errorf("agents %v, terminal %v, task %v, settings %v, limits %v", n.Agents.Peek(), term.Info.Peek(), task.Info.Peek(), n.Settings.Peek(), n.RateLimits.Peek())
+	}
+}
+
+// A node that ran thousands of tasks lists more of them than the 4 MiB the
+// transport takes of a message unless told otherwise: its reload takes them.
+func TestReloadTakesLargeLists(t *testing.T) {
+	h, tt, m, _ := start(t)
+	h.mu.Lock()
+	h.summary = strings.Repeat("x", 5<<20)
+	h.mu.Unlock()
+	h.send(nodeHello(200, false))
+	n := m.Nodes.Peek()[0]
+	until(t, tt, func() bool {
+		return len(n.Tasks.Peek()[0].Info.Peek().GetSummary()) == 5<<20 || m.Failure.Peek() != nil
+	})
+	if err := m.Failure.Peek(); err != nil {
+		t.Fatalf("the reload failed: %v", err)
 	}
 }
 

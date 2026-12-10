@@ -137,9 +137,12 @@ func (l *live) call(rpc func(ctx context.Context) error) {
 }
 
 // connect is a client of the services at baseURL: the hub's own, or node's
-// when it is not "". Its calls go by the interceptors of the web client.
+// when it is not "". Its calls go by the interceptors of the web client. It
+// takes messages of any size, as the web client does: the transport's
+// default of 4 MiB is less than a node's lists come to (the tasks of one
+// that ran thousands of them), and the hub is the person's own.
 func (l *live) connect(baseURL, node string) *connect.Client {
-	return connect.NewClient(connecthttp.NewTransport(l.hub.HTTP, baseURL), func(next connect.ClientFunc) connect.ClientFunc {
+	return connect.NewClient(connecthttp.NewTransport(l.hub.HTTP, baseURL, connecthttp.WithReadMaxBytes(0)), func(next connect.ClientFunc) connect.ClientFunc {
 		return func(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
 			s, err := next(ctx, spec)
 			return intercepted{s, l, node}, err
