@@ -42,7 +42,7 @@ type document struct {
 	// history are earlier versions diagnostics may still be about.
 	history []snapshot
 	writer  *lease
-	// opens counts the opens of every lease.
+	// opens counts leases' opens and temporary references held by searches.
 	opens int
 
 	resultID  string
@@ -116,12 +116,9 @@ func (m *Manager) open(l *lease, p, lang, text string) (*nodev1.OpenDocumentResp
 			return nil, err
 		}
 	}
-	d := &document{space: sp, path: p, abs: filepath.Join(sp.root, filepath.FromSlash(p)), lang: lang, srv: s, text: text, version: 1, writer: l, opens: 1}
-	sp.docs[p] = d
+	d := m.attach(s, p, lang, text)
+	d.writer = l
 	l.opens[d] = 1
-	s.docs++
-	s.lastUsed = m.clock.Now()
-	stopTimer(&s.idle)
 	if starting {
 		s.firstPath = d.abs
 		m.start(s)
@@ -130,6 +127,16 @@ func (m *Manager) open(l *lease, p, lang, text string) (*nodev1.OpenDocumentResp
 		m.pull(d, 0)
 	}
 	return &nodev1.OpenDocumentResponse{Version: 1, Server: s.spec.Name, Language: lang}, nil
+}
+
+func (m *Manager) attach(s *server, p, lang, text string) *document {
+	sp := s.space
+	d := &document{space: sp, path: p, abs: filepath.Join(sp.root, filepath.FromSlash(p)), lang: lang, srv: s, text: text, version: 1, opens: 1}
+	sp.docs[p] = d
+	s.docs++
+	s.lastUsed = m.clock.Now()
+	stopTimer(&s.idle)
+	return d
 }
 
 // ChangeDocument applies a lease's edits, or its whole text, to a document.
