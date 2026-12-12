@@ -361,7 +361,7 @@ func TreeOf(p Placed, index DelegationIndex, expanded map[state.SessionKey]bool,
 // BuildDelegationIndex indexes parent → child delegation links across all
 // nodes, same-node and cross-node alike. Pinned children lift to the top-level
 // shelf rather than staying buried in a collapsed tree.
-func BuildDelegationIndex(nodes []NodeData, sort settings.SessionSort) DelegationIndex {
+func BuildDelegationIndex(nodes []NodeData) DelegationIndex {
 	all := AllSessions(nodes)
 	byKey := map[state.SessionKey]Placed{}
 	for _, p := range all {
@@ -386,7 +386,7 @@ func BuildDelegationIndex(nodes []NodeData, sort settings.SessionSort) Delegatio
 		index.Nested[p.S.Key] = true
 	}
 	for _, list := range index.ChildrenByParent {
-		SortPlaced(list, sort)
+		SortPlaced(list, settings.SortCreated)
 	}
 	return index
 }
@@ -520,7 +520,7 @@ func Build(in Input) Model {
 			visible = append(visible, n)
 		}
 	}
-	delegation := BuildDelegationIndex(visible, in.Sort)
+	delegation := BuildDelegationIndex(visible)
 	all := ByKey(in.Nodes)
 	byID := map[string]NodeData{}
 	for _, n := range in.Nodes {

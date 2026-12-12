@@ -142,10 +142,23 @@ describe("sidebar model", () => {
         session("remoteChild", "workspaces/w2", 7, { parent: { nodeId: "mac", session: "sessions/parent", hopCount: 1 }, attention: true }),
       ]),
     };
-    const index = buildDelegationIndex(treeNodes, ["mac", "vps"], "activity");
-    expect(ids(index.childrenByParent.get("mac/sessions/parent") ?? [])).toEqual(["localChild", "remoteChild"]);
+    const index = buildDelegationIndex(treeNodes, ["mac", "vps"]);
+    expect(ids(index.childrenByParent.get("mac/sessions/parent") ?? [])).toEqual(["remoteChild", "localChild"]);
     expect(index.nested.has("mac/sessions/pinnedChild")).toBe(false);
     expect(subtreeStats("mac/sessions/parent", index)).toEqual({ total: 2, running: 1, waiting: 1 });
+  });
+
+  it("keeps children newest created first under either top-level sort", () => {
+    const parent = { session: "sessions/parent" };
+    const mac = node("mac", ["workspaces/w"], [
+      session("parent", "workspaces/w", 10),
+      session("older", "workspaces/w", 9, { parent, state: SessionState.RUNNING }),
+      session("newer", "workspaces/w", 7, { parent }),
+      session("other", "workspaces/w", 6),
+    ]);
+    const input = { nodes: { mac }, nodeOrder: ["mac"] };
+    expect(orderOf(input)).toEqual(["parent", "newer", "older", "other"]);
+    expect(orderOf({ ...input, settings: { sessionSort: "created" } })).toEqual(["other", "parent", "newer", "older"]);
   });
 
   it("walks unpinned children nested under a pinned parent", () => {
@@ -172,7 +185,7 @@ describe("sidebar model", () => {
       }),
     );
     const deep = { mac: node("mac", ["workspaces/w1"], chain) };
-    const index = buildDelegationIndex(deep, ["mac"], "activity");
+    const index = buildDelegationIndex(deep, ["mac"]);
     // The running leaf at depth 5 opens every parent above it and counts towards the root.
     expect(subtreeStats("mac/sessions/d0", index)).toEqual({ total: MAX_TREE_DEPTH + 2, running: 1, waiting: 0 });
     expect(orderOf({ nodes: deep, nodeOrder: ["mac"] })).toEqual(chain.map((s) => s.title));

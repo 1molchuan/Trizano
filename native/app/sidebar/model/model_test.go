@@ -110,12 +110,23 @@ func TestNestsSameNodeAndCrossNodeDelegatedChildrenUnderTheirParentWhileLiftingP
 		node("vps", []string{"workspaces/w2"},
 			session("vps", "remoteChild", "workspaces/w2", 7, parent("mac", "parent", 1), attention)),
 	}
-	index := BuildDelegationIndex(nodes, settings.SortActivity)
-	equal(t, placedIDs(index.ChildrenByParent[key("mac", "parent")]), []string{"localChild", "remoteChild"})
+	index := BuildDelegationIndex(nodes)
+	equal(t, placedIDs(index.ChildrenByParent[key("mac", "parent")]), []string{"remoteChild", "localChild"})
 	if index.Nested[key("mac", "pinnedChild")] {
 		t.Fatal("a pinned child is nested")
 	}
 	equal(t, SubtreeStats(key("mac", "parent"), index), ChildStats{Total: 2, Running: 1, Waiting: 1})
+}
+
+func TestChildrenStayNewestCreatedFirst(t *testing.T) {
+	in := input(node("mac", []string{"workspaces/w"},
+		session("mac", "parent", "workspaces/w", 10),
+		session("mac", "older", "workspaces/w", 9, parent("", "parent", 0), withState(running)),
+		session("mac", "newer", "workspaces/w", 7, parent("", "parent", 0)),
+		session("mac", "other", "workspaces/w", 6)))
+	equal(t, placedIDs(Order(in)), []string{"parent", "newer", "older", "other"})
+	in.Sort = settings.SortCreated
+	equal(t, placedIDs(Order(in)), []string{"other", "parent", "newer", "older"})
 }
 
 func TestWalksUnpinnedChildrenNestedUnderAPinnedParent(t *testing.T) {
@@ -141,7 +152,7 @@ func TestKeepsDelegatedDescendantsDeeperThanTheIndentCap(t *testing.T) {
 		want = append(want, fmt.Sprintf("d%d", i))
 	}
 	deep := node("mac", []string{"workspaces/w1"}, chain...)
-	index := BuildDelegationIndex([]NodeData{deep}, settings.SortActivity)
+	index := BuildDelegationIndex([]NodeData{deep})
 	// The running leaf at depth 5 opens every parent above it and counts towards the root.
 	equal(t, SubtreeStats(key("mac", "d0"), index), ChildStats{Total: MaxTreeDepth + 2, Running: 1})
 	equal(t, placedIDs(Order(input(deep))), want)

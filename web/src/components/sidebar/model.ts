@@ -227,7 +227,6 @@ export interface DelegationIndex {
 export function buildDelegationIndex(
   nodes: Record<string, NodeData>,
   nodeOrder: string[],
-  sort: SessionSort,
 ): DelegationIndex {
   const all = allSessions(nodes, nodeOrder);
   const byKey = new Map<string, Placed>();
@@ -252,7 +251,7 @@ export function buildDelegationIndex(
     childrenByParent.set(pKey, list);
     nested.add(selfKey);
   }
-  for (const list of childrenByParent.values()) sortPlaced(list, sort);
+  for (const list of childrenByParent.values()) sortPlaced(list, "created");
   return { childrenByParent, nested };
 }
 
@@ -367,7 +366,7 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
   const hiddenAgents = new Set(view.hiddenAgents);
   const narrowing = hiddenStatuses.size > 0 || hiddenAgents.size > 0;
   const visibleNodes = nodeOrder.filter((id) => !hiddenNodes.has(id));
-  const delegation = buildDelegationIndex(nodes, visibleNodes, sort);
+  const delegation = buildDelegationIndex(nodes, visibleNodes);
 
   const passes = (p: Placed): boolean => {
     if (!view.showArchived && !listed(p.session)) return false;
