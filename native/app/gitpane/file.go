@@ -14,6 +14,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/panes"
+	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
@@ -296,6 +297,7 @@ func patchText(f *git.DiffFile) string {
 
 // look is what the viewer of a diff is made for: made again as it changes.
 type look struct {
+	colors                   *settings.CodeColors
 	dark, split, wrap, words bool
 	size                     int
 }
@@ -352,7 +354,7 @@ func (ch *changes) diffView(f *git.DiffFile) {
 	busy := func() bool { return ch.w.busy.Get() > 0 }
 
 	ui.DynamicOn(func() look {
-		return look{ch.c.Theme().Dark, ch.split(), ch.set.CodeWrap.Get(), ch.set.DiffWordDiff.Get(), ch.set.CodeFontSize.Get()}
+		return look{ch.set.CodeColors(), ch.c.Theme().Dark, ch.split(), ch.set.CodeWrap.Get(), ch.set.DiffWordDiff.Get(), ch.set.CodeFontSize.Get()}
 	}, func(l look) {
 		th := ui.Untrack(ch.c.Theme)
 		colors := *theme.Editor
@@ -360,6 +362,7 @@ func (ch *changes) diffView(f *git.DiffFile) {
 		// palette has none of until resolved.
 		colors.Added, colors.Deleted, colors.Background = th.Resolve(theme.DiffAdd), th.Resolve(theme.DiffDel), th.Resolve(s.Palette.Background)
 		colors.Text = th.Resolve(colors.Text)
+		theme.ApplyCode(&colors, l.colors)
 		d := &editor.DiffState{
 			Layout: editor.DiffUnified, FitContent: true, Theme: &colors, Font: editor.Font{Family: theme.Font, Size: float32(l.size)}, LineHeight: 1.5,
 			Indicators: editor.DiffClassic, Wrap: l.wrap, Inline: editor.DiffInlineNone,

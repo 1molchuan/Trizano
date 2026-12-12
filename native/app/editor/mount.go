@@ -39,6 +39,9 @@ func (v *view) ready() {
 	})
 	if e.Path == settings.IDEJSONPath {
 		v.followSettings(e)
+		ui.Show(func() bool { return v.set.CodeColors().Notice != "" }, func() {
+			ui.Text(func() string { return v.set.CodeColors().Notice }).Style(bannerBox, saveConflict)
+		})
 	}
 	ui.Show(func() bool { v.p.rev.Get(); return e.Conflict == DiskChanged || e.Conflict == SaveConflict }, func() { v.banner(e) })
 	ui.Show(func() bool { v.p.rev.Get(); return e.Conflict == DiskDeleted }, func() { v.deletedBanner() })

@@ -82,6 +82,7 @@ const extensions = parser.GFM | parser.ExtFootnotes | parser.ExtMath | parser.Ex
 
 // look is what a view's MyGo theme is made of.
 type look struct {
+	colors     *settings.CodeColors
 	size, line float32
 	color      s.Color
 	codeSize   int
@@ -92,11 +93,16 @@ type look struct {
 // themes are the MyGo themes of the looks views took, made once each.
 // Views are made on the main thread alone.
 var themes = map[look]*markdown.Theme{}
+var cachedColors *settings.CodeColors
 
 func themeOf(l look) *markdown.Theme {
+	if cachedColors != l.colors {
+		clear(themes)
+		cachedColors = l.colors
+	}
 	th, ok := themes[l]
 	if !ok {
-		th = theme.MarkdownTheme(l.size, l.line)
+		th = theme.MarkdownTheme(l.size, l.line, l.colors)
 		th.CodeFont = l.codeFont
 		th.CodeSize = float32(l.codeSize) / l.size
 		if l.color.IsSet() {
@@ -141,7 +147,7 @@ func build(o *Options, show func(*markdown.Options) *markdown.ViewElement) ui.El
 		size, line = 15, 21
 	}
 	l := ui.NewMemo(func() look {
-		return look{size, line, o.Color, set.CodeFontSize.Get(), theme.CodeFontStack(set.CodeFontFamily.Get()), set.CodeWrap.Get()}
+		return look{set.CodeColors(), size, line, o.Color, set.CodeFontSize.Get(), theme.CodeFontStack(set.CodeFontFamily.Get()), set.CodeWrap.Get()}
 	})
 	v := &view{o: o, c: ui.Current(), size: size, math: mathState{
 		epoch: ui.NewSignal(0), waiting: map[*setting]bool{}, failed: map[failedKey]markdown.InlineObject{}, stop: func() {},

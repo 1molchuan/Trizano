@@ -21,6 +21,15 @@ const highlightMax = 200_000
 // none). text is followed as it changes, keeping where the view is; it is
 // made anew for another path.
 func Preview(path string, text func() string, line func() Reveal) ui.Element {
+	return preview(path, text, line, false)
+}
+
+// ColorPreview shows the current line as well as the syntax of a sample.
+func ColorPreview(path, text string) ui.Element {
+	return preview(path, func() string { return text }, func() Reveal { return Reveal{} }, true)
+}
+
+func preview(path string, text func() string, line func() Reveal, active bool) ui.Element {
 	set := settings.Use()
 	// The newline that ends the last line starts no line of its own.
 	trim := func() string { return strings.TrimSuffix(text(), "\n") }
@@ -31,13 +40,14 @@ func Preview(path string, text func() string, line func() Reveal) ui.Element {
 		buf.SetLanguage(syntaxOf(Detect(path, buf.Line(0))))
 	}
 	// Monaco's padding of 8 above and below the lines.
-	st := &editor.State{Buffer: buf, GutterDigits: 4, ReadOnly: true, NoFolding: true, NoActiveLine: true, NoScrollPastEnd: true,
+	st := &editor.State{Buffer: buf, GutterDigits: 4, ReadOnly: true, NoFolding: true, NoActiveLine: !active, NoScrollPastEnd: true,
 		CursorShape: editor.CursorNone, Label: path}
 	colorsOf := ui.NewMemo(func() *editor.Theme {
-		vs, dark := vars()
-		th := colors(vs, dark, plain || buf.Language() == nil, hasBrackets(buf.Language()))
+		th := CodeTheme(set, plain || buf.Language() == nil, hasBrackets(buf.Language()))
 		// No caret: no line is the active one.
-		th.ActiveLineNumber = th.LineNumber
+		if !active {
+			th.ActiveLineNumber = th.LineNumber
+		}
 		return th
 	})
 	marked := ui.NewMemo(func() editor.LineBackground {

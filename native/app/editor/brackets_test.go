@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
 )
 
@@ -81,7 +82,7 @@ func TestBracketsOfEveryDepthStillMatch(t *testing.T) {
 func TestBracketColorsAreMonacosAndLeaveMarkdownAlone(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		v, _ := theme.Derive(theme.Codex, theme.Custom{}, dark)
-		th := colors(v, dark, false, true)
+		th := colors(v, dark, false, true, &settings.CodeColors{})
 		want := lightBrackets
 		if dark {
 			want = darkBrackets
@@ -91,7 +92,7 @@ func TestBracketColorsAreMonacosAndLeaveMarkdownAlone(t *testing.T) {
 				t.Errorf("dark=%v: depth %d is %v, want %s", dark, i, got, want[i])
 			}
 		}
-		if plain := colors(v, dark, false, false); plain.Tokens[editor.TokenEmphasis].Color == th.Tokens[editor.TokenEmphasis].Color {
+		if plain := colors(v, dark, false, false, &settings.CodeColors{}); plain.Tokens[editor.TokenEmphasis].Color == th.Tokens[editor.TokenEmphasis].Color {
 			t.Errorf("dark=%v: a language without colored brackets takes their colors", dark)
 		}
 	}

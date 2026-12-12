@@ -318,10 +318,11 @@ func (v *view) diff(fc *nodev1.FileChange) {
 		ui.Text("无法解析改动："+err.Error()).Style(theme.TextXS, danger, s.Padding(8, 12))
 		return
 	}
-	ui.DynamicOn(func() bool { return v.c.Theme().Dark }, func(bool) {
+	ui.DynamicOn(func() [2]any { return [2]any{v.c.Theme().Dark, v.set.CodeColors()} }, func([2]any) {
 		th := v.c.Theme()
 		look := *theme.Editor
 		look.Added, look.Deleted, look.Background = th.Resolve(theme.DiffAdd), th.Resolve(theme.DiffDel), th.Resolve(theme.Card)
+		theme.ApplyCode(&look, v.set.CodeColors())
 		// The diff's text is .code-surface's: the code font at 13 on 1.5 lines.
 		d := &editor.DiffState{Layout: editor.DiffUnified, FitContent: true, Theme: &look, Font: editor.Font{Family: theme.Font, Size: 13}, LineHeight: 1.5}
 		d.SetPatch(patch[0])

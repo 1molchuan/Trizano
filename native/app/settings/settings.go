@@ -370,7 +370,8 @@ type Settings struct {
 	// Keybindings are the user's changes to the shortcuts, in the order made.
 	Keybindings *Setting[[]Keybinding]
 
-	prefs map[string]*ui.Signal[*NewSessionPrefs]
+	prefs  map[string]*ui.Signal[*NewSessionPrefs]
+	colors *ui.Signal[*CodeColors]
 }
 
 // declare adds a setting; the order of the calls is the order they are stored in.
@@ -399,6 +400,7 @@ func number(s *Settings, key string, def, lo, hi int) *Setting[int] {
 func New(st *store.Store) *Settings {
 	s := &Settings{st: st, prefs: map[string]*ui.Signal[*NewSessionPrefs]{}}
 	s.initial = s.stored()
+	s.colors = ui.NewSignal(s.loadColors())
 	s.Notifications = add(s, "notifications", NotifyBoth, NotifyOff, NotifySystem, NotifySound, NotifyBoth)
 	s.InAppNotifications = add(s, "inAppNotifications", true)
 	s.SessionSort = add(s, "sessionSort", SortActivity, SortActivity, SortCreated, SortPrompt)
@@ -486,6 +488,9 @@ func New(st *store.Store) *Settings {
 
 	c := ui.Current()
 	s.st.Local.Watch(func(key string) {
+		if key == ideExtraKey || key == "" {
+			c.Post(func() { s.colors.Set(s.loadColors()) })
+		}
 		if key == storageKey || key == "" {
 			c.Post(s.load)
 		}
@@ -552,6 +557,10 @@ func (s *Settings) save() {
 
 // Pristine reports whether every setting is its default, following them.
 func (s *Settings) Pristine() bool {
+	s.colors.Get()
+	if _, ok := s.st.Local.Get(ideExtraKey); ok {
+		return false
+	}
 	for _, e := range s.entries {
 		if !e.pristine() {
 			return false
@@ -562,6 +571,7 @@ func (s *Settings) Pristine() bool {
 
 // Reset puts every setting back to its default.
 func (s *Settings) Reset() {
+	s.saveExtras("", &CodeColors{Scheme: "default"})
 	for _, e := range s.entries {
 		e.apply(nil)
 	}

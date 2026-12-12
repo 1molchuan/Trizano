@@ -19,7 +19,7 @@ import (
 // IDEJSONPath is the path the document is opened under in the IDE's editor.
 const IDEJSONPath = "trizano-settings://settings.json"
 
-// ideExtraKey is where the keys settings.json does not know are kept.
+// ideExtraKey holds the color objects and settings the IDE does not know.
 const ideExtraKey = "trizano:ide-settings-extra:v1"
 
 // jsonEntry is a setting as settings.json names it: its key, how it reads
@@ -241,6 +241,7 @@ func placeOf(text string, offset int) string {
 // IDEJSONBound is IDEJSON, following the settings it shows: a binding reading
 // it runs again as one changes.
 func (s *Settings) IDEJSONBound() string {
+	s.CodeColors()
 	for _, e := range s.entries {
 		if isIDEKey(e.storeKey()) || ideStoreKeys[e.storeKey()] {
 			e.pristine()
@@ -354,13 +355,8 @@ func (s *Settings) ApplyIDEJSON(text string) error {
 			apply = append(apply, func() { e.reset(s) })
 		}
 	}
-	for _, fn := range apply {
-		fn()
-	}
-	if len(kept) == 0 {
-		s.st.Local.Remove(ideExtraKey)
-	} else {
-		var b strings.Builder
+	var b strings.Builder
+	if len(kept) > 0 {
 		b.WriteByte('{')
 		for i, x := range kept {
 			if i > 0 {
@@ -369,8 +365,20 @@ func (s *Settings) ApplyIDEJSON(text string) error {
 			b.WriteString(quote(x.key) + ":" + string(x.raw))
 		}
 		b.WriteByte('}')
-		s.st.Local.Set(ideExtraKey, b.String())
 	}
+	colors, err := codeColors(readExtras(b.String()))
+	if err != nil {
+		for _, x := range kept {
+			if (x.key == SchemeKey || x.key == tokenKey || x.key == benchKey) && strings.HasPrefix(err.Error(), x.key) {
+				return fmt.Errorf("%v（%s）", err, placeOf(text, x.at))
+			}
+		}
+		return err
+	}
+	for _, fn := range apply {
+		fn()
+	}
+	s.saveExtras(b.String(), colors)
 	canon := s.canonicalIDEJSON()
 	if text == canon {
 		s.st.Local.Remove(ideTextKey)

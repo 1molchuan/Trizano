@@ -46,6 +46,7 @@ func ide(p *page) {
 		p.workbench()
 		p.builtinEditor()
 		p.editorDisplay()
+		p.codeColors()
 		p.fileOps()
 		p.discardBackup()
 		p.languageServices()

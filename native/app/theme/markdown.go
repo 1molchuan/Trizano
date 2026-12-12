@@ -5,6 +5,8 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/syntax"
+
+	"github.com/1molchuan/trizano/native/app/settings"
 )
 
 // tokens are Shiki's github-light and github-dark-dimmed, which the web
@@ -49,16 +51,91 @@ var Editor = func() *editor.Theme {
 	return th
 }()
 
-// MarkdownTheme is .chat-markdown's look in text size DIPs on lines line
-// high, a new one each call.
-func MarkdownTheme(size, line float32) *markdown.Theme { return mdTheme(size, line) }
+// The first kind takes the user's override. Related kinds share its
+// preset color but retain their own styles (notably Markdown headings).
+var tokenKinds = map[string][]syntax.TokenKind{
+	"comments":   {syntax.TokenComment},
+	"strings":    {syntax.TokenString, syntax.TokenRegexp, syntax.TokenLink},
+	"keywords":   {syntax.TokenKeyword, syntax.TokenOperator},
+	"numbers":    {syntax.TokenNumber, syntax.TokenConstant, syntax.TokenEscape},
+	"types":      {syntax.TokenType, syntax.TokenTag},
+	"functions":  {syntax.TokenFunction, syntax.TokenMeta},
+	"variables":  {syntax.TokenVariable},
+	"properties": {syntax.TokenProperty, syntax.TokenAttribute, syntax.TokenHeading, syntax.TokenCode},
+}
 
-// mdTheme is .chat-markdown's look in text size DIPs on lines line high;
-// its lengths are in ems of size.
-func mdTheme(size, line float32) *markdown.Theme {
-	cc := &markdown.CodeColors{Text: codeText}
-	for k, t := range tokens {
-		cc.Tokens[k] = markdown.TokenStyle{Color: t.color, Italic: t.italic, Bold: t.bold}
+var soft = map[string]s.Color{
+	"comments":   pair("#747d76", "#93a199"),
+	"strings":    pair("#426954", "#9bc5a5"),
+	"keywords":   pair("#885279", "#d7a2c9"),
+	"numbers":    pair("#985434", "#dfac86"),
+	"types":      pair("#24696c", "#8ac8c6"),
+	"functions":  pair("#465f90", "#a1bce6"),
+	"variables":  pair("#424958", "#c7cedb"),
+	"properties": pair("#625786", "#c0b4df"),
+}
+
+func workbenchColors(th *editor.Theme) map[string]*s.Color {
+	return map[string]*s.Color{
+		"editor.foreground": &th.Text, "editor.background": &th.Background,
+		"editor.lineHighlightBackground": &th.ActiveLine, "editor.selectionBackground": &th.Selection,
+		"editorLineNumber.foreground": &th.LineNumber,
+	}
+}
+
+func CodeColor(th *editor.Theme, key string) s.Color {
+	if kinds, ok := tokenKinds[key]; ok {
+		return th.TokenColor(kinds[0])
+	}
+	return *workbenchColors(th)[key]
+}
+
+// ApplyCode overlays the scheme and user colors before language-specific
+// bracket coloring reuses the Markdown and Diff tokens.
+func ApplyCode(th *editor.Theme, c *settings.CodeColors) {
+	for key, dst := range workbenchColors(th) {
+		if color := c.Rules[key].Color; color.IsSet() {
+			*dst = color
+		}
+	}
+	if c.Scheme == "plain" {
+		for k := range th.Tokens {
+			if k != int(syntax.TokenInserted) && k != int(syntax.TokenDeleted) && k != int(syntax.TokenInvalid) {
+				th.Tokens[k].Color = th.Text
+			}
+		}
+	}
+	for key, kinds := range tokenKinds {
+		rule, custom := c.Rules[key]
+		for _, k := range kinds {
+			t := &th.Tokens[k]
+			switch c.Scheme {
+			case "soft":
+				t.Color = soft[key]
+			case "plain":
+				t.Color = th.Text
+				if k == syntax.TokenComment {
+					t.Color = soft["comments"]
+				}
+			}
+			if custom && k == kinds[0] {
+				if rule.Color.IsSet() {
+					t.Color = rule.Color
+				}
+				t.Bold, t.Italic = rule.Bold, rule.Italic
+			}
+		}
+	}
+}
+
+// MarkdownTheme shares the editor's token styles with fenced code.
+func MarkdownTheme(size, line float32, c *settings.CodeColors) *markdown.Theme {
+	code := *Editor
+	code.Background = Code
+	ApplyCode(&code, c)
+	cc := &markdown.CodeColors{Text: code.Text}
+	for k, t := range code.Tokens {
+		cc.Tokens[k] = markdown.TokenStyle(t)
 	}
 	th := &markdown.Theme{
 		FontSize:       size,
@@ -84,7 +161,7 @@ func mdTheme(size, line float32) *markdown.Theme {
 		QuoteBarWidth:       2,
 		QuoteText:           Subtle,
 		Rule:                Divider,
-		CodeBlockBackground: Code,
+		CodeBlockBackground: code.Background,
 		CodeBlockBorder:     s.Palette.Border,
 		CodeBlockRadius:     RadiusLG,
 		CodeBlockPadding:    14.0 / size,

@@ -312,7 +312,6 @@ func (sh *shell) restore() {
 			return
 		}
 		sh.set.Reset()
-		sh.st.Local.Remove(ideExtraKey)
 		a := theme.Current()
 		a.Custom.Set(theme.Custom{})
 		a.Variant.Set(theme.Codex)
