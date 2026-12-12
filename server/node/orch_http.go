@@ -201,7 +201,7 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 			if err != nil {
 				return nil, err
 			}
-			turnSeq, err := s.SendWithMode(ctx, req.Task, nil, nodev1.SendMode_SEND_MODE_UNSPECIFIED)
+			turnSeq, err := s.SendOrchestration(ctx, req.Task, nil, nodev1.SendMode_SEND_MODE_UNSPECIFIED)
 			if err != nil {
 				return nil, err
 			}
@@ -308,7 +308,7 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 		if req.Steer {
 			mode = nodev1.SendMode_SEND_MODE_STEER
 		}
-		turnSeq, err := s.SendWithMode(ctx, req.Text, nil, mode)
+		turnSeq, err := s.SendOrchestration(ctx, req.Text, nil, mode)
 		if err != nil {
 			return nil, err
 		}
@@ -565,7 +565,7 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 		if err != nil {
 			return nil, err
 		}
-		turnSeq, err := roomSess.SendWithMode(ctx, req.Topic, nil, nodev1.SendMode_SEND_MODE_UNSPECIFIED)
+		turnSeq, err := roomSess.SendOrchestration(ctx, req.Topic, nil, nodev1.SendMode_SEND_MODE_UNSPECIFIED)
 		if err != nil {
 			return nil, err
 		}
@@ -619,7 +619,7 @@ func (h orchHandler) dispatch(ctx context.Context, claims session.CallerClaims, 
 		} else if req.Steer {
 			mode = nodev1.SendMode_SEND_MODE_STEER
 		}
-		turnSeq, err := s.SendWithMode(ctx, text, nil, mode)
+		turnSeq, err := s.SendOrchestration(ctx, text, nil, mode)
 		if err != nil {
 			return nil, err
 		}

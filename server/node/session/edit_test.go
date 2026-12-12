@@ -318,6 +318,9 @@ func TestEditWhileRunningAndSecondaryStop(t *testing.T) {
 			t.Fatalf("EditMessage: %v", err)
 		}
 		res := <-editDone
+		if !res.Session.LastPromptTime.AsTime().After(created.LastPromptTime.AsTime()) {
+			t.Fatal("resending an edited prompt did not advance last_prompt_time")
+		}
 		if res.DroppedTurns != 1 || res.TurnSeq <= created.TurnSeq {
 			t.Fatalf("EditMessage resp = %+v", res)
 		}

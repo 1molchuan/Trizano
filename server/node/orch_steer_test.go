@@ -58,7 +58,7 @@ func TestThreadSendSteersIntoTheRunningTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, err := n.sessions.Create(t.Context(), &nodev1.CreateSessionRequest{Workspace: ws.Name, Agent: "hold", Text: "start"})
+	child, err := n.sessions.Create(t.Context(), &nodev1.CreateSessionRequest{Workspace: ws.Name, Agent: "hold", Text: "start", Parent: &nodev1.SessionParent{Session: parent.Name}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,6 +79,9 @@ func TestThreadSendSteersIntoTheRunningTurn(t *testing.T) {
 	snap, err := s.Snapshot(t.Context())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if snap.LastPromptTime != nil {
+		t.Fatalf("thread send counted as a human message at %v", snap.LastPromptTime)
 	}
 	queued := []string{}
 	for _, q := range snap.GetQueuedMessages() {

@@ -8,6 +8,9 @@ import (
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
+// SendHeader identifies agent messages forwarded as ordinary SendMessage RPCs.
+const SendHeader = "Trizano-Orchestration"
+
 const (
 	MethodNodesList     = "nodes.list"
 	MethodDelegateStart = "delegate.start"

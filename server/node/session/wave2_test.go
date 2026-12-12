@@ -15,15 +15,15 @@ import (
 )
 
 type steerFakeConn struct {
-	mu           sync.Mutex
-	events       chan driver.Event
-	sent         []string
-	steered      []string
-	interrupted  int
-	rolledBack   int
-	forkID       string
-	nativeSteer  bool
-	closeOnce    sync.Once
+	mu          sync.Mutex
+	events      chan driver.Event
+	sent        []string
+	steered     []string
+	interrupted int
+	rolledBack  int
+	forkID      string
+	nativeSteer bool
+	closeOnce   sync.Once
 }
 
 func newSteerFakeConn(nativeSteer bool) *steerFakeConn {
@@ -165,6 +165,9 @@ func TestServerQueueAndTwoLevelSteering(t *testing.T) {
 			t.Fatal(err)
 		}
 		snap := sess.snapshot()
+		if created.LastPromptTime == nil || !snap.LastPromptTime.AsTime().Equal(created.LastPromptTime.AsTime()) {
+			t.Fatal("only the first message has been sent")
+		}
 		if len(snap.QueuedMessages) != 2 {
 			t.Fatalf("queued = %d, want 2", len(snap.QueuedMessages))
 		}
@@ -191,6 +194,9 @@ func TestServerQueueAndTwoLevelSteering(t *testing.T) {
 		if len(sess.snapshot().QueuedMessages) != 0 {
 			t.Fatalf("expected queue drained")
 		}
+		if !sess.snapshot().LastPromptTime.AsTime().After(created.LastPromptTime.AsTime()) {
+			t.Fatal("draining the queue did not advance last_prompt_time")
+		}
 	})
 
 	t.Run("native steer uses driver.Steerer without interrupt", func(t *testing.T) {
@@ -203,6 +209,9 @@ func TestServerQueueAndTwoLevelSteering(t *testing.T) {
 		sess, _ := mgr.Get(created.Name)
 		if _, err := sess.SendWithMode(t.Context(), "change direction now", nil, nodev1.SendMode_SEND_MODE_STEER); err != nil {
 			t.Fatal(err)
+		}
+		if !sess.snapshot().LastPromptTime.AsTime().After(created.LastPromptTime.AsTime()) {
+			t.Fatal("steering did not advance last_prompt_time")
 		}
 		conn := drv.conns[0]
 		conn.mu.Lock()
