@@ -3,9 +3,10 @@
 
 import { create } from "zustand";
 
-import type { StatusCat } from "./model";
+import type { HeldOrder, StatusCat } from "./model";
 
 export interface SidebarView {
+  order?: HeldOrder;
   /** By folderKey. */
   folded: Record<string, boolean>;
   /** By folderKey: every session listed, not only the first SHOWN. */

@@ -31,7 +31,7 @@ var groupings = []choice[settings.SidebarGroup]{
 	{settings.GroupTime, "时间", icon.Clock}, {settings.GroupStatus, "状态", icon.Layers},
 }
 
-var sorts = []choice[settings.SessionSort]{{settings.SortActivity, "最近活跃", icon.Clock}, {settings.SortCreated, "创建时间", icon.Plus}}
+var sorts = []choice[settings.SessionSort]{{settings.SortActivity, "最近活跃", icon.Clock}, {settings.SortCreated, "创建时间", icon.Plus}, {settings.SortPrompt, "最近发消息", icon.MessageSquare}}
 
 var statusCats = []choice[model.StatusCat]{
 	{model.Attn, "需要处理", icon.CircleAlert}, {model.Working, "工作中", icon.LoaderCircle},

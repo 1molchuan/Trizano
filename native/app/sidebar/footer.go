@@ -67,7 +67,7 @@ func (sb *side) footer() {
 			ui.Show(func() bool { return sb.undo.Pending.Get() != nil }, func() {
 				ui.Row().Style(undoBar).Children(func() {
 					icon.Of(icon.Archive, 14).Style(toneMuted)
-					ui.Text(func() string { return "已归档“" + sb.undo.Pending.Get().Session.GetTitle() + "”" }).Style(grow)
+					ui.Text(func() string { return sb.undo.Pending.Get().Label() }).Style(grow)
 					hint(ui.Button("撤销").Style(undoButton).OnClick(func() { session.UndoArchive(sb.c) }), "撤销归档 "+keys.Label("mod+z"))
 				})
 			})

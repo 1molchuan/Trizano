@@ -69,6 +69,7 @@ export function GeneralSettings() {
               options={[
                 { value: "activity", label: "最近活动" },
                 { value: "created", label: "创建时间" },
+                { value: "prompt", label: "最近发消息" },
               ]}
             />
           }

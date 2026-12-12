@@ -1,6 +1,6 @@
 import { useLocation } from "@tanstack/react-router";
 import { PlusIcon, ServerIcon } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 
 import { useOpenSettings } from "~/components/settings/navigation";
 import { Button } from "~/components/ui/button";
@@ -11,7 +11,7 @@ import { cn } from "~/lib/utils";
 import { useFocusedContent } from "~/state/split";
 import { useAppStore } from "~/state/store";
 
-import { buildSidebar } from "./model";
+import { buildSidebar, holdOrder } from "./model";
 import { NodeFolder } from "./NodeFolder";
 import { SessionGroupSection } from "./SessionGroupSection";
 import { SessionShelves } from "./SessionShelves";
@@ -28,6 +28,8 @@ export function SidebarList() {
   const hideChildSessions = useSetting("hideChildSessions");
   const sidebarShowChildren = useSetting("sidebarShowChildren");
   const extraChildren = useSidebarView((s) => s.extraChildren);
+  const order = useSidebarView((s) => s.order);
+  useEffect(() => () => useSidebarView.setState({ order: undefined }), []);
   const folded = useSidebarView((s) => s.folded);
   const more = useSidebarView((s) => s.more);
   const expandedParents = useSidebarView((s) => s.expandedParents);
@@ -47,8 +49,8 @@ export function SidebarList() {
   const focusedSessionName = inStage && focusedContent.kind === "session" ? focusedContent.sessionName : undefined;
 
   const view = useMemo(
-    () => ({ folded, more, expandedParents, extraChildren, nodeFolded, listShut, hiddenStatuses, hiddenAgents, hiddenNodes, showArchived }),
-    [folded, more, expandedParents, extraChildren, nodeFolded, listShut, hiddenStatuses, hiddenAgents, hiddenNodes, showArchived],
+    () => ({ order, folded, more, expandedParents, extraChildren, nodeFolded, listShut, hiddenStatuses, hiddenAgents, hiddenNodes, showArchived }),
+    [order, folded, more, expandedParents, extraChildren, nodeFolded, listShut, hiddenStatuses, hiddenAgents, hiddenNodes, showArchived],
   );
   const model = useMemo(() => {
     void seenRev;
@@ -72,6 +74,12 @@ export function SidebarList() {
 
   return (
     <SidebarContent
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse") {
+          useSidebarView.setState({ order: holdOrder(nodes, nodeOrder, sessionSort, isUnseenCompletion) });
+        }
+      }}
+      onPointerLeave={() => useSidebarView.setState({ order: undefined })}
       className={cn(
         "gap-3 px-2 pt-0.5 pb-2 transition-opacity duration-200",
         model.shut && "pointer-events-none opacity-0",

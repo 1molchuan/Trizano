@@ -25,7 +25,17 @@ export interface SidebarSettings {
 
 export type SidebarViewState = Pick<
   SidebarView,
-  "folded" | "more" | "expandedParents" | "extraChildren" | "nodeFolded" | "listShut" | "hiddenStatuses" | "hiddenAgents" | "hiddenNodes" | "showArchived"
+  | "order"
+  | "folded"
+  | "more"
+  | "expandedParents"
+  | "extraChildren"
+  | "nodeFolded"
+  | "listShut"
+  | "hiddenStatuses"
+  | "hiddenAgents"
+  | "hiddenNodes"
+  | "showArchived"
 >;
 
 export interface FocusedSession {
@@ -122,6 +132,7 @@ export function listed(session: Session): boolean {
 }
 
 function timeOf(s: Session, sort: SessionSort): number {
+  if (sort === "prompt") return timestampMs((s.lastPromptTime ?? s.createTime)!);
   return timestampMs((sort === "created" ? s.createTime : s.updateTime)!);
 }
 
@@ -442,7 +453,7 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
   const makeTree = (p: Placed) => treeOf(p, delegation, input, flat);
   const visibleRoots = (sorted: Placed[], more: boolean) =>
     sorted.map(makeTree).filter((t, i) => more || i < SHOWN || important(t, delegation, isUnread));
-  const pinned = sortPlaced(allPassing.filter((p) => p.session.pinned), sort).map(makeTree);
+  const pinned = heldPlaced(sortPlaced(allPassing.filter((p) => p.session.pinned), sort), view.order).map(makeTree);
   const unpinned = allPassing.filter((p) => !p.session.pinned);
 
   const buildFoldersForNode = (nodeId: string) => {
@@ -474,6 +485,7 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
     const allPlaced: Placed[] = [];
     const makeFolder = (wsKey: string, title: string, list: Placed[], workspace?: Workspace): FolderSection => {
       const sorted = sortPlaced(list, sort);
+      heldPlaced(sorted, view.order);
       const key = folderKey(nodeId, wsKey);
       const folded = Boolean(view.folded[key]);
       const more = Boolean(view.more[key]);
@@ -544,6 +556,7 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
     const folded = view.folded[key] ?? defaultFolded;
     const more = Boolean(view.more[key]);
     const sorted = sortPlaced(list, sort);
+    heldPlaced(sorted, view.order);
     const shown = visibleRoots(sorted, more);
     return { id, key, label, folded, more, roots: shown, hiddenCount: sorted.length - shown.length, totalCount: sorted.length };
   };
@@ -557,7 +570,7 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
     const week: Placed[] = [];
     const older: Placed[] = [];
     for (const p of roots) {
-      const t = timestampMs(p.session.updateTime!);
+      const t = view.order?.get(sessionKey(p.nodeId, p.session.name))?.activity ?? timestampMs(p.session.updateTime!);
       if (t >= todayStart) today.push(p);
       else if (t >= weekStart) week.push(p);
       else older.push(p);
@@ -571,9 +584,41 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
   }
 
   const buckets: Record<StatusCat, Placed[]> = { attn: [], working: [], unread: [], idle: [] };
-  for (const p of unpinned) buckets[statusCat(p.nodeId, p.session, nodes, isUnread)].push(p);
+  for (const p of unpinned) {
+    const held = view.order?.get(sessionKey(p.nodeId, p.session.name));
+    buckets[held?.status ?? statusCat(p.nodeId, p.session, nodes, isUnread)].push(p);
+  }
   const groups = STATUS_GROUPS.map(({ id, label }) => makeGroup("status", id, label, buckets[id], id === "idle")).filter(
     (g) => g.totalCount > 0,
   );
   return { shut: view.listShut, pinned, body: { kind: "status", groups } };
+}
+
+// Capture top-level ranks before folding or truncation. The rows themselves always use live data.
+// Children are always in creation order, so they need no hold.
+export type HeldOrder = Map<string, { rank: number; activity: number; status: StatusCat }>;
+
+export function holdOrder(nodes: Record<string, NodeData>, nodeOrder: string[], sort: SessionSort, unread: SidebarInput["isUnread"]): HeldOrder {
+  const order: HeldOrder = new Map();
+  const all = nodeOrder.flatMap((nodeId) => Object.values(nodes[nodeId]!.sessions).map((session) => ({ nodeId, session })));
+  sortPlaced(all, sort).forEach(({ nodeId, session }, rank) => {
+    order.set(sessionKey(nodeId, session.name), {
+      rank,
+      activity: timestampMs(session.updateTime!),
+      status: statusCat(nodeId, session, nodes, unread),
+    });
+  });
+  return order;
+}
+
+function heldPlaced(list: Placed[], order: HeldOrder | undefined): Placed[] {
+  if (!order) return list;
+  return list.sort((a, b) => {
+    const x = order.get(sessionKey(a.nodeId, a.session.name));
+    const y = order.get(sessionKey(b.nodeId, b.session.name));
+    if (!x && !y) return timestampMs(b.session.createTime!) - timestampMs(a.session.createTime!);
+    if (!x) return -1;
+    if (!y) return 1;
+    return x.rank - y.rank;
+  });
 }

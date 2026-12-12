@@ -64,6 +64,8 @@ type side struct {
 	view  *model.View
 	undo  *model.Undo
 	scope state.Scope
+	// cleanup lives outside the virtual rows that open it.
+	cleanup *ui.Signal[*cleanupRequest]
 	// minute and second tick for the rows showing how long ago and how
 	// long for.
 	minute, second *clock
@@ -126,6 +128,7 @@ func View(m *state.App, act state.Actions, hooks Hooks) {
 		view: model.UseView(), undo: model.UseUndo(), scope: act.Scope(),
 		minute: newClock(c, time.Minute, hooks.Shown), second: newClock(c, time.Second, hooks.Shown),
 		renaming: ui.NewSignal[any](nil),
+		cleanup:  ui.NewSignal[*cleanupRequest](nil),
 	}
 	sb.focused = ui.NewMemo(func() state.SessionKey { return n.Current().Key() })
 	sb.isOpen = ui.NewSelector(sb.focused)
@@ -139,6 +142,11 @@ func View(m *state.App, act state.Actions, hooks Hooks) {
 	sb.sectionBar()
 	sb.list()
 	sb.footer()
+	ui.DynamicOn(sb.cleanup.Get, func(req *cleanupRequest) {
+		if req != nil {
+			sb.cleanupDialog(req)
+		}
+	})
 
 	keys.Handle(keys.SessionNew, sb.startSession)
 	// Mod+Z undoes the archive on offer, unless the keys are a field's own

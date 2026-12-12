@@ -160,6 +160,8 @@ const (
 
 	SortActivity SessionSort = "activity"
 	SortCreated  SessionSort = "created"
+	// SortPrompt keeps agent activity from moving human conversations.
+	SortPrompt SessionSort = "prompt"
 
 	GroupMachine   SidebarGroup = "machine"
 	GroupWorkspace SidebarGroup = "workspace"
@@ -399,7 +401,7 @@ func New(st *store.Store) *Settings {
 	s.initial = s.stored()
 	s.Notifications = add(s, "notifications", NotifyBoth, NotifyOff, NotifySystem, NotifySound, NotifyBoth)
 	s.InAppNotifications = add(s, "inAppNotifications", true)
-	s.SessionSort = add(s, "sessionSort", SortActivity, SortActivity, SortCreated)
+	s.SessionSort = add(s, "sessionSort", SortActivity, SortActivity, SortCreated, SortPrompt)
 	s.HideChildSessions = add(s, "hideChildSessions", false)
 	s.SidebarShowChildren = add(s, "sidebarShowChildren", 5, 3, 5, 0)
 	s.SidebarGroup = add(s, "sidebarGroup", GroupMachine, GroupMachine, GroupWorkspace, GroupTime, GroupStatus)

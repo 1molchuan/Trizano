@@ -434,3 +434,49 @@ func TestOrderMatchesScreenOrderAcrossParentCollapseFoldedWorkspaceFocusedRowAnd
 	in.View.ListShut = true
 	equal(t, len(Order(in)), 0)
 }
+
+func TestLastPromptSort(t *testing.T) {
+	const ws = "workspaces/w"
+	a := session("a", "sent", ws, 80)
+	a.Info.LastPromptTime = at(150)
+	in := input(node("a", []string{ws}, session("a", "older", ws, 90), a, session("a", "newer", ws, 30)))
+	in.Sort = settings.SortPrompt
+	equal(t, placedIDs(Order(in)), []string{"sent", "newer", "older"})
+}
+
+func TestHeldOrder(t *testing.T) {
+	const ws = "workspaces/w"
+	a, b := session("a", "a", ws, 10), session("a", "b", ws, 20)
+	in := input(node("a", []string{ws}, a, b, session("a", "gone", ws, 5)))
+	in.View.Order = HoldOrder(in.Nodes, in.Sort, neverUnread)
+	a = session("a", "a", ws, 70, withState(running))
+	in.Nodes[0].Sessions = []Placed{a, b, session("a", "new", ws, 40)}
+	got := Order(in)
+	equal(t, placedIDs(got), []string{"new", "b", "a"})
+	equal(t, got[2].Info.GetState(), running)
+	in.View.Order = nil
+	equal(t, placedIDs(Order(in)), []string{"a", "new", "b"})
+}
+
+func TestArchiveSubtreeAndUndo(t *testing.T) {
+	const ws = "workspaces/w"
+	root := session("a", "root", ws, 10)
+	nodes := []NodeData{node("a", []string{ws}, root, session("a", "child", ws, 10, parent("", "root", 0)), session("a", "busy", ws, 10, parent("", "root", 0), withState(running))),
+		node("b", []string{ws}, session("b", "deep", ws, 10, parent("a", "child", 1)))}
+	plan := PlanArchive(nodes, []Placed{root}, ArchiveTree)
+	equal(t, placedIDs(plan.Targets), []string{"deep", "child", "root"})
+	equal(t, plan.Running, 1)
+	equal(t, placedIDs(PlanArchive(nodes, []Placed{root}, ArchiveOnly).Targets), []string{"root"})
+	u := newUndo()
+	u.OfferBatch(plan.Targets)
+	equal(t, placedIDs(u.Take().Batch), []string{"deep", "child", "root"})
+	equal(t, u.Take(), nil)
+}
+
+func TestInactiveRoots(t *testing.T) {
+	const ws = "workspaces/w"
+	nodes := []NodeData{node("a", []string{ws}, session("a", "week", ws, 100), session("a", "recent", ws, 101),
+		session("a", "running", ws, 1, withState(running)), session("a", "waiting", ws, 2, attention), session("a", "pinned", ws, 3, pinned),
+		session("a", "child", ws, 4, parent("", "week", 0)), session("a", "old", ws, 5))}
+	equal(t, placedIDs(InactiveRoots(nodes, "a", ws, time.UnixMilli(100).Add(7*24*time.Hour))), []string{"week", "old"})
+}

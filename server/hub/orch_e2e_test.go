@@ -68,14 +68,24 @@ func TestOrchestrationThroughHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var child *nodev1.Session
+	var parent, child *nodev1.Session
 	for _, s := range list.Sessions {
+		if s.Name == parentName {
+			parent = s
+		}
 		if s.GetParent().GetSession() == parentName {
 			child = s
 		}
 	}
 	if child == nil || child.Title != "ChildAudit" || child.Parent.NodeId != th.local {
 		t.Fatalf("expected child session linked to %s, got %+v", parentName, list.Sessions)
+	}
+
+	if parent.GetLastPromptTime() == nil || !parent.LastPromptTime.AsTime().Equal(initialView.Session.LastPromptTime.AsTime()) {
+		t.Fatal("expected the initial human prompt time in ListSessions after the watch callback")
+	}
+	if child.LastPromptTime != nil {
+		t.Fatal("delegation counted as a human prompt")
 	}
 
 	// Verify node->hub OpenControlBridge works via `trizano-h3 nodes`.

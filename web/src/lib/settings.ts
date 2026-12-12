@@ -11,7 +11,7 @@ export type EditorId = "vscode" | "cursor" | "windsurf" | "vscode-insiders" | "z
 export interface DeviceSettings {
   notifications: "off" | "system" | "sound" | "both";
   inAppNotifications: boolean;
-  sessionSort: "activity" | "created";
+  sessionSort: "activity" | "created" | "prompt";
   hideChildSessions: boolean;
   /** Ordinary children per parent, zero for all. */
   sidebarShowChildren: 3 | 5 | 0;

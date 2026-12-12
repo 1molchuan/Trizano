@@ -442,7 +442,7 @@ func (sb *side) sessionLine(r row, depth int) {
 			})
 		})
 	})
-	contextMenu(li, 208, func(m *ui.MenuParts) { sb.sessionMenu(m, se) })
+	contextMenu(li, 264, func(m *ui.MenuParts) { sb.sessionMenu(m, se) })
 }
 
 // arrow is the button showing or folding a row's children. The row is made
@@ -577,6 +577,9 @@ func (sb *side) sessionMenu(m *ui.MenuParts, se *state.Session) {
 			separator(m)
 		}
 		it := menuItem(m, a.Icon, a.Label).Disabled(a.Disabled).OnClick(a.Run)
+		if a.ID == "archive" && model.HasChildren(model.Snapshot(sb.m.Nodes.Peek()), se.Key) {
+			menuItem(m, icon.Archive, "只归档这个会话（子会话留着）").OnClick(func() { session.ArchiveOnly(sb.c, se.Key) })
+		}
 		if a.Destructive {
 			it.Style(menuDanger)
 		}
@@ -605,6 +608,9 @@ func (sb *side) workspaceMenu(m *ui.MenuParts, n *state.Node, ws *nodev1.Workspa
 	menuItem(m, icon.Copy, "复制路径").OnClick(func() { sb.copyText(ws.GetPath(), "已复制路径") })
 	menuItem(m, icon.Download, "导入本机 CLI 会话…").OnClick(func() { sb.hooks.Import(n.ID, ws) })
 	menuItem(m, icon.ListChecks, "项目脚本…").OnClick(func() { sb.hooks.Scripts(n.ID, ws) })
+	menuItem(m, icon.Archive, "归档 7 天没动静的会话…").OnClick(func() {
+		sb.cleanup.Set(&cleanupRequest{n.ID, ws})
+	})
 	separator(m)
 	menuItem(m, icon.Trash2, "移除工作区").Style(menuDanger).OnClick(func() {
 		del := func() {

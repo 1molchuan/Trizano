@@ -7,11 +7,14 @@ import { create } from "zustand";
 
 import type { Session } from "@trizano/proto/node/v1/session";
 
+import type { Placed } from "./model";
+
 export const UNDO_MS = 3_000;
 
 export interface ArchiveUndo {
   nodeId: string;
   session: Session;
+  batch: Placed[];
   /** Tells offers apart, so an older one's timer leaves a newer one be. */
   id: number;
 }
@@ -26,9 +29,13 @@ let surfaces = 0;
 export const archiveUndo = {
   /** Offers to undo archiving session, in place of any older offer; false when no footer is on screen to show it. */
   offer(nodeId: string, session: Session): boolean {
+    return archiveUndo.offerBatch([{ nodeId, session }]);
+  },
+  offerBatch(batch: Placed[]): boolean {
+    const { nodeId, session } = batch[batch.length - 1]!;
     clearTimeout(timer);
     const id = ++seq;
-    useArchiveUndo.setState({ pending: { nodeId, session, id } });
+    useArchiveUndo.setState({ pending: { nodeId, session, batch, id } });
     timer = setTimeout(() => archiveUndo.expire(id), UNDO_MS);
     return surfaces > 0;
   },

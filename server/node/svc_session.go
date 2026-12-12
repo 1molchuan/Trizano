@@ -3,7 +3,10 @@ package node
 import (
 	"context"
 
+	"connectrpc.com/connect/v2"
+
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/internal/orch"
 	"github.com/1molchuan/trizano/server/node/session"
 	"github.com/1molchuan/trizano/server/node/session/discussion"
 )
@@ -62,7 +65,12 @@ func (s sessionService) SendMessage(ctx context.Context, req *nodev1.SendMessage
 	if err != nil {
 		return nil, err
 	}
-	turnSeq, err := sess.SendWithMode(ctx, req.Text, req.Attachments, req.Mode)
+	send := sess.SendWithMode
+	call, _ := connect.CallInfoForServerContext(ctx)
+	if call.RequestHeader().Get(orch.SendHeader) == "1" {
+		send = sess.SendOrchestration
+	}
+	turnSeq, err := send(ctx, req.Text, req.Attachments, req.Mode)
 	if err != nil {
 		return nil, err
 	}

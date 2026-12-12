@@ -22,9 +22,9 @@ import type { Session } from "@trizano/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { STATUS, StatusDot, useSessionStatus, useTurnElapsed, type SessionStatus } from "~/components/SessionBits";
-import { SessionActionItems, renameSession, setArchived, useSessionActions } from "~/components/session/SessionActions";
+import { SessionActionItems, renameSession, requestArchive, setArchived, useSessionActions } from "~/components/session/SessionActions";
 import { Button } from "~/components/ui/button";
-import { ContextMenu, ContextMenuPopup, ContextMenuTrigger } from "~/components/ui/context-menu";
+import { ContextMenu, ContextMenuItem, ContextMenuPopup, ContextMenuTrigger } from "~/components/ui/context-menu";
 import { Hint } from "~/components/ui/hint";
 import { useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
@@ -237,7 +237,8 @@ export function SessionRow({
         }
       />
       {/* Focus stays where the menu leaves it, on the rename field. */}
-      <ContextMenuPopup className="w-52" finalFocus={false}>
+      <ContextMenuPopup className="w-66" finalFocus={false}>
+        {!archived && <ArchiveOnly nodeId={nodeId} session={session} />}
         <SessionActionItems actions={actions} />
       </ContextMenuPopup>
     </ContextMenu>
@@ -595,4 +596,16 @@ function subscribeMinute(listener: () => void) {
 
 function useMinute(): number {
   return useSyncExternalStore(subscribeMinute, () => minute);
+}
+
+// Read the complete tree only when the context menu is mounted.
+function ArchiveOnly({ nodeId, session }: { nodeId: string; session: Session }) {
+  const hasChildren = useAppStore(({ nodes }) => Object.entries(nodes).some(([id, node]) =>
+    Object.values(node.sessions).some((s) => !s.archiveTime && s.parent?.session === session.name && (s.parent.nodeId || id) === nodeId),
+  ));
+  return hasChildren ? (
+    <ContextMenuItem onClick={() => void requestArchive(nodeId, session, true)}>
+      <ArchiveIcon />只归档这个会话（子会话留着）
+    </ContextMenuItem>
+  ) : null;
 }

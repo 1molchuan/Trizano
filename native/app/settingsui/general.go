@@ -54,7 +54,7 @@ func general(p *page) {
 	}
 	p.section("", "侧栏", nil, func() {
 		selectRow(p, "sidebar-group", "侧栏分组", "侧栏列表的分组方式，也可在侧栏筛选菜单中切换。", set.SidebarGroup, "机器", "工作区", "时间", "状态")
-		selectRow(p, "session-sort", "会话排序", "侧栏每个工作区里会话的顺序，命令面板里的会话同序。", set.SessionSort, "最近活动", "创建时间")
+		selectRow(p, "session-sort", "会话排序", "侧栏每个工作区里会话的顺序，命令面板里的会话同序。", set.SessionSort, "最近活动", "创建时间", "最近发消息")
 		p.switchRow("hide-child-sessions", "隐藏子会话", "不在侧栏中展开或显示由主会话派生的子会话。", set.HideChildSessions)
 		p.row(row{id: "sidebar-display", title: "显示项", desc: "会话行里显示的内容：时间、工作区、机器和分支。", control: func() {
 			ui.Button("").Label("更多显示项").Style(theme.Outline, p.xs()).OnClick(func() { more.Set(!more.Peek()) }).Children(func() {

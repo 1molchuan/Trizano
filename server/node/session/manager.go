@@ -1096,7 +1096,7 @@ func (m *Manager) createSession(ctx context.Context, req *nodev1.CreateSessionRe
 	if req.Text != "" || len(resolved) > 0 {
 		// A first message that fails leaves the session FAILED with the
 		// error, which the client opens it to show.
-		s.sendResolved(ctx, req.Text, resolved)
+		s.sendResolved(ctx, req.Text, resolved, promptSource(req.Parent == nil))
 	}
 	return s.snapshot(), nil
 }

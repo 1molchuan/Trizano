@@ -4,11 +4,13 @@ import { describe, expect, it } from "vitest";
 
 import { NodeSchema } from "@trizano/proto/hub/v1/node";
 import { SessionSchema, SessionState, type Session } from "@trizano/proto/node/v1/session";
+import { TerminalSchema } from "@trizano/proto/node/v1/terminal";
 import { WorkspaceSchema } from "@trizano/proto/node/v1/workspace";
 
 import type { NodeData } from "~/state/store";
 
-import { TerminalSchema } from "@trizano/proto/node/v1/terminal";
+import { inactiveRoots, planArchive } from "./archive";
+import { archiveUndo } from "./archiveUndo";
 
 import {
   MAX_TREE_DEPTH,
@@ -17,6 +19,7 @@ import {
   buildDelegationIndex,
   buildSidebar,
   childPriority,
+  holdOrder,
   sidebarOrder,
   splitCandidates,
   subtreeStats,
@@ -539,4 +542,56 @@ describe("sidebar model", () => {
     // Shut list contributes nothing.
     expect(orderOf({ nodes: orderNodes, nodeOrder: ["a"], view: { listShut: true } })).toEqual([]);
   });
+});
+
+it("orders by human prompt, using creation when absent", () => {
+  const ws = "workspaces/w";
+  const a = node("a", [ws], [session("older", ws, 90), session("sent", ws, 80, { lastPromptTime: timestampFromMs(150) }), session("newer", ws, 30)]);
+  const rows = sidebarOrder({ nodes: { a }, nodeOrder: ["a"], settings: { ...defaultSettings, sessionSort: "prompt" }, view: emptyView, isUnread: neverUnread, now: 0 });
+  expect(rows.map((p) => p.session.title)).toEqual(["sent", "newer", "older"]);
+});
+
+it("holds ranks with live content, adds new sessions, drops missing ones and releases", () => {
+  const ws = "workspaces/w";
+  const b = session("b", ws, 20);
+  const initial = node("a", [ws], [session("a", ws, 10), b, session("gone", ws, 5)]);
+  const order = holdOrder({ a: initial }, ["a"], "activity", neverUnread);
+  const a = node("a", [ws], [session("a", ws, 70, { state: SessionState.RUNNING }), b, session("new", ws, 40)]);
+  const input = { nodes: { a }, nodeOrder: ["a"], settings: defaultSettings, view: emptyView, isUnread: neverUnread, now: 0 };
+  const rows = sidebarOrder({ ...input, view: { ...emptyView, order } });
+  expect(rows.map((p) => p.session.title)).toEqual(["new", "b", "a"]);
+  expect(rows[2]!.session.state).toBe(SessionState.RUNNING);
+  expect(sidebarOrder(input).map((p) => p.session.title)).toEqual(["a", "new", "b"]);
+});
+
+it("archives a tree as one undo, skipping running descendants, or just the parent", () => {
+  const ws = "workspaces/w";
+  const root = session("root", ws, 10);
+  const parent = { session: root.name };
+  const nodes = {
+    a: node("a", [ws], [root, session("child", ws, 10, { parent }), session("busy", ws, 10, { parent, state: SessionState.RUNNING })]),
+    b: node("b", [ws], [session("deep", ws, 10, { parent: { nodeId: "a", session: "sessions/child" } })]),
+  };
+  const roots = [{ nodeId: "a", session: root }];
+  const plan = planArchive(nodes, roots);
+  expect(plan.targets.map((p) => p.session.title)).toEqual(["deep", "child", "root"]);
+  expect(plan.skipped).toContain("1 个仍在运行");
+  expect(planArchive(nodes, roots, "only").targets).toEqual(roots);
+  archiveUndo.offerBatch(plan.targets);
+  expect(archiveUndo.take()?.batch).toEqual(plan.targets);
+  expect(archiveUndo.take()).toBeNull();
+});
+
+it("includes exactly seven days of inactivity but excludes running, waiting, pinned and nested sessions", () => {
+  const ws = "workspaces/w";
+  const a = node("a", [ws], [
+    session("week", ws, 100),
+    session("recent", ws, 101),
+    session("running", ws, 1, { state: SessionState.RUNNING }),
+    session("waiting", ws, 2, { attention: true }),
+    session("pinned", ws, 3, { pinned: true }),
+    session("child", ws, 4, { parent: { session: "sessions/week" } }),
+    session("old", ws, 5),
+  ]);
+  expect(inactiveRoots({ a }, "a", ws, 100 + 7 * 86_400_000).map((p) => p.session.title)).toEqual(["week", "old"]);
 });

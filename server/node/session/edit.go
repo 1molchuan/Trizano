@@ -452,7 +452,7 @@ func (s *Session) truncateLocked(ctx context.Context, target editTarget, mode no
 				return nil, err
 			}
 		}
-		if err := s.beginTurnLocked(ctx, spec.text, spec.resolved, nil, false); err != nil {
+		if err := s.beginTurnLocked(ctx, spec.text, spec.resolved, nil, false, humanPrompt); err != nil {
 			return nil, err
 		}
 		turnSeq = s.data.TurnSeq
