@@ -79,7 +79,11 @@ func workbenchColors(th *editor.Theme) map[string]*s.Color {
 	return map[string]*s.Color{
 		"editor.foreground": &th.Text, "editor.background": &th.Background,
 		"editor.lineHighlightBackground": &th.ActiveLine, "editor.selectionBackground": &th.Selection,
-		"editorLineNumber.foreground": &th.LineNumber,
+		"editorLineNumber.foreground": &th.LineNumber, "editorLineNumber.activeForeground": &th.ActiveLineNumber,
+		"editorCursor.foreground": &th.Cursor, "editor.inactiveSelectionBackground": &th.InactiveSelection,
+		"editor.findMatchBackground": &th.Match, "editorIndentGuide.background1": &th.IndentGuide,
+		"editorIndentGuide.activeBackground1": &th.ActiveIndentGuide,
+		"editorError.foreground":              &th.Error, "editorWarning.foreground": &th.Warning, "editorInfo.foreground": &th.Info,
 	}
 }
 

@@ -56,9 +56,10 @@ func (p *page) codeColors() {
 		}})
 		keys := slices.Concat(settings.TokenKeys, settings.WorkbenchKeys)
 		key := ui.NewSignal(keys[0])
-		palette := ui.NewMemo(func() *mygo.Theme { return code.CodeTheme(p.set, false, false) })
+		palette := ui.NewMemo(func() *mygo.Theme { return code.CodeTheme(p.set, "") })
 		p.row(row{id: "editor-color-item", title: "自定义颜色", control: func() {
-			selectOf(p.shell, key, choices(keys, "注释", "字符串", "关键字", "数字", "类型", "函数", "变量", "属性", "背景", "前景", "当前行", "选区", "行号"), "配色项")
+			selectOf(p.shell, key, choices(keys, "注释", "字符串", "关键字", "数字", "类型", "函数", "变量", "属性", "背景", "前景", "当前行", "选区", "行号",
+				"光标", "当前行号", "非活动选区", "查找匹配", "缩进线", "当前缩进线", "错误", "警告", "信息"), "配色项")
 		}, under: func() {
 			p.color("代码颜色", func() string { return colors().Rules[key.Get()].Foreground }, func() string {
 				c := p.c.Theme().Resolve(theme.CodeColor(palette.Get(), key.Get()))

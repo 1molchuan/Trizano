@@ -30,7 +30,7 @@ func TestIDEJSON(t *testing.T) {
 	}
 	for text, want := range map[string]string{
 		`{"editor.tabSize": 17}`:            "editor.tabSize 必须为 1 到 16 之间的整数（第 1 行，第 2 列）",
-		`{"editor.fontSize": 20}`:           "editor.fontSize 必须为 11 到 16 之间的整数（第 1 行，第 2 列）",
+		`{"editor.fontSize": 41}`:           "editor.fontSize 必须为 8 到 40 之间的整数（第 1 行，第 2 列）",
 		`{"workbench.sideBar.location": 1}`: `workbench.sideBar.location 必须为 "left" / "right"（第 1 行，第 2 列）`,
 		`{"ide.auxDefaultVisible": "yes"}`:  "ide.auxDefaultVisible 必须为布尔值（第 1 行，第 2 列）",
 		`{"editor.wordWrap": "maybe"}`:      `editor.wordWrap 必须为 "off" / "on" / "bounded"（第 1 行，第 2 列）`,

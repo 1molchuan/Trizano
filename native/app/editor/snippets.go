@@ -61,7 +61,7 @@ func (sc *snippetSource) available() []snippets.Snippet {
 // of: none with the setting off, or for the word the server's trigger
 // character ends.
 func (sc *snippetSource) offered(r editor.CompletionRequest) []editor.Completion {
-	if !sc.v.set.EditorSnippets.Peek() || r.Prefix == "" && !r.Explicit {
+	if !sc.v.set.EditorSnippets.For(canonical(sc.e.languageOf())) || r.Prefix == "" && !r.Explicit {
 		return nil
 	}
 	var out []editor.Completion

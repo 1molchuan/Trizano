@@ -3,6 +3,7 @@ package settings
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -18,7 +19,11 @@ const (
 var ColorSchemes = []string{"default", "soft", "plain"}
 
 var TokenKeys = []string{"comments", "strings", "keywords", "numbers", "types", "functions", "variables", "properties"}
-var WorkbenchKeys = []string{"editor.background", "editor.foreground", "editor.lineHighlightBackground", "editor.selectionBackground", "editorLineNumber.foreground"}
+var WorkbenchKeys = []string{
+	"editor.background", "editor.foreground", "editor.lineHighlightBackground", "editor.selectionBackground", "editorLineNumber.foreground",
+	"editorCursor.foreground", "editorLineNumber.activeForeground", "editor.inactiveSelectionBackground", "editor.findMatchBackground",
+	"editorIndentGuide.background1", "editorIndentGuide.activeBackground1", "editorError.foreground", "editorWarning.foreground", "editorInfo.foreground",
+}
 
 type ColorRule struct {
 	Foreground   string
@@ -47,44 +52,102 @@ func readExtras(raw string) object {
 	return values
 }
 
-func (s *Settings) CodeColors() *CodeColors { return s.colors.Get() }
+// The JSON-only settings are persisted with the unrecognized keys. Keep
+// language rules separate from the global Settings used by the settings UI.
+type ideExtras struct {
+	colors    CodeColors
+	languages map[string]*fileRules
+}
 
-func codeColors(values object) (*CodeColors, error) {
-	c := &CodeColors{Scheme: "default", Rules: map[string]ColorRule{}}
+type fileRules struct {
+	values map[entry]any
+	colors CodeColors
+}
+
+func (s *Setting[T]) For(language string) T {
+	if rules := s.owner.extras.Get().languages[language]; rules != nil {
+		if v, ok := rules.values[s]; ok {
+			return v.(T)
+		}
+	}
+	return s.Get()
+}
+
+func (s *Settings) CodeColors() *CodeColors { return &s.extras.Get().colors }
+
+func (s *Settings) FileColors(language string) *CodeColors {
+	extras := s.extras.Get()
+	if rules := extras.languages[language]; rules != nil {
+		return &rules.colors
+	}
+	return &extras.colors
+}
+
+func (s *Settings) parseExtras(values object) (*ideExtras, string, error) {
+	out := &ideExtras{colors: CodeColors{Scheme: "default", Rules: map[string]ColorRule{}}, languages: map[string]*fileRules{}}
+	c := &out.colors
 	if v, ok := values[SchemeKey]; ok {
 		name, _ := v.(string)
 		if !slices.Contains(ColorSchemes, name) {
-			return nil, fmt.Errorf("%s 必须为 default / soft / plain", SchemeKey)
+			return nil, SchemeKey, fmt.Errorf("%s 必须为 default / soft / plain", SchemeKey)
 		}
 		c.Scheme = name
 	}
 	var unused []string
+	for _, key := range []string{tokenKey, benchKey} {
+		if v, ok := values[key]; ok {
+			if err := c.applyGroup(key, v, &unused); err != nil {
+				return nil, key, err
+			}
+		}
+	}
 	for key, v := range values {
-		var keys []string
-		switch key {
-		case SchemeKey:
+		if key == tokenKey || key == benchKey || key == SchemeKey {
 			continue
-		case tokenKey:
-			keys = TokenKeys
-		case benchKey:
-			keys = WorkbenchKeys
-		default:
+		}
+		if len(key) < 3 || key[0] != '[' || key[len(key)-1] != ']' {
 			unused = append(unused, key)
 			continue
 		}
-		if err := c.applyGroup(key, v, keys, &unused); err != nil {
-			return nil, err
+		group, ok := v.(object)
+		if !ok {
+			return nil, key, fmt.Errorf("%s 必须为对象", key)
 		}
+		rules := &fileRules{values: map[entry]any{}, colors: CodeColors{Scheme: c.Scheme, Rules: maps.Clone(c.Rules)}}
+		for name, value := range group {
+			if name == tokenKey || name == benchKey {
+				if err := rules.colors.applyGroup(name, value, &unused); err != nil {
+					return nil, key, fmt.Errorf("%s %w", key, err)
+				}
+				continue
+			}
+			e := s.ideKey(name)
+			if e == nil || !e.perLanguage {
+				unused = append(unused, key+"."+name)
+				continue
+			}
+			raw, _ := json.Marshal(value)
+			decoded, err := e.decode(raw)
+			if err != nil {
+				return nil, key, fmt.Errorf("%s %w", key, err)
+			}
+			rules.values[e.target] = decoded
+		}
+		out.languages[key[1:len(key)-1]] = rules
 	}
 	if len(unused) > 0 {
 		slices.Sort(unused)
 		c.Notice = "已保留但未生效：" + strings.Join(unused, "、")
 	}
-	return c, nil
+	return out, "", nil
 }
 
 // Apply the global group before any scoped rules, regardless of member order.
-func (c *CodeColors) applyGroup(key string, value any, keys []string, unused *[]string) error {
+func (c *CodeColors) applyGroup(key string, value any, unused *[]string) error {
+	keys := TokenKeys
+	if key == benchKey {
+		keys = WorkbenchKeys
+	}
 	group, ok := value.(object)
 	if !ok {
 		return fmt.Errorf("%s 必须为对象", key)
@@ -162,22 +225,44 @@ func (r *ColorRule) parse(path string, value any, token bool, unused *[]string) 
 	return nil
 }
 
-func (s *Settings) loadColors() *CodeColors {
+func (s *Settings) loadExtras() *ideExtras {
 	raw, _ := s.st.Local.Get(ideExtraKey)
-	c, err := codeColors(readExtras(raw))
-	if err != nil {
-		return &CodeColors{Scheme: "default", Notice: "配色未生效：" + err.Error()}
+	values := readExtras(raw)
+	// Earlier versions kept some of today's device settings as unknown keys.
+	// Move valid values to their typed settings and leave the rest editable.
+	before := len(values)
+	for key, value := range values {
+		if e := s.ideKey(key); e != nil {
+			data, _ := json.Marshal(value)
+			if decoded, err := e.decode(data); err == nil {
+				e.apply(decoded)
+				delete(values, key)
+			}
+		}
 	}
-	return c
+	if len(values) != before {
+		s.save()
+		data, _ := json.Marshal(values)
+		s.storeExtras(string(data))
+	}
+	extras, _, err := s.parseExtras(values)
+	if err != nil {
+		return &ideExtras{colors: CodeColors{Scheme: "default", Notice: "设置未生效：" + err.Error()}}
+	}
+	return extras
 }
 
-func (s *Settings) saveExtras(raw string, c *CodeColors) {
+func (s *Settings) storeExtras(raw string) {
 	if raw == "" || raw == "{}" {
 		s.st.Local.Remove(ideExtraKey)
 	} else {
 		s.st.Local.Set(ideExtraKey, raw)
 	}
-	s.colors.Set(c)
+}
+
+func (s *Settings) saveExtras(raw string, extras *ideExtras) {
+	s.storeExtras(raw)
+	s.extras.Set(extras)
 }
 
 // SetColor edits only the effective foreground, keeping font styles and
@@ -200,7 +285,7 @@ func (s *Settings) SetColor(key, value string) {
 			group = object{}
 			values[section] = group
 		}
-		scope := "[" + s.colors.Peek().Scheme + "]"
+		scope := "[" + s.extras.Peek().colors.Scheme + "]"
 		local, _ := group[scope].(object)
 		target := group
 		if v, ok := local[key]; ok {
@@ -217,13 +302,13 @@ func (s *Settings) SetColor(key, value string) {
 			delete(values, section)
 		}
 	}
-	c, err := codeColors(values)
+	extras, _, err := s.parseExtras(values)
 	if err != nil {
-		s.colors.Set(&CodeColors{Scheme: "default", Notice: "配色未生效：" + err.Error()})
+		s.extras.Set(&ideExtras{colors: CodeColors{Scheme: "default", Notice: "设置未生效：" + err.Error()}})
 		return
 	}
 	data, _ := json.Marshal(values)
-	s.saveExtras(string(data), c)
+	s.saveExtras(string(data), extras)
 }
 
 func setForeground(group object, key, value string) {

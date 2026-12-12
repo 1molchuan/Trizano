@@ -46,7 +46,8 @@ func (ls *session) inlayHints() {
 	h := &inlaying{ls: ls, later: func() {}, stop: func() {}}
 	ls.inlays = h
 	h.on = func() bool {
-		return ls.v.set.EditorInlayHints.Get() && ls.status().GetInlayHints() && !ls.sp.Lacks("InlayHints")
+		ls.v.opts.Get()
+		return ls.v.set.EditorInlayHints.For(canonical(ls.e.languageOf())) && ls.status().GetInlayHints() && !ls.sp.Lacks("InlayHints")
 	}
 	ui.Watch(h.on, func(on, _ bool) {
 		h.later()

@@ -35,7 +35,7 @@ func diffs(p *page) {
 // with p.foldSection and its rows are named in it.
 func ide(p *page) {
 	p.group(func() {
-		p.row(row{id: "ide-settings-json", title: "settings.json", desc: "IDE 的设置也存在 settings.json 里，可以在 IDE 里直接编辑。", control: func() {
+		p.row(row{id: "ide-settings-json", title: "settings.json", desc: "按 Ctrl+空格查看可用键。支持注释，用 [java]、[go] 等分组单独设置缩进、换行和配色。", control: func() {
 			ui.Button("").Label("打开 settings.json").Style(theme.Outline, p.xs()).OnClick(p.hooks.OpenSettingsJSON).Children(func() {
 				ui.Text("打开 settings.json")
 				icon.Of(icon.ArrowUpRight, 14)
@@ -147,8 +147,10 @@ func (p *page) editorDisplay() {
 	set := p.set
 	p.foldSection(foldSection{
 		id: "ide-editor-display", title: "编辑器显示", desc: "行号、空白字符、光标、标尺和缩进线",
-		rows: []string{"editor-line-numbers", "editor-whitespace", "editor-cursor-shape", "editor-ruler", "editor-wrap-column", "editor-scroll-past-end", "editor-indent-guides"},
+		rows: []string{"editor-line-height", "editor-bracket-colors", "editor-line-numbers", "editor-whitespace", "editor-cursor-shape", "editor-ruler", "editor-wrap-column", "editor-scroll-past-end", "editor-indent-guides"},
 		body: func() {
+			p.numberRow("editor-line-height", "代码行高", "单位为像素，0 跟随字号自动调整。", set.EditorLineHeight)
+			p.switchRow("editor-bracket-colors", "彩色括号", "按嵌套深度区分括号颜色。", set.EditorBracketColors)
 			selectRow(p, "editor-line-numbers", "行号", "编辑器左侧行号的样式；相对行号按离光标所在行的距离编号。", set.EditorLineNumbers, "显示", "相对行号", "隐藏")
 			selectRow(p, "editor-whitespace", "显示空白字符", "空格和制表符显示为点和箭头的范围。", set.EditorWhitespace, "只在选区里", "不显示", "全部", "仅行尾", "除单词间的单个空格")
 			selectRow(p, "editor-cursor-shape", "光标形状", "开着 Vim 模式时，普通模式的块和待输入命令的下划线由 Vim 决定，这里只管插入模式和没开 Vim 的时候。", set.EditorCursorShape, "竖线", "块", "下划线")

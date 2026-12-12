@@ -113,7 +113,9 @@ Click **IDE ↗** (「IDE ↗」) in the top-right Session header to switch to a
 
 Press `⌘/Ctrl+P` to find a file by name, then click or press Enter to open it. In Search, click a matching line to select the text in the editor. Choose **Search workspace symbols** (「搜索工作区符号」) or press `⌘/Ctrl+T` on desktop to find classes, methods and fields. The outline under Explorer groups members by class. If the Java outline reports a missing jdtls, click its status for setup instructions and check the JDK requirement for that release on the node. You can also carry the symbol name into text search to find references.
 
-Open **Settings → IDE** to preview code colors in several languages. Editors, diffs and code blocks in conversations share syntax colors. In `settings.json`, choose `default`, `soft` or `plain` and use `[scheme name]` for overrides that apply only to that scheme.
+Open **Settings → IDE → Open settings.json** and press `Ctrl+Space` to see keys available at the cursor. Comments and trailing commas are supported. Save to apply changes on this device. Use `[java]`, `[go]` or `[typescript]` to override global values for one language. Remove the group to inherit global values again. Font sizes range from 8 to 40. Line height is in pixels, with 0 for automatic spacing. Disable `editor.detectIndentation` to enforce a fixed indentation width.
+
+The code color settings show a live preview. Editors, diffs and code blocks in conversations share global syntax colors. In `settings.json`, choose `default`, `soft` or `plain` and use `[scheme name]` for overrides that apply only to that scheme.
 
 ```jsonc
 {
@@ -122,11 +124,22 @@ Open **Settings → IDE** to preview code colors in several languages. Editors, 
     "comments": { "foreground": "#829487", "fontStyle": "italic" },
     "[soft]": { "properties": "#879BB5" }
   },
-  "workbench.colorCustomizations": { "editor.selectionBackground": "#6285A344" }
+  "workbench.colorCustomizations": { "editor.selectionBackground": "#6285A344" },
+  "editor.fontSize": 16,
+  "editor.lineHeight": 24,
+  "[java]": {
+    "editor.detectIndentation": false,
+    "editor.tabSize": 4,
+    "editor.formatOnSave": true,
+    "editor.tokenColorCustomizations": { "types": "#649C99" }
+  },
+  "[markdown]": { "editor.wordWrap": "on" }
 }
 ```
 
-The supported token keys are `comments`, `strings`, `keywords`, `numbers`, `types`, `functions`, `variables` and the Trizano extension `properties`. Use a hex color or an object with `foreground` and `fontStyle` (`bold`, `italic` or `bold italic`). Editor colors support `editor.background`, `editor.foreground`, `editor.lineHighlightBackground`, `editor.selectionBackground` and `editorLineNumber.foreground`.
+The supported token keys are `comments`, `strings`, `keywords`, `numbers`, `types`, `functions`, `variables` and the Trizano extension `properties`. Use a hex color or an object with `foreground` and `fontStyle` (`bold`, `italic` or `bold italic`). Press `Ctrl+Space` inside `workbench.colorCustomizations` to find cursor, line number, search match, indent guide and diagnostic colors. `editor.bracketPairColorization.enabled` controls bracket coloring.
+
+Top-level keys also include `vim.enabled`, `editor.languageServices.enabled`, `diffEditor.layout` (`unified` or `split`) and `terminal.integrated.*`. Saving validates the entire document. If a value is invalid, the editor names the offending key and keeps the last applied settings.
 
 ### Multi-Session Splits
 

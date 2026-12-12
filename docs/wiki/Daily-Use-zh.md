@@ -110,7 +110,9 @@
 
 按 `⌘/Ctrl+P` 查文件名，点击或回车打开文件。在「搜索」里点命中行会跳到对应位置并选中文字。点「搜索工作区符号」或在桌面端按 `⌘/Ctrl+T` 查类、方法和字段。资源管理器下方的「大纲」按所属类列出成员。若 Java 大纲提示缺少 jdtls，点击状态查看节点的安装说明，确认节点上的 JDK 符合该版本 jdtls 的要求。也可以把符号名带到全文搜索里查找引用。
 
-在「设置 → IDE」切换代码配色，预览不同语言的效果。编辑器、差异视图和对话代码块共用语法颜色。打开 `settings.json` 可以选择 `default`、`soft` 或 `plain`，在 `[预设名]` 里单独覆盖这一套的颜色。
+在「设置 → IDE → 打开 settings.json」里按 `Ctrl+空格` 查看当前位置可用的键。支持注释和尾逗号，保存后生效。顶层设置适用于当前设备，`[java]`、`[go]`、`[typescript]` 等分组只覆盖对应语言。删除分组可恢复全局值。字号范围是 8–40，行高以像素计，0 表示自动。要固定缩进宽度，请关闭该语言的 `editor.detectIndentation`。
+
+编辑器、差异视图和对话代码块共用全局语法颜色。在「代码配色」里预览 `default`、`soft` 或 `plain`，用 `[预设名]` 单独覆盖这一套的颜色。
 
 ```jsonc
 {
@@ -119,11 +121,22 @@
     "comments": { "foreground": "#829487", "fontStyle": "italic" },
     "[soft]": { "properties": "#879BB5" }
   },
-  "workbench.colorCustomizations": { "editor.selectionBackground": "#6285A344" }
+  "workbench.colorCustomizations": { "editor.selectionBackground": "#6285A344" },
+  "editor.fontSize": 16,
+  "editor.lineHeight": 24,
+  "[java]": {
+    "editor.detectIndentation": false,
+    "editor.tabSize": 4,
+    "editor.formatOnSave": true,
+    "editor.tokenColorCustomizations": { "types": "#649C99" }
+  },
+  "[markdown]": { "editor.wordWrap": "on" }
 }
 ```
 
-语法项支持 `comments`、`strings`、`keywords`、`numbers`、`types`、`functions`、`variables` 和 Trizano 扩展的 `properties`。值可以是十六进制颜色或带 `foreground`、`fontStyle` 的对象，字形可用 `bold`、`italic` 或 `bold italic`。编辑区支持 `editor.background`、`editor.foreground`、`editor.lineHighlightBackground`、`editor.selectionBackground` 和 `editorLineNumber.foreground`。
+语法项支持 `comments`、`strings`、`keywords`、`numbers`、`types`、`functions`、`variables` 和 Trizano 扩展的 `properties`。值可以是十六进制颜色或带 `foreground`、`fontStyle` 的对象，字形可用 `bold`、`italic` 或 `bold italic`。在 `workbench.colorCustomizations` 内按 `Ctrl+空格` 还可以查找光标、行号、查找匹配、缩进线和诊断颜色。`editor.bracketPairColorization.enabled` 控制彩色括号。
+
+顶层还支持 `vim.enabled`、`editor.languageServices.enabled`、`diffEditor.layout`（`unified` 或 `split`）和 `terminal.integrated.*`。保存时会先校验整份文档。遇到无效值时，编辑器提示出错的键并保留上次生效的配置。
 
 ### 多会话分屏
 

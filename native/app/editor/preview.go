@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/1molchuan/trizano/native/app/settings"
-	"github.com/1molchuan/trizano/native/app/theme"
 )
 
 // highlightMax is how long a text shows highlighted in Preview: larger ones
@@ -36,14 +35,19 @@ func preview(path string, text func() string, line func() Reveal, active bool) u
 	first := ui.Untrack(trim)
 	plain := len(first) > highlightMax
 	buf := editor.NewBuffer(first)
+	lang := "plaintext"
 	if !plain {
-		buf.SetLanguage(syntaxOf(Detect(path, buf.Line(0))))
+		lang = canonical(Detect(path, buf.Line(0)))
+		buf.SetLanguage(syntaxOf(lang))
+		if buf.Language() == nil {
+			lang = "plaintext"
+		}
 	}
 	// Monaco's padding of 8 above and below the lines.
 	st := &editor.State{Buffer: buf, GutterDigits: 4, ReadOnly: true, NoFolding: true, NoActiveLine: !active, NoScrollPastEnd: true,
 		CursorShape: editor.CursorNone, Label: path}
 	colorsOf := ui.NewMemo(func() *editor.Theme {
-		th := CodeTheme(set, plain || buf.Language() == nil, hasBrackets(buf.Language()))
+		th := CodeTheme(set, lang)
 		// No caret: no line is the active one.
 		if !active {
 			th.ActiveLineNumber = th.LineNumber
@@ -54,14 +58,12 @@ func preview(path string, text func() string, line func() Reveal, active bool) u
 		vs, _ := vars()
 		return editor.LineBackground{Color: vs.Color("--info-surface")}
 	})
-	ui.Watch(func() [4]any {
-		return [4]any{set.CodeFontSize.Get(), theme.Current().CodeFont.Get(), set.CodeWrap.Get(), colorsOf.Get()}
-	}, func([4]any, [4]any) {
-		size := float32(set.CodeFontSize.Peek())
-		st.Font = editor.Font{Family: theme.Current().CodeFont.Peek(), Size: size}
-		// The web's line height: 1.5 of the size, in whole pixels.
-		st.LineHeight = float32(int(size*1.5+0.5)) / size
-		st.SoftWrap, st.Theme = set.CodeWrap.Peek(), colorsOf.Peek()
+	ui.Watch(func() look {
+		font, line := fileFont(set, lang, 1.5)
+		return look{font: font, line: line, wrap: set.CodeWrap.For(lang), theme: colorsOf.Get()}
+	}, func(l, _ look) {
+		st.Font, st.LineHeight = l.font, l.line
+		st.SoftWrap, st.Theme = l.wrap, l.theme
 		st.Scrollbar = barOf()
 		st.Refresh()
 	})

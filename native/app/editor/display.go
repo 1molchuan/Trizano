@@ -20,7 +20,7 @@ var shapes = map[settings.CaretShape]editor.CursorShape{
 
 // display has the editor st follow the settings of how it shows its text; vm
 // tells it the carets' shape, which the Vim mode has a say in.
-func (v *view) display(st *editor.State, vm *vimMode) {
+func (v *view) display(e *Entry, st *editor.State, vm *vimMode) {
 	set := v.set
 	numbers := map[settings.LineNumbers]editor.LineNumbers{
 		settings.LinesOn: editor.LineNumbersOn, settings.LinesRelative: editor.LineNumbersRelative, settings.LinesOff: editor.LineNumbersOff,
@@ -30,6 +30,7 @@ func (v *view) display(st *editor.State, vm *vimMode) {
 		settings.SpaceTrailing: editor.WhitespaceTrailing, settings.SpaceBoundary: editor.WhitespaceBoundary,
 	}
 	type shown struct {
+		cursor  settings.CaretShape
 		numbers settings.LineNumbers
 		spaces  settings.Whitespace
 		ruler   int
@@ -38,7 +39,15 @@ func (v *view) display(st *editor.State, vm *vimMode) {
 		guides  bool
 	}
 	ui.Watch(func() shown {
-		return shown{set.EditorLineNumbers.Get(), set.EditorWhitespace.Get(), set.EditorRuler.Get(), set.EditorWrapColumn.Get(), set.EditorScrollPastEnd.Get(), set.EditorIndentGuides.Get()}
+		v.opts.Get()
+		v.p.rev.Get()
+		lang := canonical(e.languageOf())
+		return shown{
+			cursor: set.EditorCursorShape.For(lang), numbers: set.EditorLineNumbers.For(lang),
+			spaces: set.EditorWhitespace.For(lang), ruler: set.EditorRuler.For(lang),
+			wrap: set.EditorWrapColumn.For(lang), past: set.EditorScrollPastEnd.For(lang),
+			guides: set.EditorIndentGuides.For(lang),
+		}
 	}, func(d, _ shown) {
 		st.LineNumbers, st.Whitespace, st.WrapColumn = numbers[d.numbers], spaces[d.spaces], d.wrap
 		st.NoScrollPastEnd, st.NoIndentGuides = !d.past, !d.guides
@@ -46,15 +55,16 @@ func (v *view) display(st *editor.State, vm *vimMode) {
 		if d.ruler > 0 {
 			st.WrapGuides = []int{d.ruler}
 		}
+		vm.cursor = shapes[d.cursor]
+		vm.reshape()
 		st.Refresh()
 	})
-	ui.Watch(set.EditorCursorShape.Get, func(settings.CaretShape, settings.CaretShape) { vm.reshape() })
 }
 
 // newFile gives a file that is new, empty, the line ending the settings ask
 // for, which it keeps as lines are added; one with text keeps the ending it has.
 func (v *view) newFile(e *Entry) {
-	if e.Disk == "" && v.set.EditorNewFileEOL.Peek() == settings.EndCRLF {
+	if e.Disk == "" && ui.Untrack(func() settings.LineEnding { return v.set.EditorNewFileEOL.For(canonical(e.languageOf())) }) == settings.EndCRLF {
 		e.Buffer.SetLineEnding(string(settings.EndCRLF))
 		e.Buffer.MarkSaved()
 	}

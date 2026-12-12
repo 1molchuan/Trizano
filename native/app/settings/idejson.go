@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -19,139 +20,157 @@ import (
 // IDEJSONPath is the path the document is opened under in the IDE's editor.
 const IDEJSONPath = "trizano-settings://settings.json"
 
-// ideExtraKey holds the color objects and settings the IDE does not know.
+// ideExtraKey holds colors, language overrides and keys the IDE does not know.
 const ideExtraKey = "trizano:ide-settings-extra:v1"
 
-// jsonEntry is a setting as settings.json names it: its key, how it reads
-// from the document, and how it is set from one, which the document
-// checked first.
+var colorDefaults = map[string]string{SchemeKey: `"default"`, tokenKey: "{}", benchKey: "{}"}
+
+// A setting's JSON name, value and validation live together. The editor and
+// language overrides use the same decoder, including the UI's numeric limits.
 type jsonEntry struct {
-	key   string
-	show  func(*Settings) any
-	parse func(*Settings, json.RawMessage) (apply func(), err error)
-	reset func(*Settings)
+	key         string
+	target      entry
+	show        func() any
+	decode      func(json.RawMessage) (any, error)
+	apply       func(any)
+	perLanguage bool
 }
 
-func enumEntry[T ~string](key string, pick func(*Settings) *Setting[T]) jsonEntry {
-	return jsonEntry{key: key,
-		show: func(s *Settings) any { return pick(s).Peek() },
-		parse: func(s *Settings, raw json.RawMessage) (func(), error) {
+func option[T ~string | ~int | bool](key string, set *Setting[T]) jsonEntry {
+	return jsonEntry{
+		key: key, target: set,
+		show: func() any { return set.Peek() },
+		decode: func(raw json.RawMessage) (any, error) {
 			var v T
-			set := pick(s)
-			if json.Unmarshal(raw, &v) == nil {
-				for _, c := range set.Choices {
-					if c == v {
-						return func() { set.Set(v) }, nil
-					}
+			valid := string(raw) != "null" && json.Unmarshal(raw, &v) == nil
+			if len(set.Choices) != 0 {
+				if valid && slices.Contains(set.Choices, v) {
+					return v, nil
+				}
+				names := make([]string, len(set.Choices))
+				for i, c := range set.Choices {
+					encoded, _ := json.Marshal(c)
+					names[i] = string(encoded)
+				}
+				return nil, fmt.Errorf("%s 必须为 %s", key, strings.Join(names, " / "))
+			}
+			switch n := any(v).(type) {
+			case int:
+				if !valid || n < set.Min || n > set.Max {
+					return nil, fmt.Errorf("%s 必须为 %d 到 %d 之间的整数", key, set.Min, set.Max)
+				}
+			case bool:
+				if !valid {
+					return nil, fmt.Errorf("%s 必须为布尔值", key)
+				}
+			case string:
+				if !valid {
+					return nil, fmt.Errorf("%s 必须为字符串", key)
 				}
 			}
-			names := make([]string, len(set.Choices))
-			for i, c := range set.Choices {
-				names[i] = fmt.Sprintf("%q", string(c))
-			}
-			return nil, fmt.Errorf("%s 必须为 %s", key, strings.Join(names, " / "))
+			return v, nil
 		},
-		reset: func(s *Settings) { pick(s).Set(pick(s).Default()) },
+		apply: func(value any) {
+			if value == nil {
+				set.sig.Set(set.Default())
+				return
+			}
+			set.sig.Set(value.(T))
+		},
 	}
 }
 
-func boolEntry(key string, pick func(*Settings) *Setting[bool]) jsonEntry {
-	return jsonEntry{key: key,
-		show: func(s *Settings) any { return pick(s).Peek() },
-		parse: func(s *Settings, raw json.RawMessage) (func(), error) {
-			var v bool
-			if json.Unmarshal(raw, &v) != nil {
-				return nil, fmt.Errorf("%s 必须为布尔值", key)
-			}
-			return func() { pick(s).Set(v) }, nil
-		},
-		reset: func(s *Settings) { pick(s).Set(pick(s).Default()) },
-	}
+func fileOption[T ~string | ~int | bool](key string, set *Setting[T]) jsonEntry {
+	e := option(key, set)
+	e.perLanguage = true
+	return e
 }
 
-// intEntry is a whole number of the setting's range.
-func intEntry(key string, pick func(*Settings) *Setting[int]) jsonEntry {
-	return jsonEntry{key: key,
-		show: func(s *Settings) any { return pick(s).Peek() },
-		parse: func(s *Settings, raw json.RawMessage) (func(), error) {
-			var v int
-			set := pick(s)
-			// A JSON number written 4.0 is no integer to the web.
-			if json.Unmarshal(raw, &v) != nil || v < set.Min || v > set.Max {
-				return nil, fmt.Errorf("%s 必须为 %d 到 %d 之间的整数", key, set.Min, set.Max)
-			}
-			return func() { set.Set(v) }, nil
-		},
-		reset: func(s *Settings) { pick(s).Set(pick(s).Default()) },
-	}
-}
-
-// ideEntries are the keys in the order the document lists them.
-var ideEntries = []jsonEntry{
-	enumEntry("workbench.activityBar.location", func(s *Settings) *Setting[ActivityBarLocation] { return s.IDEActivityBarLocation }),
-	enumEntry("workbench.sideBar.location", func(s *Settings) *Setting[SideBarLocation] { return s.IDESideBarLocation }),
-	boolEntry("workbench.statusBar.visible", func(s *Settings) *Setting[bool] { return s.IDEStatusBarVisible }),
-	enumEntry("window.menuBarVisibility", func(s *Settings) *Setting[MenuBarVisibility] { return s.IDEMenuBarVisibility }),
-	boolEntry("ide.auxDefaultVisible", func(s *Settings) *Setting[bool] { return s.IDEAuxDefaultVisible }),
-	boolEntry("ide.panelDefaultVisible", func(s *Settings) *Setting[bool] { return s.IDEPanelDefaultVisible }),
-	enumEntry("ide.closeUnsaved", func(s *Settings) *Setting[CloseUnsaved] { return s.IDECloseUnsaved }),
-	boolEntry("explorer.confirmDelete", func(s *Settings) *Setting[bool] { return s.IDEConfirmFileDelete }),
-	intEntry("editor.tabSize", func(s *Settings) *Setting[int] { return s.EditorTabSize }),
-	boolEntry("editor.insertSpaces", func(s *Settings) *Setting[bool] { return s.EditorInsertSpaces }),
-	boolEntry("editor.minimap.enabled", func(s *Settings) *Setting[bool] { return s.EditorMinimap }),
-	boolEntry("editor.stickyScroll.enabled", func(s *Settings) *Setting[bool] { return s.EditorStickyScroll }),
-	boolEntry("git.blame.editorDecoration.enabled", func(s *Settings) *Setting[bool] { return s.EditorBlame }),
-	boolEntry("scm.diffDecorations.enabled", func(s *Settings) *Setting[bool] { return s.EditorChangeMarks }),
-	{key: "editor.fontSize",
-		show: func(s *Settings) any { return s.CodeFontSize.Peek() },
-		parse: func(s *Settings, raw json.RawMessage) (func(), error) {
-			var v int
-			// A JSON number written 13.0 is no integer to the web.
-			if json.Unmarshal(raw, &v) != nil || v < s.CodeFontSize.Min || v > s.CodeFontSize.Max {
-				return nil, fmt.Errorf("editor.fontSize 必须为 %d 到 %d 之间的整数", s.CodeFontSize.Min, s.CodeFontSize.Max)
-			}
-			return func() { s.CodeFontSize.Set(v) }, nil
-		},
-		reset: func(s *Settings) { s.CodeFontSize.Set(s.CodeFontSize.Default()) }},
-	{key: "editor.fontFamily",
-		show: func(s *Settings) any { return s.CodeFontFamily.Peek() },
-		parse: func(s *Settings, raw json.RawMessage) (func(), error) {
-			var v string
-			if json.Unmarshal(raw, &v) != nil {
-				return nil, fmt.Errorf("editor.fontFamily 必须为字符串")
-			}
-			return func() { s.CodeFontFamily.Set(v) }, nil
-		},
-		reset: func(s *Settings) { s.CodeFontFamily.Set(s.CodeFontFamily.Default()) }},
-	{key: "editor.wordWrap",
-		show: func(s *Settings) any {
-			switch {
-			case !s.CodeWrap.Peek():
-				return "off"
-			case s.EditorWrapColumn.Peek() > 0:
-				return "bounded"
-			}
+func (s *Settings) ideEntries() []jsonEntry {
+	wrap := fileOption("editor.wordWrap", s.CodeWrap)
+	wrap.show = func() any {
+		switch {
+		case !s.CodeWrap.Peek():
+			return "off"
+		case s.EditorWrapColumn.Peek() > 0:
+			return "bounded"
+		default:
 			return "on"
-		},
-		parse: func(s *Settings, raw json.RawMessage) (func(), error) {
-			var v string
-			if json.Unmarshal(raw, &v) != nil || v != "on" && v != "off" && v != "bounded" {
-				return nil, fmt.Errorf(`editor.wordWrap 必须为 "off" / "on" / "bounded"`)
-			}
-			return func() { s.CodeWrap.Set(v != "off") }, nil
-		},
-		reset: func(s *Settings) { s.CodeWrap.Set(s.CodeWrap.Default()) }},
-	intEntry("editor.wordWrapColumn", func(s *Settings) *Setting[int] { return s.EditorWrapColumn }),
-	enumEntry("editor.lineNumbers", func(s *Settings) *Setting[LineNumbers] { return s.EditorLineNumbers }),
-	enumEntry("editor.renderWhitespace", func(s *Settings) *Setting[Whitespace] { return s.EditorWhitespace }),
-	enumEntry("editor.cursorStyle", func(s *Settings) *Setting[CaretShape] { return s.EditorCursorShape }),
-	intEntry("editor.ruler", func(s *Settings) *Setting[int] { return s.EditorRuler }),
-	boolEntry("editor.scrollBeyondLastLine", func(s *Settings) *Setting[bool] { return s.EditorScrollPastEnd }),
-	boolEntry("editor.guides.indentation", func(s *Settings) *Setting[bool] { return s.EditorIndentGuides }),
-	boolEntry("editor.detectIndentation", func(s *Settings) *Setting[bool] { return s.EditorDetectIndent }),
-	enumEntry("files.eol", func(s *Settings) *Setting[LineEnding] { return s.EditorNewFileEOL }),
-	boolEntry("files.trimTrailingWhitespace", func(s *Settings) *Setting[bool] { return s.TrimOnSave }),
-	boolEntry("files.insertFinalNewline", func(s *Settings) *Setting[bool] { return s.FinalNewlineOnSave }),
+		}
+	}
+	wrap.decode = func(raw json.RawMessage) (any, error) {
+		var v string
+		if json.Unmarshal(raw, &v) != nil || v != "on" && v != "off" && v != "bounded" {
+			return nil, fmt.Errorf("editor.wordWrap 必须为 \"off\" / \"on\" / \"bounded\"")
+		}
+		return v != "off", nil
+	}
+	hints := fileOption("editor.inlayHints.enabled", s.EditorInlayHints)
+	hints.show = func() any {
+		if s.EditorInlayHints.Peek() {
+			return "on"
+		}
+		return "off"
+	}
+	hints.decode = func(raw json.RawMessage) (any, error) {
+		switch string(raw) {
+		case "\"on\"", "true":
+			return true, nil
+		case "\"off\"", "false":
+			return false, nil
+		}
+		return nil, fmt.Errorf("editor.inlayHints.enabled 必须为 \"on\" / \"off\"")
+	}
+	return []jsonEntry{
+		option("workbench.activityBar.location", s.IDEActivityBarLocation),
+		option("workbench.sideBar.location", s.IDESideBarLocation),
+		option("workbench.statusBar.visible", s.IDEStatusBarVisible),
+		option("window.menuBarVisibility", s.IDEMenuBarVisibility),
+		option("ide.auxDefaultVisible", s.IDEAuxDefaultVisible),
+		option("ide.panelDefaultVisible", s.IDEPanelDefaultVisible),
+		option("ide.closeUnsaved", s.IDECloseUnsaved),
+		option("explorer.confirmDelete", s.IDEConfirmFileDelete),
+		option("ide.previewImageSide", s.IDEPreviewImageSide),
+		option("ide.markdownWidth", s.IDEMarkdownWidth),
+		fileOption("editor.tabSize", s.EditorTabSize),
+		fileOption("editor.insertSpaces", s.EditorInsertSpaces),
+		option("editor.minimap.enabled", s.EditorMinimap),
+		option("editor.stickyScroll.enabled", s.EditorStickyScroll),
+		option("git.blame.editorDecoration.enabled", s.EditorBlame),
+		option("scm.diffDecorations.enabled", s.EditorChangeMarks),
+		fileOption("editor.fontSize", s.CodeFontSize),
+		fileOption("editor.fontFamily", s.CodeFontFamily),
+		fileOption("editor.lineHeight", s.EditorLineHeight),
+		wrap,
+		fileOption("editor.wordWrapColumn", s.EditorWrapColumn),
+		fileOption("editor.lineNumbers", s.EditorLineNumbers),
+		fileOption("editor.renderWhitespace", s.EditorWhitespace),
+		fileOption("editor.cursorStyle", s.EditorCursorShape),
+		fileOption("editor.ruler", s.EditorRuler),
+		fileOption("editor.scrollBeyondLastLine", s.EditorScrollPastEnd),
+		fileOption("editor.guides.indentation", s.EditorIndentGuides),
+		fileOption("editor.detectIndentation", s.EditorDetectIndent),
+		fileOption("editor.bracketPairColorization.enabled", s.EditorBracketColors),
+		fileOption("editor.formatOnSave", s.FormatOnSave),
+		fileOption("files.eol", s.EditorNewFileEOL),
+		fileOption("files.trimTrailingWhitespace", s.TrimOnSave),
+		fileOption("files.insertFinalNewline", s.FinalNewlineOnSave),
+		option("editor.languageServices.enabled", s.EditorLanguageServices),
+		fileOption("editor.snippets.enabled", s.EditorSnippets),
+		fileOption("editor.parameterHints.enabled", s.EditorParameterHints),
+		hints,
+		option("vim.enabled", s.EditorVim),
+		option("diffEditor.layout", s.DiffLayout),
+		option("diffEditor.ignoreTrimWhitespace", s.DiffIgnoreWhitespace),
+		option("diffEditor.wordDiff", s.DiffWordDiff),
+		option("diffEditor.collapseFiles", s.DiffCollapsed),
+		option("terminal.integrated.fontSize", s.TerminalFontSize),
+		option("terminal.integrated.fontFamily", s.TerminalFontFamily),
+		option("terminal.integrated.cursorStyle", s.TerminalCursorStyle),
+		option("terminal.integrated.cursorBlinking", s.TerminalCursorBlink),
+		option("terminal.integrated.scrollback", s.TerminalScrollback),
+		option("terminal.integrated.followTitle", s.TerminalFollowTitle),
+	}
 }
 
 // extra is a key settings.json does not know, with the value as written, and
@@ -241,23 +260,11 @@ func placeOf(text string, offset int) string {
 // IDEJSONBound is IDEJSON, following the settings it shows: a binding reading
 // it runs again as one changes.
 func (s *Settings) IDEJSONBound() string {
-	s.CodeColors()
-	for _, e := range s.entries {
-		if isIDEKey(e.storeKey()) || ideStoreKeys[e.storeKey()] {
-			e.pristine()
-		}
+	s.extras.Get()
+	for _, e := range s.ide {
+		e.target.pristine()
 	}
 	return s.IDEJSON()
-}
-
-// ideStoreKeys are the stored keys of the settings the document shows.
-var ideStoreKeys = map[string]bool{
-	"ideActivityBarLocation": true, "ideSideBarLocation": true, "ideStatusBarVisible": true, "ideMenuBarVisibility": true, "ideAuxDefaultVisible": true,
-	"idePanelDefaultVisible": true, "editorTabSize": true, "editorInsertSpaces": true, "editorMinimap": true, "editorStickyScroll": true,
-	"codeFontSize": true, "codeFontFamily": true, "codeWrap": true,
-	"editorWrapColumn": true, "editorLineNumbers": true, "editorWhitespace": true, "editorCursorShape": true, "editorRuler": true,
-	"editorScrollPastEnd": true, "editorIndentGuides": true, "editorDetectIndent": true, "editorNewFileEOL": true,
-	"trimOnSave": true, "finalNewlineOnSave": true,
 }
 
 // ideTextKey is where the document as it was last saved is kept, with the
@@ -290,16 +297,26 @@ func (s *Settings) canonicalIDEJSON() string {
 		compact.WriteString(quote(k) + ":")
 		compact.Write(raw)
 	}
-	for _, e := range ideEntries {
-		raw, _ := json.Marshal(e.show(s))
-		put(e.key, raw)
-	}
 	raw, _ := s.st.Local.Get(ideExtraKey)
 	kept, _ := decodeObject(raw)
+	present := make(map[string]bool, len(kept))
 	for _, x := range kept {
-		if !isIDEKey(x.key) {
-			put(x.key, x.raw)
+		present[x.key] = true
+	}
+	for _, e := range s.ide {
+		if present[e.key] {
+			continue
 		}
+		raw, _ := json.Marshal(e.show())
+		put(e.key, raw)
+	}
+	for _, key := range []string{SchemeKey, tokenKey, benchKey} {
+		if !present[key] {
+			put(key, []byte(colorDefaults[key]))
+		}
+	}
+	for _, x := range kept {
+		put(x.key, x.raw)
 	}
 	compact.WriteByte('}')
 	var out bytes.Buffer
@@ -307,13 +324,75 @@ func (s *Settings) canonicalIDEJSON() string {
 	return out.String() + "\n"
 }
 
-func isIDEKey(key string) bool {
-	for _, e := range ideEntries {
-		if e.key == key {
-			return true
+func (s *Settings) ideKey(key string) *jsonEntry {
+	for i := range s.ide {
+		if s.ide[i].key == key {
+			return &s.ide[i]
 		}
 	}
-	return false
+	return nil
+}
+
+// IDEKeys lists property names at the start of a key. Only the text before
+// the key needs to parse, so a half-written value later in the file is fine.
+func (s *Settings) IDEKeys(before string) []string {
+	data := []byte(before)
+	if _, ok := MaskComments(data); !ok {
+		return nil
+	}
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 || data[len(data)-1] != '{' && data[len(data)-1] != ',' {
+		return nil
+	}
+	MaskTrailingCommas(data)
+	dec := json.NewDecoder(bytes.NewReader(data))
+	var scope []string
+	var name string
+	for {
+		token, err := dec.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil
+		}
+		switch token {
+		case json.Delim('{'), json.Delim('['):
+			scope = append(scope, name)
+		case json.Delim('}'), json.Delim(']'):
+			scope = scope[:len(scope)-1]
+		default:
+			name, _ = token.(string)
+		}
+	}
+	if len(scope) == 0 {
+		return nil
+	}
+	for _, key := range scope {
+		switch key {
+		case tokenKey:
+			if slices.Contains(TokenKeys, scope[len(scope)-1]) {
+				return []string{"foreground", "fontStyle"}
+			}
+			return TokenKeys
+		case benchKey:
+			return WorkbenchKeys
+		}
+	}
+	file := len(scope) == 2 && strings.HasPrefix(scope[1], "[")
+	if len(scope) != 1 && !file {
+		return nil
+	}
+	keys := make([]string, 0, len(s.ide)+3)
+	for _, e := range s.ide {
+		if !file || e.perLanguage {
+			keys = append(keys, e.key)
+		}
+	}
+	if !file {
+		keys = append(keys, SchemeKey)
+	}
+	return append(keys, tokenKey, benchKey)
 }
 
 // ApplyIDEJSON checks the document and applies it: a known key left out is
@@ -328,32 +407,21 @@ func (s *Settings) ApplyIDEJSON(text string) error {
 		}
 		return fmt.Errorf("JSON 语法错误（%s）：%s", placeOf(text, bad.at), bad.msg)
 	}
-	var apply []func()
-	seen := map[string]bool{}
+	values := make(map[entry]any)
 	var kept []extra
 	for _, m := range members {
-		var entry *jsonEntry
-		for i := range ideEntries {
-			if ideEntries[i].key == m.key {
-				entry = &ideEntries[i]
+		e := s.ideKey(m.key)
+		if e == nil {
+			if string(m.raw) != colorDefaults[m.key] {
+				kept = append(kept, m)
 			}
-		}
-		if entry == nil {
-			kept = append(kept, m)
 			continue
 		}
-		fn, err := entry.parse(s, m.raw)
+		v, err := e.decode(m.raw)
 		if err != nil {
 			return fmt.Errorf("%v（%s）", err, placeOf(text, m.at))
 		}
-		seen[m.key] = true
-		apply = append(apply, fn)
-	}
-	for _, e := range ideEntries {
-		if !seen[e.key] {
-			e := e
-			apply = append(apply, func() { e.reset(s) })
-		}
+		values[e.target] = v
 	}
 	var b strings.Builder
 	if len(kept) > 0 {
@@ -366,19 +434,20 @@ func (s *Settings) ApplyIDEJSON(text string) error {
 		}
 		b.WriteByte('}')
 	}
-	colors, err := codeColors(readExtras(b.String()))
+	extras, key, err := s.parseExtras(readExtras(b.String()))
 	if err != nil {
 		for _, x := range kept {
-			if (x.key == SchemeKey || x.key == tokenKey || x.key == benchKey) && strings.HasPrefix(err.Error(), x.key) {
+			if x.key == key {
 				return fmt.Errorf("%v（%s）", err, placeOf(text, x.at))
 			}
 		}
 		return err
 	}
-	for _, fn := range apply {
-		fn()
+	for _, e := range s.ide {
+		e.apply(values[e.target])
 	}
-	s.saveExtras(b.String(), colors)
+	s.save()
+	s.saveExtras(b.String(), extras)
 	canon := s.canonicalIDEJSON()
 	if text == canon {
 		s.st.Local.Remove(ideTextKey)

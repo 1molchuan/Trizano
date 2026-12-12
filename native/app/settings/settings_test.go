@@ -45,7 +45,7 @@ var defaults = map[string]string{
 	"terminalCursorBlink": `true`, "terminalScrollback": `5000`, "terminalFollowTitle": `false`, "diffLayout": `"unified"`, "diffIgnoreWhitespace": `false`,
 	"diffWordDiff": `true`, "diffCollapsed": `false`, "editorTabSize": `2`, "editorInsertSpaces": `true`,
 	"editorMinimap": `false`, "editorStickyScroll": `true`, "editorBlame": `true`, "editorChangeMarks": `true`, "editorLanguageServices": `true`, "editorSnippets": `true`, "editorParameterHints": `true`, "editorInlayHints": `false`, "formatOnSave": `false`, "editorVim": `false`,
-	"editorLineNumbers": `"on"`, "editorWhitespace": `"selection"`, "editorCursorShape": `"line"`, "editorRuler": `0`, "editorWrapColumn": `0`,
+	"editorLineHeight": `0`, "editorBracketColors": `true`, "editorLineNumbers": `"on"`, "editorWhitespace": `"selection"`, "editorCursorShape": `"line"`, "editorRuler": `0`, "editorWrapColumn": `0`,
 	"editorScrollPastEnd": `false`, "editorIndentGuides": `true`, "editorDetectIndent": `true`, "editorNewFileEOL": `"\n"`,
 	"trimOnSave": `false`, "finalNewlineOnSave": `false`, "ideActivityBarLocation": `"top"`, "ideSideBarLocation": `"left"`,
 	"ideStatusBarVisible": `true`, "ideMenuBarVisibility": `"classic"`, "ideAuxDefaultVisible": `true`,

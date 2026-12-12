@@ -159,6 +159,8 @@ var Entries = []Entry{
 	{"editor-blame", "行内 Git blame", "ide", []string{"内置编辑器", "blame", "git", "作者", "提交"}},
 	{"editor-vim", "Vim 模式", "ide", []string{"内置编辑器", "vim", "键位", "普通模式", "插入模式", "modal"}},
 	{"editor-change-marks", "行号旁的改动标记", "ide", []string{"内置编辑器", "改动标记", "git", "色条", "gutter"}},
+	{"editor-line-height", "代码行高", "ide", []string{"编辑器显示", "lineHeight", "行距"}},
+	{"editor-bracket-colors", "彩色括号", "ide", []string{"编辑器显示", "bracketPairColorization", "括号配色"}},
 	{"editor-line-numbers", "行号", "ide", []string{"编辑器显示", "相对行号", "隐藏行号", "gutter"}},
 	{"editor-whitespace", "显示空白字符", "ide", []string{"编辑器显示", "空白", "空格", "制表符", "whitespace"}},
 	{"editor-cursor-shape", "光标形状", "ide", []string{"编辑器显示", "光标", "竖线", "块", "下划线", "插入符"}},

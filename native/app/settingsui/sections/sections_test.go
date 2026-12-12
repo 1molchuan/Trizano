@@ -45,9 +45,10 @@ func TestEveryDeviceSettingHasARow(t *testing.T) {
 	// snippets, the parameter and the inlay hints and the Vim mode, the nine of how the
 	// editor shows its text and takes a new file, and the two of what saving
 	// does to the file, which it has not, whether a terminal's tab shows the
-	// title its program sets, and how wide a Markdown preview is.
-	if n != 68 {
-		t.Errorf("%d device settings, want 68", n)
+	// title its program sets, how wide a Markdown preview is, line height and
+	// bracket colors.
+	if n != 70 {
+		t.Errorf("%d device settings, want 70", n)
 	}
 }
 

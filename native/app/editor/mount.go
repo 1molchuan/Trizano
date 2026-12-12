@@ -99,7 +99,7 @@ func (v *view) code(e *Entry) {
 		}
 		return vm.input(ev)
 	}
-	v.display(st, vm)
+	v.display(e, st, vm)
 	h := Active()
 	keys.Handle(keys.ConvertIndentToSpaces, func() { h.ConvertIndent(false) })
 	keys.Handle(keys.ConvertIndentToTabs, func() { h.ConvertIndent(true) })

@@ -32,10 +32,11 @@ const messageTime = 3 * time.Second
 // vimMode is the Vim mode of one plain editor: the session of vim's keys, and
 // the editor it acts on. The editor's keys come to it first (key, input).
 type vimMode struct {
-	v    *view
-	e    *Entry
-	st   *editor.State
-	sess vim.Session
+	v      *view
+	e      *Entry
+	st     *editor.State
+	cursor editor.CursorShape
+	sess   vim.Session
 	// focus gives the focus back to the editor.
 	focus func()
 	// on follows the device setting; the rest of the fields mean something
@@ -78,7 +79,7 @@ func (vm *vimMode) enable(on bool) {
 // where the person types, else a block, or an underline for a command waiting
 // for its object.
 func (vm *vimMode) shape() (editor.CursorShape, bool) {
-	shape, noIME := shapes[vm.v.set.EditorCursorShape.Peek()], false
+	shape, noIME := vm.cursor, false
 	if vm.on {
 		status := vm.sess.Status()
 		noIME = status.Mode != vim.Insert

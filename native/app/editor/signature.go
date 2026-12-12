@@ -154,7 +154,7 @@ func (h *hinting) observe(ev editor.InputEvent) {
 		r, _ := utf8.DecodeLastRuneInString(ev.Text)
 		h.typed = string(r)
 		st := ui.Untrack(h.ls.status)
-		h.opening = h.opening || h.ls.v.set.EditorParameterHints.Peek() && !h.ls.sp.Lacks("SignatureHelp") && slices.Contains(st.GetSignatureTriggers(), h.typed)
+		h.opening = h.opening || h.ls.v.set.EditorParameterHints.For(canonical(h.ls.e.languageOf())) && !h.ls.sp.Lacks("SignatureHelp") && slices.Contains(st.GetSignatureTriggers(), h.typed)
 	}
 }
 

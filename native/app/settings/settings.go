@@ -341,6 +341,8 @@ type Settings struct {
 	EditorInlayHints       *Setting[bool]
 	FormatOnSave           *Setting[bool]
 	EditorVim              *Setting[bool]
+	EditorLineHeight       *Setting[int]
+	EditorBracketColors    *Setting[bool]
 	EditorLineNumbers      *Setting[LineNumbers]
 	EditorWhitespace       *Setting[Whitespace]
 	EditorCursorShape      *Setting[CaretShape]
@@ -371,7 +373,8 @@ type Settings struct {
 	Keybindings *Setting[[]Keybinding]
 
 	prefs  map[string]*ui.Signal[*NewSessionPrefs]
-	colors *ui.Signal[*CodeColors]
+	ide    []jsonEntry
+	extras *ui.Signal[*ideExtras]
 }
 
 // declare adds a setting; the order of the calls is the order they are stored in.
@@ -400,7 +403,6 @@ func number(s *Settings, key string, def, lo, hi int) *Setting[int] {
 func New(st *store.Store) *Settings {
 	s := &Settings{st: st, prefs: map[string]*ui.Signal[*NewSessionPrefs]{}}
 	s.initial = s.stored()
-	s.colors = ui.NewSignal(s.loadColors())
 	s.Notifications = add(s, "notifications", NotifyBoth, NotifyOff, NotifySystem, NotifySound, NotifyBoth)
 	s.InAppNotifications = add(s, "inAppNotifications", true)
 	s.SessionSort = add(s, "sessionSort", SortActivity, SortActivity, SortCreated, SortPrompt)
@@ -417,7 +419,7 @@ func New(st *store.Store) *Settings {
 	s.TimeFormat = add(s, "timeFormat", TimeSystem, TimeSystem, Time12h, Time24h)
 	s.ChatWidth = add(s, "chatWidth", WidthComfortable, WidthComfortable, WidthWide, WidthFull)
 	s.UIFontSize = number(s, "uiFontSize", 14, 12, 18)
-	s.CodeFontSize = number(s, "codeFontSize", 13, 11, 16)
+	s.CodeFontSize = number(s, "codeFontSize", 13, 8, 40)
 	s.CodeFontFamily = add(s, "codeFontFamily", "")
 	s.CodeWrap = add(s, "codeWrap", false)
 	s.SendShortcut = add(s, "sendShortcut", SendOnEnter, SendOnEnter, SendOnModEnter)
@@ -458,6 +460,8 @@ func New(st *store.Store) *Settings {
 	// selection, bar carets, no ruler, wrapping at the window, no scrolling
 	// past the last line, indentation guides, indentation read from the file,
 	// new files ended with LF.
+	s.EditorLineHeight = number(s, "editorLineHeight", 0, 0, 100)
+	s.EditorBracketColors = add(s, "editorBracketColors", true)
 	s.EditorLineNumbers = add(s, "editorLineNumbers", LinesOn, LinesOn, LinesRelative, LinesOff)
 	s.EditorWhitespace = add(s, "editorWhitespace", SpaceSelection, SpaceSelection, SpaceNone, SpaceAll, SpaceTrailing, SpaceBoundary)
 	s.EditorCursorShape = add(s, "editorCursorShape", CaretLine, CaretLine, CaretBlock, CaretUnderline)
@@ -485,11 +489,13 @@ func New(st *store.Store) *Settings {
 	s.Editor = add(s, "editor", EditorVSCode, EditorVSCode, EditorCursor, EditorWindsurf, EditorVSCodeInsiders, EditorZed)
 	s.EditorHosts = declare(s, "editorHosts", map[string]string{}, maps.Equal)
 	s.Keybindings = declare(s, "keybindings", []Keybinding(nil), slices.Equal)
+	s.ide = s.ideEntries()
+	s.extras = ui.NewSignal(s.loadExtras())
 
 	c := ui.Current()
 	s.st.Local.Watch(func(key string) {
 		if key == ideExtraKey || key == "" {
-			c.Post(func() { s.colors.Set(s.loadColors()) })
+			c.Post(func() { s.extras.Set(s.loadExtras()) })
 		}
 		if key == storageKey || key == "" {
 			c.Post(s.load)
@@ -557,7 +563,7 @@ func (s *Settings) save() {
 
 // Pristine reports whether every setting is its default, following them.
 func (s *Settings) Pristine() bool {
-	s.colors.Get()
+	s.extras.Get()
 	if _, ok := s.st.Local.Get(ideExtraKey); ok {
 		return false
 	}
@@ -571,7 +577,7 @@ func (s *Settings) Pristine() bool {
 
 // Reset puts every setting back to its default.
 func (s *Settings) Reset() {
-	s.saveExtras("", &CodeColors{Scheme: "default"})
+	s.saveExtras("", &ideExtras{colors: CodeColors{Scheme: "default"}})
 	for _, e := range s.entries {
 		e.apply(nil)
 	}

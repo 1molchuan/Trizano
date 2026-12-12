@@ -89,16 +89,17 @@ func (v *view) format(pick bool) {
 // indentNow is the indentation the file has now, as indentationOf tells it for
 // a view.
 func (e *Entry) indentNow(set *settings.Settings) indentation {
+	lang := canonical(e.languageOf())
 	switch {
 	case e.indent != nil:
 		return *e.indent
-	case !set.EditorDetectIndent.Peek():
+	case !set.EditorDetectIndent.For(lang):
 	case e.detected.Style == editor.IndentSpaces:
 		return indentation{e.detected.Width, true}
 	case e.detected.Style == editor.IndentTabs:
-		return indentation{set.EditorTabSize.Peek(), false}
+		return indentation{set.EditorTabSize.For(lang), false}
 	}
-	return indentation{set.EditorTabSize.Peek(), set.EditorInsertSpaces.Peek()}
+	return indentation{set.EditorTabSize.For(lang), set.EditorInsertSpaces.For(lang)}
 }
 
 // formatted has a text of the file formatted, waiting no longer than wait
@@ -332,8 +333,9 @@ func (h *formatHost) savedUnformatted(err error) {
 // then formatted, then ended with a line break. The three are one step of undo.
 func (p *Models) save(e *Entry, force bool, encoding string, done func(error)) {
 	set := p.fmt.set
-	trim := set.TrimOnSave.Peek() && !IsMarkdown(e.languageOf())
-	final, format := set.FinalNewlineOnSave.Peek(), set.FormatOnSave.Peek()
+	lang := canonical(e.languageOf())
+	trim := set.TrimOnSave.For(lang) && !IsMarkdown(lang)
+	final, format := set.FinalNewlineOnSave.For(lang), set.FormatOnSave.For(lang)
 	if settings.IsDocument(e.Path) || !trim && !final && !format {
 		p.write(e, force, encoding, done)
 		return

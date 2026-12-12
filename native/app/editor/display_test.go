@@ -67,6 +67,32 @@ func TestDisplayDefaultsAreWhatTheEditorHad(t *testing.T) {
 	}
 }
 
+func TestLanguageSettingsFollowTheOpenFile(t *testing.T) {
+	b := open(t, "src/main.go", false, false)
+	if err := b.set.ApplyIDEJSON(`{
+		"editor.fontSize": 18,
+		"editor.detectIndentation": false,
+		"editor.tokenColorCustomizations": {"comments": "#778899"},
+		"[go]": {
+			"editor.tabSize": 4,
+			"editor.lineHeight": 27,
+			"editor.wordWrap": "on",
+			"editor.tokenColorCustomizations": {"comments": "#123456"}
+		}
+	}`); err != nil {
+		t.Fatal(err)
+	}
+	st := editor.ShownState(b.h)
+	if st.TabSize != 4 || !st.SoftWrap || st.LineHeight != 1.5 || st.Theme.Tokens[mygo.TokenComment].Color != s.Hex("#123456") {
+		t.Fatal("Go overrides did not reach the open file")
+	}
+	b.h.SetLanguage("java")
+	b.tt.Frame()
+	if st.TabSize != 2 || st.SoftWrap || st.Font.Size != 18 || st.Theme.Tokens[mygo.TokenComment].Color != s.Hex("#778899") {
+		t.Fatal("switching languages did not restore the global settings")
+	}
+}
+
 func TestDisplaySettingsReachTheOpenEditor(t *testing.T) {
 	b := open(t, "src/main.go", false, false)
 	st := editor.ShownState(b.h)

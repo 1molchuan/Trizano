@@ -16,6 +16,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/1molchuan/trizano/native/app/settings"
 )
 
 // completer answers an editor's requests for completions with the words of
@@ -51,6 +53,9 @@ func newCompleter(st *editor.State, buf *editor.Buffer, ls *session, snips *snip
 // request is the editor's OnCompletion: the server's completions, the file's
 // words when it has none or no server answers.
 func (c *completer) request(r editor.CompletionRequest) {
+	if c.st.Label == settings.IDEJSONPath && c.settingKey(r) {
+		return
+	}
 	typing := !r.Explicit && r.Prefix != ""
 	if typing && c.inStringOrComment(r.Offset) {
 		return
@@ -62,6 +67,31 @@ func (c *completer) request(r editor.CompletionRequest) {
 		return
 	}
 	c.wordsAt(r)
+}
+
+func (c *completer) settingKey(r editor.CompletionRequest) bool {
+	text := c.buf.String()
+	before := text[:r.Offset]
+	start := strings.LastIndexAny(before, "{,\n") + 1
+	key := strings.TrimLeft(before[start:], " \t\r\n")
+	prefix, quoted := strings.CutPrefix(key, `"`)
+	if (!quoted && !r.Explicit) || strings.ContainsAny(prefix, "\": \t\r\n") {
+		return false
+	}
+	names := settings.Use().IDEKeys(before[:r.Offset-len(key)])
+	if len(names) == 0 {
+		return false
+	}
+	items := make([]editor.Completion, 0, len(names))
+	for _, name := range names {
+		insert := name
+		if !quoted {
+			insert = `"` + name + `": `
+		}
+		items = append(items, editor.Completion{Label: name, Insert: insert, Kind: editor.CompletionField})
+	}
+	c.st.ShowCompletions(r.Offset-len(prefix), items)
+	return true
 }
 
 // wordsAt shows the words of the buffer.

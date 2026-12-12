@@ -8,9 +8,16 @@ import (
 )
 
 // CodeTheme follows the palette and editor settings.
-func CodeTheme(set *settings.Settings, plain, brackets bool) *editor.Theme {
+func CodeTheme(set *settings.Settings, language string) *editor.Theme {
 	vs, dark := vars()
-	return colors(vs, dark, plain, brackets, set.CodeColors())
+	brackets := hasBrackets(syntaxOf(language))
+	th := colors(vs, dark, language == "plaintext", brackets, set.FileColors(language))
+	if brackets && !set.EditorBracketColors.For(language) {
+		for _, kind := range bracketKinds {
+			th.Tokens[kind] = editor.TokenStyle{Color: th.Text}
+		}
+	}
+	return th
 }
 
 // colors are the editor's colors of a palette, as the web's theme.ts maps

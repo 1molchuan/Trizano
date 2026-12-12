@@ -452,16 +452,7 @@ func (v *view) applyLanguage(e *Entry) {
 // Monaco detects it before the defaults.
 func (v *view) indentationOf(e *Entry) indentation {
 	v.opts.Get()
-	switch {
-	case e.indent != nil:
-		return *e.indent
-	case !v.set.EditorDetectIndent.Get():
-	case e.detected.Style == editor.IndentSpaces:
-		return indentation{e.detected.Width, true}
-	case e.detected.Style == editor.IndentTabs:
-		return indentation{v.set.EditorTabSize.Get(), false}
-	}
-	return indentation{v.set.EditorTabSize.Get(), v.set.EditorInsertSpaces.Get()}
+	return e.indentNow(v.set)
 }
 
 // look is what the settings and the theme make of the editor's options.
@@ -476,34 +467,38 @@ type look struct {
 
 // lookOf follows the settings and the palette.
 func (v *view) lookOf(e *Entry) func() look {
-	plain := ui.NewMemo(func() bool {
+	ratio := 1.35
+	if strings.HasPrefix(keys.Label("mod+a"), "⌘") {
+		ratio = 1.5
+	}
+	language := ui.NewMemo(func() string {
 		v.opts.Get()
 		v.p.rev.Get()
-		return e.languageOf() == "plaintext"
+		return canonical(e.languageOf())
 	})
-	brackets := ui.NewMemo(func() bool {
-		v.opts.Get()
-		v.p.rev.Get()
-		return hasBrackets(syntaxOf(e.languageOf()))
-	})
-	colorsOf := ui.NewMemo(func() *editor.Theme {
-		return CodeTheme(v.set, plain.Get(), brackets.Get())
-	})
+	colorsOf := ui.NewMemo(func() *editor.Theme { return CodeTheme(v.set, language.Get()) })
 	barOf := ui.NewMemo(func() editor.ScrollbarStyle { v, _ := vars(); return scrollbar(v) })
 	return func() look {
-		size := float32(v.set.CodeFontSize.Get())
-		// Monaco's line height: its golden ratio of the size, rounded.
-		ratio := float32(1.35)
-		if strings.HasPrefix(keys.Label("mod+a"), "⌘") {
-			ratio = 1.5
-		}
-		line := float32(int(size*ratio+0.5)) / size
+		lang := language.Get()
+		font, line := fileFont(v.set, lang, ratio)
 		v.p.rev.Get()
 		return look{
-			font: editor.Font{Family: theme.Current().CodeFont.Get(), Size: size}, line: line,
-			wrap: v.set.CodeWrap.Get() && !e.large, indent: v.indentationOf(e), theme: colorsOf.Get(), bar: barOf.Get(),
+			font: font, line: line, wrap: v.set.CodeWrap.For(lang) && !e.large,
+			indent: v.indentationOf(e), theme: colorsOf.Get(), bar: barOf.Get(),
 		}
 	}
+}
+
+// A configured height is in logical pixels. MyGo takes a multiple of the
+// font size. Zero follows the platform's default editor spacing.
+func fileFont(set *settings.Settings, lang string, ratio float64) (editor.Font, float32) {
+	size := set.CodeFontSize.For(lang)
+	height := set.EditorLineHeight.For(lang)
+	if height == 0 {
+		height = int(float64(size)*ratio + 0.5)
+	}
+	font := editor.Font{Family: theme.CodeFontStack(set.CodeFontFamily.For(lang)), Size: float32(size)}
+	return font, float32(max(size, height)) / font.Size
 }
 
 // column16 is the column, from 1, of a byte column of a line, in UTF-16
