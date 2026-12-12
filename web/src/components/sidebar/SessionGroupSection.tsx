@@ -32,7 +32,7 @@ export function SessionGroupSection({ group }: { group: SessionGroup }) {
           {roots.map((node) => (
             <SessionTree key={sessionKey(node.placed.nodeId, node.placed.session.name)} node={node} />
           ))}
-          {totalCount > SHOWN && (
+          {(hiddenCount > 0 || (more && totalCount > SHOWN)) && (
             <li className="list-none">
               <button
                 type="button"

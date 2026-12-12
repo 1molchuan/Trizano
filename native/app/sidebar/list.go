@@ -156,7 +156,7 @@ func (f *flat) roots(roots []model.TreeNode, key string, more bool, total, hidde
 	for _, t := range roots {
 		f.tree(t, 0, false, nil, nil)
 	}
-	if total > model.Shown {
+	if hidden > 0 || more && total > model.Shown {
 		f.add(row{kind: moreRow, key: key, more: more, hidden: hidden})
 	}
 }
@@ -264,7 +264,7 @@ func (sb *side) list() {
 	// list as a group, into a layer as large as it, for which a window drawn
 	// on the CPU keeps a scratch image as large.
 	shut := func() bool { return sb.view.State().ListShut }
-	ui.List(rows, func(r row) row { return r }, func(r row, _ ui.ListRow) {
+	list := ui.List(rows, func(r row) row { return r }, func(r row, _ ui.ListRow) {
 		ui.Column().Style(s.Padding(r.top, 0, 0, 0)).Children(func() {
 			switch r.kind {
 			case pinnedHead:
@@ -300,7 +300,24 @@ func (sb *side) list() {
 				ui.Text(text).Style(emptyNote)
 			}
 		})
-	}).Label("会话").EstimatedRowHeight(32).RowStyle(rowBox).Style(listBox, s.Invisible(shut))
+	}).EstimatedRowHeight(32).RowStyle(rowBox)
+	list.Label("会话").Style(listBox, s.Invisible(shut))
+
+	// Wait for the session to arrive on a deep link. Reordering the list
+	// while reading elsewhere must not pull it back to the current row.
+	type target struct {
+		key   state.SessionKey
+		index int
+	}
+	ui.WatchFunc(func() target {
+		key := sb.focused.Get()
+		i := slices.IndexFunc(rows.Get(), func(r row) bool { return r.kind == sessionRow && r.session.Key == key })
+		return target{key, i}
+	}, func(t, _ target) {
+		if t.index >= 0 {
+			list.ScrollTo(t.index, 0)
+		}
+	}, func(a, b target) bool { return a.key == b.key && (a.index >= 0) == (b.index >= 0) })
 }
 
 func online(n *state.Node) bool { return n.Info.Get().GetState() == hubv1.NodeState_NODE_STATE_ONLINE }

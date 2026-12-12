@@ -7,6 +7,7 @@ import { ArchiveIcon, ArchiveRestoreIcon, ChevronRightIcon, GitBranchIcon, Spark
 import {
   cloneElement,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -94,6 +95,11 @@ export function SessionRow({
   const kids = childStats && childStats.total > 0 ? childStats : undefined;
   const toggle = kids ? onToggleChildren : undefined;
 
+  const link = useRef<HTMLAnchorElement>(null);
+  useLayoutEffect(() => {
+    if (active && !renaming) link.current!.scrollIntoView({ block: "nearest" });
+  }, [active, renaming]);
+
   // A click opens the row at once. Double clicking renames only the row that
   // was already shown when the double click began: the first click of one on
   // another row opened it, so its second click must not rename it too.
@@ -154,7 +160,7 @@ export function SessionRow({
       <ContextMenuTrigger
         render={
           <Row
-            link={<Link to="/s/$node/$session" params={{ node: nodeId, session: id }} onClick={noteClick} />}
+            link={<Link ref={link} to="/s/$node/$session" params={{ node: nodeId, session: id }} onClick={noteClick} />}
             hint={<SessionHint nodeId={nodeId} session={session} status={status} elapsed={elapsed} childStats={childStats} />}
             active={active}
             dimmed={!nodeOnline || archived}

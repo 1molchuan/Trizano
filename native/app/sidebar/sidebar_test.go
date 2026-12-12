@@ -367,6 +367,20 @@ func TestWorkspaceFoldsAndListsMoreThanSix(t *testing.T) {
 	b.want("部署脚本")
 }
 
+func TestNavigatePastMoreScrollsSessionIntoView(t *testing.T) {
+	b := open(t, true, nil)
+	b.tt.Resize(1200, 480)
+	b.tt.Frame()
+	b.wantNo("旧会话 6")
+	b.nav.Go(nav.SessionOf(b.session("vps", "o6").Key))
+	b.tt.Frame()
+	list, found := b.tt.Find("会话")
+	line, shown := b.tt.Find("旧会话 6")
+	if !found || !shown || line.Y < list.Y || line.Y+line.H > list.Y+list.H {
+		t.Fatalf("session %v in list %v, found %v, shown %v", line, list, found, shown)
+	}
+}
+
 func TestRowsSayWhatWaitsAndHowLong(t *testing.T) {
 	b := open(t, true, nil)
 	b.want("待处理", "失败", "1m 35s", "2时")

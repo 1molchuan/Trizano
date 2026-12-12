@@ -346,6 +346,36 @@ describe("sidebar model", () => {
     expect(expanded.body.nodes[0]!.folders[0]!.hiddenCount).toBe(0);
   });
 
+  it("keeps important roots past six in order and counts only hidden rows", () => {
+    const list = Array.from({ length: 14 }, (_, i) => session(String(i), "workspaces/w", 30 - i));
+    list[6]!.state = SessionState.RUNNING;
+    list[8]!.attention = true;
+    list[9]!.state = SessionState.FAILED;
+    list.push(
+      session("child", "workspaces/w", 1, { parent: { session: "sessions/12" } }),
+      session("error", "workspaces/w", 2, { parent: { session: "sessions/13" }, state: SessionState.FAILED }),
+    );
+    const input = {
+      nodes: { a: node("a", ["workspaces/w"], list) },
+      nodeOrder: ["a"],
+      isUnread: (_: string, s: Session) => s.title === "10",
+    };
+    const { body } = sidebar({ ...input, focused: { nodeId: "a", sessionName: "sessions/11" } });
+    if (body.kind !== "machine") throw new Error(body.kind);
+    const folder = body.nodes[0]!.folders[0]!;
+    expect(folder.hiddenCount).toBe(2);
+    expect(treeIds(folder.roots)).toEqual(["0", "1", "2", "3", "4", "5", "6", "8", "9", "10", "11", "13"]);
+
+    const time = {
+      ...input, settings: { sidebarGroup: "time" as const },
+      focused: { nodeId: "a", sessionName: "sessions/child" },
+    };
+    const groups = sidebar(time).body;
+    if (groups.kind !== "time") throw new Error(groups.kind);
+    expect(groups.groups[0]!.hiddenCount).toBe(2);
+    expect(orderOf(time)).toEqual(["0", "1", "2", "3", "4", "5", "6", "8", "9", "10", "12", "child", "13"]);
+  });
+
   it("workspace: suffixes workspaces whose title appears on another listed machine, leaving unique titles bare", () => {
     const res = sidebar({
       nodes: {

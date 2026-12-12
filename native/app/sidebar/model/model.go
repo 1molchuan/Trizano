@@ -41,8 +41,7 @@ const (
 	// day is a day in milliseconds; the page counts "7 days ago" as seven of
 	// these before local midnight, not as seven calendar days.
 	day = 86_400_000
-	// Shown is how many top-level sessions a workspace lists until 更多 is
-	// clicked, as the page's SHOWN.
+	// Shown keeps the first six roots before any important exceptions.
 	Shown = 6
 	// MaxTreeDepth is the deepest indent of a delegated child; deeper
 	// descendants still show, at this indent. It is the page's MAX_TREE_DEPTH.
@@ -607,10 +606,13 @@ func Build(in Input) Model {
 
 	flat := narrowing || in.HideChildren || in.Group == settings.GroupStatus
 	makeTree := func(p Placed) TreeNode { return TreeOf(p, delegation, in, flat) }
-	treesOf := func(list []Placed) []TreeNode {
+	treesOf := func(list []Placed, more bool) []TreeNode {
 		var out []TreeNode
-		for _, p := range list {
-			out = append(out, makeTree(p))
+		for i, p := range list {
+			tree := makeTree(p)
+			if more || i < Shown || delegation.important(tree, in.IsUnread) {
+				out = append(out, tree)
+			}
 		}
 		return out
 	}
@@ -622,7 +624,7 @@ func Build(in Input) Model {
 			unpinned = append(unpinned, p)
 		}
 	}
-	pinnedTrees := treesOf(SortPlaced(pinned, in.Sort))
+	pinnedTrees := treesOf(SortPlaced(pinned, in.Sort), true)
 
 	type nodeFolders struct {
 		folders       []FolderSection
@@ -671,10 +673,7 @@ func Build(in Input) Model {
 			sorted := SortPlaced(list, in.Sort)
 			key := FolderKey(n.id(), wsKey)
 			folded, more := view.Folded[key], view.More[key]
-			shown := sorted
-			if !more && len(shown) > Shown {
-				shown = shown[:Shown]
-			}
+			shown := treesOf(sorted, more)
 			allInFolder := sorted
 			if !flat {
 				allInFolder = CollectSubtree(sorted, delegation)
@@ -682,7 +681,7 @@ func Build(in Input) Model {
 			allPlaced = append(allPlaced, allInFolder...)
 			f := FolderSection{
 				Key: key, Node: n.Node, Workspace: workspace, Title: title, Folded: folded, More: more,
-				Roots: treesOf(shown), HiddenCount: len(sorted) - len(shown), TotalCount: len(sorted),
+				Roots: shown, HiddenCount: len(sorted) - len(shown), TotalCount: len(sorted),
 			}
 			if workspace != nil {
 				f.Terminals = termsByWs[workspace.GetName()]
@@ -758,11 +757,8 @@ func Build(in Input) Model {
 		}
 		more := view.More[key]
 		sorted := SortPlaced(list, in.Sort)
-		shown := sorted
-		if !more && len(shown) > Shown {
-			shown = shown[:Shown]
-		}
-		return SessionGroup{ID: id, Key: key, Label: label, Folded: folded, More: more, Roots: treesOf(shown), HiddenCount: len(sorted) - len(shown), TotalCount: len(sorted)}
+		shown := treesOf(sorted, more)
+		return SessionGroup{ID: id, Key: key, Label: label, Folded: folded, More: more, Roots: shown, HiddenCount: len(sorted) - len(shown), TotalCount: len(sorted)}
 	}
 	nonEmptyGroups := func(groups ...SessionGroup) []SessionGroup {
 		return slices.DeleteFunc(groups, func(g SessionGroup) bool { return g.TotalCount == 0 })

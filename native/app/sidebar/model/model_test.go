@@ -306,6 +306,30 @@ func TestMachineKeepsNestedChildrenOutOfRootsCapsAtSixAndListsAllWhenMoreIsOpen(
 	equal(t, expanded.HiddenCount, 0)
 }
 
+func TestMoreKeepsImportantRootsInOrder(t *testing.T) {
+	var list []Placed
+	for i := range 14 {
+		list = append(list, session("a", fmt.Sprint(i), "workspaces/w", int64(30-i)))
+	}
+	list[6].Info.State = running
+	list[8].Info.Attention = true
+	list[9].Info.State = failed
+	list = append(list, session("a", "child", "workspaces/w", 1, parent("", "12", 0)),
+		session("a", "error", "workspaces/w", 2, parent("", "13", 0), withState(failed)))
+	in := input(node("a", []string{"workspaces/w"}, list...))
+	in.IsUnread = func(p Placed) bool { return p.S.Key.Session == "10" }
+	in.Focused = key("a", "11")
+	folder := Build(in).Body.Machines[0].Folders[0]
+	equal(t, folder.HiddenCount, 2)
+	equal(t, treeIDs(folder.Roots), []string{"0", "1", "2", "3", "4", "5", "6", "8", "9", "10", "11", "13"})
+
+	in.Group = settings.GroupTime
+	in.Focused = key("a", "child")
+	group := Build(in).Body.Groups[0]
+	equal(t, group.HiddenCount, 2)
+	equal(t, placedIDs(Order(in)), []string{"0", "1", "2", "3", "4", "5", "6", "8", "9", "10", "12", "child", "13"})
+}
+
 func TestWorkspaceSuffixesWorkspacesWhoseTitleAppearsOnAnotherListedMachine(t *testing.T) {
 	in := input(
 		node("kvm", []string{"workspaces/demo", "workspaces/notes"}),

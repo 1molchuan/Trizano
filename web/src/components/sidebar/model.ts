@@ -103,7 +103,7 @@ const STATUS_GROUPS: readonly { id: StatusCat; label: string }[] = [
   { id: "idle", label: "空闲" },
 ];
 
-/** A workspace lists this many top-level sessions until 显示更多 is clicked. */
+/** Keep the first six roots before any important exceptions. */
 export const SHOWN = 6;
 /** Deepest indent of a delegated child; deeper descendants still show, at this indent. */
 export const MAX_TREE_DEPTH = 3;
@@ -440,6 +440,8 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
 
   const flat = narrowing || hideChildSessions || grouping === "status";
   const makeTree = (p: Placed) => treeOf(p, delegation, input, flat);
+  const visibleRoots = (sorted: Placed[], more: boolean) =>
+    sorted.map(makeTree).filter((t, i) => more || i < SHOWN || important(t, delegation, isUnread));
   const pinned = sortPlaced(allPassing.filter((p) => p.session.pinned), sort).map(makeTree);
   const unpinned = allPassing.filter((p) => !p.session.pinned);
 
@@ -475,7 +477,7 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
       const key = folderKey(nodeId, wsKey);
       const folded = Boolean(view.folded[key]);
       const more = Boolean(view.more[key]);
-      const shown = (more ? sorted : sorted.slice(0, SHOWN)).map(makeTree);
+      const shown = visibleRoots(sorted, more);
       const allInFolder = flat ? sorted : collectSubtreePlaced(sorted, delegation);
       allPlaced.push(...allInFolder);
       const focusedPlaced =
@@ -542,7 +544,7 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
     const folded = view.folded[key] ?? defaultFolded;
     const more = Boolean(view.more[key]);
     const sorted = sortPlaced(list, sort);
-    const shown = (more ? sorted : sorted.slice(0, SHOWN)).map(makeTree);
+    const shown = visibleRoots(sorted, more);
     return { id, key, label, folded, more, roots: shown, hiddenCount: sorted.length - shown.length, totalCount: sorted.length };
   };
 
