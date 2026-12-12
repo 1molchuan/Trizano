@@ -290,7 +290,16 @@ func (sb *side) list() {
 				ui.Text(text).Style(emptyNote)
 			}
 		})
-	}).Label("会话").EstimatedRowHeight(32).RowStyle(rowBox).Style(listBox, s.Invisible(shut))
+	}).Label("会话").EstimatedRowHeight(32).RowStyle(rowBox).Style(listBox, s.Invisible(shut)).OnHover(func(in bool) {
+		if !in {
+			sb.view.SetOrder(nil)
+		} else if sb.c.Preferences().Hover() {
+			sb.view.SetOrder(model.HoldOrder(model.Snapshot(sb.m.Nodes.Peek()), sb.set.SessionSort.Peek(), func(p model.Placed) bool {
+				return sb.seen.Unseen(p.S)
+			}))
+		}
+	})
+	ui.OnCleanup(func() { sb.view.SetOrder(nil) })
 }
 
 func online(n *state.Node) bool { return n.Info.Get().GetState() == hubv1.NodeState_NODE_STATE_ONLINE }

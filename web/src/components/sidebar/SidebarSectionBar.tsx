@@ -5,6 +5,7 @@ import {
   CircleCheckIcon,
   CircleDotIcon,
   ClockIcon,
+  MessageSquareIcon,
   FolderIcon,
   FolderPlusIcon,
   GitBranchIcon,
@@ -60,6 +61,7 @@ const GROUPINGS: { id: SidebarGroup; label: string; icon: LucideIcon }[] = [
 const SORTS: { id: SessionSort; label: string; icon: LucideIcon }[] = [
   { id: "activity", label: "最近活跃", icon: ClockIcon },
   { id: "created", label: "创建时间", icon: PlusIcon },
+  { id: "prompt", label: "最近发消息", icon: MessageSquareIcon },
 ];
 
 const STATUS_CATS: { id: StatusCat; label: string; icon: LucideIcon }[] = [

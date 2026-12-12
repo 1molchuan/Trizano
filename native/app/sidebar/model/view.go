@@ -16,6 +16,8 @@ import (
 // first sessions. It is the page's SidebarView, which lives in memory only:
 // the page keeps none of it in localStorage, so neither does this client.
 type ViewState struct {
+	// Order holds ordering while a hover-capable pointer stays in the list.
+	Order HeldOrder
 	// Folded is by FolderKey, and by "time/<id>" or "status/<id>" for a group.
 	Folded map[string]bool
 	// More is by the same keys: every session listed, not only the first Shown.
@@ -50,6 +52,7 @@ func (v ViewState) FiltersActive() bool {
 // Each map or slice is replaced whole on a change, so what a reader got stays
 // as it was.
 type View struct {
+	order                     *ui.Signal[HeldOrder]
 	folded, more, nodeFolded  *ui.Signal[map[string]bool]
 	expandedParents           *ui.Signal[map[state.SessionKey]bool]
 	hiddenStatuses            *ui.Signal[[]StatusCat]
@@ -60,6 +63,7 @@ type View struct {
 // NewView makes the view state of a window that has shown nothing yet.
 func NewView() *View {
 	return &View{
+		order:           ui.NewSignalFunc[HeldOrder](nil, nil),
 		folded:          ui.NewSignalFunc[map[string]bool](nil, nil),
 		more:            ui.NewSignalFunc[map[string]bool](nil, nil),
 		nodeFolded:      ui.NewSignalFunc[map[string]bool](nil, nil),
@@ -93,7 +97,7 @@ func UseView() *View {
 // State reads the view state with Get, for a memo to follow it.
 func (v *View) State() ViewState {
 	return ViewState{
-		Folded: v.folded.Get(), More: v.more.Get(), ExpandedParents: v.expandedParents.Get(),
+		Order: v.order.Get(), Folded: v.folded.Get(), More: v.more.Get(), ExpandedParents: v.expandedParents.Get(),
 		HiddenStatuses: v.hiddenStatuses.Get(), HiddenAgents: v.hiddenAgents.Get(), HiddenNodes: v.hiddenNodes.Get(),
 		ShowArchived: v.showArchived.Get(), ListShut: v.listShut.Get(), NodeFolded: v.nodeFolded.Get(),
 	}
@@ -102,7 +106,7 @@ func (v *View) State() ViewState {
 // Peek reads the view state as it is, for an event handler.
 func (v *View) Peek() ViewState {
 	return ViewState{
-		Folded: v.folded.Peek(), More: v.more.Peek(), ExpandedParents: v.expandedParents.Peek(),
+		Order: v.order.Peek(), Folded: v.folded.Peek(), More: v.more.Peek(), ExpandedParents: v.expandedParents.Peek(),
 		HiddenStatuses: v.hiddenStatuses.Peek(), HiddenAgents: v.hiddenAgents.Peek(), HiddenNodes: v.hiddenNodes.Peek(),
 		ShowArchived: v.showArchived.Peek(), ListShut: v.listShut.Peek(), NodeFolded: v.nodeFolded.Peek(),
 	}

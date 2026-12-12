@@ -315,3 +315,26 @@ func TestOrderMatchesScreenOrderAcrossParentCollapseFoldedWorkspaceFocusedRowAnd
 	in.View.ListShut = true
 	equal(t, len(Order(in)), 0)
 }
+
+func TestLastPromptSort(t *testing.T) {
+	const ws = "workspaces/w"
+	a := session("a", "sent", ws, 80)
+	a.Info.LastPromptTime = at(150)
+	in := input(node("a", []string{ws}, session("a", "older", ws, 90), a, session("a", "newer", ws, 30)))
+	in.Sort = settings.SortPrompt
+	equal(t, placedIDs(Order(in)), []string{"sent", "newer", "older"})
+}
+
+func TestHeldOrder(t *testing.T) {
+	const ws = "workspaces/w"
+	a, b := session("a", "a", ws, 10), session("a", "b", ws, 20)
+	in := input(node("a", []string{ws}, a, b, session("a", "gone", ws, 5)))
+	in.View.Order = HoldOrder(in.Nodes, in.Sort, neverUnread)
+	a = session("a", "a", ws, 70, withState(running))
+	in.Nodes[0].Sessions = []Placed{a, b, session("a", "new", ws, 40)}
+	got := Order(in)
+	equal(t, placedIDs(got), []string{"new", "b", "a"})
+	equal(t, got[2].Info.GetState(), running)
+	in.View.Order = nil
+	equal(t, placedIDs(Order(in)), []string{"a", "new", "b"})
+}

@@ -16,6 +16,7 @@ import {
   aggregateStatus,
   buildDelegationIndex,
   buildSidebar,
+  holdOrder,
   sidebarOrder,
   splitCandidates,
   subtreeStats,
@@ -402,4 +403,24 @@ describe("sidebar model", () => {
     // Shut list contributes nothing.
     expect(orderOf({ nodes: orderNodes, nodeOrder: ["a"], view: { listShut: true } })).toEqual([]);
   });
+});
+
+it("orders by human prompt, using creation when absent", () => {
+  const ws = "workspaces/w";
+  const a = node("a", [ws], [session("older", ws, 90), session("sent", ws, 80, { lastPromptTime: timestampFromMs(150) }), session("newer", ws, 30)]);
+  const rows = sidebarOrder({ nodes: { a }, nodeOrder: ["a"], settings: { ...defaultSettings, sessionSort: "prompt" }, view: emptyView, isUnread: neverUnread, now: 0 });
+  expect(rows.map((p) => p.session.title)).toEqual(["sent", "newer", "older"]);
+});
+
+it("holds ranks with live content, adds new sessions, drops missing ones and releases", () => {
+  const ws = "workspaces/w";
+  const b = session("b", ws, 20);
+  const initial = node("a", [ws], [session("a", ws, 10), b, session("gone", ws, 5)]);
+  const order = holdOrder({ a: initial }, ["a"], "activity", neverUnread);
+  const a = node("a", [ws], [session("a", ws, 70, { state: SessionState.RUNNING }), b, session("new", ws, 40)]);
+  const input = { nodes: { a }, nodeOrder: ["a"], settings: defaultSettings, view: emptyView, isUnread: neverUnread, now: 0 };
+  const rows = sidebarOrder({ ...input, view: { ...emptyView, order } });
+  expect(rows.map((p) => p.session.title)).toEqual(["new", "b", "a"]);
+  expect(rows[2]!.session.state).toBe(SessionState.RUNNING);
+  expect(sidebarOrder(input).map((p) => p.session.title)).toEqual(["a", "new", "b"]);
 });

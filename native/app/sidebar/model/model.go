@@ -234,6 +234,9 @@ func ms(t *timestamppb.Timestamp) int64 {
 func Listed(info *nodev1.Session) bool { return info.GetArchiveTime() == nil }
 
 func timeOf(info *nodev1.Session, sort settings.SessionSort) int64 {
+	if sort == settings.SortPrompt {
+		return ms(cmp.Or(info.GetLastPromptTime(), info.GetCreateTime()))
+	}
 	if sort == settings.SortCreated {
 		return ms(info.GetCreateTime())
 	}
@@ -362,6 +365,9 @@ func TreeOf(p Placed, index DelegationIndex, expanded map[state.SessionKey]bool,
 // nodes, same-node and cross-node alike. Pinned children lift to the top-level
 // shelf rather than staying buried in a collapsed tree.
 func BuildDelegationIndex(nodes []NodeData, sort settings.SessionSort) DelegationIndex {
+	if sort == settings.SortPrompt {
+		sort = settings.SortCreated
+	}
 	all := AllSessions(nodes)
 	byKey := map[state.SessionKey]Placed{}
 	for _, p := range all {
@@ -521,6 +527,9 @@ func Build(in Input) Model {
 		}
 	}
 	delegation := BuildDelegationIndex(visible, in.Sort)
+	for _, children := range delegation.ChildrenByParent {
+		view.Order.apply(children, true)
+	}
 	all := ByKey(in.Nodes)
 	byID := map[string]NodeData{}
 	for _, n := range in.Nodes {
@@ -566,7 +575,8 @@ func Build(in Input) Model {
 			unpinned = append(unpinned, p)
 		}
 	}
-	pinnedTrees := treesOf(SortPlaced(pinned, in.Sort))
+	view.Order.apply(SortPlaced(pinned, in.Sort), false)
+	pinnedTrees := treesOf(pinned)
 
 	type nodeFolders struct {
 		folders       []FolderSection
@@ -613,6 +623,7 @@ func Build(in Input) Model {
 		var allPlaced []Placed
 		makeFolder := func(wsKey, title string, list []Placed, workspace *nodev1.Workspace) FolderSection {
 			sorted := SortPlaced(list, in.Sort)
+			view.Order.apply(sorted, false)
 			key := FolderKey(n.id(), wsKey)
 			folded, more := view.Folded[key], view.More[key]
 			shown := sorted
@@ -701,6 +712,7 @@ func Build(in Input) Model {
 		}
 		more := view.More[key]
 		sorted := SortPlaced(list, in.Sort)
+		view.Order.apply(sorted, false)
 		shown := sorted
 		if !more && len(shown) > Shown {
 			shown = shown[:Shown]
@@ -717,7 +729,11 @@ func Build(in Input) Model {
 		var today, week, older []Placed
 		for _, p := range unpinned {
 			if flat || !delegation.Nested[p.S.Key] {
-				switch t := ms(p.Info.GetUpdateTime()); {
+				t := ms(p.Info.GetUpdateTime())
+				if held, ok := view.Order[p.S.Key]; ok {
+					t = held.activity
+				}
+				switch {
 				case t >= todayStart:
 					today = append(today, p)
 				case t >= weekStart:
@@ -734,6 +750,9 @@ func Build(in Input) Model {
 	buckets := map[StatusCat][]Placed{}
 	for _, p := range unpinned {
 		c := StatusOf(p, all, in.IsUnread)
+		if held, ok := view.Order[p.S.Key]; ok {
+			c = held.status
+		}
 		buckets[c] = append(buckets[c], p)
 	}
 	var groups []SessionGroup

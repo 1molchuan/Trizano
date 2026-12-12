@@ -24,7 +24,7 @@ export interface SidebarSettings {
 
 export type SidebarViewState = Pick<
   SidebarView,
-  "folded" | "more" | "expandedParents" | "nodeFolded" | "listShut" | "hiddenStatuses" | "hiddenAgents" | "hiddenNodes" | "showArchived"
+  "order" | "folded" | "more" | "expandedParents" | "nodeFolded" | "listShut" | "hiddenStatuses" | "hiddenAgents" | "hiddenNodes" | "showArchived"
 >;
 
 export interface FocusedSession {
@@ -121,6 +121,7 @@ export function listed(session: Session): boolean {
 }
 
 function timeOf(s: Session, sort: SessionSort): number {
+  if (sort === "prompt") return timestampMs((s.lastPromptTime ?? s.createTime)!);
   return timestampMs((sort === "created" ? s.createTime : s.updateTime)!);
 }
 
@@ -229,6 +230,7 @@ export function buildDelegationIndex(
   nodeOrder: string[],
   sort: SessionSort,
 ): DelegationIndex {
+  if (sort === "prompt") sort = "created";
   const all = allSessions(nodes, nodeOrder);
   const byKey = new Map<string, Placed>();
   for (const p of all) byKey.set(sessionKey(p.nodeId, p.session.name), p);
@@ -368,6 +370,7 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
   const narrowing = hiddenStatuses.size > 0 || hiddenAgents.size > 0;
   const visibleNodes = nodeOrder.filter((id) => !hiddenNodes.has(id));
   const delegation = buildDelegationIndex(nodes, visibleNodes, sort);
+  for (const children of delegation.childrenByParent.values()) heldPlaced(children, view.order, true);
 
   const passes = (p: Placed): boolean => {
     if (!view.showArchived && !listed(p.session)) return false;
@@ -385,7 +388,7 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
 
   const flat = narrowing || hideChildSessions || grouping === "status";
   const makeTree = (p: Placed) => treeOf(p, delegation, view.expandedParents, flat);
-  const pinned = sortPlaced(allPassing.filter((p) => p.session.pinned), sort).map(makeTree);
+  const pinned = heldPlaced(sortPlaced(allPassing.filter((p) => p.session.pinned), sort), view.order, false).map(makeTree);
   const unpinned = allPassing.filter((p) => !p.session.pinned);
 
   const buildFoldersForNode = (nodeId: string) => {
@@ -417,6 +420,7 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
     const allPlaced: Placed[] = [];
     const makeFolder = (wsKey: string, title: string, list: Placed[], workspace?: Workspace): FolderSection => {
       const sorted = sortPlaced(list, sort);
+      heldPlaced(sorted, view.order, false);
       const key = folderKey(nodeId, wsKey);
       const folded = Boolean(view.folded[key]);
       const more = Boolean(view.more[key]);
@@ -489,6 +493,7 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
     const folded = view.folded[key] ?? defaultFolded;
     const more = Boolean(view.more[key]);
     const sorted = sortPlaced(list, sort);
+    heldPlaced(sorted, view.order, false);
     const shown = (more ? sorted : sorted.slice(0, SHOWN)).map(makeTree);
     return { id, key, label, folded, more, roots: shown, hiddenCount: sorted.length - shown.length, totalCount: sorted.length };
   };
@@ -502,7 +507,7 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
     const week: Placed[] = [];
     const older: Placed[] = [];
     for (const p of roots) {
-      const t = timestampMs(p.session.updateTime!);
+      const t = view.order?.get(sessionKey(p.nodeId, p.session.name))?.activity ?? timestampMs(p.session.updateTime!);
       if (t >= todayStart) today.push(p);
       else if (t >= weekStart) week.push(p);
       else older.push(p);
@@ -516,9 +521,46 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
   }
 
   const buckets: Record<StatusCat, Placed[]> = { attn: [], working: [], unread: [], idle: [] };
-  for (const p of unpinned) buckets[statusCat(p.nodeId, p.session, nodes, isUnread)].push(p);
+  for (const p of unpinned) {
+    const held = view.order?.get(sessionKey(p.nodeId, p.session.name));
+    buckets[held?.status ?? statusCat(p.nodeId, p.session, nodes, isUnread)].push(p);
+  }
   const groups = STATUS_GROUPS.map(({ id, label }) => makeGroup("status", id, label, buckets[id], id === "idle")).filter(
     (g) => g.totalCount > 0,
   );
   return { shut: view.listShut, pinned, body: { kind: "status", groups } };
+}
+
+// Capture ranks before folding or truncation. The rows themselves always use live data.
+export type HeldOrder = Map<string, { root: number; child: number; activity: number; status: StatusCat }>;
+
+export function holdOrder(nodes: Record<string, NodeData>, nodeOrder: string[], sort: SessionSort, unread: SidebarInput["isUnread"]): HeldOrder {
+  const order: HeldOrder = new Map();
+  const all = nodeOrder.flatMap((nodeId) => Object.values(nodes[nodeId]!.sessions).map((session) => ({ nodeId, session })));
+  sortPlaced(all, sort).forEach(({ nodeId, session }, root) => {
+    order.set(sessionKey(nodeId, session.name), {
+      root,
+      child: 0,
+      activity: timestampMs(session.updateTime!),
+      status: statusCat(nodeId, session, nodes, unread),
+    });
+  });
+  for (const children of buildDelegationIndex(nodes, nodeOrder, sort).childrenByParent.values()) {
+    children.forEach(({ nodeId, session }, i) => {
+      order.get(sessionKey(nodeId, session.name))!.child = i;
+    });
+  }
+  return order;
+}
+
+function heldPlaced(list: Placed[], order: HeldOrder | undefined, nested: boolean): Placed[] {
+  if (!order) return list;
+  return list.sort((a, b) => {
+    const x = order.get(sessionKey(a.nodeId, a.session.name));
+    const y = order.get(sessionKey(b.nodeId, b.session.name));
+    if (!x && !y) return timestampMs(b.session.createTime!) - timestampMs(a.session.createTime!);
+    if (!x) return -1;
+    if (!y) return 1;
+    return nested ? x.child - y.child : x.root - y.root;
+  });
 }
