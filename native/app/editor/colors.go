@@ -49,7 +49,7 @@ func colors(v theme.Vars, dark, plain, brackets bool, c *settings.CodeColors) *e
 	th.Modified = th.Added
 	theme.ApplyCode(&th, c)
 	if brackets {
-		bracketColors(&th, dark, c.Scheme == "plain")
+		bracketColors(&th, dark, c.Scheme)
 	}
 	return &th
 }

@@ -98,33 +98,31 @@ func ApplyCode(th *editor.Theme, c *settings.CodeColors) {
 			*dst = color
 		}
 	}
-	if c.Scheme == "plain" {
+	switch c.Scheme {
+	case "soft":
+		for key, kinds := range tokenKinds {
+			for _, k := range kinds {
+				th.Tokens[k].Color = soft[key]
+			}
+		}
+	case "plain":
 		for k := range th.Tokens {
 			if k != int(syntax.TokenInserted) && k != int(syntax.TokenDeleted) && k != int(syntax.TokenInvalid) {
 				th.Tokens[k].Color = th.Text
 			}
 		}
+		th.Tokens[syntax.TokenComment].Color = soft["comments"]
 	}
-	for key, kinds := range tokenKinds {
-		rule, custom := c.Rules[key]
-		for _, k := range kinds {
-			t := &th.Tokens[k]
-			switch c.Scheme {
-			case "soft":
-				t.Color = soft[key]
-			case "plain":
-				t.Color = th.Text
-				if k == syntax.TokenComment {
-					t.Color = soft["comments"]
-				}
-			}
-			if custom && k == kinds[0] {
-				if rule.Color.IsSet() {
-					t.Color = rule.Color
-				}
-				t.Bold, t.Italic = rule.Bold, rule.Italic
-			}
+	for key, rule := range c.Rules {
+		kinds, ok := tokenKinds[key]
+		if !ok {
+			continue
 		}
+		t := &th.Tokens[kinds[0]]
+		if rule.Color.IsSet() {
+			t.Color = rule.Color
+		}
+		t.Bold, t.Italic = rule.Bold, rule.Italic
 	}
 }
 

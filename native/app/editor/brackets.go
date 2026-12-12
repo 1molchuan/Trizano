@@ -129,15 +129,18 @@ func hasBrackets(l *editor.Language) bool {
 }
 
 // bracketColors gives the theme the colors of the brackets by depth.
-func bracketColors(th *editor.Theme, dark, plain bool) {
+func bracketColors(th *editor.Theme, dark bool, scheme string) {
 	colors := lightBrackets
 	if dark {
 		colors = darkBrackets
 	}
 	for i, k := range bracketKinds {
-		color := th.Text
-		if !plain {
-			color = s.Hex(colors[i])
+		color := s.Hex(colors[i])
+		switch scheme {
+		case "soft":
+			color = color.Mix(th.Text, 0.65)
+		case "plain":
+			color = th.Text
 		}
 		th.Tokens[k] = editor.TokenStyle{Color: color}
 	}
