@@ -268,6 +268,9 @@ func (b *bench) serverCard() {
 			switch state {
 			case nodev1.LanguageServerState_LANGUAGE_SERVER_STATE_MISSING:
 				ui.Text(func() string { return st().GetError() })
+				ui.Show(func() bool { return st().GetName() == "jdtls" }, func() {
+					ui.Text("先安装与 jdtls 版本匹配的 JDK，并设置 JAVA_HOME 或把 java 加入 PATH。").Style(muted)
+				})
 				ui.Text("在这台机器上运行下面的命令安装，装好后重新打开文件：").Style(muted)
 				ui.Row().Style(row, s.Gap(6)).Children(func() {
 					ui.Text(func() string { return st().GetInstallHint() }).Style(cardCode, grow).Selectable()
