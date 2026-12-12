@@ -142,6 +142,12 @@ func importDialog(h *host, r *importRequest) {
 					}).RowStyle(listGap).EstimatedRowHeight(72).Style(s.MaxHeight(320))
 				})
 			})
+			ui.Show(func() bool {
+				a := agentOf(n, "hermes")
+				return a != nil && a.GetUnavailableReason() == ""
+			}, func() {
+				ui.Text("Hermes 仅显示当前配置下记录了本工作目录的会话。其他记录可在对应配置的终端用 hermes --resume <会话 ID> 续聊。").Style(theme.TextXS, s.TextColor(s.Palette.TextMuted))
+			})
 		})
 		dialog.Footer(wide, nil, func(tall s.Attr) {
 			ui.Button("关闭").Style(theme.Outline, tall).OnClick(close)

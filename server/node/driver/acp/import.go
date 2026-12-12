@@ -53,6 +53,13 @@ func (d *Driver) Conversations(ctx context.Context, cwd string) ([]driver.Conver
 			out = append(out, driver.Conversation{Handle: s.SessionID, Cwd: s.Cwd, Title: s.Title, UpdateTime: updated})
 		}
 		if res.NextCursor == "" {
+			if d.agent.ID == "hermes" {
+				extra, err := d.hermesConversations(ctx, cwd)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, extra...)
+			}
 			return out, nil
 		}
 		params.Cursor = res.NextCursor
