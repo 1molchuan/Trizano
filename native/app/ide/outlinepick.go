@@ -90,6 +90,7 @@ type searched struct {
 	symbols []*nodev1.WorkspaceSymbol
 	note    string
 	done    bool
+	more    bool
 }
 
 // searchWorkspace searches the workspace's symbols as the query after "#"
@@ -119,7 +120,7 @@ func (o *outlineState) searchWorkspace(query func() string, result *ui.Signal[se
 				case res.GetNoServer() && !req.unavailable:
 					result.Set(searched{note: "打开一个代码文件，语言服务启动后可用", done: true})
 				default:
-					result.Set(searched{symbols: res.GetSymbols(), done: true})
+					result.Set(searched{symbols: res.GetSymbols(), done: true, more: res.GetMore()})
 				}
 			})
 		})
@@ -260,6 +261,8 @@ func (o *outlineState) dialog(backdrop, panel ui.Element) {
 							return "正在查找…"
 						case r.note != "":
 							return r.note
+						case r.more:
+							return "搜索达到上限，请缩小范围或转到全文搜索"
 						}
 						return "没有匹配的符号"
 					}).Style(s.TextColor(s.Palette.TextMuted), theme.TextSM)
@@ -296,6 +299,9 @@ func (o *outlineState) dialog(backdrop, panel ui.Element) {
 					}
 				})
 			}).Label(what).EstimatedRowHeight(36).Style(s.MinHeight(0))
+			ui.Show(func() bool { return workspace.Get() && result.Get().more }, func() {
+				ui.Text("只显示了部分结果，输入更完整的符号名可缩小范围").Style(muted, theme.TextXS, s.Padding(6, 10))
+			})
 		})
 	})
 }

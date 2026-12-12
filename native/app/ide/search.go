@@ -378,6 +378,8 @@ func (b *bench) search() {
 	ui.Watch(b.searchTerm.Get, func(term, _ string) {
 		if term != "" {
 			b.searchTerm.Set("")
+			regexOn.Set(false)
+			wordOn.Set(true)
 			query.Set(term)
 			triggerNow()
 		}
