@@ -71,7 +71,7 @@ func Actions(c *ui.Context, key state.SessionKey, o Opts) []Action {
 	if info.GetArchiveTime() != nil {
 		out = append(out, Action{ID: "unarchive", Label: "取回", Icon: icon.ArchiveRestore, Run: func() { SetArchived(c, key, false) }})
 	} else {
-		out = append(out, Action{ID: "archive", Label: "归档", Icon: icon.Archive, Run: func() { SetArchived(c, key, true) }})
+		out = append(out, Action{ID: "archive", Label: "归档", Icon: icon.Archive, Run: func() { h.askArchive(key, false) }})
 	}
 	out = append(out, Action{ID: "copy-id", Label: "复制会话 ID", Icon: icon.Copy, Run: func() { CopyText(c, key.Session, "已复制会话 ID") }})
 	if root != "" {
@@ -144,31 +144,6 @@ func (h *host) regenerate(key state.SessionKey) {
 // briefly is how long a toast of something done shows: the web's 2500 ms,
 // enough to read a line.
 const briefly = 2500 * time.Millisecond
-
-// SetArchived archives the session or brings it back. Archiving offers to
-// undo: in the sidebar's footer when it is on screen, else in a toast.
-func SetArchived(c *ui.Context, key state.SessionKey, archived bool) {
-	h := hosts[c]
-	info := h.m.Session(key).Info.Peek()
-	title := "无法取回"
-	if archived {
-		title = "无法归档"
-	}
-	h.update(key, title, &nodev1.UpdateSessionRequest{Archived: &archived}, func() {
-		if !archived || h.undo.Offer(key.Node, info) {
-			return
-		}
-		toast.Show(c, toast.Toast{Title: "已归档「" + info.GetTitle() + "」", Tone: toast.Success, Action: "撤销", OnAction: func() { SetArchived(c, key, false) }})
-	})
-}
-
-// UndoArchive brings back the session archived last, while its undo is on
-// offer.
-func UndoArchive(c *ui.Context) {
-	if o := hosts[c].undo.Take(); o != nil {
-		SetArchived(c, state.KeyOf(o.Node, o.Session.GetName()), false)
-	}
-}
 
 // Remove deletes the session once the person confirmed, when the settings
 // ask to or a worktree may go with it, and calls removed once it is gone

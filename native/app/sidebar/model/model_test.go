@@ -338,3 +338,18 @@ func TestHeldOrder(t *testing.T) {
 	in.View.Order = nil
 	equal(t, placedIDs(Order(in)), []string{"a", "new", "b"})
 }
+
+func TestArchiveSubtreeAndUndo(t *testing.T) {
+	const ws = "workspaces/w"
+	root := session("a", "root", ws, 10)
+	nodes := []NodeData{node("a", []string{ws}, root, session("a", "child", ws, 10, parent("", "root", 0)), session("a", "busy", ws, 10, parent("", "root", 0), withState(running))),
+		node("b", []string{ws}, session("b", "deep", ws, 10, parent("a", "child", 1)))}
+	plan := PlanArchive(nodes, []Placed{root}, false)
+	equal(t, placedIDs(plan.Targets), []string{"deep", "child", "root"})
+	equal(t, plan.Running, 1)
+	equal(t, placedIDs(PlanArchive(nodes, []Placed{root}, true).Targets), []string{"root"})
+	u := newUndo()
+	u.OfferBatch(plan.Targets)
+	equal(t, placedIDs(u.Take().Batch), []string{"deep", "child", "root"})
+	equal(t, u.Take(), nil)
+}

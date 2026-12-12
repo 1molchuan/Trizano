@@ -1,12 +1,14 @@
 package model
 
 import (
+	"fmt"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/screen"
+	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
@@ -18,6 +20,7 @@ const UndoDuration = 3 * time.Second
 type Offer struct {
 	Node    string
 	Session *nodev1.Session
+	Batch   []Placed
 	// ID tells offers apart, so an older one's timer leaves a newer one be.
 	ID int
 }
@@ -62,12 +65,27 @@ func UseUndo() *Undo {
 // Offer offers to undo archiving the session, in place of any older offer. It
 // reports false when no footer is on screen to show it.
 func (u *Undo) Offer(node string, session *nodev1.Session) bool {
+	return u.OfferBatch([]Placed{{S: state.NewSession(state.KeyOf(node, session.GetName()), session), Info: session}})
+}
+
+func (o *Offer) Label() string {
+	if len(o.Batch) == 1 {
+		return "已归档“" + o.Session.GetTitle() + "”"
+	}
+	return fmt.Sprintf("已归档 %d 个会话", len(o.Batch))
+}
+
+// OfferBatch exposes one undo for the successful writes of an archive.
+func (u *Undo) OfferBatch(batch []Placed) bool {
+	root := batch[len(batch)-1]
+	o := &Offer{Node: root.S.Key.Node, Session: root.Info, Batch: batch}
 	if u.timer != nil {
 		u.timer.Stop()
 	}
 	u.seq++
 	id := u.seq
-	u.Pending.Set(&Offer{node, session, id})
+	o.ID = id
+	u.Pending.Set(o)
 	u.timer = time.AfterFunc(UndoDuration, func() { u.post(func() { u.expire(id) }) })
 	return u.surfaces > 0
 }

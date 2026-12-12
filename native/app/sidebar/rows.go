@@ -414,7 +414,7 @@ func (sb *side) sessionLine(r row, depth int) {
 			})
 		})
 	})
-	contextMenu(li, 208, func(m *ui.MenuParts) { sb.sessionMenu(m, se) })
+	contextMenu(li, 264, func(m *ui.MenuParts) { sb.sessionMenu(m, se) })
 }
 
 // arrow is the button showing or folding a row's children. The row is made
@@ -543,6 +543,9 @@ func (sb *side) sessionMenu(m *ui.MenuParts, se *state.Session) {
 			separator(m)
 		}
 		it := menuItem(m, a.Icon, a.Label).Disabled(a.Disabled).OnClick(a.Run)
+		if a.ID == "archive" && model.HasChildren(model.Snapshot(sb.m.Nodes.Peek()), se.Key) {
+			menuItem(m, icon.Archive, "只归档这个会话（子会话留着）").OnClick(func() { session.ArchiveOnly(sb.c, se.Key) })
+		}
 		if a.Destructive {
 			it.Style(menuDanger)
 		}

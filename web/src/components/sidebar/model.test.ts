@@ -4,11 +4,13 @@ import { describe, expect, it } from "vitest";
 
 import { NodeSchema } from "@trizano/proto/hub/v1/node";
 import { SessionSchema, SessionState, type Session } from "@trizano/proto/node/v1/session";
+import { TerminalSchema } from "@trizano/proto/node/v1/terminal";
 import { WorkspaceSchema } from "@trizano/proto/node/v1/workspace";
 
 import type { NodeData } from "~/state/store";
 
-import { TerminalSchema } from "@trizano/proto/node/v1/terminal";
+import { planArchive } from "./archive";
+import { archiveUndo } from "./archiveUndo";
 
 import {
   MAX_TREE_DEPTH,
@@ -423,4 +425,22 @@ it("holds ranks with live content, adds new sessions, drops missing ones and rel
   expect(rows.map((p) => p.session.title)).toEqual(["new", "b", "a"]);
   expect(rows[2]!.session.state).toBe(SessionState.RUNNING);
   expect(sidebarOrder(input).map((p) => p.session.title)).toEqual(["a", "new", "b"]);
+});
+
+it("archives a tree as one undo, skipping running descendants, or just the parent", () => {
+  const ws = "workspaces/w";
+  const root = session("root", ws, 10);
+  const parent = { session: root.name };
+  const nodes = {
+    a: node("a", [ws], [root, session("child", ws, 10, { parent }), session("busy", ws, 10, { parent, state: SessionState.RUNNING })]),
+    b: node("b", [ws], [session("deep", ws, 10, { parent: { nodeId: "a", session: "sessions/child" } })]),
+  };
+  const roots = [{ nodeId: "a", session: root }];
+  const plan = planArchive(nodes, roots);
+  expect(plan.targets.map((p) => p.session.title)).toEqual(["deep", "child", "root"]);
+  expect(plan.skipped).toContain("1 个仍在运行");
+  expect(planArchive(nodes, roots, true).targets).toEqual(roots);
+  archiveUndo.offerBatch(plan.targets);
+  expect(archiveUndo.take()?.batch).toEqual(plan.targets);
+  expect(archiveUndo.take()).toBeNull();
 });
