@@ -25,6 +25,7 @@ import (
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/node/files"
 )
 
 const (
@@ -67,6 +68,7 @@ type Writer func(ctx context.Context, workspace, path, text, sha string) error
 
 // Manager runs the node's language servers.
 type Manager struct {
+	index    files.Index
 	clock    Clock
 	settings func() *nodev1.NodeSettings
 	write    Writer

@@ -3,10 +3,12 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -113,6 +115,12 @@ func (m *Manager) WorkspaceSymbols(ctx context.Context, req *nodev1.WorkspaceSym
 		await func(any) error
 	}
 	var all []asked
+	members := memberSearch{
+		m:          m,
+		query:      strings.ToLower(strings.TrimSpace(req.Query)),
+		byLanguage: make(map[string]*run),
+		open:       make(map[string]*run),
+	}
 	var sp *space
 	var enc PosEncoding
 	var texts map[string]fileText
@@ -124,7 +132,16 @@ func (m *Manager) WorkspaceSymbols(ctx context.Context, req *nodev1.WorkspaceSym
 		sp, enc, texts = l.space, l.enc, openTexts(l.space)
 		for _, s := range sp.order {
 			r := s.ready()
-			if r == nil || !r.caps.workspaceSymbols {
+			if r == nil {
+				continue
+			}
+			if members.query != "" && r.caps.symbols {
+				members.specs = append(members.specs, s.spec)
+				for _, lang := range s.spec.Languages {
+					members.byLanguage[lang] = r
+				}
+			}
+			if !r.caps.workspaceSymbols {
 				continue
 			}
 			s.lastUsed = m.clock.Now()
@@ -134,12 +151,15 @@ func (m *Manager) WorkspaceSymbols(ctx context.Context, req *nodev1.WorkspaceSym
 			}
 			all = append(all, asked{r, await})
 		}
+		for p, d := range sp.docs {
+			members.open[p] = d.srv.ready()
+		}
 		return nil
 	})
 	if err != nil {
 		return nil, answerErr(err)
 	}
-	if len(all) == 0 {
+	if len(all) == 0 && len(members.specs) == 0 {
 		return &nodev1.WorkspaceSymbolsResponse{NoServer: true}, nil
 	}
 	lists := make([][]wireSymbol, len(all))
@@ -186,6 +206,17 @@ func (m *Manager) WorkspaceSymbols(ctx context.Context, req *nodev1.WorkspaceSym
 		}
 		loc.Line = lineOf(text, at.Range.Start.Line)
 		res.Symbols = append(res.Symbols, &nodev1.WorkspaceSymbol{Name: cleanSymbolName(t.w.Name), Kind: symbolKind(t.w.Kind), Container: cleanSymbolName(t.w.ContainerName), Location: loc})
+	}
+	if len(members.specs) > 0 && len(res.Symbols) < maxWorkspaceSymbols {
+		limit, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		members.enc, members.res = enc, res
+		err := members.collect(limit, sp.root, texts)
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			res.More = true
+		} else if err != nil {
+			return nil, err
+		}
 	}
 	return res, nil
 }
