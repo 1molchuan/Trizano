@@ -110,9 +110,7 @@ func (f *flat) tree(t model.TreeNode, depth int, place bool, lasts []bool, root 
 		}
 	}
 	r := row{kind: sessionRow, node: f.nodes[t.Placed.S.Key.Node], session: t.Placed.S, depth: uint8(depth), ends: ends, place: place && depth == 0, open: t.Open}
-	if len(t.Children) > 0 {
-		r.kids, r.toggle = t.Stats, t.Stats.Total > 0
-	}
+	r.kids, r.toggle = t.Stats, len(t.Children) > 0
 	if depth == 0 && t.Open {
 		root = t.Placed.S
 	}
@@ -399,6 +397,7 @@ var aggregates = map[model.AggregateStatus]struct {
 	title  string
 }{
 	model.AggAttention: {theme.Waiting, "有待处理会话"},
+	model.AggFailed:    {theme.Failed, "有失败会话"},
 	model.AggWorking:   {theme.Working, "有运行中会话"},
 	model.AggUnseen:    {theme.Completed, "有未看已完成会话"},
 }

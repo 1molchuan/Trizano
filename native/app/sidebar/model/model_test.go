@@ -115,7 +115,7 @@ func TestNestsSameNodeAndCrossNodeDelegatedChildrenUnderTheirParentWhileLiftingP
 	if index.Nested[key("mac", "pinnedChild")] {
 		t.Fatal("a pinned child is nested")
 	}
-	equal(t, SubtreeStats(key("mac", "parent"), index), ChildStats{Total: 2, Running: 1, Waiting: 1})
+	equal(t, SubtreeStats(key("mac", "parent"), index, neverUnread), ChildStats{Total: 2, Running: 1, Waiting: 1})
 }
 
 func TestChildrenStayNewestCreatedFirst(t *testing.T) {
@@ -154,7 +154,7 @@ func TestKeepsDelegatedDescendantsDeeperThanTheIndentCap(t *testing.T) {
 	deep := node("mac", []string{"workspaces/w1"}, chain...)
 	index := BuildDelegationIndex([]NodeData{deep})
 	// The running leaf at depth 5 opens every parent above it and counts towards the root.
-	equal(t, SubtreeStats(key("mac", "d0"), index), ChildStats{Total: MaxTreeDepth + 2, Running: 1})
+	equal(t, SubtreeStats(key("mac", "d0"), index, neverUnread), ChildStats{Total: MaxTreeDepth + 2, Running: 1})
 	equal(t, placedIDs(Order(input(deep))), want)
 }
 
@@ -199,6 +199,33 @@ func TestPicksCollapsedFolderAggregateDotPriority(t *testing.T) {
 	equal(t, Aggregate([]Placed{unseen, working, idle}, isUnread), AggWorking)
 	equal(t, Aggregate([]Placed{unseen, working, ask}, isUnread), AggAttention)
 	equal(t, Aggregate([]Placed{idle, ask}, isUnread), AggAttention)
+}
+
+func TestHiddenChildrenReportToParentAndAppearWhenAttentionIsNeeded(t *testing.T) {
+	in := input(node("a", []string{"workspaces/w"},
+		session("a", "parent", "workspaces/w", 10),
+		session("a", "ask", "workspaces/w", 9, parent("", "parent", 0), attention),
+		session("a", "error", "workspaces/w", 8, parent("", "ask", 0), withState(failed)),
+		session("a", "busy", "workspaces/w", 7, parent("", "parent", 0), withState(running)),
+		session("a", "new", "workspaces/w", 6, parent("", "ask", 0))))
+	in.HideChildren = true
+	in.IsUnread = func(p Placed) bool { return p.S.Key.Session == "new" }
+	root := Build(in).Body.Machines[0].Folders[0].Roots[0]
+	equal(t, len(root.Children), 0)
+	st := root.Stats
+	equal(t, st, ChildStats{Total: 4, Waiting: 1, Failed: 1, Running: 1, Unread: 1})
+	equal(t, st.Priority(), AggAttention)
+	st.Waiting = 0
+	equal(t, st.Priority(), AggFailed)
+	st.Failed = 0
+	equal(t, st.Priority(), AggWorking)
+	st.Running = 0
+	equal(t, st.Priority(), AggUnseen)
+
+	in.Group = settings.GroupStatus
+	group := Build(in).Body.Groups[0]
+	equal(t, group.Label, "需要处理")
+	equal(t, treeIDs(group.Roots), []string{"ask", "error"})
 }
 
 func TestMachineKeepsNestedChildrenOutOfRootsCapsAtSixAndListsAllWhenMoreIsOpen(t *testing.T) {

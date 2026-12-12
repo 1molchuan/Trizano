@@ -31,7 +31,7 @@ import { visibleInterval } from "~/lib/visibility";
 import { useFocusedContent } from "~/state/split";
 import { sessionIdOf, useAppStore, useNode } from "~/state/store";
 
-import { MAX_TREE_DEPTH, type ChildStats } from "./model";
+import { MAX_TREE_DEPTH, childPriority, type ChildStats } from "./model";
 
 /** Where a row's icon starts at depth 0: the sidebar's row inset, under a workspace's folder icon. */
 const INSET = 10;
@@ -119,13 +119,15 @@ export function SessionRow({
     );
   }
 
-  const collapsedKids = toggle && !childrenOpen ? kids : undefined;
-  // What needs a hand says so in words; the rest is a dot on the mark. Shut,
-  // the children's state shows on the parent when it has none of its own.
+  const childDot = !childrenOpen && kids ? childPriority(kids) : undefined;
+  // A label describes the session itself. Its dot can still report a hidden child.
   const label = nodeOnline && status && SAID.has(status) ? status : undefined;
-  const dot = !nodeOnline || label
-    ? undefined
-    : (status ?? (collapsedKids ? (collapsedKids.waiting > 0 ? "waiting" : collapsedKids.running > 0 ? "working" : undefined) : undefined));
+  const ownDot = label ? undefined : status;
+  const dot = nodeOnline
+    ? childDot === "completed" && (ownDot === "working" || ownDot === "parentHandling")
+      ? ownDot
+      : childDot ?? ownDot
+    : undefined;
   const quiet = nodeOnline && !archived && !status && !active;
   const titleTone = !nodeOnline || archived
     ? "text-sidebar-muted-foreground"
@@ -201,13 +203,13 @@ export function SessionRow({
             meta={
               <>
                 {awayNode && <span className="text-[11px] text-sidebar-muted-foreground/80">@{awayNode}</span>}
-                {toggle && kids && (
+                {kids && (
                   <span
                     className={cn(
                       "text-[10px] leading-4 tabular-nums",
                       childrenOpen
                         ? "px-0.5 text-sidebar-muted-foreground/70"
-                        : kids.waiting > 0
+                        : kids.waiting + kids.failed > 0
                           ? cn("rounded bg-amber-500/18 px-1 dark:bg-amber-300/18", STATUS.waiting.text)
                           : "rounded bg-sidebar-accent/70 px-1 text-sidebar-muted-foreground",
                     )}
@@ -295,6 +297,8 @@ function SessionHint({
         <span className="text-muted-foreground">
           {childStats.total} 个子会话
           {childStats.waiting > 0 && ` · ${childStats.waiting} 个待处理`}
+          {childStats.failed > 0 && ` · ${childStats.failed} 个失败`}
+          {childStats.unread > 0 && ` · ${childStats.unread} 个未读`}
           {childStats.running > 0 && ` · ${childStats.running} 个运行中`}
         </span>
       )}

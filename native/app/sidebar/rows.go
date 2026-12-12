@@ -58,7 +58,7 @@ var (
 	tailText = s.Of(theme.TextXS, toneMuted, s.FontFeatures("tnum"))
 	away     = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted.Alpha(0.8)))
 	// The count of a parent's children: text-[10px] leading-4; shut, in a
-	// pill, amber while one waits.
+	// pill, amber while one waits or failed.
 	kidsBase    = s.Of(s.FontSize(10), s.FixedLineHeight(16), s.FontFeatures("tnum"))
 	kidsOpen    = s.Of(kidsBase, s.Padding(0, 2), s.TextColor(s.Palette.TextMuted.Alpha(0.7)))
 	kidsWaiting = s.Of(kidsBase, s.Padding(0, 4), s.Radius(theme.RadiusSM), s.Background(theme.WaitingBadge), s.TextColor(theme.Statuses[theme.Waiting].Text))
@@ -178,21 +178,19 @@ func (sb *side) sessionLine(r row, depth int) {
 	}
 	quiet := func() bool { return online(n) && !archived() && status.Get() == 0 && !active() }
 	dot := func() theme.Status {
-		if !online(n) || label() != 0 {
+		if !online(n) {
 			return 0
 		}
-		if st := status.Get(); st != 0 {
-			return st
-		}
-		if r.toggle && !r.open {
-			switch {
-			case r.kids.Waiting > 0:
-				return theme.Waiting
-			case r.kids.Running > 0:
-				return theme.Working
+		if priority := r.kids.Priority(); !r.open && priority != model.AggNone {
+			if priority == model.AggUnseen && (status.Get() == theme.Working || status.Get() == theme.ParentHandling) {
+				return status.Get()
 			}
+			return aggregates[priority].status
 		}
-		return 0
+		if label() != 0 {
+			return 0
+		}
+		return status.Get()
 	}
 	where := func() string {
 		var parts []string
@@ -335,12 +333,12 @@ func (sb *side) sessionLine(r row, depth int) {
 				if par := se.Info.Peek().GetParent(); r.depth > 0 && par.GetNodeId() != "" && par.GetNodeId() != n.ID {
 					ui.Text(func() string { return "@" + n.Info.Get().GetTitle() }).Style(away)
 				}
-				if r.toggle {
+				if r.kids.Total > 0 {
 					look := kidsShut
 					switch {
 					case r.open:
 						look = kidsOpen
-					case r.kids.Waiting > 0:
+					case r.kids.Waiting+r.kids.Failed > 0:
 						look = kidsWaiting
 					}
 					ui.Text(strconv.Itoa(r.kids.Total)).Style(look)
@@ -477,8 +475,14 @@ func (sb *side) sessionHint(r row, status *ui.Memo[theme.Status]) {
 		if k.Waiting > 0 {
 			text += fmt.Sprintf(" · %d 个待处理", k.Waiting)
 		}
+		if k.Failed > 0 {
+			text += fmt.Sprintf(" · %d 个失败", k.Failed)
+		}
 		if k.Running > 0 {
 			text += fmt.Sprintf(" · %d 个运行中", k.Running)
+		}
+		if k.Unread > 0 {
+			text += fmt.Sprintf(" · %d 个未读", k.Unread)
 		}
 		ui.Text(text).Style(muted)
 	}

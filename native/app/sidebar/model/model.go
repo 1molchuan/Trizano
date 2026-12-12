@@ -81,6 +81,8 @@ const (
 	AggAttention
 	AggWorking
 	AggUnseen
+	// AggFailed marks a failed descendant on a collapsed session.
+	AggFailed
 )
 
 // Placed is a session with the machine it lives on, which its key names.
@@ -187,7 +189,22 @@ type Model struct {
 }
 
 // ChildStats are counts over every descendant, however deep.
-type ChildStats struct{ Total, Running, Waiting int }
+type ChildStats struct{ Total, Running, Waiting, Failed, Unread int }
+
+// Priority is the dot for descendants hidden behind a session.
+func (st ChildStats) Priority() AggregateStatus {
+	switch {
+	case st.Waiting > 0:
+		return AggAttention
+	case st.Failed > 0:
+		return AggFailed
+	case st.Running > 0:
+		return AggWorking
+	case st.Unread > 0:
+		return AggUnseen
+	}
+	return AggNone
+}
 
 // TreeNode is a session as the sidebar lists it, with the delegated children
 // it shows.
@@ -343,15 +360,15 @@ func StatusOf(p Placed, all map[state.SessionKey]Placed, isUnread func(Placed) b
 // TreeOf returns the tree under a session: children open on their own while
 // any descendant runs or waits, until opened or shut by hand. flat lists it
 // alone.
-func TreeOf(p Placed, index DelegationIndex, expanded map[state.SessionKey]bool, flat bool) TreeNode {
+func TreeOf(p Placed, index DelegationIndex, in Input, flat bool) TreeNode {
 	var children []TreeNode
 	if !flat {
 		for _, c := range index.ChildrenByParent[p.S.Key] {
-			children = append(children, TreeOf(c, index, expanded, false))
+			children = append(children, TreeOf(c, index, in, false))
 		}
 	}
-	stats := SubtreeStats(p.S.Key, index)
-	open, set := expanded[p.S.Key]
+	stats := SubtreeStats(p.S.Key, index, in.IsUnread)
+	open, set := in.View.ExpandedParents[p.S.Key]
 	if !set {
 		open = stats.Running > 0 || stats.Waiting > 0
 	}
@@ -407,18 +424,25 @@ func wouldCycle(child, startParent state.SessionKey, byKey map[state.SessionKey]
 	return false
 }
 
-// SubtreeStats counts the total, running and waiting sessions across the
+// SubtreeStats counts sessions by status across the
 // whole descendant subtree, however deep.
-func SubtreeStats(parent state.SessionKey, index DelegationIndex) ChildStats {
+func SubtreeStats(parent state.SessionKey, index DelegationIndex, isUnread func(Placed) bool) ChildStats {
 	var st ChildStats
 	for _, k := range index.ChildrenByParent[parent] {
 		st.Total++
-		if k.Info.GetAttention() {
+		switch {
+		case k.Info.GetAttention():
 			st.Waiting++
-		} else if k.Info.GetState() == nodev1.SessionState_SESSION_STATE_RUNNING {
+		case k.Info.GetState() == nodev1.SessionState_SESSION_STATE_FAILED:
+			st.Failed++
+		case k.Info.GetState() == nodev1.SessionState_SESSION_STATE_RUNNING:
 			st.Running++
+		case isUnread(k):
+			st.Unread++
 		}
-		sub := SubtreeStats(k.S.Key, index)
+		sub := SubtreeStats(k.S.Key, index, isUnread)
+		st.Failed += sub.Failed
+		st.Unread += sub.Unread
 		st.Total += sub.Total
 		st.Running += sub.Running
 		st.Waiting += sub.Waiting
@@ -531,13 +555,14 @@ func Build(in Input) Model {
 		if !view.ShowArchived && !Listed(p.Info) {
 			return false
 		}
-		if in.HideChildren && delegation.Nested[p.S.Key] {
-			return false
-		}
 		if slices.Contains(hiddenAgents, p.Info.GetAgent()) {
 			return false
 		}
-		return !slices.Contains(hiddenStatuses, StatusOf(p, all, in.IsUnread))
+		status := StatusOf(p, all, in.IsUnread)
+		if in.HideChildren && delegation.Nested[p.S.Key] && !(in.Group == settings.GroupStatus && status == Attn) {
+			return false
+		}
+		return !slices.Contains(hiddenStatuses, status)
 	}
 
 	var allPassing []Placed
@@ -550,7 +575,7 @@ func Build(in Input) Model {
 	}
 
 	flat := narrowing || in.HideChildren || in.Group == settings.GroupStatus
-	makeTree := func(p Placed) TreeNode { return TreeOf(p, delegation, view.ExpandedParents, flat) }
+	makeTree := func(p Placed) TreeNode { return TreeOf(p, delegation, in, flat) }
 	treesOf := func(list []Placed) []TreeNode {
 		var out []TreeNode
 		for _, p := range list {
@@ -633,7 +658,8 @@ func Build(in Input) Model {
 			}
 			if folded && in.Focused != (state.SessionKey{}) {
 				if i := slices.IndexFunc(allInFolder, func(p Placed) bool { return p.S.Key == in.Focused }); i >= 0 {
-					f.FocusedRow = &TreeNode{Placed: allInFolder[i]}
+					focused := TreeOf(allInFolder[i], delegation, in, true)
+					f.FocusedRow = &focused
 				}
 			}
 			if folded && online {

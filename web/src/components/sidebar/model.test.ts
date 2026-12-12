@@ -16,6 +16,7 @@ import {
   aggregateStatus,
   buildDelegationIndex,
   buildSidebar,
+  childPriority,
   sidebarOrder,
   splitCandidates,
   subtreeStats,
@@ -145,7 +146,7 @@ describe("sidebar model", () => {
     const index = buildDelegationIndex(treeNodes, ["mac", "vps"]);
     expect(ids(index.childrenByParent.get("mac/sessions/parent") ?? [])).toEqual(["remoteChild", "localChild"]);
     expect(index.nested.has("mac/sessions/pinnedChild")).toBe(false);
-    expect(subtreeStats("mac/sessions/parent", index)).toEqual({ total: 2, running: 1, waiting: 1 });
+    expect(subtreeStats("mac/sessions/parent", index, neverUnread)).toEqual({ failed: 0, unread: 0, total: 2, running: 1, waiting: 1 });
   });
 
   it("keeps children newest created first under either top-level sort", () => {
@@ -187,7 +188,7 @@ describe("sidebar model", () => {
     const deep = { mac: node("mac", ["workspaces/w1"], chain) };
     const index = buildDelegationIndex(deep, ["mac"]);
     // The running leaf at depth 5 opens every parent above it and counts towards the root.
-    expect(subtreeStats("mac/sessions/d0", index)).toEqual({ total: MAX_TREE_DEPTH + 2, running: 1, waiting: 0 });
+    expect(subtreeStats("mac/sessions/d0", index, neverUnread)).toEqual({ failed: 0, unread: 0, total: MAX_TREE_DEPTH + 2, running: 1, waiting: 0 });
     expect(orderOf({ nodes: deep, nodeOrder: ["mac"] })).toEqual(chain.map((s) => s.title));
   });
 
@@ -229,6 +230,40 @@ describe("sidebar model", () => {
     expect(aggregateStatus([unseen, working, idle], isUnread)).toBe("working");
     expect(aggregateStatus([unseen, working, attention], isUnread)).toBe("attention");
     expect(aggregateStatus([idle, attention], isUnread)).toBe("attention");
+  });
+
+  it("reports hidden descendants on the parent and lists those needing attention", () => {
+    const parent = { session: "sessions/parent" };
+    const ask = { session: "sessions/ask" };
+    const a = node("a", ["workspaces/w"], [
+      session("parent", "workspaces/w", 10),
+      session("ask", "workspaces/w", 9, { parent, attention: true }),
+      session("error", "workspaces/w", 8, { parent: ask, state: SessionState.FAILED }),
+      session("busy", "workspaces/w", 7, { parent, state: SessionState.RUNNING }),
+      session("new", "workspaces/w", 6, { parent: ask }),
+    ]);
+    const input = {
+      nodes: { a }, nodeOrder: ["a"], settings: { hideChildSessions: true },
+      isUnread: (_: string, s: Session) => s.title === "new",
+    };
+    const { body } = sidebar(input);
+    if (body.kind !== "machine") throw new Error(body.kind);
+    const root = body.nodes[0]!.folders[0]!.roots[0]!;
+    expect(root.children).toHaveLength(0);
+    const stats = { ...root.stats };
+    expect(stats).toEqual({ total: 4, waiting: 1, failed: 1, running: 1, unread: 1 });
+    expect(childPriority(stats)).toBe("waiting");
+    stats.waiting = 0;
+    expect(childPriority(stats)).toBe("failed");
+    stats.failed = 0;
+    expect(childPriority(stats)).toBe("working");
+    stats.running = 0;
+    expect(childPriority(stats)).toBe("completed");
+
+    const status = sidebar({ ...input, settings: { ...input.settings, sidebarGroup: "status" } }).body;
+    if (status.kind !== "status") throw new Error(status.kind);
+    expect(status.groups[0]!.label).toBe("需要处理");
+    expect(treeIds(status.groups[0]!.roots)).toEqual(["ask", "error"]);
   });
 
   it("machine: keeps nested children out of roots, caps at six with hidden count, and lists all when more is open", () => {

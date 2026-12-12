@@ -25,7 +25,7 @@ export function SessionTree({
         place={place && depth === 0}
         depth={depth}
         railEnds={railEnds}
-        childStats={children.length > 0 ? stats : undefined}
+        childStats={stats}
         childrenOpen={open}
         onToggleChildren={children.length > 0 ? () => sidebarView.setParentExpanded(key, !open) : undefined}
       />
