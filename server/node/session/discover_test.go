@@ -167,6 +167,7 @@ func TestImportKeptConversation(t *testing.T) {
 		fakeDriver: &fakeDriver{catalog: testCatalog()},
 		convs: []driver.Conversation{
 			{Handle: "ses-a", Cwd: ws, Title: "修复登录", UpdateTime: updated},
+			{Handle: "ses-a", Cwd: ws, Title: "修复登录", UpdateTime: updated}, // ACP and native picker overlap.
 			{Handle: "ses-parent", Cwd: filepath.Dir(ws)},
 		},
 		told: map[string][]*nodev1.Item{},

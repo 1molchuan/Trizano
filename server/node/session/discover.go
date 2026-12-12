@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -244,7 +245,14 @@ func (imp importer) conversations(ctx context.Context, dir string) ([]driver.Con
 	if err != nil {
 		return nil, connect.Errorf(connect.CodeUnavailable, "无法列出 %s 的会话：%v", imp.title, err)
 	}
-	return slices.DeleteFunc(all, func(c driver.Conversation) bool { return !sameWorkspace(c.Cwd, dir) }), nil
+	seen := make(map[string]bool)
+	return slices.DeleteFunc(all, func(c driver.Conversation) bool {
+		if !sameWorkspace(c.Cwd, dir) || seen[c.Handle] {
+			return true
+		}
+		seen[c.Handle] = true
+		return false
+	}), nil
 }
 
 // discoverKept asks all importers at once for the conversations of dir.
@@ -402,6 +410,9 @@ func canonicalDir(p string) string {
 func sameWorkspace(a, b string) bool {
 	if a == "" || b == "" {
 		return false
+	}
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(canonicalDir(a), canonicalDir(b))
 	}
 	return canonicalDir(a) == canonicalDir(b)
 }
