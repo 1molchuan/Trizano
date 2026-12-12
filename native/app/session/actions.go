@@ -11,6 +11,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/panes"
+	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -71,7 +72,7 @@ func Actions(c *ui.Context, key state.SessionKey, o Opts) []Action {
 	if info.GetArchiveTime() != nil {
 		out = append(out, Action{ID: "unarchive", Label: "取回", Icon: icon.ArchiveRestore, Run: func() { SetArchived(c, key, false) }})
 	} else {
-		out = append(out, Action{ID: "archive", Label: "归档", Icon: icon.Archive, Run: func() { h.askArchive(key, false) }})
+		out = append(out, Action{ID: "archive", Label: "归档", Icon: icon.Archive, Run: func() { h.askArchive(key, model.ArchiveTree) }})
 	}
 	out = append(out, Action{ID: "copy-id", Label: "复制会话 ID", Icon: icon.Copy, Run: func() { CopyText(c, key.Session, "已复制会话 ID") }})
 	if root != "" {

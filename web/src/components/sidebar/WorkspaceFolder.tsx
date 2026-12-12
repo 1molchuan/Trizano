@@ -3,6 +3,7 @@
 
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import {
+  ArchiveIcon,
   BookOpenIcon,
   ChevronRightIcon,
   CodeXmlIcon,
@@ -39,6 +40,7 @@ import { panes } from "~/state/panes";
 import { sessionIdOf, timelineKey, useNode } from "~/state/store";
 import { attempt } from "~/state/toast";
 
+import { CleanupDialog } from "./CleanupDialog";
 import { SHOWN, sessionKey, type FolderSection } from "./model";
 import { SessionTree } from "./SessionTree";
 import { TerminalRow } from "./TerminalRow";
@@ -176,6 +178,7 @@ function WorkspaceMenu({
   const canOpenIn = useCanOpenIn();
   const navigate = useNavigate();
   const params = useParams({ strict: false });
+  const [cleanup, setCleanup] = useState(false);
   const [scripts, setScripts] = useState(false);
   const [importing, setImporting] = useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
@@ -242,6 +245,10 @@ function WorkspaceMenu({
             <ListChecksIcon />
             项目脚本…
           </ContextMenuItem>
+          <ContextMenuItem onClick={() => setCleanup(true)}>
+            <ArchiveIcon />
+            归档 7 天没动静的会话…
+          </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuItem variant="destructive" onClick={() => void remove()}>
             <Trash2Icon />
@@ -249,6 +256,7 @@ function WorkspaceMenu({
           </ContextMenuItem>
         </ContextMenuPopup>
       </ContextMenu>
+      {cleanup && <CleanupDialog nodeId={nodeId} workspace={workspace} close={() => setCleanup(false)} />}
       <ScriptDialog nodeId={nodeId} workspace={workspace} open={scripts} onOpenChange={setScripts} />
       <KnowledgeDialog nodeId={nodeId} workspace={workspace} open={knowledgeOpen} onOpenChange={setKnowledgeOpen} />
       <ImportNativeDialog

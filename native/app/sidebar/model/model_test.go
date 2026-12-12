@@ -344,12 +344,20 @@ func TestArchiveSubtreeAndUndo(t *testing.T) {
 	root := session("a", "root", ws, 10)
 	nodes := []NodeData{node("a", []string{ws}, root, session("a", "child", ws, 10, parent("", "root", 0)), session("a", "busy", ws, 10, parent("", "root", 0), withState(running))),
 		node("b", []string{ws}, session("b", "deep", ws, 10, parent("a", "child", 1)))}
-	plan := PlanArchive(nodes, []Placed{root}, false)
+	plan := PlanArchive(nodes, []Placed{root}, ArchiveTree)
 	equal(t, placedIDs(plan.Targets), []string{"deep", "child", "root"})
 	equal(t, plan.Running, 1)
-	equal(t, placedIDs(PlanArchive(nodes, []Placed{root}, true).Targets), []string{"root"})
+	equal(t, placedIDs(PlanArchive(nodes, []Placed{root}, ArchiveOnly).Targets), []string{"root"})
 	u := newUndo()
 	u.OfferBatch(plan.Targets)
 	equal(t, placedIDs(u.Take().Batch), []string{"deep", "child", "root"})
 	equal(t, u.Take(), nil)
+}
+
+func TestInactiveRoots(t *testing.T) {
+	const ws = "workspaces/w"
+	nodes := []NodeData{node("a", []string{ws}, session("a", "week", ws, 100), session("a", "recent", ws, 101),
+		session("a", "running", ws, 1, withState(running)), session("a", "waiting", ws, 2, attention), session("a", "pinned", ws, 3, pinned),
+		session("a", "child", ws, 4, parent("", "week", 0)), session("a", "old", ws, 5))}
+	equal(t, placedIDs(InactiveRoots(nodes, "a", ws, time.UnixMilli(100).Add(7*24*time.Hour))), []string{"week", "old"})
 }

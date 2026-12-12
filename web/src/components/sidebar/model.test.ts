@@ -9,7 +9,7 @@ import { WorkspaceSchema } from "@trizano/proto/node/v1/workspace";
 
 import type { NodeData } from "~/state/store";
 
-import { planArchive } from "./archive";
+import { inactiveRoots, planArchive } from "./archive";
 import { archiveUndo } from "./archiveUndo";
 
 import {
@@ -439,8 +439,22 @@ it("archives a tree as one undo, skipping running descendants, or just the paren
   const plan = planArchive(nodes, roots);
   expect(plan.targets.map((p) => p.session.title)).toEqual(["deep", "child", "root"]);
   expect(plan.skipped).toContain("1 个仍在运行");
-  expect(planArchive(nodes, roots, true).targets).toEqual(roots);
+  expect(planArchive(nodes, roots, "only").targets).toEqual(roots);
   archiveUndo.offerBatch(plan.targets);
   expect(archiveUndo.take()?.batch).toEqual(plan.targets);
   expect(archiveUndo.take()).toBeNull();
+});
+
+it("includes exactly seven days of inactivity but excludes running, waiting, pinned and nested sessions", () => {
+  const ws = "workspaces/w";
+  const a = node("a", [ws], [
+    session("week", ws, 100),
+    session("recent", ws, 101),
+    session("running", ws, 1, { state: SessionState.RUNNING }),
+    session("waiting", ws, 2, { attention: true }),
+    session("pinned", ws, 3, { pinned: true }),
+    session("child", ws, 4, { parent: { session: "sessions/week" } }),
+    session("old", ws, 5),
+  ]);
+  expect(inactiveRoots({ a }, "a", ws, 100 + 7 * 86_400_000).map((p) => p.session.title)).toEqual(["week", "old"]);
 });

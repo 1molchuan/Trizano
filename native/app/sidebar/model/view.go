@@ -97,7 +97,8 @@ func UseView() *View {
 // State reads the view state with Get, for a memo to follow it.
 func (v *View) State() ViewState {
 	return ViewState{
-		Order: v.order.Get(), Folded: v.folded.Get(), More: v.more.Get(), ExpandedParents: v.expandedParents.Get(),
+		Order:  v.order.Get(),
+		Folded: v.folded.Get(), More: v.more.Get(), ExpandedParents: v.expandedParents.Get(),
 		HiddenStatuses: v.hiddenStatuses.Get(), HiddenAgents: v.hiddenAgents.Get(), HiddenNodes: v.hiddenNodes.Get(),
 		ShowArchived: v.showArchived.Get(), ListShut: v.listShut.Get(), NodeFolded: v.nodeFolded.Get(),
 	}
@@ -106,7 +107,8 @@ func (v *View) State() ViewState {
 // Peek reads the view state as it is, for an event handler.
 func (v *View) Peek() ViewState {
 	return ViewState{
-		Order: v.order.Peek(), Folded: v.folded.Peek(), More: v.more.Peek(), ExpandedParents: v.expandedParents.Peek(),
+		Order:  v.order.Peek(),
+		Folded: v.folded.Peek(), More: v.more.Peek(), ExpandedParents: v.expandedParents.Peek(),
 		HiddenStatuses: v.hiddenStatuses.Peek(), HiddenAgents: v.hiddenAgents.Peek(), HiddenNodes: v.hiddenNodes.Peek(),
 		ShowArchived: v.showArchived.Peek(), ListShut: v.listShut.Peek(), NodeFolded: v.nodeFolded.Peek(),
 	}

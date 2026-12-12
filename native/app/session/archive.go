@@ -17,31 +17,31 @@ import (
 func SetArchived(c *ui.Context, key state.SessionKey, archived bool) {
 	h := hosts[c]
 	if archived {
-		h.archive(key, false)
+		h.archive(key, model.ArchiveTree)
 		return
 	}
 	h.update(key, "无法取回", &nodev1.UpdateSessionRequest{Archived: &archived}, nil)
 }
 
-func ArchiveOnly(c *ui.Context, key state.SessionKey) { hosts[c].askArchive(key, true) }
+func ArchiveOnly(c *ui.Context, key state.SessionKey) { hosts[c].askArchive(key, model.ArchiveOnly) }
 
-func (h *host) askArchive(key state.SessionKey, only bool) {
+func (h *host) askArchive(key state.SessionKey, mode model.ArchiveMode) {
 	if !h.set.ConfirmArchive.Peek() {
-		h.archive(key, only)
+		h.archive(key, mode)
 		return
 	}
 	info := h.m.Session(key).Info.Peek()
 	toast.Confirm(h.c, toast.Request{Title: "归档「" + info.GetTitle() + "」？", Action: "归档"}, func(yes bool) {
 		if yes {
-			h.archive(key, only)
+			h.archive(key, mode)
 		}
 	})
 }
 
-func (h *host) archive(key state.SessionKey, only bool) {
+func (h *host) archive(key state.SessionKey, mode model.ArchiveMode) {
 	nodes := model.Snapshot(h.m.Nodes.Peek())
 	if root, exists := model.ByKey(nodes)[key]; exists {
-		Archive(h.c, model.PlanArchive(nodes, []model.Placed{root}, only))
+		Archive(h.c, model.PlanArchive(nodes, []model.Placed{root}, mode))
 	}
 }
 

@@ -3,7 +3,9 @@ package model
 import (
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -31,9 +33,15 @@ func (plan ArchivePlan) Skipped() string {
 	return strings.Join(parts, "、") + "没有归档"
 }
 
-// PlanArchive follows the delegation links independently of the visible
-// tree, including pinned children and already archived intermediate nodes.
-func PlanArchive(nodes []NodeData, roots []Placed, only bool) ArchivePlan {
+type ArchiveMode int
+
+const (
+	ArchiveTree    ArchiveMode = iota // Follow every delegation, even across archived intermediates.
+	ArchiveOnly                       // The context menu can leave all descendants in place.
+	ArchiveCleanup                    // Detached trees have their own checkboxes.
+)
+
+func PlanArchive(nodes []NodeData, roots []Placed, mode ArchiveMode) ArchivePlan {
 	children := map[state.SessionKey][]Placed{}
 	for _, n := range nodes {
 		for _, p := range n.Sessions {
@@ -53,7 +61,9 @@ func PlanArchive(nodes []NodeData, roots []Placed, only bool) ArchivePlan {
 		visited[key] = true
 		room := include && p.Info.GetDiscussion() != nil && p.Info.GetState() != nodev1.SessionState_SESSION_STATE_RUNNING
 		for _, child := range children[key] {
-			take := !only && Listed(child.Info)
+			detached := mode == ArchiveCleanup && (child.Info.GetPinned() || !Listed(child.Info))
+			walk := mode != ArchiveOnly && !detached
+			take := walk && Listed(child.Info)
 			if take && child.Info.GetAttention() {
 				plan.Waiting++
 				take = false
@@ -64,7 +74,7 @@ func PlanArchive(nodes []NodeData, roots []Placed, only bool) ArchivePlan {
 			if room && !take && Listed(child.Info) && child.S.Key.Node == key.Node {
 				plan.Restore[key] = append(plan.Restore[key], child)
 			}
-			if !only {
+			if walk {
 				visit(child, take)
 			}
 		}
@@ -85,4 +95,20 @@ func HasChildren(nodes []NodeData, key state.SessionKey) bool {
 		}
 	}
 	return false
+}
+
+// InactiveRoots uses a rolling week, including the exact cutoff.
+func InactiveRoots(nodes []NodeData, node, workspace string, now time.Time) []Placed {
+	cutoff := now.Add(-7 * 24 * time.Hour)
+	index := BuildDelegationIndex(nodes, settings.SortCreated)
+	var roots []Placed
+	for _, p := range AllSessions(nodes) {
+		info := p.Info
+		if p.S.Key.Node == node && info.GetWorkspace() == workspace && !index.Nested[p.S.Key] &&
+			!info.GetPinned() && !info.GetAttention() && info.GetState() != nodev1.SessionState_SESSION_STATE_RUNNING &&
+			!info.GetUpdateTime().AsTime().After(cutoff) {
+			roots = append(roots, p)
+		}
+	}
+	return SortPlaced(roots, settings.SortActivity)
 }

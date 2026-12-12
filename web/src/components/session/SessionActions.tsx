@@ -86,7 +86,7 @@ export async function requestArchive(nodeId: string, session: Session, only = fa
   if (getSetting("confirmArchive") && !(await confirm({ title: "归档「" + session.title + "」？", action: "归档" }))) return;
   const { nodes } = useAppStore.getState();
   const current = nodes[nodeId]?.sessions[session.name];
-  if (current) await archiveSessions(planArchive(nodes, [{ nodeId, session: current }], only));
+  if (current) await archiveSessions(planArchive(nodes, [{ nodeId, session: current }], only ? "only" : "tree"));
 }
 
 async function changeArchive({ nodeId, session }: Placed, archived: boolean): Promise<boolean> {
