@@ -299,6 +299,7 @@ hub 自己的服务（`trizano.hub.v1`）：
 
 ccd 补丁要解决的是：Claude Desktop 的前端被锁在 Electron 里。本项目从一开始就把前端做成 hub 托管的应用，桌面端只是又一个载体。`desktop-go/` 是桌面程序的外壳，独立 Go 模块（`replace` 引用 `../server` 和 `../native`），用 MyGo 1.0 创建原生窗口；窗口里是 `native/` 的原生界面（MyGo 自绘，不起 WebView），`CGO_ENABLED=0` 交叉编译。依赖方向是 `desktop-go → native → server`：`native` 保持“能编成 wasm 的纯客户端”，桌面独有的代码放 `!js` 文件。完整的结构、数据、出包与真机清单见 [desktop-go.md](desktop-go.md)。
 
+- **原生 IDE**：文件选择器在 IDE 中打开标签页，全文搜索按命中范围定位。大纲复用语言服务的 `textDocument/documentSymbol`。工作区符号查询用内容搜索筛选候选文件，以文档符号确认字段声明和所属类型，已打开文件以缓冲区为准。代码配色与 `settings.json` 共用设备设置，按预设、全局覆盖、预设专属覆盖依次应用。
 - **数据目录（`internal/store/paths.go`）**：应用标识固定为 `top.onemolchuan.code.desktop`（沿用早先 Tauri 版桌面端，已有 `device_key.pem`、`hubs.json`、`standalone-hub/` 和 `standalone-node/` 可以直接读）。窗口位置 `window-state.json`、更新偏好 `updater.json` 照旧；原生界面的设置存在 `storage.json`。从 WebView 版升级后，localStorage 里的界面设置读不了，回到默认值，登录与配对不受影响。
 - **没有本地代理**：窗口和外壳在同一个进程里，界面用 connect 客户端直接连 hub，外壳的功能直接以 Go 函数交给界面（`native/desktop` 的 `Program`、`Host`、`Handle`），不再有 47801 端口的本地 HTTP 服务、`/_desktop/*` 控制接口和每次启动的 secret。
 - **连接层（`native/client`）**：远端 hub 是一组入口：用户填的地址排第一，名册里的其他入口排在后面，当前入口连不上就按顺序换下一个（建连或故障恢复时错开 250 ms 竞速 `Hello`）；本进程第一次把票据发给某个入口之前先验它的 Hello，公钥要等于配对时钉住的或名册列出的；入口续期换发的票据写回保管库。入口列表在登录后、每次验过新入口后，以及 Watch 流里出现 `RosterChanged` 时刷新（[decentralization-spec.md](decentralization-spec.md) S11.2）。保管库接口由 `internal/store` 实现，`hubs.json` 格式不变。
@@ -382,7 +383,7 @@ type Sharer interface {
 | Grok Build | `grok --no-auto-update agent stdio` |
 | oh-my-pi | `omp acp` |
 | Hermes Agent | `hermes acp` |
-| ZCode | `zcode-acp-server server`（需先装官方 ZCode 桌面版） |
+| ZCode | `zcode-acp-server server`（官方 ZCode 桌面版、Node.js 22+ 和第三方桥接器 [william0wang/zcode-acp](https://github.com/william0wang/zcode-acp)） |
 
 其余任意支持标准 ACP 的 CLI（如 Qwen Code `qwen --acp`，或 Claude/Codex 的 ACP 适配器）均可直接在节点设置中作为自定义 ACP 智能体添加，无需改代码。
 
@@ -402,6 +403,8 @@ type Sharer interface {
 - **Claude Code、Codex 与 Pi**：借鉴 Moshi 读取本地 transcript 的思路，`DiscoverNativeSessions` 只读扫描 `~/.claude/projects/**/*.jsonl`、`~/.codex/sessions/**` 与 `~/.pi/agent/sessions/**`（`driver/pi/import.go`）中属于该工作区的记录，不起子进程；`ImportNativeSession` 把选中的会话按各自 reducer 归一化成 items 导入（或刷新），之后用原生句柄 resume。
 
 ACP 智能体（OpenCode、Antigravity 等）不读它们的私有存储（OpenCode 的 SQLite 表结构随版本变），而是走协议：驱动实现 `driver.Importer`，起一个智能体进程，用 `session/list` 列出该目录的会话（有的智能体连父目录的也列，会话层按工作区过滤），用 `session/load` 让它回放历史，回放经过和实时会话同一套转换成 items，用户消息开启一轮。智能体没声明 `list` 和 `loadSession` 就没有可导入的；要先登录的也不列（登录提示由探测给出）。回放里智能体没命名的 item 按位置命名，所以“同步最新”再读一遍时旧的 item 编号不变。导入后续聊走 `session/resume`。
+
+Hermes 的 ACP 目录只列出经 ACP 创建的会话。节点通过 `hermes gateway attach --json --start` 连接当前配置的网关，按 `runtime.describe` 宣告的能力查询 `session.list` 的已保存和活动会话。发现和导入时都用工作目录复核范围，按会话 ID 去重。历史回放与续接仍走 ACP，恢复失败时提示用原 ID 在终端续聊。
 
 ### 5.4 会话层功能
 

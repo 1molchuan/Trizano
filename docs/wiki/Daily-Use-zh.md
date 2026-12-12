@@ -106,6 +106,25 @@
 - 右侧内置智能体对话面板，边看大段代码边指挥智能体；
 - IDE 布局和编辑器偏好既可以在设置弹窗里点选，也可以点 **「打开 settings.json」**（或在命令面板里执行）直接编辑 JSON 配置。
 
+#### 原生 IDE 的搜索和配色
+
+按 `⌘/Ctrl+P` 查文件名，点击或回车打开文件。在「搜索」里点命中行会跳到对应位置并选中文字。点「搜索工作区符号」或在桌面端按 `⌘/Ctrl+T` 查类、方法和字段。资源管理器下方的「大纲」按所属类列出成员。若 Java 大纲提示缺少 jdtls，点击状态查看节点的安装说明，确认节点上的 JDK 符合该版本 jdtls 的要求。也可以把符号名带到全文搜索里查找引用。
+
+在「设置 → IDE」切换代码配色，预览不同语言的效果。编辑器、差异视图和对话代码块共用语法颜色。打开 `settings.json` 可以选择 `default`、`soft` 或 `plain`，在 `[预设名]` 里单独覆盖这一套的颜色。
+
+```jsonc
+{
+  "trizano.editor.colorScheme": "soft",
+  "editor.tokenColorCustomizations": {
+    "comments": { "foreground": "#829487", "fontStyle": "italic" },
+    "[soft]": { "properties": "#879BB5" }
+  },
+  "workbench.colorCustomizations": { "editor.selectionBackground": "#6285A344" }
+}
+```
+
+语法项支持 `comments`、`strings`、`keywords`、`numbers`、`types`、`functions`、`variables` 和 Trizano 扩展的 `properties`。值可以是十六进制颜色或带 `foreground`、`fontStyle` 的对象，字形可用 `bold`、`italic` 或 `bold italic`。编辑区支持 `editor.background`、`editor.foreground`、`editor.lineHighlightBackground`、`editor.selectionBackground` 和 `editorLineNumber.foreground`。
+
 ### 多会话分屏
 
 在宽屏常规对话窗口中（窗口宽度 ≥ 900px 且非手机视图），主区支持最多 **4 块** 自由组合分屏：
@@ -151,6 +170,7 @@
   - **停止即撤回**：消息发出后智能体只在思考、还没回复也没动手调用工具时按停止，消息会直接回到输入框；
   - **ACP 智能体**：`agy`、`opencode` 等 ACP 智能体撤回到中间某轮时会开新会话并用之前的对话记录重建上下文（弹窗里会说明），会话中途按停止不会撤回。
 - **导入本机会话**：以前直接在终端里用 CLI 聊过一半的对话也能接进 Trizano。在 **「新会话」** 页顶栏点 **「导入本机会话」**，节点会扫描当前工作区里的原生会话（支持 Claude Code、Codex 以及 OpenCode、Antigravity 等 ACP 智能体），点 **「导入并接管」** 即可载入历史并继续聊。
+  - Hermes 使用节点当前的配置（profile）。支持会话列表的 Hermes 网关还会列出在该工作目录创建的 CLI 和 TUI 会话。缺少工作目录的记录无法归入工作区，可在原终端运行 `hermes --resume <会话 ID>` 续聊。
 
 ---
 

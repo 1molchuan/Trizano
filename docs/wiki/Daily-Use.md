@@ -109,6 +109,25 @@ Click **IDE ↗** (「IDE ↗」) in the top-right Session header to switch to a
 - Docked agent conversation pane on the right so you can steer the agent while reading code;
 - Layout and editor preferences are editable via the settings dialog or directly in JSON via **Open settings.json** (「打开 settings.json」) (or the command palette).
 
+#### Search and colors in the native IDE
+
+Press `⌘/Ctrl+P` to find a file by name, then click or press Enter to open it. In Search, click a matching line to select the text in the editor. Choose **Search workspace symbols** (「搜索工作区符号」) or press `⌘/Ctrl+T` on desktop to find classes, methods and fields. The outline under Explorer groups members by class. If the Java outline reports a missing jdtls, click its status for setup instructions and check the JDK requirement for that release on the node. You can also carry the symbol name into text search to find references.
+
+Open **Settings → IDE** to preview code colors in several languages. Editors, diffs and code blocks in conversations share syntax colors. In `settings.json`, choose `default`, `soft` or `plain` and use `[scheme name]` for overrides that apply only to that scheme.
+
+```jsonc
+{
+  "trizano.editor.colorScheme": "soft",
+  "editor.tokenColorCustomizations": {
+    "comments": { "foreground": "#829487", "fontStyle": "italic" },
+    "[soft]": { "properties": "#879BB5" }
+  },
+  "workbench.colorCustomizations": { "editor.selectionBackground": "#6285A344" }
+}
+```
+
+The supported token keys are `comments`, `strings`, `keywords`, `numbers`, `types`, `functions`, `variables` and the Trizano extension `properties`. Use a hex color or an object with `foreground` and `fontStyle` (`bold`, `italic` or `bold italic`). Editor colors support `editor.background`, `editor.foreground`, `editor.lineHighlightBackground`, `editor.selectionBackground` and `editorLineNumber.foreground`.
+
 ### Multi-Session Splits
 
 In the standard wide conversation view (viewport width ≥ 900px, non-mobile), the main area supports up to **4 panes** in arbitrary split arrangements:
@@ -154,6 +173,7 @@ When building web apps on a remote host, you do not need to set up manual SSH po
   - **Stop to withdraw**: Pressing Stop while the agent is still only thinking—before any reply text or tool calls—discards the Turn and puts the message straight back into the composer.
   - **ACP agents**: ACP agents such as Antigravity (`agy`) and OpenCode do not support native mid-session truncation. Editing or withdrawing to a middle Turn opens a new session and rebuilds context from the earlier transcript (explained in the dialog), and stopping mid-session does not auto-withdraw.
 - **Import local session**: Already started a conversation directly in a CLI? Click **Import local session** (「导入本机会话」) in the **New Session** (「新会话」) header. The Node scans native sessions in the current Workspace (supporting Claude Code, Codex, and ACP agents such as OpenCode and Antigravity); click **Import and take over** (「导入并接管」) to load its history and continue inside Trizano.
+  - Hermes uses the node’s active profile. Gateways that support the session picker also list CLI and TUI conversations created in the same working directory. For a session with no recorded directory, run `hermes --resume <session-id>` in the original terminal.
 
 ---
 

@@ -110,13 +110,13 @@ ACP 驱动实现 Agent Client Protocol v1 客户端，与 `codex` 共用 `server
 | `kimi` | Kimi Code | `npm i -g @moonshot-ai/kimi-code` | `kimi acp` | `KIMI_CODE_NO_AUTO_UPDATE=1`；映射 `plan`/`yolo`/`auto` 权限级别 |
 | `grok` | Grok Build | `npm i -g @xai-official/grok` | `grok --no-auto-update agent stdio` | `--no-auto-update`；尾部 `Subcommand: ["agent","stdio"]` 使 `--permission-mode plan` 与 `--add-dir` 位于 `agent` 之前；`yolo` 通过 `SessionMeta: {"yoloMode": true}` 启用 |
 | `omp` | oh-my-pi | GitHub Releases 单二进制 `omp` 或 `bun i -g @oh-my-pi/pi-coding-agent` | `omp acp` | 无通用禁更环境变量；注入 `PI_NO_PTY=1`、支持 `--add-dir`，探测时附带 `--session-dir <probeDir>` |
-| `hermes` | Hermes Agent | 官方安装脚本或 `npm i -g hermes-agent` | `hermes acp` | 无通用禁更环境变量（npm 桥支持 `HERMES_NPM_AUTO_SETUP=0`）；`ask` 与 `workspace_session` 标为 `AUTO`，`session` 为 `FULL_ACCESS` |
-| `zcode` | ZCode | 先安装官方 ZCode 桌面版，再执行 `npm i -g zcode-acp-server` | `zcode-acp-server server` | 桥接器无自更新；注入 `ZCODE_ACP_REMOTE=0`、`ZCODE_ACP_RUNTIME=node`；`Interactive()` 启动 `zcode-acp` |
+| `hermes` | Hermes Agent | 官方安装脚本或社区 npm 封装 `npm i -g hermes-agent` | `hermes acp` | 无通用禁更环境变量（npm 桥支持 `HERMES_NPM_AUTO_SETUP=0`）；`ask` 与 `workspace_session` 标为 `AUTO`，`session` 为 `FULL_ACCESS` |
+| `zcode` | ZCode | 安装官方 ZCode 桌面版和 Node.js 22+，再执行 `npm i -g zcode-acp-server` 安装第三方桥接器 [william0wang/zcode-acp](https://github.com/william0wang/zcode-acp) | `zcode-acp-server server` | 桥接器无自更新；注入 `ZCODE_ACP_REMOTE=0`、`ZCODE_ACP_RUNTIME=node`；`Interactive()` 启动 `zcode-acp` |
 
 实现要点：
 
 - **声明式 `acp.Agent` 字段**：各智能体的差异收编为 `acp.Agent` 的声明式字段（`Subcommand`、`InteractiveArgs`、`Env`/`ProbeEnv`、`ProbeSessionDirFlag`、`AddDirFlag`、`LaunchModes` 含启动参数与 `SessionMeta`、`ModeLevels`、`AllowedImageTypes`、`InputTokensExcludeCache`、`Shares`、`SessionOpenMeta`），驱动内部不按智能体 ID 分散特判。
-- **会话打开与恢复**：`initialize` 后优先按能力选择 `session/resume`，其次 `session/load`（加载期间忽略历史回放 `session/update`，避免重复写入节点已持久化的条目），均不可用或失败时降级为 `session/new` 并发出警告提示。
+- **会话打开与恢复**：`initialize` 后优先按能力选择 `session/resume`，其次 `session/load`（加载期间忽略历史回放 `session/update`，避免重复写入节点已持久化的条目）。恢复失败时，Hermes 提示用户在终端续接原会话，其他驱动发出警告并调用 `session/new`。
 - **权限、表单与通知**：客户端不声明文件系统和终端代理能力，智能体使用自有工具，需要授权时发 `session/request_permission`（及可选 `elicitation` 表单）映射为 `Prompt` 卡片；轮次结束或中断时按协议取消未决请求。驱动同时声明 `session.notices` 渲染 `notice` 通知，并在空闲自主轮次结束时自动封口流式条目（Kimi 的 `usage_update`、Grok 的顶层 `_x.ai/session_notification` `turn_completed`）。
 - **配置协商**：解析 `configOptions`（`category` 或 `id` 为 `model`/`mode`/`thought_level`/`thinking`/`model_config` 等，兼容旧版 `models`/`modes`），通过 `driver.Catalog` 与 `driver.Selection` 动态更新可用目录。
 - **Grok 只读计划模式**：在 `--permission-mode plan` 下，模型写完计划会反向发起 `_x.ai/exit_plan_mode` 请求；驱动回复 `{"approved": false, "abandoned": false}`，使会话保持在只读计划模式并正常结束本轮而不挂起。
