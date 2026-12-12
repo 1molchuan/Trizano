@@ -144,6 +144,9 @@ message Session {
   // of KnowledgeService). The agent gets their text with the next message
   // after the set changed; other sessions of the workspace do not.
   repeated string knowledge_pins = 33;
+  // Last human message sent to the agent, including steering and drained
+  // queued messages. When absent, sort by create_time.
+  google.protobuf.Timestamp last_prompt_time = 34;
 }
 
 message DiscussionConfig {
