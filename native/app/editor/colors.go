@@ -3,8 +3,15 @@ package editor
 import (
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
 )
+
+// CodeTheme follows the palette and editor settings.
+func CodeTheme(set *settings.Settings, plain, brackets bool) *editor.Theme {
+	vs, dark := vars()
+	return colors(vs, dark, plain, brackets, set.CodeColors())
+}
 
 // colors are the editor's colors of a palette, as the web's theme.ts maps
 // index.css's properties onto Monaco's over Shiki's colors of code
@@ -15,7 +22,7 @@ import (
 // Plain text is in the foreground, as Monaco shows a language Shiki does not
 // color. The brackets of a language that has them colored (hasBrackets) take
 // Monaco's colors by depth.
-func colors(v theme.Vars, dark, plain, brackets bool) *editor.Theme {
+func colors(v theme.Vars, dark, plain, brackets bool, c *settings.CodeColors) *editor.Theme {
 	th := *theme.Editor
 	th.Text = theme.CodeText(dark)
 	if plain {
@@ -40,8 +47,9 @@ func colors(v theme.Vars, dark, plain, brackets bool) *editor.Theme {
 	// The scroll bar marks a change in Modified, where Monaco's overview
 	// ruler marks the lines a change adds.
 	th.Modified = th.Added
+	theme.ApplyCode(&th, c)
 	if brackets {
-		bracketColors(&th, dark)
+		bracketColors(&th, dark, c.Scheme == "plain")
 	}
 	return &th
 }

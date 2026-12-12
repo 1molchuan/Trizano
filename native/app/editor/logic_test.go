@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
 )
 
@@ -97,7 +98,7 @@ func TestModeOf(t *testing.T) {
 func TestColorsMapThemeVars(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		v, _ := theme.Derive(theme.Codex, theme.Custom{}, dark)
-		th := colors(v, dark, false, false)
+		th := colors(v, dark, false, false, &settings.CodeColors{})
 		for name, got := range map[string]any{
 			"--background": th.Background, "--muted-foreground": th.LineNumber, "--foreground": th.Cursor,
 			"--accent": th.ActiveLine, "--info-surface": th.Selection, "--border": th.IndentGuide, "--border-strong": th.ActiveIndentGuide,

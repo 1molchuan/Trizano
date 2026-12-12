@@ -143,6 +143,7 @@ var Entries = []Entry{
 	{"agents", "智能体", "machines", []string{"机器", "启用", "停用", "可执行文件", "路径", "重新探测", "自定义", "进程合用", "acp", "claude", "codex"}},
 	{"new-session", "默认智能体与模型", "machines", []string{"机器", "新会话", "模型", "模式", "计划"}},
 	{"workspaces", "工作区", "workspaces", []string{"工作区", "项目", "脚本", "重命名", "删除"}},
+	{"editor-color-scheme", "代码配色", "ide", []string{"语法高亮", "代码颜色", "柔和", "素色", "colorScheme", "tokenColorCustomizations", "colorCustomizations"}},
 	{"ide-activity-bar-location", "活动栏位置", "ide", []string{"ide", "活动栏", "侧栏", "左侧", "顶部", "隐藏", "settings.json"}},
 	{"ide-side-bar-location", "主侧栏位置", "ide", []string{"ide", "主侧栏", "左侧", "右侧", "布局", "settings.json"}},
 	{"ide-status-bar-visible", "显示状态栏", "ide", []string{"ide", "状态栏", "底部", "settings.json"}},

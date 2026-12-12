@@ -487,8 +487,7 @@ func (v *view) lookOf(e *Entry) func() look {
 		return hasBrackets(syntaxOf(e.languageOf()))
 	})
 	colorsOf := ui.NewMemo(func() *editor.Theme {
-		vs, dark := vars()
-		return colors(vs, dark, plain.Get(), brackets.Get())
+		return CodeTheme(v.set, plain.Get(), brackets.Get())
 	})
 	barOf := ui.NewMemo(func() editor.ScrollbarStyle { v, _ := vars(); return scrollbar(v) })
 	return func() look {

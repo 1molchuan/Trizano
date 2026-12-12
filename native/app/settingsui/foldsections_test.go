@@ -3,7 +3,7 @@ package settingsui
 // The pages that fold the rest: the IDE's sections, the sidebar's and the
 // appearance's switches, the lists cut at five, and the desktop's modes.
 //
-//  1. The IDE page starts as seven shut heads in order, each saying what is
+//  1. The IDE page starts as nine shut heads in order, each saying what is
 //     in it, with settings.json to open above them; a press opens one, and the
 //     others stay shut.                 TestIDESectionsStartShutAndOpenOnPress
 //  2. Which sections are open is kept.  TestIDESectionsOpenStateIsKept
@@ -28,6 +28,7 @@ var ideHeads = []struct{ head, desc, row string }{
 	{"工作台布局", "活动栏、侧栏、状态栏、菜单栏和默认面板", "活动栏位置"},
 	{"内置编辑器", "缩进、小地图、粘性滚动、Vim 模式、关闭未保存的标签和图片预览", "缩进宽度"},
 	{"编辑器显示", "行号、空白字符、光标、标尺和缩进线", "显示空白字符"},
+	{"代码配色", "语法高亮、编辑器颜色和实时预览", "配色预设"},
 	{"文件", "删除文件前的确认和回收区保留天数", "删除前确认"},
 	{"源代码管理", "丢弃改动前的备份", "丢弃改动前备份"},
 	{"语言服务", "诊断、补全和跳转定义，以及语言服务器的数量和内存", "启用语言服务"},
@@ -58,13 +59,22 @@ func TestIDESectionsStartShutAndOpenOnPress(t *testing.T) {
 	e.lacks("活动栏位置", "删除前确认")
 	e.click("收起 内置编辑器")
 	e.lacks("缩进宽度")
+	e.click("展开 代码配色")
+	e.click("柔和")
+	e.has("实时预览", "sample.java")
+	if e.set.CodeColors().Scheme != "soft" {
+		t.Fatal("scheme did not change")
+	}
+	e.click("示例语言")
+	e.click("Diff")
+	e.has("sample.diff")
 }
 
 func TestIDESectionsOpenStateIsKept(t *testing.T) {
-	e := window(t, 1200, 900, "/?settings=ide")
+	e := window(t, 1200, 1080, "/?settings=ide")
 	e.click("展开 格式化")
 	e.click("展开 工作台布局")
-	f := windowOf(t, 1200, 900, "/?settings=ide", nil, false)
+	f := windowOf(t, 1200, 1080, "/?settings=ide", nil, false)
 	f.has("收起 工作台布局", "收起 格式化", "活动栏位置", "保存时格式化")
 	f.has("展开 内置编辑器")
 	f.lacks("缩进宽度")

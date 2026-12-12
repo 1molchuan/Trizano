@@ -153,7 +153,7 @@ func (v *view) codeBlock(b *markdown.CodeBlockView) {
 				copyButton(func() string { return codeText(b) })
 			})
 		})
-		b.Body()
+		b.Body().Style(s.Background(themeOf(v.look).CodeBlockBackground))
 	})
 }
 

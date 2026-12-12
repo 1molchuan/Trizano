@@ -24,6 +24,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	mygo "github.com/egoist/mygo/ui/editor"
 
@@ -70,6 +71,17 @@ func TestDisplaySettingsReachTheOpenEditor(t *testing.T) {
 	b := open(t, "src/main.go", false, false)
 	st := editor.ShownState(b.h)
 	set := b.set
+	if err := set.ApplyIDEJSON(`{"trizano.editor.colorScheme":"soft","editor.tokenColorCustomizations":{"comments":{"foreground":"#123456","fontStyle":"bold italic"}},"workbench.colorCustomizations":{"editor.background":"#234567"}}`); err != nil {
+		t.Fatal(err)
+	}
+	if tk := st.Theme.Tokens[mygo.TokenComment]; tk.Color != s.Hex("#123456") || !tk.Bold || !tk.Italic || st.Theme.Background != s.Hex("#234567") {
+		t.Fatal("colors did not reach the open editor")
+	}
+	set.SetColor(settings.SchemeKey, "plain")
+	if st.Theme.Tokens[mygo.TokenKeyword].Color != st.Theme.Text {
+		t.Fatal("plain scheme not applied")
+	}
+	set.Reset()
 	set.EditorLineNumbers.Set(settings.LinesRelative)
 	if st.LineNumbers != mygo.LineNumbersRelative {
 		t.Error("relative line numbers")

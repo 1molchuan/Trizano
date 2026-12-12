@@ -128,3 +128,32 @@ func TestEditorTabSizeIsOneToSixteen(t *testing.T) {
 		}
 	}
 }
+
+func TestIDEJSONCodeColors(t *testing.T) {
+	tt, set := open(store.NewMemory())
+	defer tt.Close()
+	if err := set.ApplyIDEJSON(`{
+   "editor.tabSize": 4,
+   "editor.tokenColorCustomizations": {
+     "comments":"#abc", "[soft]":{"comments":{"foreground":"#123456","fontStyle":"bold italic"}},
+     "textMateRules":[]
+   },
+   "workbench.colorCustomizations":{"editor.background":"#112233"},
+   "other":9007199254740993
+ }`); err != nil {
+		t.Fatal(err)
+	}
+	set.SetColor(SchemeKey, "soft")
+	set.SetColor("comments", "#abcdef")
+	c := set.CodeColors()
+	if got := c.Rules["comments"]; got.Foreground != "#abcdef" || !got.Bold || !got.Italic || !strings.Contains(c.Notice, "textMateRules") {
+		t.Fatal(c)
+	}
+	set.SetColor("comments", "")
+	if set.CodeColors().Rules["comments"].Foreground != "#abc" || !strings.Contains(set.IDEJSON(), "9007199254740993") {
+		t.Fatal(set.IDEJSON())
+	}
+	if err := set.ApplyIDEJSON(`{"editor.tabSize":2,"workbench.colorCustomizations":{"editor.background":"oops"}}`); err == nil || set.EditorTabSize.Peek() != 4 {
+		t.Fatal("invalid color applied a partial document")
+	}
+}
