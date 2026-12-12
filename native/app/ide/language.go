@@ -216,12 +216,34 @@ func (b *bench) serverItem() {
 				return words
 			})
 		})
-		ui.PopoverBase(btn, open, func(panel ui.Element) {
-			menu.PopoverPanel(panel, 320)
-			panel.Label("语言服务器状态")
-			b.serverCard()
-		}, ui.Placement{Side: ui.SideTop, Align: s.End})
+		b.serverPopover(btn, open)
 	})
+}
+
+func (b *bench) serverUnavailable() bool {
+	st := b.serverOf()
+	return st != nil && st.GetState() != nodev1.LanguageServerState_LANGUAGE_SERVER_STATE_READY
+}
+
+func (b *bench) serverHint() {
+	open := ui.NewSignal(false)
+	btn := ui.ButtonBase().Label("查看语言服务器状态").Style(row, s.Gap(4), theme.TextXS, s.Cursor(s.CursorPointer)).
+		OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
+		ui.Text(func() string {
+			st := b.serverOf()
+			return st.GetName() + " " + stateWords[st.GetState()]
+		}).Style(s.Underline(true))
+		icon.Of(icon.ChevronRight, 12)
+	})
+	b.serverPopover(btn, open)
+}
+
+func (b *bench) serverPopover(btn ui.Element, open *ui.Signal[bool]) {
+	ui.PopoverBase(btn, open, func(panel ui.Element) {
+		menu.PopoverPanel(panel, 320)
+		panel.Label("语言服务器状态")
+		b.serverCard()
+	}, ui.Placement{Side: ui.SideTop, Align: s.End})
 }
 
 // serverCard tells of the open file's server: its name and version, its

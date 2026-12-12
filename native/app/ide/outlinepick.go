@@ -14,6 +14,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/fuzzy"
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/outline"
 	"github.com/1molchuan/trizano/native/app/overlay"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -96,12 +97,18 @@ type searched struct {
 func (o *outlineState) searchWorkspace(query func() string, result *ui.Signal[searched]) {
 	scope := o.b.act.Scope()
 	later, stop := func() {}, func() {}
-	ui.Watch(query, func(q, _ string) {
+	type request struct {
+		query       string
+		unavailable bool
+	}
+	ui.Watch(func() request { return request{query(), o.b.serverUnavailable()} }, func(req, _ request) {
+		q := req.query
 		later()
 		stop()
 		if !strings.HasPrefix(q, "#") {
 			return
 		}
+		result.Set(searched{})
 		later = o.b.c.After(workspaceDelay, func() {
 			stop = o.b.ls.WorkspaceSymbols(scope, strings.TrimSpace(q[1:]), func(res *nodev1.WorkspaceSymbolsResponse, err error) {
 				switch code := connect.CodeOf(err); {
@@ -109,7 +116,7 @@ func (o *outlineState) searchWorkspace(query func() string, result *ui.Signal[se
 					result.Set(searched{note: "这台机器的节点版本过旧，升级节点后可用", done: true})
 				case err != nil:
 					result.Set(searched{note: "语言服务没有回答：" + toast.Message(err), done: true})
-				case res.GetNoServer():
+				case res.GetNoServer() && !req.unavailable:
 					result.Set(searched{note: "打开一个代码文件，语言服务启动后可用", done: true})
 				default:
 					result.Set(searched{symbols: res.GetSymbols(), done: true})
@@ -242,19 +249,31 @@ func (o *outlineState) dialog(backdrop, panel ui.Element) {
 	})
 	ui.Column().Style(gotoList, s.Dynamic(func() s.Attr { return s.MaxHeight(size.Get().Height * gotoListShare) })).Children(func() {
 		ui.Show(func() bool { return len(picks.Get()) == 0 }, func() {
-			ui.Column().Style(gotoNone).Children(func() {
-				ui.Text(func() string {
-					r := result.Get()
-					switch {
-					case !workspace.Get():
-						return "没有匹配的" + what
-					case !r.done:
-						return "正在查找…"
-					case r.note != "":
-						return r.note
-					}
-					return "没有匹配的符号"
-				}).Style(s.TextColor(s.Palette.TextMuted), theme.TextSM)
+			ui.Column().Style(gotoNone, s.Gap(8)).Children(func() {
+				ui.Show(func() bool { return workspace.Get() && o.b.serverUnavailable() && result.Get().note == "" }, o.b.serverHint, func() {
+					ui.Text(func() string {
+						r := result.Get()
+						switch {
+						case !workspace.Get():
+							return "没有匹配的" + what
+						case !r.done:
+							return "正在查找…"
+						case r.note != "":
+							return r.note
+						}
+						return "没有匹配的符号"
+					}).Style(s.TextColor(s.Palette.TextMuted), theme.TextSM)
+				})
+				ui.Show(func() bool { return workspace.Get() && result.Get().done && strings.TrimSpace(query.Get()[1:]) != "" }, func() {
+					ui.Button("转到全文搜索").Style(theme.Outline, theme.ButtonSM).OnClick(func() {
+						term := strings.TrimSpace(query.Peek()[1:])
+						o.picking.Set(false)
+						c.Post(func() {
+							o.b.lay.Open(layout.IDESearch)
+							o.b.searchTerm.Set(term)
+						})
+					})
+				})
 			})
 		}, func() {
 			list = ui.List(picks, func(p *pick) string { return p.anchor }, func(p *pick, row ui.ListRow) {

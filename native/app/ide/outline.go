@@ -171,12 +171,16 @@ func newOutline(b *bench) *outlineState {
 // Markdown text, the symbols a language server finds in another, and why
 // there is none.
 func outlineOf(language, text string, symbols []*outline.Node) (nodes []*outline.Node, note string) {
-	switch {
-	case !editor.IsMarkdown(language) && len(symbols) > 0:
+	if !editor.IsMarkdown(language) {
+		switch {
+		case symbols == nil:
+			return nil, "当前文件没有大纲"
+		case len(symbols) == 0:
+			return nil, "当前文件没有符号"
+		}
 		return symbols, ""
-	case !editor.IsMarkdown(language):
-		return nil, "当前文件没有大纲"
-	case len(text) > outlineMax:
+	}
+	if len(text) > outlineMax {
 		return nil, "文件太大，不显示大纲"
 	}
 	return outline.Markdown(text), ""
@@ -212,7 +216,7 @@ func (o *outlineState) follow() {
 		o.make()
 	})
 	// The server's symbols come after the text rested already.
-	ui.WatchFunc(o.symbols.Get, func([]*outline.Node, []*outline.Node) { o.make() }, slices.Equal)
+	ui.WatchFunc(o.symbols.Get, func([]*outline.Node, []*outline.Node) { o.make() }, nil)
 	later := func() {
 		o.stop()
 		o.stop = b.c.After(outlineDelay, o.make)
@@ -354,7 +358,11 @@ func (o *outlineState) block(tree ui.Element) {
 			}
 			return s.Px(float32(o.height.Get()))
 		})).Children(func() {
-			ui.Show(func() bool { return o.note.Get() != "" }, func() { ui.Text(o.note.Get).Style(muted, theme.TextXS, s.Padding(0, 16)) }, o.tree)
+			ui.Show(func() bool { return o.note.Get() != "" }, func() {
+				ui.Column().Style(s.Padding(0, 16)).Children(func() {
+					ui.Show(o.b.serverUnavailable, o.b.serverHint, func() { ui.Text(o.note.Get).Style(muted, theme.TextXS) })
+				})
+			}, o.tree)
 		})
 	})
 }
