@@ -296,7 +296,7 @@ func View(m *state.App, act state.Actions) {
 
 // pickFile opens the file picker over the workspace of the session or of the
 // IDE window shown, as the web's FilePicker does: a picked file opens in the
-// session's files pane, or with Mod+Enter in the editor of the settings.
+// session's files pane or the IDE. Mod+Enter uses the configured editor.
 func pickFile(c *ui.Context, m *state.App, n *nav.Nav, files *filespane.Files) {
 	r := n.Current()
 	node, ws := r.Node, ""
@@ -314,6 +314,8 @@ func pickFile(c *ui.Context, m *state.App, n *nav.Nav, files *filespane.Files) {
 		switch {
 		case inEditor:
 			files.OpenInEditor(node, ws, path)
+		case r.Page == nav.IDE:
+			ps.ShowFile(wsKey, path, 0)
 		case r.Page == nav.Session:
 			ps.OpenFile(r.Key().Node+"/sessions/"+r.Key().Session, wsKey, path, 0)
 		}
