@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -119,7 +120,7 @@ func (m *Manager) WorkspaceSymbols(ctx context.Context, req *nodev1.WorkspaceSym
 		m:          m,
 		query:      strings.ToLower(strings.TrimSpace(req.Query)),
 		byLanguage: make(map[string]*run),
-		open:       make(map[string]*run),
+		open:       make(map[string]string),
 	}
 	var sp *space
 	var enc PosEncoding
@@ -152,7 +153,7 @@ func (m *Manager) WorkspaceSymbols(ctx context.Context, req *nodev1.WorkspaceSym
 			all = append(all, asked{r, await})
 		}
 		for p, d := range sp.docs {
-			members.open[p] = d.srv.ready()
+			members.open[p] = d.lang
 		}
 		return nil
 	})
@@ -176,6 +177,10 @@ func (m *Manager) WorkspaceSymbols(ctx context.Context, req *nodev1.WorkspaceSym
 			if w.Location == nil {
 				return nil, invalidAnswer(fmt.Errorf("symbol %q has no location", w.Name))
 			}
+		}
+		// A server which already lists fields needs no per-file queries.
+		if slices.ContainsFunc(lists[i], func(w wireSymbol) bool { return w.Kind == 8 }) {
+			maps.DeleteFunc(members.byLanguage, func(_ string, r *run) bool { return r == a.r })
 		}
 		total += len(lists[i])
 	}
@@ -207,7 +212,7 @@ func (m *Manager) WorkspaceSymbols(ctx context.Context, req *nodev1.WorkspaceSym
 		loc.Line = lineOf(text, at.Range.Start.Line)
 		res.Symbols = append(res.Symbols, &nodev1.WorkspaceSymbol{Name: cleanSymbolName(t.w.Name), Kind: symbolKind(t.w.Kind), Container: cleanSymbolName(t.w.ContainerName), Location: loc})
 	}
-	if len(members.specs) > 0 && len(res.Symbols) < maxWorkspaceSymbols {
+	if len(members.byLanguage) > 0 && len(res.Symbols) < maxWorkspaceSymbols {
 		limit, cancel := context.WithTimeout(ctx, time.Second)
 		defer cancel()
 		members.enc, members.res = enc, res

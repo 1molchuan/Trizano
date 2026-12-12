@@ -19,9 +19,6 @@ import (
 // The Connect handlers of FileService and the raw bytes beside it. They only
 // translate requests; the behavior lives in files.
 
-// fileIndex caches the searchable paths of every workspace.
-var fileIndex files.Index
-
 const (
 	// streamMaxMatches is how many matches a streamed content search sends
 	// when it is not asked for fewer or more, and streamMaxFile how large a
@@ -58,7 +55,7 @@ func (s fileService) WriteFile(ctx context.Context, req *nodev1.WriteFileRequest
 	if err != nil {
 		return nil, err
 	}
-	fileIndex.Invalidate(dir)
+	files.WorkspaceIndex.Invalidate(dir)
 	s.n.languages.Saved(req.Workspace, res.File.Path, req.Text)
 	return res, nil
 }
@@ -134,7 +131,7 @@ func (s fileService) SearchFiles(ctx context.Context, req *nodev1.SearchFilesReq
 	if err != nil {
 		return nil, err
 	}
-	matches, err := fileIndex.Search(ctx, dir, req.Query, n)
+	matches, err := files.WorkspaceIndex.Search(ctx, dir, req.Query, n)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +147,7 @@ func (s fileService) SearchContent(ctx context.Context, req *nodev1.SearchConten
 	if err != nil {
 		return nil, err
 	}
-	return fileIndex.SearchContent(ctx, dir, files.GrepOptions{
+	return files.WorkspaceIndex.SearchContent(ctx, dir, files.GrepOptions{
 		Query:         req.Query,
 		Regex:         req.Regex,
 		CaseSensitive: req.CaseSensitive,
@@ -171,7 +168,7 @@ func (s fileService) StreamSearchContent(ctx context.Context, req *nodev1.Stream
 	if err != nil {
 		return err
 	}
-	truncated, err := fileIndex.StreamContent(ctx, dir, files.GrepOptions{
+	truncated, err := files.WorkspaceIndex.StreamContent(ctx, dir, files.GrepOptions{
 		Query:         search.GetQuery(),
 		Regex:         search.GetRegex(),
 		CaseSensitive: search.GetCaseSensitive(),
@@ -210,7 +207,7 @@ func (h rawHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type uploadRawHandler struct{ n *Node }
 
 func (h uploadRawHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	files.Upload(h.n.workspaces, fileIndex.Invalidate).ServeHTTP(w, r)
+	files.Upload(h.n.workspaces, files.WorkspaceIndex.Invalidate).ServeHTTP(w, r)
 }
 
 // mediaHandler serves media files (images, video, audio, PDF) at an absolute

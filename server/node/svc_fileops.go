@@ -72,7 +72,7 @@ func (s fileService) RenameFile(ctx context.Context, req *nodev1.RenameFileReque
 		}
 		return []review.Move{{From: rels[0], To: to}}, nil
 	})
-	fileIndex.Invalidate(dir)
+	files.WorkspaceIndex.Invalidate(dir)
 	return &nodev1.RenameFileResponse{Path: to}, err
 }
 
@@ -97,7 +97,7 @@ func (s fileService) MoveFiles(ctx context.Context, req *nodev1.MoveFilesRequest
 		}
 		return moves, nil
 	})
-	fileIndex.Invalidate(dir)
+	files.WorkspaceIndex.Invalidate(dir)
 	return &nodev1.MoveFilesResponse{Paths: moved}, err
 }
 
@@ -121,7 +121,7 @@ func (s fileService) CopyFiles(ctx context.Context, req *nodev1.CopyFilesRequest
 		}
 		return moves, nil
 	})
-	fileIndex.Invalidate(dir)
+	files.WorkspaceIndex.Invalidate(dir)
 	return &nodev1.CopyFilesResponse{Paths: made}, err
 }
 
@@ -171,7 +171,7 @@ func (s fileService) DeleteFiles(ctx context.Context, req *nodev1.DeleteFilesReq
 		}
 		return moves, nil
 	})
-	fileIndex.Invalidate(dir)
+	files.WorkspaceIndex.Invalidate(dir)
 	return res, err
 }
 
@@ -212,7 +212,7 @@ func (s fileService) RestoreFiles(ctx context.Context, req *nodev1.RestoreFilesR
 			}
 			return []review.Move{{To: t.Path}}, nil
 		})
-		fileIndex.Invalidate(dir)
+		files.WorkspaceIndex.Invalidate(dir)
 		if connect.CodeOf(err) == connect.CodeAlreadyExists {
 			res.Skipped = append(res.Skipped, &nodev1.SkippedFile{Id: t.ID, Workspace: t.Workspace, Path: t.Path, Reason: "原位置已有同名文件或目录"})
 			continue

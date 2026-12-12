@@ -21,7 +21,7 @@ type memberSearch struct {
 	query      string
 	specs      []ServerSpec
 	byLanguage map[string]*run
-	open       map[string]*run
+	open       map[string]string // path to language, including unsaved buffers
 }
 
 func (search *memberSearch) collect(ctx context.Context, root string, texts map[string]fileText) error {
@@ -31,8 +31,8 @@ func (search *memberSearch) collect(ctx context.Context, root string, texts map[
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		r := search.open[p]
-		if r == nil || !r.caps.symbols || !strings.Contains(strings.ToLower(texts[p].text), search.query) {
+		r := search.byLanguage[search.open[p]]
+		if r == nil || !strings.Contains(strings.ToLower(texts[p].text), search.query) {
 			continue
 		}
 		if err := search.outline(ctx, r, p, "", ""); err != nil {
@@ -51,7 +51,7 @@ func (search *memberSearch) collect(ctx context.Context, root string, texts map[
 			return !exists && search.byLanguage[LanguageFor(search.specs, p)] != nil
 		},
 	}
-	more, err := search.m.index.StreamContent(ctx, root, opts, func(batch []*nodev1.ContentMatchGroup) error {
+	more, err := files.WorkspaceIndex.StreamContent(ctx, root, opts, func(batch []*nodev1.ContentMatchGroup) error {
 		for _, f := range batch {
 			if err := ctx.Err(); err != nil {
 				return err

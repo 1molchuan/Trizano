@@ -6,6 +6,7 @@ import (
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
+	"github.com/1molchuan/trizano/server/node/files"
 )
 
 // The Connect handlers of LanguageService. They only translate requests;
@@ -24,7 +25,7 @@ func (n *Node) writeForLanguages(ctx context.Context, workspace, path, text, sha
 	if _, err := n.review.WriteFile(ctx, workspace, dir, path, text, "", sha, false); err != nil {
 		return err
 	}
-	fileIndex.Invalidate(dir)
+	files.WorkspaceIndex.Invalidate(dir)
 	return nil
 }
 

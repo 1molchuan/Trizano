@@ -4,6 +4,7 @@ import (
 	"context"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/node/files"
 )
 
 // The Connect handlers of ReviewService. They only translate requests; the
@@ -52,7 +53,7 @@ func (s reviewService) RejectFiles(ctx context.Context, req *nodev1.RejectFilesR
 	if err != nil {
 		return nil, err
 	}
-	fileIndex.Invalidate(dir)
+	files.WorkspaceIndex.Invalidate(dir)
 	return &nodev1.RejectFilesResponse{Review: rev}, nil
 }
 

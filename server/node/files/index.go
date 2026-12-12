@@ -24,6 +24,10 @@ const (
 // workspace's paths run to megabytes.
 var indexTTL = 15 * time.Second
 
+// WorkspaceIndex shares the workspace path cache and its invalidations between
+// file search, content search and language server queries.
+var WorkspaceIndex Index
+
 // Index searches the files of workspaces. Its zero value is ready to use.
 type Index struct {
 	mu       sync.Mutex
