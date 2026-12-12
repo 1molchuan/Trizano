@@ -67,6 +67,8 @@ const (
 	sessionRow
 	terminalRow
 	moreRow
+	// childPage reveals another page of a parent or resets its limit.
+	childPage
 	// addRow adds a workspace to an online machine that has none.
 	addRow
 	// noteRow tells why a machine is connecting or offline.
@@ -99,17 +101,21 @@ func (f *flat) section() {
 	}
 }
 
+func railEnds(lasts []bool, open bool) uint8 {
+	var ends uint8
+	for level := range min(len(lasts), model.MaxTreeDepth) {
+		if !open && !slices.Contains(lasts[level:], false) {
+			ends |= 1 << level
+		}
+	}
+	return ends
+}
+
 // tree adds a session and, open, its children however deep, as the web's
 // SessionTree; lasts says, for each level above, whether the row is in the
 // last child of it.
 func (f *flat) tree(t model.TreeNode, depth int, place bool, lasts []bool, root *state.Session) {
-	var ends uint8
-	for level := range min(depth, model.MaxTreeDepth) {
-		if !t.Open && !slices.Contains(lasts[level:], false) {
-			ends |= 1 << level
-		}
-	}
-	r := row{kind: sessionRow, node: f.nodes[t.Placed.S.Key.Node], session: t.Placed.S, depth: uint8(depth), ends: ends, place: place && depth == 0, open: t.Open}
+	r := row{kind: sessionRow, node: f.nodes[t.Placed.S.Key.Node], session: t.Placed.S, depth: uint8(depth), ends: railEnds(lasts, t.Open), place: place && depth == 0, open: t.Open}
 	r.kids, r.toggle = t.Stats, len(t.Children) > 0
 	if depth == 0 && t.Open {
 		root = t.Placed.S
@@ -118,7 +124,11 @@ func (f *flat) tree(t model.TreeNode, depth int, place bool, lasts []bool, root 
 	f.add(r)
 	if t.Open {
 		for i, c := range t.Children {
-			f.tree(c, depth+1, false, append(slices.Clip(lasts), i == len(t.Children)-1), root)
+			f.tree(c, depth+1, false, append(slices.Clip(lasts), !t.Paged && i == len(t.Children)-1), root)
+		}
+		if t.Paged {
+			f.add(row{kind: childPage, session: t.Placed.S, tree: root, depth: uint8(depth + 1),
+				ends: railEnds(append(lasts, true), false), hidden: t.HiddenCount})
 		}
 	}
 }
@@ -158,7 +168,7 @@ func (sb *side) rows() []row {
 	view := sb.view.State()
 	md := model.Build(model.Input{
 		Nodes: model.Snapshot(nodes), Sort: sb.set.SessionSort.Get(), Group: sb.set.SidebarGroup.Get(),
-		HideChildren: sb.set.HideChildSessions.Get(), View: view, Focused: sb.focused.Get(),
+		HideChildren: sb.set.HideChildSessions.Get(), ChildLimit: sb.set.SidebarShowChildren.Get(), View: view, Focused: sb.focused.Get(),
 		IsUnread: func(p model.Placed) bool { return sb.seen.Unseen(p.S) }, Now: sb.c.Now(),
 	})
 	f := &flat{nodes: map[string]*state.Node{}}
@@ -269,6 +279,8 @@ func (sb *side) list() {
 				sb.sessionRow(r)
 			case terminalRow:
 				sb.terminalRow(r)
+			case childPage:
+				sb.childPage(r)
 			case moreRow:
 				sb.moreRow(r)
 			case addRow:

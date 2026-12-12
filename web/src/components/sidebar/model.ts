@@ -20,11 +20,12 @@ export interface SidebarSettings {
   sessionSort: SessionSort;
   sidebarGroup: SidebarGroup;
   hideChildSessions: boolean;
+  sidebarShowChildren: DeviceSettings["sidebarShowChildren"];
 }
 
 export type SidebarViewState = Pick<
   SidebarView,
-  "folded" | "more" | "expandedParents" | "nodeFolded" | "listShut" | "hiddenStatuses" | "hiddenAgents" | "hiddenNodes" | "showArchived"
+  "folded" | "more" | "expandedParents" | "extraChildren" | "nodeFolded" | "listShut" | "hiddenStatuses" | "hiddenAgents" | "hiddenNodes" | "showArchived"
 >;
 
 export interface FocusedSession {
@@ -205,10 +206,20 @@ export interface TreeNode {
   placed: Placed;
   /** Its listed children, in order; none when child sessions are hidden or the list is flat. */
   children: TreeNode[];
+  hiddenCount: number;
+  /** Keep the collapse action after the last page. */
+  paged: boolean;
   /** Counts over every descendant in children, however deep. */
   stats: ChildStats;
   /** The children show under it. */
   open: boolean;
+}
+
+/** Keep a whole branch reachable when a session in it needs attention. */
+function important(t: TreeNode, index: DelegationIndex, isUnread: SidebarInput["isUnread"]) {
+  const { nodeId, session } = t.placed;
+  return index.focusPath.has(sessionKey(nodeId, session.name)) || childPriority(t.stats) !== undefined ||
+    session.attention || session.state === SessionState.RUNNING || session.state === SessionState.FAILED || isUnread(nodeId, session);
 }
 
 /**
@@ -217,9 +228,27 @@ export interface TreeNode {
  */
 export function treeOf(placed: Placed, index: DelegationIndex, input: SidebarInput, flat: boolean): TreeNode {
   const key = sessionKey(placed.nodeId, placed.session.name);
-  const children = flat ? [] : (index.childrenByParent.get(key) ?? []).map((c) => treeOf(c, index, input, false));
   const stats = subtreeStats(key, index, input.isUnread);
-  return { placed, children, stats, open: children.length > 0 && (input.view.expandedParents[key] ?? (stats.running > 0 || stats.waiting > 0)) };
+  const children: TreeNode[] = [];
+  const limit = input.settings.sidebarShowChildren;
+  const extra = input.view.extraChildren[key] ?? 0;
+  let ordinary = 0;
+  let hiddenCount = 0;
+  for (const c of flat ? [] : index.childrenByParent.get(key) ?? []) {
+    const child = treeOf(c, index, input, false);
+    if (limit > 0 && !important(child, index, input.isUnread)) {
+      ordinary++;
+      if (ordinary > limit + extra) {
+        hiddenCount++;
+        continue;
+      }
+    }
+    children.push(child);
+  }
+  const focusedBelow = index.focusPath.has(key) &&
+    (placed.nodeId !== input.focused?.nodeId || placed.session.name !== input.focused.sessionName);
+  const open = input.view.expandedParents[key] ?? (stats.running > 0 || stats.waiting > 0 || focusedBelow);
+  return { placed, children, stats, hiddenCount, paged: ordinary > limit, open: children.length > 0 && open };
 }
 
 export interface DelegationIndex {
@@ -227,6 +256,7 @@ export interface DelegationIndex {
   childrenByParent: Map<string, Placed[]>;
   /** Keys ("nodeId/sessions/id") of unpinned sessions nested under an existing listed parent. */
   nested: Set<string>;
+  focusPath: Set<string>;
 }
 
 /**
@@ -262,7 +292,7 @@ export function buildDelegationIndex(
     nested.add(selfKey);
   }
   for (const list of childrenByParent.values()) sortPlaced(list, "created");
-  return { childrenByParent, nested };
+  return { childrenByParent, nested, focusPath: new Set() };
 }
 
 function wouldCycle(childKey: string, startParentKey: string, byKey: Map<string, Placed>): boolean {
@@ -381,6 +411,18 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
   const narrowing = hiddenStatuses.size > 0 || hiddenAgents.size > 0;
   const visibleNodes = nodeOrder.filter((id) => !hiddenNodes.has(id));
   const delegation = buildDelegationIndex(nodes, visibleNodes);
+  if (focused) {
+    let { nodeId, sessionName } = focused;
+    let key = sessionKey(nodeId, sessionName);
+    delegation.focusPath.add(key);
+    while (delegation.nested.has(key)) {
+      const parent = nodes[nodeId]!.sessions[sessionName]!.parent!;
+      nodeId = parent.nodeId || nodeId;
+      sessionName = parent.session;
+      key = sessionKey(nodeId, sessionName);
+      delegation.focusPath.add(key);
+    }
+  }
 
   const passes = (p: Placed): boolean => {
     if (!view.showArchived && !listed(p.session)) return false;

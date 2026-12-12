@@ -228,6 +228,63 @@ func TestHiddenChildrenReportToParentAndAppearWhenAttentionIsNeeded(t *testing.T
 	equal(t, treeIDs(group.Roots), []string{"ask", "error"})
 }
 
+func TestChildPagesAndOrder(t *testing.T) {
+	// The first orchestrator in the crowd has 28 children, two running and one waiting.
+	list := []Placed{session("mac", "root", "workspaces/w", 90)}
+	for i := range 28 {
+		child := session("mac", fmt.Sprint(i), "workspaces/w", int64(i), parent("", "root", 0))
+		switch i {
+		case 0, 1:
+			child.Info.State = running
+		case 2:
+			child.Info.Attention = true
+		}
+		list = append(list, child)
+	}
+	in := input(node("mac", []string{"workspaces/w"}, list...))
+	view := NewView()
+	root := func() TreeNode {
+		in.View = view.Peek()
+		return Build(in).Body.Machines[0].Folders[0].Roots[0]
+	}
+	in.ChildLimit = 3
+	equal(t, root().HiddenCount, 22)
+	equal(t, placedIDs(Order(in)), []string{"root", "0", "1", "2", "3", "4", "5"})
+	view.ShowChildren(list[0].S.Key, true)
+	equal(t, root().HiddenCount, 2)
+	equal(t, len(Order(in)), 27)
+	view.ShowChildren(list[0].S.Key, true)
+	equal(t, root().HiddenCount, 0)
+	equal(t, root().Paged, true)
+	equal(t, placedIDs(Order(in)), placedIDs(list))
+	view.ShowChildren(list[0].S.Key, false)
+	equal(t, root().HiddenCount, 22)
+	in.ChildLimit = 5
+	equal(t, root().HiddenCount, 20)
+	in.ChildLimit = 0
+	equal(t, root().Paged, false)
+	equal(t, placedIDs(Order(in)), placedIDs(list))
+}
+
+func TestChildLimitKeepsImportantBranchesAtEachLevel(t *testing.T) {
+	list := []Placed{session("a", "root", "workspaces/w", 50)}
+	for _, p := range []string{"root", "root7"} {
+		for i := range 8 {
+			list = append(list, session("a", p+fmt.Sprint(i), "workspaces/w", int64(i), parent("", p, 0)))
+		}
+	}
+	list[5].Info.State = failed
+	list = append(list, session("a", "wait", "workspaces/w", 8, parent("", "root5", 0), attention))
+	in := input(node("a", []string{"workspaces/w"}, list...))
+	in.ChildLimit = 3
+	in.Focused = key("a", "root77")
+	in.IsUnread = func(p Placed) bool { return p.S.Key.Session == "root6" }
+	equal(t, placedIDs(Order(in)), []string{"root", "root0", "root1", "root2", "root4", "root5", "wait", "root6", "root7", "root70", "root71", "root72", "root77"})
+	root := Build(in).Body.Machines[0].Folders[0].Roots[0]
+	equal(t, root.HiddenCount, 1)
+	equal(t, root.Children[6].HiddenCount, 4)
+}
+
 func TestMachineKeepsNestedChildrenOutOfRootsCapsAtSixAndListsAllWhenMoreIsOpen(t *testing.T) {
 	var ss []Placed
 	for i := 0; i < 8; i++ {

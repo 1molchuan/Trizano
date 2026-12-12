@@ -25,6 +25,7 @@ import {
   type SidebarViewState,
   type TreeNode,
 } from "./model";
+import { sidebarView, useSidebarView } from "./view";
 
 function session(id: string, workspace: string, updated: number, more: MessageInitShape<typeof SessionSchema> = {}): Session {
   return create(SessionSchema, {
@@ -54,11 +55,12 @@ function node(id: string, workspaces: string[], sessions: Session[]): NodeData {
   };
 }
 
-const defaultSettings: SidebarSettings = { sessionSort: "activity", sidebarGroup: "machine", hideChildSessions: false };
+const defaultSettings: SidebarSettings = { sessionSort: "activity", sidebarGroup: "machine", hideChildSessions: false, sidebarShowChildren: 5 };
 const emptyView: SidebarViewState = {
   folded: {},
   more: {},
   expandedParents: {},
+  extraChildren: {},
   nodeFolded: {},
   listShut: false,
   hiddenStatuses: [],
@@ -264,6 +266,63 @@ describe("sidebar model", () => {
     if (status.kind !== "status") throw new Error(status.kind);
     expect(status.groups[0]!.label).toBe("需要处理");
     expect(treeIds(status.groups[0]!.roots)).toEqual(["ask", "error"]);
+  });
+
+  it("pages the crowd's 28 children by 20 and walks just the visible rows", () => {
+    const children = Array.from({ length: 28 }, (_, i) =>
+      session(String(i), "workspaces/w", i, {
+        parent: { session: "sessions/root" },
+        state: i < 2 ? SessionState.RUNNING : SessionState.IDLE,
+        attention: i === 2,
+      }),
+    );
+    const list = [session("root", "workspaces/w", 90), ...children];
+    const nodes = { mac: node("mac", ["workspaces/w"], list) };
+    const input = (sidebarShowChildren: 3 | 5 | 0) => ({
+      nodes, nodeOrder: ["mac"], settings: { sidebarShowChildren }, view: useSidebarView.getState(),
+    });
+    const root = (limit: 3 | 5 | 0) => {
+      const { body } = sidebar(input(limit));
+      if (body.kind !== "machine") throw new Error(body.kind);
+      return body.nodes[0]!.folders[0]!.roots[0]!;
+    };
+    expect(root(3).hiddenCount).toBe(22);
+    expect(orderOf(input(3))).toEqual(["root", "0", "1", "2", "3", "4", "5"]);
+    sidebarView.showChildren("mac/sessions/root", true);
+    expect(root(3).hiddenCount).toBe(2);
+    expect(orderOf(input(3))).toHaveLength(27);
+    sidebarView.showChildren("mac/sessions/root", true);
+    expect(root(3)).toMatchObject({ hiddenCount: 0, paged: true });
+    expect(orderOf(input(3))).toEqual(list.map((s) => s.title));
+    sidebarView.showChildren("mac/sessions/root", false);
+    expect(root(3).hiddenCount).toBe(22);
+    expect(root(5).hiddenCount).toBe(20);
+    expect(root(0).paged).toBe(false);
+    expect(orderOf(input(0))).toEqual(list.map((s) => s.title));
+  });
+
+  it("keeps important branches at each level including the focused path", () => {
+    const list = [session("root", "workspaces/w", 50)];
+    for (const p of ["root", "root7"]) {
+      for (let i = 0; i < 8; i++) {
+        list.push(session(p + i, "workspaces/w", i, { parent: { session: "sessions/" + p } }));
+      }
+    }
+    list[5]!.state = SessionState.FAILED;
+    list.push(session("wait", "workspaces/w", 8, { parent: { session: "sessions/root5" }, attention: true }));
+    const input = {
+      nodes: { a: node("a", ["workspaces/w"], list) },
+      nodeOrder: ["a"],
+      focused: { nodeId: "a", sessionName: "sessions/root77" },
+      settings: { sidebarShowChildren: 3 as const },
+      isUnread: (_: string, s: Session) => s.title === "root6",
+    };
+    expect(orderOf(input)).toEqual(["root", "root0", "root1", "root2", "root4", "root5", "wait", "root6", "root7", "root70", "root71", "root72", "root77"]);
+    const { body } = sidebar(input);
+    if (body.kind !== "machine") throw new Error(body.kind);
+    const root = body.nodes[0]!.folders[0]!.roots[0]!;
+    expect(root.hiddenCount).toBe(1);
+    expect(root.children[6]!.hiddenCount).toBe(4);
   });
 
   it("machine: keeps nested children out of roots, caps at six with hidden count, and lists all when more is open", () => {

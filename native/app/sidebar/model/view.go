@@ -23,6 +23,8 @@ type ViewState struct {
 	// ExpandedParents is the explicit expand or collapse of child sessions by
 	// the user.
 	ExpandedParents map[state.SessionKey]bool
+	// ExtraChildren counts ordinary children requested beyond the device setting.
+	ExtraChildren map[state.SessionKey]int
 	// HiddenStatuses are the status buckets the filter hides.
 	HiddenStatuses []StatusCat
 	// HiddenAgents are the agent ids the filter hides.
@@ -51,6 +53,7 @@ func (v ViewState) FiltersActive() bool {
 // as it was.
 type View struct {
 	folded, more, nodeFolded  *ui.Signal[map[string]bool]
+	extraChildren             *ui.Signal[map[state.SessionKey]int]
 	expandedParents           *ui.Signal[map[state.SessionKey]bool]
 	hiddenStatuses            *ui.Signal[[]StatusCat]
 	hiddenAgents, hiddenNodes *ui.Signal[[]string]
@@ -63,6 +66,7 @@ func NewView() *View {
 		folded:          ui.NewSignalFunc[map[string]bool](nil, nil),
 		more:            ui.NewSignalFunc[map[string]bool](nil, nil),
 		nodeFolded:      ui.NewSignalFunc[map[string]bool](nil, nil),
+		extraChildren:   ui.NewSignalFunc[map[state.SessionKey]int](nil, nil),
 		expandedParents: ui.NewSignalFunc[map[state.SessionKey]bool](nil, nil),
 		hiddenStatuses:  ui.NewSignalFunc[[]StatusCat](nil, nil),
 		hiddenAgents:    ui.NewSignalFunc[[]string](nil, nil),
@@ -93,7 +97,7 @@ func UseView() *View {
 // State reads the view state with Get, for a memo to follow it.
 func (v *View) State() ViewState {
 	return ViewState{
-		Folded: v.folded.Get(), More: v.more.Get(), ExpandedParents: v.expandedParents.Get(),
+		Folded: v.folded.Get(), More: v.more.Get(), ExpandedParents: v.expandedParents.Get(), ExtraChildren: v.extraChildren.Get(),
 		HiddenStatuses: v.hiddenStatuses.Get(), HiddenAgents: v.hiddenAgents.Get(), HiddenNodes: v.hiddenNodes.Get(),
 		ShowArchived: v.showArchived.Get(), ListShut: v.listShut.Get(), NodeFolded: v.nodeFolded.Get(),
 	}
@@ -102,15 +106,15 @@ func (v *View) State() ViewState {
 // Peek reads the view state as it is, for an event handler.
 func (v *View) Peek() ViewState {
 	return ViewState{
-		Folded: v.folded.Peek(), More: v.more.Peek(), ExpandedParents: v.expandedParents.Peek(),
+		Folded: v.folded.Peek(), More: v.more.Peek(), ExpandedParents: v.expandedParents.Peek(), ExtraChildren: v.extraChildren.Peek(),
 		HiddenStatuses: v.hiddenStatuses.Peek(), HiddenAgents: v.hiddenAgents.Peek(), HiddenNodes: v.hiddenNodes.Peek(),
 		ShowArchived: v.showArchived.Peek(), ListShut: v.listShut.Peek(), NodeFolded: v.nodeFolded.Peek(),
 	}
 }
 
 // with sets key in a copy of m.
-func with[K comparable](m map[K]bool, key K, v bool) map[K]bool {
-	out := make(map[K]bool, len(m)+1)
+func with[K comparable, V any](m map[K]V, key K, v V) map[K]V {
+	out := make(map[K]V, len(m)+1)
 	for k, x := range m {
 		out[k] = x
 	}
@@ -138,6 +142,17 @@ func (v *View) SetMore(key string, more bool) { v.more.Set(with(v.more.Peek(), k
 
 func (v *View) SetParentExpanded(key state.SessionKey, open bool) {
 	v.expandedParents.Set(with(v.expandedParents.Peek(), key, open))
+}
+
+// ShowChildren reveals another page, or returns to the initial count.
+func (v *View) ShowChildren(key state.SessionKey, more bool) {
+	extra := v.extraChildren.Peek()
+	next := 0
+	if more {
+		// Each press reveals twenty more ordinary children at this level.
+		next = extra[key] + 20
+	}
+	v.extraChildren.Set(with(extra, key, next))
 }
 
 func (v *View) ToggleNodeFolded(node string) {

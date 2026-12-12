@@ -153,6 +153,52 @@ func (sb *side) sessionRow(r row) {
 	}, func() { sb.sessionLine(r, depth) })
 }
 
+func (sb *side) treeHover(li ui.Element, r row) s.Attr {
+	// The pointer on a row darkens the rails of its whole tree.
+	warm := s.When(func() bool { return r.tree != nil && sb.warm.Is(r.tree) }, railWarm)
+	if r.tree != nil {
+		li.OnHover(func(on bool) {
+			if on {
+				sb.hot.Set(r.tree)
+			} else if sb.hot.Peek() == r.tree {
+				sb.hot.Set(nil)
+			}
+		})
+	}
+	return warm
+}
+
+func rails(r row, depth int, warm s.Attr) {
+	for level := range depth {
+		bottom := float32(0)
+		if r.ends&(1<<level) != 0 {
+			bottom = 6
+		}
+		ui.Box().Style(rail, warm, s.Left(railX(level)-0.5), s.Bottom(bottom))
+	}
+}
+
+func (sb *side) childPage(r row) {
+	depth := min(int(r.depth), model.MaxTreeDepth)
+	label := "收起"
+	if r.hidden > 0 {
+		label = fmt.Sprintf("还有 %d 个子会话", r.hidden)
+	}
+	li := ui.Box().Style(rowGroup)
+	warm := sb.treeHover(li, r)
+	li.Children(func() {
+		rails(r, depth, warm)
+		ui.Row().Style(moreBox, s.Padding(0, 0, 0, float32(inset+(depth+1)*indent))).Label(label).OnClick(func() {
+			sb.view.ShowChildren(r.session.Key, r.hidden > 0)
+		}).Children(func() {
+			ui.Text(label)
+			if r.hidden > 0 {
+				icon.Of(icon.ChevronRight, 12)
+			}
+		})
+	})
+}
+
 // sessionLine is a session's row, one line high: the agent's mark with
 // the state as a dot on its corner, the title, and the state in words or
 // the time. Its place, branch and delegation show in its tip; right click
@@ -208,25 +254,9 @@ func (sb *side) sessionLine(r row, depth int) {
 	shownAtClick := false
 
 	li := ui.Box().Group().Style(rowGroup)
-	// The pointer on a row darkens the rails of its whole tree.
-	warm := s.When(func() bool { return r.tree != nil && sb.warm.Is(r.tree) }, railWarm)
-	if r.tree != nil {
-		li.OnHover(func(on bool) {
-			if on {
-				sb.hot.Set(r.tree)
-			} else if sb.hot.Peek() == r.tree {
-				sb.hot.Set(nil)
-			}
-		})
-	}
+	warm := sb.treeHover(li, r)
 	li.Children(func() {
-		for level := range depth {
-			bottom := float32(0)
-			if r.ends&(1<<level) != 0 {
-				bottom = 6
-			}
-			ui.Box().Style(rail, warm, s.Left(railX(level)-0.5), s.Bottom(bottom))
-		}
+		rails(r, depth, warm)
 		if r.open && r.toggle && int(r.depth) < model.MaxTreeDepth {
 			// From under this row's icon: calc(50% + 10px).
 			ui.Box().Style(rail, warm, s.Left(railX(depth)-0.5), s.Bottom(0), s.Top(func() s.Length {

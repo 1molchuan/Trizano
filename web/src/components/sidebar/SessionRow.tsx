@@ -341,6 +341,42 @@ function Subtitle({
   );
 }
 
+function Rails({ depth, railEnds }: { depth: number; railEnds?: readonly boolean[] }) {
+  return (
+    <>
+      {Array.from({ length: depth }, (_, level) => (
+        <span
+          key={level}
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute top-0 w-px bg-sidebar-foreground/20 transition-colors group-hover/tree:bg-sidebar-foreground/45",
+            railEnds?.[level] ? "bottom-1.5" : "bottom-0",
+          )}
+          style={{ left: railX(level) - 0.5 }}
+        />
+      ))}
+    </>
+  );
+}
+
+export function ChildPage({ railEnds, hidden, onClick }: { railEnds: boolean[]; hidden: number; onClick: () => void }) {
+  const depth = Math.min(railEnds.length, MAX_TREE_DEPTH);
+  return (
+    <li className="relative list-none">
+      <Rails depth={depth} railEnds={railEnds} />
+      <button
+        type="button"
+        onClick={onClick}
+        style={{ paddingInlineStart: INSET + (depth + 1) * INDENT }}
+        className="flex h-8 w-full cursor-pointer items-center rounded-lg text-[13px] text-sidebar-muted-foreground/80 outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      >
+        {hidden ? `还有 ${hidden} 个子会话` : "收起"}
+        {hidden > 0 && <ChevronRightIcon className="size-3" />}
+      </button>
+    </li>
+  );
+}
+
 function Row({
   link,
   hint,
@@ -397,17 +433,7 @@ function Row({
       )}
       {...props}
     >
-      {Array.from({ length: depth }, (_, level) => (
-        <span
-          key={level}
-          aria-hidden
-          className={cn(
-            "pointer-events-none absolute top-0 w-px bg-sidebar-foreground/20 transition-colors group-hover/tree:bg-sidebar-foreground/45",
-            railEnds?.[level] ? "bottom-1.5" : "bottom-0",
-          )}
-          style={{ left: railX(level) - 0.5 }}
-        />
-      ))}
+      <Rails depth={depth} railEnds={railEnds} />
       {railDown && (
         <span
           aria-hidden

@@ -26,6 +26,8 @@ export function SidebarList() {
   const sessionSort = useSetting("sessionSort");
   const sidebarGroup = useSetting("sidebarGroup");
   const hideChildSessions = useSetting("hideChildSessions");
+  const sidebarShowChildren = useSetting("sidebarShowChildren");
+  const extraChildren = useSidebarView((s) => s.extraChildren);
   const folded = useSidebarView((s) => s.folded);
   const more = useSidebarView((s) => s.more);
   const expandedParents = useSidebarView((s) => s.expandedParents);
@@ -45,21 +47,21 @@ export function SidebarList() {
   const focusedSessionName = inStage && focusedContent.kind === "session" ? focusedContent.sessionName : undefined;
 
   const view = useMemo(
-    () => ({ folded, more, expandedParents, nodeFolded, listShut, hiddenStatuses, hiddenAgents, hiddenNodes, showArchived }),
-    [folded, more, expandedParents, nodeFolded, listShut, hiddenStatuses, hiddenAgents, hiddenNodes, showArchived],
+    () => ({ folded, more, expandedParents, extraChildren, nodeFolded, listShut, hiddenStatuses, hiddenAgents, hiddenNodes, showArchived }),
+    [folded, more, expandedParents, extraChildren, nodeFolded, listShut, hiddenStatuses, hiddenAgents, hiddenNodes, showArchived],
   );
   const model = useMemo(() => {
     void seenRev;
     return buildSidebar({
       nodes,
       nodeOrder,
-      settings: { sessionSort, sidebarGroup, hideChildSessions },
+      settings: { sessionSort, sidebarGroup, hideChildSessions, sidebarShowChildren },
       view,
       focused: focusedNodeId && focusedSessionName ? { nodeId: focusedNodeId, sessionName: focusedSessionName } : undefined,
       isUnread: isUnseenCompletion,
       now: Date.now(),
     });
-  }, [nodes, nodeOrder, sessionSort, sidebarGroup, hideChildSessions, view, focusedNodeId, focusedSessionName, seenRev]);
+  }, [nodes, nodeOrder, sessionSort, sidebarGroup, hideChildSessions, sidebarShowChildren, view, focusedNodeId, focusedSessionName, seenRev]);
 
   const bodyEmpty =
     model.body.kind === "machine"

@@ -37,7 +37,7 @@ func local(st *store.Store) string {
 // which the web has not.
 var defaults = map[string]string{
 	"notifications": `"both"`, "inAppNotifications": `true`, "sessionSort": `"activity"`, "hideChildSessions": `false`,
-	"sidebarGroup": `"machine"`, "sidebarShowTime": `true`, "sidebarShowWorkspace": `false`, "sidebarShowMachine": `false`,
+	"sidebarShowChildren": `5`, "sidebarGroup": `"machine"`, "sidebarShowTime": `true`, "sidebarShowWorkspace": `false`, "sidebarShowMachine": `false`,
 	"sidebarShowBranch": `false`, "confirmArchive": `false`, "confirmDelete": `true`, "confirmTerminalClose": `true`,
 	"timeFormat": `"system"`, "chatWidth": `"comfortable"`, "uiFontSize": `14`, "codeFontSize": `13`,
 	"codeFontFamily": `""`, "codeWrap": `false`, "sendShortcut": `"enter"`, "showReasoning": `true`,

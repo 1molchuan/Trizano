@@ -68,6 +68,7 @@ func general(p *page) {
 			})
 		}})
 		ui.Show(more.Get, func() {
+			selectRow(p, "sidebar-show-children", "展开的父会话先显示几个子会话", "运行中、待处理、失败、未读和当前打开的子会话另计。", set.SidebarShowChildren, "3", "5", "全部")
 			p.switchRow("sidebar-show-time", "显示时间", "在侧栏会话行末尾显示最近活动时间。", set.SidebarShowTime)
 			p.switchRow("sidebar-show-workspace", "显示工作区", "在侧栏会话行下方显示所属工作区。", set.SidebarShowWorkspace)
 			p.switchRow("sidebar-show-machine", "显示机器", "在侧栏会话行下方显示所属机器。", set.SidebarShowMachine)
