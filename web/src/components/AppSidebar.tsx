@@ -122,6 +122,7 @@ export function SidebarCommands() {
         sessionSort: getSetting("sessionSort"),
         sidebarGroup: getSetting("sidebarGroup"),
         hideChildSessions: getSetting("hideChildSessions"),
+        sidebarShowChildren: getSetting("sidebarShowChildren"),
       },
       view: useSidebarView.getState(),
       focused,

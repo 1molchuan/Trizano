@@ -20,6 +20,7 @@
 //
 //	notifications → Notifications          inAppNotifications → InAppNotifications
 //	sessionSort → SessionSort              hideChildSessions → HideChildSessions
+//	sidebarShowChildren → SidebarShowChildren (ordinary children per parent, zero for all)
 //	sidebarGroup → SidebarGroup            sidebarShowTime → SidebarShowTime
 //	sidebarShowWorkspace → SidebarShowWorkspace
 //	sidebarShowMachine → SidebarShowMachine
@@ -298,6 +299,7 @@ type Settings struct {
 	InAppNotifications     *Setting[bool]
 	SessionSort            *Setting[SessionSort]
 	HideChildSessions      *Setting[bool]
+	SidebarShowChildren    *Setting[int]
 	SidebarGroup           *Setting[SidebarGroup]
 	SidebarShowTime        *Setting[bool]
 	SidebarShowWorkspace   *Setting[bool]
@@ -399,6 +401,7 @@ func New(st *store.Store) *Settings {
 	s.InAppNotifications = add(s, "inAppNotifications", true)
 	s.SessionSort = add(s, "sessionSort", SortActivity, SortActivity, SortCreated)
 	s.HideChildSessions = add(s, "hideChildSessions", false)
+	s.SidebarShowChildren = add(s, "sidebarShowChildren", 5, 3, 5, 0)
 	s.SidebarGroup = add(s, "sidebarGroup", GroupMachine, GroupMachine, GroupWorkspace, GroupTime, GroupStatus)
 	s.SidebarShowTime = add(s, "sidebarShowTime", true)
 	s.SidebarShowWorkspace = add(s, "sidebarShowWorkspace", false)

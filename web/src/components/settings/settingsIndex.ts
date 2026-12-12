@@ -108,6 +108,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { id: "sidebar-group", title: "侧栏分组", section: "general", keywords: ["侧栏", "分组", "机器", "工作区", "时间", "状态"] },
   { id: "session-sort", title: "会话排序", section: "general", keywords: ["侧栏", "排序", "最近活动", "创建时间"] },
   { id: "hide-child-sessions", title: "隐藏子会话", section: "general", keywords: ["侧栏", "子会话", "委派"] },
+  { id: "sidebar-show-children", title: "展开的父会话先显示几个子会话", section: "general", keywords: ["侧栏", "显示", "子会话", "委派"] },
   { id: "sidebar-show-time", title: "显示时间", section: "general", keywords: ["侧栏", "显示", "时间"] },
   { id: "sidebar-show-workspace", title: "显示工作区", section: "general", keywords: ["侧栏", "显示", "工作区"] },
   { id: "sidebar-show-machine", title: "显示机器", section: "general", keywords: ["侧栏", "显示", "机器"] },

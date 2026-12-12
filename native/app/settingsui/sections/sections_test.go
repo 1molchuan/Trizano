@@ -38,7 +38,7 @@ func TestEveryDeviceSettingHasARow(t *testing.T) {
 			t.Errorf("no row %q for %s", kebab(f.Name), f.Name)
 		}
 	}
-	// The web's 42, and the editor's blame and change marks, what closing
+	// The web's 43, and the editor's blame and change marks, what closing
 	// an unsaved tab does, the language services, whether saving formats
 	// the file, whether deleting a file asks, the longest side of an image
 	// looked at large, the user's shortcuts, whether the completions offer
@@ -46,8 +46,8 @@ func TestEveryDeviceSettingHasARow(t *testing.T) {
 	// editor shows its text and takes a new file, and the two of what saving
 	// does to the file, which it has not, whether a terminal's tab shows the
 	// title its program sets, and how wide a Markdown preview is.
-	if n != 67 {
-		t.Errorf("%d device settings, want 67", n)
+	if n != 68 {
+		t.Errorf("%d device settings, want 68", n)
 	}
 }
 

@@ -13,6 +13,8 @@ export interface DeviceSettings {
   inAppNotifications: boolean;
   sessionSort: "activity" | "created";
   hideChildSessions: boolean;
+  /** Ordinary children per parent, zero for all. */
+  sidebarShowChildren: 3 | 5 | 0;
   /** How the sidebar lists sessions under its header. */
   sidebarGroup: "machine" | "workspace" | "time" | "status";
   /** Rows end with the time of their last activity. */
@@ -62,6 +64,7 @@ export const DEFAULT_SETTINGS: DeviceSettings = {
   inAppNotifications: true,
   sessionSort: "activity",
   hideChildSessions: false,
+  sidebarShowChildren: 5,
   sidebarGroup: "machine",
   sidebarShowTime: true,
   sidebarShowWorkspace: false,

@@ -538,7 +538,7 @@ func step(m *state.App, n *nav.Nav, by int) {
 	focused := n.Current().Key()
 	order := model.Order(model.Input{
 		Nodes: model.Snapshot(m.Nodes.Peek()), Sort: set.SessionSort.Peek(), Group: set.SidebarGroup.Peek(),
-		HideChildren: set.HideChildSessions.Peek(), View: model.UseView().Peek(), Focused: focused,
+		HideChildren: set.HideChildSessions.Peek(), ChildLimit: set.SidebarShowChildren.Peek(), View: model.UseView().Peek(), Focused: focused,
 		IsUnread: func(p model.Placed) bool { return sn.Unseen(p.S) }, Now: time.Now(),
 	})
 	at := slices.IndexFunc(order, func(p model.Placed) bool { return p.S.Key == focused })

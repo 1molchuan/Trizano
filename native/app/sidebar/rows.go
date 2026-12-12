@@ -58,7 +58,7 @@ var (
 	tailText = s.Of(theme.TextXS, toneMuted, s.FontFeatures("tnum"))
 	away     = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted.Alpha(0.8)))
 	// The count of a parent's children: text-[10px] leading-4; shut, in a
-	// pill, amber while one waits.
+	// pill, amber while one waits or failed.
 	kidsBase    = s.Of(s.FontSize(10), s.FixedLineHeight(16), s.FontFeatures("tnum"))
 	kidsOpen    = s.Of(kidsBase, s.Padding(0, 2), s.TextColor(s.Palette.TextMuted.Alpha(0.7)))
 	kidsWaiting = s.Of(kidsBase, s.Padding(0, 4), s.Radius(theme.RadiusSM), s.Background(theme.WaitingBadge), s.TextColor(theme.Statuses[theme.Waiting].Text))
@@ -153,6 +153,52 @@ func (sb *side) sessionRow(r row) {
 	}, func() { sb.sessionLine(r, depth) })
 }
 
+func (sb *side) treeHover(li ui.Element, r row) s.Attr {
+	// The pointer on a row darkens the rails of its whole tree.
+	warm := s.When(func() bool { return r.tree != nil && sb.warm.Is(r.tree) }, railWarm)
+	if r.tree != nil {
+		li.OnHover(func(on bool) {
+			if on {
+				sb.hot.Set(r.tree)
+			} else if sb.hot.Peek() == r.tree {
+				sb.hot.Set(nil)
+			}
+		})
+	}
+	return warm
+}
+
+func rails(r row, depth int, warm s.Attr) {
+	for level := range depth {
+		bottom := float32(0)
+		if r.ends&(1<<level) != 0 {
+			bottom = 6
+		}
+		ui.Box().Style(rail, warm, s.Left(railX(level)-0.5), s.Bottom(bottom))
+	}
+}
+
+func (sb *side) childPage(r row) {
+	depth := min(int(r.depth), model.MaxTreeDepth)
+	label := "收起"
+	if r.hidden > 0 {
+		label = fmt.Sprintf("还有 %d 个子会话", r.hidden)
+	}
+	li := ui.Box().Style(rowGroup)
+	warm := sb.treeHover(li, r)
+	li.Children(func() {
+		rails(r, depth, warm)
+		ui.Row().Style(moreBox, s.Padding(0, 0, 0, float32(inset+(depth+1)*indent))).Label(label).OnClick(func() {
+			sb.view.ShowChildren(r.session.Key, r.hidden > 0)
+		}).Children(func() {
+			ui.Text(label)
+			if r.hidden > 0 {
+				icon.Of(icon.ChevronRight, 12)
+			}
+		})
+	})
+}
+
 // sessionLine is a session's row, one line high: the agent's mark with
 // the state as a dot on its corner, the title, and the state in words or
 // the time. Its place, branch and delegation show in its tip; right click
@@ -178,21 +224,19 @@ func (sb *side) sessionLine(r row, depth int) {
 	}
 	quiet := func() bool { return online(n) && !archived() && status.Get() == 0 && !active() }
 	dot := func() theme.Status {
-		if !online(n) || label() != 0 {
+		if !online(n) {
 			return 0
 		}
-		if st := status.Get(); st != 0 {
-			return st
-		}
-		if r.toggle && !r.open {
-			switch {
-			case r.kids.Waiting > 0:
-				return theme.Waiting
-			case r.kids.Running > 0:
-				return theme.Working
+		if priority := r.kids.Priority(); !r.open && priority != model.AggNone {
+			if priority == model.AggUnseen && (status.Get() == theme.Working || status.Get() == theme.ParentHandling) {
+				return status.Get()
 			}
+			return aggregates[priority].status
 		}
-		return 0
+		if label() != 0 {
+			return 0
+		}
+		return status.Get()
 	}
 	where := func() string {
 		var parts []string
@@ -210,25 +254,9 @@ func (sb *side) sessionLine(r row, depth int) {
 	shownAtClick := false
 
 	li := ui.Box().Group().Style(rowGroup)
-	// The pointer on a row darkens the rails of its whole tree.
-	warm := s.When(func() bool { return r.tree != nil && sb.warm.Is(r.tree) }, railWarm)
-	if r.tree != nil {
-		li.OnHover(func(on bool) {
-			if on {
-				sb.hot.Set(r.tree)
-			} else if sb.hot.Peek() == r.tree {
-				sb.hot.Set(nil)
-			}
-		})
-	}
+	warm := sb.treeHover(li, r)
 	li.Children(func() {
-		for level := range depth {
-			bottom := float32(0)
-			if r.ends&(1<<level) != 0 {
-				bottom = 6
-			}
-			ui.Box().Style(rail, warm, s.Left(railX(level)-0.5), s.Bottom(bottom))
-		}
+		rails(r, depth, warm)
 		if r.open && r.toggle && int(r.depth) < model.MaxTreeDepth {
 			// From under this row's icon: calc(50% + 10px).
 			ui.Box().Style(rail, warm, s.Left(railX(depth)-0.5), s.Bottom(0), s.Top(func() s.Length {
@@ -335,12 +363,12 @@ func (sb *side) sessionLine(r row, depth int) {
 				if par := se.Info.Peek().GetParent(); r.depth > 0 && par.GetNodeId() != "" && par.GetNodeId() != n.ID {
 					ui.Text(func() string { return "@" + n.Info.Get().GetTitle() }).Style(away)
 				}
-				if r.toggle {
+				if r.kids.Total > 0 {
 					look := kidsShut
 					switch {
 					case r.open:
 						look = kidsOpen
-					case r.kids.Waiting > 0:
+					case r.kids.Waiting+r.kids.Failed > 0:
 						look = kidsWaiting
 					}
 					ui.Text(strconv.Itoa(r.kids.Total)).Style(look)
@@ -477,8 +505,14 @@ func (sb *side) sessionHint(r row, status *ui.Memo[theme.Status]) {
 		if k.Waiting > 0 {
 			text += fmt.Sprintf(" · %d 个待处理", k.Waiting)
 		}
+		if k.Failed > 0 {
+			text += fmt.Sprintf(" · %d 个失败", k.Failed)
+		}
 		if k.Running > 0 {
 			text += fmt.Sprintf(" · %d 个运行中", k.Running)
+		}
+		if k.Unread > 0 {
+			text += fmt.Sprintf(" · %d 个未读", k.Unread)
 		}
 		ui.Text(text).Style(muted)
 	}

@@ -67,6 +67,8 @@ const (
 	sessionRow
 	terminalRow
 	moreRow
+	// childPage reveals another page of a parent or resets its limit.
+	childPage
 	// addRow adds a workspace to an online machine that has none.
 	addRow
 	// noteRow tells why a machine is connecting or offline.
@@ -99,20 +101,22 @@ func (f *flat) section() {
 	}
 }
 
+func railEnds(lasts []bool, open bool) uint8 {
+	var ends uint8
+	for level := range min(len(lasts), model.MaxTreeDepth) {
+		if !open && !slices.Contains(lasts[level:], false) {
+			ends |= 1 << level
+		}
+	}
+	return ends
+}
+
 // tree adds a session and, open, its children however deep, as the web's
 // SessionTree; lasts says, for each level above, whether the row is in the
 // last child of it.
 func (f *flat) tree(t model.TreeNode, depth int, place bool, lasts []bool, root *state.Session) {
-	var ends uint8
-	for level := range min(depth, model.MaxTreeDepth) {
-		if !t.Open && !slices.Contains(lasts[level:], false) {
-			ends |= 1 << level
-		}
-	}
-	r := row{kind: sessionRow, node: f.nodes[t.Placed.S.Key.Node], session: t.Placed.S, depth: uint8(depth), ends: ends, place: place && depth == 0, open: t.Open}
-	if len(t.Children) > 0 {
-		r.kids, r.toggle = t.Stats, t.Stats.Total > 0
-	}
+	r := row{kind: sessionRow, node: f.nodes[t.Placed.S.Key.Node], session: t.Placed.S, depth: uint8(depth), ends: railEnds(lasts, t.Open), place: place && depth == 0, open: t.Open}
+	r.kids, r.toggle = t.Stats, len(t.Children) > 0
 	if depth == 0 && t.Open {
 		root = t.Placed.S
 	}
@@ -120,7 +124,11 @@ func (f *flat) tree(t model.TreeNode, depth int, place bool, lasts []bool, root 
 	f.add(r)
 	if t.Open {
 		for i, c := range t.Children {
-			f.tree(c, depth+1, false, append(slices.Clip(lasts), i == len(t.Children)-1), root)
+			f.tree(c, depth+1, false, append(slices.Clip(lasts), !t.Paged && i == len(t.Children)-1), root)
+		}
+		if t.Paged {
+			f.add(row{kind: childPage, session: t.Placed.S, tree: root, depth: uint8(depth + 1),
+				ends: railEnds(append(lasts, true), false), hidden: t.HiddenCount})
 		}
 	}
 }
@@ -148,7 +156,7 @@ func (f *flat) roots(roots []model.TreeNode, key string, more bool, total, hidde
 	for _, t := range roots {
 		f.tree(t, 0, false, nil, nil)
 	}
-	if total > model.Shown {
+	if hidden > 0 || more && total > model.Shown {
 		f.add(row{kind: moreRow, key: key, more: more, hidden: hidden})
 	}
 }
@@ -160,7 +168,7 @@ func (sb *side) rows() []row {
 	view := sb.view.State()
 	md := model.Build(model.Input{
 		Nodes: model.Snapshot(nodes), Sort: sb.set.SessionSort.Get(), Group: sb.set.SidebarGroup.Get(),
-		HideChildren: sb.set.HideChildSessions.Get(), View: view, Focused: sb.focused.Get(),
+		HideChildren: sb.set.HideChildSessions.Get(), ChildLimit: sb.set.SidebarShowChildren.Get(), View: view, Focused: sb.focused.Get(),
 		IsUnread: func(p model.Placed) bool { return sb.seen.Unseen(p.S) }, Now: sb.c.Now(),
 	})
 	f := &flat{nodes: map[string]*state.Node{}}
@@ -256,7 +264,7 @@ func (sb *side) list() {
 	// list as a group, into a layer as large as it, for which a window drawn
 	// on the CPU keeps a scratch image as large.
 	shut := func() bool { return sb.view.State().ListShut }
-	ui.List(rows, func(r row) row { return r }, func(r row, _ ui.ListRow) {
+	list := ui.List(rows, func(r row) row { return r }, func(r row, _ ui.ListRow) {
 		ui.Column().Style(s.Padding(r.top, 0, 0, 0)).Children(func() {
 			switch r.kind {
 			case pinnedHead:
@@ -271,6 +279,8 @@ func (sb *side) list() {
 				sb.sessionRow(r)
 			case terminalRow:
 				sb.terminalRow(r)
+			case childPage:
+				sb.childPage(r)
 			case moreRow:
 				sb.moreRow(r)
 			case addRow:
@@ -290,7 +300,24 @@ func (sb *side) list() {
 				ui.Text(text).Style(emptyNote)
 			}
 		})
-	}).Label("会话").EstimatedRowHeight(32).RowStyle(rowBox).Style(listBox, s.Invisible(shut))
+	}).EstimatedRowHeight(32).RowStyle(rowBox)
+	list.Label("会话").Style(listBox, s.Invisible(shut))
+
+	// Wait for the session to arrive on a deep link. Reordering the list
+	// while reading elsewhere must not pull it back to the current row.
+	type target struct {
+		key   state.SessionKey
+		index int
+	}
+	ui.WatchFunc(func() target {
+		key := sb.focused.Get()
+		i := slices.IndexFunc(rows.Get(), func(r row) bool { return r.kind == sessionRow && r.session.Key == key })
+		return target{key, i}
+	}, func(t, _ target) {
+		if t.index >= 0 {
+			list.ScrollTo(t.index, 0)
+		}
+	}, func(a, b target) bool { return a.key == b.key && (a.index >= 0) == (b.index >= 0) })
 }
 
 func online(n *state.Node) bool { return n.Info.Get().GetState() == hubv1.NodeState_NODE_STATE_ONLINE }
@@ -399,6 +426,7 @@ var aggregates = map[model.AggregateStatus]struct {
 	title  string
 }{
 	model.AggAttention: {theme.Waiting, "有待处理会话"},
+	model.AggFailed:    {theme.Failed, "有失败会话"},
 	model.AggWorking:   {theme.Working, "有运行中会话"},
 	model.AggUnseen:    {theme.Completed, "有未看已完成会话"},
 }

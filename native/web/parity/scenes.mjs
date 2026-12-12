@@ -373,11 +373,18 @@ export default [
     web: async (w, { wide }) => {
       await w.home();
       if (!wide) await w.page.getByRole("button", { name: "Toggle Sidebar" }).click();
+      // The pending sessions push the second workspace below the fold.
+      await w.see("置顶的会话");
+      await w.page.mouse.move(110, 475);
+      await w.page.mouse.wheel(0, 700);
       await w.see("委派的父会话");
     },
     native: async (n, { wide }) => {
       await n.home();
       if (!wide) await n.click("显示侧栏");
+      await n.see("置顶的会话");
+      await n.page.mouse.move(110, 475);
+      await n.page.mouse.wheel(0, 700);
       await n.see("委派的父会话");
     },
   },
@@ -1353,6 +1360,10 @@ export default [
       await w.page.getByRole("button", { name: "筛选与分组" }).click();
       await w.page.getByRole("menuitemcheckbox", { name: "已归档" }).click();
       await w.page.keyboard.press("Escape");
+      // The pending sessions push the second workspace below the fold.
+      await w.see("置顶的会话");
+      await w.page.mouse.move(110, 475);
+      await w.page.mouse.wheel(0, 700);
       await w.see("已归档的会话");
     },
     native: async (n, { wide }) => {
@@ -1361,6 +1372,9 @@ export default [
       await n.click("筛选与分组");
       await n.click("已归档");
       await n.page.keyboard.press("Escape");
+      await n.see("置顶的会话");
+      await n.page.mouse.move(110, 475);
+      await n.page.mouse.wheel(0, 700);
       await n.see("已归档的会话");
     },
   },

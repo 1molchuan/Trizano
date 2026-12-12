@@ -20,11 +20,12 @@ export interface SidebarSettings {
   sessionSort: SessionSort;
   sidebarGroup: SidebarGroup;
   hideChildSessions: boolean;
+  sidebarShowChildren: DeviceSettings["sidebarShowChildren"];
 }
 
 export type SidebarViewState = Pick<
   SidebarView,
-  "folded" | "more" | "expandedParents" | "nodeFolded" | "listShut" | "hiddenStatuses" | "hiddenAgents" | "hiddenNodes" | "showArchived"
+  "folded" | "more" | "expandedParents" | "extraChildren" | "nodeFolded" | "listShut" | "hiddenStatuses" | "hiddenAgents" | "hiddenNodes" | "showArchived"
 >;
 
 export interface FocusedSession {
@@ -102,7 +103,7 @@ const STATUS_GROUPS: readonly { id: StatusCat; label: string }[] = [
   { id: "idle", label: "空闲" },
 ];
 
-/** A workspace lists this many top-level sessions until 显示更多 is clicked. */
+/** Keep the first six roots before any important exceptions. */
 export const SHOWN = 6;
 /** Deepest indent of a delegated child; deeper descendants still show, at this indent. */
 export const MAX_TREE_DEPTH = 3;
@@ -165,6 +166,16 @@ export interface ChildStats {
   total: number;
   running: number;
   waiting: number;
+  failed: number;
+  unread: number;
+}
+
+/** The dot for descendants hidden behind a session. */
+export function childPriority(stats: ChildStats) {
+  if (stats.waiting) return "waiting";
+  if (stats.failed) return "failed";
+  if (stats.running) return "working";
+  if (stats.unread) return "completed";
 }
 
 /** The sidebar's status buckets, for its filter and its status grouping. */
@@ -195,21 +206,49 @@ export interface TreeNode {
   placed: Placed;
   /** Its listed children, in order; none when child sessions are hidden or the list is flat. */
   children: TreeNode[];
+  hiddenCount: number;
+  /** Keep the collapse action after the last page. */
+  paged: boolean;
   /** Counts over every descendant in children, however deep. */
   stats: ChildStats;
   /** The children show under it. */
   open: boolean;
 }
 
+/** Keep a whole branch reachable when a session in it needs attention. */
+function important(t: TreeNode, index: DelegationIndex, isUnread: SidebarInput["isUnread"]) {
+  const { nodeId, session } = t.placed;
+  return index.focusPath.has(sessionKey(nodeId, session.name)) || childPriority(t.stats) !== undefined ||
+    session.attention || session.state === SessionState.RUNNING || session.state === SessionState.FAILED || isUnread(nodeId, session);
+}
+
 /**
  * The tree under a session: children open on their own while any descendant
  * runs or waits, until opened or shut by hand. flat lists it alone.
  */
-export function treeOf(placed: Placed, index: DelegationIndex, expanded: Record<string, boolean>, flat: boolean): TreeNode {
+export function treeOf(placed: Placed, index: DelegationIndex, input: SidebarInput, flat: boolean): TreeNode {
   const key = sessionKey(placed.nodeId, placed.session.name);
-  const children = flat ? [] : (index.childrenByParent.get(key) ?? []).map((c) => treeOf(c, index, expanded, false));
-  const stats = subtreeStats(key, index);
-  return { placed, children, stats, open: children.length > 0 && (expanded[key] ?? (stats.running > 0 || stats.waiting > 0)) };
+  const stats = subtreeStats(key, index, input.isUnread);
+  const children: TreeNode[] = [];
+  const limit = input.settings.sidebarShowChildren;
+  const extra = input.view.extraChildren[key] ?? 0;
+  let ordinary = 0;
+  let hiddenCount = 0;
+  for (const c of flat ? [] : index.childrenByParent.get(key) ?? []) {
+    const child = treeOf(c, index, input, false);
+    if (limit > 0 && !important(child, index, input.isUnread)) {
+      ordinary++;
+      if (ordinary > limit + extra) {
+        hiddenCount++;
+        continue;
+      }
+    }
+    children.push(child);
+  }
+  const focusedBelow = index.focusPath.has(key) &&
+    (placed.nodeId !== input.focused?.nodeId || placed.session.name !== input.focused.sessionName);
+  const open = input.view.expandedParents[key] ?? (stats.running > 0 || stats.waiting > 0 || focusedBelow);
+  return { placed, children, stats, hiddenCount, paged: ordinary > limit, open: children.length > 0 && open };
 }
 
 export interface DelegationIndex {
@@ -217,6 +256,7 @@ export interface DelegationIndex {
   childrenByParent: Map<string, Placed[]>;
   /** Keys ("nodeId/sessions/id") of unpinned sessions nested under an existing listed parent. */
   nested: Set<string>;
+  focusPath: Set<string>;
 }
 
 /**
@@ -227,7 +267,6 @@ export interface DelegationIndex {
 export function buildDelegationIndex(
   nodes: Record<string, NodeData>,
   nodeOrder: string[],
-  sort: SessionSort,
 ): DelegationIndex {
   const all = allSessions(nodes, nodeOrder);
   const byKey = new Map<string, Placed>();
@@ -252,8 +291,8 @@ export function buildDelegationIndex(
     childrenByParent.set(pKey, list);
     nested.add(selfKey);
   }
-  for (const list of childrenByParent.values()) sortPlaced(list, sort);
-  return { childrenByParent, nested };
+  for (const list of childrenByParent.values()) sortPlaced(list, "created");
+  return { childrenByParent, nested, focusPath: new Set() };
 }
 
 function wouldCycle(childKey: string, startParentKey: string, byKey: Map<string, Placed>): boolean {
@@ -267,23 +306,27 @@ function wouldCycle(childKey: string, startParentKey: string, byKey: Map<string,
   return false;
 }
 
-/** Aggregates total, running, and waiting counts across the whole descendant subtree, however deep. */
-export function subtreeStats(parentKey: string, index: DelegationIndex): ChildStats {
-  const kids = index.childrenByParent.get(parentKey);
-  if (!kids || kids.length === 0) return { total: 0, running: 0, waiting: 0 };
+/** Aggregates counts by status across the whole descendant subtree, however deep. */
+export function subtreeStats(parentKey: string, index: DelegationIndex, isUnread: SidebarInput["isUnread"]): ChildStats {
   let total = 0;
   let running = 0;
   let waiting = 0;
-  for (const k of kids) {
+  let failed = 0;
+  let unread = 0;
+  for (const k of index.childrenByParent.get(parentKey) ?? []) {
     total += 1;
     if (k.session.attention) waiting += 1;
     else if (k.session.state === SessionState.RUNNING) running += 1;
-    const sub = subtreeStats(sessionKey(k.nodeId, k.session.name), index);
+    else if (k.session.state === SessionState.FAILED) failed += 1;
+    else if (isUnread(k.nodeId, k.session)) unread += 1;
+    const sub = subtreeStats(sessionKey(k.nodeId, k.session.name), index, isUnread);
+    failed += sub.failed;
+    unread += sub.unread;
     total += sub.total;
     running += sub.running;
     waiting += sub.waiting;
   }
-  return { total, running, waiting };
+  return { total, running, waiting, failed, unread };
 }
 
 export type AggregateStatus = "attention" | "working" | "unseen";
@@ -367,14 +410,26 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
   const hiddenAgents = new Set(view.hiddenAgents);
   const narrowing = hiddenStatuses.size > 0 || hiddenAgents.size > 0;
   const visibleNodes = nodeOrder.filter((id) => !hiddenNodes.has(id));
-  const delegation = buildDelegationIndex(nodes, visibleNodes, sort);
+  const delegation = buildDelegationIndex(nodes, visibleNodes);
+  if (focused) {
+    let { nodeId, sessionName } = focused;
+    let key = sessionKey(nodeId, sessionName);
+    delegation.focusPath.add(key);
+    while (delegation.nested.has(key)) {
+      const parent = nodes[nodeId]!.sessions[sessionName]!.parent!;
+      nodeId = parent.nodeId || nodeId;
+      sessionName = parent.session;
+      key = sessionKey(nodeId, sessionName);
+      delegation.focusPath.add(key);
+    }
+  }
 
   const passes = (p: Placed): boolean => {
     if (!view.showArchived && !listed(p.session)) return false;
-    if (hideChildSessions && delegation.nested.has(sessionKey(p.nodeId, p.session.name))) return false;
     if (hiddenAgents.size > 0 && hiddenAgents.has(p.session.agent)) return false;
-    if (hiddenStatuses.size > 0 && hiddenStatuses.has(statusCat(p.nodeId, p.session, nodes, isUnread))) return false;
-    return true;
+    const status = statusCat(p.nodeId, p.session, nodes, isUnread);
+    if (hideChildSessions && delegation.nested.has(sessionKey(p.nodeId, p.session.name)) && !(grouping === "status" && status === "attn")) return false;
+    return !hiddenStatuses.has(status);
   };
 
   const allPassing: Placed[] = visibleNodes.flatMap((nodeId) =>
@@ -384,7 +439,9 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
   );
 
   const flat = narrowing || hideChildSessions || grouping === "status";
-  const makeTree = (p: Placed) => treeOf(p, delegation, view.expandedParents, flat);
+  const makeTree = (p: Placed) => treeOf(p, delegation, input, flat);
+  const visibleRoots = (sorted: Placed[], more: boolean) =>
+    sorted.map(makeTree).filter((t, i) => more || i < SHOWN || important(t, delegation, isUnread));
   const pinned = sortPlaced(allPassing.filter((p) => p.session.pinned), sort).map(makeTree);
   const unpinned = allPassing.filter((p) => !p.session.pinned);
 
@@ -420,7 +477,7 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
       const key = folderKey(nodeId, wsKey);
       const folded = Boolean(view.folded[key]);
       const more = Boolean(view.more[key]);
-      const shown = (more ? sorted : sorted.slice(0, SHOWN)).map(makeTree);
+      const shown = visibleRoots(sorted, more);
       const allInFolder = flat ? sorted : collectSubtreePlaced(sorted, delegation);
       allPlaced.push(...allInFolder);
       const focusedPlaced =
@@ -438,9 +495,7 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
         roots: shown,
         hiddenCount: sorted.length - shown.length,
         totalCount: sorted.length,
-        focusedRow: focusedPlaced
-          ? { placed: focusedPlaced, children: [], stats: { total: 0, running: 0, waiting: 0 }, open: false }
-          : undefined,
+        focusedRow: focusedPlaced ? treeOf(focusedPlaced, delegation, input, true) : undefined,
         aggregate: folded && online ? aggregateStatus(allInFolder.filter((p) => listed(p.session)), isUnread) : undefined,
       };
     };
@@ -489,7 +544,7 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
     const folded = view.folded[key] ?? defaultFolded;
     const more = Boolean(view.more[key]);
     const sorted = sortPlaced(list, sort);
-    const shown = (more ? sorted : sorted.slice(0, SHOWN)).map(makeTree);
+    const shown = visibleRoots(sorted, more);
     return { id, key, label, folded, more, roots: shown, hiddenCount: sorted.length - shown.length, totalCount: sorted.length };
   };
 

@@ -106,6 +106,7 @@ var Entries = []Entry{
 	{"sidebar-group", "侧栏分组", "general", []string{"侧栏", "分组", "机器", "工作区", "时间", "状态"}},
 	{"session-sort", "会话排序", "general", []string{"侧栏", "排序", "最近活动", "创建时间"}},
 	{"hide-child-sessions", "隐藏子会话", "general", []string{"侧栏", "子会话", "委派"}},
+	{"sidebar-show-children", "展开的父会话先显示几个子会话", "general", []string{"侧栏", "显示", "子会话", "委派"}},
 	{"sidebar-show-time", "显示时间", "general", []string{"侧栏", "显示", "时间"}},
 	{"sidebar-show-workspace", "显示工作区", "general", []string{"侧栏", "显示", "工作区"}},
 	{"sidebar-show-machine", "显示机器", "general", []string{"侧栏", "显示", "机器"}},

@@ -110,12 +110,23 @@ func TestNestsSameNodeAndCrossNodeDelegatedChildrenUnderTheirParentWhileLiftingP
 		node("vps", []string{"workspaces/w2"},
 			session("vps", "remoteChild", "workspaces/w2", 7, parent("mac", "parent", 1), attention)),
 	}
-	index := BuildDelegationIndex(nodes, settings.SortActivity)
-	equal(t, placedIDs(index.ChildrenByParent[key("mac", "parent")]), []string{"localChild", "remoteChild"})
+	index := BuildDelegationIndex(nodes)
+	equal(t, placedIDs(index.ChildrenByParent[key("mac", "parent")]), []string{"remoteChild", "localChild"})
 	if index.Nested[key("mac", "pinnedChild")] {
 		t.Fatal("a pinned child is nested")
 	}
-	equal(t, SubtreeStats(key("mac", "parent"), index), ChildStats{Total: 2, Running: 1, Waiting: 1})
+	equal(t, SubtreeStats(key("mac", "parent"), index, neverUnread), ChildStats{Total: 2, Running: 1, Waiting: 1})
+}
+
+func TestChildrenStayNewestCreatedFirst(t *testing.T) {
+	in := input(node("mac", []string{"workspaces/w"},
+		session("mac", "parent", "workspaces/w", 10),
+		session("mac", "older", "workspaces/w", 9, parent("", "parent", 0), withState(running)),
+		session("mac", "newer", "workspaces/w", 7, parent("", "parent", 0)),
+		session("mac", "other", "workspaces/w", 6)))
+	equal(t, placedIDs(Order(in)), []string{"parent", "newer", "older", "other"})
+	in.Sort = settings.SortCreated
+	equal(t, placedIDs(Order(in)), []string{"other", "parent", "newer", "older"})
 }
 
 func TestWalksUnpinnedChildrenNestedUnderAPinnedParent(t *testing.T) {
@@ -141,9 +152,9 @@ func TestKeepsDelegatedDescendantsDeeperThanTheIndentCap(t *testing.T) {
 		want = append(want, fmt.Sprintf("d%d", i))
 	}
 	deep := node("mac", []string{"workspaces/w1"}, chain...)
-	index := BuildDelegationIndex([]NodeData{deep}, settings.SortActivity)
+	index := BuildDelegationIndex([]NodeData{deep})
 	// The running leaf at depth 5 opens every parent above it and counts towards the root.
-	equal(t, SubtreeStats(key("mac", "d0"), index), ChildStats{Total: MaxTreeDepth + 2, Running: 1})
+	equal(t, SubtreeStats(key("mac", "d0"), index, neverUnread), ChildStats{Total: MaxTreeDepth + 2, Running: 1})
 	equal(t, placedIDs(Order(input(deep))), want)
 }
 
@@ -190,6 +201,90 @@ func TestPicksCollapsedFolderAggregateDotPriority(t *testing.T) {
 	equal(t, Aggregate([]Placed{idle, ask}, isUnread), AggAttention)
 }
 
+func TestHiddenChildrenReportToParentAndAppearWhenAttentionIsNeeded(t *testing.T) {
+	in := input(node("a", []string{"workspaces/w"},
+		session("a", "parent", "workspaces/w", 10),
+		session("a", "ask", "workspaces/w", 9, parent("", "parent", 0), attention),
+		session("a", "error", "workspaces/w", 8, parent("", "ask", 0), withState(failed)),
+		session("a", "busy", "workspaces/w", 7, parent("", "parent", 0), withState(running)),
+		session("a", "new", "workspaces/w", 6, parent("", "ask", 0))))
+	in.HideChildren = true
+	in.IsUnread = func(p Placed) bool { return p.S.Key.Session == "new" }
+	root := Build(in).Body.Machines[0].Folders[0].Roots[0]
+	equal(t, len(root.Children), 0)
+	st := root.Stats
+	equal(t, st, ChildStats{Total: 4, Waiting: 1, Failed: 1, Running: 1, Unread: 1})
+	equal(t, st.Priority(), AggAttention)
+	st.Waiting = 0
+	equal(t, st.Priority(), AggFailed)
+	st.Failed = 0
+	equal(t, st.Priority(), AggWorking)
+	st.Running = 0
+	equal(t, st.Priority(), AggUnseen)
+
+	in.Group = settings.GroupStatus
+	group := Build(in).Body.Groups[0]
+	equal(t, group.Label, "需要处理")
+	equal(t, treeIDs(group.Roots), []string{"ask", "error"})
+}
+
+func TestChildPagesAndOrder(t *testing.T) {
+	// The first orchestrator in the crowd has 28 children, two running and one waiting.
+	list := []Placed{session("mac", "root", "workspaces/w", 90)}
+	for i := range 28 {
+		child := session("mac", fmt.Sprint(i), "workspaces/w", int64(i), parent("", "root", 0))
+		switch i {
+		case 0, 1:
+			child.Info.State = running
+		case 2:
+			child.Info.Attention = true
+		}
+		list = append(list, child)
+	}
+	in := input(node("mac", []string{"workspaces/w"}, list...))
+	view := NewView()
+	root := func() TreeNode {
+		in.View = view.Peek()
+		return Build(in).Body.Machines[0].Folders[0].Roots[0]
+	}
+	in.ChildLimit = 3
+	equal(t, root().HiddenCount, 22)
+	equal(t, placedIDs(Order(in)), []string{"root", "0", "1", "2", "3", "4", "5"})
+	view.ShowChildren(list[0].S.Key, true)
+	equal(t, root().HiddenCount, 2)
+	equal(t, len(Order(in)), 27)
+	view.ShowChildren(list[0].S.Key, true)
+	equal(t, root().HiddenCount, 0)
+	equal(t, root().Paged, true)
+	equal(t, placedIDs(Order(in)), placedIDs(list))
+	view.ShowChildren(list[0].S.Key, false)
+	equal(t, root().HiddenCount, 22)
+	in.ChildLimit = 5
+	equal(t, root().HiddenCount, 20)
+	in.ChildLimit = 0
+	equal(t, root().Paged, false)
+	equal(t, placedIDs(Order(in)), placedIDs(list))
+}
+
+func TestChildLimitKeepsImportantBranchesAtEachLevel(t *testing.T) {
+	list := []Placed{session("a", "root", "workspaces/w", 50)}
+	for _, p := range []string{"root", "root7"} {
+		for i := range 8 {
+			list = append(list, session("a", p+fmt.Sprint(i), "workspaces/w", int64(i), parent("", p, 0)))
+		}
+	}
+	list[5].Info.State = failed
+	list = append(list, session("a", "wait", "workspaces/w", 8, parent("", "root5", 0), attention))
+	in := input(node("a", []string{"workspaces/w"}, list...))
+	in.ChildLimit = 3
+	in.Focused = key("a", "root77")
+	in.IsUnread = func(p Placed) bool { return p.S.Key.Session == "root6" }
+	equal(t, placedIDs(Order(in)), []string{"root", "root0", "root1", "root2", "root4", "root5", "wait", "root6", "root7", "root70", "root71", "root72", "root77"})
+	root := Build(in).Body.Machines[0].Folders[0].Roots[0]
+	equal(t, root.HiddenCount, 1)
+	equal(t, root.Children[6].HiddenCount, 4)
+}
+
 func TestMachineKeepsNestedChildrenOutOfRootsCapsAtSixAndListsAllWhenMoreIsOpen(t *testing.T) {
 	var ss []Placed
 	for i := 0; i < 8; i++ {
@@ -209,6 +304,30 @@ func TestMachineKeepsNestedChildrenOutOfRootsCapsAtSixAndListsAllWhenMoreIsOpen(
 	expanded := Build(in).Body.Machines[0].Folders[0]
 	equal(t, treeIDs(expanded.Roots), []string{"r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7"})
 	equal(t, expanded.HiddenCount, 0)
+}
+
+func TestMoreKeepsImportantRootsInOrder(t *testing.T) {
+	var list []Placed
+	for i := range 14 {
+		list = append(list, session("a", fmt.Sprint(i), "workspaces/w", int64(30-i)))
+	}
+	list[6].Info.State = running
+	list[8].Info.Attention = true
+	list[9].Info.State = failed
+	list = append(list, session("a", "child", "workspaces/w", 1, parent("", "12", 0)),
+		session("a", "error", "workspaces/w", 2, parent("", "13", 0), withState(failed)))
+	in := input(node("a", []string{"workspaces/w"}, list...))
+	in.IsUnread = func(p Placed) bool { return p.S.Key.Session == "10" }
+	in.Focused = key("a", "11")
+	folder := Build(in).Body.Machines[0].Folders[0]
+	equal(t, folder.HiddenCount, 2)
+	equal(t, treeIDs(folder.Roots), []string{"0", "1", "2", "3", "4", "5", "6", "8", "9", "10", "11", "13"})
+
+	in.Group = settings.GroupTime
+	in.Focused = key("a", "child")
+	group := Build(in).Body.Groups[0]
+	equal(t, group.HiddenCount, 2)
+	equal(t, placedIDs(Order(in)), []string{"0", "1", "2", "3", "4", "5", "6", "8", "9", "10", "12", "child", "13"})
 }
 
 func TestWorkspaceSuffixesWorkspacesWhoseTitleAppearsOnAnotherListedMachine(t *testing.T) {

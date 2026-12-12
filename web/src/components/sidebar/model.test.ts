@@ -16,6 +16,7 @@ import {
   aggregateStatus,
   buildDelegationIndex,
   buildSidebar,
+  childPriority,
   sidebarOrder,
   splitCandidates,
   subtreeStats,
@@ -24,6 +25,7 @@ import {
   type SidebarViewState,
   type TreeNode,
 } from "./model";
+import { sidebarView, useSidebarView } from "./view";
 
 function session(id: string, workspace: string, updated: number, more: MessageInitShape<typeof SessionSchema> = {}): Session {
   return create(SessionSchema, {
@@ -53,11 +55,12 @@ function node(id: string, workspaces: string[], sessions: Session[]): NodeData {
   };
 }
 
-const defaultSettings: SidebarSettings = { sessionSort: "activity", sidebarGroup: "machine", hideChildSessions: false };
+const defaultSettings: SidebarSettings = { sessionSort: "activity", sidebarGroup: "machine", hideChildSessions: false, sidebarShowChildren: 5 };
 const emptyView: SidebarViewState = {
   folded: {},
   more: {},
   expandedParents: {},
+  extraChildren: {},
   nodeFolded: {},
   listShut: false,
   hiddenStatuses: [],
@@ -142,10 +145,23 @@ describe("sidebar model", () => {
         session("remoteChild", "workspaces/w2", 7, { parent: { nodeId: "mac", session: "sessions/parent", hopCount: 1 }, attention: true }),
       ]),
     };
-    const index = buildDelegationIndex(treeNodes, ["mac", "vps"], "activity");
-    expect(ids(index.childrenByParent.get("mac/sessions/parent") ?? [])).toEqual(["localChild", "remoteChild"]);
+    const index = buildDelegationIndex(treeNodes, ["mac", "vps"]);
+    expect(ids(index.childrenByParent.get("mac/sessions/parent") ?? [])).toEqual(["remoteChild", "localChild"]);
     expect(index.nested.has("mac/sessions/pinnedChild")).toBe(false);
-    expect(subtreeStats("mac/sessions/parent", index)).toEqual({ total: 2, running: 1, waiting: 1 });
+    expect(subtreeStats("mac/sessions/parent", index, neverUnread)).toEqual({ failed: 0, unread: 0, total: 2, running: 1, waiting: 1 });
+  });
+
+  it("keeps children newest created first under either top-level sort", () => {
+    const parent = { session: "sessions/parent" };
+    const mac = node("mac", ["workspaces/w"], [
+      session("parent", "workspaces/w", 10),
+      session("older", "workspaces/w", 9, { parent, state: SessionState.RUNNING }),
+      session("newer", "workspaces/w", 7, { parent }),
+      session("other", "workspaces/w", 6),
+    ]);
+    const input = { nodes: { mac }, nodeOrder: ["mac"] };
+    expect(orderOf(input)).toEqual(["parent", "newer", "older", "other"]);
+    expect(orderOf({ ...input, settings: { sessionSort: "created" } })).toEqual(["other", "parent", "newer", "older"]);
   });
 
   it("walks unpinned children nested under a pinned parent", () => {
@@ -172,9 +188,9 @@ describe("sidebar model", () => {
       }),
     );
     const deep = { mac: node("mac", ["workspaces/w1"], chain) };
-    const index = buildDelegationIndex(deep, ["mac"], "activity");
+    const index = buildDelegationIndex(deep, ["mac"]);
     // The running leaf at depth 5 opens every parent above it and counts towards the root.
-    expect(subtreeStats("mac/sessions/d0", index)).toEqual({ total: MAX_TREE_DEPTH + 2, running: 1, waiting: 0 });
+    expect(subtreeStats("mac/sessions/d0", index, neverUnread)).toEqual({ failed: 0, unread: 0, total: MAX_TREE_DEPTH + 2, running: 1, waiting: 0 });
     expect(orderOf({ nodes: deep, nodeOrder: ["mac"] })).toEqual(chain.map((s) => s.title));
   });
 
@@ -218,6 +234,97 @@ describe("sidebar model", () => {
     expect(aggregateStatus([idle, attention], isUnread)).toBe("attention");
   });
 
+  it("reports hidden descendants on the parent and lists those needing attention", () => {
+    const parent = { session: "sessions/parent" };
+    const ask = { session: "sessions/ask" };
+    const a = node("a", ["workspaces/w"], [
+      session("parent", "workspaces/w", 10),
+      session("ask", "workspaces/w", 9, { parent, attention: true }),
+      session("error", "workspaces/w", 8, { parent: ask, state: SessionState.FAILED }),
+      session("busy", "workspaces/w", 7, { parent, state: SessionState.RUNNING }),
+      session("new", "workspaces/w", 6, { parent: ask }),
+    ]);
+    const input = {
+      nodes: { a }, nodeOrder: ["a"], settings: { hideChildSessions: true },
+      isUnread: (_: string, s: Session) => s.title === "new",
+    };
+    const { body } = sidebar(input);
+    if (body.kind !== "machine") throw new Error(body.kind);
+    const root = body.nodes[0]!.folders[0]!.roots[0]!;
+    expect(root.children).toHaveLength(0);
+    const stats = { ...root.stats };
+    expect(stats).toEqual({ total: 4, waiting: 1, failed: 1, running: 1, unread: 1 });
+    expect(childPriority(stats)).toBe("waiting");
+    stats.waiting = 0;
+    expect(childPriority(stats)).toBe("failed");
+    stats.failed = 0;
+    expect(childPriority(stats)).toBe("working");
+    stats.running = 0;
+    expect(childPriority(stats)).toBe("completed");
+
+    const status = sidebar({ ...input, settings: { ...input.settings, sidebarGroup: "status" } }).body;
+    if (status.kind !== "status") throw new Error(status.kind);
+    expect(status.groups[0]!.label).toBe("需要处理");
+    expect(treeIds(status.groups[0]!.roots)).toEqual(["ask", "error"]);
+  });
+
+  it("pages the crowd's 28 children by 20 and walks just the visible rows", () => {
+    const children = Array.from({ length: 28 }, (_, i) =>
+      session(String(i), "workspaces/w", i, {
+        parent: { session: "sessions/root" },
+        state: i < 2 ? SessionState.RUNNING : SessionState.IDLE,
+        attention: i === 2,
+      }),
+    );
+    const list = [session("root", "workspaces/w", 90), ...children];
+    const nodes = { mac: node("mac", ["workspaces/w"], list) };
+    const input = (sidebarShowChildren: 3 | 5 | 0) => ({
+      nodes, nodeOrder: ["mac"], settings: { sidebarShowChildren }, view: useSidebarView.getState(),
+    });
+    const root = (limit: 3 | 5 | 0) => {
+      const { body } = sidebar(input(limit));
+      if (body.kind !== "machine") throw new Error(body.kind);
+      return body.nodes[0]!.folders[0]!.roots[0]!;
+    };
+    expect(root(3).hiddenCount).toBe(22);
+    expect(orderOf(input(3))).toEqual(["root", "0", "1", "2", "3", "4", "5"]);
+    sidebarView.showChildren("mac/sessions/root", true);
+    expect(root(3).hiddenCount).toBe(2);
+    expect(orderOf(input(3))).toHaveLength(27);
+    sidebarView.showChildren("mac/sessions/root", true);
+    expect(root(3)).toMatchObject({ hiddenCount: 0, paged: true });
+    expect(orderOf(input(3))).toEqual(list.map((s) => s.title));
+    sidebarView.showChildren("mac/sessions/root", false);
+    expect(root(3).hiddenCount).toBe(22);
+    expect(root(5).hiddenCount).toBe(20);
+    expect(root(0).paged).toBe(false);
+    expect(orderOf(input(0))).toEqual(list.map((s) => s.title));
+  });
+
+  it("keeps important branches at each level including the focused path", () => {
+    const list = [session("root", "workspaces/w", 50)];
+    for (const p of ["root", "root7"]) {
+      for (let i = 0; i < 8; i++) {
+        list.push(session(p + i, "workspaces/w", i, { parent: { session: "sessions/" + p } }));
+      }
+    }
+    list[5]!.state = SessionState.FAILED;
+    list.push(session("wait", "workspaces/w", 8, { parent: { session: "sessions/root5" }, attention: true }));
+    const input = {
+      nodes: { a: node("a", ["workspaces/w"], list) },
+      nodeOrder: ["a"],
+      focused: { nodeId: "a", sessionName: "sessions/root77" },
+      settings: { sidebarShowChildren: 3 as const },
+      isUnread: (_: string, s: Session) => s.title === "root6",
+    };
+    expect(orderOf(input)).toEqual(["root", "root0", "root1", "root2", "root4", "root5", "wait", "root6", "root7", "root70", "root71", "root72", "root77"]);
+    const { body } = sidebar(input);
+    if (body.kind !== "machine") throw new Error(body.kind);
+    const root = body.nodes[0]!.folders[0]!.roots[0]!;
+    expect(root.hiddenCount).toBe(1);
+    expect(root.children[6]!.hiddenCount).toBe(4);
+  });
+
   it("machine: keeps nested children out of roots, caps at six with hidden count, and lists all when more is open", () => {
     const many = {
       a: node("a", ["workspaces/w1"], [
@@ -237,6 +344,36 @@ describe("sidebar model", () => {
     if (expanded.body.kind !== "machine") return;
     expect(treeIds(expanded.body.nodes[0]!.folders[0]!.roots)).toEqual(["r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7"]);
     expect(expanded.body.nodes[0]!.folders[0]!.hiddenCount).toBe(0);
+  });
+
+  it("keeps important roots past six in order and counts only hidden rows", () => {
+    const list = Array.from({ length: 14 }, (_, i) => session(String(i), "workspaces/w", 30 - i));
+    list[6]!.state = SessionState.RUNNING;
+    list[8]!.attention = true;
+    list[9]!.state = SessionState.FAILED;
+    list.push(
+      session("child", "workspaces/w", 1, { parent: { session: "sessions/12" } }),
+      session("error", "workspaces/w", 2, { parent: { session: "sessions/13" }, state: SessionState.FAILED }),
+    );
+    const input = {
+      nodes: { a: node("a", ["workspaces/w"], list) },
+      nodeOrder: ["a"],
+      isUnread: (_: string, s: Session) => s.title === "10",
+    };
+    const { body } = sidebar({ ...input, focused: { nodeId: "a", sessionName: "sessions/11" } });
+    if (body.kind !== "machine") throw new Error(body.kind);
+    const folder = body.nodes[0]!.folders[0]!;
+    expect(folder.hiddenCount).toBe(2);
+    expect(treeIds(folder.roots)).toEqual(["0", "1", "2", "3", "4", "5", "6", "8", "9", "10", "11", "13"]);
+
+    const time = {
+      ...input, settings: { sidebarGroup: "time" as const },
+      focused: { nodeId: "a", sessionName: "sessions/child" },
+    };
+    const groups = sidebar(time).body;
+    if (groups.kind !== "time") throw new Error(groups.kind);
+    expect(groups.groups[0]!.hiddenCount).toBe(2);
+    expect(orderOf(time)).toEqual(["0", "1", "2", "3", "4", "5", "6", "8", "9", "10", "12", "child", "13"]);
   });
 
   it("workspace: suffixes workspaces whose title appears on another listed machine, leaving unique titles bare", () => {
