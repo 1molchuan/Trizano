@@ -202,6 +202,15 @@ func (p *page) agentRow(n *state.Node, id string) {
 		toggle:  true,
 		control: func() { toggle(p.shell, on, "启用 "+ui.Untrack(agent).GetTitle()) },
 		under: func() {
+			if id == "zcode" {
+				ui.Column().Style(advancedBox, theme.TextXS).Children(func() {
+					ui.Text("先安装 ZCode 桌面版和 Node.js 22+，再运行下方命令安装第三方桥接。")
+					ui.Text("william0wang/zcode-acp").Style(linkWords).OnClick(func() {
+						p.c.OpenURL("https://github.com/william0wang/zcode-acp")
+					})
+					p.commandBox("npm i -g zcode-acp-server")
+				})
+			}
 			co := ui.CollapsibleBase(open)
 			co.Trigger.Label("高级").Style(advanced).Children(func() {
 				icon.Of(icon.ChevronRight, 14).Style(s.Rotate(func() float32 {

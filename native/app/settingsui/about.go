@@ -342,11 +342,15 @@ func (p *page) download(derived *ui.Memo[hubupdate.Derived], update func() *hubv
 // manualCommand is the command that upgrades the hub on its machine, to
 // copy (ManualUpgradeCommand).
 func (p *page) manualCommand() {
+	p.commandBox(hubupdate.ManualCommand)
+}
+
+func (p *page) commandBox(command string) {
 	copied, copy := p.copier(copyTime, p.m.Report)
 	ui.Row().Style(manualBox).Children(func() {
-		ui.Text(hubupdate.ManualCommand).Style(manualText)
+		ui.Text(command).Style(manualText).Selectable()
 		ui.Button("").Label(func() string { return pickText(copied(), "已复制", "复制") }).Style(theme.Outline, p.xs()).
-			OnClick(func() { copy(hubupdate.ManualCommand) }).Children(func() {
+			OnClick(func() { copy(command) }).Children(func() {
 			ui.Show(copied, func() { icon.Of(icon.Check, 12) }, func() { icon.Of(icon.Copy, 12) })
 			ui.Text(func() string { return pickText(copied(), "已复制", "复制") })
 		})

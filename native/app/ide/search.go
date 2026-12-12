@@ -375,6 +375,13 @@ func (b *bench) search() {
 			revision.Set(revision.Peek() + 1)
 		}
 	}
+	ui.Watch(b.searchTerm.Get, func(term, _ string) {
+		if term != "" {
+			b.searchTerm.Set("")
+			query.Set(term)
+			triggerNow()
+		}
+	})
 	allCollapsed := func() bool {
 		r := result.Get()
 		return r != nil && len(r.files) > 0 && len(collapsed.Get()) == len(r.files)
@@ -406,6 +413,7 @@ func (b *bench) search() {
 	}, slices.Equal[[]searchRow])
 
 	viewHeader("搜索", func() {
+		viewButton(icon.ListTree, "搜索工作区符号", b.outline.goToWorkspace)
 		ui.Show(func() bool { return query.Get() != "" }, func() { viewButton(icon.RefreshCw, "刷新", triggerNow) })
 		ui.Show(func() bool { r := result.Get(); return r != nil && len(r.files) > 0 }, func() {
 			ui.Show(allCollapsed, func() {

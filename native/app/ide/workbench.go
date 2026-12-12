@@ -120,9 +120,10 @@ type bench struct {
 	// ls is the workspace's language session; panelTab is the bottom
 	// panel's tab shown; pending is a place to put the caret at once its
 	// file shows (language.go).
-	ls       *lsp.Space
-	panelTab *ui.Signal[string]
-	pending  *Location
+	ls         *lsp.Space
+	panelTab   *ui.Signal[string]
+	pending    *Location
+	searchTerm *ui.Signal[string]
 }
 
 var (
@@ -188,6 +189,7 @@ func (w *window) workbench(node, wsName string) {
 			b.lay.Panel.Set(true)
 		},
 	})
+	b.searchTerm = ui.NewSignal("")
 	b.outline = newOutline(b)
 	b.commands = b.commandsOf
 
