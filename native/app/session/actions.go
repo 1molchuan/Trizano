@@ -77,9 +77,9 @@ func Actions(c *ui.Context, key state.SessionKey, o Opts) []Action {
 	out = append(out, Action{ID: "copy-id", Label: "复制会话 ID", Icon: icon.Copy, Run: func() { CopyText(c, key.Session, "已复制会话 ID") }})
 	if root != "" {
 		out = append(out, Action{ID: "copy-path", Label: "复制工作目录", Icon: icon.Folder, Run: func() { CopyText(c, root, "已复制工作目录") }})
-		if canOpenIn(c) {
-			ed := editorOf(h.set.Editor.Peek())
-			out = append(out, Action{ID: "open-in", Label: "在 " + ed.title + " 中打开", Icon: icon.CodeXml, Run: func() { h.openIn(ed, n, root) }})
+		if h.set.CanOpenIn(c) {
+			ed := h.set.PreferredEditor()
+			out = append(out, Action{ID: "open-in", Label: "在 " + ed.Title + " 中打开", Icon: icon.CodeXml, Run: func() { h.openIn(ed, n, root) }})
 		}
 	}
 	if !isDiscussion(info) {

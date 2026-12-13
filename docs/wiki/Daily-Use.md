@@ -109,6 +109,8 @@ Click **IDE ↗** (「IDE ↗」) in the top-right Session header to switch to a
 - Docked agent conversation pane on the right so you can steer the agent while reading code;
 - Layout and editor preferences are editable via the settings dialog or directly in JSON via **Open settings.json** (「打开 settings.json」) (or the command palette).
 
+On desktop, **Open with** (「打开方式」) in the session header lists compatible editors registered to open links on your computer. Pick one to open the session’s working directory and set it as your preferred editor. Return to Trizano after installing an editor to refresh the list. You can also change the preference in **Settings → Editor**. In a browser, choose the editor manually.
+
 #### Send code to an agent in the native IDE
 
 Select code and press `⌘/Ctrl+L` to quote it, or choose **Annotate and add to chat** (「批注并加入对话」) to include a note. In a review diff, quote lines from either side. In **Problems**, choose **Quote diagnostic and request a fix** (「引用诊断并请求修复」) to include the diagnostic, location and document version.

@@ -344,7 +344,7 @@ func (b *bench) keys() {
 	keys.Handle(keys.PaneDiff, func() { l.Open(layout.IDEGit) })
 	keys.Handle(keys.NavBack, func() { b.jump(b.hist.Back(b.wsKey)) })
 	keys.Handle(keys.NavForward, func() { b.jump(b.hist.Forward(b.wsKey)) })
-	ui.Show(func() bool { return session.CanOpenIn(b.c) }, func() {
+	ui.Show(func() bool { return b.set.CanOpenIn(b.c) }, func() {
 		keys.Handle(keys.EditorOpen, func() { session.OpenFile(b.c, b.node, b.ws.Peek().GetPath(), 0, true) })
 	})
 	ui.Show(func() bool { return !l.Panel.Get() }, func() { keys.Handle(keys.TerminalNew, b.newTerminal) })

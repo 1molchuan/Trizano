@@ -398,16 +398,16 @@ func costSection(a at) {
 func environmentSection(a at) {
 	h := a.h
 	c := h.c
-	ed := func() editor { return editorOf(h.set.Editor.Get()) }
+	ed := h.set.PreferredEditor
 	home := func() string { return a.n.Info.Get().GetInfo().GetHomeDir() }
 	entry := h.scripts.Watch(a.key.Node, a.ws.GetName())
 	section("环境", func() bool { return true }, nil, func() {
 		ui.Button("").Label(func() string { return a.n.Info.Get().GetTitle() }).Tooltip(func() string {
-			if canOpenIn(c) {
-				return "在 " + ed().title + " 中打开"
+			if h.set.CanOpenIn(c) {
+				return "在 " + ed().Title + " 中打开"
 			}
 			return ""
-		}).Style(ctxRow, s.When(func() bool { return !canOpenIn(c) }, ctxRowOff)).Disabled(func() bool { return !canOpenIn(c) }).OnClick(func() {
+		}).Style(ctxRow, s.When(func() bool { return !h.set.CanOpenIn(c) }, ctxRowOff)).Disabled(func() bool { return !h.set.CanOpenIn(c) }).OnClick(func() {
 			h.openIn(ed(), a.n, a.ws.GetPath())
 			a.close()
 		}).Children(func() {

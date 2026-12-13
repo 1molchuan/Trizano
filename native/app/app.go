@@ -233,10 +233,11 @@ func View(m *state.App, act state.Actions) {
 	// The files panes and the editor's pool are made before the pages that may
 	// show them, the pool first: the panes follow what it finds on disk.
 	editor.Host(m, act, editor.Hooks{ReloadScripts: func(node, workspace string) { scripts.Of(m).Reload(node, workspace) }, Dirty: unsaved})
+	set := settings.Use()
 	sh.files = filespane.Host(m, act, filespane.Hooks{
 		OpenIn:    func(node, path string, line int, dir bool) { session.OpenFile(c, node, path, line, dir) },
 		Editor:    func() (string, func(float32) ui.Element) { return session.Editor(c) },
-		CanOpenIn: func() bool { return session.CanOpenIn(c) },
+		CanOpenIn: func() bool { return set.CanOpenIn(c) },
 	})
 	sh.browser = browserpane.Host(m, act)
 	reportOpen(m, n)
@@ -246,8 +247,14 @@ func View(m *state.App, act state.Actions) {
 	session.Host(m, act, session.Hooks{
 		// The title's menu shows for the session the route shows, whose
 		// timeline handles the search's command.
-		Search:       func(state.SessionKey) { keys.Run(keys.SessionSearch) },
-		OpenURL:      c.OpenURL,
+		Search: func(state.SessionKey) { keys.Run(keys.SessionSearch) },
+		OpenURL: func(link string) {
+			c.OpenURLThen(link, func(err error) {
+				if err != nil {
+					toast.Show(c, toast.Toast{Title: "无法打开外部编辑器", Description: toast.Message(err), Tone: toast.Error})
+				}
+			})
+		},
 		ShowTerminal: ps.OpenTerminal,
 		OpenFile:     func(key state.SessionKey, path string) { sh.files.Open(key, path, 0) },
 	})

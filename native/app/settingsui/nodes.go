@@ -70,35 +70,28 @@ func (p *page) nodeDefaults(n *state.Node) {
 	})
 }
 
-// editors are the choices of the preferred editor (EDITORS), each with its
-// mark.
-var editors = []struct {
-	value settings.Editor
-	title string
-}{
-	{settings.EditorVSCode, "VS Code"}, {settings.EditorCursor, "Cursor"}, {settings.EditorWindsurf, "Windsurf"},
-	{settings.EditorVSCodeInsiders, "VS Code Insiders"}, {settings.EditorZed, "Zed"},
-}
-
 // loopback are the hosts of a hub on this device (LOOPBACK).
 var loopback = []string{"localhost", "127.0.0.1", "::1"}
 
 func editor(p *page) {
 	set := p.set
-	var opts []choice[settings.Editor]
-	for _, e := range editors {
-		mark := icon.Editors[string(e.value)]
-		opts = append(opts, choice[settings.Editor]{value: e.value, label: e.title, mark: func() {
-			if mark.Image != nil {
-				ui.Image(mark.Image).Style(s.Width(16), s.Height(16), s.NoShrink(true))
-			} else {
-				icon.Of(mark.Icon, 16)
-			}
-		}})
-	}
 	p.section("", "外部编辑器", nil, func() {
 		p.row(row{id: "editor", title: "首选编辑器", desc: "标题栏的“在 … 中打开”、" + keys.Label("mod+o") + " 和各处菜单默认用它。", setting: dev(p, set.Editor),
-			control: func() { selectOf(p.shell, of(set.Editor), opts, "首选编辑器") }})
+			control: func() {
+				ui.Dynamic(func() {
+					editors := set.Editors.Get()
+					if len(editors) == 0 {
+						ui.Text(set.EditorStatus).Style(theme.TextXS, muted)
+						return
+					}
+					var opts []choice[settings.Editor]
+					for _, e := range editors {
+						opts = append(opts, choice[settings.Editor]{value: e.ID, label: e.Title, mark: func() { icon.Editor(string(e.ID), 16) }})
+					}
+					value := bridge(func() settings.Editor { return set.PreferredEditor().ID }, set.Editor.Set)
+					selectOf(p.shell, value, opts, "首选编辑器")
+				})
+			}})
 	})
 	p.section("", "SSH 主机", nil, func() {
 		p.jumpRow("editor-hosts-moved", "按机器设置", "这台设备经哪个 SSH 主机连到每台机器，在「机器与智能体」里，每台机器的卡中。", "editor-hosts")

@@ -55,7 +55,7 @@ func menuRow(label string, ic func(), chose func(), more func()) ui.Element {
 // chevron, the other editors and the workspace's scripts (OpenInButton).
 func openInButton(h *host, key state.SessionKey, n *state.Node, se *state.Session, ws *ui.Memo[*nodev1.Workspace], entry func() scripts.Entry) {
 	info := se.Info.Get
-	ed := func() editor { return editorOf(h.set.Editor.Get()) }
+	ed := h.set.PreferredEditor
 	root := func() string {
 		if p := info().GetWorktreePath(); p != "" {
 			return p
@@ -73,13 +73,16 @@ func openInButton(h *host, key state.SessionKey, n *state.Node, se *state.Sessio
 	ps := panes.Use()
 	var more ui.Element
 	ui.Row().Style(openBox).Group().Hidden(func() bool { return h.c.Size().Get().Width < windowSM }).Children(func() {
-		ui.Button("").Label(func() string { return "在 " + ed().title + " 中打开" + place() }).
-			Tooltip(func() string { return panes.Hint("在 "+ed().title+" 中打开"+place(), keys.EditorOpen)() }).
-			Style(openMain).OnClick(func() { h.openIn(ed(), n, root()) }).
-			Children(func() {
-				ui.DynamicOn(func() settings.Editor { return ed().id }, func(id settings.Editor) { editorOf(id).mark(16) })
-			})
-		ui.Box().Style(openRule)
+		ui.DynamicOn(ed, func(e settings.ExternalEditor) {
+			if e.ID == "" {
+				return
+			}
+			label := func() string { return "在 " + e.Title + " 中打开" + place() }
+			ui.Button("").Label(label).Tooltip(func() string { return panes.Hint(label(), keys.EditorOpen)() }).
+				Style(openMain).OnClick(func() { h.openIn(e, n, root()) }).
+				Children(func() { icon.Editor(string(e.ID), 16) })
+			ui.Box().Style(openRule)
+		})
 		more = ui.Button("").Label("打开方式与项目脚本").Style(openMore, s.When(open.Get, openOn)).OnClick(func() { open.Set(!open.Peek()) }).
 			Children(func() { icon.Of(icon.ChevronDown, 14) })
 	})
@@ -102,14 +105,17 @@ func openInButton(h *host, key state.SessionKey, n *state.Node, se *state.Sessio
 		})
 		ui.Box().Style(menuRule)
 		ui.Text("打开方式").Style(menuGroup)
-		for _, e := range editors {
-			menuRow(e.title, func() { e.mark(16) }, chose(func() {
-				h.set.Editor.Set(e.id)
+		ui.Show(func() bool { return len(h.set.Editors.Get()) == 0 }, func() {
+			ui.Text(h.set.EditorStatus).Style(menuGroup)
+		})
+		ui.For(h.set.Editors, func(e settings.ExternalEditor) settings.ExternalEditor { return e }, func(e settings.ExternalEditor) {
+			menuRow(e.Title, func() { icon.Editor(string(e.ID), 16) }, chose(func() {
+				h.set.Editor.Set(e.ID)
 				h.openIn(e, n, root())
 			}), func() {
-				icon.Of(icon.Check, 14).Style(menuIcon).Hidden(func() bool { return ed().id != e.id })
+				icon.Of(icon.Check, 14).Style(menuIcon).Hidden(func() bool { return ed().ID != e.ID })
 			})
-		}
+		})
 		ui.Box().Style(menuRule)
 		ui.Text("项目脚本").Style(menuGroup)
 		ui.For(func() []*nodev1.ProjectScript { return scripts.Whole(entry().Scripts) }, func(sc *nodev1.ProjectScript) *nodev1.ProjectScript { return sc }, func(sc *nodev1.ProjectScript) {

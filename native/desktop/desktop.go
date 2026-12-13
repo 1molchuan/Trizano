@@ -120,6 +120,7 @@ func (p *Program) view() {
 		return
 	}
 	c := ui.Current()
+	watchEditors(c)
 	h := &Handle{c: c, n: nav.Use(), hub: ui.NewSignalFunc(p.Saved(), nil), status: ui.NewSignal(""), pops: &popouts{wins: map[[2]string]popup{}}}
 	diag.Source("popouts", func() any { return len(h.pops.wins) })
 	diag.Source("window", func() any { return reportWindow(c, p.win) })

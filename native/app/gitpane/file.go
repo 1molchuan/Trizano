@@ -238,8 +238,8 @@ func (ch *changes) header(f *git.DiffFile) {
 			panes.Button(icon.FileText, "在文件窗格中打开").OnClick(open)
 		}
 		if f.Change != git.ChangeDeleted {
-			ui.Show(canOpenIn(), func() {
-				label := func() string { return "在 " + editors[ch.set.Editor.Get()] + " 中打开" }
+			ui.Show(func() bool { return ch.set.CanOpenIn(ch.c) }, func() {
+				label := func() string { return "在 " + ch.set.PreferredEditor().Title + " 中打开" }
 				panes.Button(icon.SquareArrowOut, "").Label(label).Tooltip(label).OnClick(func() {
 					ch.h.OpenIn(ch.p.Key.Node, at.absolute, firstLine(f))
 				})

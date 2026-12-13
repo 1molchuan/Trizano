@@ -18,7 +18,6 @@ import (
 	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/panes"
-	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
 )
 
@@ -151,18 +150,4 @@ func stat(adds, dels func() int, look s.Attr) ui.Element {
 		ui.Text(func() string { return fmt.Sprintf("+%d", adds()) }).Style(s.TextColor(theme.DiffAdd))
 		ui.Text(func() string { return fmt.Sprintf("−%d", dels()) }).Style(s.TextColor(theme.DiffDel))
 	})
-}
-
-// editors are the titles of the editors "open in" starts, as the web's
-// EDITORS.
-var editors = map[settings.Editor]string{
-	settings.EditorVSCode: "VS Code", settings.EditorCursor: "Cursor", settings.EditorWindsurf: "Windsurf",
-	settings.EditorVSCodeInsiders: "VS Code Insiders", settings.EditorZed: "Zed",
-}
-
-// canOpenIn reports, bound, whether the device can open an editor: any but
-// a phone, as the web's useCanOpenIn.
-func canOpenIn() func() bool {
-	c := ui.Current()
-	return func() bool { return c.Size().Get().Width >= 768 || c.Preferences().Pointer != ui.PointerCoarse }
 }

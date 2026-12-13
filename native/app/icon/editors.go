@@ -1,17 +1,27 @@
 package icon
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
-// Editors are the marks of the editors "open in" starts, by the device
-// setting's value (openIn.tsx's EDITORS): Image ones in their own colors,
-// the others in the text's. Windsurf's is lucide's waves.
-var Editors = map[string]struct {
-	Image *ui.SVG
-	Icon  *ui.SVG
-}{
-	"vscode":          {Image: svg("brand/vscode.svg")},
-	"vscode-insiders": {Image: svg("brand/vscode-insiders.svg")},
-	"cursor":          {Icon: svg("brand/cursor.svg")},
-	"windsurf":        {Icon: Waves},
-	"zed":             {Icon: svg("brand/zed.svg")},
+var editorMarks = map[string]*ui.SVG{
+	"vscode":          svg("brand/vscode.svg"),
+	"vscode-insiders": svg("brand/vscode-insiders.svg"),
+	"cursor":          svg("brand/cursor.svg"),
+	"windsurf":        Waves,
+	"zed":             svg("brand/zed.svg"),
+}
+
+// Editor draws VS Code marks in their original colors and other marks in the text color.
+func Editor(id string, size float32) ui.Element {
+	mark := editorMarks[id]
+	switch id {
+	case "vscode", "vscode-insiders":
+		return ui.Image(mark).Style(s.Width(size), s.Height(size), s.NoShrink(true))
+	}
+	if mark == nil {
+		mark = CodeXml
+	}
+	return Of(mark, size)
 }

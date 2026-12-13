@@ -398,12 +398,15 @@ func TestSplitWithAnotherSession(t *testing.T) {
 
 func TestOpenInEditor(t *testing.T) {
 	e := open(t, 1200, 800, s1)
+	e.set.Editors.Set([]settings.ExternalEditor{{ID: settings.EditorVSCode, Title: "VS Code"}, {ID: settings.EditorCursor, Title: "Cursor"}})
 	e.set.EditorHosts.Set(map[string]string{"mac-mini": "me@mac"})
+	e.tt.Frame()
 	e.click(t, "在 VS Code 中打开工作区")
 	if urls := e.tt.OpenedURLs(); len(urls) != 1 || urls[0] != "vscode://vscode-remote/ssh-remote+me%40mac/Users/me/trizano?windowId=_blank" {
 		t.Fatalf("opened %q", urls)
 	}
 	e.click(t, "打开方式与项目脚本")
+	e.hasNot(t, "Windsurf", "VS Code Insiders", "Zed")
 	e.click(t, "Cursor")
 	if e.set.Editor.Peek() != settings.EditorCursor || !e.tt.HasText("在 Cursor 中打开工作区") {
 		t.Fatalf("editor %q, texts %q", e.set.Editor.Peek(), e.tt.Texts())
@@ -420,6 +423,13 @@ func TestOpenInEditor(t *testing.T) {
 	e.tt.Frame()
 	e.click(t, "在 Cursor 中打开工作区")
 	e.has(t, "无法在 Cursor 中打开", "主动接入的节点没有默认 SSH 地址")
+
+	e.set.Editors.Set([]settings.ExternalEditor{{ID: settings.EditorZed, Title: "Zed"}})
+	e.tt.Frame()
+	e.has(t, "在 Zed 中打开工作区")
+	if e.set.Editor.Peek() != settings.EditorCursor {
+		t.Fatal("detection overwrote the saved preference")
+	}
 }
 
 func TestGitChipAndIDE(t *testing.T) {
@@ -451,10 +461,14 @@ func TestPhoneLeavesOutTheEditor(t *testing.T) {
 
 func TestRunScriptFromTheMenu(t *testing.T) {
 	e := open(t, 1200, 800, s1)
+	e.set.Editors.Set([]settings.ExternalEditor{})
+	e.tt.Frame()
 	run := func() string {
 		e.click(t, "打开方式与项目脚本")
+		e.has(t, "未检测到可用的外部编辑器")
 		e.has(t, "运行 dev", "运行 test", "运行 lint", "仓库", "添加项目脚本", "编辑脚本…", "在终端窗格中打开")
 		e.click(t, "运行 test")
+		e.tt.Frame() // The terminal folds the sidebar and the header resizes.
 		return e.ps.Terminal("mac-mini/workspaces/trizano")
 	}
 	first := run()
