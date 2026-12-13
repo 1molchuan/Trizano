@@ -157,7 +157,9 @@ func (v *view) code(e *Entry) {
 		// the State's runs again.
 		st.Refresh()
 	})
-	ui.Show(func() bool { sel := st.Selection(); return sel.Anchor != sel.Head && !v.finding.Get() }, func() { quoteButton(func() { v.quote(st) }) })
+	ui.Show(func() bool { return !st.Selection().Empty() && !v.finding.Get() }, func() {
+		v.quoteBar(func() Quote { return e.selection(st.Selection()) })
+	})
 }
 
 // diff is the file against its baseline, or against the disk, inline,
@@ -209,7 +211,7 @@ func (v *view) diff(e *Entry, mode Mode) {
 	if mode != DiskDiff {
 		r.mount()
 	}
-	ui.Show(func() bool { return r.picked.Get() && !v.finding.Get() }, func() { quoteButton(r.quote) })
+	ui.Show(func() bool { return r.picked.Get() && !v.finding.Get() }, func() { v.quoteBar(r.quote) })
 }
 
 // padTop and padBottom are the room above the first line and below the last
@@ -286,9 +288,11 @@ func (v *view) own(k ui.KeyEvent, mode Mode, st *editor.State, r *review) bool {
 		v.format(false)
 	case keys.Matches(k, keys.EditorQuote):
 		if st != nil {
-			v.quote(st)
-		} else {
-			r.quote()
+			if sel := st.Selection(); !sel.Empty() {
+				v.tab.OnQuote(v.entryOrNil().selection(sel))
+			}
+		} else if r.picked.Peek() {
+			v.tab.OnQuote(r.quote())
 		}
 	case mode == Review || mode == ReviewNew:
 		switch {
@@ -392,21 +396,26 @@ func (v *view) handle(e *Entry, run func(editor.Command), reveal func(line, col 
 	})
 }
 
-// quote quotes the lines of the selection (quoteSelection): a selection
-// ending at the start of a line leaves that line out.
-func (v *view) quote(st *editor.State) {
-	sel := st.Selection()
-	if sel.Anchor == sel.Head {
-		return
-	}
-	from, to := min(sel.Anchor, sel.Head), max(sel.Anchor, sel.Head)
-	b := st.Buffer
+func (e *Entry) quoteSnapshot() Quote {
+	var q Quote
+	q.Path, q.Version, q.BaseSHA, q.Dirty = e.Path, e.Buffer.Version(), e.Sha, e.dirty
+	return q
+}
+
+// A selection ending at the start of a line leaves that line out.
+func (e *Entry) selection(sel editor.Selection) Quote {
+	from, to := sel.Start(), sel.End()
+	b := e.Buffer
 	start, end := b.Pos(from), b.Pos(to)
-	last := end.Line + 1
-	if end.Col == 0 && end.Line > start.Line {
-		last--
+	q := e.quoteSnapshot()
+	q.Text = b.Slice(from, to)
+	if end.Col == 0 {
+		end = b.Pos(to - 1)
 	}
-	v.tab.OnQuote(Quote{Path: v.tab.Path, StartLine: start.Line + 1, EndLine: last, Text: b.Slice(from, to)})
+	q.StartLine, q.EndLine = start.Line+1, end.Line+1
+	q.StartColumn = column16(b.Line(start.Line), start.Col)
+	q.EndColumn = column16(b.Line(end.Line), end.Col)
+	return q
 }
 
 // save writes the file (mod+S), telling what failed; then runs after it,

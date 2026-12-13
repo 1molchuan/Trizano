@@ -31,10 +31,11 @@ var (
 	medium   = s.FontWeight(s.Medium)
 	kbd      = s.Of(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
 
-	// The button over a selection, top-2 right-5.
-	quoteBox = s.Of(floating, s.Position(s.Absolute), s.Top(8), s.Right(20), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4),
-		s.Height(24), s.Padding(0, 8), s.Radius(theme.RadiusMD), theme.TextXS, medium, s.TextColor(s.Palette.Text), theme.ShadowPanelSM,
-		pointer, s.Hover(s.Background(s.Palette.SurfaceHover)))
+	// Selection actions in the upper right of the editor.
+	quoteBox = s.Of(floating, s.Position(s.Absolute), s.Top(8), s.Right(20), s.Align(s.Center), s.Gap(4),
+		s.Padding(2), s.Radius(theme.RadiusMD), theme.TextXS, medium, s.TextColor(s.Palette.Text), theme.ShadowPanelSM)
+	quoteAction = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Height(24), s.Padding(0, 6),
+		s.Radius(theme.RadiusSM), pointer, s.Hover(s.Background(s.Palette.SurfaceHover)))
 
 	// The review's bar, centered at bottom-3.
 	barRow = s.Of(s.Position(s.Absolute), s.Bottom(12), s.Left(0), s.Right(0), s.Direction(s.Horizontal), s.Justify(s.Center))
@@ -175,15 +176,44 @@ func toastError(c *ui.Context, title string, err error) {
 	toast.Show(c, toast.Toast{Title: title, Description: toast.Message(err), Tone: toast.Error})
 }
 
-// quoteButton floats over a selection: "添加到对话", which quotes it.
-// Monaco's find leaves the selection as it is, MyGo's selects the match: the
-// button stays away while the find bar shows, as on the web, where it would
-// cover the bar.
-func quoteButton(quote func()) {
-	ui.ButtonBase().Style(quoteBox).Label("添加到对话").OnClick(quote).Children(func() {
-		icon.Of(icon.MessageSquareQuote, 14).Style(s.TextColor(theme.Subtle))
-		ui.Text("添加到对话")
-		ui.Text(func() string { return keys.Label(keys.KeysOf(keys.EditorQuote)) }).Style(kbd).Hidden(func() bool { return keys.KeysOf(keys.EditorQuote) == "" })
+// Capture the selection when the note opens, before the input takes focus.
+func (v *view) quoteBar(capture func() Quote) {
+	draft := ui.NewSignal[*Quote](nil)
+	ui.Row().Style(quoteBox).Children(func() {
+		ui.DynamicOn(draft.Get, func(q *Quote) {
+			if q == nil {
+				ui.ButtonBase().Style(quoteAction).Label("添加到对话").OnClick(func() { v.tab.OnQuote(capture()) }).Children(func() {
+					icon.Of(icon.MessageSquareQuote, 14).Style(s.TextColor(theme.Subtle))
+					ui.Text("添加到对话")
+					ui.Text(func() string { return keys.Label(keys.KeysOf(keys.EditorQuote)) }).Style(kbd).Hidden(func() bool { return keys.KeysOf(keys.EditorQuote) == "" })
+				})
+				ui.Button("批注并加入对话").Style(bannerButton).OnClick(func() {
+					quote := capture()
+					draft.Set(&quote)
+				})
+				return
+			}
+			note := ui.NewSignal("")
+			cancel := func() { draft.Set(nil) }
+			submit := func() {
+				q.Note = strings.TrimSpace(note.Peek())
+				v.tab.OnQuote(*q)
+				cancel()
+			}
+			ui.TextInput(note).Placeholder("输入批注说明").OnTextKey(func(k ui.TextKey) bool {
+				switch k.Key {
+				case ui.KeyEnter:
+					submit()
+				case ui.KeyEscape:
+					cancel()
+				default:
+					return false
+				}
+				return true
+			}).Label("批注说明").AutoFocus().Style(findField, s.Padding(0, 4), s.Width(180))
+			ui.Button("加入对话").Style(bannerButton).OnClick(submit)
+			ui.Button("取消").Style(bannerButton).OnClick(cancel)
+		})
 	})
 }
 

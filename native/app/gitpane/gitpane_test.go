@@ -70,6 +70,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/git"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
@@ -120,7 +121,7 @@ type rig struct {
 	n     *nav.Nav
 	ps    *layout.Panes
 	set   *settings.Settings
-	notes []string
+	notes []annotations.Annotation
 }
 
 func newRig(t *testing.T, w, h float32) *rig {
@@ -140,8 +141,10 @@ func newRig(t *testing.T, w, h float32) *rig {
 		r.m, r.n, r.ps = state.New(), nav.Use(), panes.Use()
 		r.act = fixture.NewInstant(r.m)
 		Register(Hooks{
-			Annotate: func(_ panes.Props, id, snippet, note string) { r.notes = append(r.notes, id+"|"+snippet+"|"+note) },
-			OpenIn:   func(node, path string, line int) {},
+			Annotate: func(_ panes.Props, id, snippet, note string, loc *annotations.Location) {
+				r.notes = append(r.notes, annotations.Annotation{ItemID: id, Quote: snippet, Note: note, Location: loc})
+			},
+			OpenIn: func(node, path string, line int) {},
 		})
 		stage.Keep(r.m, r.act)
 		r.n.View(func() {
@@ -497,9 +500,10 @@ func TestNoteOnALine(t *testing.T) {
 	r.tt.Type("为什么加这个导入")
 	r.tt.Key(0, ui.KeyEnter)
 	r.settle()
-	want := `native/app/app.go:13|native/app/app.go:13` + "\n" + `"github.com/1molchuan/trizano/native/app/gitpane"|为什么加这个导入`
-	if len(r.notes) != 1 || r.notes[0] != git.DiffAnnotationID("native/app/app.go", 13)+strings.TrimPrefix(want, "native/app/app.go:13") {
-		t.Fatalf("notes %q", r.notes)
+	want := annotations.Location{Node: "mac-mini", Workspace: "workspaces/trizano", Root: "/Users/me/trizano", Path: "native/app/app.go", Side: "new", StartLine: 13, EndLine: 13}
+	if len(r.notes) != 1 || r.notes[0].ItemID != git.DiffAnnotationID(want.Path, 13) || *r.notes[0].Location != want ||
+		r.notes[0].Quote != `	"github.com/1molchuan/trizano/native/app/gitpane"` || r.notes[0].Note != "为什么加这个导入" {
+		t.Fatalf("notes %+v", r.notes)
 	}
 	if _, ok := r.tt.Find("审阅意见"); ok {
 		t.Fatal("the note stays open")
