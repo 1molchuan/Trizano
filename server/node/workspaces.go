@@ -2,6 +2,8 @@ package node
 
 import (
 	"cmp"
+	"context"
+	"encoding/base64"
 	"errors"
 	"io/fs"
 	"os"
@@ -16,6 +18,7 @@ import (
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/internal/ids"
+	"github.com/1molchuan/trizano/server/node/git"
 	"github.com/1molchuan/trizano/server/node/store"
 )
 
@@ -49,7 +52,7 @@ func loadWorkspaces(st *store.Store, publish func(*nodev1.Event), nodeScripts st
 	return w, nil
 }
 
-func (w *workspaces) get(name string) (*nodev1.Workspace, error) {
+func (w *workspaces) project(name string) (*nodev1.Workspace, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	_, ws, err := w.lookup(name)
@@ -67,6 +70,54 @@ func (w *workspaces) lookup(name string) (string, *nodev1.Workspace, error) {
 		return "", nil, connect.Errorf(connect.CodeNotFound, "%s not found", name)
 	}
 	return id, ws, nil
+}
+
+// Sessions and knowledge belong to registered projects only.
+type projects struct{ *workspaces }
+
+func (p projects) Path(name string) (string, error) {
+	ws, err := p.project(name)
+	if err != nil {
+		return "", err
+	}
+	return ws.Path, nil
+}
+
+func (w *workspaces) resolveWorktree(ctx context.Context, project, path string) (*nodev1.Workspace, error) {
+	ws, err := w.project(project)
+	if err != nil {
+		return nil, err
+	}
+	wt, err := git.ResolveWorktree(ctx, ws.Path, path)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.Workspace{
+		Name:       wt.WorkspaceName(ws.Name, ws.Path),
+		Path:       wt.Path,
+		Title:      ws.Title,
+		Scripts:    ws.Scripts,
+		CreateTime: ws.CreateTime,
+	}, nil
+}
+
+func (w *workspaces) get(name string) (*nodev1.Workspace, error) {
+	project, encoded, scoped := strings.Cut(name, ".")
+	if !scoped {
+		return w.project(name)
+	}
+	path, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "工作树资源名无效")
+	}
+	ws, err := w.resolveWorktree(context.Background(), project, string(path))
+	if err != nil {
+		return nil, err
+	}
+	if ws.Name != name {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "工作树资源名不规范")
+	}
+	return ws, nil
 }
 
 func (w *workspaces) Path(name string) (string, error) {
@@ -187,12 +238,9 @@ func (w *workspaces) listScripts(name string) ([]*nodev1.ProjectScript, error) {
 }
 
 // script returns the workspace's script with id from whichever source owns it.
-func (w *workspaces) script(name, id string) (*nodev1.ProjectScript, error) {
-	ws, err := w.get(name)
-	if err != nil {
-		return nil, err
-	}
+func (w *workspaces) script(ws *nodev1.Workspace, id string) (*nodev1.ProjectScript, error) {
 	var list []*nodev1.ProjectScript
+	var err error
 	switch {
 	case strings.HasPrefix(id, "repo:"):
 		list, err = loadScriptManifest(filepath.Join(ws.Path, ".trizano", "scripts.json"), "repo:", nodev1.ScriptSource_SCRIPT_SOURCE_REPOSITORY)
@@ -206,13 +254,13 @@ func (w *workspaces) script(name, id string) (*nodev1.ProjectScript, error) {
 	}
 	i := slices.IndexFunc(list, func(sc *nodev1.ProjectScript) bool { return sc.Id == id })
 	if i < 0 {
-		return nil, connect.Errorf(connect.CodeNotFound, "%s has no script %q", name, id)
+		return nil, connect.Errorf(connect.CodeNotFound, "%s has no script %q", ws.Name, id)
 	}
 	return list[i], nil
 }
 
 func (w *workspaces) delete(name string) error {
-	if _, err := w.get(name); err != nil {
+	if _, err := w.project(name); err != nil {
 		return err
 	}
 	id, _ := ids.ID("workspaces", name)

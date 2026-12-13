@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"slices"
@@ -192,7 +193,30 @@ func ResolveWorktree(ctx context.Context, repoDir, worktree string) (WorktreeInf
 	if wt.Prunable {
 		return WorktreeInfo{}, connect.Errorf(connect.CodeInvalidArgument, "worktree %q 目录不存在", worktree)
 	}
+	// Locked entries survive deletion. Check the checkout itself, including
+	// the case where another repository has taken its place.
+	if wt.Path != repoDir {
+		common, err := CommonDir(ctx, repoDir)
+		if err != nil {
+			return WorktreeInfo{}, err
+		}
+		out, err := run(ctx, wt.Path, "rev-parse", "--show-toplevel", "--path-format=absolute", "--git-common-dir")
+		if err != nil {
+			return WorktreeInfo{}, err
+		}
+		if string(out) != wt.Path+"\n"+common+"\n" {
+			return WorktreeInfo{}, connect.Errorf(connect.CodeFailedPrecondition, "worktree %q 已失效", wt.Path)
+		}
+	}
 	return wt, nil
+}
+
+// WorkspaceName scopes editor resources to a checkout without registering a project.
+func (wt WorktreeInfo) WorkspaceName(project, projectDir string) string {
+	if wt.Path == projectDir {
+		return project
+	}
+	return project + "." + base64.RawURLEncoding.EncodeToString([]byte(wt.Path))
 }
 
 // ListWorktrees lists the repository's worktrees (main first, then linked ones
