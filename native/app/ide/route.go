@@ -25,10 +25,10 @@ func LinkTo(node, workspace, file string, line int, mode string) nav.Route {
 // Place is the project the IDE window's route opens (idePlace): the node, the
 // workspace's and the session's resource names, and what to open on entry.
 type Place struct {
-	Node, Workspace, Session string
-	File                     string
-	Line                     int
-	Mode                     string
+	Node, Workspace, Session, Worktree string
+	File                               string
+	Line                               int
+	Mode                               string
 }
 
 // PlaceOf reads a route of the IDE page; ok is false for the welcome page.
@@ -36,7 +36,7 @@ func PlaceOf(r nav.Route) (p Place, ok bool) {
 	if r.Workspace == "" {
 		return Place{}, false
 	}
-	p = Place{Node: r.Node, Workspace: "workspaces/" + r.Workspace, File: r.File, Line: r.Line, Mode: r.Mode}
+	p = Place{Node: r.Node, Workspace: "workspaces/" + r.Workspace, Worktree: r.Worktree, File: r.File, Line: r.Line, Mode: r.Mode}
 	if r.Session != "" {
 		p.Session = "sessions/" + r.Session
 	}

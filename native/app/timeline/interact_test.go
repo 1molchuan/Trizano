@@ -47,6 +47,10 @@ package timeline
 //     dock (TestQuotesGoWithTheMessage).
 // 17. A pane asking for an item scrolls to it, opening its fold, and
 //     closes the overlay (TestPaneJump).
+// 18. 改派 hands a quote of a file, note and place with it, to another
+//     session of the workspace, which shows, sending nothing and keeping
+//     the draft; a quote of the conversation goes to the side chat alone;
+//     the menu closed leaves the quote (TestReassign).
 
 import (
 	"context"
@@ -60,6 +64,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/composer"
+	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
@@ -111,6 +116,10 @@ type page struct {
 	asked  []string
 	h      float32
 	ps     *layout.Panes
+	// shown are the sessions the dock showed a quote handed on to, sided
+	// the quotes it gave the side chat.
+	shown []state.SessionKey
+	sided []*annotations.Annotation
 }
 
 func openPage(t *testing.T, session string, w, ht float32) *page {
@@ -126,6 +135,7 @@ func openPage(t *testing.T, session string, w, ht float32) *page {
 		p.set = settings.Use()
 		p.m = state.New()
 		p.act.Actions = fixture.NewInstant(p.m)
+		editor.Host(p.m, p.act, editor.Hooks{Dirty: func(bool) {}})
 		p.drafts = composer.UseDrafts()
 		p.n = nav.Use()
 		p.ps = panes.Use()
@@ -146,7 +156,13 @@ func openPage(t *testing.T, session string, w, ht float32) *page {
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			View(p.m, p.act, p.key, hooks)
-			composer.View(p.m, p.act, p.key, composer.Slots{Above: Dock}, composer.Hooks{
+			dock := func(se *state.Session) {
+				Dock(p.m, se, Reassign{
+					Show: func(k state.SessionKey) { p.shown = append(p.shown, k) },
+					Side: func(a *annotations.Annotation) { p.sided = append(p.sided, a) },
+				})
+			}
+			composer.View(p.m, p.act, p.key, composer.Slots{Above: dock}, composer.Hooks{
 				Extra: func(se *state.Session) bool { return len(annotations.Of(scopeOf(se.Key)).Get()) > 0 },
 				Outgoing: func(se *state.Session, text string) (string, func()) {
 					return annotations.Outgoing(scopeOf(se.Key), text)
@@ -589,6 +605,44 @@ func TestQuotesGoWithTheMessage(t *testing.T) {
 	sent := items[len(items)-3].Value.Peek().GetUser().GetText()
 	if sent != "[引用]\n> 列表第一项\n批注：改成三项" || len(annotations.Of(p.scope).Peek()) != 0 {
 		t.Errorf("sent %q, left %+v", sent, annotations.Of(p.scope).Peek())
+	}
+}
+
+func TestReassign(t *testing.T) {
+	p := openPage(t, "mac-mini/s1", 1200, 800)
+	s2 := state.SessionKey{Node: "mac-mini", Session: "s2"}
+	t.Cleanup(func() { annotations.Clear(scopeOf(s2)) })
+	reply := p.item(t, func(v *nodev1.Item) bool { return v.GetText() != nil && v.GetTurn() == "t3" })
+	loc := &annotations.Location{Node: "mac-mini", Workspace: "workspaces/trizano", Path: "src/main.go", StartLine: 3, EndLine: 4, Dirty: true}
+	annotations.Add(p.scope, "file:src/main.go:3-4", "unsavedSnapshot123", "改名", loc)
+	annotations.Add(p.scope, reply.ID, "列表第一项", "", nil)
+	p.drafts.Update(p.scope, func(d composer.Draft) composer.Draft { d.Text = "留着"; return d })
+	p.tt.Advance(time.Second)
+	items := len(p.tl.Items.Peek())
+	p.click(t, "改派引用 #1")
+	p.has(t, "侧栏对话", "修复时间线滚动")
+	p.tt.Key(0, ui.KeyEscape)
+	p.tt.Advance(time.Second)
+	if len(annotations.Of(p.scope).Peek()) != 2 || len(p.shown)+len(p.sided) != 0 {
+		t.Fatalf("closed without a pick: %+v, shown %v", annotations.Of(p.scope).Peek(), p.shown)
+	}
+	p.click(t, "改派引用 #1")
+	p.click(t, "修复时间线滚动")
+	if moved := annotations.Of(scopeOf(s2)).Peek(); len(moved) != 1 || moved[0].Note != "改名" || moved[0].Location != loc || moved[0].Quote != "unsavedSnapshot123" {
+		t.Errorf("s2's quotes %+v", moved)
+	}
+	if left := annotations.Of(p.scope).Peek(); len(left) != 1 || left[0].Quote != "列表第一项" || !slices.Equal(p.shown, []state.SessionKey{s2}) {
+		t.Errorf("left %+v, shown %v", left, p.shown)
+	}
+	if p.drafts.Of(p.scope).Text != "留着" || len(p.tl.Items.Peek()) != items {
+		t.Errorf("draft %q, %d items, were %d", p.drafts.Of(p.scope).Text, len(p.tl.Items.Peek()), items)
+	}
+	p.click(t, "改派引用 #1")
+	p.has(t, "对话里的引用只能改派到侧栏对话")
+	p.lacks(t, "修复时间线滚动")
+	p.click(t, "侧栏对话")
+	if len(p.sided) != 1 || p.sided[0].ItemID != reply.ID || len(annotations.Of(p.scope).Peek()) != 0 {
+		t.Errorf("sided %+v, left %+v", p.sided, annotations.Of(p.scope).Peek())
 	}
 }
 

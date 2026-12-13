@@ -270,6 +270,24 @@ func SortSessions(list []*nodev1.Session, sort settings.SessionSort) []*nodev1.S
 	return list
 }
 
+// WorkspaceSessions are the workspace's listed sessions, the most recently
+// active first; delegated children stay out.
+func WorkspaceSessions(sessions []*state.Session, workspace string) []*state.Session {
+	var infos []*nodev1.Session
+	by := map[*nodev1.Session]*state.Session{}
+	for _, se := range sessions {
+		if i := se.Info.Peek(); Listed(i) && i.GetWorkspace() == workspace && i.GetParent() == nil {
+			infos = append(infos, i)
+			by[i] = se
+		}
+	}
+	var out []*state.Session
+	for _, i := range SortSessions(infos, settings.SortActivity) {
+		out = append(out, by[i])
+	}
+	return out
+}
+
 // SortPlaced is SortSessions of placed sessions.
 func SortPlaced(list []Placed, sort settings.SessionSort) []Placed {
 	slices.SortStableFunc(list, func(a, b Placed) int { return cmp.Compare(timeOf(b.Info, sort), timeOf(a.Info, sort)) })

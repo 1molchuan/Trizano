@@ -48,8 +48,7 @@ type Reviewer interface {
 	OnTurnStart(ctx context.Context, workspace, dir string)
 	NotifyFileChange(workspace, dir string)
 	OnTurnEnd(workspace, dir string)
-	// Checkpoints of a session's directory, one as each turn starts and one
-	// as it ends; workspace is "" for a worktree (see review.Manager).
+	// Checkpoints of a session's directory, one as each turn starts and one as it ends.
 	Checkpoint(ctx context.Context, workspace, dir, sessionID, turn string, end bool) error
 	PreviewRestore(ctx context.Context, workspace, dir, sessionID string, turns []string) (review.RestorePreview, error)
 	RestoreTurns(ctx context.Context, workspace, dir, sessionID string, turns []string) error

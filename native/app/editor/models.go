@@ -85,6 +85,8 @@ type Entry struct {
 	SaveError, Notice string
 
 	dirty bool
+	// edits wakes quote bindings even while the file stays dirty.
+	edits *ui.Signal[uint64]
 	// quiet is the buffer's version after the last edit a view made itself,
 	// which is not the user's typing.
 	quiet uint64
@@ -241,6 +243,7 @@ func (p *Models) register(e *Entry) *Entry {
 	}
 	p.tick++
 	e.used = p.tick
+	e.edits = ui.NewSignal(e.Buffer.Version())
 	p.entries[modelKey(e.WsKey, e.Path)] = e
 	p.emit()
 	return e

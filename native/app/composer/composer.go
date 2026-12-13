@@ -33,8 +33,21 @@ import (
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
+// Outbox owns sends for the signed-in window. A remounted composer sees
+// the same pending request even after the user switches projects.
+type Outbox struct {
+	state.Scope
+	pending map[string]*ui.Signal[bool]
+}
+
+func NewOutbox(scope state.Scope) *Outbox {
+	return &Outbox{Scope: scope, pending: make(map[string]*ui.Signal[bool])}
+}
+
 // Hooks are what the composer asks of the packages it does not import.
 type Hooks struct {
+	// Outbox shares pending sends across views. Standalone inputs use their own scope.
+	Outbox *Outbox
 	// Extra says that something goes with a message besides its words, as
 	// the quotes taken of the conversation, so that it sends with none
 	// written; Outgoing makes the words a message sends of those written,
@@ -149,6 +162,12 @@ func pulse() s.Attr {
 // inputs are the composers shown, by the scope of their drafts.
 var inputs = map[string]*composer{}
 
+// Sending is for controls that move a quote out of the current draft.
+func Sending(scope string) bool {
+	k := inputs[scope]
+	return k != nil && k.sending.Get()
+}
+
 // FocusInput gives the keyboard to the input of the composer shown for the
 // session whose panes have scope, "<node>/sessions/<id>": what a panel does
 // after it has put something in the draft (focusSessionComposer). It does
@@ -236,12 +255,19 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 		m: m, act: act, se: se, c: c, scope: act.Scope(), hooks: hooks, box: markdown.NewLightbox(act), drafts: UseDrafts(),
 		scopeKey: scopeOf(se.Key.Node, se.Key.Session),
 		running:  ui.NewMemo(func() bool { return se.Info.Get().GetState() == nodev1.SessionState_SESSION_STATE_RUNNING }),
-		sending:  ui.NewSignal(false), stops: ui.NewSignal(0), armed: ui.NewSignal(false),
+		stops:    ui.NewSignal(0), armed: ui.NewSignal(false),
 		narrow: func() bool { return size.Peek().Width < screen.WideMin || touch.Peek() }, touch: touch,
 		stash: useStash(), stashOpen: ui.NewSignal(false), start: start,
 	}
 	if start != nil {
 		k.scopeKey = start.Scope
+	}
+	if k.hooks.Outbox == nil {
+		k.hooks.Outbox = NewOutbox(k.scope)
+	}
+	k.sending = k.hooks.Outbox.pending[k.scopeKey]
+	if k.sending == nil {
+		k.sending = ui.NewSignal(false)
 	}
 	k.draft = k.drafts.Reader(k.scopeKey)
 	text := rawToText(k.draft.Peek().Text)
@@ -625,6 +651,8 @@ func (k *composer) deliver(mode nodev1.SendMode) {
 		return
 	}
 	k.inFlight = true
+	outbox := k.hooks.Outbox
+	outbox.pending[k.scopeKey] = k.sending
 	k.sending.Set(true)
 	d := k.draft.Peek()
 	sent := k.raw.Peek().text
@@ -643,38 +671,34 @@ func (k *composer) deliver(mode nodev1.SendMode) {
 	if k.hooks.Outgoing != nil {
 		text, extraSent = k.hooks.Outgoing(k.se, text)
 	}
-	// delivered is what follows a message that went.
-	delivered := func() {
+	done := func(ok bool) {
+		delete(outbox.pending, k.scopeKey)
+		k.inFlight = false
+		k.sending.Set(false)
+		if !ok {
+			return
+		}
 		extraSent()
 		k.drafts.Update(k.scopeKey, func(d Draft) Draft {
 			d.Text = unsentText(d.Text, sent)
 			d.Attachments = slices.DeleteFunc(slices.Clone(d.Attachments), func(a *Attachment) bool { return took[a.Key] })
 			return d
 		})
-		k.ed.Focus()
+		FocusInput(k.scopeKey)
 	}
 	if k.start != nil {
-		k.start.Send(text, ids, func(ok bool) {
-			k.inFlight = false
-			k.sending.Set(false)
-			if ok {
-				delivered()
-			}
-		})
+		k.start.Send(text, ids, done)
 		return
 	}
 	req := &nodev1.SendMessageRequest{Session: "sessions/" + k.se.Key.Session, Text: text, Attachments: ids, Mode: mode}
-	k.scope.Do(func(ctx context.Context) error {
+	outbox.Do(func(ctx context.Context) error {
 		_, err := k.act.Node(k.se.Key.Node).Sessions.SendMessage(ctx, req)
 		return err
 	}, func(err error) {
-		k.inFlight = false
-		k.sending.Set(false)
+		done(err == nil)
 		if err != nil {
 			k.fail("发送失败", err)
-			return
 		}
-		delivered()
 	})
 }
 

@@ -27,6 +27,9 @@ const (
 	// WorkspaceServiceListWorkspacesProcedure is the procedure name of the WorkspaceService's
 	// ListWorkspaces RPC.
 	WorkspaceServiceListWorkspacesProcedure = "/trizano.node.v1.WorkspaceService/ListWorkspaces"
+	// WorkspaceServiceResolveWorktreeProcedure is the procedure name of the WorkspaceService's
+	// ResolveWorktree RPC.
+	WorkspaceServiceResolveWorktreeProcedure = "/trizano.node.v1.WorkspaceService/ResolveWorktree"
 	// WorkspaceServiceCreateWorkspaceProcedure is the procedure name of the WorkspaceService's
 	// CreateWorkspace RPC.
 	WorkspaceServiceCreateWorkspaceProcedure = "/trizano.node.v1.WorkspaceService/CreateWorkspace"
@@ -53,6 +56,13 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_trizano_node_v1_workspace_proto.Services().ByName("WorkspaceService").Methods().ByName("ListWorkspaces"),
 			Procedure:  WorkspaceServiceListWorkspacesProcedure,
+		}
+	})
+	workspaceServiceResolveWorktreeSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_workspace_proto.Services().ByName("WorkspaceService").Methods().ByName("ResolveWorktree"),
+			Procedure:  WorkspaceServiceResolveWorktreeProcedure,
 		}
 	})
 	workspaceServiceCreateWorkspaceSpec = sync.OnceValue(func() connect.Spec {
@@ -102,6 +112,9 @@ var (
 // WorkspaceServiceClient is a client for the trizano.node.v1.WorkspaceService service.
 type WorkspaceServiceClient interface {
 	ListWorkspaces(context.Context, *v1.ListWorkspacesRequest) (*v1.ListWorkspacesResponse, error)
+	// Resolve a linked worktree for editing. The returned workspace name
+	// scopes files, reviews and language leases without adding a project.
+	ResolveWorktree(context.Context, *v1.ResolveWorktreeRequest) (*v1.ResolveWorktreeResponse, error)
 	// Returns the existing workspace, its title unchanged, when one already has
 	// the path.
 	CreateWorkspace(context.Context, *v1.CreateWorkspaceRequest) (*v1.CreateWorkspaceResponse, error)
@@ -128,6 +141,9 @@ func NewWorkspaceServiceClient(client *connect.Client) WorkspaceServiceClient {
 // WorkspaceServiceHandler is an implementation of the trizano.node.v1.WorkspaceService service.
 type WorkspaceServiceHandler interface {
 	ListWorkspaces(context.Context, *v1.ListWorkspacesRequest) (*v1.ListWorkspacesResponse, error)
+	// Resolve a linked worktree for editing. The returned workspace name
+	// scopes files, reviews and language leases without adding a project.
+	ResolveWorktree(context.Context, *v1.ResolveWorktreeRequest) (*v1.ResolveWorktreeResponse, error)
 	// Returns the existing workspace, its title unchanged, when one already has
 	// the path.
 	CreateWorkspace(context.Context, *v1.CreateWorkspaceRequest) (*v1.CreateWorkspaceResponse, error)
@@ -151,6 +167,7 @@ func RegisterWorkspaceServiceHandler(server *connect.Server, svc WorkspaceServic
 	adapter := workspaceServiceHandler{svc: svc}
 	server.Register(
 		connect.Method{Spec: workspaceServiceListWorkspacesSpec(), Handler: adapter.listWorkspaces},
+		connect.Method{Spec: workspaceServiceResolveWorktreeSpec(), Handler: adapter.resolveWorktree},
 		connect.Method{Spec: workspaceServiceCreateWorkspaceSpec(), Handler: adapter.createWorkspace},
 		connect.Method{Spec: workspaceServiceDeleteWorkspaceSpec(), Handler: adapter.deleteWorkspace},
 		connect.Method{Spec: workspaceServiceBrowseDirectorySpec(), Handler: adapter.browseDirectory},
@@ -165,6 +182,10 @@ type UnimplementedWorkspaceServiceHandler struct{}
 
 func (UnimplementedWorkspaceServiceHandler) ListWorkspaces(context.Context, *v1.ListWorkspacesRequest) (*v1.ListWorkspacesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.WorkspaceService.ListWorkspaces is not implemented")
+}
+
+func (UnimplementedWorkspaceServiceHandler) ResolveWorktree(context.Context, *v1.ResolveWorktreeRequest) (*v1.ResolveWorktreeResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.WorkspaceService.ResolveWorktree is not implemented")
 }
 
 func (UnimplementedWorkspaceServiceHandler) CreateWorkspace(context.Context, *v1.CreateWorkspaceRequest) (*v1.CreateWorkspaceResponse, error) {
@@ -198,6 +219,14 @@ type workspaceServiceClient struct {
 func (c *workspaceServiceClient) ListWorkspaces(ctx context.Context, req *v1.ListWorkspacesRequest) (*v1.ListWorkspacesResponse, error) {
 	var res v1.ListWorkspacesResponse
 	if err := c.client.CallUnary(ctx, workspaceServiceListWorkspacesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *workspaceServiceClient) ResolveWorktree(ctx context.Context, req *v1.ResolveWorktreeRequest) (*v1.ResolveWorktreeResponse, error) {
+	var res v1.ResolveWorktreeResponse
+	if err := c.client.CallUnary(ctx, workspaceServiceResolveWorktreeSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -259,6 +288,18 @@ func (h workspaceServiceHandler) listWorkspaces(ctx context.Context, _ connect.S
 		return err
 	}
 	res, err := h.svc.ListWorkspaces(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h workspaceServiceHandler) resolveWorktree(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ResolveWorktreeRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ResolveWorktree(ctx, &req)
 	if err != nil {
 		return err
 	}

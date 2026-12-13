@@ -95,11 +95,11 @@ func (p *page) workspaceRow(n *state.Node, name string) {
 		control: func() {
 			ui.Button(func() string { return "脚本（" + strconv.Itoa(len(ws().GetScripts())) + "）" }).Style(theme.Outline, p.xs()).
 				OnClick(func() { session.EditScripts(p.c, n.ID, ws(), false) })
-			ui.Show(p.canOpenIn, func() {
-				ui.Button("").Label(func() string { return "在 " + p.editor().title + " 中打开" }).Style(theme.Outline, p.xs()).
+			ui.Show(func() bool { return p.set.CanOpenIn(p.c) }, func() {
+				ui.Button("").Label(func() string { return "在 " + p.set.PreferredEditor().Title + " 中打开" }).Style(theme.Outline, p.xs()).
 					OnClick(func() { session.OpenPath(p.c, n.ID, ws().GetPath()) }).Children(func() {
-					ui.DynamicOn(func() settings.Editor { return p.editor().value }, func(e settings.Editor) { editorMark(e, 14) })
-					ui.Text(func() string { return "在 " + p.editor().title + " 中打开" })
+					ui.DynamicOn(p.set.PreferredEditor, func(e settings.ExternalEditor) { icon.Editor(string(e.ID), 14) })
+					ui.Text(func() string { return "在 " + p.set.PreferredEditor().Title + " 中打开" })
 				})
 			})
 			ui.Button("").Label("删除工作区").Tooltip("删除工作区").Style(mutedIcon, p.iconXS()).OnClick(func() { p.removeWorkspace(n, ws()) }).
@@ -155,30 +155,4 @@ func (p *page) removeWorkspace(n *state.Node, ws *nodev1.Workspace) {
 			remove()
 		}
 	})
-}
-
-// editorEntry is an editor of editors.
-type editorEntry = struct {
-	value settings.Editor
-	title string
-}
-
-// editor is this device's editor, the first for one this build no longer
-// has, as a stored setting may name (editorOf).
-func (p *page) editor() editorEntry {
-	e := p.set.Editor.Get()
-	if i := slices.IndexFunc(editors, func(x editorEntry) bool { return x.value == e }); i >= 0 {
-		return editors[i]
-	}
-	return editors[0]
-}
-
-// editorMark is an editor's mark, size DIPs square: in its own colors, or
-// the text's.
-func editorMark(e settings.Editor, size float32) {
-	if mark := icon.Editors[string(e)]; mark.Image != nil {
-		ui.Image(mark.Image).Style(s.Width(size), s.Height(size), s.NoShrink(true))
-	} else {
-		icon.Of(mark.Icon, size)
-	}
 }

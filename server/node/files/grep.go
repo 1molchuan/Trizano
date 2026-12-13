@@ -32,10 +32,6 @@ type GrepOptions struct {
 	WholeWord     bool
 	IncludeGlob   string
 	ExcludeGlob   string
-	// Accept filters paths before reading files. FirstPerFile counts only
-	// the first match in each file against MaxMatches.
-	Accept       func(path string) bool
-	FirstPerFile bool
 	// MaxMatches is 500 when 0.
 	MaxMatches int
 	// MaxFileBytes is how large a file may be to be searched, MaxText when 0.
@@ -79,24 +75,13 @@ func (x *Index) StreamContent(ctx context.Context, dir string, opts GrepOptions,
 		return false, err
 	}
 
-	cands, err := x.candidates(ctx, dir)
+	targets, err := x.textPaths(ctx, dir, func(path string) bool {
+		return (len(includes) == 0 || includes.Match(path)) &&
+			(len(excludes) == 0 || !excludes.Match(path))
+	})
 	if err != nil {
 		return false, err
 	}
-	var targets []string
-	for _, c := range cands {
-		if c.directory || (opts.Accept != nil && !opts.Accept(c.path)) {
-			continue
-		}
-		if len(includes) > 0 && !includes.Match(c.path) {
-			continue
-		}
-		if len(excludes) > 0 && excludes.Match(c.path) {
-			continue
-		}
-		targets = append(targets, c.path)
-	}
-	slices.Sort(targets)
 	if len(targets) == 0 {
 		return false, nil
 	}
@@ -108,10 +93,6 @@ func (x *Index) StreamContent(ctx context.Context, dir string, opts GrepOptions,
 	defer root.Close()
 
 	maxMatches := cmp.Or(opts.MaxMatches, 500)
-	perFile := maxMatches + 1
-	if opts.FirstPerFile {
-		perFile = 1
-	}
 	maxFile := cmp.Or(opts.MaxFileBytes, MaxText)
 	workers := min(runtime.GOMAXPROCS(0), len(targets))
 	type job struct {
@@ -136,10 +117,7 @@ func (x *Index) StreamContent(ctx context.Context, dir string, opts GrepOptions,
 			for j := range jobs {
 				var group *nodev1.ContentMatchGroup
 				if data, ok := readTextFile(root, j.rel, &buf, maxFile); ok {
-					if matches, _ := scanner.Scan(data, perFile); len(matches) > 0 {
-						if opts.FirstPerFile {
-							matches[0].Ranges = matches[0].Ranges[:1]
-						}
+					if matches, _ := scanner.Scan(data, maxMatches+1); len(matches) > 0 {
 						group = &nodev1.ContentMatchGroup{Path: j.rel, Matches: matches}
 					}
 				}
@@ -242,6 +220,48 @@ func rangeCount(group *nodev1.ContentMatchGroup) (n int) {
 		n += len(m.Ranges)
 	}
 	return n
+}
+
+func (x *Index) textPaths(ctx context.Context, dir string, accept func(string) bool) ([]string, error) {
+	cands, err := x.candidates(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, c := range cands {
+		if !c.directory && accept(c.path) {
+			paths = append(paths, c.path)
+		}
+	}
+	slices.Sort(paths)
+	return paths, nil
+}
+
+// VisitText visits searchable files in path order until visit returns false.
+// The UTF-8 bytes are valid only during the call.
+func (x *Index) VisitText(ctx context.Context, dir string, accept func(string) bool, visit func(string, []byte) (bool, error)) error {
+	paths, err := x.textPaths(ctx, dir, accept)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fileError(err)
+	}
+	defer root.Close()
+
+	var buf []byte
+	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if data, ok := readTextFile(root, path, &buf, MaxText); ok {
+			if next, err := visit(path, data); err != nil || !next {
+				return err
+			}
+		}
+	}
+	return ctx.Err()
 }
 
 // readTextFile reads rel from root into *buf, returning its text as UTF-8 and

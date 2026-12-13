@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/git"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
@@ -58,12 +59,13 @@ func rowKey(r row) string {
 // comment is the note being written for a line of a file, by the side and
 // the line of the side's text it was picked on.
 type comment struct {
-	path   string
-	side   editor.DiffSide
-	line   int
-	lineNo int
-	text   string
-	note   *ui.Signal[string]
+	path string
+	side editor.DiffSide
+	line int
+	loc  annotations.Location
+	id   string
+	text string
+	note *ui.Signal[string]
 }
 
 // fileList is the diff's files, one under the other.
@@ -236,8 +238,8 @@ func (ch *changes) header(f *git.DiffFile) {
 			panes.Button(icon.FileText, "在文件窗格中打开").OnClick(open)
 		}
 		if f.Change != git.ChangeDeleted {
-			ui.Show(canOpenIn(), func() {
-				label := func() string { return "在 " + editors[ch.set.Editor.Get()] + " 中打开" }
+			ui.Show(func() bool { return ch.set.CanOpenIn(ch.c) }, func() {
+				label := func() string { return "在 " + ch.set.PreferredEditor().Title + " 中打开" }
 				panes.Button(icon.SquareArrowOut, "").Label(label).Tooltip(label).OnClick(func() {
 					ch.h.OpenIn(ch.p.Key.Node, at.absolute, firstLine(f))
 				})
@@ -333,7 +335,7 @@ func (ch *changes) diffView(f *git.DiffFile) {
 			}
 		}
 	}
-	at, fl := ch.locate(f.Path), ch.files
+	fl := ch.files
 	sc := ch.diffScope.Peek()
 	st := func() *nodev1.GitFile {
 		for _, g := range ch.tree.Status.Get().GetFiles() {
@@ -402,18 +404,33 @@ func (ch *changes) diffView(f *git.DiffFile) {
 			})
 		}
 		d.OnGutterButton = func(r editor.DiffLineRange) {
-			l := sides[r.Side][r.End]
-			no := l.New
-			if r.Side == editor.DiffOld {
-				no = l.Old
-			}
 			if c := ch.comment.Peek(); c != nil && c.path == f.Path && c.side == r.Side && c.line == r.End {
 				ch.comment.Set(nil)
 				return
 			}
-			ch.comment.Set(&comment{path: f.Path, side: r.Side, line: r.End, lineNo: no, text: l.Text, note: ui.NewSignal("")})
+			l := sides[r.Side][r.End]
+			path, side, no := f.Path, "new", l.New
+			if r.Side == editor.DiffOld {
+				side, no = "old", l.Old
+				if f.FromPath != "" {
+					path = f.FromPath
+				}
+			}
+			root := ch.key.Worktree
+			if root == "" {
+				root = ch.p.Workspace.Peek().GetPath()
+			}
+			at := ch.locate(path)
+			ch.comment.Set(&comment{
+				path: f.Path, side: r.Side, line: r.End, text: l.Text, note: ui.NewSignal(""),
+				id: git.DiffAnnotationID(at.shown, no),
+				loc: annotations.Location{
+					Node: ch.key.Node, Workspace: ch.key.Workspace, Root: root,
+					Path: at.relative, Side: side, StartLine: no, EndLine: no,
+				},
+			})
 		}
-		d.RenderAnnotation = func(editor.DiffAnnotation) { ch.commentRow(at.shown) }
+		d.RenderAnnotation = func(editor.DiffAnnotation) { ch.commentRow() }
 		ui.Watch(ch.comment.Get, func(c, _ *comment) {
 			d.Annotations = nil
 			if c != nil && c.path == f.Path {
@@ -436,22 +453,18 @@ func (ch *changes) diffView(f *git.DiffFile) {
 
 // commentRow is the note being written for a line; Enter hands it to the
 // session's annotations, Escape drops it.
-func (ch *changes) commentRow(shown string) {
+func (ch *changes) commentRow() {
 	c := ch.comment.Peek()
 	submit := func() {
 		note := strings.TrimSpace(c.note.Peek())
 		if note == "" {
 			return
 		}
-		snippet := fmt.Sprintf("%s:%d", shown, c.lineNo)
-		if t := strings.TrimSpace(c.text); t != "" {
-			snippet += "\n" + t
-		}
-		ch.h.Annotate(ch.p, git.DiffAnnotationID(shown, c.lineNo), snippet, note)
+		ch.h.Annotate(ch.p, c.id, c.text, note, &c.loc)
 		ch.comment.Set(nil)
 	}
 	ui.Row().Style(commentBox).Children(func() {
-		ui.Text(fmt.Sprintf("L%d", c.lineNo)).Style(theme.Mono, s.FontSize(11), muted, noShrink)
+		ui.Text(fmt.Sprintf("L%d", c.loc.StartLine)).Style(theme.Mono, s.FontSize(11), muted, noShrink)
 		ui.TextInput(c.note).Placeholder("输入代码审阅意见，回车加入会话批注栏…").OnTextKey(func(k ui.TextKey) bool {
 			switch k.Key {
 			case ui.KeyEnter:

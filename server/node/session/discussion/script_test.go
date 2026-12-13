@@ -555,16 +555,19 @@ def run(room):
 	_ = conn.Send(driver.Input{Text: "topic"})
 	<-sent
 	<-sent
-	if err := conn.Steer(driver.Input{Text: "MY-STEER"}); err != nil {
-		t.Fatalf("Steer: %v", err)
+	ids := []string{"first", "second"}
+	for _, id := range ids {
+		if err := conn.Steer(driver.Input{ID: id, Text: "MY-STEER"}); err != nil {
+			t.Fatalf("Steer: %v", err)
+		}
 	}
 	close(release)
 	_, end := collectUntilTurnEnd(t, conn)
 	if end.Err != nil {
 		t.Fatalf("unexpected error: %v", end.Err)
 	}
-	if !slices.Equal(end.UnconsumedSteers, []string{"MY-STEER"}) {
-		t.Fatalf("UnconsumedSteers = %v, want [MY-STEER]", end.UnconsumedSteers)
+	if !slices.Equal(end.UnconsumedSteers, ids) {
+		t.Fatalf("UnconsumedSteers = %v, want %v", end.UnconsumedSteers, ids)
 	}
 }
 

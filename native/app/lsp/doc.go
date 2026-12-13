@@ -250,6 +250,19 @@ func (d *Doc) Place(dd *nodev1.DocumentDiagnostics) (editor.Snapshot, bool) {
 	return snap, Sha(textOf(snap)) == dd.GetSha256()
 }
 
+// ProblemText retrieves an older diagnostic's text while the document
+// still holds the corresponding snapshot.
+func (sp *Space) ProblemText(p Problem) (string, bool) {
+	for _, d := range sp.docs {
+		if d.path == p.Path {
+			if snap, ok := d.Snapshot(p.Version); ok {
+				return textOf(snap), true
+			}
+		}
+	}
+	return "", false
+}
+
 // textOf is a text with each line's own ending, as it is written.
 func textOf(snap editor.Snapshot) string {
 	var sb strings.Builder

@@ -43,12 +43,18 @@ func openDocument(c *ui.Context, m *state.App, n *nav.Nav, doc, name string) {
 	ps := panes.Use()
 	r := n.Current()
 	open := func(node, workspace, session string) {
-		ps.ShowFile(layout.WsKey(node, workspace), doc, 0)
-		n.Go(Link(node, workspace, session))
+		route := Link(node, workspace, session)
+		route.File = doc
+		n.Go(route)
 	}
 	switch {
 	case r.Page == nav.IDE && r.Workspace != "":
-		ps.ShowFile(layout.WsKey(r.Node, "workspaces/"+r.Workspace), doc, 0)
+		ws := ps.IDEWorkspace()
+		if ws == "" {
+			toast.Show(c, toast.Toast{Title: "请等待工作目录打开"})
+			return
+		}
+		ps.ShowFile(layout.WsKey(r.Node, ws), doc, 0)
 		// The settings over the page close.
 		r.Settings, r.Row = "", ""
 		n.Replace(r)
@@ -73,7 +79,7 @@ func EditMode(n *nav.Nav, node, workspace, file string, line int, mode string) {
 // the agent panel, its panel open, and file, "" for none, open
 // (startWithAgent).
 func AuthorMode(st *store.Store, n *nav.Nav, node, workspace, prompt, file string) {
-	composer.UseDrafts().Update("ide-new:"+layout.WsKey(node, workspace), func(d composer.Draft) composer.Draft {
+	composer.UseDrafts().Update(newChatScope(layout.WsKey(node, workspace)), func(d composer.Draft) composer.Draft {
 		d.Text = prompt
 		return d
 	})

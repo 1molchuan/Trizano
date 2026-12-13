@@ -130,7 +130,8 @@ type shell struct {
 	open, drawer *ui.Signal[bool]
 	st           *store.Store
 	// m is the model, whose knowledge a workspace's menu shows.
-	m *state.App
+	m      *state.App
+	outbox *composer.Outbox
 	// files are the files panes, which open the files the window's views name.
 	files *filespane.Files
 	// browser is the browser panes, which open the addresses the window's
@@ -195,6 +196,7 @@ func View(m *state.App, act state.Actions) {
 		drawer: ui.NewSignal(false),
 		st:     st,
 		m:      m,
+		outbox: composer.NewOutbox(act.Scope()),
 	}
 	// Going somewhere closes the drawer, as the web's AppSidebar does.
 	ui.Watch(n.Current, func(r, _ nav.Route) {
@@ -231,10 +233,11 @@ func View(m *state.App, act state.Actions) {
 	// The files panes and the editor's pool are made before the pages that may
 	// show them, the pool first: the panes follow what it finds on disk.
 	editor.Host(m, act, editor.Hooks{ReloadScripts: func(node, workspace string) { scripts.Of(m).Reload(node, workspace) }, Dirty: unsaved})
+	set := settings.Use()
 	sh.files = filespane.Host(m, act, filespane.Hooks{
 		OpenIn:    func(node, path string, line int, dir bool) { session.OpenFile(c, node, path, line, dir) },
 		Editor:    func() (string, func(float32) ui.Element) { return session.Editor(c) },
-		CanOpenIn: func() bool { return session.CanOpenIn(c) },
+		CanOpenIn: func() bool { return set.CanOpenIn(c) },
 	})
 	sh.browser = browserpane.Host(m, act)
 	reportOpen(m, n)
@@ -244,8 +247,14 @@ func View(m *state.App, act state.Actions) {
 	session.Host(m, act, session.Hooks{
 		// The title's menu shows for the session the route shows, whose
 		// timeline handles the search's command.
-		Search:       func(state.SessionKey) { keys.Run(keys.SessionSearch) },
-		OpenURL:      c.OpenURL,
+		Search: func(state.SessionKey) { keys.Run(keys.SessionSearch) },
+		OpenURL: func(link string) {
+			c.OpenURLThen(link, func(err error) {
+				if err != nil {
+					toast.Show(c, toast.Toast{Title: "无法打开外部编辑器", Description: toast.Message(err), Tone: toast.Error})
+				}
+			})
+		},
 		ShowTerminal: ps.OpenTerminal,
 		OpenFile:     func(key state.SessionKey, path string) { sh.files.Open(key, path, 0) },
 	})
@@ -304,7 +313,11 @@ func pickFile(c *ui.Context, m *state.App, n *nav.Nav, files *filespane.Files) {
 	case r.Page == nav.Session && m.Session(r.Key()) != nil:
 		node, ws = r.Key().Node, m.Session(r.Key()).Info.Peek().GetWorkspace()
 	case r.Page == nav.IDE && r.Workspace != "":
-		ws = "workspaces/" + r.Workspace
+		ws = panes.Use().IDEWorkspace()
+		if ws == "" {
+			toast.Show(c, toast.Toast{Title: "请等待工作目录打开"})
+			return
+		}
 	default:
 		toast.Show(c, toast.Toast{Title: "先打开一个会话或项目"})
 		return
@@ -355,9 +368,9 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 	}
 	installPanes(sh.files, sh.browser)
 	gitpane.Register(gitpane.Hooks{
-		Annotate: func(p panes.Props, id, snippet, note string) {
-			annotations.Add(p.Scope, id, snippet, note, nil)
-			at, _, _ := strings.Cut(snippet, "\n")
+		Annotate: func(p panes.Props, id, snippet, note string, loc *annotations.Location) {
+			annotations.Add(p.Scope, id, snippet, note, loc)
+			at := annotations.FormatLocation(loc)
 			toast.Show(c, toast.Toast{Title: "已加入批注栏", Description: at, Tone: toast.Success, Duration: 2 * time.Second})
 		},
 		OpenIn: func(node, path string, line int) { session.OpenFile(c, node, path, line, false) },
@@ -428,11 +441,27 @@ func (sh *shell) composerView(m *state.App, act state.Actions, key state.Session
 	slots.Above = func(se *state.Session) {
 		docks(se)
 		webannotations.Dock(m, act, se)
-		timeline.Dock(se)
+		ps := panes.Use()
+		timeline.Dock(m, se, timeline.Reassign{
+			Show: func(k state.SessionKey) {
+				if sh.nav.Current().Page == nav.IDE {
+					sh.nav.Replace(ide.Link(k.Node, se.Info.Peek().GetWorkspace(), k.Session))
+					return
+				}
+				sh.nav.Go(nav.SessionOf(k))
+			},
+			Side: func(a *annotations.Annotation) {
+				if sh.nav.Current().Page == nav.IDE {
+					sh.nav.Go(nav.SessionOf(se.Key))
+				}
+				sidechat.Take(ps, scopeOf(se.Key), a)
+			},
+		})
 		knowledgepane.Pinned(m, se)
 	}
 	of := sh.timelineHooks(c, key)
 	hooks := composer.Hooks{
+		Outbox: sh.outbox,
 		// The notes taken on pages go before the quotes taken of the
 		// conversation, which go before the words, the notes' screenshots
 		// before the draft's attachments (sendWithAnnotations).
@@ -476,6 +505,7 @@ func (sh *shell) ideHooks(m *state.App, act state.Actions) ide.Hooks {
 	c := ui.Current()
 	th := sh.terminalHooks()
 	return ide.Hooks{
+		Outbox:   sh.outbox,
 		Chrome:   sh.chrome(c),
 		Timeline: func(key state.SessionKey) { timeline.View(m, act, key, sh.timelineHooks(c, key)) },
 		Composer: func(key state.SessionKey) { sh.composerView(m, act, key) },
@@ -613,6 +643,10 @@ func installPanes(files *filespane.Files, browser *browserpane.Browser) {
 func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hooks {
 	show := func(made state.SessionKey) { sh.nav.Go(nav.SessionOf(made)) }
 	drafts, ps := composer.UseDrafts(), panes.Use()
+	wsKey := func() string {
+		project := sh.m.Session(key).Info.Peek().GetWorkspace()
+		return layout.WsKey(key.Node, ps.SessionWorkspace(scopeOf(key), project))
+	}
 	return timeline.Hooks{
 		// A message edited opens in the composer, which shows the turn.
 		Edit: func(key state.SessionKey, item string, turn int, msg *nodev1.UserMessage) {
@@ -639,12 +673,12 @@ func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hoo
 			if insert {
 				mode = layout.CommandInsert
 			}
-			ps.RunTerminalCommand(scopeOf(key), layout.WsKey(key.Node, sh.m.Session(key).Info.Peek().GetWorkspace()), command, mode)
+			ps.RunTerminalCommand(scopeOf(key), wsKey(), command, mode)
 		},
 		Fork:    func(turn int) { session.Fork(c, key, int32(turn), show) },
 		Handoff: func(turn int) { session.Handoff(c, key, int32(turn), "", nil) },
 		ShowChanges: func() {
-			ps.ShowChanges(scopeOf(key), layout.WsKey(key.Node, sh.m.Session(key).Info.Peek().GetWorkspace()))
+			ps.ShowChanges(scopeOf(key), wsKey())
 		},
 		ShowPrompt: func(item string) { composer.ShowPrompt(key, item) },
 		OpenGraph: func(g *nodev1.DiscussionGraph) {

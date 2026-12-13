@@ -75,10 +75,10 @@ func TestUpdateWorkspace(t *testing.T) {
 	if got := events[len(events)-1].GetWorkspace().GetWorkspace(); got != updated {
 		t.Errorf("published %v", got)
 	}
-	if sc, err := w.script(ws.Name, "kept"); err != nil || sc.Command != "npm test" {
+	if sc, err := w.script(updated, "kept"); err != nil || sc.Command != "npm test" {
 		t.Errorf("script %v, %v", sc, err)
 	}
-	if _, err := w.script(ws.Name, "gone"); connect.CodeOf(err) != connect.CodeNotFound {
+	if _, err := w.script(updated, "gone"); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Errorf("missing script: %v", err)
 	}
 

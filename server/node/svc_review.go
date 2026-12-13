@@ -3,7 +3,10 @@ package node
 import (
 	"context"
 
+	"connectrpc.com/connect/v2"
+
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/internal/ids"
 	"github.com/1molchuan/trizano/server/node/files"
 )
 
@@ -70,9 +73,20 @@ func (s reviewService) ResetReview(ctx context.Context, req *nodev1.ResetReviewR
 	if err != nil {
 		return nil, err
 	}
-	rev, err := s.n.review.ResetReview(ctx, req.Workspace, dir)
+	rev, err := s.n.review.ResetAt(ctx, req.Workspace, dir, req.ExpectedRev)
 	if err != nil {
 		return nil, err
 	}
 	return &nodev1.ResetReviewResponse{Review: rev}, nil
+}
+
+func (s reviewService) GetTurnChanges(ctx context.Context, req *nodev1.GetTurnChangesRequest) (*nodev1.GetTurnChangesResponse, error) {
+	id, ok := ids.ID("sessions", req.Session)
+	if !ok || req.Turn == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "请选择会话和轮次")
+	}
+	if _, err := s.n.sessions.Get(req.Session); err != nil {
+		return nil, err
+	}
+	return s.n.review.TurnChanges(ctx, id, req.Turn, req.Path)
 }

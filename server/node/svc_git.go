@@ -17,30 +17,20 @@ import (
 
 type gitService struct{ n *Node }
 
-// resolveGitDir validates workspace and, when worktree is non-empty, requires
-// it to exactly match a non-prunable worktree of that workspace's repository.
-func (s gitService) resolveGitDir(ctx context.Context, workspace, worktree string) (string, error) {
-	dir, err := s.n.workspaces.Path(workspace)
-	if err != nil {
-		return "", err
+// Older clients select a checkout by path, newer ones by workspace name.
+func (s gitService) resolveGitWorkspace(ctx context.Context, workspace, worktree string) (*nodev1.Workspace, error) {
+	if worktree != "" {
+		return s.n.workspaces.resolveWorktree(ctx, workspace, worktree)
 	}
-	if worktree == "" {
-		return dir, nil
-	}
-	wt, err := git.ResolveWorktree(ctx, dir, worktree)
-	if err != nil {
-		return "", err
-	}
-	return wt.Path, nil
+	return s.n.workspaces.get(workspace)
 }
 
-// runGitOp routes mutations on the workspace itself through the review manager
-// so pending reviews stay aligned; linked worktrees bypass review tracking.
-func (s gitService) runGitOp(ctx context.Context, workspace, dir, worktree string, fn func() error) error {
-	if worktree == "" {
-		return s.n.review.RunGitOp(ctx, workspace, dir, fn)
+func (s gitService) resolveGitDir(ctx context.Context, workspace, worktree string) (string, error) {
+	ws, err := s.resolveGitWorkspace(ctx, workspace, worktree)
+	if err != nil {
+		return "", err
 	}
-	return fn()
+	return ws.Path, nil
 }
 
 func (s gitService) GetGitStatus(ctx context.Context, req *nodev1.GetGitStatusRequest) (*nodev1.GetGitStatusResponse, error) {
@@ -127,22 +117,21 @@ func (s gitService) refuseWhileRunning(ctx context.Context, dir, what string) er
 // SwitchBranch refuses while an agent works in the target work tree: its
 // changes would land on the other branch.
 func (s gitService) SwitchBranch(ctx context.Context, req *nodev1.SwitchBranchRequest) (*nodev1.SwitchBranchResponse, error) {
-	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
+	ws, err := s.resolveGitWorkspace(ctx, req.Workspace, req.Worktree)
 	if err != nil {
 		return nil, err
 	}
+	dir := ws.Path
 	if err := s.refuseWhileRunning(ctx, dir, "切换分支"); err != nil {
 		return nil, err
 	}
 	before := head(ctx, dir)
-	if err := s.runGitOp(ctx, req.Workspace, dir, req.Worktree, func() error {
+	if err := s.n.review.RunGitOp(ctx, ws.Name, dir, func() error {
 		return git.Switch(ctx, dir, req.Branch, req.Create)
 	}); err != nil {
 		return nil, err
 	}
-	if req.Worktree == "" {
-		s.n.tellSwitched(ctx, dir, before)
-	}
+	s.n.tellSwitched(ctx, dir, before)
 	st, err := git.Status(ctx, dir)
 	if err != nil {
 		return nil, err
@@ -175,21 +164,22 @@ func (s gitService) UnstageFiles(ctx context.Context, req *nodev1.UnstageFilesRe
 }
 
 func (s gitService) DiscardFiles(ctx context.Context, req *nodev1.DiscardFilesRequest) (*nodev1.DiscardFilesResponse, error) {
-	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
+	ws, err := s.resolveGitWorkspace(ctx, req.Workspace, req.Worktree)
 	if err != nil {
 		return nil, err
 	}
-	return s.discardFiles(ctx, req, dir)
+	return s.discardFiles(ctx, req, ws)
 }
 
 func (s gitService) CommitChanges(ctx context.Context, req *nodev1.CommitChangesRequest) (*nodev1.CommitChangesResponse, error) {
-	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
+	ws, err := s.resolveGitWorkspace(ctx, req.Workspace, req.Worktree)
 	if err != nil {
 		return nil, err
 	}
+	dir := ws.Path
 	var c *nodev1.Commit
 	var st *nodev1.GitStatus
-	if err := s.runGitOp(ctx, req.Workspace, dir, req.Worktree, func() error {
+	if err := s.n.review.RunGitOp(ctx, ws.Name, dir, func() error {
 		var err error
 		c, st, err = git.Commit(ctx, dir, req.Message, req.Amend)
 		return err
@@ -226,15 +216,16 @@ func (s gitService) FetchRemote(ctx context.Context, req *nodev1.FetchRemoteRequ
 // PullBranch refuses while an agent works in the work tree, as SwitchBranch
 // does: the files it edits would change under it.
 func (s gitService) PullBranch(ctx context.Context, req *nodev1.PullBranchRequest) (*nodev1.PullBranchResponse, error) {
-	dir, err := s.resolveGitDir(ctx, req.Workspace, req.Worktree)
+	ws, err := s.resolveGitWorkspace(ctx, req.Workspace, req.Worktree)
 	if err != nil {
 		return nil, err
 	}
+	dir := ws.Path
 	if err := s.refuseWhileRunning(ctx, dir, "拉取"); err != nil {
 		return nil, err
 	}
 	out, st, err := git.Pull(ctx, dir, func(fn func() error) error {
-		return s.runGitOp(ctx, req.Workspace, dir, req.Worktree, fn)
+		return s.n.review.RunGitOp(ctx, ws.Name, dir, fn)
 	})
 	if err != nil {
 		return nil, err

@@ -348,7 +348,7 @@ func (b *bench) modeBarOf(path string) {
 							ui.Text("查看流程图")
 						})
 						ui.ButtonBase().Label("去建房试用").Style(modeOut).OnClick(func() {
-							b.n.Go(nav.Route{Node: b.node, Workspace: b.wsName, Kind: "discussion", Mode: active().GetMode().GetId()})
+							b.n.Go(nav.Route{Node: b.node, Workspace: b.projectName, Worktree: b.worktree, Kind: "discussion", Mode: active().GetMode().GetId()})
 						}).Children(func() {
 							ui.Text("去建房试用")
 							icon.Of(icon.ArrowUpRight, 12)

@@ -94,9 +94,10 @@ func TestListScriptsMerge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.update(ws.Name, nil, &nodev1.ProjectScripts{Scripts: []*nodev1.ProjectScript{
+	ws, err = w.update(ws.Name, nil, &nodev1.ProjectScripts{Scripts: []*nodev1.ProjectScript{
 		{Id: "dev", Name: "开发", Command: "pnpm dev"},
-	}}); err != nil {
+	}})
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -129,7 +130,7 @@ func TestListScriptsMerge(t *testing.T) {
 		if list[i].Id != exp.id || list[i].Source != exp.source {
 			t.Errorf("list[%d] = (%q, %v), want (%q, %v)", i, list[i].Id, list[i].Source, exp.id, exp.source)
 		}
-		sc, err := w.script(ws.Name, exp.id)
+		sc, err := w.script(ws, exp.id)
 		if err != nil || sc.Id != exp.id {
 			t.Errorf("script(%q) = %v, %v", exp.id, sc, err)
 		}

@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
@@ -174,7 +175,8 @@ var skillsCache = map[string][]*nodev1.Skill{}
 func (mn *menu) skills() *ui.Signal[[]*nodev1.Skill] {
 	k := mn.k
 	sig := ui.NewSignalFunc[[]*nodev1.Skill](nil, nil)
-	ui.Watch(func() string { return k.se.Info.Get().GetWorkspace() }, func(ws, _ string) {
+	ps := panes.Use()
+	ui.Watch(func() string { return ps.SessionWorkspace(k.scopeKey, k.se.Info.Get().GetWorkspace()) }, func(ws, _ string) {
 		at := k.se.Key.Node + "/" + ws
 		sig.Set(skillsCache[at])
 		// A page of a new session may have no machine or workspace yet.
@@ -220,10 +222,11 @@ func (mn *menu) files() *ui.Signal[[]*nodev1.FileMatch] {
 		}
 		stop = k.c.After(searchDelay, func() {
 			var res *nodev1.SearchFilesResponse
+			ws := panes.Use().SessionWorkspace(k.scopeKey, k.se.Info.Peek().GetWorkspace())
 			stop = k.scope.Do(func(ctx context.Context) error {
 				var err error
 				res, err = k.act.Node(k.se.Key.Node).Files.SearchFiles(ctx, &nodev1.SearchFilesRequest{
-					Workspace: k.se.Info.Peek().GetWorkspace(), Query: q[1:], Limit: searchLimit,
+					Workspace: ws, Query: q[1:], Limit: searchLimit,
 				})
 				return err
 			}, func(err error) {

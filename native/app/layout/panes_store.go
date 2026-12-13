@@ -2,6 +2,8 @@ package layout
 
 import (
 	"slices"
+
+	"github.com/1molchuan/trizano/native/app/annotations"
 )
 
 // PanesStorageKey is the page's key for the panes.
@@ -46,6 +48,8 @@ type FilesState struct {
 	// Col and EndCol, when EndCol is not 0, are the byte columns of the text on
 	// Line to select, as a search result asks for it.
 	Col, EndCol int
+	// Quote is the transient selection for a jump to an annotation.
+	Quote *annotations.Annotation
 }
 
 // DefaultFiles is what a workspace never opened a file in shows.
@@ -253,7 +257,7 @@ func filesFrom(v any) (FilesState, bool) {
 	line, _ := num(m["line"])
 	lineNonce, _ := num(m["lineNonce"])
 	hunkNonce, _ := num(m["hunkNonce"])
-	return FilesState{tabs, active, preview, tree, side, width, int(line), int(lineNonce), int(hunkNonce), 0, 0}, true
+	return FilesState{tabs, active, preview, tree, side, width, int(line), int(lineNonce), int(hunkNonce), 0, 0, nil}, true
 }
 
 // entriesOf are the entries of a stored record that read accepts.

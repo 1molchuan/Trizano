@@ -29,37 +29,40 @@ type review struct {
 	// from, which moves as the caret enters one and as the bar steps.
 	hunks  *ui.Memo[[]editor.DiffHunk]
 	active *ui.Signal[int]
-	// picked is whether lines of the new text are picked by their numbers,
-	// which "添加到对话" quotes.
+	// picked tracks a gutter selection on either side.
 	picked *ui.Signal[bool]
 	// pendingLine is a line to center once the view is laid out, -1 for
 	// none.
 	pendingLine int
+	pendingSide editor.DiffSide
 }
 
-// pick sees whether lines of the new text are picked.
 func (r *review) pick() {
-	lines, ok := r.d.SelectedLines()
-	if on := ok && lines.Side == editor.DiffNew; on != r.picked.Peek() {
-		r.picked.Set(on)
-	}
+	_, ok := r.d.SelectedLines()
+	r.picked.Set(ok)
 }
 
-// quote quotes the lines picked by their numbers, as the web quotes a selection
-// of whole lines: the lines with the line break that ends the last, if any does.
-// The web quotes the selection of the new text's editor, which MyGo's diff gives
-// no access to: only lines picked by their numbers can be quoted.
-func (r *review) quote() {
-	lines, ok := r.d.SelectedLines()
-	if !ok || lines.Side != editor.DiffNew {
-		return
+// Include the final line break when present.
+func (r *review) quote() Quote {
+	lines, _ := r.d.SelectedLines()
+	q := r.e.quoteSnapshot()
+	b := r.d.New
+	q.Side = "new"
+	if lines.Side == editor.DiffOld {
+		b = r.d.Old
+		q.Side, q.Version, q.Dirty = "old", b.Version(), false
+		q.BaseSHA = r.e.BaseSha
+		if r.mode == DiskDiff {
+			q.BaseSHA = r.e.DiskSha
+		}
 	}
-	b := r.e.Buffer
+	q.StartLine, q.EndLine = lines.Start+1, lines.End+1
 	end := b.Len()
 	if lines.End+1 < b.LineCount() {
 		end = b.Offset(editor.Pos{Line: lines.End + 1})
 	}
-	r.v.tab.OnQuote(Quote{Path: r.v.tab.Path, StartLine: lines.Start + 1, EndLine: lines.End + 1, Text: b.Slice(b.Offset(editor.Pos{Line: lines.Start}), end)})
+	q.Text = b.Slice(b.Offset(editor.Pos{Line: lines.Start}), end)
+	return q
 }
 
 // mount puts the actions under each change and the review's bar at the
@@ -126,10 +129,29 @@ func (r *review) moved() {
 	}
 }
 
+func (r *review) reveal(j Reveal) {
+	side, b := editor.DiffNew, r.d.New
+	if j.Quote != nil && j.Quote.Location.Side == "old" {
+		side, b = editor.DiffOld, r.d.Old
+	}
+	line := min(j.Line, b.LineCount()) - 1
+	lines := editor.DiffLineRange{Side: side, Start: line}
+	if j.Quote != nil {
+		lines.End = min(j.Quote.Location.EndLine, b.LineCount()) - 1
+	}
+	r.d.SetSelectedLines(lines, j.Quote != nil)
+	r.pick()
+	r.centerSide(side, line)
+}
+
 // center scrolls a line, from 0, of the file to the middle of the view, at
 // once if the view was laid out, else as it first is (centerPending).
 func (r *review) center(line int) {
-	r.pendingLine = line
+	r.centerSide(editor.DiffNew, line)
+}
+
+func (r *review) centerSide(side editor.DiffSide, line int) {
+	r.pendingSide, r.pendingLine = side, line
 	if r.d.ViewportHeight() > 0 {
 		r.centerPending()
 	}
@@ -137,7 +159,7 @@ func (r *review) center(line int) {
 
 func (r *review) centerPending() {
 	if r.pendingLine >= 0 {
-		r.d.SetScrollY(r.d.LineTop(editor.DiffNew, r.pendingLine) - r.d.ViewportHeight()/2)
+		r.d.SetScrollY(r.d.LineTop(r.pendingSide, r.pendingLine) - r.d.ViewportHeight()/2)
 		r.pendingLine = -1
 	}
 }

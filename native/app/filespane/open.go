@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/panes"
@@ -26,15 +27,6 @@ func (f *Files) nodeOf(id string) *state.Node {
 	for _, n := range f.m.Nodes.Peek() {
 		if n.ID == id {
 			return n
-		}
-	}
-	return nil
-}
-
-func workspaceOf(n *state.Node, name string) *nodev1.Workspace {
-	for _, w := range n.Workspaces.Peek() {
-		if w.GetName() == name {
-			return w
 		}
 	}
 	return nil
@@ -86,7 +78,12 @@ func (f *Files) openIn(scope, node, workspace, worktree, path string, line int) 
 		return
 	}
 	n := f.nodeOf(node)
-	target := TargetOf(workspaceOf(n, workspace), worktree, path)
+	workspace = f.ps.SessionWorkspace(scope, workspace)
+	ws := n.Workspace(workspace)
+	if worktree == ws.GetPath() {
+		worktree = ""
+	}
+	target := TargetOf(ws, worktree, path)
 	wsKey := layout.WsKey(node, workspace)
 	switch {
 	case !target.External && target.Path == "":
@@ -98,17 +95,58 @@ func (f *Files) openIn(scope, node, workspace, worktree, path string, line int) 
 		f.ps.OpenFile(scope, wsKey, target.Path, line)
 		return
 	}
+	f.OpenExternal(scope, wsKey, target.Path, line)
+}
+
+// OpenQuote resolves the source independently of the receiving session.
+func (f *Files) OpenQuote(scope, wsKey string, a *annotations.Annotation) {
+	l := a.Location
+	node, workspace, _ := strings.Cut(wsKey, "/")
+	if l.Node != "" && l.Node != node {
+		toast.Show(f.c, toast.Toast{Title: "引用来自其他节点", Description: l.Node, Tone: toast.Warning})
+		return
+	}
+	path := l.Path
+	if !IsExternal(path) {
+		// A Git worktree can share the project's workspace name.
+		same := l.Workspace == "" || l.Workspace == workspace
+		if l.Root != "" {
+			same = l.Root == f.nodeOf(node).Workspace(workspace).GetPath()
+		}
+		if same {
+			f.ps.OpenQuote(scope, wsKey, path, a)
+			return
+		}
+		if l.Root == "" {
+			toast.Show(f.c, toast.Toast{Title: "找不到引用的工作目录", Description: l.Workspace, Tone: toast.Warning})
+			return
+		}
+		path = joinPath(slashPath(l.Root), path)
+	}
+	f.readExternal(wsKey, path, l.StartLine, func() { f.ps.OpenQuote(scope, wsKey, path, a) })
+}
+
+// OpenExternal reads an absolute path on the editor's node before opening a read-only tab.
+func (f *Files) OpenExternal(scope, wsKey, path string, line int) {
+	f.readExternal(wsKey, path, line, func() { f.ps.OpenFile(scope, wsKey, path, line) })
+}
+
+func (f *Files) readExternal(wsKey, path string, line int, open func()) {
+	node, _, _ := strings.Cut(wsKey, "/")
 	var res *nodev1.ReadExternalFileResponse
 	f.scope.Do(func(ctx context.Context) (err error) {
-		res, err = f.act.Node(node).Files.ReadExternalFile(ctx, &nodev1.ReadExternalFileRequest{Path: target.Path})
+		res, err = f.act.Node(node).Files.ReadExternalFile(ctx, &nodev1.ReadExternalFileRequest{Path: path})
 		return err
 	}, func(err error) {
 		if err == nil {
-			f.hold(node, target.Path, res)
-			f.ps.OpenFile(scope, wsKey, target.Path, line)
+			f.hold(node, path, res)
+			if f.ps.Files(wsKey).Active == path {
+				f.refresh(wsKey)
+			}
+			open()
 			return
 		}
-		full := absolute(n.Info.Peek(), target.Path)
+		full := absolute(f.nodeOf(node).Info.Peek(), path)
 		why := toast.Message(err)
 		toast.Show(f.c, toast.Toast{Title: "无法预览这个文件", Description: full + "\n" + why, Tone: toast.Warning, Duration: 10 * time.Second,
 			Action: "复制路径", OnAction: func() { f.copyPath(full, "已复制路径") }})
@@ -142,7 +180,7 @@ func (f *Files) Media(key state.SessionKey, path string, download bool) string {
 		return ""
 	}
 	info := se.Info.Peek()
-	ws, trimmed := workspaceOf(n, info.GetWorkspace()), strings.TrimSpace(path)
+	ws, trimmed := n.Workspace(info.GetWorkspace()), strings.TrimSpace(path)
 	if worktree := info.GetWorktreePath(); worktree != "" && !scheme.MatchString(trimmed) && !strings.HasPrefix(trimmed, "/nodes/") {
 		if rel, ok := relativeTo(worktree, trimmed); ok && rel != "" {
 			return mediaURL(key.Node, worktree+"/"+rel, download)
@@ -154,5 +192,5 @@ func (f *Files) Media(key state.SessionKey, path string, download bool) string {
 // OpenInEditor opens a file of a node's workspace in the editor the settings
 // name, as the file picker's Mod+Enter does.
 func (f *Files) OpenInEditor(node, workspace, path string) {
-	f.hooks.OpenIn(node, absolutePath(workspaceOf(f.nodeOf(node), workspace), path), 0, false)
+	f.hooks.OpenIn(node, absolutePath(f.nodeOf(node).Workspace(workspace), path), 0, false)
 }

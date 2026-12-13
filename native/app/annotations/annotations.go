@@ -14,11 +14,18 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Location is the lines of a file a quote was taken of, from 1, both
-// included.
+// Location identifies the source at capture time, independently of the
+// conversation receiving it. Lines are inclusive. Columns are one-based
+// UTF-16 positions (exclusive end), zero for whole-line quotes.
 type Location struct {
-	Path               string
-	StartLine, EndLine int
+	Node, Workspace, Root  string
+	Path                   string
+	StartLine, EndLine     int
+	StartColumn, EndColumn int
+	Version                uint64
+	BaseSHA                string
+	Dirty                  bool
+	Side                   string // "old" or "new" for a diff
 }
 
 // Annotation is a quote of an item (ItemID), or of a file's lines, with
@@ -73,8 +80,26 @@ func Remove(scope, id string) {
 // Clear lets all of a scope's annotations go.
 func Clear(scope string) { Of(scope).Set(nil) }
 
+// Replace the chip so an in-flight message keeps the note it captured.
+func UpdateNote(scope string, a *Annotation, note string) {
+	sig := Of(scope)
+	list := slices.Clone(sig.Peek())
+	for i, old := range list {
+		if old == a {
+			edited := *a
+			edited.Note = strings.TrimSpace(note)
+			list[i] = &edited
+			sig.Set(list)
+			return
+		}
+	}
+}
+
 // FormatLocation is "path:Lstart-Lend", or "path:Lline" for one line.
 func FormatLocation(l *Location) string {
+	if l.StartLine == 0 {
+		return l.Path
+	}
 	if l.StartLine == l.EndLine {
 		return fmt.Sprintf("%s:L%d", l.Path, l.StartLine)
 	}
@@ -124,7 +149,23 @@ func ForPrompt(anns []*Annotation, text string) string {
 		if a.Location != nil {
 			code := strings.TrimSuffix(a.Quote, "\n")
 			f := fence(code)
-			block = header + " " + FormatLocation(a.Location) + "\n" + f + "\n" + code + "\n" + f
+			loc := a.Location
+			header += " " + FormatLocation(loc)
+			if loc.Side == "old" {
+				header += "（改动前）"
+			} else if loc.Side == "new" {
+				header += "（改动后）"
+			}
+			if loc.Dirty {
+				header += "（未保存的编辑器选区，磁盘内容可能不同）"
+			}
+			if loc.Root != "" {
+				header += "（来源目录 " + loc.Root + "）"
+			}
+			block = header
+			if a.Quote != "" {
+				block += "\n" + f + "\n" + code + "\n" + f
+			}
 		} else {
 			lines := strings.Split(strings.TrimSpace(a.Quote), "\n")
 			for j, l := range lines {
@@ -148,10 +189,9 @@ func ForPrompt(anns []*Annotation, text string) string {
 // (ForPrompt), and returns sent, which lets those go once the message
 // went: annotations taken meanwhile stay for the next.
 func Outgoing(scope, text string) (string, func()) {
-	anns := Of(scope).Peek()
+	sig := Of(scope)
+	anns := sig.Peek()
 	return ForPrompt(anns, text), func() {
-		for _, a := range anns {
-			Remove(scope, a.ID)
-		}
+		sig.Set(slices.DeleteFunc(slices.Clone(sig.Peek()), func(a *Annotation) bool { return slices.Contains(anns, a) }))
 	}
 }

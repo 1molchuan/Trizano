@@ -16,7 +16,6 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/session"
-	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -557,18 +556,6 @@ func (sb *side) renameField(label, title string, done func(title string)) {
 	field.OnFocusLeave(func() { end(draft.Peek()) }).AutoFocus().Style(renameField).Label(label)
 }
 
-// editors are the titles of the editors "open in" starts, as the web's EDITORS.
-var editors = map[settings.Editor]string{
-	settings.EditorVSCode: "VS Code", settings.EditorCursor: "Cursor", settings.EditorWindsurf: "Windsurf",
-	settings.EditorVSCodeInsiders: "VS Code Insiders", settings.EditorZed: "Zed",
-}
-
-// canOpenIn says the device can open an editor: any but a phone, as the
-// web's useCanOpenIn.
-func (sb *side) canOpenIn() bool {
-	return sb.c.Size().Peek().Width >= 768 || sb.c.Preferences().Pointer != ui.PointerCoarse
-}
-
 // sessionMenu is a session's actions (SessionActionItems): the one list of
 // them, which the session's title and the command palette show too.
 func (sb *side) sessionMenu(m *ui.MenuParts, se *state.Session) {
@@ -602,8 +589,8 @@ func (sb *side) workspaceMenu(m *ui.MenuParts, n *state.Node, ws *nodev1.Workspa
 	menuItem(m, icon.SquarePen, "在此新建会话").OnClick(func() { sb.nav.Go(nav.Route{Node: n.ID, Workspace: ws.GetName()}) })
 	menuItem(m, icon.SquareTerminal, "打开终端").OnClick(func() { sb.openTerminal(n.ID, &nodev1.CreateTerminalRequest{Workspace: ws.GetName()}) })
 	menuItem(m, icon.BookOpen, "项目知识").OnClick(func() { sb.hooks.Knowledge(n.ID, ws) })
-	if sb.canOpenIn() {
-		menuItem(m, icon.CodeXml, "在 "+editors[sb.set.Editor.Peek()]+" 中打开").OnClick(func() { sb.hooks.OpenIn(n.ID, ws.GetPath()) })
+	if sb.set.CanOpenIn(sb.c) {
+		menuItem(m, icon.CodeXml, "在 "+sb.set.PreferredEditor().Title+" 中打开").OnClick(func() { sb.hooks.OpenIn(n.ID, ws.GetPath()) })
 	}
 	menuItem(m, icon.Copy, "复制路径").OnClick(func() { sb.copyText(ws.GetPath(), "已复制路径") })
 	menuItem(m, icon.Download, "导入本机 CLI 会话…").OnClick(func() { sb.hooks.Import(n.ID, ws) })

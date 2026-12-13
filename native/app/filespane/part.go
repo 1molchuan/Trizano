@@ -24,6 +24,7 @@ type Part struct{ pn *pane }
 type PartHooks struct {
 	// ShowInTree shows a folder of the open file's path in the explorer.
 	ShowInTree func(path string)
+	ShowAgent  func()
 	// Session is the session of the agent panel, nil with none, followed as
 	// it changes: its agent's edits show on their tabs.
 	Session func() *state.Session
@@ -43,7 +44,7 @@ type PartHooks struct {
 func (f *Files) Part(p panes.Props, h PartHooks) *Part {
 	pn := f.newPane(p)
 	pn.ide, pn.showIn, pn.session, pn.showTerminal, pn.at = true, h.ShowInTree, h.Session, h.ShowTerminal, h.Scope
-	pn.onCursor, pn.onEdit = h.OnCursor, h.OnEdit
+	pn.onCursor, pn.onEdit, pn.showAgent = h.OnCursor, h.OnEdit, h.ShowAgent
 	return &Part{pn}
 }
 

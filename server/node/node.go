@@ -134,13 +134,13 @@ func open(ctx context.Context, layout Layout, stop func(), fs map[string]factory
 	}
 	// The manager reads which agents are off from the store itself.
 	ds, fullOrder := drivers(fs, order, layout, n.settings.current)
-	if n.sessions, err = session.NewManager(ctx, st, n.publish, n.workspaces, n.attachments, ds, fullOrder); err != nil {
+	if n.sessions, err = session.NewManager(ctx, st, n.publish, projects{n.workspaces}, n.attachments, ds, fullOrder); err != nil {
 		n.review.Close()
 		st.Close()
 		return nil, err
 	}
 	n.sessions.SetReviewer(n.review)
-	n.knowledge = knowledge.NewManager(st, n.workspaces, n.publish, n.sessions.KnownAgents)
+	n.knowledge = knowledge.NewManager(st, projects{n.workspaces}, n.publish, n.sessions.KnownAgents)
 	n.sessions.SetKnowledge(sessionKnowledge{n.knowledge})
 	// What was uploaded for a message that was never sent is nobody's.
 	kept, err := st.Attachments()

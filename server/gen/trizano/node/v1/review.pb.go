@@ -794,6 +794,7 @@ func (x *SetReviewBaseResponse) GetBaseSha256() string {
 type ResetReviewRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	ExpectedRev   *uint64                `protobuf:"varint,2,opt,name=expected_rev,json=expectedRev,proto3,oneof" json:"expected_rev,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -833,6 +834,13 @@ func (x *ResetReviewRequest) GetWorkspace() string {
 		return x.Workspace
 	}
 	return ""
+}
+
+func (x *ResetReviewRequest) GetExpectedRev() uint64 {
+	if x != nil && x.ExpectedRev != nil {
+		return *x.ExpectedRev
+	}
+	return 0
 }
 
 type ResetReviewResponse struct {
@@ -877,6 +885,128 @@ func (x *ResetReviewResponse) GetReview() *Review {
 		return x.Review
 	}
 	return nil
+}
+
+type GetTurnChangesRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Session string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	Turn    string                 `protobuf:"bytes,2,opt,name=turn,proto3" json:"turn,omitempty"`
+	// Empty lists the changed files. A path requests its two versions.
+	Path          string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetTurnChangesRequest) Reset() {
+	*x = GetTurnChangesRequest{}
+	mi := &file_trizano_node_v1_review_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetTurnChangesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetTurnChangesRequest) ProtoMessage() {}
+
+func (x *GetTurnChangesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_review_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetTurnChangesRequest.ProtoReflect.Descriptor instead.
+func (*GetTurnChangesRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *GetTurnChangesRequest) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
+}
+
+func (x *GetTurnChangesRequest) GetTurn() string {
+	if x != nil {
+		return x.Turn
+	}
+	return ""
+}
+
+func (x *GetTurnChangesRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+type GetTurnChangesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Files []*ReviewFile          `protobuf:"bytes,1,rep,name=files,proto3" json:"files,omitempty"`
+	File  *GetReviewFileResponse `protobuf:"bytes,2,opt,name=file,proto3" json:"file,omitempty"`
+	// Set when the turn is incomplete or its snapshots are unavailable.
+	UnavailableReason string `protobuf:"bytes,3,opt,name=unavailable_reason,json=unavailableReason,proto3" json:"unavailable_reason,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *GetTurnChangesResponse) Reset() {
+	*x = GetTurnChangesResponse{}
+	mi := &file_trizano_node_v1_review_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetTurnChangesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetTurnChangesResponse) ProtoMessage() {}
+
+func (x *GetTurnChangesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_review_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetTurnChangesResponse.ProtoReflect.Descriptor instead.
+func (*GetTurnChangesResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *GetTurnChangesResponse) GetFiles() []*ReviewFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *GetTurnChangesResponse) GetFile() *GetReviewFileResponse {
+	if x != nil {
+		return x.File
+	}
+	return nil
+}
+
+func (x *GetTurnChangesResponse) GetUnavailableReason() string {
+	if x != nil {
+		return x.UnavailableReason
+	}
+	return ""
 }
 
 var File_trizano_node_v1_review_proto protoreflect.FileDescriptor
@@ -933,16 +1063,27 @@ const file_trizano_node_v1_review_proto_rawDesc = "" +
 	"\x15SetReviewBaseResponse\x12/\n" +
 	"\x06review\x18\x01 \x01(\v2\x17.trizano.node.v1.ReviewR\x06review\x12\x1f\n" +
 	"\vbase_sha256\x18\x02 \x01(\tR\n" +
-	"baseSha256\"2\n" +
+	"baseSha256\"k\n" +
 	"\x12ResetReviewRequest\x12\x1c\n" +
-	"\tworkspace\x18\x01 \x01(\tR\tworkspace\"F\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12&\n" +
+	"\fexpected_rev\x18\x02 \x01(\x04H\x00R\vexpectedRev\x88\x01\x01B\x0f\n" +
+	"\r_expected_rev\"F\n" +
 	"\x13ResetReviewResponse\x12/\n" +
-	"\x06review\x18\x01 \x01(\v2\x17.trizano.node.v1.ReviewR\x06review*\x7f\n" +
+	"\x06review\x18\x01 \x01(\v2\x17.trizano.node.v1.ReviewR\x06review\"Y\n" +
+	"\x15GetTurnChangesRequest\x12\x18\n" +
+	"\asession\x18\x01 \x01(\tR\asession\x12\x12\n" +
+	"\x04turn\x18\x02 \x01(\tR\x04turn\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\"\xb6\x01\n" +
+	"\x16GetTurnChangesResponse\x121\n" +
+	"\x05files\x18\x01 \x03(\v2\x1b.trizano.node.v1.ReviewFileR\x05files\x12:\n" +
+	"\x04file\x18\x02 \x01(\v2&.trizano.node.v1.GetReviewFileResponseR\x04file\x12-\n" +
+	"\x12unavailable_reason\x18\x03 \x01(\tR\x11unavailableReason*\x7f\n" +
 	"\x12ReviewAvailability\x12#\n" +
 	"\x1fREVIEW_AVAILABILITY_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dREVIEW_AVAILABILITY_AVAILABLE\x10\x01\x12!\n" +
-	"\x1dREVIEW_AVAILABILITY_TOO_LARGE\x10\x022\xb1\x04\n" +
-	"\rReviewService\x12R\n" +
+	"\x1dREVIEW_AVAILABILITY_TOO_LARGE\x10\x022\x94\x05\n" +
+	"\rReviewService\x12a\n" +
+	"\x0eGetTurnChanges\x12&.trizano.node.v1.GetTurnChangesRequest\x1a'.trizano.node.v1.GetTurnChangesResponse\x12R\n" +
 	"\tGetReview\x12!.trizano.node.v1.GetReviewRequest\x1a\".trizano.node.v1.GetReviewResponse\x12^\n" +
 	"\rGetReviewFile\x12%.trizano.node.v1.GetReviewFileRequest\x1a&.trizano.node.v1.GetReviewFileResponse\x12X\n" +
 	"\vAcceptFiles\x12#.trizano.node.v1.AcceptFilesRequest\x1a$.trizano.node.v1.AcceptFilesResponse\x12X\n" +
@@ -964,51 +1105,57 @@ func file_trizano_node_v1_review_proto_rawDescGZIP() []byte {
 }
 
 var file_trizano_node_v1_review_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_trizano_node_v1_review_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_trizano_node_v1_review_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_trizano_node_v1_review_proto_goTypes = []any{
-	(ReviewAvailability)(0),       // 0: trizano.node.v1.ReviewAvailability
-	(*Review)(nil),                // 1: trizano.node.v1.Review
-	(*ReviewFile)(nil),            // 2: trizano.node.v1.ReviewFile
-	(*GetReviewRequest)(nil),      // 3: trizano.node.v1.GetReviewRequest
-	(*GetReviewResponse)(nil),     // 4: trizano.node.v1.GetReviewResponse
-	(*GetReviewFileRequest)(nil),  // 5: trizano.node.v1.GetReviewFileRequest
-	(*GetReviewFileResponse)(nil), // 6: trizano.node.v1.GetReviewFileResponse
-	(*AcceptFilesRequest)(nil),    // 7: trizano.node.v1.AcceptFilesRequest
-	(*AcceptFilesResponse)(nil),   // 8: trizano.node.v1.AcceptFilesResponse
-	(*RejectFilesRequest)(nil),    // 9: trizano.node.v1.RejectFilesRequest
-	(*RejectFilesResponse)(nil),   // 10: trizano.node.v1.RejectFilesResponse
-	(*SetReviewBaseRequest)(nil),  // 11: trizano.node.v1.SetReviewBaseRequest
-	(*SetReviewBaseResponse)(nil), // 12: trizano.node.v1.SetReviewBaseResponse
-	(*ResetReviewRequest)(nil),    // 13: trizano.node.v1.ResetReviewRequest
-	(*ResetReviewResponse)(nil),   // 14: trizano.node.v1.ResetReviewResponse
-	(FileChangeKind)(0),           // 15: trizano.node.v1.FileChangeKind
+	(ReviewAvailability)(0),        // 0: trizano.node.v1.ReviewAvailability
+	(*Review)(nil),                 // 1: trizano.node.v1.Review
+	(*ReviewFile)(nil),             // 2: trizano.node.v1.ReviewFile
+	(*GetReviewRequest)(nil),       // 3: trizano.node.v1.GetReviewRequest
+	(*GetReviewResponse)(nil),      // 4: trizano.node.v1.GetReviewResponse
+	(*GetReviewFileRequest)(nil),   // 5: trizano.node.v1.GetReviewFileRequest
+	(*GetReviewFileResponse)(nil),  // 6: trizano.node.v1.GetReviewFileResponse
+	(*AcceptFilesRequest)(nil),     // 7: trizano.node.v1.AcceptFilesRequest
+	(*AcceptFilesResponse)(nil),    // 8: trizano.node.v1.AcceptFilesResponse
+	(*RejectFilesRequest)(nil),     // 9: trizano.node.v1.RejectFilesRequest
+	(*RejectFilesResponse)(nil),    // 10: trizano.node.v1.RejectFilesResponse
+	(*SetReviewBaseRequest)(nil),   // 11: trizano.node.v1.SetReviewBaseRequest
+	(*SetReviewBaseResponse)(nil),  // 12: trizano.node.v1.SetReviewBaseResponse
+	(*ResetReviewRequest)(nil),     // 13: trizano.node.v1.ResetReviewRequest
+	(*ResetReviewResponse)(nil),    // 14: trizano.node.v1.ResetReviewResponse
+	(*GetTurnChangesRequest)(nil),  // 15: trizano.node.v1.GetTurnChangesRequest
+	(*GetTurnChangesResponse)(nil), // 16: trizano.node.v1.GetTurnChangesResponse
+	(FileChangeKind)(0),            // 17: trizano.node.v1.FileChangeKind
 }
 var file_trizano_node_v1_review_proto_depIdxs = []int32{
 	0,  // 0: trizano.node.v1.Review.availability:type_name -> trizano.node.v1.ReviewAvailability
 	2,  // 1: trizano.node.v1.Review.files:type_name -> trizano.node.v1.ReviewFile
-	15, // 2: trizano.node.v1.ReviewFile.kind:type_name -> trizano.node.v1.FileChangeKind
+	17, // 2: trizano.node.v1.ReviewFile.kind:type_name -> trizano.node.v1.FileChangeKind
 	1,  // 3: trizano.node.v1.GetReviewResponse.review:type_name -> trizano.node.v1.Review
 	1,  // 4: trizano.node.v1.AcceptFilesResponse.review:type_name -> trizano.node.v1.Review
 	1,  // 5: trizano.node.v1.RejectFilesResponse.review:type_name -> trizano.node.v1.Review
 	1,  // 6: trizano.node.v1.SetReviewBaseResponse.review:type_name -> trizano.node.v1.Review
 	1,  // 7: trizano.node.v1.ResetReviewResponse.review:type_name -> trizano.node.v1.Review
-	3,  // 8: trizano.node.v1.ReviewService.GetReview:input_type -> trizano.node.v1.GetReviewRequest
-	5,  // 9: trizano.node.v1.ReviewService.GetReviewFile:input_type -> trizano.node.v1.GetReviewFileRequest
-	7,  // 10: trizano.node.v1.ReviewService.AcceptFiles:input_type -> trizano.node.v1.AcceptFilesRequest
-	9,  // 11: trizano.node.v1.ReviewService.RejectFiles:input_type -> trizano.node.v1.RejectFilesRequest
-	11, // 12: trizano.node.v1.ReviewService.SetReviewBase:input_type -> trizano.node.v1.SetReviewBaseRequest
-	13, // 13: trizano.node.v1.ReviewService.ResetReview:input_type -> trizano.node.v1.ResetReviewRequest
-	4,  // 14: trizano.node.v1.ReviewService.GetReview:output_type -> trizano.node.v1.GetReviewResponse
-	6,  // 15: trizano.node.v1.ReviewService.GetReviewFile:output_type -> trizano.node.v1.GetReviewFileResponse
-	8,  // 16: trizano.node.v1.ReviewService.AcceptFiles:output_type -> trizano.node.v1.AcceptFilesResponse
-	10, // 17: trizano.node.v1.ReviewService.RejectFiles:output_type -> trizano.node.v1.RejectFilesResponse
-	12, // 18: trizano.node.v1.ReviewService.SetReviewBase:output_type -> trizano.node.v1.SetReviewBaseResponse
-	14, // 19: trizano.node.v1.ReviewService.ResetReview:output_type -> trizano.node.v1.ResetReviewResponse
-	14, // [14:20] is the sub-list for method output_type
-	8,  // [8:14] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	2,  // 8: trizano.node.v1.GetTurnChangesResponse.files:type_name -> trizano.node.v1.ReviewFile
+	6,  // 9: trizano.node.v1.GetTurnChangesResponse.file:type_name -> trizano.node.v1.GetReviewFileResponse
+	15, // 10: trizano.node.v1.ReviewService.GetTurnChanges:input_type -> trizano.node.v1.GetTurnChangesRequest
+	3,  // 11: trizano.node.v1.ReviewService.GetReview:input_type -> trizano.node.v1.GetReviewRequest
+	5,  // 12: trizano.node.v1.ReviewService.GetReviewFile:input_type -> trizano.node.v1.GetReviewFileRequest
+	7,  // 13: trizano.node.v1.ReviewService.AcceptFiles:input_type -> trizano.node.v1.AcceptFilesRequest
+	9,  // 14: trizano.node.v1.ReviewService.RejectFiles:input_type -> trizano.node.v1.RejectFilesRequest
+	11, // 15: trizano.node.v1.ReviewService.SetReviewBase:input_type -> trizano.node.v1.SetReviewBaseRequest
+	13, // 16: trizano.node.v1.ReviewService.ResetReview:input_type -> trizano.node.v1.ResetReviewRequest
+	16, // 17: trizano.node.v1.ReviewService.GetTurnChanges:output_type -> trizano.node.v1.GetTurnChangesResponse
+	4,  // 18: trizano.node.v1.ReviewService.GetReview:output_type -> trizano.node.v1.GetReviewResponse
+	6,  // 19: trizano.node.v1.ReviewService.GetReviewFile:output_type -> trizano.node.v1.GetReviewFileResponse
+	8,  // 20: trizano.node.v1.ReviewService.AcceptFiles:output_type -> trizano.node.v1.AcceptFilesResponse
+	10, // 21: trizano.node.v1.ReviewService.RejectFiles:output_type -> trizano.node.v1.RejectFilesResponse
+	12, // 22: trizano.node.v1.ReviewService.SetReviewBase:output_type -> trizano.node.v1.SetReviewBaseResponse
+	14, // 23: trizano.node.v1.ReviewService.ResetReview:output_type -> trizano.node.v1.ResetReviewResponse
+	17, // [17:24] is the sub-list for method output_type
+	10, // [10:17] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_trizano_node_v1_review_proto_init() }
@@ -1017,13 +1164,14 @@ func file_trizano_node_v1_review_proto_init() {
 		return
 	}
 	file_trizano_node_v1_item_proto_init()
+	file_trizano_node_v1_review_proto_msgTypes[12].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_trizano_node_v1_review_proto_rawDesc), len(file_trizano_node_v1_review_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   14,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

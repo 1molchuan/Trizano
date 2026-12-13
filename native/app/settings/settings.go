@@ -366,6 +366,9 @@ type Settings struct {
 	IDEMarkdownWidth       *Setting[int]
 	// Editor is the editor "open in editor" starts.
 	Editor *Setting[Editor]
+	// Editors is the set of links this device can open. The desktop checks
+	// system associations. Browsers leave the choice to the user.
+	Editors *ui.Signal[[]ExternalEditor]
 	// EditorHosts maps a node id to the host name this device's ssh config
 	// reaches the node by.
 	EditorHosts *Setting[map[string]string]
@@ -486,7 +489,8 @@ func New(st *store.Store) *Settings {
 	// 720 is the width a preview has always had; 4000 is wider than a window
 	// shows. 0 is the pane's own width.
 	s.IDEMarkdownWidth = number(s, "ideMarkdownWidth", 720, 0, 4000)
-	s.Editor = add(s, "editor", EditorVSCode, EditorVSCode, EditorCursor, EditorWindsurf, EditorVSCodeInsiders, EditorZed)
+	s.Editor = add(s, "editor", EditorVSCode)
+	s.Editors = ui.NewSignalFunc(EditorLinks, nil)
 	s.EditorHosts = declare(s, "editorHosts", map[string]string{}, maps.Equal)
 	s.Keybindings = declare(s, "keybindings", []Keybinding(nil), slices.Equal)
 	s.ide = s.ideEntries()

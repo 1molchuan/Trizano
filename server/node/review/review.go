@@ -244,7 +244,24 @@ func (m *Manager) SetReviewBase(ctx context.Context, workspace, dir, filePath, b
 
 // ResetReview rebuilds the directory's baseline from the current disk state.
 func (m *Manager) ResetReview(ctx context.Context, workspace, dir string) (*nodev1.Review, error) {
-	return call(ctx, m, workspace, dir, (*dirActor).resetReview)
+	return m.ResetAt(ctx, workspace, dir, nil)
+}
+
+// ResetAt compares the review the user confirmed with the directory just
+// before taking the new baseline, on the same actor as edits and Git changes.
+func (m *Manager) ResetAt(ctx context.Context, workspace, dir string, expected *uint64) (*nodev1.Review, error) {
+	return call(ctx, m, workspace, dir, func(a *dirActor, ctx context.Context) (*nodev1.Review, error) {
+		if expected != nil {
+			current, err := a.computeReview(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if current.Rev != *expected {
+				return nil, connect.NewError(connect.CodeAborted, "待审阅内容已变化，请重新核对后再重建基线")
+			}
+		}
+		return a.resetReview(ctx)
+	})
 }
 
 // WriteFile writes a file through the directory's owner. If the file matched
@@ -722,6 +739,10 @@ func (a *dirActor) getReviewFile(ctx context.Context, rel string) (*nodev1.GetRe
 	if diskOK && !regular {
 		return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 不是普通文件", rel)
 	}
+	return fileVersions(base, baseOK, disk, diskOK), nil
+}
+
+func fileVersions(base []byte, baseOK bool, disk []byte, diskOK bool) *nodev1.GetReviewFileResponse {
 	res := &nodev1.GetReviewFileResponse{BaseExists: baseOK, Exists: diskOK}
 	switch {
 	case len(base) > files.MaxText || len(disk) > files.MaxText:
@@ -737,7 +758,7 @@ func (a *dirActor) getReviewFile(ctx context.Context, rel string) (*nodev1.GetRe
 			res.Sha256 = files.SHA256(disk)
 		}
 	}
-	return res, nil
+	return res
 }
 
 func (a *dirActor) acceptFiles(ctx context.Context, rels []string) (*nodev1.Review, error) {

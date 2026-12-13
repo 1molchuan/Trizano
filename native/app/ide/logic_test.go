@@ -12,6 +12,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/settings"
+	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -140,7 +141,7 @@ func TestWorkspaceSessionsAndNewChat(t *testing.T) {
 		}
 		return state.NewSession(state.KeyOf("n", info.Name), info)
 	}
-	list := WorkspaceSessions([]*state.Session{
+	list := model.WorkspaceSessions([]*state.Session{
 		session("old", 1, nil), session("new", 3, nil),
 		session("other", 4, func(i *nodev1.Session) { i.Workspace = "workspaces/x" }),
 		session("archived", 5, func(i *nodev1.Session) { i.ArchiveTime = timestamppb.Now() }),

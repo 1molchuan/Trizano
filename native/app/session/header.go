@@ -107,7 +107,7 @@ func Header(m *state.App, act state.Actions, key state.SessionKey, pane *stage.P
 
 	ui.Show(pane.Focused, func() {
 		keys.Handle(keys.SessionSearch, func() { h.hooks.Search(key) })
-		ui.Show(func() bool { return canOpenIn(c) }, func() { keys.Handle(keys.EditorOpen, func() { OpenIn(c, key) }) })
+		ui.Show(func() bool { return h.set.CanOpenIn(c) }, func() { keys.Handle(keys.EditorOpen, func() { OpenIn(c, key) }) })
 	})
 
 	el.Children(func() {
@@ -195,7 +195,7 @@ func Header(m *state.App, act state.Actions, key state.SessionKey, pane *stage.P
 				ui.Box().Hidden(multiHidden(atMD)).Children(func() { gitChanges(h, key, scope, se.Info.Peek().GetWorkspace(), worktree, phone) })
 			})
 			ui.Row().Style(trailingRow).Hidden(multiHidden(atLG)).Children(func() {
-				ui.Show(func() bool { return canOpenIn(c) }, func() { openInButton(h, key, n, se, ws, entry) })
+				ui.Show(func() bool { return !phone() || c.Preferences().Pointer != ui.PointerCoarse }, func() { openInButton(h, key, n, se, ws, entry) })
 				ui.Button("").Label("IDE").Tooltip("在 IDE 窗口中打开这个工作区").Style(ideBtn).Hidden(phone).
 					OnClick(func() {
 						h.nav.Go(nav.Route{Page: nav.IDE, Node: key.Node, Workspace: idOf(info().GetWorkspace()), Session: key.Session})

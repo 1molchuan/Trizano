@@ -9,6 +9,9 @@ option java_multiple_files = true;
 // WorkspaceService manages the directories sessions run in.
 service WorkspaceService {
   rpc ListWorkspaces(ListWorkspacesRequest) returns (ListWorkspacesResponse);
+  // Resolve a linked worktree for editing. The returned workspace name
+  // scopes files, reviews and language leases without adding a project.
+  rpc ResolveWorktree(ResolveWorktreeRequest) returns (ResolveWorktreeResponse);
   // Returns the existing workspace, its title unchanged, when one already has
   // the path.
   rpc CreateWorkspace(CreateWorkspaceRequest) returns (CreateWorkspaceResponse);
@@ -90,6 +93,15 @@ message ProjectScripts {
 }
 
 message ListWorkspacesRequest {}
+
+message ResolveWorktreeRequest {
+  string workspace = 1;
+  string worktree_path = 2;
+}
+
+message ResolveWorktreeResponse {
+  Workspace workspace = 1;
+}
 
 message ListWorkspacesResponse {
   repeated Workspace workspaces = 1;

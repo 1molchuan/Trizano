@@ -59,9 +59,45 @@ func delegationText(text string, size float32) {
 	}
 }
 
+// The node reports the delivery path, even if an intermediate event was
+// coalesced or the client joined after the turn started.
+func (k *composer) deliveryStatus() {
+	status := ui.NewMemo(func() string {
+		d := k.se.Info.Get().GetDelivery()
+		switch d.GetState() {
+		case nodev1.DeliveryState_DELIVERY_STATE_RESEND_FAILED:
+			return "重发失败：" + d.Error
+		case nodev1.DeliveryState_DELIVERY_STATE_FAILED:
+			return "发送失败：" + d.Error
+		}
+		if !k.running.Get() {
+			return ""
+		}
+		switch d.GetState() {
+		case nodev1.DeliveryState_DELIVERY_STATE_STEERED:
+			return "驱动已接收原生插话"
+		case nodev1.DeliveryState_DELIVERY_STATE_WAITING_RESEND:
+			return "等待当前回合停止后重发"
+		case nodev1.DeliveryState_DELIVERY_STATE_RESENT:
+			return "重发已启动"
+		case nodev1.DeliveryState_DELIVERY_STATE_STARTED_FROM_REQUEUE:
+			return "插话已转入新回合"
+		case nodev1.DeliveryState_DELIVERY_STATE_STARTED:
+			return "消息已发送，新回合已启动"
+		}
+		return ""
+	})
+	ui.Show(func() bool { return status.Get() != "" }, func() {
+		ui.Text(status.Get).Style(theme.TextXS, muted, s.Margin(0, 0, 4, 0)).Role(ui.RoleStatus)
+	})
+}
+
 // queue is the messages the node holds for the turn's end, oldest first,
 // each to steer the turn now, take back into the input, or drop.
 func (k *composer) queue() {
+	if k.start == nil {
+		k.deliveryStatus()
+	}
 	list := ui.NewMemoFunc(func() []string {
 		var ids []string
 		for _, q := range k.se.Info.Get().GetQueuedMessages() {
@@ -78,7 +114,11 @@ func (k *composer) queue() {
 			msg := all[slices.IndexFunc(all, func(q *nodev1.QueuedMessage) bool { return q.GetId() == id })]
 			ui.Row().Style(queued).Children(func() {
 				icon.Of(icon.Clock, 14).Style(muted)
-				ui.Text("排队中").Style(theme.TextXS, muted, s.NoShrink(true))
+				label := "排队中"
+				if msg.GetRequeued() {
+					label = "插话未消耗，已退回队列"
+				}
+				ui.Text(label).Style(theme.TextXS, muted, s.NoShrink(true))
 				ui.RichText(func() {
 					if msg.GetText() == "" {
 						var names []string

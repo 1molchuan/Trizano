@@ -83,6 +83,9 @@ package ide
 //     saves on them and not on its old ones; so do the language service's
 //     next and previous problem, and its restart, which has keys only once
 //     given some (TestChangedKeysOfAnIDECommand).
+// 32. A review whose baseline HEAD has left says so even with nothing to
+//     review; "重建基线" asks first what it does, and takes the disk as the
+//     baseline only once confirmed (TestReviewHeadDrift).
 
 import (
 	"slices"
@@ -447,6 +450,21 @@ func TestReviewView(t *testing.T) {
 	r.has("没有待审阅的改动。智能体改了文件后会列在这里。", true)
 }
 
+func TestReviewHeadDrift(t *testing.T) {
+	r := newRig(t, 1200, 800)
+	r.visit(nav.Route{Page: nav.IDE, Node: "mac-mini", Workspace: "notes"})
+	r.click("待审阅")
+	r.has("没有待审阅的改动。智能体改了文件后会列在这里。", true)
+	r.has("HEAD 已变化", true)
+	r.click("重建基线")
+	r.has("以当前磁盘内容为准，清空 0 个文件的待审阅记录。重建后将无法通过拒绝改动恢复旧基线。", true)
+	r.click("取消")
+	r.has("HEAD 已变化", true)
+	r.click("重建基线")
+	r.click("重建基线")
+	r.has("HEAD 已变化", false)
+}
+
 func TestSourceControl(t *testing.T) {
 	r := newRig(t, 1200, 800)
 	r.openProject()
@@ -654,6 +672,33 @@ func TestAgentPanel(t *testing.T) {
 	r.click("新对话")
 	r.click("添加图片或文件")
 	_ = r
+}
+
+func TestFirstMessageIncludesUnsavedQuote(t *testing.T) {
+	r := newRig(t, 1500, 900)
+	r.openProject()
+	r.showFile("src/main.go")
+	r.focusEditor("src/main.go")
+	r.tt.Key(ui.Cmd, ui.KeyA)
+	r.type_("unsavedSnapshot123")
+	r.tt.Key(ui.Cmd, ui.KeyA)
+	r.tt.Key(ui.Cmd, ui.KeyL)
+	r.settle()
+	r.click("消息")
+	r.type_("explain")
+	r.click("发送")
+	r.until("a new session", func() bool { return r.route().Session != "" })
+	key := state.KeyOf(r.route().Node, r.route().Session)
+	text := r.m.Timeline(key).Items.Peek()[0].Value.Peek().GetUser().GetText()
+	for _, part := range []string{"src/main.go", "unsavedSnapshot123", "explain"} {
+		if strings.Count(text, part) != 1 {
+			t.Fatalf("expected %q once in first message %q", part, text)
+		}
+	}
+	r.click("新对话")
+	if r.exists("已添加的引用与批注") {
+		t.Fatal("sent quotes remained attached to the new chat")
+	}
 }
 
 func TestSettingsJSON(t *testing.T) {

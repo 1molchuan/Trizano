@@ -35,9 +35,8 @@ var (
 
 // titleBar is the window's top row: the mark, the menus (folding into one
 // button when narrow), the navigation arrows, the project switcher at the
-// centre, the layout toggles and the pill back to the Agents window. place is
-// the project shown, nil on the welcome page.
-func (w *window) titleBar(place *Place, centre, nav, actions func()) {
+// centre, the layout toggles and the pill back to the Agents window.
+func (w *window) titleBar(centre, nav, actions func()) {
 	var bar ui.Element
 	chrome := w.hooks.Chrome
 	inner := func() float32 {
@@ -71,7 +70,10 @@ func (w *window) titleBar(place *Place, centre, nav, actions func()) {
 				actions()
 			}
 			iconButton(icon.Settings, "设置", 24, 16).Tooltip(panes.Hint("设置", keys.SettingsOpen)).OnClick(func() { w.openSettings("general") })
-			ui.ButtonBase().Label("Agents 窗口").Style(pill).OnClick(func() { w.n.Go(AgentsTarget(place)) }).Children(func() {
+			ui.ButtonBase().Label("Agents 窗口").Style(pill).OnClick(func() {
+				place, _ := PlaceOf(w.n.Current())
+				w.n.Go(AgentsTarget(&place))
+			}).Children(func() {
 				ui.Text("Agents 窗口")
 				icon.Of(icon.ArrowUpRight, 14)
 			})

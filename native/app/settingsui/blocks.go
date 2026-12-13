@@ -167,13 +167,3 @@ func tildePath(path, home string) string {
 	}
 	return path
 }
-
-// phoneMax is the width under which a window with a coarse pointer alone
-// is a phone's, which has no editor to open (Tailwind's md).
-const phoneMax = 768
-
-// canOpenIn reports whether this device offers to open in an editor: not
-// on a phone (useCanOpenIn).
-func (sh *shell) canOpenIn() bool {
-	return sh.c.Size().Get().Width >= phoneMax || sh.c.Preferences().Pointer != ui.PointerCoarse
-}

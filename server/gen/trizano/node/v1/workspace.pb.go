@@ -476,6 +476,102 @@ func (*ListWorkspacesRequest) Descriptor() ([]byte, []int) {
 	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{5}
 }
 
+type ResolveWorktreeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	WorktreePath  string                 `protobuf:"bytes,2,opt,name=worktree_path,json=worktreePath,proto3" json:"worktree_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResolveWorktreeRequest) Reset() {
+	*x = ResolveWorktreeRequest{}
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolveWorktreeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolveWorktreeRequest) ProtoMessage() {}
+
+func (x *ResolveWorktreeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResolveWorktreeRequest.ProtoReflect.Descriptor instead.
+func (*ResolveWorktreeRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ResolveWorktreeRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *ResolveWorktreeRequest) GetWorktreePath() string {
+	if x != nil {
+		return x.WorktreePath
+	}
+	return ""
+}
+
+type ResolveWorktreeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Workspace     *Workspace             `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResolveWorktreeResponse) Reset() {
+	*x = ResolveWorktreeResponse{}
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolveWorktreeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolveWorktreeResponse) ProtoMessage() {}
+
+func (x *ResolveWorktreeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResolveWorktreeResponse.ProtoReflect.Descriptor instead.
+func (*ResolveWorktreeResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ResolveWorktreeResponse) GetWorkspace() *Workspace {
+	if x != nil {
+		return x.Workspace
+	}
+	return nil
+}
+
 type ListWorkspacesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Workspaces    []*Workspace           `protobuf:"bytes,1,rep,name=workspaces,proto3" json:"workspaces,omitempty"`
@@ -485,7 +581,7 @@ type ListWorkspacesResponse struct {
 
 func (x *ListWorkspacesResponse) Reset() {
 	*x = ListWorkspacesResponse{}
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[6]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -497,7 +593,7 @@ func (x *ListWorkspacesResponse) String() string {
 func (*ListWorkspacesResponse) ProtoMessage() {}
 
 func (x *ListWorkspacesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[6]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -510,7 +606,7 @@ func (x *ListWorkspacesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorkspacesResponse.ProtoReflect.Descriptor instead.
 func (*ListWorkspacesResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{6}
+	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListWorkspacesResponse) GetWorkspaces() []*Workspace {
@@ -532,7 +628,7 @@ type CreateWorkspaceRequest struct {
 
 func (x *CreateWorkspaceRequest) Reset() {
 	*x = CreateWorkspaceRequest{}
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[7]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -544,7 +640,7 @@ func (x *CreateWorkspaceRequest) String() string {
 func (*CreateWorkspaceRequest) ProtoMessage() {}
 
 func (x *CreateWorkspaceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[7]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -557,7 +653,7 @@ func (x *CreateWorkspaceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateWorkspaceRequest.ProtoReflect.Descriptor instead.
 func (*CreateWorkspaceRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{7}
+	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CreateWorkspaceRequest) GetPath() string {
@@ -583,7 +679,7 @@ type CreateWorkspaceResponse struct {
 
 func (x *CreateWorkspaceResponse) Reset() {
 	*x = CreateWorkspaceResponse{}
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[8]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -595,7 +691,7 @@ func (x *CreateWorkspaceResponse) String() string {
 func (*CreateWorkspaceResponse) ProtoMessage() {}
 
 func (x *CreateWorkspaceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[8]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -608,7 +704,7 @@ func (x *CreateWorkspaceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateWorkspaceResponse.ProtoReflect.Descriptor instead.
 func (*CreateWorkspaceResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{8}
+	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CreateWorkspaceResponse) GetWorkspace() *Workspace {
@@ -627,7 +723,7 @@ type DeleteWorkspaceRequest struct {
 
 func (x *DeleteWorkspaceRequest) Reset() {
 	*x = DeleteWorkspaceRequest{}
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[9]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -639,7 +735,7 @@ func (x *DeleteWorkspaceRequest) String() string {
 func (*DeleteWorkspaceRequest) ProtoMessage() {}
 
 func (x *DeleteWorkspaceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[9]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -652,7 +748,7 @@ func (x *DeleteWorkspaceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteWorkspaceRequest.ProtoReflect.Descriptor instead.
 func (*DeleteWorkspaceRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{9}
+	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DeleteWorkspaceRequest) GetName() string {
@@ -670,7 +766,7 @@ type DeleteWorkspaceResponse struct {
 
 func (x *DeleteWorkspaceResponse) Reset() {
 	*x = DeleteWorkspaceResponse{}
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[10]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -682,7 +778,7 @@ func (x *DeleteWorkspaceResponse) String() string {
 func (*DeleteWorkspaceResponse) ProtoMessage() {}
 
 func (x *DeleteWorkspaceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[10]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -695,7 +791,7 @@ func (x *DeleteWorkspaceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteWorkspaceResponse.ProtoReflect.Descriptor instead.
 func (*DeleteWorkspaceResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{10}
+	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{12}
 }
 
 type BrowseDirectoryRequest struct {
@@ -709,7 +805,7 @@ type BrowseDirectoryRequest struct {
 
 func (x *BrowseDirectoryRequest) Reset() {
 	*x = BrowseDirectoryRequest{}
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[11]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -721,7 +817,7 @@ func (x *BrowseDirectoryRequest) String() string {
 func (*BrowseDirectoryRequest) ProtoMessage() {}
 
 func (x *BrowseDirectoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[11]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -734,7 +830,7 @@ func (x *BrowseDirectoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowseDirectoryRequest.ProtoReflect.Descriptor instead.
 func (*BrowseDirectoryRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{11}
+	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *BrowseDirectoryRequest) GetPath() string {
@@ -757,7 +853,7 @@ type BrowseDirectoryResponse struct {
 
 func (x *BrowseDirectoryResponse) Reset() {
 	*x = BrowseDirectoryResponse{}
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[12]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -769,7 +865,7 @@ func (x *BrowseDirectoryResponse) String() string {
 func (*BrowseDirectoryResponse) ProtoMessage() {}
 
 func (x *BrowseDirectoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[12]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -782,7 +878,7 @@ func (x *BrowseDirectoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowseDirectoryResponse.ProtoReflect.Descriptor instead.
 func (*BrowseDirectoryResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{12}
+	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *BrowseDirectoryResponse) GetPath() string {
@@ -819,7 +915,7 @@ type DirectoryEntry struct {
 
 func (x *DirectoryEntry) Reset() {
 	*x = DirectoryEntry{}
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[13]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -831,7 +927,7 @@ func (x *DirectoryEntry) String() string {
 func (*DirectoryEntry) ProtoMessage() {}
 
 func (x *DirectoryEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[13]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -844,7 +940,7 @@ func (x *DirectoryEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DirectoryEntry.ProtoReflect.Descriptor instead.
 func (*DirectoryEntry) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{13}
+	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *DirectoryEntry) GetName() string {
@@ -888,7 +984,7 @@ type CreateDirectoryRequest struct {
 
 func (x *CreateDirectoryRequest) Reset() {
 	*x = CreateDirectoryRequest{}
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[14]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -900,7 +996,7 @@ func (x *CreateDirectoryRequest) String() string {
 func (*CreateDirectoryRequest) ProtoMessage() {}
 
 func (x *CreateDirectoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[14]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -913,7 +1009,7 @@ func (x *CreateDirectoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateDirectoryRequest.ProtoReflect.Descriptor instead.
 func (*CreateDirectoryRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{14}
+	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CreateDirectoryRequest) GetParent() string {
@@ -940,7 +1036,7 @@ type CreateDirectoryResponse struct {
 
 func (x *CreateDirectoryResponse) Reset() {
 	*x = CreateDirectoryResponse{}
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[15]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -952,7 +1048,7 @@ func (x *CreateDirectoryResponse) String() string {
 func (*CreateDirectoryResponse) ProtoMessage() {}
 
 func (x *CreateDirectoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[15]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -965,7 +1061,7 @@ func (x *CreateDirectoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateDirectoryResponse.ProtoReflect.Descriptor instead.
 func (*CreateDirectoryResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{15}
+	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *CreateDirectoryResponse) GetEntry() *DirectoryEntry {
@@ -987,7 +1083,7 @@ type UpdateWorkspaceRequest struct {
 
 func (x *UpdateWorkspaceRequest) Reset() {
 	*x = UpdateWorkspaceRequest{}
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[16]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -999,7 +1095,7 @@ func (x *UpdateWorkspaceRequest) String() string {
 func (*UpdateWorkspaceRequest) ProtoMessage() {}
 
 func (x *UpdateWorkspaceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[16]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1012,7 +1108,7 @@ func (x *UpdateWorkspaceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateWorkspaceRequest.ProtoReflect.Descriptor instead.
 func (*UpdateWorkspaceRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{16}
+	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *UpdateWorkspaceRequest) GetName() string {
@@ -1045,7 +1141,7 @@ type UpdateWorkspaceResponse struct {
 
 func (x *UpdateWorkspaceResponse) Reset() {
 	*x = UpdateWorkspaceResponse{}
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[17]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1057,7 +1153,7 @@ func (x *UpdateWorkspaceResponse) String() string {
 func (*UpdateWorkspaceResponse) ProtoMessage() {}
 
 func (x *UpdateWorkspaceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_workspace_proto_msgTypes[17]
+	mi := &file_trizano_node_v1_workspace_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1070,7 +1166,7 @@ func (x *UpdateWorkspaceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateWorkspaceResponse.ProtoReflect.Descriptor instead.
 func (*UpdateWorkspaceResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{17}
+	return file_trizano_node_v1_workspace_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *UpdateWorkspaceResponse) GetWorkspace() *Workspace {
@@ -1107,7 +1203,12 @@ const file_trizano_node_v1_workspace_proto_rawDesc = "" +
 	"\ascripts\x18\x01 \x03(\v2\x1e.trizano.node.v1.ProjectScriptR\ascripts\"J\n" +
 	"\x0eProjectScripts\x128\n" +
 	"\ascripts\x18\x01 \x03(\v2\x1e.trizano.node.v1.ProjectScriptR\ascripts\"\x17\n" +
-	"\x15ListWorkspacesRequest\"T\n" +
+	"\x15ListWorkspacesRequest\"[\n" +
+	"\x16ResolveWorktreeRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12#\n" +
+	"\rworktree_path\x18\x02 \x01(\tR\fworktreePath\"S\n" +
+	"\x17ResolveWorktreeResponse\x128\n" +
+	"\tworkspace\x18\x01 \x01(\v2\x1a.trizano.node.v1.WorkspaceR\tworkspace\"T\n" +
 	"\x16ListWorkspacesResponse\x12:\n" +
 	"\n" +
 	"workspaces\x18\x01 \x03(\v2\x1a.trizano.node.v1.WorkspaceR\n" +
@@ -1154,9 +1255,10 @@ const file_trizano_node_v1_workspace_proto_rawDesc = "" +
 	"\x10SCRIPT_ICON_LINT\x10\x02\x12\x15\n" +
 	"\x11SCRIPT_ICON_BUILD\x10\x03\x12\x15\n" +
 	"\x11SCRIPT_ICON_DEBUG\x10\x04\x12\x19\n" +
-	"\x15SCRIPT_ICON_CONFIGURE\x10\x052\xcd\x05\n" +
+	"\x15SCRIPT_ICON_CONFIGURE\x10\x052\xb3\x06\n" +
 	"\x10WorkspaceService\x12a\n" +
 	"\x0eListWorkspaces\x12&.trizano.node.v1.ListWorkspacesRequest\x1a'.trizano.node.v1.ListWorkspacesResponse\x12d\n" +
+	"\x0fResolveWorktree\x12'.trizano.node.v1.ResolveWorktreeRequest\x1a(.trizano.node.v1.ResolveWorktreeResponse\x12d\n" +
 	"\x0fCreateWorkspace\x12'.trizano.node.v1.CreateWorkspaceRequest\x1a(.trizano.node.v1.CreateWorkspaceResponse\x12d\n" +
 	"\x0fDeleteWorkspace\x12'.trizano.node.v1.DeleteWorkspaceRequest\x1a(.trizano.node.v1.DeleteWorkspaceResponse\x12d\n" +
 	"\x0fBrowseDirectory\x12'.trizano.node.v1.BrowseDirectoryRequest\x1a(.trizano.node.v1.BrowseDirectoryResponse\x12d\n" +
@@ -1178,7 +1280,7 @@ func file_trizano_node_v1_workspace_proto_rawDescGZIP() []byte {
 }
 
 var file_trizano_node_v1_workspace_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_trizano_node_v1_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_trizano_node_v1_workspace_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_trizano_node_v1_workspace_proto_goTypes = []any{
 	(ScriptSource)(0),               // 0: trizano.node.v1.ScriptSource
 	(ScriptIcon)(0),                 // 1: trizano.node.v1.ScriptIcon
@@ -1188,52 +1290,57 @@ var file_trizano_node_v1_workspace_proto_goTypes = []any{
 	(*ListScriptsResponse)(nil),     // 5: trizano.node.v1.ListScriptsResponse
 	(*ProjectScripts)(nil),          // 6: trizano.node.v1.ProjectScripts
 	(*ListWorkspacesRequest)(nil),   // 7: trizano.node.v1.ListWorkspacesRequest
-	(*ListWorkspacesResponse)(nil),  // 8: trizano.node.v1.ListWorkspacesResponse
-	(*CreateWorkspaceRequest)(nil),  // 9: trizano.node.v1.CreateWorkspaceRequest
-	(*CreateWorkspaceResponse)(nil), // 10: trizano.node.v1.CreateWorkspaceResponse
-	(*DeleteWorkspaceRequest)(nil),  // 11: trizano.node.v1.DeleteWorkspaceRequest
-	(*DeleteWorkspaceResponse)(nil), // 12: trizano.node.v1.DeleteWorkspaceResponse
-	(*BrowseDirectoryRequest)(nil),  // 13: trizano.node.v1.BrowseDirectoryRequest
-	(*BrowseDirectoryResponse)(nil), // 14: trizano.node.v1.BrowseDirectoryResponse
-	(*DirectoryEntry)(nil),          // 15: trizano.node.v1.DirectoryEntry
-	(*CreateDirectoryRequest)(nil),  // 16: trizano.node.v1.CreateDirectoryRequest
-	(*CreateDirectoryResponse)(nil), // 17: trizano.node.v1.CreateDirectoryResponse
-	(*UpdateWorkspaceRequest)(nil),  // 18: trizano.node.v1.UpdateWorkspaceRequest
-	(*UpdateWorkspaceResponse)(nil), // 19: trizano.node.v1.UpdateWorkspaceResponse
-	(*timestamppb.Timestamp)(nil),   // 20: google.protobuf.Timestamp
+	(*ResolveWorktreeRequest)(nil),  // 8: trizano.node.v1.ResolveWorktreeRequest
+	(*ResolveWorktreeResponse)(nil), // 9: trizano.node.v1.ResolveWorktreeResponse
+	(*ListWorkspacesResponse)(nil),  // 10: trizano.node.v1.ListWorkspacesResponse
+	(*CreateWorkspaceRequest)(nil),  // 11: trizano.node.v1.CreateWorkspaceRequest
+	(*CreateWorkspaceResponse)(nil), // 12: trizano.node.v1.CreateWorkspaceResponse
+	(*DeleteWorkspaceRequest)(nil),  // 13: trizano.node.v1.DeleteWorkspaceRequest
+	(*DeleteWorkspaceResponse)(nil), // 14: trizano.node.v1.DeleteWorkspaceResponse
+	(*BrowseDirectoryRequest)(nil),  // 15: trizano.node.v1.BrowseDirectoryRequest
+	(*BrowseDirectoryResponse)(nil), // 16: trizano.node.v1.BrowseDirectoryResponse
+	(*DirectoryEntry)(nil),          // 17: trizano.node.v1.DirectoryEntry
+	(*CreateDirectoryRequest)(nil),  // 18: trizano.node.v1.CreateDirectoryRequest
+	(*CreateDirectoryResponse)(nil), // 19: trizano.node.v1.CreateDirectoryResponse
+	(*UpdateWorkspaceRequest)(nil),  // 20: trizano.node.v1.UpdateWorkspaceRequest
+	(*UpdateWorkspaceResponse)(nil), // 21: trizano.node.v1.UpdateWorkspaceResponse
+	(*timestamppb.Timestamp)(nil),   // 22: google.protobuf.Timestamp
 }
 var file_trizano_node_v1_workspace_proto_depIdxs = []int32{
-	20, // 0: trizano.node.v1.Workspace.create_time:type_name -> google.protobuf.Timestamp
+	22, // 0: trizano.node.v1.Workspace.create_time:type_name -> google.protobuf.Timestamp
 	3,  // 1: trizano.node.v1.Workspace.scripts:type_name -> trizano.node.v1.ProjectScript
 	1,  // 2: trizano.node.v1.ProjectScript.icon:type_name -> trizano.node.v1.ScriptIcon
 	0,  // 3: trizano.node.v1.ProjectScript.source:type_name -> trizano.node.v1.ScriptSource
 	3,  // 4: trizano.node.v1.ListScriptsResponse.scripts:type_name -> trizano.node.v1.ProjectScript
 	3,  // 5: trizano.node.v1.ProjectScripts.scripts:type_name -> trizano.node.v1.ProjectScript
-	2,  // 6: trizano.node.v1.ListWorkspacesResponse.workspaces:type_name -> trizano.node.v1.Workspace
-	2,  // 7: trizano.node.v1.CreateWorkspaceResponse.workspace:type_name -> trizano.node.v1.Workspace
-	15, // 8: trizano.node.v1.BrowseDirectoryResponse.entries:type_name -> trizano.node.v1.DirectoryEntry
-	15, // 9: trizano.node.v1.CreateDirectoryResponse.entry:type_name -> trizano.node.v1.DirectoryEntry
-	6,  // 10: trizano.node.v1.UpdateWorkspaceRequest.scripts:type_name -> trizano.node.v1.ProjectScripts
-	2,  // 11: trizano.node.v1.UpdateWorkspaceResponse.workspace:type_name -> trizano.node.v1.Workspace
-	7,  // 12: trizano.node.v1.WorkspaceService.ListWorkspaces:input_type -> trizano.node.v1.ListWorkspacesRequest
-	9,  // 13: trizano.node.v1.WorkspaceService.CreateWorkspace:input_type -> trizano.node.v1.CreateWorkspaceRequest
-	11, // 14: trizano.node.v1.WorkspaceService.DeleteWorkspace:input_type -> trizano.node.v1.DeleteWorkspaceRequest
-	13, // 15: trizano.node.v1.WorkspaceService.BrowseDirectory:input_type -> trizano.node.v1.BrowseDirectoryRequest
-	16, // 16: trizano.node.v1.WorkspaceService.CreateDirectory:input_type -> trizano.node.v1.CreateDirectoryRequest
-	18, // 17: trizano.node.v1.WorkspaceService.UpdateWorkspace:input_type -> trizano.node.v1.UpdateWorkspaceRequest
-	4,  // 18: trizano.node.v1.WorkspaceService.ListScripts:input_type -> trizano.node.v1.ListScriptsRequest
-	8,  // 19: trizano.node.v1.WorkspaceService.ListWorkspaces:output_type -> trizano.node.v1.ListWorkspacesResponse
-	10, // 20: trizano.node.v1.WorkspaceService.CreateWorkspace:output_type -> trizano.node.v1.CreateWorkspaceResponse
-	12, // 21: trizano.node.v1.WorkspaceService.DeleteWorkspace:output_type -> trizano.node.v1.DeleteWorkspaceResponse
-	14, // 22: trizano.node.v1.WorkspaceService.BrowseDirectory:output_type -> trizano.node.v1.BrowseDirectoryResponse
-	17, // 23: trizano.node.v1.WorkspaceService.CreateDirectory:output_type -> trizano.node.v1.CreateDirectoryResponse
-	19, // 24: trizano.node.v1.WorkspaceService.UpdateWorkspace:output_type -> trizano.node.v1.UpdateWorkspaceResponse
-	5,  // 25: trizano.node.v1.WorkspaceService.ListScripts:output_type -> trizano.node.v1.ListScriptsResponse
-	19, // [19:26] is the sub-list for method output_type
-	12, // [12:19] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	2,  // 6: trizano.node.v1.ResolveWorktreeResponse.workspace:type_name -> trizano.node.v1.Workspace
+	2,  // 7: trizano.node.v1.ListWorkspacesResponse.workspaces:type_name -> trizano.node.v1.Workspace
+	2,  // 8: trizano.node.v1.CreateWorkspaceResponse.workspace:type_name -> trizano.node.v1.Workspace
+	17, // 9: trizano.node.v1.BrowseDirectoryResponse.entries:type_name -> trizano.node.v1.DirectoryEntry
+	17, // 10: trizano.node.v1.CreateDirectoryResponse.entry:type_name -> trizano.node.v1.DirectoryEntry
+	6,  // 11: trizano.node.v1.UpdateWorkspaceRequest.scripts:type_name -> trizano.node.v1.ProjectScripts
+	2,  // 12: trizano.node.v1.UpdateWorkspaceResponse.workspace:type_name -> trizano.node.v1.Workspace
+	7,  // 13: trizano.node.v1.WorkspaceService.ListWorkspaces:input_type -> trizano.node.v1.ListWorkspacesRequest
+	8,  // 14: trizano.node.v1.WorkspaceService.ResolveWorktree:input_type -> trizano.node.v1.ResolveWorktreeRequest
+	11, // 15: trizano.node.v1.WorkspaceService.CreateWorkspace:input_type -> trizano.node.v1.CreateWorkspaceRequest
+	13, // 16: trizano.node.v1.WorkspaceService.DeleteWorkspace:input_type -> trizano.node.v1.DeleteWorkspaceRequest
+	15, // 17: trizano.node.v1.WorkspaceService.BrowseDirectory:input_type -> trizano.node.v1.BrowseDirectoryRequest
+	18, // 18: trizano.node.v1.WorkspaceService.CreateDirectory:input_type -> trizano.node.v1.CreateDirectoryRequest
+	20, // 19: trizano.node.v1.WorkspaceService.UpdateWorkspace:input_type -> trizano.node.v1.UpdateWorkspaceRequest
+	4,  // 20: trizano.node.v1.WorkspaceService.ListScripts:input_type -> trizano.node.v1.ListScriptsRequest
+	10, // 21: trizano.node.v1.WorkspaceService.ListWorkspaces:output_type -> trizano.node.v1.ListWorkspacesResponse
+	9,  // 22: trizano.node.v1.WorkspaceService.ResolveWorktree:output_type -> trizano.node.v1.ResolveWorktreeResponse
+	12, // 23: trizano.node.v1.WorkspaceService.CreateWorkspace:output_type -> trizano.node.v1.CreateWorkspaceResponse
+	14, // 24: trizano.node.v1.WorkspaceService.DeleteWorkspace:output_type -> trizano.node.v1.DeleteWorkspaceResponse
+	16, // 25: trizano.node.v1.WorkspaceService.BrowseDirectory:output_type -> trizano.node.v1.BrowseDirectoryResponse
+	19, // 26: trizano.node.v1.WorkspaceService.CreateDirectory:output_type -> trizano.node.v1.CreateDirectoryResponse
+	21, // 27: trizano.node.v1.WorkspaceService.UpdateWorkspace:output_type -> trizano.node.v1.UpdateWorkspaceResponse
+	5,  // 28: trizano.node.v1.WorkspaceService.ListScripts:output_type -> trizano.node.v1.ListScriptsResponse
+	21, // [21:29] is the sub-list for method output_type
+	13, // [13:21] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_trizano_node_v1_workspace_proto_init() }
@@ -1241,14 +1348,14 @@ func file_trizano_node_v1_workspace_proto_init() {
 	if File_trizano_node_v1_workspace_proto != nil {
 		return
 	}
-	file_trizano_node_v1_workspace_proto_msgTypes[16].OneofWrappers = []any{}
+	file_trizano_node_v1_workspace_proto_msgTypes[18].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_trizano_node_v1_workspace_proto_rawDesc), len(file_trizano_node_v1_workspace_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   18,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
