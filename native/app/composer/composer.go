@@ -205,6 +205,7 @@ type composer struct {
 	ed       ui.Element
 	raw      *ui.Memo[raw]
 	running  *ui.Memo[bool]
+	resendID *ui.Signal[string]
 	// sending says a message is on its way; inFlight is it at once, so
 	// that a second Enter before the frame does not send twice.
 	sending  *ui.Signal[bool]
@@ -234,6 +235,7 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 	touch := ui.NewSignal(false)
 	k := &composer{
 		m: m, act: act, se: se, c: c, scope: act.Scope(), hooks: hooks, box: markdown.NewLightbox(act), drafts: UseDrafts(),
+		resendID: ui.NewSignal(""),
 		scopeKey: scopeOf(se.Key.Node, se.Key.Session),
 		running:  ui.NewMemo(func() bool { return se.Info.Get().GetState() == nodev1.SessionState_SESSION_STATE_RUNNING }),
 		sending:  ui.NewSignal(false), stops: ui.NewSignal(0), armed: ui.NewSignal(false),
@@ -664,8 +666,10 @@ func (k *composer) deliver(mode nodev1.SendMode) {
 		return
 	}
 	req := &nodev1.SendMessageRequest{Session: "sessions/" + k.se.Key.Session, Text: text, Attachments: ids, Mode: mode}
+	var res *nodev1.SendMessageResponse
 	k.scope.Do(func(ctx context.Context) error {
-		_, err := k.act.Node(k.se.Key.Node).Sessions.SendMessage(ctx, req)
+		var err error
+		res, err = k.act.Node(k.se.Key.Node).Sessions.SendMessage(ctx, req)
 		return err
 	}, func(err error) {
 		k.inFlight = false
@@ -674,6 +678,7 @@ func (k *composer) deliver(mode nodev1.SendMode) {
 			k.fail("发送失败", err)
 			return
 		}
+		k.rememberResend(res.GetDelivery())
 		delivered()
 	})
 }

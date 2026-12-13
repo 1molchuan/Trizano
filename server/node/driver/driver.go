@@ -245,8 +245,8 @@ type Usage struct {
 type TurnStarted struct{}
 
 // TurnEnded closes the turn Send or TurnStarted started. Err is nil when it completed.
-// UnconsumedSteers carries mid-turn steers accepted by the driver that the run
-// ended without delivering, so the session can enqueue them as follow-up turns.
+// UnconsumedSteers lists the Input.IDs of accepted steers that the driver
+// did not dispatch, in submission order.
 type TurnEnded struct {
 	Err              error
 	Usage            Usage

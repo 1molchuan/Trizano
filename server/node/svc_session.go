@@ -65,16 +65,8 @@ func (s sessionService) SendMessage(ctx context.Context, req *nodev1.SendMessage
 	if err != nil {
 		return nil, err
 	}
-	send := sess.SendWithMode
 	call, _ := connect.CallInfoForServerContext(ctx)
-	if call.RequestHeader().Get(orch.SendHeader) == "1" {
-		send = sess.SendOrchestration
-	}
-	turnSeq, err := send(ctx, req.Text, req.Attachments, req.Mode)
-	if err != nil {
-		return nil, err
-	}
-	return &nodev1.SendMessageResponse{TurnSeq: turnSeq}, nil
+	return sess.SendMessage(ctx, req, call.RequestHeader().Get(orch.SendHeader) == "1")
 }
 
 func (s sessionService) Interrupt(ctx context.Context, req *nodev1.InterruptRequest) (*nodev1.InterruptResponse, error) {

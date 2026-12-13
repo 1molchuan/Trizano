@@ -59,9 +59,75 @@ func delegationText(text string, size float32) {
 	}
 }
 
+func (k *composer) rememberResend(d *nodev1.MessageDelivery) {
+	if d.GetState() == nodev1.DeliveryState_DELIVERY_STATE_WAITING_RESEND {
+		k.resendID.Set(d.Id)
+	}
+}
+
+// A discussion turn starts with its topic. Further user items are steers.
+// After reconnect the same delivery can also be queued or start a new turn.
+func (k *composer) wasDiscussionSteer(id string) bool {
+	if k.se.Info.Get().GetDiscussion() == nil {
+		return false
+	}
+	var turn string
+	for _, item := range k.m.Timeline(k.se.Key).Items.Get() {
+		it := item.Value.Peek()
+		if u := it.GetUser(); u != nil {
+			if it.Turn == turn && u.DeliveryId == id {
+				return true
+			}
+			turn = it.Turn
+		}
+	}
+	return false
+}
+
+func (k *composer) deliveryStatus() {
+	// A stop and the next start may arrive in one UI frame.
+	initial := k.se.Info.Peek()
+	k.rememberResend(initial.GetDelivery())
+	ui.OnCleanup(k.act.OnNodeEvent(func(node string, ev *nodev1.Event) {
+		se := ev.GetSession().GetSession()
+		if se != nil && node == k.se.Key.Node && se.Name == initial.GetName() {
+			k.rememberResend(se.Delivery)
+		}
+	}))
+	status := ui.NewMemo(func() string {
+		d := k.se.Info.Get().GetDelivery()
+		switch d.GetState() {
+		case nodev1.DeliveryState_DELIVERY_STATE_STEERED:
+			return "驱动已接收原生插话"
+		case nodev1.DeliveryState_DELIVERY_STATE_WAITING_RESEND:
+			return "等待当前回合停止后重发"
+		case nodev1.DeliveryState_DELIVERY_STATE_STARTED:
+			if d.Id == k.resendID.Get() {
+				return "重发已启动"
+			}
+			if k.wasDiscussionSteer(d.Id) {
+				return "插话未消耗，已退回队列并启动新回合"
+			}
+			return "消息已发送，新回合已启动"
+		case nodev1.DeliveryState_DELIVERY_STATE_FAILED:
+			if d.Id == k.resendID.Get() {
+				return "重发失败：" + d.Error
+			}
+			return "发送失败：" + d.Error
+		}
+		return ""
+	})
+	ui.Show(func() bool { return status.Get() != "" }, func() {
+		ui.Text(status.Get).Style(theme.TextXS, muted, s.Margin(0, 0, 4, 0)).Role(ui.RoleStatus)
+	})
+}
+
 // queue is the messages the node holds for the turn's end, oldest first,
 // each to steer the turn now, take back into the input, or drop.
 func (k *composer) queue() {
+	if k.start == nil {
+		k.deliveryStatus()
+	}
 	list := ui.NewMemoFunc(func() []string {
 		var ids []string
 		for _, q := range k.se.Info.Get().GetQueuedMessages() {
@@ -78,7 +144,13 @@ func (k *composer) queue() {
 			msg := all[slices.IndexFunc(all, func(q *nodev1.QueuedMessage) bool { return q.GetId() == id })]
 			ui.Row().Style(queued).Children(func() {
 				icon.Of(icon.Clock, 14).Style(muted)
-				ui.Text("排队中").Style(theme.TextXS, muted, s.NoShrink(true))
+				ui.Text(func() string {
+					d := k.se.Info.Get().GetDelivery()
+					if d.GetId() == id && d.State == nodev1.DeliveryState_DELIVERY_STATE_REQUEUED || k.wasDiscussionSteer(id) {
+						return "插话未消耗，已退回队列"
+					}
+					return "排队中"
+				}).Style(theme.TextXS, muted, s.NoShrink(true))
 				ui.RichText(func() {
 					if msg.GetText() == "" {
 						var names []string
@@ -150,6 +222,7 @@ func (k *composer) updateQueue(title string, call func(context.Context) (*nodev1
 		if err != nil {
 			k.fail(title, err)
 		} else {
+			k.rememberResend(se.GetDelivery())
 			k.act.PutSession(k.se.Key.Node, se)
 		}
 		if done != nil {
