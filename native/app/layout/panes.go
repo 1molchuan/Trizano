@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/screen"
 	"github.com/1molchuan/trizano/native/app/store"
 )
@@ -676,7 +677,7 @@ func (p *Panes) FollowFile(scope, wsKey, path string) {
 		if f.Preview == path {
 			f.Preview = ""
 		}
-		f.Line = 0
+		f.Line, f.Quote = 0, nil
 		f.HunkNonce++
 	})
 }
@@ -712,7 +713,7 @@ func (p *Panes) PreviewFile(wsKey, path string) {
 		f.Preview = path
 	}
 	f.Active = path
-	f.Line = 0
+	f.Line, f.Quote = 0, nil
 	f.HunkNonce++
 	p.files.set(wsKey, f)
 	p.pausedFollow(wsKey, switched)
@@ -748,7 +749,7 @@ func (p *Panes) PinFile(wsKey, path string) {
 func (p *Panes) SelectFile(wsKey, path string) {
 	f := p.filesOf(wsKey)
 	switched := f.Active != path
-	f.Active, f.Line = path, 0
+	f.Active, f.Line, f.Quote = path, 0, nil
 	p.files.set(wsKey, f)
 	p.pausedFollow(wsKey, switched)
 }
@@ -756,23 +757,32 @@ func (p *Panes) SelectFile(wsKey, path string) {
 // OpenFile opens a file, at line (0 for none), in the files pane of the scope,
 // or in the IDE window's editor while that shows the workspace.
 func (p *Panes) OpenFile(scope, wsKey, path string, line int) {
+	p.openFile(scope, wsKey, path, line, nil)
+}
+
+// OpenQuote reveals a captured range in the file or its read-only preview.
+func (p *Panes) OpenQuote(scope, wsKey, path string, a *annotations.Annotation) {
+	p.openFile(scope, wsKey, path, a.Location.StartLine, a)
+}
+
+func (p *Panes) openFile(scope, wsKey, path string, line int, a *annotations.Annotation) {
 	if !p.inIDE(wsKey) {
 		p.Open(scope, Files)
 	}
-	p.ShowFile(wsKey, path, line)
+	p.show(wsKey, path, line, 0, 0, a)
 }
 
 // ShowFile makes path the workspace's file shown, at line (0 for none); in the
 // IDE window, showing another than the one shown pauses following the agent.
-func (p *Panes) ShowFile(wsKey, path string, line int) { p.show(wsKey, path, line, 0, 0) }
+func (p *Panes) ShowFile(wsKey, path string, line int) { p.show(wsKey, path, line, 0, 0, nil) }
 
 // ShowMatch is ShowFile at line with the text from byte column col to end of
 // it selected.
 func (p *Panes) ShowMatch(wsKey, path string, line, col, end int) {
-	p.show(wsKey, path, line, col, end)
+	p.show(wsKey, path, line, col, end, nil)
 }
 
-func (p *Panes) show(wsKey, path string, line, col, end int) {
+func (p *Panes) show(wsKey, path string, line, col, end int, a *annotations.Annotation) {
 	if line != 0 && isMarkdown(path) {
 		p.SetMarkdownMode(wsKey, path, MarkdownSource)
 	}
@@ -783,7 +793,7 @@ func (p *Panes) show(wsKey, path string, line, col, end int) {
 	if f.Preview == path {
 		f.Preview = ""
 	}
-	f.Line, f.Col, f.EndCol = line, col, end
+	f.Line, f.Col, f.EndCol, f.Quote = line, col, end, a
 	if line != 0 {
 		f.LineNonce++
 	} else {
@@ -845,7 +855,7 @@ func (p *Panes) CloseFiles(wsKey string, paths []string) {
 			f.Preview = ""
 		}
 		if active != f.Active {
-			f.Line = 0
+			f.Line, f.Quote = 0, nil
 		}
 		f.Tabs, f.Active = tabs, active
 	})
@@ -863,7 +873,7 @@ func (p *Panes) dropMarkdownModes(wsKey, path string) { p.markdownModes.drop(pat
 func (p *Panes) SetMarkdownMode(wsKey, path string, mode MarkdownMode) {
 	p.markdownModes.set(pathKey(wsKey, path), mode)
 	if f, ok := p.files.peek(wsKey); ok && mode == MarkdownRender && f.Active == path && f.Line != 0 {
-		f.Line = 0
+		f.Line, f.Quote = 0, nil
 		p.files.set(wsKey, f)
 	}
 }

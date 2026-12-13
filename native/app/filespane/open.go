@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/panes"
@@ -98,17 +99,55 @@ func (f *Files) openIn(scope, node, workspace, worktree, path string, line int) 
 		f.ps.OpenFile(scope, wsKey, target.Path, line)
 		return
 	}
+	f.OpenExternal(scope, wsKey, target.Path, line)
+}
+
+// OpenQuote resolves the source independently of the receiving session.
+func (f *Files) OpenQuote(scope, wsKey string, a *annotations.Annotation) {
+	l := a.Location
+	node, workspace, _ := strings.Cut(wsKey, "/")
+	if l.Node != "" && l.Node != node {
+		toast.Show(f.c, toast.Toast{Title: "引用来自其他节点", Description: l.Node, Tone: toast.Warning})
+		return
+	}
+	path := l.Path
+	if !IsExternal(path) {
+		// A Git worktree can share the project's workspace name.
+		other := l.Workspace != "" && l.Workspace != workspace
+		if !other && (l.Root == "" || l.Root == workspaceOf(f.nodeOf(node), workspace).GetPath()) {
+			f.ps.OpenQuote(scope, wsKey, path, a)
+			return
+		}
+		if l.Root == "" {
+			toast.Show(f.c, toast.Toast{Title: "找不到引用的工作目录", Description: l.Workspace, Tone: toast.Warning})
+			return
+		}
+		path = joinPath(slashPath(l.Root), path)
+	}
+	f.readExternal(wsKey, path, l.StartLine, func() { f.ps.OpenQuote(scope, wsKey, path, a) })
+}
+
+// OpenExternal reads an absolute path on the editor's node before opening a read-only tab.
+func (f *Files) OpenExternal(scope, wsKey, path string, line int) {
+	f.readExternal(wsKey, path, line, func() { f.ps.OpenFile(scope, wsKey, path, line) })
+}
+
+func (f *Files) readExternal(wsKey, path string, line int, open func()) {
+	node, _, _ := strings.Cut(wsKey, "/")
 	var res *nodev1.ReadExternalFileResponse
 	f.scope.Do(func(ctx context.Context) (err error) {
-		res, err = f.act.Node(node).Files.ReadExternalFile(ctx, &nodev1.ReadExternalFileRequest{Path: target.Path})
+		res, err = f.act.Node(node).Files.ReadExternalFile(ctx, &nodev1.ReadExternalFileRequest{Path: path})
 		return err
 	}, func(err error) {
 		if err == nil {
-			f.hold(node, target.Path, res)
-			f.ps.OpenFile(scope, wsKey, target.Path, line)
+			f.hold(node, path, res)
+			if f.ps.Files(wsKey).Active == path {
+				f.refresh(wsKey)
+			}
+			open()
 			return
 		}
-		full := absolute(n.Info.Peek(), target.Path)
+		full := absolute(f.nodeOf(node).Info.Peek(), path)
 		why := toast.Message(err)
 		toast.Show(f.c, toast.Toast{Title: "无法预览这个文件", Description: full + "\n" + why, Tone: toast.Warning, Duration: 10 * time.Second,
 			Action: "复制路径", OnAction: func() { f.copyPath(full, "已复制路径") }})

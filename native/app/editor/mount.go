@@ -147,9 +147,12 @@ func (v *view) code(e *Entry) {
 		el.Focus()
 		st.ScrollTo(line)
 	}, st.Version)
-	v.lines(func(line int) {
+	v.lines(func(r Reveal) {
+		line := min(r.Line, e.Buffer.LineCount()) - 1
 		st.GoTo(editor.Pos{Line: line})
-		if r := ui.Untrack(v.tab.Line); r.End > 0 {
+		if r.Quote != nil {
+			selectQuote(st, r.Quote)
+		} else if r.End > 0 {
 			text := e.Buffer.Line(line)
 			st.Select(e.Buffer.Offset(editor.Pos{Line: line, Col: min(r.Col, len(text))}), e.Buffer.Offset(editor.Pos{Line: line, Col: min(r.End, len(text))}))
 		}
@@ -207,7 +210,7 @@ func (v *view) diff(e *Entry, mode Mode) {
 		d.Focus()
 		d.Run(cmd)
 	}, func(line, _ int) { r.center(line) }, r.center, version)
-	v.lines(r.center)
+	v.lines(r.reveal)
 	if mode != DiskDiff {
 		r.mount()
 	}
@@ -255,6 +258,7 @@ func (v *view) moved(e *Entry, pos editor.Pos) {
 func (v *view) follow(e *Entry, version func() uint64) {
 	first := true
 	ui.Watch(version, func(ver, _ uint64) {
+		e.edits.Set(ver)
 		v.p.refresh(e)
 		if e.doc != nil {
 			e.doc.Changed()
@@ -268,10 +272,13 @@ func (v *view) follow(e *Entry, version func() uint64) {
 
 // lines reveals the line the caller asks for, from 1, as the view shows and
 // as it asks again.
-func (v *view) lines(reveal func(line int)) {
+func (v *view) lines(reveal func(Reveal)) {
 	ui.Watch(v.tab.Line, func(r, _ Reveal) {
 		if r.Line > 0 {
-			reveal(max(1, min(r.Line, v.entryOrNil().Buffer.LineCount())) - 1)
+			if r.Quote != nil && v.entryOrNil().quoteStale(r.Quote) {
+				staleNotice(v.c)
+			}
+			reveal(r)
 		}
 	})
 }

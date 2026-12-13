@@ -34,6 +34,7 @@ type review struct {
 	// pendingLine is a line to center once the view is laid out, -1 for
 	// none.
 	pendingLine int
+	pendingSide editor.DiffSide
 }
 
 func (r *review) pick() {
@@ -128,10 +129,29 @@ func (r *review) moved() {
 	}
 }
 
+func (r *review) reveal(j Reveal) {
+	side, b := editor.DiffNew, r.d.New
+	if j.Quote != nil && j.Quote.Location.Side == "old" {
+		side, b = editor.DiffOld, r.d.Old
+	}
+	line := min(j.Line, b.LineCount()) - 1
+	lines := editor.DiffLineRange{Side: side, Start: line}
+	if j.Quote != nil {
+		lines.End = min(j.Quote.Location.EndLine, b.LineCount()) - 1
+	}
+	r.d.SetSelectedLines(lines, j.Quote != nil)
+	r.pick()
+	r.centerSide(side, line)
+}
+
 // center scrolls a line, from 0, of the file to the middle of the view, at
 // once if the view was laid out, else as it first is (centerPending).
 func (r *review) center(line int) {
-	r.pendingLine = line
+	r.centerSide(editor.DiffNew, line)
+}
+
+func (r *review) centerSide(side editor.DiffSide, line int) {
+	r.pendingSide, r.pendingLine = side, line
 	if r.d.ViewportHeight() > 0 {
 		r.centerPending()
 	}
@@ -139,7 +159,7 @@ func (r *review) center(line int) {
 
 func (r *review) centerPending() {
 	if r.pendingLine >= 0 {
-		r.d.SetScrollY(r.d.LineTop(editor.DiffNew, r.pendingLine) - r.d.ViewportHeight()/2)
+		r.d.SetScrollY(r.d.LineTop(r.pendingSide, r.pendingLine) - r.d.ViewportHeight()/2)
 		r.pendingLine = -1
 	}
 }
