@@ -83,6 +83,9 @@ package ide
 //     saves on them and not on its old ones; so do the language service's
 //     next and previous problem, and its restart, which has keys only once
 //     given some (TestChangedKeysOfAnIDECommand).
+// 32. A review whose baseline HEAD has left says so even with nothing to
+//     review; "重建基线" asks first what it does, and takes the disk as the
+//     baseline only once confirmed (TestReviewHeadDrift).
 
 import (
 	"slices"
@@ -445,6 +448,21 @@ func TestReviewView(t *testing.T) {
 	r.has("拒绝全部 2 个文件的待审阅改动？", false)
 	r.click("全部接受")
 	r.has("没有待审阅的改动。智能体改了文件后会列在这里。", true)
+}
+
+func TestReviewHeadDrift(t *testing.T) {
+	r := newRig(t, 1200, 800)
+	r.visit(nav.Route{Page: nav.IDE, Node: "mac-mini", Workspace: "notes"})
+	r.click("待审阅")
+	r.has("没有待审阅的改动。智能体改了文件后会列在这里。", true)
+	r.has("HEAD 已变化", true)
+	r.click("重建基线")
+	r.has("磁盘上现在的内容将成为新的基线，待审阅列表（0 个文件）随之清空，之后无法再把这些改动拒绝回旧基线。磁盘上的文件不会改动。", true)
+	r.click("取消")
+	r.has("HEAD 已变化", true)
+	r.click("重建基线")
+	r.click("重建基线")
+	r.has("HEAD 已变化", false)
 }
 
 func TestSourceControl(t *testing.T) {
