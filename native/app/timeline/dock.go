@@ -45,10 +45,8 @@ const annExcerpt = 36
 // it go; 清空引用 lets them all go.
 func Dock(se *state.Session) {
 	scope := scopeOf(se.Key)
-	anns := annotations.Of(scope)
-	hovered := annotations.Hovered(scope)
 	ps := panes.Use()
-	jump := func(a *annotations.Annotation) {
+	QuoteDock(scope, func(a *annotations.Annotation) {
 		ws := layout.WsKey(se.Key.Node, se.Info.Peek().GetWorkspace())
 		if l := a.Location; l != nil {
 			ps.OpenFile(scope, ws, l.Path, l.StartLine)
@@ -60,7 +58,13 @@ func Dock(se *state.Session) {
 			return
 		}
 		ps.ShowInTimeline(scope, a.ItemID)
-	}
+	})
+}
+
+// QuoteDock also serves a draft which has no session yet.
+func QuoteDock(scope string, jump func(*annotations.Annotation)) {
+	anns := annotations.Of(scope)
+	hovered := annotations.Hovered(scope)
 	ui.Show(func() bool { return len(anns.Get()) > 0 }, func() {
 		ui.Row().Style(dockBox).Label("已添加的引用与批注").Children(func() {
 			ui.For(anns, func(a *annotations.Annotation) *annotations.Annotation { return a }, func(a *annotations.Annotation) {
@@ -71,6 +75,9 @@ func Dock(se *state.Session) {
 				}
 				if a.Location != nil {
 					label = annotations.FormatLocation(a.Location)
+					if a.Location.Dirty {
+						label += " · 未保存"
+					}
 					tip, ic, look = label+"\n"+a.Quote, icon.FileCode, annPlace
 				}
 				ui.Row().Style(annChip).OnHover(func(in bool) {

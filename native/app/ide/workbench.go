@@ -165,7 +165,7 @@ func (w *window) workbench(node, wsName string) {
 		if k := b.place.Get().Key(); k.Session != "" {
 			return k.Node + "/sessions/" + k.Session
 		}
-		return "ide:" + b.wsKey
+		return newChatScope(b.wsKey)
 	})
 	b.tree = git.For(w.m, w.act).Watch(git.Key{Node: node, Workspace: wsName}, false)
 	b.sync, b.branchOpen = b.newSync(), ui.NewSignal(false)

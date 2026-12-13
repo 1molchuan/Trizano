@@ -656,6 +656,33 @@ func TestAgentPanel(t *testing.T) {
 	_ = r
 }
 
+func TestFirstMessageIncludesUnsavedQuote(t *testing.T) {
+	r := newRig(t, 1500, 900)
+	r.openProject()
+	r.showFile("src/main.go")
+	r.focusEditor("src/main.go")
+	r.tt.Key(ui.Cmd, ui.KeyA)
+	r.type_("unsavedSnapshot123")
+	r.tt.Key(ui.Cmd, ui.KeyA)
+	r.tt.Key(ui.Cmd, ui.KeyL)
+	r.settle()
+	r.click("消息")
+	r.type_("explain")
+	r.click("发送")
+	r.until("a new session", func() bool { return r.route().Session != "" })
+	key := state.KeyOf(r.route().Node, r.route().Session)
+	text := r.m.Timeline(key).Items.Peek()[0].Value.Peek().GetUser().GetText()
+	for _, part := range []string{"src/main.go", "unsavedSnapshot123", "explain"} {
+		if strings.Count(text, part) != 1 {
+			t.Fatalf("expected %q once in first message %q", part, text)
+		}
+	}
+	r.click("新对话")
+	if r.exists("已添加的引用与批注") {
+		t.Fatal("sent quotes remained attached to the new chat")
+	}
+}
+
 func TestSettingsJSON(t *testing.T) {
 	r := newRig(t, 1400, 800)
 	r.openProject()

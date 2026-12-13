@@ -73,7 +73,7 @@ func EditMode(n *nav.Nav, node, workspace, file string, line int, mode string) {
 // the agent panel, its panel open, and file, "" for none, open
 // (startWithAgent).
 func AuthorMode(st *store.Store, n *nav.Nav, node, workspace, prompt, file string) {
-	composer.UseDrafts().Update("ide-new:"+layout.WsKey(node, workspace), func(d composer.Draft) composer.Draft {
+	composer.UseDrafts().Update(newChatScope(layout.WsKey(node, workspace)), func(d composer.Draft) composer.Draft {
 		d.Text = prompt
 		return d
 	})

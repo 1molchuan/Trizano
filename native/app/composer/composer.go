@@ -651,7 +651,7 @@ func (k *composer) deliver(mode nodev1.SendMode) {
 			d.Attachments = slices.DeleteFunc(slices.Clone(d.Attachments), func(a *Attachment) bool { return took[a.Key] })
 			return d
 		})
-		k.ed.Focus()
+		FocusInput(k.scopeKey)
 	}
 	if k.start != nil {
 		k.start.Send(text, ids, func(ok bool) {

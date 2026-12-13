@@ -14,11 +14,18 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Location is the lines of a file a quote was taken of, from 1, both
-// included.
+// Location identifies the source at capture time, independently of the
+// conversation receiving it. Lines are inclusive. Columns are one-based
+// UTF-16 positions (exclusive end), zero for whole-line quotes.
 type Location struct {
-	Path               string
-	StartLine, EndLine int
+	Node, Workspace, Root  string
+	Path                   string
+	StartLine, EndLine     int
+	StartColumn, EndColumn int
+	Version                uint64
+	BaseSHA                string
+	Dirty                  bool
+	Side                   string // "old" or "new" for a diff
 }
 
 // Annotation is a quote of an item (ItemID), or of a file's lines, with
@@ -124,7 +131,17 @@ func ForPrompt(anns []*Annotation, text string) string {
 		if a.Location != nil {
 			code := strings.TrimSuffix(a.Quote, "\n")
 			f := fence(code)
-			block = header + " " + FormatLocation(a.Location) + "\n" + f + "\n" + code + "\n" + f
+			loc := a.Location
+			header += " " + FormatLocation(loc)
+			if loc.Side == "old" {
+				header += "（改动前）"
+			} else if loc.Side == "new" {
+				header += "（改动后）"
+			}
+			if loc.Dirty {
+				header += "（未保存的编辑器选区，磁盘内容可能不同）"
+			}
+			block = header + "\n" + f + "\n" + code + "\n" + f
 		} else {
 			lines := strings.Split(strings.TrimSpace(a.Quote), "\n")
 			for j, l := range lines {

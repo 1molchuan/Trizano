@@ -16,6 +16,8 @@ type Start struct {
 	// Scope is the draft's key; its text is kept by the scope Drafts.Link
 	// linked it to, if any.
 	Scope string
+	// Hooks let the IDE attach the same pending quotes as an existing chat.
+	Hooks Hooks
 	// Workspace and Agent are the ones the / and @ menus draw from.
 	Workspace, Agent func() string
 	// Placeholder is what the empty input says.
@@ -37,5 +39,5 @@ func StartView(m *state.App, act state.Actions, st *Start, slots Slots) {
 	ui.Watch(func() [2]string { return [2]string{st.Workspace(), st.Agent()} }, func(v, _ [2]string) {
 		se.Info.Set(&nodev1.Session{Workspace: v[0], Agent: v[1]})
 	})
-	panel(m, act, se, slots, Hooks{}, st)
+	panel(m, act, se, slots, st.Hooks, st)
 }

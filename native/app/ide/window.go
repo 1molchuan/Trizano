@@ -68,8 +68,10 @@ type window struct {
 	files *filespane.Files
 	hooks Hooks
 	// rpc is the scope of the window's calls, which ends with it.
-	rpc  state.Scope
-	hist *History
+	rpc state.Scope
+	// A new session can still be starting while another project is shown.
+	starting map[string]*ui.Signal[bool]
+	hist     *History
 	// projects are the workspaces the window can open.
 	projects *ui.Memo[[]project]
 	// picking says the project switcher is open.
@@ -101,7 +103,8 @@ func View(m *state.App, act state.Actions, files *filespane.Files, hooks Hooks) 
 		st := store.Use()
 		set := settings.Use()
 		w := &window{m: m, act: act, c: c, n: n, set: set, ps: panes.Use(), files: files, hooks: hooks, rpc: act.Scope(), hist: newHistory(),
-			lay: layout.UseIDE(st, set.IDEAuxDefaultVisible.Peek(), set.IDEPanelDefaultVisible.Peek()), picking: ui.NewSignal(false)}
+			lay: layout.UseIDE(st, set.IDEAuxDefaultVisible.Peek(), set.IDEPanelDefaultVisible.Peek()), picking: ui.NewSignal(false),
+			starting: make(map[string]*ui.Signal[bool])}
 		w.projects = projects(m)
 		windows[c] = w
 		ui.OnCleanup(func() { delete(windows, c) })
