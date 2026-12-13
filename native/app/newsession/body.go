@@ -32,18 +32,15 @@ var (
 	greetingText = s.Of(s.FontSize(26), s.FixedLineHeight(20), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text))
 	greetingSM   = s.Of(s.FontSize(30), s.FixedLineHeight(37.5))
 	greetingXL   = s.Of(s.FontSize(20), s.FixedLineHeight(28))
-	// The target: inline-flex flex-wrap rounded-full border-border/75
-	// bg-card/70 px-1.5 py-0.5 text-xs, gap-0.5.
-	targetBox = s.Of(s.Direction(s.Horizontal), s.Wrap(true), s.Align(s.Center), s.Justify(s.Center), s.Gap(2), s.Padding(2, 6), s.Radius(999), s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border.Alpha(0.75)), s.Background(theme.Card.Alpha(0.7)), theme.TextXS, s.MaxWidth(s.Percent(100)))
-	slash = s.TextColor(s.Palette.TextMuted.Alpha(0.4))
-	// Chip: h-6 rounded-full px-2 text-xs at 85% of the foreground; its
-	// name at most max-w-44.
-	chipBox = s.Of(theme.Ghost, s.Height(24), s.Padding(0, 8), s.Gap(6), s.Radius(999), theme.TextXS, s.FontWeight(s.Medium), s.MinWidth(0),
-		s.TextColor(s.Palette.Text.Alpha(0.85)), s.Hover(s.TextColor(s.Palette.Text)))
-	chipName = s.Of(oneLine, s.MaxWidth(176))
-	// The add button: size-6 rounded-full, muted.
-	addBtn = s.Of(theme.Ghost, theme.ButtonIconXS, s.Radius(12), muted, s.Hover(s.TextColor(s.Palette.Text)))
+	// Keep the controls together, letting long names shrink in narrow panes.
+	targetBox = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Gap(2), s.Padding(3, 6), s.Radius(999), s.BorderWidth(1),
+		s.BorderColor(s.Palette.Border.Alpha(0.75)), s.Background(theme.Card.Alpha(0.7)), theme.TextBase, s.MaxWidth(s.Percent(100)))
+	slash   = s.Of(s.NoShrink(true), s.TextColor(s.Palette.TextMuted.Alpha(0.4)))
+	chipBox = s.Of(theme.Ghost, s.Height(32), s.Padding(0, 8), s.Gap(6), s.Radius(999), theme.TextBase, s.MinWidth(80),
+		s.TextColor(s.Palette.Text.Alpha(0.9)), s.Hover(s.TextColor(s.Palette.Text)))
+	chipCompact = s.Of(s.Padding(0, 4), s.Gap(4), theme.TextSM)
+	chipName    = s.Of(oneLine, s.MaxWidth(224))
+	addBtn      = s.Of(theme.Ghost, s.Width(32), s.Height(32), s.Padding(0), s.NoShrink(true), s.Radius(16), muted, s.Hover(s.TextColor(s.Palette.Text)))
 	// The worktree: inline-flex rounded-full border-primary/30
 	// bg-primary/8 px-2.5 py-1 text-xs.
 	treeBox = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.Padding(4, 10), s.Radius(999), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(0.3)),
@@ -82,13 +79,13 @@ func greeting() string {
 // body is what the page holds under its header, in the chat's lane.
 func (p *page) body() {
 	scroll := ui.ScrollView().Style(bodyView).DragAxis(s.Vertical)
-	height := scroll.Size()
-	window := p.c.Size()
+	size := scroll.Size()
+	p.bodyWidth = func() float32 { return size.Get().Width }
 	// The lane's room above (before:basis): 38% of the page less 6rem, and
 	// at least 2rem; in a split 30% less 5rem, at least 1rem. The percent is
 	// of the lane's content box, which its pb-10 takes 40 DIPs from.
 	above := func() s.Length {
-		room := height.Get().Height - laneBottom
+		room := size.Get().Height - laneBottom
 		if p.embedded() {
 			return s.Px(max(16, 0.30*room-80))
 		}
@@ -96,7 +93,7 @@ func (p *page) body() {
 	}
 	scroll.Children(func() {
 		ui.Column().Style(laneBox, s.Dynamic(func() s.Attr {
-			if window.Get().Width >= theme.LaneBreak {
+			if p.bodyWidth() >= theme.LaneBreak {
 				return s.Padding(0, theme.LaneWide, laneBottom, theme.LaneWide)
 			}
 			return s.Padding(0, theme.LaneNarrow, laneBottom, theme.LaneNarrow)
@@ -135,7 +132,6 @@ func (p *page) nodeID() string {
 
 // centerpiece is the greeting over the machine and workspace to work in.
 func (p *page) centerpiece() {
-	window := p.c.Size()
 	ui.Column().Style(centerBox, s.When(p.embedded, centerSplit)).Children(func() {
 		ui.Show(func() bool { return !p.embedded() }, func() {
 			ui.Box().Style(logoBox).Children(func() { ui.Image(icon.Logo).Style(s.Width(24), s.Height(24)) })
@@ -144,7 +140,7 @@ func (p *page) centerpiece() {
 			switch {
 			case p.embedded():
 				return greetingXL
-			case window.Get().Width >= windowSM:
+			case p.bodyWidth() >= windowSM:
 				return greetingSM
 			}
 			return s.Of()
@@ -193,7 +189,7 @@ func (p *page) target() {
 					p.workspaceChoice.Set(w)
 					p.worktree.Set("")
 				})
-			}).Children(func() { icon.Of(icon.Plus, 12) })
+			}).Children(func() { icon.Of(icon.Plus, 16) })
 		})
 	})
 }
@@ -207,16 +203,17 @@ func (p *page) chip(ic *ui.SVG, label string, value func() string, options func(
 		}
 		return label
 	}
-	ui.Button("").Label(label).Style(chipBox).Disabled(func() bool { return len(options()) == 0 }).
+	compact := func() bool { return p.embedded() || p.bodyWidth() < 360 }
+	ui.Button("").Label(label).Tooltip(current).Style(chipBox, s.When(compact, chipCompact)).Disabled(func() bool { return len(options()) == 0 }).
 		PopoverMenuButton(func(m *ui.Menu) {
 			for _, o := range options() {
 				m.Item(o.title).Checked(o.id == value()).OnClick(func() { choose(o.id) })
 			}
 		}, ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.Start}}).
 		Children(func() {
-			icon.Of(ic, 16)
+			icon.Of(ic, 18)
 			ui.Text(current).Style(chipName)
-			icon.Of(icon.ChevronDown, 12).Style(muted)
+			icon.Of(icon.ChevronDown, 14).Style(muted)
 		})
 }
 

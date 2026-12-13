@@ -41,8 +41,8 @@ package newsession
 //      title trimmed, the participants and the chair, the rounds and the worktree;
 //      the pane shows it; a failure says "无法创建讨论室" and keeps the text; a
 //      room the mode does not allow takes no input and says why (TestStartDiscussion).
-// 14. "终端" opens a shell in the workspace and shows it (TestTerminalButton).
-// 15. "导入本机会话" opens the dialog of the agents' own sessions
+// 14. The right panel follows the workspace and keeps the draft (TestTerminalPanel).
+// 15. "导入会话" opens the dialog of the agents' own sessions
 //     (TestImportButton).
 // 16. "IDE" goes to the IDE window on the workspace (TestIdeButton).
 // 17. The recent sessions are three, those at work or waiting first and the
@@ -82,6 +82,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/stage"
 	"github.com/1molchuan/trizano/native/app/store"
+	"github.com/1molchuan/trizano/native/app/terminal"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/app/workspace"
@@ -197,6 +198,7 @@ func newRig(t *testing.T, w, h float32, route nav.Route, before func(m *state.Ap
 			NewSession: func(hints layout.Hints, pane *stage.Pane, made func(state.SessionKey)) {
 				View(r.m, r.rec, hints, pane, made, Hooks{
 					Sidebar:    panes.Sidebar{Away: func() bool { return !r.open.Get() }, Trigger: func() { ui.Button("显示侧栏").OnClick(func() { r.open.Set(true) }) }},
+					Terminal:   func(p panes.Props) { terminal.Pane(p, terminal.Hooks{Draft: true}) },
 					Discussion: discussion.Hooks{},
 				})
 			},
@@ -345,6 +347,25 @@ func TestWorkspaceChoice(t *testing.T) {
 	}
 }
 
+func TestTargetFitsLongNames(t *testing.T) {
+	r := newRig(t, 1200, 800, nav.Route{}, func(m *state.App) {
+		n := nodeIn(m, "mac-mini")
+		n.Info.Peek().Title = strings.Repeat("机器", 24)
+		n.Workspaces.Peek()[0].Title = strings.Repeat("project-", 12)
+	})
+	for _, width := range []float32{1200, 390, 320} {
+		r.tt.Resize(width, 800)
+		r.tt.Advance(time.Second)
+		machine, _ := r.tt.Find("选择机器")
+		project, _ := r.tt.Find("选择工作区")
+		add, _ := r.tt.Find("添加工作区")
+		if machine.H < 32 || project.H < 32 || machine.X < 0 || machine.X+machine.W > project.X ||
+			project.X+project.W > add.X || add.X+add.W > width || machine.Y != project.Y {
+			t.Errorf("width %v: machine %v, workspace %v, add %v", width, machine, project, add)
+		}
+	}
+}
+
 func TestRouteHints(t *testing.T) {
 	r := newRig(t, 1200, 800, nav.Route{Node: "vps", Workspace: "workspaces/site", Worktree: "/srv/site-wt"}, nil)
 	r.has("· VPS", true)
@@ -365,7 +386,7 @@ func TestNothingToStartWith(t *testing.T) {
 				t.Errorf("%q takes input", label)
 			}
 		}
-		for _, label := range []string{"添加工作区", "导入本机会话", "终端"} {
+		for _, label := range []string{"添加工作区", "导入会话", "打开右侧面板"} {
 			if r.labelled(label) {
 				t.Errorf("%q shows", label)
 			}
@@ -374,7 +395,7 @@ func TestNothingToStartWith(t *testing.T) {
 	t.Run("no workspace", func(t *testing.T) {
 		r := newRig(t, 1200, 800, nav.Route{}, func(m *state.App) { online("mac-mini")(m); nodeIn(m, "mac-mini").Workspaces.Set(nil) })
 		r.has("先给这台机器添加一个工作区", true)
-		if !r.disabled("消息") || r.disabled("添加工作区") || !r.disabled("选择工作区") || r.labelled("导入本机会话") || r.labelled("终端") {
+		if !r.disabled("消息") || r.disabled("添加工作区") || !r.disabled("选择工作区") || r.labelled("导入会话") || r.labelled("打开右侧面板") {
 			t.Errorf("texts %q", r.tt.Texts())
 		}
 	})
@@ -390,7 +411,7 @@ func TestNothingToStartWith(t *testing.T) {
 			n.Agents.Set(all)
 		})
 		r.has("这台机器上没有可用的智能体", true)
-		if !r.disabled("消息") || r.labelled("导入本机会话") || !r.labelled("终端") || r.labelled("模型：Claude Code · Opus 5.5") {
+		if !r.disabled("消息") || r.labelled("导入会话") || !r.labelled("打开右侧面板") || r.labelled("模型：Claude Code · Opus 5.5") {
 			t.Errorf("texts %q", r.tt.Texts())
 		}
 		r.tt.Key(0, ui.KeyEnter)
@@ -559,7 +580,7 @@ func TestDiscussionKind(t *testing.T) {
 	r.has("讨论室设置", true)
 	r.has("输入讨论议题，发起「圆桌会诊」…", true)
 	r.has("圆桌会诊 · 3 位 · 只读 · 最多 3 轮", true)
-	if r.disabled("消息") || r.labelled("权限：每次询问") || !r.labelled("导入本机会话") {
+	if r.disabled("消息") || r.labelled("权限：每次询问") || !r.labelled("导入会话") {
 		t.Errorf("texts %q", r.tt.Texts())
 	}
 	r.click("单智能体")
@@ -617,20 +638,57 @@ func TestStartDiscussion(t *testing.T) {
 	}
 }
 
-func TestTerminalButton(t *testing.T) {
+func TestTerminalPanel(t *testing.T) {
 	r := newRig(t, 1200, 800, nav.Route{}, nil)
-	r.click("终端")
-	if len(r.rec.terminals) != 1 || r.rec.terminals[0].GetAgent() != "" || r.rec.terminals[0].GetWorkspace() != "workspaces/trizano" {
+	r.has("终端", false)
+	r.type_("保留这段草稿")
+	r.click("打开右侧面板")
+	r.at("/")
+	panel, ok := r.tt.Find("终端面板")
+	composerBox, _ := r.tt.Find("消息")
+	if !ok || panel.X < composerBox.X+composerBox.W || panel.W < layout.ColumnMin {
+		t.Fatalf("terminal %v should dock beside the composer %v", panel, composerBox)
+	}
+	// The fixture has one docked shell in trizano and none in notes.
+	if !r.labelled("terminals/t2") || len(r.rec.terminals) != 0 {
+		t.Fatalf("expected the existing terminal, got %q", r.tt.Texts())
+	}
+	r.click("选择工作区")
+	r.click("notes")
+	if r.labelled("terminals/t2") || len(r.rec.terminals) != 1 || !r.rec.terminals[0].GetDocked() || r.rec.terminals[0].GetWorkspace() != "workspaces/notes" {
+		t.Fatalf("terminals %v, showing %q", r.rec.terminals, r.tt.Texts())
+	}
+	r.click("收起右侧面板")
+	r.has("终端", false)
+	r.tt.Key(ui.Ctrl, ui.KeyBackquote)
+	r.has("终端 1", true)
+	r.click("选择机器")
+	r.click("VPS")
+	if len(r.rec.terminals) != 2 || r.rec.terminals[1].GetWorkspace() != "workspaces/site" {
 		t.Fatalf("terminals %v", r.rec.terminals)
 	}
-	if got := r.n.Current(); got.Page != nav.Terminal || got.Node != "mac-mini" || got.Terminal == "" {
-		t.Errorf("at %v", got)
+	r.tt.Resize(390, 844)
+	r.tt.Advance(time.Second)
+	if box, ok := r.tt.Find("终端面板"); !ok || box.X != 0 || box.W != 390 {
+		t.Fatalf("narrow terminal %v", box)
+	}
+	r.tt.Key(ui.Ctrl, ui.KeyBackquote)
+	r.has("终端", false)
+	if r.draft("new").Text != "保留这段草稿" || len(r.rec.created) != 0 {
+		t.Fatalf("draft %q, created %v", r.draft("new").Text, r.rec.created)
+	}
+	r.at("/")
+	r.click("打开右侧面板")
+	online()(r.m)
+	r.tt.Frame()
+	if r.labelled("终端面板") || r.labelled("打开右侧面板") || r.labelled("收起右侧面板") {
+		t.Fatalf("terminal still available after disconnect: %q", r.tt.Texts())
 	}
 }
 
 func TestImportButton(t *testing.T) {
 	r := newRig(t, 1200, 800, nav.Route{}, nil)
-	r.click("导入本机会话")
+	r.click("导入会话")
 	r.has("发现并导入本机 CLI 会话", true)
 	r.has("扫描工作区「trizano」的本机原生会话，导入后可直接续聊。", true)
 }
@@ -700,7 +758,7 @@ func TestSplitPaneIsCompact(t *testing.T) {
 	for _, text := range []string{"最近会话", "命令面板"} {
 		r.has(text, false)
 	}
-	for _, label := range []string{"IDE", "导入本机会话", "终端"} {
+	for _, label := range []string{"IDE", "导入会话", "打开右侧面板"} {
 		if r.labelled(label) {
 			t.Errorf("%q shows", label)
 		}
@@ -715,7 +773,7 @@ func TestPhoneLayout(t *testing.T) {
 	r.tt.Frame()
 	r.has("· Mac mini", false)
 	// The buttons keep their icons: the words are for a wider window.
-	for _, label := range []string{"导入本机会话", "终端"} {
+	for _, label := range []string{"导入会话", "打开右侧面板"} {
 		if b, ok := r.tt.Find(label); !ok || b.W > 40 {
 			t.Errorf("%q is %v", label, b)
 		}

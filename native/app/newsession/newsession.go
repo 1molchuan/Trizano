@@ -36,6 +36,9 @@ type Hooks struct {
 	// Sidebar is the window's sidebar, whose toggle the header of the pane at
 	// the top left holds while it is away.
 	Sidebar panes.Sidebar
+	// Terminal shows the selected workspace's docked shells before a
+	// session exists.
+	Terminal func(panes.Props)
 	// Discussion is what the setup of a discussion room, which the page
 	// shows over the composer while that kind is chosen, asks of the IDE.
 	Discussion discussion.Hooks
@@ -45,8 +48,7 @@ type Hooks struct {
 var now = time.Now
 
 const (
-	// windowSM is Tailwind's sm, where the lane's gutters widen, the header
-	// shows its words and the recent sessions share a row.
+	// windowSM is Tailwind's sm, where the header shows its words.
 	windowSM = 640
 	// headerLG is the header's @lg container width (32rem), from which a
 	// pane in a split shows its machine.
@@ -61,16 +63,13 @@ var (
 	// The header of a page without a session: .glass-header (whose blur
 	// MyGo does not draw), h-topbar, gap-2, px-3, a line below.
 	bar      = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Height(theme.TopBar), s.NoShrink(true), s.Gap(8), s.Padding(0, 12), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider), s.Background(s.Palette.Background.Alpha(0.86)))
-	barWide  = s.Padding(0, 16)
 	muted    = s.TextColor(s.Palette.TextMuted)
 	oneLine  = s.Of(s.SingleLine(true), s.MinWidth(0))
 	crumbs   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Grow(1), s.MinWidth(0), s.Gap(6), theme.TextSM)
-	trigger  = s.Of(theme.Ghost, theme.ButtonIconSM, muted, s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
-	actions  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.NoShrink(true))
-	ideLink  = s.Of(theme.Ghost, s.Height(28), s.Padding(0, 8), s.Gap(2), s.Radius(theme.RadiusMD), theme.TextXS, s.NoShrink(true), muted, s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
-	barChip  = s.Of(theme.Ghost, s.Height(28), s.Padding(0, 8), s.Gap(6), s.Radius(theme.RadiusLG), s.FontWeight(s.Medium), s.NoShrink(true), muted, s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
-	menuBtn  = s.Of(theme.Ghost, theme.ButtonIconSM, muted, s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
-	bodyView = s.Of(s.Grow(1), s.MinHeight(0))
+	actions  = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.End), s.Gap(4), s.NoShrink(true))
+	toolRow  = s.Of(actions, s.Height(40), s.Padding(0, 10))
+	barLink  = s.Of(theme.Ghost, s.Height(28), s.Padding(0, 6), s.Gap(4), s.Radius(theme.RadiusMD), theme.TextXS, s.NoShrink(true), muted, s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
+	bodyView = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
 	// The lane (.chat-lane) of the page, with room under it (pb-10), and the
 	// column in it (.chat-content).
 	laneBox = s.Of(s.Width(s.Fill), s.Align(s.Center), s.Padding(0, 0, laneBottom, 0))
@@ -109,8 +108,11 @@ type page struct {
 	ready *ui.Memo[bool]
 	// recents are the sessions to offer going back to.
 	recents *ui.Memo[[]recent]
+	// bodyWidth is the space left for the draft beside the terminal.
+	bodyWidth func() float32
 	// embedded says the pane shares the stage with others.
-	embedded func() bool
+	embedded  func() bool
+	panelOpen *ui.Signal[bool]
 }
 
 // View makes the page of a new session in a pane of the stage: hints are what
@@ -122,7 +124,7 @@ func View(m *state.App, act state.Actions, hints layout.Hints, pane *stage.Pane,
 		m: m, act: act, c: c, scope: act.Scope(), nav: nav.Use(), set: settings.Use(), hooks: hooks, pane: pane, create: made,
 		nodeChoice: ui.NewSignal(hints.NodeHint), workspaceChoice: ui.NewSignal(hints.WorkspaceHint),
 		worktree: ui.NewSignal(hints.WorktreeHint), discussion: ui.NewSignal(hints.KindHint == "discussion"),
-		embedded: pane.Multi,
+		embedded: pane.Multi, panelOpen: ui.NewSignal(false),
 	}
 	p.online = ui.NewMemoFunc(func() []*state.Node {
 		var out []*state.Node
@@ -184,23 +186,30 @@ func View(m *state.App, act state.Actions, hints layout.Hints, pane *stage.Pane,
 	p.recents = ui.NewMemoFunc(p.recentsOf, slices.Equal)
 
 	p.header()
-	p.body()
+	ui.Row().Style(bodyView, s.Align(s.Stretch)).Children(func() {
+		p.body()
+		p.workspacePanel()
+	})
 }
 
-// header is the bar atop the page: the workspace and its machine, the IDE,
-// importing sessions and the terminal, and the pane's menu.
+// With window buttons on the right, keep the draggable workspace title
+// on their row and put the tools directly below them, flush with the edge.
 func (p *page) header() {
 	away := func() bool { return p.pane.TopLeft() && p.hooks.Sidebar.Away() }
+	buttons := p.c.TitleBar()
+	below := func() bool { return titlebar.Active() && !p.embedded() && p.pane.TopRight() && buttons.Get().Right > 0 }
 	el := ui.Row().Style(bar, s.Dynamic(func() s.Attr {
+		if below() {
+			b := buttons.Get()
+			return s.Height(max(theme.TopBar, b.Height, b.Bottom))
+		}
 		if p.c.Size().Get().Width >= windowSM {
-			return barWide
+			return s.Padding(0, 16)
 		}
 		return s.Of()
 	}), titlebar.Inset(away, p.pane.TopRight, 12, 12)).Label("新会话头部")
 	width := el.Size()
 	window := p.c.Size()
-	phone := func() bool { return window.Get().Width < panes.PhoneMax }
-	wide := func() bool { return window.Get().Width >= windowSM }
 	el.Children(func() {
 		titlebar.Handle(p.pane.Top)
 		ui.Show(away, func() {
@@ -219,31 +228,28 @@ func (p *page) header() {
 					if p.embedded() {
 						return width.Get().Width < headerLG
 					}
-					return !wide()
+					return window.Get().Width < windowSM
 				})
 			})
 		})
-		ui.Show(func() bool { return !p.embedded() && !phone() }, func() { p.ide() })
-		ui.Show(func() bool {
-			return !p.embedded() && (p.ready.Get() || p.node.Get() != nil && p.workspace.Get() != nil)
-		}, func() {
-			ui.Row().Style(actions).Children(func() {
-				ui.Show(p.ready.Get, func() {
-					ui.Button("").Label("导入本机会话").Tooltip("扫描并导入本机已安装的原生 CLI 会话").Style(barChip).OnClick(p.importNative).Children(func() {
-						icon.Of(icon.Download, 16)
-						ui.Text("导入本机会话").Hidden(func() bool { return !wide() })
-					})
-				})
-				ui.Show(func() bool { return p.node.Get() != nil && p.workspace.Get() != nil }, func() {
-					ui.Button("").Label("终端").Tooltip("在当前工作区打开终端").Style(barChip).OnClick(func() { p.terminal("") }).Children(func() {
-						icon.Of(icon.SquareTerminal, 16)
-						ui.Text("终端").Hidden(func() bool { return !wide() })
-					})
-				})
-			})
+		ui.Show(func() bool { return !below() }, func() {
+			ui.Row().Style(actions).Children(p.tools)
 		})
-		stage.Menu(p.pane)
 	})
+	ui.Show(below, func() { ui.Row().Style(toolRow).Children(p.tools) })
+}
+
+func (p *page) tools() {
+	window := p.c.Size()
+	ui.Show(func() bool { return !p.embedded() && window.Get().Width >= panes.PhoneMax }, p.ide)
+	ui.Show(func() bool { return !p.embedded() && p.ready.Get() }, func() {
+		ui.Button("").Label("导入会话").Tooltip("扫描并导入本机已安装的原生 CLI 会话").Style(barLink).OnClick(p.importNative).Children(func() {
+			icon.Of(icon.Download, 14)
+			ui.Text("导入会话").Hidden(func() bool { return window.Get().Width < windowSM })
+		})
+	})
+	stage.Menu(p.pane)
+	ui.Show(p.canOpenPanel, p.panelToggle)
 }
 
 // ide is "IDE ↗": the IDE window on the workspace, or its welcome page
@@ -254,7 +260,7 @@ func (p *page) ide() {
 			return "在 IDE 窗口中打开这个工作区"
 		}
 		return "打开 IDE 窗口"
-	}).Style(ideLink).OnClick(func() {
+	}).Style(barLink).OnClick(func() {
 		if w, n := p.workspace.Peek(), p.node.Peek(); w != nil && n != nil {
 			p.nav.Go(nav.Route{Page: nav.IDE, Node: n.ID, Workspace: strings.TrimPrefix(w.GetName(), "workspaces/")})
 			return
@@ -273,13 +279,13 @@ func (p *page) importNative() {
 	session.ImportNative(p.c, p.node.Peek().ID, w.GetName(), w.GetTitle(), p.create)
 }
 
-// terminal opens a shell, or the agent's own CLI, in a terminal in the
-// workspace, and shows it.
+// terminal opens the agent's own CLI in a standalone terminal.
 func (p *page) terminal(agent string) {
 	node := p.node.Peek().ID
+	workspace := p.workspace.Peek().GetName()
 	var res *nodev1.CreateTerminalResponse
 	p.scope.Do(func(ctx context.Context) (err error) {
-		res, err = p.act.Node(node).Terminals.CreateTerminal(ctx, &nodev1.CreateTerminalRequest{Workspace: p.workspace.Peek().GetName(), Agent: agent})
+		res, err = p.act.Node(node).Terminals.CreateTerminal(ctx, &nodev1.CreateTerminalRequest{Workspace: workspace, Agent: agent})
 		return err
 	}, func(err error) {
 		if err != nil {

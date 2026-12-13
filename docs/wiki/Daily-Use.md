@@ -54,7 +54,8 @@ Whenever an agent requests an **Approval** (to run a command or edit files), ask
 
 You can open a real interactive shell on any remote Node at any time:
 
-- **Three ways to open**: From a Workspace menu in the sidebar, the **Terminal** (「终端」) button in the **New Session** (「新会话」) header, or the **Terminal** (「终端」) pane in the right workbench (`` Ctrl+` `` to toggle, `` Ctrl+Shift+` `` for a new terminal). The first two open standalone terminals, listed under their Workspace in the sidebar; terminals opened in the right pane or the IDE's bottom panel stay in that pane and are left out of the sidebar.
+- On desktop and at `/native/`, choose a machine and Workspace on **New Session** (「新会话」), then click **Open right panel** (「打开右侧面板」) in the upper right. The panel shares the Workspace's terminals with the Session workbench and the IDE's bottom panel. Press `` Ctrl+` `` to toggle the panel and `` Ctrl+Shift+` `` to create a terminal.
+- Use the Workspace menu in the left sidebar or the **Terminal** (「终端」) button on the Web home page (`/`) to open a standalone terminal. It appears under its Workspace in the left sidebar.
 - **tmux persistence**: If `tmux` is installed on the Node host, Trizano places terminals inside a dedicated Node tmux session. Long builds, log tails, and interactive programs survive browser disconnects and automatic Node upgrades and reattach automatically. (Without `tmux`, terminals exit when the Node daemon restarts.)
 - **Native agent CLI**: To drop into an agent's own TUI, select **Open native CLI in terminal** (「在终端打开原版 CLI」) from the Session header menu or sidebar context menu. The Node opens a new terminal running that agent's interactive command.
 
@@ -205,7 +206,7 @@ When building web apps on a remote host, you do not need to set up manual SSH po
   - Clearing the text and attachments before sending withdraws the message (asking once to confirm). Editing and resending when only the latest Turn is dropped and no files need reverting runs directly without a dialog.
   - **Stop to withdraw**: Pressing Stop while the agent is still only thinking—before any reply text or tool calls—discards the Turn and puts the message straight back into the composer.
   - **ACP agents**: ACP agents such as Antigravity (`agy`) and OpenCode do not support native mid-session truncation. Editing or withdrawing to a middle Turn opens a new session and rebuilds context from the earlier transcript (explained in the dialog), and stopping mid-session does not auto-withdraw.
-- **Import local session**: Already started a conversation directly in a CLI? Click **Import local session** (「导入本机会话」) in the **New Session** (「新会话」) header. The Node scans native sessions in the current Workspace (supporting Claude Code, Codex, and ACP agents such as OpenCode and Antigravity); click **Import and take over** (「导入并接管」) to load its history and continue inside Trizano.
+- Click **Import session** (「导入会话」) in the upper right of **New Session** (「新会话」). The Web home page and Android app label this button 「导入本机会话」. The Node scans the current Workspace for sessions from Claude Code, Codex and ACP agents such as OpenCode and Antigravity. Click **Import and take over** (「导入并接管」) to load the history and continue in Trizano.
   - Hermes uses the node’s active profile. Gateways that support the session picker also list CLI and TUI conversations created in the same working directory. For a session with no recorded directory, run `hermes --resume <session-id>` in the original terminal.
 
 ---
