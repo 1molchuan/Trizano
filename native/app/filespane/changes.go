@@ -48,8 +48,7 @@ func (f *Files) followAgents() func() {
 	}
 }
 
-// agentChanged takes the changes of a session's tool call, those to files of
-// its workspace: not those of a session in a worktree, outside it.
+// agentChanged refreshes only models belonging to the tool's checkout.
 func (f *Files) agentChanged(ed *editor.Models, node, session string, changes []*nodev1.FileChange) {
 	var info *nodev1.Session
 	var ws *nodev1.Workspace
@@ -62,11 +61,8 @@ func (f *Files) agentChanged(ed *editor.Models, node, session string, changes []
 				info = i
 			}
 		}
-		for _, w := range n.Workspaces.Peek() {
-			if w.GetName() == info.GetWorkspace() {
-				ws = w
-			}
-		}
+		ws = n.Directory(info.GetWorkspace(), info.GetWorktreePath())
+		break
 	}
 	if ws == nil {
 		return
@@ -74,7 +70,7 @@ func (f *Files) agentChanged(ed *editor.Models, node, session string, changes []
 	wsKey := layout.WsKey(node, ws.GetName())
 	var paths []string
 	for _, c := range changes {
-		t := TargetOf(ws, info.GetWorktreePath(), c.GetPath())
+		t := TargetOf(ws, "", c.GetPath())
 		if t.External || t.Path == "" {
 			continue
 		}

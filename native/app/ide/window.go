@@ -15,6 +15,7 @@ package ide
 import (
 	"strconv"
 
+	"connectrpc.com/connect/v2"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/settingsui/sections"
 	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/app/workspace"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
@@ -116,50 +118,102 @@ func View(m *state.App, act state.Actions, files *filespane.Files, hooks Hooks) 
 // for their commands.
 var windows = map[*ui.Context]*window{}
 
-// project is what the route names and the model has of it.
+// A session owns its checkout. Only a new chat takes one from the URL.
 type target struct {
-	node, workspace string
-	// found says the machine has the workspace; live that the stream is.
-	found, live bool
+	node     *state.Node
+	project  *nodev1.Workspace
+	worktree string
+	problem  string
+}
+
+func (w *window) target() target {
+	p, ok := PlaceOf(w.n.Current())
+	if !ok {
+		return target{}
+	}
+	var t target
+	for _, n := range w.m.Nodes.Get() {
+		if n.ID == p.Node {
+			t.node = n
+			t.project = n.Directory(p.Workspace, "")
+			break
+		}
+	}
+	switch {
+	case t.project == nil:
+		t.problem = "找不到这个项目，可能已被移除，或它的机器还没连上"
+	case p.Session == "":
+		t.worktree = p.Worktree
+	default:
+		se := w.m.Session(p.Key())
+		if se == nil || se.Info.Get().GetWorkspace() != p.Workspace {
+			t.problem = "找不到这个项目中的会话"
+		} else {
+			t.worktree = se.Info.Get().GetWorktreePath()
+		}
+	}
+	return t
 }
 
 func (w *window) desktop() {
-	place := ui.NewMemoFunc(func() target {
-		r := w.n.Current()
-		t := target{node: r.Node, workspace: "workspaces/" + r.Workspace, live: w.m.Stream.Get() == state.Live}
-		if r.Workspace == "" {
-			t.workspace = ""
-			return t
-		}
-		for _, node := range w.m.Nodes.Get() {
-			if node.ID != r.Node {
-				continue
-			}
-			for _, ws := range node.Workspaces.Get() {
-				t.found = t.found || ws.GetName() == t.workspace
-			}
-		}
-		return t
-	}, nil)
 	ui.Column().Style(rootBox).Children(func() {
-		ui.DynamicOn(func() target { t := place.Get(); t.live = t.live && !t.found; return t }, func(t target) {
+		ui.DynamicOn(w.target, func(t target) {
 			switch {
-			case t.found:
-				w.workbench(t.node, t.workspace)
-			case t.workspace == "":
-				w.bars(w.welcome)
-			case !t.live:
-				w.bars(func() {
-					ui.Column().Style(centered).Children(func() { icon.Spinner(16, "正在连接") })
-				})
-			default:
+			case t.problem != "":
 				w.bars(func() {
 					ui.Column().Style(centered).Children(func() {
-						ui.Text("找不到这个项目，可能已被移除，或它的机器还没连上")
-						ui.Button("打开其他项目").Style(theme.Outline, theme.ButtonSM).OnClick(func() { w.picking.Set(true) })
+						ui.Show(func() bool { return w.m.Stream.Get() == state.Live }, func() {
+							ui.Text(t.problem)
+							ui.Button("打开其他项目").Style(theme.Outline, theme.ButtonSM).OnClick(func() { w.picking.Set(true) })
+						}, func() { icon.Spinner(16, "正在连接") })
 					})
 				})
+			case t.project == nil:
+				w.bars(w.welcome)
+			case t.worktree == "":
+				w.workbench(t, t.project)
+			default:
+				w.openWorktree(t)
 			}
+		})
+	})
+}
+
+func (w *window) openWorktree(t target) {
+	type result struct {
+		ws      *nodev1.Workspace
+		problem string
+	}
+	resolved := ui.NewSignal(result{})
+	t.node.ResolveWorktree(w.act, w.act.Scope(), t.project.GetName(), t.worktree, func(ws *nodev1.Workspace, err error) {
+		if err != nil {
+			message := "无法打开工作树"
+			if connect.CodeOf(err) == connect.CodeUnimplemented {
+				message = "节点不支持工作树编辑，请升级节点"
+			}
+			resolved.Set(result{problem: message + "：" + toast.Message(err)})
+			return
+		}
+		resolved.Set(result{ws: ws})
+	})
+	ui.DynamicOn(resolved.Get, func(r result) {
+		if r.ws != nil {
+			w.workbench(t, r.ws)
+			return
+		}
+		w.bars(func() {
+			ui.Column().Style(centered).Children(func() {
+				if r.problem == "" {
+					icon.Spinner(16, "正在打开工作树")
+					return
+				}
+				ui.Text(t.worktree)
+				ui.Text(r.problem)
+				ui.Show(func() bool { return w.n.Current().Session != "" }, func() {
+					ui.Button("返回会话，只读查看工作树文件").Style(theme.Outline, theme.ButtonSM).OnClick(func() { p, _ := PlaceOf(w.n.Current()); w.n.Go(nav.SessionOf(p.Key())) })
+				})
+				ui.Button("打开其他项目").Style(theme.Outline, theme.ButtonSM).OnClick(func() { w.picking.Set(true) })
+			})
 		})
 	})
 }
@@ -167,7 +221,7 @@ func (w *window) desktop() {
 // bars are the title bar and the status bar around a page without a project.
 func (w *window) bars(body func()) {
 	w.commands = w.welcomeCommands
-	w.titleBar(nil, func() { w.picker(func() string { return "打开项目…" }) }, nil, nil)
+	w.titleBar(func() { w.picker(func() string { return "打开项目…" }) }, nil, nil)
 	body()
 	ui.Show(w.set.IDEStatusBarVisible.Get, func() { w.statusBar(nil) })
 }

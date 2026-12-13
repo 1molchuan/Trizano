@@ -80,7 +80,8 @@ func fitWidths(avail float64, sidebarOpen, auxOpen bool, sidebarRaw, auxRaw floa
 // bench is the workbench of a project (Workbench).
 type bench struct {
 	*window
-	node, wsName, wsKey string
+	node, projectName, wsName, wsKey string
+	worktree                         string
 	// place is what the route says of the project: the session the agent
 	// panel shows and the file to open.
 	place   *ui.Memo[Place]
@@ -136,25 +137,15 @@ var (
 )
 
 // workbench makes the IDE window on a workspace of a node.
-func (w *window) workbench(node, wsName string) {
-	b := &bench{window: w, node: node, wsName: wsName, wsKey: layout.WsKey(node, wsName),
+func (w *window) workbench(t target, ws *nodev1.Workspace) {
+	node, wsName := t.node.ID, ws.GetName()
+	b := &bench{window: w, node: node, projectName: t.project.GetName(), worktree: t.worktree, wsName: wsName, wsKey: layout.WsKey(node, wsName),
 		cursor: ui.NewSignal(Location{}), sidebarLive: ui.NewSignal(0.0), auxLive: ui.NewSignal(0.0), panelLive: ui.NewSignal(0.0), bodyHeight: ui.NewSignal(float32(0)), panelMounted: ui.NewSignal(false), creating: ui.NewSignal[*string](nil), restoring: ui.NewSignal(false), panelTab: ui.NewSignal(tabTerminal)}
 	b.place = ui.NewMemo(func() Place {
 		p, _ := PlaceOf(w.n.Current())
 		return p
 	})
-	b.ws = ui.NewMemo(func() *nodev1.Workspace {
-		for _, n := range w.m.Nodes.Get() {
-			if n.ID == node {
-				for _, ws := range n.Workspaces.Get() {
-					if ws.GetName() == wsName {
-						return ws
-					}
-				}
-			}
-		}
-		return nil
-	})
+	b.ws = ui.NewMemo(func() *nodev1.Workspace { return ws })
 	b.session = ui.NewMemo(func() *state.Session {
 		if k := b.place.Get().Key(); k.Session != "" {
 			return w.m.Session(k)
@@ -204,7 +195,7 @@ func (w *window) workbench(node, wsName string) {
 		}
 		return "打开项目…"
 	}
-	b.titleBar(&Place{Node: node, Workspace: wsName, Session: b.place.Peek().Session}, func() { w.picker(title) }, b.navButtons, b.layoutButtons)
+	b.titleBar(func() { w.picker(title) }, b.navButtons, b.layoutButtons)
 	b.row = ui.Row().Style(benchRow, s.Reverse(func() bool { return w.set.IDESideBarLocation.Get() == settings.SideRight }))
 	b.fitted = ui.NewMemo(func() widths {
 		avail := float64(b.row.Size().Get().Width)
@@ -311,12 +302,11 @@ func (b *bench) follow() {
 			return change{}
 		}
 		items := b.m.Timeline(se.Key).Items.Get()
-		worktree := se.Info.Get().GetWorktreePath()
 		for i := len(items) - 1; i >= 0; i-- {
 			it := items[i]
 			changes := worklog.ChangesOf(it.Value.Get().GetTool())
 			for j := len(changes) - 1; j >= 0; j-- {
-				if t := filespane.TargetOf(ws, worktree, changes[j].GetPath()); !t.External && t.Path != "" {
+				if t := filespane.TargetOf(ws, "", changes[j].GetPath()); !t.External && t.Path != "" {
 					return change{fmt.Sprintf("%s:%d:%s", it.ID, j, t.Path), t.Path}
 				}
 			}

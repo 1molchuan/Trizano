@@ -50,13 +50,18 @@ func (b *bench) agentPanel() {
 				for _, se := range n.Sessions.Get() {
 					se.Info.Get()
 				}
-				return WorkspaceSessions(n.Sessions.Get(), b.wsName)
+				return WorkspaceSessions(n.Sessions.Get(), b.projectName)
 			}
 		}
 		return nil
 	}, slices.Equal)
 	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Background(s.Palette.Background)).Children(func() {
 		b.agentHeader(sessions)
+		root := b.ws.Peek().GetPath()
+		ui.Row().Style(row, s.Gap(6), s.Padding(4, 12), theme.TextXS, muted).Tooltip(root).Children(func() {
+			icon.Of(icon.FolderOpen, 14).Style(s.NoShrink(true))
+			ui.Text(root).Style(oneLine, grow).TruncateStart()
+		})
 		ui.DynamicOn(func() string { return b.place.Get().Session }, func(session string) {
 			if session == "" {
 				b.newChat(sessions)
@@ -70,7 +75,11 @@ func (b *bench) agentPanel() {
 // onSession shows another session of the workspace in the panel, or the new
 // chat for "" (replacing the route, as the web does).
 func (b *bench) onSession(session string) {
-	b.n.Replace(Link(b.node, b.wsName, session))
+	r := Link(b.node, b.projectName, session)
+	if session == "" {
+		r.Worktree = b.worktree
+	}
+	b.n.Replace(r)
 }
 
 // sessionLine is a conversation as the title menu and the new chat's recent
@@ -287,7 +296,7 @@ func (b *bench) newChat(sessions *ui.Memo[[]*state.Session]) {
 				starting.Set(true)
 				var res *nodev1.CreateSessionResponse
 				b.rpc.Do(func(ctx context.Context) (err error) {
-					res, err = b.act.Node(b.node).Sessions.CreateSession(ctx, &nodev1.CreateSessionRequest{Workspace: b.wsName, Agent: ch.Agent, Model: ch.Model, Mode: ch.Mode, Plan: ch.Plan,
+					res, err = b.act.Node(b.node).Sessions.CreateSession(ctx, &nodev1.CreateSessionRequest{Workspace: b.projectName, WorktreePath: b.worktree, Agent: ch.Agent, Model: ch.Model, Mode: ch.Mode, Plan: ch.Plan,
 						Options: ch.Options, Text: text, Attachments: attachments})
 					return err
 				}, func(err error) {
@@ -311,7 +320,7 @@ func (b *bench) newChat(sessions *ui.Memo[[]*state.Session]) {
 					}
 					done(true)
 					place, ok := PlaceOf(b.n.Current())
-					if ok && place.Node == b.node && place.Workspace == b.wsName && place.Session == "" {
+					if ok && place.Node == b.node && place.Workspace == b.projectName && place.Worktree == b.worktree && place.Session == "" {
 						b.onSession(se.GetName())
 					}
 				})

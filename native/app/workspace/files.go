@@ -96,12 +96,7 @@ func fileDialog(c *ui.Context, h *host, r *fileRequest) {
 	})
 	node := nodeOf(h.m, r.node)
 	workspace := ui.NewMemo(func() *nodev1.Workspace {
-		for _, w := range node.Workspaces.Get() {
-			if w.GetName() == r.workspace {
-				return w
-			}
-		}
-		return nil
+		return node.Workspace(r.workspace)
 	})
 	overlay.Cover()
 	ui.Overlay(func() {

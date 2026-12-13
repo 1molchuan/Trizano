@@ -800,6 +800,24 @@ func (p *Panes) ShowIDE(wsKey, scope string) (leave func()) {
 	return func() { p.ide = nil }
 }
 
+// IDEWorkspace is the resolved resource of the current workbench, empty
+// while the route is loading or has no editor.
+func (p *Panes) IDEWorkspace() string {
+	if p.ide == nil {
+		return ""
+	}
+	_, name, _ := strings.Cut(p.ide.wsKey, "/")
+	return name
+}
+
+// SessionWorkspace directs actions in the IDE's agent panel to its checkout.
+func (p *Panes) SessionWorkspace(scope, project string) string {
+	if p.ide != nil && p.ide.scope == scope {
+		return p.IDEWorkspace()
+	}
+	return project
+}
+
 // IsIDE reports whether the IDE window currently shows the workspace of wsKey.
 func (p *Panes) IsIDE(wsKey string) bool { return p.inIDE(wsKey) }
 

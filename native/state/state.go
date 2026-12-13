@@ -119,6 +119,8 @@ type Node struct {
 	ID         string
 	Info       *ui.Signal[*hubv1.Node]
 	Workspaces *ui.Signal[[]*nodev1.Workspace]
+	// Resolved checkout identities live with the node, outside the project list.
+	worktrees map[checkout]*nodev1.Workspace
 	// Sessions in no particular order; views sort them.
 	Sessions *ui.Signal[[]*Session]
 	// Agents are replaced whole (AgentsChanged).
@@ -421,6 +423,7 @@ func NewNode(id string, info *hubv1.Node) *Node {
 	return &Node{
 		ID:          id,
 		Info:        ui.NewSignalFunc(info, nil),
+		worktrees:   make(map[checkout]*nodev1.Workspace),
 		Workspaces:  ui.NewSignalFunc[[]*nodev1.Workspace](nil, nil),
 		Sessions:    ui.NewSignalFunc[[]*Session](nil, nil),
 		Agents:      ui.NewSignalFunc[[]*nodev1.Agent](nil, nil),
@@ -431,6 +434,51 @@ func NewNode(id string, info *hubv1.Node) *Node {
 		RateLimits:  ui.NewSignalFunc(map[string]*nodev1.AgentRateLimits{}, nil),
 		LoadError:   ui.NewSignalFunc[error](nil, nil),
 	}
+}
+
+type checkout struct{ project, path string }
+
+// Directory returns the directory known for a project and its optional worktree.
+// An unresolved worktree has no file models to refresh.
+func (n *Node) Directory(project, path string) *nodev1.Workspace {
+	if path != "" {
+		return n.worktrees[checkout{project, path}]
+	}
+	for _, w := range n.Workspaces.Get() {
+		if w.GetName() == project {
+			return w
+		}
+	}
+	return nil
+}
+
+// Workspace looks up a file resource, including resolved worktrees.
+func (n *Node) Workspace(name string) *nodev1.Workspace {
+	for _, ws := range n.worktrees {
+		if ws.GetName() == name {
+			return ws
+		}
+	}
+	return n.Directory(name, "")
+}
+
+// ResolveWorktree asks the node to validate the checkout on each entry.
+// The cache serves events and jumps, never authorization to open a directory.
+func (n *Node) ResolveWorktree(act Actions, scope Scope, project, path string, done func(*nodev1.Workspace, error)) {
+	var res *nodev1.ResolveWorktreeResponse
+	scope.Do(func(ctx context.Context) (err error) {
+		res, err = act.Node(n.ID).Workspaces.ResolveWorktree(ctx, &nodev1.ResolveWorktreeRequest{Workspace: project, WorktreePath: path})
+		return err
+	}, func(err error) {
+		if err == nil {
+			n.worktrees[checkout{project, path}] = res.GetWorkspace()
+		}
+		if err != nil {
+			done(nil, err)
+			return
+		}
+		done(res.GetWorkspace(), nil)
+	})
 }
 
 // PutSession takes a session the node sent, in an event or in an answer

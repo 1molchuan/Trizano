@@ -8,7 +8,7 @@
 //	/s/$node/$session                                    Route{Page: Session, Node, Session}
 //	/t/$node/$terminal                                   Route{Page: Terminal, Node, Terminal}
 //	/ide                                                 Route{Page: IDE}
-//	/ide/$node/$workspace?session=&file=&line=&mode=     Route{Page: IDE, Node, Workspace, Session, File, Line, Mode}
+//	/ide/$node/$workspace?session=&worktree=&file=&line=&mode=     Route{Page: IDE, Node, Workspace, Session, Worktree, File, Line, Mode}
 //	/usage, /machines                                    Route{Page: Usage}, Route{Page: Machines}
 //	/settings, /settings/$section                        Route{Page: Home, Settings: "general" or the section}
 //	?settings= on any of them                            Route.Settings
@@ -59,7 +59,7 @@ type Route struct {
 	// name ("workspaces/…") on Home, as the web's links write them.
 	Workspace string
 	// Worktree, Kind ("discussion") and Mode are what Home starts a new
-	// session with; Mode is also the IDE's discussion mode.
+	// session with; Worktree and Mode also apply to a new IDE chat.
 	Worktree, Kind, Mode string
 	// File and Line are what the IDE opens; Line is 1-based, 0 for none.
 	File string
@@ -121,6 +121,7 @@ func Parse(s string) Route {
 		r.Page = IDE
 	case len(parts) == 3 && parts[0] == "ide":
 		r.Page, r.Node, r.Workspace = IDE, parts[1], parts[2]
+		r.Worktree = q.Get("worktree")
 		r.Session, r.File, r.Mode = q.Get("session"), q.Get("file"), q.Get("mode")
 		if n, err := strconv.Atoi(q.Get("line")); err == nil && n > 0 {
 			r.Line = n
@@ -165,6 +166,7 @@ func (r Route) String() string {
 		if r.Node != "" {
 			p += "/" + url.PathEscape(r.Node) + "/" + url.PathEscape(r.Workspace)
 			put("session", r.Session)
+			put("worktree", r.Worktree)
 			put("file", r.File)
 			if r.Line > 0 {
 				put("line", strconv.Itoa(r.Line))

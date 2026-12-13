@@ -151,11 +151,13 @@ func runningDot() ui.Element {
 // and draws it among the other docks of the row over the composer.
 func Dock(m *state.App, act state.Actions, se *state.Session) (shown func() bool, view func()) {
 	info := se.Info.Peek()
-	node, ws := se.Key.Node, info.GetWorkspace()
+	node := se.Key.Node
+	scope := node + "/" + info.GetName()
+	ps := panes.Use()
+	ws := ps.SessionWorkspace(scope, info.GetWorkspace())
 	entry := review.For(m, act).Watch(node, ws)
 	running := func() bool { return se.Info.Get().GetState() == nodev1.SessionState_SESSION_STATE_RUNNING }
-	scope := node + "/" + info.GetName()
-	ps, wsKey := panes.Use(), layout.WsKey(node, ws)
+	wsKey := layout.WsKey(node, ws)
 	t := m.Timeline(se.Key)
 	items := ui.NewMemoFunc(func() []*nodev1.Item {
 		out := make([]*nodev1.Item, len(t.Items.Get()))
