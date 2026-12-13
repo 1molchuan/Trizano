@@ -2,12 +2,13 @@
 // a lightweight chat with an agent of its own beside the session, to ask
 // something or branch off a quick parallel thread without filling the
 // session's context. The session it talks to is made with the first
-// question, or forked from the session; the pane remembers it for this
-// window.
+// question, or forked from the session, either way in the session's
+// directory, which the pane shows; the pane remembers it for this window.
 package sidechat
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -54,6 +55,14 @@ func draftScope(scope string) string { return "sidechat:" + scope }
 // attached to its next question (askInSideChat).
 func Ask(ps *layout.Panes, scope, itemID, text string) {
 	annotations.Add(draftScope(scope), itemID, text, "", nil)
+	ps.Open(scope, layout.Sidechat)
+}
+
+// Take gives the next question of scope's side chat a quote handed on from
+// the session's composer, whole, and opens it; nothing is sent.
+func Take(ps *layout.Panes, scope string, a *annotations.Annotation) {
+	qs := annotations.Of(draftScope(scope))
+	qs.Set(append(slices.Clip(qs.Peek()), a))
 	ps.Open(scope, layout.Sidechat)
 }
 
@@ -212,7 +221,7 @@ func view(p panes.Props, hooks Hooks) {
 			rpc.Do(func(ctx context.Context) error {
 				var err error
 				res, err = p.Act.Node(node).Sessions.CreateSession(ctx, &nodev1.CreateSessionRequest{
-					Workspace: p.Workspace.Peek().GetName(), Agent: me.GetAgent(), Model: me.GetModel(), Mode: me.GetMode(),
+					Workspace: p.Workspace.Peek().GetName(), WorktreePath: me.GetWorktreePath(), Agent: me.GetAgent(), Model: me.GetModel(), Mode: me.GetMode(),
 					Title: me.GetTitle() + " · 侧栏", Text: body,
 				})
 				return err

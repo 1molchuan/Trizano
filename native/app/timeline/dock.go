@@ -41,43 +41,60 @@ const annExcerpt = 36
 
 // Dock is the quotes taken of a session's conversation, over its composer
 // (AnnotationDock): a numbered chip each, which goes to what it quotes,
-// and marks it in the conversation while the pointer is on it, and lets
-// it go; 清空引用 lets them all go.
-func Dock(se *state.Session) {
+// and marks it in the conversation while the pointer is on it, goes on to
+// another composer as to shows it, and lets it go; 清空引用 lets them all go.
+func Dock(m *state.App, se *state.Session, to Reassign) {
 	scope := scopeOf(se.Key)
 	ps := panes.Use()
-	QuoteDock(scope, func(a *annotations.Annotation) {
-		ws := layout.WsKey(se.Key.Node, se.Info.Peek().GetWorkspace())
-		if l := a.Location; l != nil {
-			ps.OpenFile(scope, ws, l.Path, l.StartLine)
-			return
-		}
-		if m := diffLine.FindStringSubmatch(a.ItemID); m != nil {
-			line, _ := strconv.Atoi(m[2])
-			ps.ShowDiffLine(scope, ws, m[1], line)
-			return
-		}
-		ps.ShowInTimeline(scope, a.ItemID)
-	})
+	quoteDock(scope, func(a *annotations.Annotation) {
+		Reveal(ps, scope, layout.WsKey(se.Key.Node, se.Info.Peek().GetWorkspace()), a)
+	}, func(a *annotations.Annotation, n func() int) { reassign(m, se, a, n, to) })
+}
+
+// Reveal shows what a quote taken in scope quotes: its file's lines, its
+// line of the workspace's diff, or the item of the conversation.
+func Reveal(ps *layout.Panes, scope, wsKey string, a *annotations.Annotation) {
+	if l := a.Location; l != nil {
+		ps.OpenFile(scope, wsKey, l.Path, l.StartLine)
+		return
+	}
+	if m := diffLine.FindStringSubmatch(a.ItemID); m != nil {
+		line, _ := strconv.Atoi(m[2])
+		ps.ShowDiffLine(scope, wsKey, m[1], line)
+		return
+	}
+	ps.ShowInTimeline(scope, a.ItemID)
+}
+
+// Named is how a chip names a quote: by its place, said when unsaved, or by
+// its words cut to max characters.
+func Named(a *annotations.Annotation, max int) string {
+	if a.Location == nil {
+		return annotations.Excerpt(a.Quote, max)
+	}
+	if a.Location.Dirty {
+		return annotations.FormatLocation(a.Location) + " · 未保存"
+	}
+	return annotations.FormatLocation(a.Location)
 }
 
 // QuoteDock also serves a draft which has no session yet.
-func QuoteDock(scope string, jump func(*annotations.Annotation)) {
+func QuoteDock(scope string, jump func(*annotations.Annotation)) { quoteDock(scope, jump, nil) }
+
+// quoteDock is the dock of scope's quotes; hand, unless nil, is a chip's
+// way to hand its quote on, given the chip's number.
+func quoteDock(scope string, jump func(*annotations.Annotation), hand func(*annotations.Annotation, func() int)) {
 	anns := annotations.Of(scope)
 	hovered := annotations.Hovered(scope)
 	ui.Show(func() bool { return len(anns.Get()) > 0 }, func() {
 		ui.Row().Style(dockBox).Label("已添加的引用与批注").Children(func() {
 			ui.For(anns, func(a *annotations.Annotation) *annotations.Annotation { return a }, func(a *annotations.Annotation) {
 				n := func() int { return slices.Index(anns.Get(), a) + 1 }
-				tip, label, ic, look := a.Quote, annotations.Excerpt(a.Quote, annExcerpt), icon.Quote, annQuote
+				tip, label, ic, look := a.Quote, Named(a, annExcerpt), icon.Quote, annQuote
 				if a.Note != "" {
 					tip = "引用：" + a.Quote + "\n批注：" + a.Note
 				}
 				if a.Location != nil {
-					label = annotations.FormatLocation(a.Location)
-					if a.Location.Dirty {
-						label += " · 未保存"
-					}
 					tip, ic, look = label+"\n"+a.Quote, icon.FileCode, annPlace
 				}
 				ui.Row().Style(annChip).OnHover(func(in bool) {
@@ -93,6 +110,9 @@ func QuoteDock(scope string, jump func(*annotations.Annotation)) {
 							ui.Text(a.Note).Style(annNote)
 						}
 					})
+					if hand != nil {
+						hand(a, n)
+					}
 					ui.ButtonBase().Style(annDrop).Label(func() string { return fmt.Sprintf("移除引用 #%d", n()) }).
 						OnClick(func() { annotations.Remove(scope, a.ID) }).Children(func() { icon.Of(icon.X, 12) })
 				})
