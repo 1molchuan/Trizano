@@ -7,6 +7,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/annotations"
+	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/filespane"
 	"github.com/1molchuan/trizano/native/app/git"
 	"github.com/1molchuan/trizano/native/app/icon"
@@ -15,16 +17,9 @@ import (
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
-// turnFiles fills the review pane below its header. Both actions take a
-// resolved target and a one-based line, or zero for a file reference.
-func (b *bench) turnFiles(open, quote func(filespane.Target, int)) {
-	ui.DynamicOn(func() *state.Session {
-		se := b.session.Get()
-		if se == nil || se.Info.Get().GetWorkspace() != b.wsName {
-			return nil
-		}
-		return se
-	}, func(se *state.Session) {
+// turnFiles lists each reported path once, using its latest tool result.
+func (b *bench) turnFiles() {
+	ui.DynamicOn(b.session.Get, func(se *state.Session) {
 		if se == nil {
 			notice("请选择当前工作区的对话。")
 			return
@@ -35,16 +30,11 @@ func (b *bench) turnFiles(open, quote func(filespane.Target, int)) {
 			change *nodev1.FileChange
 		}
 		files := ui.NewMemoFunc(func() []file {
-			ws, tree := b.ws.Get(), se.Info.Get().GetWorktreePath()
-			items := tl.Items.Get()
-			values := make([]*nodev1.Item, len(items))
-			for i, it := range items {
-				values[i] = it.Value.Get()
-			}
+			ws := b.ws.Get()
 			var out []file
 			seen := make(map[filespane.Target]bool)
-			for _, c := range worklog.TurnChanges(values) {
-				target := filespane.TargetOf(ws, tree, c.GetPath())
+			for _, c := range worklog.TurnChanges(reviewItems(tl)) {
+				target := filespane.TargetOf(ws, "", c.GetPath())
 				if !seen[target] {
 					seen[target] = true
 					out = append(out, file{target, c})
@@ -63,7 +53,7 @@ func (b *bench) turnFiles(open, quote func(filespane.Target, int)) {
 					path := f.target.Path
 					ui.Row().Style(s.Align(s.Center)).Children(func() {
 						ui.ButtonBase().Label(path).Tooltip(path).Style(reviewRow, grow).OnClick(func() {
-							open(f.target, reportedLine(f.change))
+							b.files.Open(se.Key, path, reportedLine(f.change))
 						}).Children(func() {
 							icon.Seti(path, 14, 13)
 							ui.Text(path).Style(grow, oneLine).TruncateStart()
@@ -72,13 +62,24 @@ func (b *bench) turnFiles(open, quote func(filespane.Target, int)) {
 							}
 						})
 						viewButton(icon.MessageSquareQuote, "引用追问 "+path, func() {
-							quote(f.target, reportedLine(f.change))
+							b.quoteReport(path, reportedLine(f.change))
 						})
 					})
 				}).Label("本轮工具报告").RowHeight(28).Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 8))
 			})
 		}, func() { notice("正在加载本轮工具报告…") })
 	})
+}
+
+func (b *bench) quoteReport(path string, line int) {
+	scope := b.at.Peek()
+	loc := &annotations.Location{
+		Node: b.node, Workspace: b.wsName, Root: b.ws.Peek().GetPath(),
+		Path: path, StartLine: line, EndLine: line,
+	}
+	annotations.Add(scope, "report:"+path, "", "请核对本轮工具报告的改动。", loc)
+	b.lay.Aux.Set(true)
+	b.c.Post(func() { composer.FocusInput(scope) })
 }
 
 // Only a numbered hunk identifies a changed line in the new file.

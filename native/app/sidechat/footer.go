@@ -78,6 +78,7 @@ func (k *chat) compose(prompts *composer.Prompts, focus *bool) {
 	takes := func() bool { return prompts != nil && prompts.TakesSubmit() }
 	ui.Column().Style(foot).Children(func() {
 		k.where()
+		timeline.SourceHint(k.dscope, k.dir)
 		ui.Show(func() bool { return len(qs.Get()) > 0 }, k.chips)
 		ui.Show(pending, func() {
 			ui.Box().Style(panel).Children(prompts.Panel)
@@ -179,7 +180,7 @@ func (k *chat) chips() {
 		if k.ps.View(scope).Mode != layout.ModeColumns {
 			k.ps.SetAway(scope, true)
 		}
-		timeline.Reveal(k.ps, scope, k.p.WsKey(), q)
+		timeline.Reveal(k.p.M, k.ps, scope, k.p.WsKey(), q)
 	}
 	ui.Column().Style(s.Gap(4), s.Margin(0, 0, 6, 0)).Children(func() {
 		ui.Show(open, func() {

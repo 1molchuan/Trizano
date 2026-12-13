@@ -101,8 +101,9 @@ type pane struct {
 	uploadDir string
 	// ide says the IDE window lays the pane out: files open in the editor
 	// at once, and showIn shows a folder of a path in its explorer.
-	ide    bool
-	showIn func(path string)
+	ide       bool
+	showIn    func(path string)
+	showAgent func()
 	// session is the session whose agent changes the files, nil with none:
 	// the pane's, or in the IDE the one its agent panel shows now.
 	session func() *state.Session
@@ -398,7 +399,11 @@ func (pn *pane) watchRefreshes() {
 		if se == nil || se.Info.Get().GetState() != nodev1.SessionState_SESSION_STATE_RUNNING {
 			return ""
 		}
-		return latestChange(pn.p.M.Timeline(se.Key).Items.Get(), pn.p.Workspace.Get(), se.Info.Get().GetWorktreePath())
+		ws, tree := pn.p.Workspace.Get(), se.Info.Get().GetWorktreePath()
+		if tree == ws.GetPath() {
+			tree = ""
+		}
+		return latestChange(pn.p.M.Timeline(se.Key).Items.Get(), ws, tree)
 	})
 	running := ui.NewMemo(func() string {
 		var names []string
@@ -407,7 +412,8 @@ func (pn *pane) watchRefreshes() {
 				continue
 			}
 			for _, se := range n.Sessions.Get() {
-				if i := se.Info.Get(); i.GetWorkspace() == pn.p.Workspace.Get().GetName() && i.GetState() == nodev1.SessionState_SESSION_STATE_RUNNING {
+				i := se.Info.Get()
+				if i.GetState() == nodev1.SessionState_SESSION_STATE_RUNNING && n.Directory(i.GetWorkspace(), i.GetWorktreePath()).GetName() == pn.p.Workspace.Get().GetName() {
 					names = append(names, i.GetName())
 				}
 			}

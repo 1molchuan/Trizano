@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/discussion"
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/filespane"
@@ -92,6 +93,7 @@ func newRig(t *testing.T, w, h float32, prepare ...func(state.Actions) state.Act
 		th := terminal.Hooks{Trigger: func() {}, OpenFile: func(panes.Props, string, int) {}, PopOut: func(string, string) {}}
 		r.n.View(func() {
 			View(r.m, r.act, f, Hooks{
+				Outbox: composer.NewOutbox(r.act.Scope()),
 				Timeline: func(key state.SessionKey) {
 					ui.OnCleanup(r.act.Watch(key))
 					ui.Text("时间线").Style(s.Grow(1))

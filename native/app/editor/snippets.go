@@ -136,11 +136,7 @@ func (sc *snippetSource) root() string {
 		if n.ID != sc.e.Node {
 			continue
 		}
-		for _, w := range n.Workspaces.Peek() {
-			if w.GetName() == sc.e.Workspace {
-				return w.GetPath()
-			}
-		}
+		return n.Workspace(sc.e.Workspace).GetPath()
 	}
 	return ""
 }

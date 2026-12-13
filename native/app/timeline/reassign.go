@@ -10,13 +10,12 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/annotations"
+	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/menu"
-	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
-	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
 // Reassign is what the dock asks of the window to hand a quote on (改派).
@@ -29,38 +28,31 @@ type Reassign struct {
 	Side func(*annotations.Annotation)
 }
 
-// reassign is a chip's 改派 menu: the side chat beside the session, and the
-// other sessions of its node and workspace, each with the directory it runs
-// in. A pick moves the quote, note and place included, to that composer and
-// sends nothing; the menu closed without one leaves it where it is. A quote
-// of the conversation names an item of this session's alone, so it goes to
-// the side chat only.
-func reassign(m *state.App, se *state.Session, a *annotations.Annotation, n func() int, to Reassign) {
-	from := scopeOf(se.Key)
+// A selection belongs to its source file. A conversation excerpt belongs
+// to a timeline and can only move to its own side chat.
+func reassign(m *state.App, nodeID, project, from string, a *annotations.Annotation, n func() int, to Reassign) {
 	mb := ui.MenuBase(ui.NewSignal(false))
-	mb.Trigger.Style(annDrop).Label(func() string { return fmt.Sprintf("改派引用 #%d", n()) }).Tooltip("改派到侧栏对话或其他会话").
+	mb.Trigger.Disabled(func() bool { return composer.Sending(from) }).Style(annDrop).Label(func() string { return fmt.Sprintf("改派引用 #%d", n()) }).Tooltip("改派引用").
 		Children(func() { icon.Of(icon.ArrowRightLeft, 12) })
 	mb.Popup(func(p ui.Element) {
 		menu.Panel(p, 288)
 		p.Style(s.MaxHeight(320))
-		menu.Item(mb, icon.MessageCircle, "侧栏对话").OnClick(func() {
-			annotations.Remove(from, a.ID)
-			to.Side(a)
-		})
-		menu.Separator(mb)
+		if to.Side != nil {
+			menu.Item(mb, icon.MessageCircle, "侧栏对话").OnClick(func() {
+				annotations.Remove(from, a.ID)
+				to.Side(a)
+			})
+			menu.Separator(mb)
+		}
 		if a.Location == nil && !diffLine.MatchString(a.ItemID) {
 			menu.Item(mb, nil, "对话里的引用只能改派到侧栏对话").Disabled(true)
 			return
 		}
-		node := m.Nodes.Peek()[slices.IndexFunc(m.Nodes.Peek(), func(nd *state.Node) bool { return nd.ID == se.Key.Node })]
-		ws := se.Info.Peek().GetWorkspace()
-		var root string
-		for _, w := range node.Workspaces.Peek() {
-			if w.GetName() == ws {
-				root = w.GetPath()
-			}
-		}
-		list := others(node, se)
+		nodes := m.Nodes.Peek()
+		node := nodes[slices.IndexFunc(nodes, func(nd *state.Node) bool { return nd.ID == nodeID })]
+		root := ui.Untrack(func() string { return node.Workspace(project).GetPath() })
+		list := model.WorkspaceSessions(node.Sessions.Peek(), project)
+		list = slices.DeleteFunc(list, func(other *state.Session) bool { return scopeOf(other.Key) == from })
 		if len(list) == 0 {
 			menu.Item(mb, nil, "同一工作区没有其他会话").Disabled(true)
 			return
@@ -80,24 +72,4 @@ func reassign(m *state.App, se *state.Session, a *annotations.Annotation, n func
 			})
 		}
 	}, ui.Placement{Align: s.Start})
-}
-
-// others are the sessions of the node a quote of se's can go to: the listed
-// ones of its workspace but itself, delegated children aside, the latest
-// active first, as the IDE's agent panel lists them.
-func others(node *state.Node, se *state.Session) []*state.Session {
-	ws := se.Info.Peek().GetWorkspace()
-	var infos []*nodev1.Session
-	by := map[*nodev1.Session]*state.Session{}
-	for _, o := range node.Sessions.Peek() {
-		if i := o.Info.Peek(); o != se && model.Listed(i) && i.GetWorkspace() == ws && i.GetParent() == nil {
-			infos = append(infos, i)
-			by[i] = o
-		}
-	}
-	var out []*state.Session
-	for _, i := range model.SortSessions(infos, settings.SortActivity) {
-		out = append(out, by[i])
-	}
-	return out
 }

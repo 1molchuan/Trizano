@@ -10,6 +10,9 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/annotations"
+	"github.com/1molchuan/trizano/native/app/composer"
+	"github.com/1molchuan/trizano/native/app/editor"
+	"github.com/1molchuan/trizano/native/app/filespane"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/panes"
@@ -39,28 +42,53 @@ var (
 // annExcerpt is how long a quote's chip says it (annotationExcerpt's 36).
 const annExcerpt = 36
 
-// Dock is the quotes taken of a session's conversation, over its composer
-// (AnnotationDock): a numbered chip each, which goes to what it quotes,
-// and marks it in the conversation while the pointer is on it, goes on to
-// another composer as to shows it, and lets it go; 清空引用 lets them all go.
+// Dock shows quotes attached to the session, with their sources and targets.
 func Dock(m *state.App, se *state.Session, to Reassign) {
 	scope := scopeOf(se.Key)
 	ps := panes.Use()
-	quoteDock(scope, func(a *annotations.Annotation) {
-		Reveal(ps, scope, layout.WsKey(se.Key.Node, se.Info.Peek().GetWorkspace()), a)
-	}, func(a *annotations.Annotation, n func() int) { reassign(m, se, a, n, to) })
+	SourceHint(scope, func() string {
+		info := se.Info.Get()
+		if info.GetWorktreePath() != "" {
+			return info.GetWorktreePath()
+		}
+		for _, node := range m.Nodes.Get() {
+			if node.ID == se.Key.Node {
+				return node.Workspace(info.GetWorkspace()).GetPath()
+			}
+		}
+		return ""
+	})
+	QuoteDock(m, scope, se.Key.Node, se.Info.Peek().GetWorkspace(), func(a *annotations.Annotation) {
+		ws := ps.SessionWorkspace(scope, se.Info.Peek().GetWorkspace())
+		Reveal(m, ps, scope, layout.WsKey(se.Key.Node, ws), a)
+	}, to)
+}
+
+// SourceHint calls out a quote taken outside the receiving checkout.
+func SourceHint(scope string, dir func() string) {
+	text := ui.NewMemo(func() string {
+		for _, a := range annotations.Of(scope).Get() {
+			if l := a.Location; l != nil && l.Root != "" && l.Root != dir() {
+				return "跨目录引用，来源 " + l.Root + "，执行目录 " + dir()
+			}
+		}
+		return ""
+	})
+	ui.Show(func() bool { return text.Get() != "" }, func() {
+		ui.Text(text.Get).Style(theme.TextXS, s.TextColor(theme.WarningForeground), s.Margin(0, 0, 4, 0)).Selectable()
+	})
 }
 
 // Reveal shows what a quote taken in scope quotes: its file's lines, its
 // line of the workspace's diff, or the item of the conversation.
-func Reveal(ps *layout.Panes, scope, wsKey string, a *annotations.Annotation) {
-	if l := a.Location; l != nil {
-		ps.OpenFile(scope, wsKey, l.Path, l.StartLine)
+func Reveal(m *state.App, ps *layout.Panes, scope, wsKey string, a *annotations.Annotation) {
+	if match := diffLine.FindStringSubmatch(a.ItemID); match != nil && a.Location == nil {
+		line, _ := strconv.Atoi(match[2])
+		ps.ShowDiffLine(scope, wsKey, match[1], line)
 		return
 	}
-	if m := diffLine.FindStringSubmatch(a.ItemID); m != nil {
-		line, _ := strconv.Atoi(m[2])
-		ps.ShowDiffLine(scope, wsKey, m[1], line)
+	if a.Location != nil {
+		filespane.For(m).OpenQuote(scope, wsKey, a)
 		return
 	}
 	ps.ShowInTimeline(scope, a.ItemID)
@@ -78,12 +106,8 @@ func Named(a *annotations.Annotation, max int) string {
 	return annotations.FormatLocation(a.Location)
 }
 
-// QuoteDock also serves a draft which has no session yet.
-func QuoteDock(scope string, jump func(*annotations.Annotation)) { quoteDock(scope, jump, nil) }
-
-// quoteDock is the dock of scope's quotes; hand, unless nil, is a chip's
-// way to hand its quote on, given the chip's number.
-func quoteDock(scope string, jump func(*annotations.Annotation), hand func(*annotations.Annotation, func() int)) {
+// QuoteDock is shared by existing conversations and the IDE's new chat.
+func QuoteDock(m *state.App, scope, nodeID, project string, jump func(*annotations.Annotation), to Reassign) {
 	anns := annotations.Of(scope)
 	hovered := annotations.Hovered(scope)
 	ui.Show(func() bool { return len(anns.Get()) > 0 }, func() {
@@ -91,11 +115,11 @@ func quoteDock(scope string, jump func(*annotations.Annotation), hand func(*anno
 			ui.For(anns, func(a *annotations.Annotation) *annotations.Annotation { return a }, func(a *annotations.Annotation) {
 				n := func() int { return slices.Index(anns.Get(), a) + 1 }
 				tip, label, ic, look := a.Quote, Named(a, annExcerpt), icon.Quote, annQuote
-				if a.Note != "" {
-					tip = "引用：" + a.Quote + "\n批注：" + a.Note
-				}
 				if a.Location != nil {
-					tip, ic, look = label+"\n"+a.Quote, icon.FileCode, annPlace
+					tip, ic, look = label+"\n"+a.Location.Root+"\n"+a.Quote, icon.FileCode, annPlace
+				}
+				if a.Note != "" {
+					tip += "\n批注：" + a.Note
 				}
 				ui.Row().Style(annChip).OnHover(func(in bool) {
 					if a.Location == nil {
@@ -106,12 +130,16 @@ func quoteDock(scope string, jump func(*annotations.Annotation), hand func(*anno
 						ui.Text(func() string { return strconv.Itoa(n()) }).Style(annNumber)
 						icon.Of(ic, 12).Style(muted, s.NoShrink(true))
 						ui.Text(label).Style(look)
+						if a.Location != nil {
+							ui.Show(func() bool { return editor.For(m).QuoteStale(a) }, func() { ui.Text("已过期").Style(theme.TextXS, s.TextColor(theme.WarningForeground)) })
+						}
 						if a.Note != "" {
 							ui.Text(a.Note).Style(annNote)
 						}
 					})
-					if hand != nil {
-						hand(a, n)
+					reassign(m, nodeID, project, scope, a, n, to)
+					if a.Location != nil {
+						editNote(scope, a)
 					}
 					ui.ButtonBase().Style(annDrop).Label(func() string { return fmt.Sprintf("移除引用 #%d", n()) }).
 						OnClick(func() { annotations.Remove(scope, a.ID) }).Children(func() { icon.Of(icon.X, 12) })
@@ -121,5 +149,22 @@ func quoteDock(scope string, jump func(*annotations.Annotation), hand func(*anno
 				ui.ButtonBase().Style(annClear).OnClick(func() { annotations.Clear(scope) }).Children(func() { ui.Text("清空引用") })
 			})
 		})
+	})
+}
+
+func editNote(scope string, a *annotations.Annotation) {
+	open := ui.NewSignal(false)
+	btn := ui.ButtonBase().Label("编辑批注").Tooltip("编辑批注").Style(annDrop).
+		Disabled(func() bool { return composer.Sending(scope) }).OnClick(func() { open.Set(!open.Peek()) }).
+		Children(func() { icon.Of(icon.Pencil, 12) })
+	ui.Popover(btn, open, func(panel ui.Element) {
+		note := ui.NewSignal(a.Note)
+		save := func() {
+			open.Set(false)
+			annotations.UpdateNote(scope, a, note.Peek())
+		}
+		panel.Style(s.Width(280), s.Padding(10), s.Gap(8))
+		ui.TextInput(note).Placeholder("输入说明").OnSubmit(save).AutoFocus().Label("批注内容")
+		ui.Button("保存批注").Style(theme.Outline, theme.ButtonXS).OnClick(save)
 	})
 }

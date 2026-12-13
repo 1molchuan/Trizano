@@ -64,6 +64,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/composer"
+	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/nav"
@@ -134,6 +135,7 @@ func openPage(t *testing.T, session string, w, ht float32) *page {
 		p.set = settings.Use()
 		p.m = state.New()
 		p.act.Actions = fixture.NewInstant(p.m)
+		editor.Host(p.m, p.act, editor.Hooks{Dirty: func(bool) {}})
 		p.drafts = composer.UseDrafts()
 		p.n = nav.Use()
 		p.ps = panes.Use()

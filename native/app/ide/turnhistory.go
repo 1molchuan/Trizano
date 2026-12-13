@@ -26,11 +26,7 @@ type historyTurn struct {
 }
 
 func historyTurns(tl *state.Timeline, se *state.Session) []historyTurn {
-	items := tl.Items.Get()
-	values := make([]*nodev1.Item, len(items))
-	for i, item := range items {
-		values[i] = item.Value.Get()
-	}
+	values := reviewItems(tl)
 	numbers := worklog.TurnIndices(values, tl.Earlier.Get())
 	var turns []historyTurn
 	for _, it := range values {
@@ -100,6 +96,10 @@ func (b *bench) turnHistory() {
 				session := se.Info.Peek().GetName()
 				ui.Text(fmt.Sprintf("第 %d 轮 · 本轮期间变化", t.number)).Style(theme.TextSM, s.Padding(8, 16, 4, 16))
 				notice("起止检查点之间可能包含手动修改或并发任务的改动。")
+				if t.running {
+					notice("本轮仍在进行，结束后可查看差异。")
+					return
+				}
 				b.turnChanges(session, t.id, "", func(res *nodev1.GetTurnChangesResponse) {
 					b.historyFiles(session, t, res.GetFiles())
 				})

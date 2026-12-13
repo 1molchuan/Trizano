@@ -457,7 +457,7 @@ func TestReviewHeadDrift(t *testing.T) {
 	r.has("没有待审阅的改动。智能体改了文件后会列在这里。", true)
 	r.has("HEAD 已变化", true)
 	r.click("重建基线")
-	r.has("磁盘上现在的内容将成为新的基线，待审阅列表（0 个文件）随之清空，之后无法再把这些改动拒绝回旧基线。磁盘上的文件不会改动。", true)
+	r.has("以当前磁盘内容为准，清空 0 个文件的待审阅记录。重建后将无法通过拒绝改动恢复旧基线。", true)
 	r.click("取消")
 	r.has("HEAD 已变化", true)
 	r.click("重建基线")

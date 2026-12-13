@@ -14,10 +14,12 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/menu"
+	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/seen"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/sidebar"
+	"github.com/1molchuan/trizano/native/app/sidebar/model"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/timeline"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -50,7 +52,7 @@ func (b *bench) agentPanel() {
 				for _, se := range n.Sessions.Get() {
 					se.Info.Get()
 				}
-				return WorkspaceSessions(n.Sessions.Get(), b.projectName)
+				return model.WorkspaceSessions(n.Sessions.Get(), b.projectName)
 			}
 		}
 		return nil
@@ -178,11 +180,6 @@ func (b *bench) newChat(sessions *ui.Memo[[]*state.Session]) {
 	scope := newChatScope(b.wsKey)
 	drafts := composer.UseDrafts()
 	quotes := annotations.Of(scope)
-	starting := b.starting[scope]
-	if starting == nil {
-		starting = ui.NewSignal(false)
-		b.starting[scope] = starting
-	}
 	picked := ui.NewSignalFunc[*settings.NewSessionPrefs](nil, nil)
 	choice := ui.NewMemoFunc(func() *settings.NewSessionPrefs {
 		if p := picked.Get(); p != nil {
@@ -210,9 +207,9 @@ func (b *bench) newChat(sessions *ui.Memo[[]*state.Session]) {
 	idle := func() bool { return false }
 	slots := composer.Slots{
 		Above: func(*state.Session) {
-			timeline.QuoteDock(scope, func(a *annotations.Annotation) {
-				b.ps.ShowFile(b.wsKey, a.Location.Path, a.Location.StartLine)
-			})
+			timeline.QuoteDock(b.m, scope, b.node, b.projectName, func(a *annotations.Annotation) {
+				b.files.OpenQuote(scope, b.wsKey, a)
+			}, timeline.Reassign{Show: func(key state.SessionKey) { b.onSession(key.Session) }})
 		},
 		Model: func(_ *state.Session, f composer.Footer) {
 			ui.Show(func() bool { return agent.Get() != nil }, func() {
@@ -271,7 +268,8 @@ func (b *bench) newChat(sessions *ui.Memo[[]*state.Session]) {
 		composer.StartView(b.m, b.act, &composer.Start{
 			Node: b.node, Scope: scope,
 			Hooks: composer.Hooks{
-				Extra: func(*state.Session) bool { return len(quotes.Get()) > 0 },
+				Outbox: b.hooks.Outbox,
+				Extra:  func(*state.Session) bool { return len(quotes.Get()) > 0 },
 				Outgoing: func(_ *state.Session, text string) (string, func()) {
 					return annotations.Outgoing(scope, text)
 				},
@@ -289,18 +287,16 @@ func (b *bench) newChat(sessions *ui.Memo[[]*state.Session]) {
 				}
 				return "这台机器上没有可用的智能体"
 			},
-			Disabled: func() bool { return agent.Get() == nil || starting.Get() },
+			Disabled: func() bool { return agent.Get() == nil },
 			Send: func(text string, attachments []string, done func(bool)) {
 				ch := choice.Peek()
 				draft, sent := drafts.Of(scope), quotes.Peek()
-				starting.Set(true)
 				var res *nodev1.CreateSessionResponse
-				b.rpc.Do(func(ctx context.Context) (err error) {
+				b.hooks.Outbox.Do(func(ctx context.Context) (err error) {
 					res, err = b.act.Node(b.node).Sessions.CreateSession(ctx, &nodev1.CreateSessionRequest{Workspace: b.projectName, WorktreePath: b.worktree, Agent: ch.Agent, Model: ch.Model, Mode: ch.Mode, Plan: ch.Plan,
 						Options: ch.Options, Text: text, Attachments: attachments})
 					return err
 				}, func(err error) {
-					starting.Set(false)
 					if err != nil {
 						toast.Show(b.c, toast.Toast{Title: "创建会话失败，重试前请核对最近对话", Description: toast.Message(err), Tone: toast.Error})
 						done(false)
@@ -319,8 +315,9 @@ func (b *bench) newChat(sessions *ui.Memo[[]*state.Session]) {
 						toast.Show(b.c, toast.Toast{Title: "首条消息发送失败，草稿已保留在新会话中", Description: se.GetError(), Tone: toast.Error})
 					}
 					done(true)
-					place, ok := PlaceOf(b.n.Current())
-					if ok && place.Node == b.node && place.Workspace == b.projectName && place.Worktree == b.worktree && place.Session == "" {
+					route := b.n.Current()
+					place, ok := PlaceOf(route)
+					if route.Page == nav.IDE && ok && place.Node == b.node && place.Workspace == b.projectName && place.Worktree == b.worktree && place.Session == "" {
 						b.onSession(se.GetName())
 					}
 				})

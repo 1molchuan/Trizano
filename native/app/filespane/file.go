@@ -121,6 +121,9 @@ func (pn *pane) editorTab(path string, reviewing *ui.Memo[bool], preview func())
 			ws := pn.p.Workspace.Peek()
 			q.Node, q.Workspace, q.Root = pn.node, ws.GetName(), ws.GetPath()
 			annotations.Add(pn.at(), fmt.Sprintf("file:%s:%d-%d", q.Path, q.StartLine, q.EndLine), q.Text, q.Note, &q.Location)
+			if pn.ide {
+				pn.showAgent()
+			}
 		},
 		OnNextReviewFile: func() {
 			if n := next(); n != "" {
@@ -129,7 +132,7 @@ func (pn *pane) editorTab(path string, reviewing *ui.Memo[bool], preview func())
 		},
 		OnRejectWithReason: func(h editor.RejectedHunk) {
 			annotations.Add(pn.at(), fmt.Sprintf("reject:%s:%d-%d", h.Path, h.StartLine, h.EndLine), quoteOf(h), "已拒绝此处改动",
-				&annotations.Location{Path: h.Path, StartLine: h.StartLine, EndLine: h.EndLine})
+				&annotations.Location{Node: pn.node, Workspace: pn.p.Workspace.Peek().GetName(), Root: pn.p.Workspace.Peek().GetPath(), Path: h.Path, StartLine: h.StartLine, EndLine: h.EndLine})
 			// The reason is written in the session's composer, which takes the keyboard.
 			pn.c.Post(func() { composer.FocusInput(pn.at()) })
 		},

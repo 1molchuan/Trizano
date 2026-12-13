@@ -8,6 +8,7 @@ package sidechat
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -229,6 +230,10 @@ func view(p panes.Props, hooks Hooks) {
 				if err == nil {
 					p.Act.PutSession(node, res.GetSession())
 					bind(res.GetSession().GetName())
+					if res.GetSession().GetState() == nodev1.SessionState_SESSION_STATE_FAILED {
+						finish("首条消息发送失败，草稿已保留", errors.New(res.GetSession().GetError()))
+						return
+					}
 				}
 				finish("无法创建侧栏对话", err)
 			})

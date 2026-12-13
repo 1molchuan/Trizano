@@ -19,6 +19,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/filespane"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/layout"
@@ -36,6 +37,7 @@ import (
 
 // Hooks are what the window asks of the shell around it.
 type Hooks struct {
+	Outbox *composer.Outbox
 	// Timeline and Composer make the conversation of the agent panel: the
 	// timeline and the composer of a session, as the stage makes them.
 	Timeline, Composer func(key state.SessionKey)
@@ -70,10 +72,8 @@ type window struct {
 	files *filespane.Files
 	hooks Hooks
 	// rpc is the scope of the window's calls, which ends with it.
-	rpc state.Scope
-	// A new session can still be starting while another project is shown.
-	starting map[string]*ui.Signal[bool]
-	hist     *History
+	rpc  state.Scope
+	hist *History
 	// projects are the workspaces the window can open.
 	projects *ui.Memo[[]project]
 	// picking says the project switcher is open.
@@ -105,8 +105,7 @@ func View(m *state.App, act state.Actions, files *filespane.Files, hooks Hooks) 
 		st := store.Use()
 		set := settings.Use()
 		w := &window{m: m, act: act, c: c, n: n, set: set, ps: panes.Use(), files: files, hooks: hooks, rpc: act.Scope(), hist: newHistory(),
-			lay: layout.UseIDE(st, set.IDEAuxDefaultVisible.Peek(), set.IDEPanelDefaultVisible.Peek()), picking: ui.NewSignal(false),
-			starting: make(map[string]*ui.Signal[bool])}
+			lay: layout.UseIDE(st, set.IDEAuxDefaultVisible.Peek(), set.IDEPanelDefaultVisible.Peek()), picking: ui.NewSignal(false)}
 		w.projects = projects(m)
 		windows[c] = w
 		ui.OnCleanup(func() { delete(windows, c) })

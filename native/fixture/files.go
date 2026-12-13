@@ -372,6 +372,10 @@ func lineChanges(before, now string) (added, removed int32) {
 	return added, removed
 }
 
+func (r review) GetTurnChanges(context.Context, *nodev1.GetTurnChangesRequest) (*nodev1.GetTurnChangesResponse, error) {
+	return &nodev1.GetTurnChangesResponse{UnavailableReason: "示例会话没有历史检查点。"}, nil
+}
+
 func (r review) GetReview(_ context.Context, req *nodev1.GetReviewRequest) (*nodev1.GetReviewResponse, error) {
 	return &nodev1.GetReviewResponse{Review: r.review(req.GetWorkspace())}, nil
 }

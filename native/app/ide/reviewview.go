@@ -11,6 +11,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/review"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
+	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
@@ -26,12 +27,39 @@ var (
 		s.Background(theme.WarningSurface), s.TextColor(theme.WarningForeground), theme.TextXS)
 )
 
-// reviewView is what awaits review in the workspace: the files the agent
-// changed, which a click opens, and the way to accept or reject them all
-// (ReviewView); and, once HEAD moved since the baseline, the way to take it
-// anew. One of these runs at a time, busy until it is answered, so that the
-// baseline taken anew does not clear what an accept or a reject is about.
+// Only the directory review changes the baseline. The other tabs show
+// tool reports and the difference between two historical snapshots.
 func (b *bench) reviewView() {
+	tab := ui.NewSignal("目录")
+	ui.Row().Style(row, s.Padding(4, 8), s.Gap(2), s.NoShrink(true)).Children(func() {
+		for _, name := range []string{"目录", "本轮工具", "轮次历史"} {
+			active := func() bool { return tab.Get() == name }
+			ui.Button(name).Role(ui.RoleTab).Checked(active).Style(theme.Ghost, theme.ButtonXS,
+				s.When(active, s.Background(s.Palette.SurfaceHover))).OnClick(func() { tab.Set(name) })
+		}
+	})
+	ui.DynamicOn(tab.Get, func(name string) {
+		switch name {
+		case "目录":
+			b.directoryReview()
+		case "本轮工具":
+			b.turnFiles()
+		case "轮次历史":
+			b.turnHistory()
+		}
+	})
+}
+
+func reviewItems(tl *state.Timeline) []*nodev1.Item {
+	items := tl.Items.Get()
+	values := make([]*nodev1.Item, len(items))
+	for i, item := range items {
+		values[i] = item.Value.Get()
+	}
+	return values
+}
+
+func (b *bench) directoryReview() {
 	busy := ui.NewSignal(false)
 	rs := review.For(b.m, b.act)
 	rv := b.rv.Review
@@ -44,7 +72,7 @@ func (b *bench) reviewView() {
 	rebuild := func() {
 		rev := rv.Peek().GetRev()
 		toast.Confirm(b.c, toast.Request{Title: "以磁盘现状重建审阅基线？",
-			Description: fmt.Sprintf("磁盘上现在的内容将成为新的基线，待审阅列表（%d 个文件）随之清空，之后无法再把这些改动拒绝回旧基线。磁盘上的文件不会改动。", len(rv.Peek().GetFiles())),
+			Description: fmt.Sprintf("以当前磁盘内容为准，清空 %d 个文件的待审阅记录。重建后将无法通过拒绝改动恢复旧基线。", len(rv.Peek().GetFiles())),
 			Action:      "重建基线", Destructive: true}, func(yes bool) {
 			if yes {
 				busy.Set(true)

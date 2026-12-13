@@ -165,6 +165,7 @@ func (w *window) workbench(t target, ws *nodev1.Workspace) {
 	props := panes.Props{M: w.m, Act: w.act, Scope: b.at.Peek(), Key: state.SessionKey{Node: node}, Session: b.session.Peek(), Workspace: b.ws, Place: panelPlace}
 	b.part = w.files.Part(props, filespane.PartHooks{
 		ShowInTree: b.showInTree,
+		ShowAgent:  func() { b.lay.Aux.Set(true) },
 		Session:    b.session.Get,
 		Scope:      b.at.Get,
 		OnCursor:   b.onCursor,

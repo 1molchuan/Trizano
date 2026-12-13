@@ -258,10 +258,10 @@ func (r *Reviews) onEvent(node string, ev *nodev1.Event) {
 // loads again the files of the workspaces shown that it still has; of a
 // node gone, it forgets all (reloadNodeReviews, forgetNodeReviews).
 func (r *Reviews) onReloaded(node string, gone bool) {
-	var have []*nodev1.Workspace
+	var current *state.Node
 	for _, n := range r.m.Nodes.Peek() {
 		if n.ID == node {
-			have = n.Workspaces.Peek()
+			current = n
 		}
 	}
 	for _, e := range r.byWs {
@@ -269,7 +269,7 @@ func (r *Reviews) onReloaded(node string, gone bool) {
 			continue
 		}
 		e.clear()
-		if !gone && len(e.users) > 0 && slices.ContainsFunc(have, func(w *nodev1.Workspace) bool { return w.GetName() == e.workspace }) {
+		if !gone && current != nil && len(e.users) > 0 && current.Workspace(e.workspace) != nil {
 			r.load(e)
 		}
 	}

@@ -470,13 +470,12 @@ func (n *Node) ResolveWorktree(act Actions, scope Scope, project, path string, d
 		res, err = act.Node(n.ID).Workspaces.ResolveWorktree(ctx, &nodev1.ResolveWorktreeRequest{Workspace: project, WorktreePath: path})
 		return err
 	}, func(err error) {
-		if err == nil {
-			n.worktrees[checkout{project, path}] = res.GetWorkspace()
-		}
 		if err != nil {
+			delete(n.worktrees, checkout{project, path})
 			done(nil, err)
 			return
 		}
+		n.worktrees[checkout{project, path}] = res.GetWorkspace()
 		done(res.GetWorkspace(), nil)
 	})
 }
