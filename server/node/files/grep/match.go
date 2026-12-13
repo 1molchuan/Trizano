@@ -225,6 +225,24 @@ func asciiLower(dst, src []byte) {
 	}
 }
 
+// IdentifierMatch reports whether the lower-case query occurs in data
+// and whether any occurrence is a whole word.
+func IdentifierMatch(data, query []byte) (found, whole bool) {
+	lower := bytes.ToLower(data)
+	for pos := 0; ; {
+		i := bytes.Index(lower[pos:], query)
+		if i < 0 {
+			return found, false
+		}
+		start := pos + i
+		if hasWordBoundary(lower, start, start+len(query)) {
+			return true, true
+		}
+		found = true
+		pos = start + 1
+	}
+}
+
 func hasWordBoundary(line []byte, start, end int) bool {
 	if start > 0 {
 		r, _ := utf8.DecodeLastRune(line[:start])

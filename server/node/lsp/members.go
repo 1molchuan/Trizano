@@ -10,6 +10,7 @@ import (
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/node/files"
+	"github.com/1molchuan/trizano/server/node/files/grep"
 )
 
 // Servers such as jdtls omit fields from workspace/symbol. Narrow the
@@ -26,53 +27,86 @@ type memberSearch struct {
 
 func (search *memberSearch) collect(ctx context.Context, root string, texts map[string]fileText) error {
 	remaining := 32
+	query := []byte(search.query)
+	type candidate struct {
+		path, text string
+	}
+	var partial []candidate
+	full := func() bool {
+		return remaining == 0 || len(search.res.Symbols) == maxWorkspaceSymbols
+	}
+	take := func(c candidate) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		remaining--
+		if lang, open := search.open[c.path]; open {
+			return search.outline(ctx, search.byLanguage[lang], c.path, "", "")
+		}
+		lang := LanguageFor(search.specs, c.path)
+		return search.outline(ctx, search.byLanguage[lang], c.path, lang, c.text)
+	}
+	// Send whole words immediately. Copy partial matches before the scan
+	// buffer is reused, up to the number of slots still available.
+	visit := func(path string, data []byte) (bool, error) {
+		found, whole := grep.IdentifierMatch(data, query)
+		if !found {
+			return true, nil
+		}
+		if full() {
+			search.res.More = true
+			return false, nil
+		}
+		if whole {
+			return true, take(candidate{path, string(data)})
+		}
+		if len(partial) < remaining {
+			partial = append(partial, candidate{path, string(data)})
+		} else {
+			search.res.More = true
+		}
+		return true, nil
+	}
+	flush := func() error {
+		for _, c := range partial {
+			if full() {
+				search.res.More = true
+				break
+			}
+			if err := take(c); err != nil {
+				return err
+			}
+		}
+		partial = nil
+		return nil
+	}
+
 	// Open buffers replace disk contents, even when the buffer has no match.
 	for _, p := range slices.Sorted(maps.Keys(search.open)) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		r := search.byLanguage[search.open[p]]
-		if r == nil || !strings.Contains(strings.ToLower(texts[p].text), search.query) {
-			continue
-		}
-		if err := search.outline(ctx, r, p, "", ""); err != nil {
-			return err
-		}
-		remaining--
-		if remaining == 0 || len(search.res.Symbols) == maxWorkspaceSymbols {
-			search.res.More = true
-			return nil
+		if search.byLanguage[search.open[p]] != nil {
+			if next, err := visit(p, []byte(texts[p].text)); err != nil || !next {
+				return err
+			}
 		}
 	}
-	opts := files.GrepOptions{
-		Query: search.query, FirstPerFile: true, MaxMatches: remaining,
-		Accept: func(p string) bool {
-			_, exists := search.open[p]
-			return !exists && search.byLanguage[LanguageFor(search.specs, p)] != nil
-		},
+	if err := flush(); err != nil {
+		return err
 	}
-	more, err := files.WorkspaceIndex.StreamContent(ctx, root, opts, func(batch []*nodev1.ContentMatchGroup) error {
-		for _, f := range batch {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if len(search.res.Symbols) == maxWorkspaceSymbols {
-				search.res.More = true
-				return nil
-			}
-			file, err := files.Read(root, f.Path, "")
-			if err != nil {
-				return err
-			}
-			lang := LanguageFor(search.specs, f.Path)
-			if err := search.outline(ctx, search.byLanguage[lang], f.Path, lang, file.Text); err != nil {
-				return err
-			}
-		}
+	if full() {
+		search.res.More = true
 		return nil
-	})
-	search.res.More = search.res.More || more
-	return err
+	}
+	accept := func(p string) bool {
+		_, exists := search.open[p]
+		return !exists && search.byLanguage[LanguageFor(search.specs, p)] != nil
+	}
+	if err := files.WorkspaceIndex.VisitText(ctx, root, accept, visit); err != nil {
+		return err
+	}
+	return flush()
 }
 
 // Hold a reference on the manager loop so a concurrent editor open shares
