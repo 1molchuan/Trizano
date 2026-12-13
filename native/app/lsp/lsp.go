@@ -332,7 +332,7 @@ func (sp *Space) DiagnosticsOf(path string) []*nodev1.DocumentDiagnostics {
 
 // Problem is a diagnostic of a path.
 type Problem struct {
-	Path, Server string
+	*nodev1.DocumentDiagnostics
 	*nodev1.Diagnostic
 }
 
@@ -341,10 +341,10 @@ type Problem struct {
 func (sp *Space) Problems() []Problem {
 	sp.rev.Get()
 	var out []Problem
-	for path, sets := range sp.diags {
+	for _, sets := range sp.diags {
 		for _, set := range sets {
 			for _, d := range set.GetItems() {
-				out = append(out, Problem{path, set.GetServer(), d})
+				out = append(out, Problem{set, d})
 			}
 		}
 	}
