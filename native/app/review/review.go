@@ -220,10 +220,10 @@ func (r *Reviews) Settle(scope state.Scope, node, workspace string, reject bool,
 // Reset takes the workspace's baseline anew from the disk as it is, so that
 // nothing awaits review (the review view's 重建基线, after HEAD moved), and
 // tells done whether it did; a failure goes to App.Report.
-func (r *Reviews) Reset(scope state.Scope, node, workspace string, done func(ok bool)) {
+func (r *Reviews) Reset(scope state.Scope, node, workspace string, rev uint64, done func(ok bool)) {
 	var rv *nodev1.Review
 	scope.Do(func(ctx context.Context) error {
-		res, err := r.act.Node(node).Review.ResetReview(ctx, &nodev1.ResetReviewRequest{Workspace: workspace})
+		res, err := r.act.Node(node).Review.ResetReview(ctx, &nodev1.ResetReviewRequest{Workspace: workspace, ExpectedRev: &rev})
 		rv = res.GetReview()
 		return err
 	}, func(err error) { r.answered("重建基线失败", node, workspace, rv, err, done) })

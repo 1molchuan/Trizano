@@ -95,6 +95,17 @@ func TestCheckpointGitMultiTurnRestore(t *testing.T) {
 	mgr.OnTurnEnd("workspaces/w1", dir)
 	drain()
 
+	// History compares the actual endpoints. The live disk is only an
+	// endpoint for the restore preview below.
+	history, err := mgr.TurnChanges(ctx, "s1", "t2", "mod.txt")
+	if err != nil || history.GetFile().GetBaseText() != "m1\n" || history.GetFile().GetText() != "m1\nm2\n" {
+		t.Fatalf("turn 2 history %v: %v", history, err)
+	}
+	history, err = mgr.TurnChanges(ctx, "s1", "t3", "")
+	if err != nil || history.GetUnavailableReason() == "" {
+		t.Fatalf("missing end checkpoint %v: %v", history, err)
+	}
+
 	prev, err := mgr.PreviewRestore(ctx, "workspaces/w1", dir, "s1", []string{"t2", "t3"})
 	if err != nil {
 		t.Fatal(err)

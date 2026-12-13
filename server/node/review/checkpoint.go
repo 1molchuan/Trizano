@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"connectrpc.com/connect/v2"
@@ -228,11 +229,7 @@ func (a *dirActor) planRestore(ctx context.Context, sessionID string, turns []st
 	starts := make(map[string]*checkpointState, len(turns))
 	ends := make(map[string]*checkpointState, len(turns))
 	for _, c := range rows {
-		ovs := make(map[string]store.ReviewOverride, len(c.Overrides))
-		for _, o := range c.Overrides {
-			ovs[o.Path] = o
-		}
-		st := &checkpointState{mode: c.Mode, commit: c.BaseCommit, overrides: ovs}
+		st := storedCheckpoint(c)
 		if c.End {
 			ends[c.Turn] = st
 		} else {
@@ -435,4 +432,72 @@ func (a *dirActor) readCheckpoint(ctx context.Context, cp *checkpointState, rel 
 		return nil, false, nil
 	}
 	return catFile(ctx, a.dir, cp.commit, rel, whole)
+}
+
+func storedCheckpoint(c store.TurnCheckpoint) *checkpointState {
+	ovs := make(map[string]store.ReviewOverride, len(c.Overrides))
+	for _, o := range c.Overrides {
+		ovs[o.Path] = o
+	}
+	return &checkpointState{mode: c.Mode, commit: c.BaseCommit, overrides: ovs}
+}
+
+// TurnChanges reads immutable snapshots. Unlike restore, it must never use
+// the current disk for a missing end checkpoint.
+func (m *Manager) TurnChanges(ctx context.Context, sessionID, turn, path string) (*nodev1.GetTurnChangesResponse, error) {
+	rows, err := m.store.TurnCheckpoints(sessionID, []string{turn})
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) != 2 || rows[0].Dir != rows[1].Dir {
+		return &nodev1.GetTurnChangesResponse{UnavailableReason: "本轮起止检查点不完整，暂时无法查看差异"}, nil
+	}
+	dir := filepath.FromSlash(rows[0].Dir)
+	for _, row := range rows {
+		if row.Mode == modeTooLarge {
+			return &nodev1.GetTurnChangesResponse{UnavailableReason: "目录过大，无法记录本轮检查点"}, nil
+		}
+		if row.Mode == modeGit && row.BaseCommit != "" {
+			ok, err := commitExists(ctx, dir, row.BaseCommit)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return &nodev1.GetTurnChangesResponse{UnavailableReason: "检查点对应的 Git 提交已不存在"}, nil
+			}
+		}
+	}
+	a := &dirActor{mgr: m, dir: dir}
+	start, end := storedCheckpoint(rows[0]), storedCheckpoint(rows[1])
+	paths, err := a.diffCheckpoints(ctx, start, end)
+	if err != nil {
+		return nil, err
+	}
+	if path != "" {
+		if !slices.Contains(paths, path) {
+			return nil, connect.NewError(connect.CodeNotFound, "文件不在本轮变更中")
+		}
+		paths = []string{path}
+	}
+	result := &nodev1.GetTurnChangesResponse{}
+	for _, p := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		before, had, err := a.readCheckpoint(ctx, start, p)
+		if err != nil {
+			return nil, err
+		}
+		after, has, err := a.readCheckpoint(ctx, end, p)
+		if err != nil {
+			return nil, err
+		}
+		if path != "" {
+			result.File = fileVersions(before, had, after, has)
+			break
+		}
+		kind, added, removed, binary := diffStats(before, had, after, has)
+		result.Files = append(result.Files, &nodev1.ReviewFile{Path: p, Kind: kind, Added: added, Removed: removed, Binary: binary})
+	}
+	return result, nil
 }

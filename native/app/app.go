@@ -428,7 +428,22 @@ func (sh *shell) composerView(m *state.App, act state.Actions, key state.Session
 	slots.Above = func(se *state.Session) {
 		docks(se)
 		webannotations.Dock(m, act, se)
-		timeline.Dock(se)
+		ps := panes.Use()
+		timeline.Dock(m, se, timeline.Reassign{
+			Show: func(k state.SessionKey) {
+				if sh.nav.Current().Page == nav.IDE {
+					sh.nav.Replace(ide.Link(k.Node, se.Info.Peek().GetWorkspace(), k.Session))
+					return
+				}
+				sh.nav.Go(nav.SessionOf(k))
+			},
+			Side: func(a *annotations.Annotation) {
+				if sh.nav.Current().Page == nav.IDE {
+					sh.nav.Go(nav.SessionOf(se.Key))
+				}
+				sidechat.Take(ps, scopeOf(se.Key), a)
+			},
+		})
 		knowledgepane.Pinned(m, se)
 	}
 	of := sh.timelineHooks(c, key)

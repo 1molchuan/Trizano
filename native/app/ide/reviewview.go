@@ -42,12 +42,13 @@ func (b *bench) reviewView() {
 		rs.Settle(b.rpc, b.node, b.wsName, reject, idle)
 	}
 	rebuild := func() {
+		rev := rv.Peek().GetRev()
 		toast.Confirm(b.c, toast.Request{Title: "以磁盘现状重建审阅基线？",
-			Description: fmt.Sprintf("磁盘上现在的内容将成为新的基线，待审阅列表（%d 个文件）随之清空，之后无法再把这些改动拒绝回旧基线。磁盘上的文件不会改动。", len(files())),
+			Description: fmt.Sprintf("磁盘上现在的内容将成为新的基线，待审阅列表（%d 个文件）随之清空，之后无法再把这些改动拒绝回旧基线。磁盘上的文件不会改动。", len(rv.Peek().GetFiles())),
 			Action:      "重建基线", Destructive: true}, func(yes bool) {
 			if yes {
 				busy.Set(true)
-				rs.Reset(b.rpc, b.node, b.wsName, idle)
+				rs.Reset(b.rpc, b.node, b.wsName, rev, idle)
 			}
 		})
 	}
