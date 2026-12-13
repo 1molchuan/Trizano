@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file trizano/node/v1/workspace.proto.
  */
 export const file_trizano_node_v1_workspace: GenFile = /*@__PURE__*/
-  fileDesc("Ch90cml6YW5vL25vZGUvdjEvd29ya3NwYWNlLnByb3RvEg90cml6YW5vLm5vZGUudjEimAEKCVdvcmtzcGFjZRIMCgRuYW1lGAEgASgJEgwKBHBhdGgYAiABKAkSDQoFdGl0bGUYAyABKAkSLwoLY3JlYXRlX3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KB3NjcmlwdHMYBSADKAsyHi50cml6YW5vLm5vZGUudjEuUHJvamVjdFNjcmlwdCKoAQoNUHJvamVjdFNjcmlwdBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB2NvbW1hbmQYAyABKAkSKQoEaWNvbhgEIAEoDjIbLnRyaXphbm8ubm9kZS52MS5TY3JpcHRJY29uEhIKCmV4dGVuc2lvbnMYBSADKAkSLQoGc291cmNlGAYgASgOMh0udHJpemFuby5ub2RlLnYxLlNjcmlwdFNvdXJjZSInChJMaXN0U2NyaXB0c1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJIkYKE0xpc3RTY3JpcHRzUmVzcG9uc2USLwoHc2NyaXB0cxgBIAMoCzIeLnRyaXphbm8ubm9kZS52MS5Qcm9qZWN0U2NyaXB0IkEKDlByb2plY3RTY3JpcHRzEi8KB3NjcmlwdHMYASADKAsyHi50cml6YW5vLm5vZGUudjEuUHJvamVjdFNjcmlwdCIXChVMaXN0V29ya3NwYWNlc1JlcXVlc3QiSAoWTGlzdFdvcmtzcGFjZXNSZXNwb25zZRIuCgp3b3Jrc3BhY2VzGAEgAygLMhoudHJpemFuby5ub2RlLnYxLldvcmtzcGFjZSI1ChZDcmVhdGVXb3Jrc3BhY2VSZXF1ZXN0EgwKBHBhdGgYASABKAkSDQoFdGl0bGUYAiABKAkiSAoXQ3JlYXRlV29ya3NwYWNlUmVzcG9uc2USLQoJd29ya3NwYWNlGAEgASgLMhoudHJpemFuby5ub2RlLnYxLldvcmtzcGFjZSImChZEZWxldGVXb3Jrc3BhY2VSZXF1ZXN0EgwKBG5hbWUYASABKAkiGQoXRGVsZXRlV29ya3NwYWNlUmVzcG9uc2UiJgoWQnJvd3NlRGlyZWN0b3J5UmVxdWVzdBIMCgRwYXRoGAEgASgJImkKF0Jyb3dzZURpcmVjdG9yeVJlc3BvbnNlEgwKBHBhdGgYASABKAkSDgoGcGFyZW50GAIgASgJEjAKB2VudHJpZXMYAyADKAsyHy50cml6YW5vLm5vZGUudjEuRGlyZWN0b3J5RW50cnkiVwoORGlyZWN0b3J5RW50cnkSDAoEbmFtZRgBIAEoCRIRCglkaXJlY3RvcnkYAiABKAgSFgoOZ2l0X3JlcG9zaXRvcnkYAyABKAgSDAoEcGF0aBgEIAEoCSI2ChZDcmVhdGVEaXJlY3RvcnlSZXF1ZXN0Eg4KBnBhcmVudBgBIAEoCRIMCgRuYW1lGAIgASgJIkkKF0NyZWF0ZURpcmVjdG9yeVJlc3BvbnNlEi4KBWVudHJ5GAEgASgLMh8udHJpemFuby5ub2RlLnYxLkRpcmVjdG9yeUVudHJ5InYKFlVwZGF0ZVdvcmtzcGFjZVJlcXVlc3QSDAoEbmFtZRgBIAEoCRISCgV0aXRsZRgCIAEoCUgAiAEBEjAKB3NjcmlwdHMYAyABKAsyHy50cml6YW5vLm5vZGUudjEuUHJvamVjdFNjcmlwdHNCCAoGX3RpdGxlIkgKF1VwZGF0ZVdvcmtzcGFjZVJlc3BvbnNlEi0KCXdvcmtzcGFjZRgBIAEoCzIaLnRyaXphbm8ubm9kZS52MS5Xb3Jrc3BhY2UqYwoMU2NyaXB0U291cmNlEh0KGVNDUklQVF9TT1VSQ0VfVU5TUEVDSUZJRUQQABIcChhTQ1JJUFRfU09VUkNFX1JFUE9TSVRPUlkQARIWChJTQ1JJUFRfU09VUkNFX05PREUQAiqeAQoKU2NyaXB0SWNvbhIbChdTQ1JJUFRfSUNPTl9VTlNQRUNJRklFRBAAEhQKEFNDUklQVF9JQ09OX1RFU1QQARIUChBTQ1JJUFRfSUNPTl9MSU5UEAISFQoRU0NSSVBUX0lDT05fQlVJTEQQAxIVChFTQ1JJUFRfSUNPTl9ERUJVRxAEEhkKFVNDUklQVF9JQ09OX0NPTkZJR1VSRRAFMs0FChBXb3Jrc3BhY2VTZXJ2aWNlEmEKDkxpc3RXb3Jrc3BhY2VzEiYudHJpemFuby5ub2RlLnYxLkxpc3RXb3Jrc3BhY2VzUmVxdWVzdBonLnRyaXphbm8ubm9kZS52MS5MaXN0V29ya3NwYWNlc1Jlc3BvbnNlEmQKD0NyZWF0ZVdvcmtzcGFjZRInLnRyaXphbm8ubm9kZS52MS5DcmVhdGVXb3Jrc3BhY2VSZXF1ZXN0GigudHJpemFuby5ub2RlLnYxLkNyZWF0ZVdvcmtzcGFjZVJlc3BvbnNlEmQKD0RlbGV0ZVdvcmtzcGFjZRInLnRyaXphbm8ubm9kZS52MS5EZWxldGVXb3Jrc3BhY2VSZXF1ZXN0GigudHJpemFuby5ub2RlLnYxLkRlbGV0ZVdvcmtzcGFjZVJlc3BvbnNlEmQKD0Jyb3dzZURpcmVjdG9yeRInLnRyaXphbm8ubm9kZS52MS5Ccm93c2VEaXJlY3RvcnlSZXF1ZXN0GigudHJpemFuby5ub2RlLnYxLkJyb3dzZURpcmVjdG9yeVJlc3BvbnNlEmQKD0NyZWF0ZURpcmVjdG9yeRInLnRyaXphbm8ubm9kZS52MS5DcmVhdGVEaXJlY3RvcnlSZXF1ZXN0GigudHJpemFuby5ub2RlLnYxLkNyZWF0ZURpcmVjdG9yeVJlc3BvbnNlEmQKD1VwZGF0ZVdvcmtzcGFjZRInLnRyaXphbm8ubm9kZS52MS5VcGRhdGVXb3Jrc3BhY2VSZXF1ZXN0GigudHJpemFuby5ub2RlLnYxLlVwZGF0ZVdvcmtzcGFjZVJlc3BvbnNlElgKC0xpc3RTY3JpcHRzEiMudHJpemFuby5ub2RlLnYxLkxpc3RTY3JpcHRzUmVxdWVzdBokLnRyaXphbm8ubm9kZS52MS5MaXN0U2NyaXB0c1Jlc3BvbnNlQsMBChNjb20udHJpemFuby5ub2RlLnYxQg5Xb3Jrc3BhY2VQcm90b1ABWj5naXRodWIuY29tLzFtb2xjaHVhbi90cml6YW5vL3NlcnZlci9nZW4vdHJpemFuby9ub2RlL3YxO25vZGV2MaICA1ROWKoCD1RyaXphbm8uTm9kZS5WMcoCD1RyaXphbm9cTm9kZVxWMeICG1RyaXphbm9cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEVRyaXphbm86Ok5vZGU6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
+  fileDesc("Ch90cml6YW5vL25vZGUvdjEvd29ya3NwYWNlLnByb3RvEg90cml6YW5vLm5vZGUudjEimAEKCVdvcmtzcGFjZRIMCgRuYW1lGAEgASgJEgwKBHBhdGgYAiABKAkSDQoFdGl0bGUYAyABKAkSLwoLY3JlYXRlX3RpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KB3NjcmlwdHMYBSADKAsyHi50cml6YW5vLm5vZGUudjEuUHJvamVjdFNjcmlwdCKoAQoNUHJvamVjdFNjcmlwdBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB2NvbW1hbmQYAyABKAkSKQoEaWNvbhgEIAEoDjIbLnRyaXphbm8ubm9kZS52MS5TY3JpcHRJY29uEhIKCmV4dGVuc2lvbnMYBSADKAkSLQoGc291cmNlGAYgASgOMh0udHJpemFuby5ub2RlLnYxLlNjcmlwdFNvdXJjZSInChJMaXN0U2NyaXB0c1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJIkYKE0xpc3RTY3JpcHRzUmVzcG9uc2USLwoHc2NyaXB0cxgBIAMoCzIeLnRyaXphbm8ubm9kZS52MS5Qcm9qZWN0U2NyaXB0IkEKDlByb2plY3RTY3JpcHRzEi8KB3NjcmlwdHMYASADKAsyHi50cml6YW5vLm5vZGUudjEuUHJvamVjdFNjcmlwdCIXChVMaXN0V29ya3NwYWNlc1JlcXVlc3QiQgoWUmVzb2x2ZVdvcmt0cmVlUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSFQoNd29ya3RyZWVfcGF0aBgCIAEoCSJIChdSZXNvbHZlV29ya3RyZWVSZXNwb25zZRItCgl3b3Jrc3BhY2UYASABKAsyGi50cml6YW5vLm5vZGUudjEuV29ya3NwYWNlIkgKFkxpc3RXb3Jrc3BhY2VzUmVzcG9uc2USLgoKd29ya3NwYWNlcxgBIAMoCzIaLnRyaXphbm8ubm9kZS52MS5Xb3Jrc3BhY2UiNQoWQ3JlYXRlV29ya3NwYWNlUmVxdWVzdBIMCgRwYXRoGAEgASgJEg0KBXRpdGxlGAIgASgJIkgKF0NyZWF0ZVdvcmtzcGFjZVJlc3BvbnNlEi0KCXdvcmtzcGFjZRgBIAEoCzIaLnRyaXphbm8ubm9kZS52MS5Xb3Jrc3BhY2UiJgoWRGVsZXRlV29ya3NwYWNlUmVxdWVzdBIMCgRuYW1lGAEgASgJIhkKF0RlbGV0ZVdvcmtzcGFjZVJlc3BvbnNlIiYKFkJyb3dzZURpcmVjdG9yeVJlcXVlc3QSDAoEcGF0aBgBIAEoCSJpChdCcm93c2VEaXJlY3RvcnlSZXNwb25zZRIMCgRwYXRoGAEgASgJEg4KBnBhcmVudBgCIAEoCRIwCgdlbnRyaWVzGAMgAygLMh8udHJpemFuby5ub2RlLnYxLkRpcmVjdG9yeUVudHJ5IlcKDkRpcmVjdG9yeUVudHJ5EgwKBG5hbWUYASABKAkSEQoJZGlyZWN0b3J5GAIgASgIEhYKDmdpdF9yZXBvc2l0b3J5GAMgASgIEgwKBHBhdGgYBCABKAkiNgoWQ3JlYXRlRGlyZWN0b3J5UmVxdWVzdBIOCgZwYXJlbnQYASABKAkSDAoEbmFtZRgCIAEoCSJJChdDcmVhdGVEaXJlY3RvcnlSZXNwb25zZRIuCgVlbnRyeRgBIAEoCzIfLnRyaXphbm8ubm9kZS52MS5EaXJlY3RvcnlFbnRyeSJ2ChZVcGRhdGVXb3Jrc3BhY2VSZXF1ZXN0EgwKBG5hbWUYASABKAkSEgoFdGl0bGUYAiABKAlIAIgBARIwCgdzY3JpcHRzGAMgASgLMh8udHJpemFuby5ub2RlLnYxLlByb2plY3RTY3JpcHRzQggKBl90aXRsZSJIChdVcGRhdGVXb3Jrc3BhY2VSZXNwb25zZRItCgl3b3Jrc3BhY2UYASABKAsyGi50cml6YW5vLm5vZGUudjEuV29ya3NwYWNlKmMKDFNjcmlwdFNvdXJjZRIdChlTQ1JJUFRfU09VUkNFX1VOU1BFQ0lGSUVEEAASHAoYU0NSSVBUX1NPVVJDRV9SRVBPU0lUT1JZEAESFgoSU0NSSVBUX1NPVVJDRV9OT0RFEAIqngEKClNjcmlwdEljb24SGwoXU0NSSVBUX0lDT05fVU5TUEVDSUZJRUQQABIUChBTQ1JJUFRfSUNPTl9URVNUEAESFAoQU0NSSVBUX0lDT05fTElOVBACEhUKEVNDUklQVF9JQ09OX0JVSUxEEAMSFQoRU0NSSVBUX0lDT05fREVCVUcQBBIZChVTQ1JJUFRfSUNPTl9DT05GSUdVUkUQBTKzBgoQV29ya3NwYWNlU2VydmljZRJhCg5MaXN0V29ya3NwYWNlcxImLnRyaXphbm8ubm9kZS52MS5MaXN0V29ya3NwYWNlc1JlcXVlc3QaJy50cml6YW5vLm5vZGUudjEuTGlzdFdvcmtzcGFjZXNSZXNwb25zZRJkCg9SZXNvbHZlV29ya3RyZWUSJy50cml6YW5vLm5vZGUudjEuUmVzb2x2ZVdvcmt0cmVlUmVxdWVzdBooLnRyaXphbm8ubm9kZS52MS5SZXNvbHZlV29ya3RyZWVSZXNwb25zZRJkCg9DcmVhdGVXb3Jrc3BhY2USJy50cml6YW5vLm5vZGUudjEuQ3JlYXRlV29ya3NwYWNlUmVxdWVzdBooLnRyaXphbm8ubm9kZS52MS5DcmVhdGVXb3Jrc3BhY2VSZXNwb25zZRJkCg9EZWxldGVXb3Jrc3BhY2USJy50cml6YW5vLm5vZGUudjEuRGVsZXRlV29ya3NwYWNlUmVxdWVzdBooLnRyaXphbm8ubm9kZS52MS5EZWxldGVXb3Jrc3BhY2VSZXNwb25zZRJkCg9Ccm93c2VEaXJlY3RvcnkSJy50cml6YW5vLm5vZGUudjEuQnJvd3NlRGlyZWN0b3J5UmVxdWVzdBooLnRyaXphbm8ubm9kZS52MS5Ccm93c2VEaXJlY3RvcnlSZXNwb25zZRJkCg9DcmVhdGVEaXJlY3RvcnkSJy50cml6YW5vLm5vZGUudjEuQ3JlYXRlRGlyZWN0b3J5UmVxdWVzdBooLnRyaXphbm8ubm9kZS52MS5DcmVhdGVEaXJlY3RvcnlSZXNwb25zZRJkCg9VcGRhdGVXb3Jrc3BhY2USJy50cml6YW5vLm5vZGUudjEuVXBkYXRlV29ya3NwYWNlUmVxdWVzdBooLnRyaXphbm8ubm9kZS52MS5VcGRhdGVXb3Jrc3BhY2VSZXNwb25zZRJYCgtMaXN0U2NyaXB0cxIjLnRyaXphbm8ubm9kZS52MS5MaXN0U2NyaXB0c1JlcXVlc3QaJC50cml6YW5vLm5vZGUudjEuTGlzdFNjcmlwdHNSZXNwb25zZULDAQoTY29tLnRyaXphbm8ubm9kZS52MUIOV29ya3NwYWNlUHJvdG9QAVo+Z2l0aHViLmNvbS8xbW9sY2h1YW4vdHJpemFuby9zZXJ2ZXIvZ2VuL3RyaXphbm8vbm9kZS92MTtub2RldjGiAgNUTliqAg9Ucml6YW5vLk5vZGUuVjHKAg9Ucml6YW5vXE5vZGVcVjHiAhtUcml6YW5vXE5vZGVcVjFcR1BCTWV0YWRhdGHqAhFUcml6YW5vOjpOb2RlOjpWMWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message trizano.node.v1.Workspace
@@ -182,6 +182,45 @@ export const ListWorkspacesRequestSchema: GenMessage<ListWorkspacesRequest> = /*
   messageDesc(file_trizano_node_v1_workspace, 5);
 
 /**
+ * @generated from message trizano.node.v1.ResolveWorktreeRequest
+ */
+export type ResolveWorktreeRequest = Message<"trizano.node.v1.ResolveWorktreeRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: string worktree_path = 2;
+   */
+  worktreePath: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.ResolveWorktreeRequest.
+ * Use `create(ResolveWorktreeRequestSchema)` to create a new message.
+ */
+export const ResolveWorktreeRequestSchema: GenMessage<ResolveWorktreeRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_workspace, 6);
+
+/**
+ * @generated from message trizano.node.v1.ResolveWorktreeResponse
+ */
+export type ResolveWorktreeResponse = Message<"trizano.node.v1.ResolveWorktreeResponse"> & {
+  /**
+   * @generated from field: trizano.node.v1.Workspace workspace = 1;
+   */
+  workspace?: Workspace | undefined;
+};
+
+/**
+ * Describes the message trizano.node.v1.ResolveWorktreeResponse.
+ * Use `create(ResolveWorktreeResponseSchema)` to create a new message.
+ */
+export const ResolveWorktreeResponseSchema: GenMessage<ResolveWorktreeResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_workspace, 7);
+
+/**
  * @generated from message trizano.node.v1.ListWorkspacesResponse
  */
 export type ListWorkspacesResponse = Message<"trizano.node.v1.ListWorkspacesResponse"> & {
@@ -196,7 +235,7 @@ export type ListWorkspacesResponse = Message<"trizano.node.v1.ListWorkspacesResp
  * Use `create(ListWorkspacesResponseSchema)` to create a new message.
  */
 export const ListWorkspacesResponseSchema: GenMessage<ListWorkspacesResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_workspace, 6);
+  messageDesc(file_trizano_node_v1_workspace, 8);
 
 /**
  * @generated from message trizano.node.v1.CreateWorkspaceRequest
@@ -222,7 +261,7 @@ export type CreateWorkspaceRequest = Message<"trizano.node.v1.CreateWorkspaceReq
  * Use `create(CreateWorkspaceRequestSchema)` to create a new message.
  */
 export const CreateWorkspaceRequestSchema: GenMessage<CreateWorkspaceRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_workspace, 7);
+  messageDesc(file_trizano_node_v1_workspace, 9);
 
 /**
  * @generated from message trizano.node.v1.CreateWorkspaceResponse
@@ -239,7 +278,7 @@ export type CreateWorkspaceResponse = Message<"trizano.node.v1.CreateWorkspaceRe
  * Use `create(CreateWorkspaceResponseSchema)` to create a new message.
  */
 export const CreateWorkspaceResponseSchema: GenMessage<CreateWorkspaceResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_workspace, 8);
+  messageDesc(file_trizano_node_v1_workspace, 10);
 
 /**
  * @generated from message trizano.node.v1.DeleteWorkspaceRequest
@@ -256,7 +295,7 @@ export type DeleteWorkspaceRequest = Message<"trizano.node.v1.DeleteWorkspaceReq
  * Use `create(DeleteWorkspaceRequestSchema)` to create a new message.
  */
 export const DeleteWorkspaceRequestSchema: GenMessage<DeleteWorkspaceRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_workspace, 9);
+  messageDesc(file_trizano_node_v1_workspace, 11);
 
 /**
  * @generated from message trizano.node.v1.DeleteWorkspaceResponse
@@ -269,7 +308,7 @@ export type DeleteWorkspaceResponse = Message<"trizano.node.v1.DeleteWorkspaceRe
  * Use `create(DeleteWorkspaceResponseSchema)` to create a new message.
  */
 export const DeleteWorkspaceResponseSchema: GenMessage<DeleteWorkspaceResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_workspace, 10);
+  messageDesc(file_trizano_node_v1_workspace, 12);
 
 /**
  * @generated from message trizano.node.v1.BrowseDirectoryRequest
@@ -289,7 +328,7 @@ export type BrowseDirectoryRequest = Message<"trizano.node.v1.BrowseDirectoryReq
  * Use `create(BrowseDirectoryRequestSchema)` to create a new message.
  */
 export const BrowseDirectoryRequestSchema: GenMessage<BrowseDirectoryRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_workspace, 11);
+  messageDesc(file_trizano_node_v1_workspace, 13);
 
 /**
  * @generated from message trizano.node.v1.BrowseDirectoryResponse
@@ -319,7 +358,7 @@ export type BrowseDirectoryResponse = Message<"trizano.node.v1.BrowseDirectoryRe
  * Use `create(BrowseDirectoryResponseSchema)` to create a new message.
  */
 export const BrowseDirectoryResponseSchema: GenMessage<BrowseDirectoryResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_workspace, 12);
+  messageDesc(file_trizano_node_v1_workspace, 14);
 
 /**
  * @generated from message trizano.node.v1.DirectoryEntry
@@ -353,7 +392,7 @@ export type DirectoryEntry = Message<"trizano.node.v1.DirectoryEntry"> & {
  * Use `create(DirectoryEntrySchema)` to create a new message.
  */
 export const DirectoryEntrySchema: GenMessage<DirectoryEntry> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_workspace, 13);
+  messageDesc(file_trizano_node_v1_workspace, 15);
 
 /**
  * @generated from message trizano.node.v1.CreateDirectoryRequest
@@ -380,7 +419,7 @@ export type CreateDirectoryRequest = Message<"trizano.node.v1.CreateDirectoryReq
  * Use `create(CreateDirectoryRequestSchema)` to create a new message.
  */
 export const CreateDirectoryRequestSchema: GenMessage<CreateDirectoryRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_workspace, 14);
+  messageDesc(file_trizano_node_v1_workspace, 16);
 
 /**
  * @generated from message trizano.node.v1.CreateDirectoryResponse
@@ -399,7 +438,7 @@ export type CreateDirectoryResponse = Message<"trizano.node.v1.CreateDirectoryRe
  * Use `create(CreateDirectoryResponseSchema)` to create a new message.
  */
 export const CreateDirectoryResponseSchema: GenMessage<CreateDirectoryResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_workspace, 15);
+  messageDesc(file_trizano_node_v1_workspace, 17);
 
 /**
  * @generated from message trizano.node.v1.UpdateWorkspaceRequest
@@ -428,7 +467,7 @@ export type UpdateWorkspaceRequest = Message<"trizano.node.v1.UpdateWorkspaceReq
  * Use `create(UpdateWorkspaceRequestSchema)` to create a new message.
  */
 export const UpdateWorkspaceRequestSchema: GenMessage<UpdateWorkspaceRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_workspace, 16);
+  messageDesc(file_trizano_node_v1_workspace, 18);
 
 /**
  * @generated from message trizano.node.v1.UpdateWorkspaceResponse
@@ -445,7 +484,7 @@ export type UpdateWorkspaceResponse = Message<"trizano.node.v1.UpdateWorkspaceRe
  * Use `create(UpdateWorkspaceResponseSchema)` to create a new message.
  */
 export const UpdateWorkspaceResponseSchema: GenMessage<UpdateWorkspaceResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_workspace, 17);
+  messageDesc(file_trizano_node_v1_workspace, 19);
 
 /**
  * @generated from enum trizano.node.v1.ScriptSource
@@ -535,6 +574,17 @@ export const WorkspaceService: GenService<{
     methodKind: "unary";
     input: typeof ListWorkspacesRequestSchema;
     output: typeof ListWorkspacesResponseSchema;
+  },
+  /**
+   * Resolve a linked worktree for editing. The returned workspace name
+   * scopes files, reviews and language leases without adding a project.
+   *
+   * @generated from rpc trizano.node.v1.WorkspaceService.ResolveWorktree
+   */
+  resolveWorktree: {
+    methodKind: "unary";
+    input: typeof ResolveWorktreeRequestSchema;
+    output: typeof ResolveWorktreeResponseSchema;
   },
   /**
    * Returns the existing workspace, its title unchanged, when one already has

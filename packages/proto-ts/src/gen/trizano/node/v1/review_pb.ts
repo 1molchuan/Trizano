@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file trizano/node/v1/review.proto.
  */
 export const file_trizano_node_v1_review: GenFile = /*@__PURE__*/
-  fileDesc("Chx0cml6YW5vL25vZGUvdjEvcmV2aWV3LnByb3RvEg90cml6YW5vLm5vZGUudjEipQEKBlJldmlldxIRCgl3b3Jrc3BhY2UYASABKAkSCwoDcmV2GAIgASgEEjkKDGF2YWlsYWJpbGl0eRgDIAEoDjIjLnRyaXphbm8ubm9kZS52MS5SZXZpZXdBdmFpbGFiaWxpdHkSKgoFZmlsZXMYBCADKAsyGy50cml6YW5vLm5vZGUudjEuUmV2aWV3RmlsZRIUCgxoZWFkX2RyaWZ0ZWQYBSABKAgieQoKUmV2aWV3RmlsZRIMCgRwYXRoGAEgASgJEi0KBGtpbmQYAiABKA4yHy50cml6YW5vLm5vZGUudjEuRmlsZUNoYW5nZUtpbmQSDQoFYWRkZWQYAyABKAUSDwoHcmVtb3ZlZBgEIAEoBRIOCgZiaW5hcnkYBSABKAgiJQoQR2V0UmV2aWV3UmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkiPAoRR2V0UmV2aWV3UmVzcG9uc2USJwoGcmV2aWV3GAEgASgLMhcudHJpemFuby5ub2RlLnYxLlJldmlldyI3ChRHZXRSZXZpZXdGaWxlUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCSKlAQoVR2V0UmV2aWV3RmlsZVJlc3BvbnNlEhEKCWJhc2VfdGV4dBgBIAEoCRITCgtiYXNlX2V4aXN0cxgCIAEoCBITCgtiYXNlX3NoYTI1NhgDIAEoCRIMCgR0ZXh0GAQgASgJEg4KBmV4aXN0cxgFIAEoCBIOCgZzaGEyNTYYBiABKAkSDgoGYmluYXJ5GAcgASgIEhEKCXRydW5jYXRlZBgIIAEoCCI2ChJBY2NlcHRGaWxlc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEg0KBXBhdGhzGAIgAygJIj4KE0FjY2VwdEZpbGVzUmVzcG9uc2USJwoGcmV2aWV3GAEgASgLMhcudHJpemFuby5ub2RlLnYxLlJldmlldyI2ChJSZWplY3RGaWxlc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEg0KBXBhdGhzGAIgAygJIj4KE1JlamVjdEZpbGVzUmVzcG9uc2USJwoGcmV2aWV3GAEgASgLMhcudHJpemFuby5ub2RlLnYxLlJldmlldyJoChRTZXRSZXZpZXdCYXNlUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCRIRCgliYXNlX3RleHQYAyABKAkSHAoUZXhwZWN0ZWRfYmFzZV9zaGEyNTYYBCABKAkiVQoVU2V0UmV2aWV3QmFzZVJlc3BvbnNlEicKBnJldmlldxgBIAEoCzIXLnRyaXphbm8ubm9kZS52MS5SZXZpZXcSEwoLYmFzZV9zaGEyNTYYAiABKAkiJwoSUmVzZXRSZXZpZXdSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCSI+ChNSZXNldFJldmlld1Jlc3BvbnNlEicKBnJldmlldxgBIAEoCzIXLnRyaXphbm8ubm9kZS52MS5SZXZpZXcqfwoSUmV2aWV3QXZhaWxhYmlsaXR5EiMKH1JFVklFV19BVkFJTEFCSUxJVFlfVU5TUEVDSUZJRUQQABIhCh1SRVZJRVdfQVZBSUxBQklMSVRZX0FWQUlMQUJMRRABEiEKHVJFVklFV19BVkFJTEFCSUxJVFlfVE9PX0xBUkdFEAIysQQKDVJldmlld1NlcnZpY2USUgoJR2V0UmV2aWV3EiEudHJpemFuby5ub2RlLnYxLkdldFJldmlld1JlcXVlc3QaIi50cml6YW5vLm5vZGUudjEuR2V0UmV2aWV3UmVzcG9uc2USXgoNR2V0UmV2aWV3RmlsZRIlLnRyaXphbm8ubm9kZS52MS5HZXRSZXZpZXdGaWxlUmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5HZXRSZXZpZXdGaWxlUmVzcG9uc2USWAoLQWNjZXB0RmlsZXMSIy50cml6YW5vLm5vZGUudjEuQWNjZXB0RmlsZXNSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLkFjY2VwdEZpbGVzUmVzcG9uc2USWAoLUmVqZWN0RmlsZXMSIy50cml6YW5vLm5vZGUudjEuUmVqZWN0RmlsZXNSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLlJlamVjdEZpbGVzUmVzcG9uc2USXgoNU2V0UmV2aWV3QmFzZRIlLnRyaXphbm8ubm9kZS52MS5TZXRSZXZpZXdCYXNlUmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5TZXRSZXZpZXdCYXNlUmVzcG9uc2USWAoLUmVzZXRSZXZpZXcSIy50cml6YW5vLm5vZGUudjEuUmVzZXRSZXZpZXdSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLlJlc2V0UmV2aWV3UmVzcG9uc2VCwAEKE2NvbS50cml6YW5vLm5vZGUudjFCC1Jldmlld1Byb3RvUAFaPmdpdGh1Yi5jb20vMW1vbGNodWFuL3RyaXphbm8vc2VydmVyL2dlbi90cml6YW5vL25vZGUvdjE7bm9kZXYxogIDVE5YqgIPVHJpemFuby5Ob2RlLlYxygIPVHJpemFub1xOb2RlXFYx4gIbVHJpemFub1xOb2RlXFYxXEdQQk1ldGFkYXRh6gIRVHJpemFubzo6Tm9kZTo6VjFiBnByb3RvMw", [file_trizano_node_v1_item]);
+  fileDesc("Chx0cml6YW5vL25vZGUvdjEvcmV2aWV3LnByb3RvEg90cml6YW5vLm5vZGUudjEipQEKBlJldmlldxIRCgl3b3Jrc3BhY2UYASABKAkSCwoDcmV2GAIgASgEEjkKDGF2YWlsYWJpbGl0eRgDIAEoDjIjLnRyaXphbm8ubm9kZS52MS5SZXZpZXdBdmFpbGFiaWxpdHkSKgoFZmlsZXMYBCADKAsyGy50cml6YW5vLm5vZGUudjEuUmV2aWV3RmlsZRIUCgxoZWFkX2RyaWZ0ZWQYBSABKAgieQoKUmV2aWV3RmlsZRIMCgRwYXRoGAEgASgJEi0KBGtpbmQYAiABKA4yHy50cml6YW5vLm5vZGUudjEuRmlsZUNoYW5nZUtpbmQSDQoFYWRkZWQYAyABKAUSDwoHcmVtb3ZlZBgEIAEoBRIOCgZiaW5hcnkYBSABKAgiJQoQR2V0UmV2aWV3UmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkiPAoRR2V0UmV2aWV3UmVzcG9uc2USJwoGcmV2aWV3GAEgASgLMhcudHJpemFuby5ub2RlLnYxLlJldmlldyI3ChRHZXRSZXZpZXdGaWxlUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCSKlAQoVR2V0UmV2aWV3RmlsZVJlc3BvbnNlEhEKCWJhc2VfdGV4dBgBIAEoCRITCgtiYXNlX2V4aXN0cxgCIAEoCBITCgtiYXNlX3NoYTI1NhgDIAEoCRIMCgR0ZXh0GAQgASgJEg4KBmV4aXN0cxgFIAEoCBIOCgZzaGEyNTYYBiABKAkSDgoGYmluYXJ5GAcgASgIEhEKCXRydW5jYXRlZBgIIAEoCCI2ChJBY2NlcHRGaWxlc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEg0KBXBhdGhzGAIgAygJIj4KE0FjY2VwdEZpbGVzUmVzcG9uc2USJwoGcmV2aWV3GAEgASgLMhcudHJpemFuby5ub2RlLnYxLlJldmlldyI2ChJSZWplY3RGaWxlc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEg0KBXBhdGhzGAIgAygJIj4KE1JlamVjdEZpbGVzUmVzcG9uc2USJwoGcmV2aWV3GAEgASgLMhcudHJpemFuby5ub2RlLnYxLlJldmlldyJoChRTZXRSZXZpZXdCYXNlUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCRIRCgliYXNlX3RleHQYAyABKAkSHAoUZXhwZWN0ZWRfYmFzZV9zaGEyNTYYBCABKAkiVQoVU2V0UmV2aWV3QmFzZVJlc3BvbnNlEicKBnJldmlldxgBIAEoCzIXLnRyaXphbm8ubm9kZS52MS5SZXZpZXcSEwoLYmFzZV9zaGEyNTYYAiABKAkiUwoSUmVzZXRSZXZpZXdSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIZCgxleHBlY3RlZF9yZXYYAiABKARIAIgBAUIPCg1fZXhwZWN0ZWRfcmV2Ij4KE1Jlc2V0UmV2aWV3UmVzcG9uc2USJwoGcmV2aWV3GAEgASgLMhcudHJpemFuby5ub2RlLnYxLlJldmlldyJEChVHZXRUdXJuQ2hhbmdlc1JlcXVlc3QSDwoHc2Vzc2lvbhgBIAEoCRIMCgR0dXJuGAIgASgJEgwKBHBhdGgYAyABKAkilgEKFkdldFR1cm5DaGFuZ2VzUmVzcG9uc2USKgoFZmlsZXMYASADKAsyGy50cml6YW5vLm5vZGUudjEuUmV2aWV3RmlsZRI0CgRmaWxlGAIgASgLMiYudHJpemFuby5ub2RlLnYxLkdldFJldmlld0ZpbGVSZXNwb25zZRIaChJ1bmF2YWlsYWJsZV9yZWFzb24YAyABKAkqfwoSUmV2aWV3QXZhaWxhYmlsaXR5EiMKH1JFVklFV19BVkFJTEFCSUxJVFlfVU5TUEVDSUZJRUQQABIhCh1SRVZJRVdfQVZBSUxBQklMSVRZX0FWQUlMQUJMRRABEiEKHVJFVklFV19BVkFJTEFCSUxJVFlfVE9PX0xBUkdFEAIylAUKDVJldmlld1NlcnZpY2USYQoOR2V0VHVybkNoYW5nZXMSJi50cml6YW5vLm5vZGUudjEuR2V0VHVybkNoYW5nZXNSZXF1ZXN0GicudHJpemFuby5ub2RlLnYxLkdldFR1cm5DaGFuZ2VzUmVzcG9uc2USUgoJR2V0UmV2aWV3EiEudHJpemFuby5ub2RlLnYxLkdldFJldmlld1JlcXVlc3QaIi50cml6YW5vLm5vZGUudjEuR2V0UmV2aWV3UmVzcG9uc2USXgoNR2V0UmV2aWV3RmlsZRIlLnRyaXphbm8ubm9kZS52MS5HZXRSZXZpZXdGaWxlUmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5HZXRSZXZpZXdGaWxlUmVzcG9uc2USWAoLQWNjZXB0RmlsZXMSIy50cml6YW5vLm5vZGUudjEuQWNjZXB0RmlsZXNSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLkFjY2VwdEZpbGVzUmVzcG9uc2USWAoLUmVqZWN0RmlsZXMSIy50cml6YW5vLm5vZGUudjEuUmVqZWN0RmlsZXNSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLlJlamVjdEZpbGVzUmVzcG9uc2USXgoNU2V0UmV2aWV3QmFzZRIlLnRyaXphbm8ubm9kZS52MS5TZXRSZXZpZXdCYXNlUmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5TZXRSZXZpZXdCYXNlUmVzcG9uc2USWAoLUmVzZXRSZXZpZXcSIy50cml6YW5vLm5vZGUudjEuUmVzZXRSZXZpZXdSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLlJlc2V0UmV2aWV3UmVzcG9uc2VCwAEKE2NvbS50cml6YW5vLm5vZGUudjFCC1Jldmlld1Byb3RvUAFaPmdpdGh1Yi5jb20vMW1vbGNodWFuL3RyaXphbm8vc2VydmVyL2dlbi90cml6YW5vL25vZGUvdjE7bm9kZXYxogIDVE5YqgIPVHJpemFuby5Ob2RlLlYxygIPVHJpemFub1xOb2RlXFYx4gIbVHJpemFub1xOb2RlXFYxXEdQQk1ldGFkYXRh6gIRVHJpemFubzo6Tm9kZTo6VjFiBnByb3RvMw", [file_trizano_node_v1_item]);
 
 /**
  * @generated from message trizano.node.v1.Review
@@ -364,6 +364,11 @@ export type ResetReviewRequest = Message<"trizano.node.v1.ResetReviewRequest"> &
    * @generated from field: string workspace = 1;
    */
   workspace: string;
+
+  /**
+   * @generated from field: optional uint64 expected_rev = 2;
+   */
+  expectedRev?: bigint | undefined;
 };
 
 /**
@@ -389,6 +394,64 @@ export type ResetReviewResponse = Message<"trizano.node.v1.ResetReviewResponse">
  */
 export const ResetReviewResponseSchema: GenMessage<ResetReviewResponse> = /*@__PURE__*/
   messageDesc(file_trizano_node_v1_review, 13);
+
+/**
+ * @generated from message trizano.node.v1.GetTurnChangesRequest
+ */
+export type GetTurnChangesRequest = Message<"trizano.node.v1.GetTurnChangesRequest"> & {
+  /**
+   * @generated from field: string session = 1;
+   */
+  session: string;
+
+  /**
+   * @generated from field: string turn = 2;
+   */
+  turn: string;
+
+  /**
+   * Empty lists the changed files. A path requests its two versions.
+   *
+   * @generated from field: string path = 3;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.GetTurnChangesRequest.
+ * Use `create(GetTurnChangesRequestSchema)` to create a new message.
+ */
+export const GetTurnChangesRequestSchema: GenMessage<GetTurnChangesRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_review, 14);
+
+/**
+ * @generated from message trizano.node.v1.GetTurnChangesResponse
+ */
+export type GetTurnChangesResponse = Message<"trizano.node.v1.GetTurnChangesResponse"> & {
+  /**
+   * @generated from field: repeated trizano.node.v1.ReviewFile files = 1;
+   */
+  files: ReviewFile[];
+
+  /**
+   * @generated from field: trizano.node.v1.GetReviewFileResponse file = 2;
+   */
+  file?: GetReviewFileResponse | undefined;
+
+  /**
+   * Set when the turn is incomplete or its snapshots are unavailable.
+   *
+   * @generated from field: string unavailable_reason = 3;
+   */
+  unavailableReason: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.GetTurnChangesResponse.
+ * Use `create(GetTurnChangesResponseSchema)` to create a new message.
+ */
+export const GetTurnChangesResponseSchema: GenMessage<GetTurnChangesResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_review, 15);
 
 /**
  * @generated from enum trizano.node.v1.ReviewAvailability
@@ -434,6 +497,16 @@ export const ReviewAvailabilitySchema: GenEnum<ReviewAvailability> = /*@__PURE__
  * @generated from service trizano.node.v1.ReviewService
  */
 export const ReviewService: GenService<{
+  /**
+   * A completed turn's two checkpoints, independent of today's working tree.
+   *
+   * @generated from rpc trizano.node.v1.ReviewService.GetTurnChanges
+   */
+  getTurnChanges: {
+    methodKind: "unary";
+    input: typeof GetTurnChangesRequestSchema;
+    output: typeof GetTurnChangesResponseSchema;
+  },
   /**
    * @generated from rpc trizano.node.v1.ReviewService.GetReview
    */

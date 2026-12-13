@@ -24,6 +24,9 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// ReviewServiceGetTurnChangesProcedure is the procedure name of the ReviewService's GetTurnChanges
+	// RPC.
+	ReviewServiceGetTurnChangesProcedure = "/trizano.node.v1.ReviewService/GetTurnChanges"
 	// ReviewServiceGetReviewProcedure is the procedure name of the ReviewService's GetReview RPC.
 	ReviewServiceGetReviewProcedure = "/trizano.node.v1.ReviewService/GetReview"
 	// ReviewServiceGetReviewFileProcedure is the procedure name of the ReviewService's GetReviewFile
@@ -41,6 +44,13 @@ const (
 )
 
 var (
+	reviewServiceGetTurnChangesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_review_proto.Services().ByName("ReviewService").Methods().ByName("GetTurnChanges"),
+			Procedure:  ReviewServiceGetTurnChangesProcedure,
+		}
+	})
 	reviewServiceGetReviewSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -87,6 +97,8 @@ var (
 
 // ReviewServiceClient is a client for the trizano.node.v1.ReviewService service.
 type ReviewServiceClient interface {
+	// A completed turn's two checkpoints, independent of today's working tree.
+	GetTurnChanges(context.Context, *v1.GetTurnChangesRequest) (*v1.GetTurnChangesResponse, error)
 	GetReview(context.Context, *v1.GetReviewRequest) (*v1.GetReviewResponse, error)
 	// Both texts of one file, for an editor to show as a diff.
 	GetReviewFile(context.Context, *v1.GetReviewFileRequest) (*v1.GetReviewFileResponse, error)
@@ -111,6 +123,8 @@ func NewReviewServiceClient(client *connect.Client) ReviewServiceClient {
 
 // ReviewServiceHandler is an implementation of the trizano.node.v1.ReviewService service.
 type ReviewServiceHandler interface {
+	// A completed turn's two checkpoints, independent of today's working tree.
+	GetTurnChanges(context.Context, *v1.GetTurnChangesRequest) (*v1.GetTurnChangesResponse, error)
 	GetReview(context.Context, *v1.GetReviewRequest) (*v1.GetReviewResponse, error)
 	// Both texts of one file, for an editor to show as a diff.
 	GetReviewFile(context.Context, *v1.GetReviewFileRequest) (*v1.GetReviewFileResponse, error)
@@ -132,6 +146,7 @@ type ReviewServiceHandler interface {
 func RegisterReviewServiceHandler(server *connect.Server, svc ReviewServiceHandler) {
 	adapter := reviewServiceHandler{svc: svc}
 	server.Register(
+		connect.Method{Spec: reviewServiceGetTurnChangesSpec(), Handler: adapter.getTurnChanges},
 		connect.Method{Spec: reviewServiceGetReviewSpec(), Handler: adapter.getReview},
 		connect.Method{Spec: reviewServiceGetReviewFileSpec(), Handler: adapter.getReviewFile},
 		connect.Method{Spec: reviewServiceAcceptFilesSpec(), Handler: adapter.acceptFiles},
@@ -143,6 +158,10 @@ func RegisterReviewServiceHandler(server *connect.Server, svc ReviewServiceHandl
 
 // UnimplementedReviewServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedReviewServiceHandler struct{}
+
+func (UnimplementedReviewServiceHandler) GetTurnChanges(context.Context, *v1.GetTurnChangesRequest) (*v1.GetTurnChangesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.ReviewService.GetTurnChanges is not implemented")
+}
 
 func (UnimplementedReviewServiceHandler) GetReview(context.Context, *v1.GetReviewRequest) (*v1.GetReviewResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.ReviewService.GetReview is not implemented")
@@ -170,6 +189,14 @@ func (UnimplementedReviewServiceHandler) ResetReview(context.Context, *v1.ResetR
 
 type reviewServiceClient struct {
 	client *connect.Client
+}
+
+func (c *reviewServiceClient) GetTurnChanges(ctx context.Context, req *v1.GetTurnChangesRequest) (*v1.GetTurnChangesResponse, error) {
+	var res v1.GetTurnChangesResponse
+	if err := c.client.CallUnary(ctx, reviewServiceGetTurnChangesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
 }
 
 func (c *reviewServiceClient) GetReview(ctx context.Context, req *v1.GetReviewRequest) (*v1.GetReviewResponse, error) {
@@ -221,6 +248,18 @@ func (c *reviewServiceClient) ResetReview(ctx context.Context, req *v1.ResetRevi
 }
 
 type reviewServiceHandler struct{ svc ReviewServiceHandler }
+
+func (h reviewServiceHandler) getTurnChanges(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetTurnChangesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetTurnChanges(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
 
 func (h reviewServiceHandler) getReview(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
 	var req v1.GetReviewRequest

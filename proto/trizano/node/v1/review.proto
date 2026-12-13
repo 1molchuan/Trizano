@@ -17,6 +17,8 @@ option java_multiple_files = true;
 // baseline and leaves the disk and git's index alone; rejecting writes the
 // baseline back to the disk.
 service ReviewService {
+  // A completed turn's two checkpoints, independent of today's working tree.
+  rpc GetTurnChanges(GetTurnChangesRequest) returns (GetTurnChangesResponse);
   rpc GetReview(GetReviewRequest) returns (GetReviewResponse);
   // Both texts of one file, for an editor to show as a diff.
   rpc GetReviewFile(GetReviewFileRequest) returns (GetReviewFileResponse);
@@ -128,8 +130,23 @@ message SetReviewBaseResponse {
 
 message ResetReviewRequest {
   string workspace = 1;
+  optional uint64 expected_rev = 2;
 }
 
 message ResetReviewResponse {
   Review review = 1;
+}
+
+message GetTurnChangesRequest {
+  string session = 1;
+  string turn = 2;
+  // Empty lists the changed files. A path requests its two versions.
+  string path = 3;
+}
+
+message GetTurnChangesResponse {
+  repeated ReviewFile files = 1;
+  GetReviewFileResponse file = 2;
+  // Set when the turn is incomplete or its snapshots are unavailable.
+  string unavailable_reason = 3;
 }

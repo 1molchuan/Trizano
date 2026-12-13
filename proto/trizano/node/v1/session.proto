@@ -147,6 +147,24 @@ message Session {
   // Last human message sent to the agent, including steering and drained
   // queued messages. When absent, sort by create_time.
   google.protobuf.Timestamp last_prompt_time = 34;
+  // Last delivery transition, with a stable id across queue and steer.
+  MessageDelivery delivery = 35;
+}
+
+message MessageDelivery {
+  string id = 1;
+  DeliveryState state = 2;
+  string error = 3;
+}
+
+enum DeliveryState {
+  DELIVERY_STATE_UNSPECIFIED = 0;
+  DELIVERY_STATE_QUEUED = 1;
+  DELIVERY_STATE_STEERED = 2;
+  DELIVERY_STATE_WAITING_RESEND = 3;
+  DELIVERY_STATE_STARTED = 4;
+  DELIVERY_STATE_FAILED = 5;
+  DELIVERY_STATE_REQUEUED = 6;
 }
 
 message DiscussionConfig {
@@ -507,6 +525,7 @@ message QueuedMessage {
 message SendMessageResponse {
   // Turn sequence started for this message, or the currently running turn_seq when queued.
   int64 turn_seq = 1;
+  MessageDelivery delivery = 2;
 }
 
 message InterruptRequest {
