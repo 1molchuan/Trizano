@@ -29,9 +29,15 @@ func ColorPreview(path, text string) ui.Element {
 }
 
 func preview(path string, text func() string, line func() Reveal, active bool) ui.Element {
+	c := ui.Current()
 	set := settings.Use()
-	// The newline that ends the last line starts no line of its own.
-	trim := func() string { return strings.TrimSuffix(text(), "\n") }
+	// Keep the final newline only when a quote can select it.
+	trim := func() string {
+		if q := line().Quote; q != nil && strings.HasSuffix(q.Quote, "\n") {
+			return text()
+		}
+		return strings.TrimSuffix(text(), "\n")
+	}
 	first := ui.Untrack(trim)
 	plain := len(first) > highlightMax
 	buf := editor.NewBuffer(first)
@@ -86,12 +92,30 @@ func preview(path string, text func() string, line func() Reveal, active bool) u
 	laid := ui.NewMemo(func() bool { return el.Size().Get().Height > 0 })
 	type ask struct {
 		Reveal
-		laid bool
+		laid    bool
+		version uint64
 	}
-	ui.Watch(func() ask { return ask{line(), laid.Get()} }, func(a, _ ask) {
-		if a.Line > 0 && a.laid {
-			reveal(min(a.Line, buf.LineCount()))
+	ui.Watch(func() ask {
+		a := ask{Reveal: line(), laid: laid.Get()}
+		if a.Quote != nil {
+			a.version = st.Version()
 		}
+		return a
+	}, func(a, prev ask) {
+		if a.Line == 0 || !a.laid {
+			return
+		}
+		n := min(a.Line, buf.LineCount())
+		if a.Quote != nil || prev.Quote != nil {
+			st.GoTo(editor.Pos{Line: n - 1})
+		}
+		if q := a.Quote; q != nil {
+			selectQuote(st, q)
+			if previewQuoteStale(q, ui.Untrack(text), st) {
+				staleNotice(c)
+			}
+		}
+		reveal(n)
 	})
 	return el
 }

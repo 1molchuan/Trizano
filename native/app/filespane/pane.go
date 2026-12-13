@@ -138,7 +138,7 @@ func (f *Files) newPane(p panes.Props) *pane {
 	pn.external = ui.NewMemo(func() bool { return IsExternal(pn.active.Get()) })
 	pn.reveal = ui.NewMemoFunc(func() editor.Reveal {
 		f := files()
-		return editor.Reveal{Line: f.Line, Nonce: f.LineNonce, Col: f.Col, End: f.EndCol}
+		return editor.Reveal{Line: f.Line, Nonce: f.LineNonce, Col: f.Col, End: f.EndCol, Quote: f.Quote}
 	}, func(a, b editor.Reveal) bool { return a == b })
 	pn.hunk = ui.NewMemo(func() int { return files().HunkNonce })
 	pn.phone = ui.NewMemo(func() bool { return pn.c.Size().Get().Width < panes.PhoneMax })
