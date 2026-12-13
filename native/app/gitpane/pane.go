@@ -15,6 +15,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/settings"
@@ -25,7 +26,7 @@ import (
 type Hooks struct {
 	// Annotate adds a note on a line of the diff to the session's
 	// annotations over its composer, as annotationsStore.add, and says so.
-	Annotate func(p panes.Props, id, snippet, note string)
+	Annotate func(p panes.Props, id, snippet, note string, loc *annotations.Location)
 	// OpenIn opens a file of the node in the editor the settings name, at a
 	// line unless 0 (openIn).
 	OpenIn func(node, path string, line int)

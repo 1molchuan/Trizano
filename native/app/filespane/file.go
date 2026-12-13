@@ -118,8 +118,9 @@ func (pn *pane) editorTab(path string, reviewing *ui.Memo[bool], preview func())
 		HasNextReviewFile: func() bool { return next() != "" },
 		Fallback:          func(bool) { preview() },
 		OnQuote: func(q editor.Quote) {
-			annotations.Add(pn.at(), fmt.Sprintf("file:%s:%d-%d", q.Path, q.StartLine, q.EndLine), q.Text, "",
-				&annotations.Location{Path: q.Path, StartLine: q.StartLine, EndLine: q.EndLine})
+			ws := pn.p.Workspace.Peek()
+			q.Node, q.Workspace, q.Root = pn.node, ws.GetName(), ws.GetPath()
+			annotations.Add(pn.at(), fmt.Sprintf("file:%s:%d-%d", q.Path, q.StartLine, q.EndLine), q.Text, q.Note, &q.Location)
 		},
 		OnNextReviewFile: func() {
 			if n := next(); n != "" {

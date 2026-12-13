@@ -26,6 +26,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/settings"
@@ -104,9 +105,8 @@ type Reveal struct{ Line, Nonce, Col, End int }
 
 // Quote is lines picked to quote, from 1, both included.
 type Quote struct {
-	Path               string
-	StartLine, EndLine int
-	Text               string
+	annotations.Location
+	Text, Note string
 }
 
 // RejectedHunk is a change rejected to tell the agent why: the lines it
