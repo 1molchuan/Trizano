@@ -355,9 +355,9 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 	}
 	installPanes(sh.files, sh.browser)
 	gitpane.Register(gitpane.Hooks{
-		Annotate: func(p panes.Props, id, snippet, note string) {
-			annotations.Add(p.Scope, id, snippet, note, nil)
-			at, _, _ := strings.Cut(snippet, "\n")
+		Annotate: func(p panes.Props, id, snippet, note string, loc *annotations.Location) {
+			annotations.Add(p.Scope, id, snippet, note, loc)
+			at := annotations.FormatLocation(loc)
 			toast.Show(c, toast.Toast{Title: "已加入批注栏", Description: at, Tone: toast.Success, Duration: 2 * time.Second})
 		},
 		OpenIn: func(node, path string, line int) { session.OpenFile(c, node, path, line, false) },

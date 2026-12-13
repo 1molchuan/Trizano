@@ -32,10 +32,6 @@ type GrepOptions struct {
 	WholeWord     bool
 	IncludeGlob   string
 	ExcludeGlob   string
-	// Accept filters paths before reading files. FirstPerFile counts only
-	// the first match in each file against MaxMatches.
-	Accept       func(path string) bool
-	FirstPerFile bool
 	// MaxMatches is 500 when 0.
 	MaxMatches int
 	// MaxFileBytes is how large a file may be to be searched, MaxText when 0.
@@ -80,8 +76,7 @@ func (x *Index) StreamContent(ctx context.Context, dir string, opts GrepOptions,
 	}
 
 	targets, err := x.textPaths(ctx, dir, func(path string) bool {
-		return (opts.Accept == nil || opts.Accept(path)) &&
-			(len(includes) == 0 || includes.Match(path)) &&
+		return (len(includes) == 0 || includes.Match(path)) &&
 			(len(excludes) == 0 || !excludes.Match(path))
 	})
 	if err != nil {
@@ -98,10 +93,6 @@ func (x *Index) StreamContent(ctx context.Context, dir string, opts GrepOptions,
 	defer root.Close()
 
 	maxMatches := cmp.Or(opts.MaxMatches, 500)
-	perFile := maxMatches + 1
-	if opts.FirstPerFile {
-		perFile = 1
-	}
 	maxFile := cmp.Or(opts.MaxFileBytes, MaxText)
 	workers := min(runtime.GOMAXPROCS(0), len(targets))
 	type job struct {
@@ -126,10 +117,7 @@ func (x *Index) StreamContent(ctx context.Context, dir string, opts GrepOptions,
 			for j := range jobs {
 				var group *nodev1.ContentMatchGroup
 				if data, ok := readTextFile(root, j.rel, &buf, maxFile); ok {
-					if matches, _ := scanner.Scan(data, perFile); len(matches) > 0 {
-						if opts.FirstPerFile {
-							matches[0].Ranges = matches[0].Ranges[:1]
-						}
+					if matches, _ := scanner.Scan(data, maxMatches+1); len(matches) > 0 {
 						group = &nodev1.ContentMatchGroup{Path: j.rel, Matches: matches}
 					}
 				}
