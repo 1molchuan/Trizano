@@ -10,12 +10,12 @@ Make sure `go`, `pnpm`, `buf`, `protoc-gen-go`, and `protoc-gen-connect-go` are 
 
 | Tool / Runtime | Requirement | Source of Truth | Purpose |
 |---|---|---|---|
-| Go | `1.27.4` | `server/go.mod`, `desktop-go/go.mod` | Build Hub, Node, and MyGo desktop app |
+| Go | `1.27.4` | `server/go.mod`, `native/go.mod`, `desktop-go/go.mod` | Build Hub, Node, the native client, and the MyGo desktop app |
 | Node.js | 24 | `.github/workflows/desktop*.yml` | Web build, typecheck, and vitest |
 | pnpm | `12.23.0` | Root `package.json` (`packageManager`) | Manage `web` and `packages/*` workspace dependencies (`pnpm-workspace.yaml`) |
 | `buf` & Go protoc plugins | buf v2, `protoc-gen-go`, `protoc-gen-connect-go` | `buf.yaml`, `buf.gen.yaml` | Lint and generate Go / TS contract code from `proto/` (the TS plugin `@bufbuild/protoc-gen-es` installs via `pnpm install`) |
 | JDK & Android SDK (optional) | JDK 17, Android `compileSdk 36` | `android/app/build.gradle.kts` | Build and test the Android client (set `ANDROID_HOME` or `android/local.properties`) |
-| Desktop packaging tools (optional) | `nsis` on Linux (Windows installer); `hdiutil` on macOS (`.dmg`) | `.github/workflows/desktop-go.yml`, `desktop.yml` | Package local desktop installers |
+| Desktop packaging tools (optional) | `nsis` on Linux (Windows installer); `hdiutil` on macOS (`.dmg`); GTK 4.14 on Linux only to run the desktop app, not to build it | `.github/workflows/desktop-go.yml`, `desktop.yml` | Package local desktop installers |
 
 After cloning the repository, install frontend workspace dependencies first:
 
@@ -38,7 +38,9 @@ Common build, development, and test workflows are consolidated in the root `Make
 | `make test` | Runs `go vet ./...`, `GOOS=windows go vet ./...`, and `TRIZANO_TEST_SSHD=1 go test -race ./...` in `server/`, followed by `pnpm --filter @trizano/web typecheck` |
 | `make dev` | Runs `dist`, builds host `bin/trizano-h3`, and starts `trizano-carbon` on `127.0.0.1:47900` with `--origin http://localhost:5733` |
 | `make dev-web` | Starts the Vite dev server on `127.0.0.1:5733`, proxying `/trizano.hub.v1.` and `/nodes/` to the Hub; pair with `make dev` in a second terminal |
-| `make desktop-go` | Runs `web`, then invokes `desktop-go/scripts/build.sh` to package the MyGo desktop app; pass `DESKTOP_PLATFORM=linux/amd64,windows/amd64` to cross-package |
+| `make native-web` | Runs `web`, then builds the native client for browsers (WebAssembly) into `server/hub/webui/dist/native/`, which a hub built with `embedweb` serves at `/native/` |
+| `make native-embeds` | Puts mermaid and the Word-preview libraries (copied from `web/node_modules`) where the desktop program embeds them, without building the WebAssembly; `native-web` does it too |
+| `make desktop-go` | Runs `native-web`, then invokes `desktop-go/scripts/build.sh` to package the MyGo desktop app (its in-process Hub embeds both web clients); pass `DESKTOP_PLATFORM=linux/amd64,windows/amd64` to cross-package |
 | `make android` | Runs `./gradlew :app:assembleRelease` in `android/` to produce an R8-shrunk Release APK |
 | `make android-test` | Runs `build`, then executes `./gradlew :app:testDebugUnitTest` (including `HubContractTest` driving the real `bin/trizano-carbon`) |
 | `make clean` | Removes `bin`, `server/hub/webui/dist`, `desktop-go/build`, and `desktop-go/resources` |
@@ -51,7 +53,7 @@ Automated tests never invoke real external agent CLIs. Every end-to-end scenario
 
 ### Running Individual Test Suites
 
-`make test` covers server-side Go vet/race tests and Web TypeScript checks, but does not run Web `vitest` unit tests or `desktop-go` tests. Run them directly when editing those modules:
+`make test` covers server-side Go vet/race tests and Web TypeScript checks, but does not run Web `vitest` unit tests or the `native` and `desktop-go` tests. Run them directly when editing those modules:
 
 ```bash
 # Server end-to-end test through the Hub
@@ -59,6 +61,9 @@ cd server && go test -race -run TestSessionThroughHub ./hub/
 
 # Single driver package test
 cd server && go test -run TestName ./node/driver/claude/
+
+# Native client (not included in make test)
+cd native && go vet ./... && GOOS=windows go vet ./... && GOOS=js GOARCH=wasm go vet ./... && go test ./...
 
 # MyGo desktop app (not included in make test)
 cd desktop-go && go vet ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./... && go test -race ./...
@@ -181,17 +186,17 @@ Update the version files and release notes in the release commit:
 After committing the version bump, push a `v<version>` tag (for example `v0.9.1`). `.github/workflows/desktop.yml` runs three jobs in parallel; once all succeed, `publish-release` creates or updates the matching GitHub Release (`gh release upload --clobber`):
 
 - **Desktop (MyGo, via `.github/workflows/desktop-go.yml`)**:
-  - The Ubuntu runner runs three-platform `go vet` and `go test -race ./...` in `desktop-go/`, then cross-builds Linux packages (`.deb`, `.rpm`, `.tar.gz`, `install.sh`) and the Windows installer (`*-setup-*.exe`).
-  - The macOS runner builds the `darwin/arm64` `.dmg`.
+  - The Ubuntu runner installs the workspace and runs `make native-web`, runs `go vet` (host, Windows, macOS, and WebAssembly) and `go test ./...` in `native/` and three-platform `go vet` and `go test -race ./...` in `desktop-go/`, then cross-builds Linux packages (`.deb`, `.rpm`, `.tar.gz`, `install.sh`) and the Windows installer (`*-setup-*.exe`).
+  - The macOS runner runs `make native-web` and builds the `darwin/arm64` `.dmg`.
   - When `MYGO_UPDATER_PRIVATE_KEY` is configured in repository Secrets, each platform job also signs and uploads its auto-update archive (`*.tar.gz`), delta patches (`*.delta`), and manifest (`update-*.json`) to the GitHub Release; without the secret, installers are still produced without update feeds.
-  - Pushes to `main` touching `desktop-go/**` or `.github/workflows/desktop-go.yml` also trigger this workflow automatically (without creating a Release).
+  - Pushes to `main` touching `desktop-go/**`, `native/**`, or `.github/workflows/desktop-go.yml` also trigger this workflow automatically (without creating a Release).
 - **Hub tarballs (`build-hub`)**: Runs `make hub-release` on `ubuntu-latest`, producing `trizano_<version>_<os>_<arch>.tar.gz` for `linux/amd64`, `linux/arm64`, `darwin/arm64`, and `darwin/amd64` (each containing `trizano-carbon`, `trizano-h3`, and the 6-platform `dist/` directory).
 - **Android Release APK (`build-android`)**: Runs `./gradlew :app:assembleRelease` with JDK 17 on `ubuntu-latest`, outputting `trizano_<version>_android.apk`.
 
 ### 3. Signing Secrets
 
 - **Desktop Auto-Update Key (MyGo)**:
-  - Generate an Ed25519 key pair with `go run github.com/egoist/mygo/cmd/mygo@v0.11.1 keygen`.
+  - Generate an Ed25519 key pair with `go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.6 keygen`.
   - Commit the public key (`mygo-update.pub`) into `desktop-go/mygo.json` under `updates.publicKey`.
   - Store the private key (`mygo-update.key`) in GitHub repository Secret `MYGO_UPDATER_PRIVATE_KEY` (and keep an offline backup; never commit it). `.github/workflows/desktop.yml` forwards it via `secrets: inherit`.
 - **Android Signing Keystore**:

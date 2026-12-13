@@ -377,7 +377,7 @@ func (m *Manager) createDiscussion(ctx context.Context, req *nodev1.CreateSessio
 	go s.run()
 	m.publish(&nodev1.Event{Kind: &nodev1.Event_Session{Session: &nodev1.SessionChanged{Session: proto.Clone(data).(*nodev1.Session)}}})
 	if req.Text != "" || len(resolved) > 0 {
-		s.sendResolved(ctx, req.Text, resolved)
+		s.sendResolved(ctx, req.Text, resolved, promptSource(req.Parent == nil))
 	}
 	return s.snapshot(), nil
 }

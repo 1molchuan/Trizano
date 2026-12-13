@@ -1,0 +1,90 @@
+syntax = "proto3";
+
+package trizano.node.v1;
+
+option java_multiple_files = true;
+
+// FormatService formats the text of a file with a command-line formatter
+// (Prettier, gofmt, ...) that runs on the node. The commands come from the
+// node's table of presets and NodeSettings.formatters; a request only names
+// one of them, it never carries a command.
+//
+// The text formatted is the one in the request, an editor's buffer that may
+// not be saved. The node reads nothing from the file and writes nothing: the
+// client puts the result in its buffer.
+//
+// Which formatter serves a file: NodeSettings.format_default names one by the
+// file's name, else its extension (lowercase, with the dot), else its
+// language id; "off" turns formatting off for the key, and "lsp" asks for the
+// language server, which this service does not offer yet. With no entry the
+// enabled formatters that list the file's name, extension or language are the
+// candidates: one is used, and among several the only one installed is.
+// Otherwise the file is ambiguous and the client picks one by name.
+service FormatService {
+  // Formats the text of a file.
+  //
+  // NOT_FOUND: no formatter applies to the file (none lists it, or the
+  // settings turn formatting off for it); nothing is wrong, there is just
+  // nothing to do. FAILED_PRECONDITION: one applies but cannot run: its
+  // program is not installed, the file is ambiguous, or the settings ask for
+  // the language server. ABORTED: the formatter failed; the message ends with
+  // the last lines of its stderr. DEADLINE_EXCEEDED: it ran over 10 seconds.
+  rpc FormatFile(FormatFileRequest) returns (FormatFileResponse);
+  // The formatters that can format a file, and which one FormatFile uses
+  // when no formatter is named.
+  rpc ListFormatters(ListFormattersRequest) returns (ListFormattersResponse);
+}
+
+message FormatFileRequest {
+  string workspace = 1;
+  // Relative to the workspace, with slashes, or absolute inside it. The
+  // formatter runs in the workspace's directory and is told this file's path
+  // (${file}), which need not exist.
+  string path = 2;
+  // The UTF-8 text to format.
+  string text = 3;
+  // The editor's tab size, at least 1, and whether it indents with spaces:
+  // ${tabSize} and ${insertSpaces} of a formatter's command.
+  int32 tab_size = 4;
+  bool insert_spaces = 5;
+  // The name of an enabled formatter of the node (FormatterInfo.name). Empty
+  // chooses by the rules above.
+  string formatter = 6;
+}
+
+message FormatFileResponse {
+  // The formatted text, with LF line endings whatever the formatter wrote.
+  string text = 1;
+  // The name of the formatter that ran.
+  string formatter = 2;
+}
+
+message ListFormattersRequest {
+  string workspace = 1;
+  string path = 2;
+}
+
+message ListFormattersResponse {
+  // The enabled formatters that list the file, with the one the settings'
+  // format_default names for it, by name.
+  repeated FormatterInfo formatters = 1;
+  // The format_default key that makes a formatter the default of files like
+  // this one: its extension, or its name when it has none.
+  string default_key = 2;
+  // What format_default says for the file, "" when it has no entry: a
+  // formatter's name, "lsp" or "off".
+  string configured = 3;
+}
+
+message FormatterInfo {
+  // What a request names, and the settings' key.
+  string name = 1;
+  // What to show: the tool's name for a preset, else the name.
+  string title = 2;
+  // The program the command runs, for "not found" messages.
+  string program = 3;
+  // The program was found.
+  bool installed = 4;
+  // FormatFile uses it when no formatter is named.
+  bool selected = 5;
+}

@@ -1,0 +1,17 @@
+[Unit]
+Description=Demo app
+After=network.target
+
+[Service]
+Type=simple
+User=app
+Environment=NODE_ENV=production "PORT=8080"
+ExecStart=-/usr/local/bin/app --config /etc/app.toml
+Restart=on-failure
+RestartSec=5s
+LimitNOFILE=65536
+PrivateTmp=true
+# Run as a system service.
+
+[Install]
+WantedBy=multi-user.target

@@ -17,6 +17,8 @@ import (
 	"github.com/1molchuan/trizano/server/node/driver/claude"
 	"github.com/1molchuan/trizano/server/node/driver/codex"
 	"github.com/1molchuan/trizano/server/node/driver/pi"
+	"github.com/1molchuan/trizano/server/node/format"
+	"github.com/1molchuan/trizano/server/node/lsp"
 	"github.com/1molchuan/trizano/server/node/session"
 )
 
@@ -56,6 +58,18 @@ func customDriver(layout Layout, c *nodev1.CustomAgent, command string) driver.D
 func validateSettings(builtin map[string]factory, next *nodev1.NodeSettings) (map[string]*nodev1.CustomAgent, error) {
 	if _, ok := nodev1.AgentPoolScope_name[int32(next.AgentPoolScope)]; !ok {
 		return nil, connect.Errorf(connect.CodeInvalidArgument, "无效的进程合用范围 %d", next.AgentPoolScope)
+	}
+	if next.GetDiscardBackupDays() < 0 {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "丢弃备份保留天数不能是负数：%d", next.GetDiscardBackupDays())
+	}
+	if err := lsp.ValidateSettings(next); err != nil {
+		return nil, err
+	}
+	if err := format.ValidateSettings(next); err != nil {
+		return nil, err
+	}
+	if d := next.TrashRetentionDays; d != nil && *d < 1 {
+		return nil, connect.Errorf(connect.CodeInvalidArgument, "回收区保留天数至少为 1：%d", *d)
 	}
 	customByID := make(map[string]*nodev1.CustomAgent, len(next.CustomAgents))
 	for _, c := range next.CustomAgents {
@@ -122,10 +136,14 @@ func (n *Node) UpdateSettings(ctx context.Context, next *nodev1.NodeSettings) (*
 	}
 	n.settings.mu.Lock()
 	defer n.settings.mu.Unlock()
+	prev := n.settings.current
+	// A client that does not know the field leaves what it was.
+	if next.DiscardBackupDays == nil {
+		next.DiscardBackupDays = prev.DiscardBackupDays
+	}
 	if err := n.store.PutNodeSettings(next); err != nil {
 		return nil, err
 	}
-	prev := n.settings.current
 	n.settings.current = next
 
 	prevCustom := make(map[string]*nodev1.CustomAgent, len(prev.CustomAgents))

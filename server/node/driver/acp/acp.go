@@ -786,51 +786,49 @@ func (c *conn) openSession(ctx context.Context, init initializeResult) error {
 	var raw json.RawMessage
 	var err error
 	var boundResume bool
+	method := ""
+	if init.AgentCapabilities.SessionCapabilities.Resume != nil {
+		method = "session/resume"
+	} else if init.AgentCapabilities.LoadSession {
+		method = "session/load"
+	}
 	switch {
-	case c.spec.Resume != "" && init.AgentCapabilities.SessionCapabilities.Resume != nil:
-		if c.host != nil {
-			c.host.bindSession(c.spec.Resume, c)
-			boundResume = true
-		}
-		raw, err = c.peer.CallContext(ctx, "session/resume", loadParams)
-		if err != nil {
-			if boundResume {
-				c.host.unbindSession(c.spec.Resume, c)
-				boundResume = false
-			}
-			slog.Warn("acp session/resume failed, falling back to session/new", "agent", c.agent.ID, "err", err)
-			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "无法恢复之前的对话，已开始新的对话："+err.Error()))
-			raw, err = c.callNewSession(ctx, newParams)
-		} else {
-			setup.SessionID = c.spec.Resume
-			c.resumed = true
-		}
-	case c.spec.Resume != "" && init.AgentCapabilities.LoadSession:
-		if c.host != nil {
-			c.host.bindSession(c.spec.Resume, c)
-			boundResume = true
-		}
-		c.loading.Store(true)
-		raw, err = c.peer.CallContext(ctx, "session/load", loadParams)
-		c.syncInput()
-		c.loading.Store(false)
-		if err != nil {
-			if boundResume {
-				c.host.unbindSession(c.spec.Resume, c)
-				boundResume = false
-			}
-			slog.Warn("acp session/load failed, falling back to session/new", "agent", c.agent.ID, "err", err)
-			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "无法恢复之前的对话，已开始新的对话："+err.Error()))
-			raw, err = c.callNewSession(ctx, newParams)
-		} else {
-			setup.SessionID = c.spec.Resume
-			c.resumed = true
-		}
-	default:
-		if c.spec.Resume != "" {
-			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "这个智能体不能恢复之前的对话，已开始新的对话"))
-		}
+	case c.spec.Resume == "":
 		raw, err = c.callNewSession(ctx, newParams)
+	case method == "":
+		if c.agent.ID == "hermes" {
+			return fmt.Errorf("此 Hermes 运行时不支持恢复会话，请在终端使用 hermes --resume %s 续聊", c.spec.Resume)
+		}
+		c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "这个智能体不能恢复之前的对话，已开始新的对话"))
+		raw, err = c.callNewSession(ctx, newParams)
+	default:
+		if c.host != nil {
+			c.host.bindSession(c.spec.Resume, c)
+			boundResume = true
+		}
+		// Hermes also replays history on session/resume.
+		replays := method == "session/load" || c.agent.ID == "hermes"
+		c.loading.Store(replays)
+		raw, err = c.peer.CallContext(ctx, method, loadParams)
+		if replays {
+			c.syncInput()
+			c.loading.Store(false)
+		}
+		if err != nil {
+			if boundResume {
+				c.host.unbindSession(c.spec.Resume, c)
+				boundResume = false
+			}
+			if c.agent.ID == "hermes" {
+				return fmt.Errorf("无法恢复 Hermes 会话，请在终端使用 hermes --resume %s 续聊：%w", c.spec.Resume, err)
+			}
+			slog.Warn("acp "+method+" failed, falling back to session/new", "agent", c.agent.ID, "err", err)
+			c.emitItem(notice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, "无法恢复之前的对话，已开始新的对话："+err.Error()))
+			raw, err = c.callNewSession(ctx, newParams)
+		} else {
+			setup.SessionID = c.spec.Resume
+			c.resumed = true
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("open session: %w", err)

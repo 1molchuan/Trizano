@@ -103,7 +103,7 @@ Web 与安卓各自实现了一套同构的状态同步器，核心状态机和 
 | 事件流主循环、游标管理、三级重拉、时间线拉取 | `web/src/state/sync.ts` | `android/app/src/main/kotlin/top/onemolchuan/code/state/Store.kt` |
 | `ItemsChanged` / `ItemDelta` 的 `rev` 校验与增量合并、`newerSession` 比较 | `web/src/state/timeline.ts` | `android/app/src/main/kotlin/top/onemolchuan/code/state/Timeline.kt` |
 | 全局状态容器与派生视图 | `web/src/state/store.ts`（zustand + `oncePerTask`） | `android/app/src/main/kotlin/top/onemolchuan/code/state/Store.kt`（`MutableStateFlow`） |
-| 多入口故障切换与 `Hello` 竞速 | 桌面端代理在 `desktop-go/internal/proxy/upstream.go` 处理；浏览器单入口 | `android/app/src/main/kotlin/top/onemolchuan/code/state/Failover.kt` 与 `net/Hub.kt` |
+| 多入口故障切换与 `Hello` 竞速 | 桌面端由原生客户端的连接层处理（`native/client/group_other.go`）；浏览器单入口 | `android/app/src/main/kotlin/top/onemolchuan/code/state/Failover.kt` 与 `net/Hub.kt` |
 | 单元测试 | `web/src/state/sync.test.ts`、`sync.nodes.test.ts`、`sync.isolation.test.ts`、`timeline.test.ts` | `android/app/src/test/kotlin/top/onemolchuan/code/TimelineTest.kt`、`FailoverTest.kt`、`HubContractTest.kt` |
 
 两份实现按端侧形态存在少量合理差异：

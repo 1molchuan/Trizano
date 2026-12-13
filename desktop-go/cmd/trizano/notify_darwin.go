@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"runtime"
 	"sync"
 
@@ -11,8 +12,14 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/egoist/mygo"
 
-	"github.com/1molchuan/trizano/desktop-go/internal/desktop"
+	"github.com/1molchuan/trizano/native/app/notify"
 )
+
+// The client asks the system for what it may show, and to be allowed to show it.
+func init() {
+	notify.SystemPermission = querySystemPermission
+	notify.RequestSystemPermission = func(done func(string)) { go func() { done(requestSystemPermission()) }() }
+}
 
 const (
 	unAuthStatusNotDetermined = 0
@@ -70,14 +77,14 @@ func withAutoreleasePool(fn func()) {
 	fn()
 }
 
-func mapAuthorizationStatus(status int) desktop.NotificationPermission {
+func mapAuthorizationStatus(status int) string {
 	switch status {
 	case unAuthStatusAuthorized, unAuthStatusProvisional, unAuthStatusEphemeral:
-		return desktop.PermissionGranted
+		return "granted"
 	case unAuthStatusDenied:
-		return desktop.PermissionDenied
+		return "denied"
 	default:
-		return desktop.PermissionDefault
+		return "default"
 	}
 }
 
@@ -89,12 +96,14 @@ func nsErrorMessage(nsErr objc.ID) string {
 	return objc.Send[string](desc, selUTF8String)
 }
 
-func queryNotificationPermission() (desktop.NotificationPermission, error) {
+// querySystemPermission is what the system lets this app show: "granted",
+// "denied" or "default" while it has not been asked.
+func querySystemPermission() string {
 	if !mygo.NotificationsSupported() {
-		return desktop.PermissionDenied, nil
+		return "denied"
 	}
 	initUserNotifications()
-	ch := make(chan desktop.NotificationPermission, 1)
+	ch := make(chan string, 1)
 	withAutoreleasePool(func() {
 		center := objc.ID(objc.GetClass("UNUserNotificationCenter")).Send(selCurrentNotificationCenter)
 		blk := objc.NewBlock(func(_ objc.Block, settings objc.ID) {
@@ -103,37 +112,35 @@ func queryNotificationPermission() (desktop.NotificationPermission, error) {
 		center.Send(selGetNotificationSettings, blk)
 		blk.Release()
 	})
-	return <-ch, nil
+	return <-ch
 }
 
-func requestNotificationPermission() (desktop.NotificationPermission, error) {
+// requestSystemPermission asks the person to allow notifications and waits for
+// the answer, which is "denied" too when the system could not ask.
+func requestSystemPermission() string {
 	if !mygo.NotificationsSupported() {
-		return desktop.PermissionDenied, nil
+		return "denied"
 	}
 	initUserNotifications()
-	type result struct {
-		perm desktop.NotificationPermission
-		err  error
-	}
-	ch := make(chan result, 1)
+	ch := make(chan string, 1)
 	withAutoreleasePool(func() {
 		center := objc.ID(objc.GetClass("UNUserNotificationCenter")).Send(selCurrentNotificationCenter)
 		blk := objc.NewBlock(func(_ objc.Block, granted bool, nsErr objc.ID) {
 			if nsErr != 0 {
 				var msg string
 				withAutoreleasePool(func() { msg = nsErrorMessage(nsErr) })
-				ch <- result{err: fmt.Errorf("请求通知权限失败：%s", msg)}
+				log.Printf("请求通知权限失败：%s", msg)
+				ch <- "denied"
 				return
 			}
 			if granted {
-				ch <- result{perm: desktop.PermissionGranted}
+				ch <- "granted"
 			} else {
-				ch <- result{perm: desktop.PermissionDenied}
+				ch <- "denied"
 			}
 		})
 		center.Send(selRequestAuthorization, unAuthOptions, blk)
 		blk.Release()
 	})
-	r := <-ch
-	return r.perm, r.err
+	return <-ch
 }

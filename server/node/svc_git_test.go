@@ -386,3 +386,41 @@ func TestCreateSessionWorktreePathAndReadExternalFile(t *testing.T) {
 		t.Errorf("ReadExternal .env in linked worktree: %v, want PermissionDenied", err)
 	}
 }
+
+func TestPullBranchRefusesWhileSessionRuns(t *testing.T) {
+	ctx := t.Context()
+	n := openGitTestNode(t)
+	gsvc := gitService{n: n}
+	ssvc := sessionService{n: n}
+
+	base := t.TempDir()
+	bare := filepath.Join(base, "remote.git")
+	repoDir := initGitRepo(t, filepath.Join(base, "repo"))
+	runGit(t, repoDir, "init", "-q", "--bare", "-b", "main", bare)
+	runGit(t, repoDir, "remote", "add", "origin", bare)
+	runGit(t, repoDir, "push", "-q", "-u", "origin", "main")
+	ws, err := n.workspaces.create(repoDir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := ssvc.CreateSession(ctx, &nodev1.CreateSessionRequest{Workspace: ws.Name, Agent: "hold", Text: "run"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitSessionState(t, n, created.Session.Name, nodev1.SessionState_SESSION_STATE_RUNNING)
+
+	if _, err := gsvc.PullBranch(ctx, &nodev1.PullBranchRequest{Workspace: ws.Name}); connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "会话正在工作") {
+		t.Fatalf("PullBranch while a session runs: %v", err)
+	}
+	// A fetch moves no file of the work tree, so it goes on.
+	if _, err := gsvc.FetchRemote(ctx, &nodev1.FetchRemoteRequest{Workspace: ws.Name}); err != nil {
+		t.Fatalf("FetchRemote while a session runs: %v", err)
+	}
+	if _, err := ssvc.Interrupt(ctx, &nodev1.InterruptRequest{Session: created.Session.Name}); err != nil {
+		t.Fatal(err)
+	}
+	waitSessionState(t, n, created.Session.Name, nodev1.SessionState_SESSION_STATE_IDLE)
+	if _, err := gsvc.PullBranch(ctx, &nodev1.PullBranchRequest{Workspace: ws.Name}); err != nil {
+		t.Fatalf("PullBranch once it ends: %v", err)
+	}
+}

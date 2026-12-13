@@ -102,7 +102,7 @@ Trizano 直接调用各台机器上已经装好、登好账号的命令行工具
 | 客户端 | 平台与安装包 | 登录与容灾 | 特点 |
 |---|---|---|---|
 | **Web（浏览器）** | 现代浏览器（Chrome 132+、Safari 18.4+ 等） | WebAuthn passkey（绑定单域名） | 零安装，完整工作台（时间线、tmux 终端、审阅、IDE、最多 4 分屏、机器监控、用量统计），支持远端无头 Chromium 预览 |
-| **桌面端（MyGo）** | macOS Apple Silicon（`trizano-<ver>-arm64.dmg`）<br />Windows x64（`trizano-setup-<ver>-amd64.exe`）<br />Linux x64（`.deb`、`.rpm`、`.tar.gz` + `install.sh`） | 本机 P-256 设备密钥 + 多入口自动切换 | 完整工作台，内置**本机独立端点**（进程内跑 Hub + 本机节点，开箱即用），支持系统托盘、原生通知和本地端口转发预览 |
+| **桌面端（MyGo）** | macOS 13 及以上 Apple Silicon（`trizano-<ver>-arm64.dmg`）<br />Windows 10 及以上 x64（`trizano-setup-<ver>-amd64.exe`）<br />Linux x64，需 GTK 4.14 及以上，即 Debian 13 / Ubuntu 24.04 起（`.deb`、`.rpm`、`.tar.gz` + `install.sh`） | 本机 P-256 设备密钥 + 多入口自动切换 | 完整工作台，内置**本机独立端点**（进程内跑 Hub + 本机节点，开箱即用），支持系统托盘、原生通知和本地端口转发预览；界面由 MyGo 自己绘制（不起 WebView），与 Hub 在 `/native/` 提供给浏览器的是同一份代码 |
 | **Android** | Android 12+ / API 31+（`trizano_<ver>_android.apk`，无 GMS） | 指纹硬件密钥 + 多入口自动切换 | 前台服务后台推送、**通知栏直接批准/拒绝**、发消息/排队/插话、编辑与撤回消息、讨论室、分叉与导入、只读看文件与 Diff、触控页面批注、机器与用量监控 |
 
 ## 架构一览
@@ -152,7 +152,8 @@ Trizano 直接调用各台机器上已经装好、登好账号的命令行工具
 | `server/` | Go 后端：Hub（`cmd/trizano-carbon`、`hub/`）、节点（`cmd/trizano-h3`、`node/`）、智能体驱动（`node/driver/`） |
 | `web/` | Web 客户端（React 19 + Vite + Tailwind v4），fork 自 t3code `v0.0.22` |
 | `android/` | Kotlin + Jetpack Compose 原生安卓客户端 |
-| `desktop-go/` | 桌面端（MyGo），内嵌同一份网页，支持进程内跑 Hub |
+| `native/` | 原生客户端的界面与连接层（MyGo 1.0）；桌面窗口和 `/native/` 的浏览器版是同一份代码 |
+| `desktop-go/` | 桌面端外壳（MyGo）：窗口、托盘、通知、自动更新，支持进程内跑 Hub |
 | `deploy/` | Hub 与节点的 `launchd` / `systemd` 常驻服务模板 |
 | `docs/` | Wiki 源文件（`docs/wiki/`）、图片资产（`docs/assets/`）和设计文档 |
 
@@ -165,10 +166,10 @@ pnpm install
 make test       # go vet（含 GOOS=windows）、go test -race、web 类型检查
 make dev        # 终端一：Hub 监听 127.0.0.1:47900 并拉起本机节点
 make dev-web    # 终端二：Vite 监听 localhost:5733，把 API 代理给 Hub
-make build      # 内嵌网页的 Hub、本机节点和 6 个平台的节点分发包，输出到 bin/
+make build      # 内嵌网页和原生浏览器版的 Hub、本机节点和 6 个平台的节点分发包，输出到 bin/
 ```
 
-测试不调用真实智能体，用的是 `server/hub/testdata/` 里的假 CLI。改契约只改 `proto/`，再跑 `make gen` 并提交生成的代码，不要手改。更多见 [开发指南](https://github.com/1molchuan/Trizano/wiki/Development-zh)。
+测试不调用真实智能体，用的是 `server/hub/testdata/` 里的假 CLI。`native/` 和 `desktop-go/` 两个模块各有自己的 `go vet` 与 `go test`（见开发指南），`make desktop-go` 出桌面安装包。改契约只改 `proto/`，再跑 `make gen` 并提交生成的代码，不要手改。更多见 [开发指南](https://github.com/1molchuan/Trizano/wiki/Development-zh)。
 
 </details>
 

@@ -1,0 +1,55 @@
+package model
+
+import (
+	"cmp"
+	"slices"
+
+	"github.com/1molchuan/trizano/native/app/settings"
+	"github.com/1molchuan/trizano/native/state"
+)
+
+// HeldOrder stores top-level ranks before folding and truncation. Only ordering
+// and group membership use the snapshot. The tree and rows always use live
+// data. Children are always in creation order, so they need no hold.
+type HeldOrder map[state.SessionKey]position
+
+type position struct {
+	rank     int
+	activity int64
+	status   StatusCat
+}
+
+func HoldOrder(nodes []NodeData, sort settings.SessionSort, unread func(Placed) bool) HeldOrder {
+	all := ByKey(nodes)
+	order := make(HeldOrder, len(all))
+	var list []Placed
+	for _, n := range nodes {
+		list = append(list, n.Sessions...)
+	}
+	for i, p := range SortPlaced(list, sort) {
+		order[p.S.Key] = position{rank: i, activity: ms(p.Info.GetUpdateTime()), status: StatusOf(p, all, unread)}
+	}
+	return order
+}
+
+func (order HeldOrder) apply(list []Placed) {
+	if order == nil {
+		return
+	}
+	slices.SortStableFunc(list, func(a, b Placed) int {
+		x, oldA := order[a.S.Key]
+		y, oldB := order[b.S.Key]
+		switch {
+		case !oldA && !oldB:
+			return cmp.Compare(ms(b.Info.GetCreateTime()), ms(a.Info.GetCreateTime()))
+		case !oldA:
+			return -1
+		case !oldB:
+			return 1
+		default:
+			return cmp.Compare(x.rank, y.rank)
+		}
+	})
+}
+
+func (v *View) SetOrder(order HeldOrder) { v.order.Set(order) }

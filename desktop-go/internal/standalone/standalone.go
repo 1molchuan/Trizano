@@ -306,8 +306,7 @@ func (m *Manager) RunningTurns(ctx context.Context) int {
 		},
 	}
 	defer tr.CloseIdleConnections()
-	client := connect.NewClient(connecthttp.NewTransport(&http.Client{Transport: tr}, "http://node"))
-	res, err := nodev1connect.NewSessionServiceClient(client).ListSessions(ctx, &nodev1.ListSessionsRequest{})
+	res, err := nodev1connect.NewSessionServiceClient(nodes.NewClient(tr)).ListSessions(ctx, &nodev1.ListSessionsRequest{})
 	if err != nil {
 		return 0
 	}

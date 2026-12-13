@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>转发页面</title>
+    <style>
+      /* The browser pane's forwarded page (ForwardSurface): the node's server in a frame, which the program sizes. */
+      html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+      #page { display: block; width: 100%; height: 100%; border: 0; background: #fff; transform-origin: top left; }
+    </style>
+  </head>
+  <body>
+    <iframe id="page"></iframe>
+    <script>
+      // ?src= is the address to show, a 127.0.0.1 port the program forwards, and ?tab= tells the program which tab this is.
+      const params = new URLSearchParams(location.search);
+      const tab = params.get("tab");
+      const page = document.getElementById("page");
+      page.src = params.get("src");
+
+      // The program sizes the page as the preset says, shown scaled to fit its box (view).
+      window.view = (width, height, scale) => {
+        page.style.width = width + "px";
+        page.style.height = height + "px";
+        page.style.transform = scale < 1 ? `scale(${scale})` : "";
+      };
+
+      // What the program asks of the page goes to the bridge script the node put in it (back, forward, reload, location, hit, region).
+      window.toPage = (message) => page.contentWindow.postMessage(message, "*");
+      page.addEventListener("load", () => window.toPage({ trizano: 1, op: "location" }));
+
+      // What the bridge tells (the page's address and history, the answers) goes to the program.
+      window.addEventListener("message", (e) => {
+        const data = e.data;
+        if (e.source !== page.contentWindow || !data || typeof data !== "object" || data.trizano !== 1) return;
+        window.mygo.call("Forward.Message", tab, JSON.stringify(data));
+      });
+    </script>
+  </body>
+</html>

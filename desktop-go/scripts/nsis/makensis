@@ -7,7 +7,7 @@ set -euo pipefail
 # running copy of the app through WMI, says what it does on the details page
 # and gives up after a while: nsExec waits forever by default, and a stuck
 # PowerShell left the install page at a few percent with an empty log.
-# Each pattern must match as often as mygo v0.11.1 writes it (once for the
+# Each pattern must match as often as mygo v1.0.0-beta.10 writes it (once for the
 # installer, once for the uninstaller), so a mygo upgrade that changes the
 # script fails the build here instead of shipping an unpatched installer.
 # exec.LookPath on Windows ignores this extensionless script, so it only

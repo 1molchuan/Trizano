@@ -7,6 +7,7 @@ import { ArchiveIcon, ArchiveRestoreIcon, ChevronRightIcon, GitBranchIcon, Spark
 import {
   cloneElement,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -21,9 +22,9 @@ import type { Session } from "@trizano/proto/node/v1/session";
 
 import { AgentIcon } from "~/components/AgentIcon";
 import { STATUS, StatusDot, useSessionStatus, useTurnElapsed, type SessionStatus } from "~/components/SessionBits";
-import { SessionActionItems, renameSession, setArchived, useSessionActions } from "~/components/session/SessionActions";
+import { SessionActionItems, renameSession, requestArchive, setArchived, useSessionActions } from "~/components/session/SessionActions";
 import { Button } from "~/components/ui/button";
-import { ContextMenu, ContextMenuPopup, ContextMenuTrigger } from "~/components/ui/context-menu";
+import { ContextMenu, ContextMenuItem, ContextMenuPopup, ContextMenuTrigger } from "~/components/ui/context-menu";
 import { Hint } from "~/components/ui/hint";
 import { useSetting } from "~/lib/settings";
 import { cn, isComposing } from "~/lib/utils";
@@ -31,7 +32,7 @@ import { visibleInterval } from "~/lib/visibility";
 import { useFocusedContent } from "~/state/split";
 import { sessionIdOf, useAppStore, useNode } from "~/state/store";
 
-import { MAX_TREE_DEPTH, type ChildStats } from "./model";
+import { MAX_TREE_DEPTH, childPriority, type ChildStats } from "./model";
 
 /** Where a row's icon starts at depth 0: the sidebar's row inset, under a workspace's folder icon. */
 const INSET = 10;
@@ -94,6 +95,11 @@ export function SessionRow({
   const kids = childStats && childStats.total > 0 ? childStats : undefined;
   const toggle = kids ? onToggleChildren : undefined;
 
+  const link = useRef<HTMLAnchorElement>(null);
+  useLayoutEffect(() => {
+    if (active && !renaming) link.current!.scrollIntoView({ block: "nearest" });
+  }, [active, renaming]);
+
   // A click opens the row at once. Double clicking renames only the row that
   // was already shown when the double click began: the first click of one on
   // another row opened it, so its second click must not rename it too.
@@ -119,13 +125,15 @@ export function SessionRow({
     );
   }
 
-  const collapsedKids = toggle && !childrenOpen ? kids : undefined;
-  // What needs a hand says so in words; the rest is a dot on the mark. Shut,
-  // the children's state shows on the parent when it has none of its own.
+  const childDot = !childrenOpen && kids ? childPriority(kids) : undefined;
+  // A label describes the session itself. Its dot can still report a hidden child.
   const label = nodeOnline && status && SAID.has(status) ? status : undefined;
-  const dot = !nodeOnline || label
-    ? undefined
-    : (status ?? (collapsedKids ? (collapsedKids.waiting > 0 ? "waiting" : collapsedKids.running > 0 ? "working" : undefined) : undefined));
+  const ownDot = label ? undefined : status;
+  const dot = nodeOnline
+    ? childDot === "completed" && (ownDot === "working" || ownDot === "parentHandling")
+      ? ownDot
+      : childDot ?? ownDot
+    : undefined;
   const quiet = nodeOnline && !archived && !status && !active;
   const titleTone = !nodeOnline || archived
     ? "text-sidebar-muted-foreground"
@@ -152,7 +160,7 @@ export function SessionRow({
       <ContextMenuTrigger
         render={
           <Row
-            link={<Link to="/s/$node/$session" params={{ node: nodeId, session: id }} onClick={noteClick} />}
+            link={<Link ref={link} to="/s/$node/$session" params={{ node: nodeId, session: id }} onClick={noteClick} />}
             hint={<SessionHint nodeId={nodeId} session={session} status={status} elapsed={elapsed} childStats={childStats} />}
             active={active}
             dimmed={!nodeOnline || archived}
@@ -201,13 +209,13 @@ export function SessionRow({
             meta={
               <>
                 {awayNode && <span className="text-[11px] text-sidebar-muted-foreground/80">@{awayNode}</span>}
-                {toggle && kids && (
+                {kids && (
                   <span
                     className={cn(
                       "text-[10px] leading-4 tabular-nums",
                       childrenOpen
                         ? "px-0.5 text-sidebar-muted-foreground/70"
-                        : kids.waiting > 0
+                        : kids.waiting + kids.failed > 0
                           ? cn("rounded bg-amber-500/18 px-1 dark:bg-amber-300/18", STATUS.waiting.text)
                           : "rounded bg-sidebar-accent/70 px-1 text-sidebar-muted-foreground",
                     )}
@@ -229,7 +237,8 @@ export function SessionRow({
         }
       />
       {/* Focus stays where the menu leaves it, on the rename field. */}
-      <ContextMenuPopup className="w-52" finalFocus={false}>
+      <ContextMenuPopup className="w-66" finalFocus={false}>
+        {!archived && <ArchiveOnly nodeId={nodeId} session={session} />}
         <SessionActionItems actions={actions} />
       </ContextMenuPopup>
     </ContextMenu>
@@ -295,6 +304,8 @@ function SessionHint({
         <span className="text-muted-foreground">
           {childStats.total} 个子会话
           {childStats.waiting > 0 && ` · ${childStats.waiting} 个待处理`}
+          {childStats.failed > 0 && ` · ${childStats.failed} 个失败`}
+          {childStats.unread > 0 && ` · ${childStats.unread} 个未读`}
           {childStats.running > 0 && ` · ${childStats.running} 个运行中`}
         </span>
       )}
@@ -334,6 +345,42 @@ function Subtitle({
         </>
       )}
     </span>
+  );
+}
+
+function Rails({ depth, railEnds }: { depth: number; railEnds?: readonly boolean[] }) {
+  return (
+    <>
+      {Array.from({ length: depth }, (_, level) => (
+        <span
+          key={level}
+          aria-hidden
+          className={cn(
+            "pointer-events-none absolute top-0 w-px bg-sidebar-foreground/20 transition-colors group-hover/tree:bg-sidebar-foreground/45",
+            railEnds?.[level] ? "bottom-1.5" : "bottom-0",
+          )}
+          style={{ left: railX(level) - 0.5 }}
+        />
+      ))}
+    </>
+  );
+}
+
+export function ChildPage({ railEnds, hidden, onClick }: { railEnds: boolean[]; hidden: number; onClick: () => void }) {
+  const depth = Math.min(railEnds.length, MAX_TREE_DEPTH);
+  return (
+    <li className="relative list-none">
+      <Rails depth={depth} railEnds={railEnds} />
+      <button
+        type="button"
+        onClick={onClick}
+        style={{ paddingInlineStart: INSET + (depth + 1) * INDENT }}
+        className="flex h-8 w-full cursor-pointer items-center rounded-lg text-[13px] text-sidebar-muted-foreground/80 outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      >
+        {hidden ? `还有 ${hidden} 个子会话` : "收起"}
+        {hidden > 0 && <ChevronRightIcon className="size-3" />}
+      </button>
+    </li>
   );
 }
 
@@ -393,17 +440,7 @@ function Row({
       )}
       {...props}
     >
-      {Array.from({ length: depth }, (_, level) => (
-        <span
-          key={level}
-          aria-hidden
-          className={cn(
-            "pointer-events-none absolute top-0 w-px bg-sidebar-foreground/20 transition-colors group-hover/tree:bg-sidebar-foreground/45",
-            railEnds?.[level] ? "bottom-1.5" : "bottom-0",
-          )}
-          style={{ left: railX(level) - 0.5 }}
-        />
-      ))}
+      <Rails depth={depth} railEnds={railEnds} />
       {railDown && (
         <span
           aria-hidden
@@ -559,4 +596,16 @@ function subscribeMinute(listener: () => void) {
 
 function useMinute(): number {
   return useSyncExternalStore(subscribeMinute, () => minute);
+}
+
+// Read the complete tree only when the context menu is mounted.
+function ArchiveOnly({ nodeId, session }: { nodeId: string; session: Session }) {
+  const hasChildren = useAppStore(({ nodes }) => Object.entries(nodes).some(([id, node]) =>
+    Object.values(node.sessions).some((s) => !s.archiveTime && s.parent?.session === session.name && (s.parent.nodeId || id) === nodeId),
+  ));
+  return hasChildren ? (
+    <ContextMenuItem onClick={() => void requestArchive(nodeId, session, true)}>
+      <ArchiveIcon />只归档这个会话（子会话留着）
+    </ContextMenuItem>
+  ) : null;
 }

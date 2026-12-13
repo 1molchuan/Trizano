@@ -441,10 +441,12 @@ P1 三个包和 P5 已合并进 `feat/ide`，并在真实浏览器里过了一�
 1. **不引入 `@codingame/monaco-vscode-api` 和 `openvscode-server`。**
    实测 `@codingame/monaco-vscode-api@41.0.0`（MIT，对应 VS Code `1.148.0`）与官方 `monaco-editor@0.58.0` 互斥（必须用 `@codingame/monaco-vscode-editor-api` 别名替换，破坏现有 `monaco-core.ts` 精简入口），最小构建即 **8.75 MB raw / 2.38 MB gzip**（现状 1.16 MB gzip 的两倍以上）；`monaco-languageclient@11.0.3` 强依赖 `mvapi@^37.6.0` 等 42 个子包（129 MB `node_modules`），同样无法共存。在远端跑 Node 扩展还需在每台机器维护 150–250 MB 含 Node.js 的 `openvscode-server`，与单 Go 二进制节点冲突。重度 VS Code 扩展继续保留“在外部编辑器（Cursor/VS Code/Zed）中打开”。
 
-2. **代码智能走“节点探测式原生 LSP + 浏览器轻量 LSP 客户端 + JSON 内置 worker”。**
-   - 浏览器端仅新增 `vscode-languageserver-protocol@3.17.5` 与 `vscode-jsonrpc@8.2.1`（实测 **181 KB raw / 37.9 KB gzip**），直接挂在现有 Monaco 0.58 的 `monaco.languages.register*Provider` 上。
-   - JSON 一律走 Monaco 内置 `json.worker`（实测 **470 KB raw / 135 KB gzip**），不接 JSON LSP，不存在“无 LSP 才回退”分支；`ts.worker`（6.96 MB raw / 1.50 MB gzip 且看不到远端 `node_modules`）一律不启用。
-   - 第一版 LSP 保持极简：**一条 `AttachLsp` 流对应一个语言服务器子进程，流结束进程即结束，owner 就是这条流**；不做多客户端共享、进程池与空闲计时，不做 `.molchuan/lsp.json` 覆盖，只用内置探测表从节点 `PATH` 动态探测。
+2. **代码智能：协议逻辑全部放节点，客户端只调类型化的 RPC（2026-12-09 改写，取代本条原先的“节点探测式原生 LSP + 浏览器轻量 LSP 客户端”）。**
+   - 原方案是 `AttachLsp` 双向流转发原始 LSP 字节、一条流一个语言服务器进程、浏览器端用 TS 写 LSP 客户端，没有实施。使用者拍板“按照 VS Code 的做法”：和 VS Code 的远程模式一样，跟语言服务器打交道的逻辑全部放在有代码的那台机器（节点）上，窗口只问问题。改的理由：协议逻辑只写一份（原生的桌面版和浏览器 wasm 共用一份薄客户端，网页以后只需把同样的 RPC 挂到 Monaco 的 provider 上）；一个“工作区 + 语言服务器”只起一个进程、所有客户端共用（原方案开两个窗口就起两份 gopls，内存翻倍、诊断各算各的）；节点知道智能体改了哪些文件，能及时告诉语言服务器，浏览器端的客户端做不到。代价是每种能力要在 proto 里加一对消息，不能透明转发所有方法。
+   - 节点包 `server/node/lsp`（从 huncrow 的 `internal/lsp` 搬来再改），契约 `proto/trizano/node/v1/language.proto` 的 `LanguageService`：一条服务端流 `WatchLanguage`（租约、服务器状态与进度、诊断、服务器消息）加一元调用（打开/改动/关闭文档、补全与补全项补充、悬停、跳到定义、重启语言服务器）。文档版本由节点给；多个客户端同时改同一文件的未保存内容时按“执笔人”规则（最后一个发来文本的客户端说了算，别人的 `base_version` 对不上就带全文重发）；诊断带所针对文本的 sha256，客户端只在自己缓冲区哈希相同时显示。
+   - 生命周期：懒启动、没有打开的文档 10 分钟后停、崩溃按 1/2/4 秒退避重启三次后停在“已崩溃”、超过单进程常驻内存上限（默认 4 GiB）被杀并在状态里说明、同时运行数（默认 4）到顶时停掉最久没用的空闲进程；进程树随节点退出。智能体或节点自己改了文件（工具调用、审阅的重扫、`WriteFile`、丢弃、切分支），节点攒 300 毫秒发 `workspace/didChangeWatchedFiles`，不另开文件监听。
+   - 语言服务器表：huncrow 的 5 个内置加 26 个预设（纯数据），从节点登录环境的 `PATH` 探测，不代装，缺了在状态里给安装命令；节点设置 `language_servers` 同名覆盖、不同名新增，另有两个上限。工作区级 `.trizano/` 覆盖第一版不做。
+   - JSON 仍按原定走 Monaco 内置 `json.worker`（若装了 `vscode-json-language-server`，原生 IDE 也能用节点的）；`ts.worker` 不启用。
 
 3. **运行/编译钩子走 P3a → P3b，并把 `.vscode/tasks.json` 归并为同一套脚本来源。**
    P3a 已合入，阶段一把它接进 IDE 窗口并在活动栏挂出“扩展”视图；阶段三的 P3b 补齐输出流、问题匹配器、保存钩子和 `.vscode/tasks.json` 只读解析（仅 `shell`/`process` 任务，作为 `ListScripts` 的第四种只读来源，复用同一 `ProjectScript` 模型、变量替换表和 `$go`/`$tsc`/`$gcc`/`$python`/`$eslint` 问题匹配器名，不造两套系统）。
@@ -481,12 +483,12 @@ P1 三个包和 P5 已合并进 `feat/ide`，并在真实浏览器里过了一�
 - **编辑器视觉打磨与新文件审阅修补（S1-D）**：补齐深/浅 6 级括号配色、缩进与括号参考线、粘性滚动默认走 `outlineModel`；修复审阅新文件（`baseExists === false`）顶部多出一行红色空行的 bug（见 `h4-Makefile.png`），改为整文件绿色显示。
 - **预览标签与内置编辑器设置（S1-D）**：标签栏支持单击斜体预览标签、双击或编辑固定与右键菜单；设置弹窗新增“内置编辑器”分组。
 - **Cursor 式 SCM 源代码管理视图（S1-E）**：复用已有 `GitService`（`StageFiles`/`UnstageFiles`/`DiscardFiles`/`CommitChanges`/`PushBranch`/`ListBranches`/`SwitchBranch`），做成提交框 + 提交/Amend + 分支切换/推送 + “暂存的更改 / 更改”两组 + 单文件暂存/取消暂存/撤销按钮。
-- **LSP 代码智能、侧栏大纲、面包屑符号、“问题”面板（阶段二）**：底部面板在这时加上“问题”标签，状态栏加 `⊗ E ⚠ W`；节点按内置表探测原生 LSP，浏览器轻量直连 LSP 客户端提供诊断、侧栏 `大纲` 折叠区、面包屑符号链、悬停、跳转定义（后续同客户端追加补全/引用/格式化/重命名）；JSON 固定走 `json.worker`。
+- **LSP 代码智能、侧栏大纲、面包屑符号、“问题”面板（阶段二，按 17.1 第 2 条的新方向）**：节点跑语言服务器并经 `LanguageService` 回答问题（L0 已做：诊断、悬停、跳到定义、补全、状态与进度）；原生 IDE 先接诊断（波浪线、状态栏 `⊗ E ⚠ W`、“问题”面板）、悬停、跳定义、补全和状态栏的语言服务器状态（L1），再接文档符号（大纲、面包屑、`@` 跳符号）、格式化与代码操作（L2）；网页 Monaco 的 provider、查找引用、重命名等放 L3。JSON 固定走 `json.worker`。
 - **跨节点智能体能力只读视图（阶段四第一版）**：列出各节点与工作区的 Skills、Rules、MCP、Hooks 及各 CLI 已装插件，Agents 窗口侧栏与 IDE“扩展”视图共用，点本地文件直接在 IDE 编辑器打开编辑。
 - **P3b 任务钩子与 `.vscode/tasks.json`（阶段三）**：底部面板加“输出”标签，支持输出流写进去、问题匹配器将报错画进编辑器红线、`onSave` 钩子（按内容哈希首次确认）、只读兼容 `.vscode/tasks.json`。
 - **右侧多对话标签与审阅完善（阶段三）**：辅助侧栏顶栏升级为多对话标签页 + 历史下拉 + `+` 新建；待审阅时面包屑右侧补“全部接受 / 下一个文件”，`ReviewView` 顶部补 `head_drifted` 提示与重建基线按钮。
 
-不做（本轮明确排除）：VS Code 扩展宿主、活动栏竖排切换开关、非 UTF-8 编码转换、LSP 进程池/共享复用与 `.molchuan/lsp.json`；以下留 P2：双编辑组轻拆分、独立 worktree 审阅、欢迎页 `Clone repo`、文件 Git 时间线。
+不做（本轮明确排除）：VS Code 扩展宿主、活动栏竖排切换开关、非 UTF-8 编码转换、工作区级的语言服务器配置（`.trizano/` 覆盖）；以下留 P2：双编辑组轻拆分、独立 worktree 审阅、欢迎页 `Clone repo`、文件 Git 时间线。
 
 ### 17.3 分期与工作包
 
@@ -499,8 +501,8 @@ P1 三个包和 P5 已合并进 `feat/ide`，并在真实浏览器里过了一�
 | 一 | `S1-C` 全仓库内容搜索（纯 Go 单路径） | 无 | 组 1 | `file.proto` 增 `SearchContent` |
 | 一 | `S1-D` 编辑器/Seti 图标/预览标签/设置/新文件审阅 | 无 | 组 1 | 无 |
 | 一 | `S1-E` Cursor 式 SCM 视图 | 无 | 组 1 | 无（复用已有 `GitService`） |
-| 二 | `S2-Proto` `lsp.proto` + hub WS 桥 | 阶段一 | 前置（0.5 天） | 新增 `lsp.proto` |
-| 二 | `S2-A` 节点 LSP 执行器、`S2-B` Web LSP 客户端/大纲/JSON worker | `S2-Proto` | 组 2（与阶段四第一版并行） | 无 |
+| 二 | `L0` 节点语言服务与契约（已做） | 阶段一 | 前置 | 新增 `language.proto`，`NodeSettings` 加语言服务器字段 |
+| 二 | `L1` 原生基础、`L2` 原生进阶、`L3` 网页与更多能力 | `L0` | 组 2（与阶段四第一版并行） | `L2`、`L3` 按需加 RPC |
 | 四a | `S4-Proto` `plugin.proto`（只读） | 阶段一 | 前置（0.5 天） | 新增 `plugin.proto` |
 | 四a | `S4-A` 节点能力扫描与 CLI 探测、`S4-B` Web 智能体能力页 | `S4-Proto` | 组 2（与阶段二并行） | 无 |
 | 三 | `S3-A` P3b 输出/匹配器/保存钩子/`.vscode/tasks.json`、`S3-B` 多对话标签/审阅 | 阶段一（排在组 2 后） | 组 3（2 路并行） | `S3-A` 改 `workspace.proto` |
@@ -570,34 +572,18 @@ P1 三个包和 P5 已合并进 `feat/ide`，并在真实浏览器里过了一�
 
 #### 阶段二：语言能力（与阶段四第一版并行）
 
-##### S2-Proto 契约与 hub WS 桥（`feat/ide-lsp-proto`）
+原先的 `S2-Proto`（`lsp.proto` 加 hub 的 WebSocket 桥）、`S2-A`（一条流一个进程的节点执行器）、`S2-B`（浏览器端 TS 写的 LSP 客户端）已按 17.1 第 2 条的新方向取代，hub 不改（按路径前缀转发，和 `PortService.WatchPorts` 一样）。分期：
 
-- **范围**：新增 `proto/molchuan/node/v1/lsp.proto` + `make gen`、`server/hub/nodes/lsp.go`（仿 `terminal.go` 约 70 行，不解码 JSON-RPC）、`server/hub/nodes/registry.go`（注册 `/molchuan.node.v1.LspService/AttachLsp` WS 转发）。桌面端 `proxy.rs` 无需改动。
-- **接口**：
-  ```protobuf
-  service LspService {
-    rpc ListLanguageServers(ListLanguageServersRequest) returns (ListLanguageServersResponse);
-    rpc AttachLsp(stream AttachLspRequest) returns (stream AttachLspResponse);
-  }
-  // AttachLspRequest: oneof { OpenLsp open (workspace, language); bytes message; }
-  // AttachLspResponse: oneof { LspReady ready (root_uri); bytes message; }
-  ```
+| 期 | 内容 |
+|---|---|
+| `L0` 节点（已做，`native/lsp0-node`） | `server/node/lsp`（从 huncrow 搬来）、`LanguageService`、内置表与节点设置（只有存储和读取）、生命周期与上限、改文件通知、假语言服务器 `server/hub/testdata/fakelsp` 与经 hub 的端到端测试 `TestLanguageThroughHub` |
+| `L1` 原生基础（已做） | 诊断（波浪线、行尾文字、状态栏计数、问题面板）、悬停、跳定义（多结果选择框、记入前进后退）、补全（并进编辑器的补全菜单）、状态栏语言服务器状态与重启 |
+| `L2` 原生进阶（已做） | 文档符号（大纲、“转到文件中的符号”、面包屑）；代码操作、快速修复（灯泡、`mod+.`、悬停框里的入口）、整理 import、修复全部（`DocumentSymbols`、`CodeActions`、`ApplyCodeAction`；打开着的文档的编辑交回客户端，没打开的文件由节点带期望哈希写盘，新建、改名、删除文件的操作拒绝）。语言服务器的格式化（`Formatting`、`RangeFormatting`）：格式化器选 `lsp`，或没配置且节点没装任何候选格式化器时，“格式化文档”和“保存时格式化”问语言服务器，另有“格式化选区” |
+| `L3` 原生第三期（已做） | 重命名符号（F2；先 `PrepareRename` 再 `Rename`，编辑的落法同代码操作）；转到引用 / 实现 / 类型定义（按文件分组、可筛选的选择框，一个结果直接跳）；参数提示（触发字符来自服务器，Vim 只在插入模式） |
+| `L4` 原生第四期（已做） | 内联提示（设备设置默认关；只问看得见的行上下各一屏，停手 300 ms 后重问，等待时旧提示随文字挪动；和行尾的 blame、诊断文字同由 `lineEnds` 交给编辑器；节点内置表给 gopls、typescript-language-server、lua-language-server 补了打开提示的配置，使用者写了同一项就整个替换）；转到工作区中的符号（`mod+t`，浏览器版无默认键；符号选择器里以 `#` 开头也改查整个工作区） |
+| `L5` | 网页 Monaco provider（旧界面，暂不做）；节点设置里语言服务器的表单；给智能体的诊断工具 |
 
-##### S2-A 节点端 LSP 执行器（`feat/ide-lsp-node`）
-
-- **范围**：`server/node/lsp/`（新：内置探测表、stdio `Content-Length` 帧编解码、子进程启停）、`server/node/svc_lsp.go`、`server/node/node.go`、`server/hub/lsp_e2e_test.go`。
-- **内置探测表（动态查 `PATH`，不写死）**：Go（`gopls`）、TS/JS（`vtsls --stdio` → `typescript-language-server --stdio`）、Python（`basedpyright-langserver --stdio` → `pyright-langserver --stdio` → `pylsp`）、Rust（`rust-analyzer`）、C/C++（`clangd`）、YAML（`yaml-language-server --stdio`）、Bash（`bash-language-server start`）、Markdown（`marksman server`）、Lua（`lua-language-server`）。不处理 JSON，不读 `.molchuan/lsp.json`。
-- **生命周期**：**一条 `AttachLsp` 流独占一个子进程，流结束即终止进程树**（Windows 走 `internal/sysproc` 作业对象）；不做共享池、引用计数与空闲计时。
-- **必要测试**：用假 LSP（`testdata/fakelsp`）跑单元 + 经 hub 的 `TestLspThroughHub`（`initialize` → `didOpen` → 收到诊断 → `hover` → 关流确认进程退出）；`GOOS=windows go vet`。
-
-##### S2-B Web 轻量 LSP 客户端、大纲、面包屑符号与 JSON Worker（`feat/ide-lsp-web`）
-
-- **范围**：`web/package.json`（只增 `vscode-languageserver-protocol`、`vscode-jsonrpc`）、`web/src/components/editor/lsp/`（新）、`web/src/components/editor/monaco.ts`（接入 `json.worker`）、`web/src/components/ide/views.tsx`（`ExplorerView` 底部折叠 `大纲` 区）、`web/src/components/panes/files/FileBreadcrumb.tsx`（符号路径）、`web/src/components/ide/ExtensionsView.tsx`（加“语言服务”分组）、`web/src/state/diagnostics.ts`（新，诊断的唯一 owner）、`web/src/components/ide/BottomPanel.tsx`（新，从 `Workbench.tsx` 的终端面板拆出，加“问题”标签）、`Workbench.tsx`（状态栏 `⊗ E ⚠ W` 与 LSP 指示）。
-- **内容**：
-  1. 懒加载在编辑器分包内；打开对应语言文件且节点探测可用时建立一条 `AttachLsp` 连接，同步 `didOpen`/`didChange`/`didSave`/`didClose`。
-  2. 首版注册 `publishDiagnostics`（同步写 Monaco markers 与 `diagnostics.ts`，“问题”标签按文件分组、点击跳行，状态栏计数可点开它）、`DocumentSymbolProvider`（驱动侧栏大纲、面包屑符号、粘性滚动、`⌘⇧O`）、`HoverProvider`、`DefinitionProvider`（跨文件打开标签，工作区外走 `ReadExternalFile` 只读）；二批再补补全/引用/格式化/重命名。
-  3. JSON 文件一律走 Monaco 内置 `json.worker`（+135 KB gzip），不调节点 LSP。
-- **必要测试与实测**：vitest 覆盖 0/1-based 坐标转换、`molchuan://`↔`file://` URI 映射与符号路径提取；`vite build` 确认主入口不含 Monaco/LSP 且编辑器增量 <200 KB gzip；真实浏览器连本机节点（`gopls` + `json.worker`）截图验收 `.go` 与 `.json` 的大纲、面包屑符号、悬停、跳转定义、错误红线与“问题”面板跳转。
+客户端的用法（版本对照、执笔人规则下的重发、诊断按 sha256 对号）写在 `language.proto` 的服务注释里。
 
 ---
 

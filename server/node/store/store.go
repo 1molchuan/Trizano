@@ -174,6 +174,38 @@ CREATE TABLE item_details (
 	data       BLOB NOT NULL,
 	PRIMARY KEY (session_id, id)
 );
+`, `
+CREATE TABLE discard_backups (
+	id          TEXT PRIMARY KEY,
+	workspace   TEXT NOT NULL,
+	worktree    TEXT NOT NULL,
+	create_time INTEGER NOT NULL,
+	expire_time INTEGER NOT NULL
+);
+CREATE INDEX discard_backups_by_tree ON discard_backups (workspace, worktree, create_time);
+CREATE TABLE discard_backup_files (
+	backup_id TEXT NOT NULL REFERENCES discard_backups (id) ON DELETE CASCADE,
+	path      TEXT NOT NULL,
+	existed   INTEGER NOT NULL,
+	tracked   INTEGER NOT NULL,
+	mode      INTEGER NOT NULL,
+	symlink   TEXT NOT NULL, -- the link's target, "" for a file that is not a link
+	blob_sha  TEXT NOT NULL,
+	after     TEXT NOT NULL, -- DiscardFingerprint of the path once discarded
+	PRIMARY KEY (backup_id, path)
+);
+`, `
+CREATE TABLE trash_items (
+	id          TEXT PRIMARY KEY,
+	workspace   TEXT NOT NULL,
+	path        TEXT NOT NULL,
+	delete_time INTEGER NOT NULL,
+	device      TEXT NOT NULL,
+	directory   INTEGER NOT NULL,
+	size        INTEGER NOT NULL,
+	items       INTEGER NOT NULL
+);
+CREATE INDEX trash_items_by_workspace ON trash_items (workspace, delete_time);
 `}
 
 type Store struct {
@@ -1291,10 +1323,11 @@ func (s *Store) DeleteTurnCheckpoints(sessionID string, turns []string) error {
 }
 
 // ReferencedReviewBlobs gives the sha256 of every blob a review baseline or a
-// turn checkpoint refers to.
+// turn checkpoint or a discard backup refers to.
 func (s *Store) ReferencedReviewBlobs() (map[string]bool, error) {
 	rows, err := s.db.Query(`SELECT blob_sha FROM review_overrides WHERE blob_sha != ''
-		UNION SELECT blob_sha FROM turn_checkpoint_overrides WHERE blob_sha != ''`)
+		UNION SELECT blob_sha FROM turn_checkpoint_overrides WHERE blob_sha != ''
+		UNION SELECT blob_sha FROM discard_backup_files WHERE blob_sha != ''`)
 	if err != nil {
 		return nil, err
 	}

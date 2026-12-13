@@ -69,6 +69,7 @@ export function GeneralSettings() {
               options={[
                 { value: "activity", label: "最近活动" },
                 { value: "created", label: "创建时间" },
+                { value: "prompt", label: "最近发消息" },
               ]}
             />
           }
@@ -79,6 +80,22 @@ export function GeneralSettings() {
           description="不在侧栏中展开或显示由主会话派生的子会话。"
           setting="hideChildSessions"
           control={<SettingSwitch setting="hideChildSessions" aria-label="隐藏子会话" />}
+        />
+        <SettingsRow
+          id="sidebar-show-children"
+          title="展开的父会话先显示几个子会话"
+          description="运行中、待处理、失败、未读和当前打开的子会话另计。"
+          setting="sidebarShowChildren"
+          control={
+            <SettingSelect
+              setting="sidebarShowChildren"
+              options={[
+                { value: 3, label: "3" },
+                { value: 5, label: "5" },
+                { value: 0, label: "全部" },
+              ]}
+            />
+          }
         />
         <SettingsRow
           id="sidebar-show-time"

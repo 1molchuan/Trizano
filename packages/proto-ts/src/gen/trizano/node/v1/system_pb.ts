@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file trizano/node/v1/system.proto.
  */
 export const file_trizano_node_v1_system: GenFile = /*@__PURE__*/
-  fileDesc("Chx0cml6YW5vL25vZGUvdjEvc3lzdGVtLnByb3RvEg90cml6YW5vLm5vZGUudjEiEAoOR2V0SW5mb1JlcXVlc3QiOgoPR2V0SW5mb1Jlc3BvbnNlEicKBGluZm8YASABKAsyGS50cml6YW5vLm5vZGUudjEuTm9kZUluZm8irgIKCE5vZGVJbmZvEg8KB3ZlcnNpb24YASABKAkSEAoIaG9zdG5hbWUYAiABKAkSCgoCb3MYAyABKAkSDAoEYXJjaBgEIAEoCRIQCghob21lX2RpchgFIAEoCRIuCgpzdGFydF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVidWlsZBgHIAEoCRIMCgR1c2VyGAggASgJEisKBmhlYWx0aBgJIAEoCzIbLnRyaXphbm8ubm9kZS52MS5Ob2RlSGVhbHRoEg4KBmtlcm5lbBgKIAEoCRIPCgdvc19uYW1lGAsgASgJEhEKCWNwdV9tb2RlbBgMIAEoCRIRCgljcHVfY29yZXMYDSABKA0SEgoKcHVibGljX2tleRgOIAEoDCL1AwoKTm9kZUhlYWx0aBITCgtjcHVfcGVyY2VudBgBIAEoARIWCg5tZW1fdXNlZF9ieXRlcxgCIAEoBBIXCg9tZW1fdG90YWxfYnl0ZXMYAyABKAQSFwoPZGlza191c2VkX2J5dGVzGAQgASgEEhgKEGRpc2tfdG90YWxfYnl0ZXMYBSABKAQSDwoHbG9hZF8xbRgGIAEoARIWCg51cHRpbWVfc2Vjb25kcxgHIAEoBBIvCgtzYW1wbGVfdGltZRgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHbG9hZF81bRgJIAEoARIQCghsb2FkXzE1bRgKIAEoARIXCg9zd2FwX3VzZWRfYnl0ZXMYCyABKAQSGAoQc3dhcF90b3RhbF9ieXRlcxgMIAEoBBIVCg1wcm9jZXNzX2NvdW50GA0gASgNEhkKEWNwdV9jb3JlX3BlcmNlbnRzGA4gAygBEhwKFG5ldF9yeF9ieXRlc19wZXJfc2VjGA8gASgBEhwKFG5ldF90eF9ieXRlc19wZXJfc2VjGBAgASgBEhsKE21lbV9hdmFpbGFibGVfYnl0ZXMYESABKAQSGQoRbWVtX2J1ZmZlcnNfYnl0ZXMYEiABKAQSGAoQbWVtX2NhY2hlZF9ieXRlcxgTIAEoBCJQCgxOZXRJbnRlcmZhY2USDAoEbmFtZRgBIAEoCRIYChByeF9ieXRlc19wZXJfc2VjGAIgASgBEhgKEHR4X2J5dGVzX3Blcl9zZWMYAyABKAEiWAoJRGlza1VzYWdlEg0KBW1vdW50GAEgASgJEhIKCnVzZWRfYnl0ZXMYAiABKAQSEwoLYXZhaWxfYnl0ZXMYAyABKAQSEwoLdG90YWxfYnl0ZXMYBCABKAQiUwoMUHJvY2Vzc1VzYWdlEgwKBG5hbWUYASABKAkSDQoFY291bnQYAiABKA0SEwoLY3B1X3BlcmNlbnQYAyABKAESEQoJcnNzX2J5dGVzGAQgASgEItQBChBOb2RlSGVhbHRoRGV0YWlsEjUKDm5ldF9pbnRlcmZhY2VzGAEgAygLMh0udHJpemFuby5ub2RlLnYxLk5ldEludGVyZmFjZRIpCgVkaXNrcxgCIAMoCzIaLnRyaXphbm8ubm9kZS52MS5EaXNrVXNhZ2USLgoHdG9wX2NwdRgDIAMoCzIdLnRyaXphbm8ubm9kZS52MS5Qcm9jZXNzVXNhZ2USLgoHdG9wX21lbRgEIAMoCzIdLnRyaXphbm8ubm9kZS52MS5Qcm9jZXNzVXNhZ2UiEgoQR2V0SGVhbHRoUmVxdWVzdCJAChFHZXRIZWFsdGhSZXNwb25zZRIrCgZoZWFsdGgYASABKAsyGy50cml6YW5vLm5vZGUudjEuTm9kZUhlYWx0aCIkChJXYXRjaEhlYWx0aFJlcXVlc3QSDgoGZGV0YWlsGAEgASgIIqMBChNXYXRjaEhlYWx0aFJlc3BvbnNlEisKBmhlYWx0aBgBIAEoCzIbLnRyaXphbm8ubm9kZS52MS5Ob2RlSGVhbHRoEjEKBmRldGFpbBgCIAEoCzIhLnRyaXphbm8ubm9kZS52MS5Ob2RlSGVhbHRoRGV0YWlsEiwKB2hpc3RvcnkYAyADKAsyGy50cml6YW5vLm5vZGUudjEuTm9kZUhlYWx0aCIRCg9TaHV0ZG93blJlcXVlc3QiEgoQU2h1dGRvd25SZXNwb25zZSLAAgoMTm9kZVNldHRpbmdzEjkKBmFnZW50cxgBIAMoCzIpLnRyaXphbm8ubm9kZS52MS5Ob2RlU2V0dGluZ3MuQWdlbnRzRW50cnkSGgoSZGlzYWJsZV9hdXRvX3RpdGxlGAIgASgIEhoKEnRpdGxlX2luc3RydWN0aW9ucxgDIAEoCRIzCg1jdXN0b21fYWdlbnRzGAQgAygLMhwudHJpemFuby5ub2RlLnYxLkN1c3RvbUFnZW50EjkKEGFnZW50X3Bvb2xfc2NvcGUYBSABKA4yHy50cml6YW5vLm5vZGUudjEuQWdlbnRQb29sU2NvcGUaTQoLQWdlbnRzRW50cnkSCwoDa2V5GAEgASgJEi0KBXZhbHVlGAIgASgLMh4udHJpemFuby5ub2RlLnYxLkFnZW50U2V0dGluZ3M6AjgBIlQKC0N1c3RvbUFnZW50EgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg8KB2NvbW1hbmQYAyABKAkSDAoEYXJncxgEIAMoCRILCgNlbnYYBSADKAki8gEKDUFnZW50U2V0dGluZ3MSEAoIZGlzYWJsZWQYASABKAgSDwoHY29tbWFuZBgCIAEoCRIYChBkZWxlZ2F0aW9uX21vZGVsGAMgASgJEhcKD2RlbGVnYXRpb25fbW9kZRgEIAEoCRJRChJkZWxlZ2F0aW9uX29wdGlvbnMYBSADKAsyNS50cml6YW5vLm5vZGUudjEuQWdlbnRTZXR0aW5ncy5EZWxlZ2F0aW9uT3B0aW9uc0VudHJ5GjgKFkRlbGVnYXRpb25PcHRpb25zRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASIUChJHZXRTZXR0aW5nc1JlcXVlc3QiRgoTR2V0U2V0dGluZ3NSZXNwb25zZRIvCghzZXR0aW5ncxgBIAEoCzIdLnRyaXphbm8ubm9kZS52MS5Ob2RlU2V0dGluZ3MiSAoVVXBkYXRlU2V0dGluZ3NSZXF1ZXN0Ei8KCHNldHRpbmdzGAEgASgLMh0udHJpemFuby5ub2RlLnYxLk5vZGVTZXR0aW5ncyJJChZVcGRhdGVTZXR0aW5nc1Jlc3BvbnNlEi8KCHNldHRpbmdzGAEgASgLMh0udHJpemFuby5ub2RlLnYxLk5vZGVTZXR0aW5ncyKAAQoYT3BlbkNvbnRyb2xCcmlkZ2VSZXF1ZXN0Ei0KBWhlbGxvGAEgASgLMhwudHJpemFuby5ub2RlLnYxLkJyaWRnZUhlbGxvSAASLQoFcmVwbHkYAiABKAsyHC50cml6YW5vLm5vZGUudjEuQnJpZGdlUmVwbHlIAEIGCgRraW5kIq8BCgtCcmlkZ2VIZWxsbxIPCgdub2RlX2lkGAEgASgJEhEKCWVudHJ5X2tleRgCIAEoDBIQCghlbnRyeV9pZBgDIAEoCRI6CgdyZW5hbWVkGAQgAygLMikudHJpemFuby5ub2RlLnYxLkJyaWRnZUhlbGxvLlJlbmFtZWRFbnRyeRouCgxSZW5hbWVkRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJaCgtCcmlkZ2VSZXBseRIPCgdjYWxsX2lkGAEgASgJEg8KB3BheWxvYWQYAiABKAwSEgoKZXJyb3JfY29kZRgDIAEoCRIVCg1lcnJvcl9tZXNzYWdlGAQgASgJIk0KGU9wZW5Db250cm9sQnJpZGdlUmVzcG9uc2USDwoHY2FsbF9pZBgBIAEoCRIOCgZtZXRob2QYAiABKAkSDwoHcGF5bG9hZBgDIAEoDCJQChFTeW5jUm9zdGVyUmVxdWVzdBIMCgRyb290GAEgASgMEi0KCnN0YXRlbWVudHMYAiADKAsyGS50cml6YW5vLnJvc3Rlci52MS5TaWduZWQiQwoSU3luY1Jvc3RlclJlc3BvbnNlEi0KCnN0YXRlbWVudHMYASADKAsyGS50cml6YW5vLnJvc3Rlci52MS5TaWduZWQiYwoTSW5zdGFsbEJ1aWxkUmVxdWVzdBIzCgVzdGFydBgBIAEoCzIiLnRyaXphbm8ubm9kZS52MS5JbnN0YWxsQnVpbGRTdGFydEgAEg8KBWNodW5rGAIgASgMSABCBgoEa2luZCJRChFJbnN0YWxsQnVpbGRTdGFydBIPCgd2ZXJzaW9uGAEgASgJEg0KBWJ1aWxkGAIgASgJEg4KBnNoYTI1NhgDIAEoDBIMCgRzaXplGAQgASgEIhYKFEluc3RhbGxCdWlsZFJlc3BvbnNlKoIBCg5BZ2VudFBvb2xTY29wZRIgChxBR0VOVF9QT09MX1NDT1BFX1VOU1BFQ0lGSUVEEAASGQoVQUdFTlRfUE9PTF9TQ09QRV9OT05FEAESGQoVQUdFTlRfUE9PTF9TQ09QRV9SRVBPEAISGAoUQUdFTlRfUE9PTF9TQ09QRV9BTEwQAzLBBgoNU3lzdGVtU2VydmljZRJMCgdHZXRJbmZvEh8udHJpemFuby5ub2RlLnYxLkdldEluZm9SZXF1ZXN0GiAudHJpemFuby5ub2RlLnYxLkdldEluZm9SZXNwb25zZRJPCghTaHV0ZG93bhIgLnRyaXphbm8ubm9kZS52MS5TaHV0ZG93blJlcXVlc3QaIS50cml6YW5vLm5vZGUudjEuU2h1dGRvd25SZXNwb25zZRJYCgtHZXRTZXR0aW5ncxIjLnRyaXphbm8ubm9kZS52MS5HZXRTZXR0aW5nc1JlcXVlc3QaJC50cml6YW5vLm5vZGUudjEuR2V0U2V0dGluZ3NSZXNwb25zZRJhCg5VcGRhdGVTZXR0aW5ncxImLnRyaXphbm8ubm9kZS52MS5VcGRhdGVTZXR0aW5nc1JlcXVlc3QaJy50cml6YW5vLm5vZGUudjEuVXBkYXRlU2V0dGluZ3NSZXNwb25zZRJuChFPcGVuQ29udHJvbEJyaWRnZRIpLnRyaXphbm8ubm9kZS52MS5PcGVuQ29udHJvbEJyaWRnZVJlcXVlc3QaKi50cml6YW5vLm5vZGUudjEuT3BlbkNvbnRyb2xCcmlkZ2VSZXNwb25zZSgBMAESUgoJR2V0SGVhbHRoEiEudHJpemFuby5ub2RlLnYxLkdldEhlYWx0aFJlcXVlc3QaIi50cml6YW5vLm5vZGUudjEuR2V0SGVhbHRoUmVzcG9uc2USWgoLV2F0Y2hIZWFsdGgSIy50cml6YW5vLm5vZGUudjEuV2F0Y2hIZWFsdGhSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLldhdGNoSGVhbHRoUmVzcG9uc2UwARJVCgpTeW5jUm9zdGVyEiIudHJpemFuby5ub2RlLnYxLlN5bmNSb3N0ZXJSZXF1ZXN0GiMudHJpemFuby5ub2RlLnYxLlN5bmNSb3N0ZXJSZXNwb25zZRJdCgxJbnN0YWxsQnVpbGQSJC50cml6YW5vLm5vZGUudjEuSW5zdGFsbEJ1aWxkUmVxdWVzdBolLnRyaXphbm8ubm9kZS52MS5JbnN0YWxsQnVpbGRSZXNwb25zZSgBQsABChNjb20udHJpemFuby5ub2RlLnYxQgtTeXN0ZW1Qcm90b1ABWj5naXRodWIuY29tLzFtb2xjaHVhbi90cml6YW5vL3NlcnZlci9nZW4vdHJpemFuby9ub2RlL3YxO25vZGV2MaICA1ROWKoCD1RyaXphbm8uTm9kZS5WMcoCD1RyaXphbm9cTm9kZVxWMeICG1RyaXphbm9cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEVRyaXphbm86Ok5vZGU6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_trizano_roster_v1_roster]);
+  fileDesc("Chx0cml6YW5vL25vZGUvdjEvc3lzdGVtLnByb3RvEg90cml6YW5vLm5vZGUudjEiEAoOR2V0SW5mb1JlcXVlc3QiOgoPR2V0SW5mb1Jlc3BvbnNlEicKBGluZm8YASABKAsyGS50cml6YW5vLm5vZGUudjEuTm9kZUluZm8irgIKCE5vZGVJbmZvEg8KB3ZlcnNpb24YASABKAkSEAoIaG9zdG5hbWUYAiABKAkSCgoCb3MYAyABKAkSDAoEYXJjaBgEIAEoCRIQCghob21lX2RpchgFIAEoCRIuCgpzdGFydF90aW1lGAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVidWlsZBgHIAEoCRIMCgR1c2VyGAggASgJEisKBmhlYWx0aBgJIAEoCzIbLnRyaXphbm8ubm9kZS52MS5Ob2RlSGVhbHRoEg4KBmtlcm5lbBgKIAEoCRIPCgdvc19uYW1lGAsgASgJEhEKCWNwdV9tb2RlbBgMIAEoCRIRCgljcHVfY29yZXMYDSABKA0SEgoKcHVibGljX2tleRgOIAEoDCL1AwoKTm9kZUhlYWx0aBITCgtjcHVfcGVyY2VudBgBIAEoARIWCg5tZW1fdXNlZF9ieXRlcxgCIAEoBBIXCg9tZW1fdG90YWxfYnl0ZXMYAyABKAQSFwoPZGlza191c2VkX2J5dGVzGAQgASgEEhgKEGRpc2tfdG90YWxfYnl0ZXMYBSABKAQSDwoHbG9hZF8xbRgGIAEoARIWCg51cHRpbWVfc2Vjb25kcxgHIAEoBBIvCgtzYW1wbGVfdGltZRgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHbG9hZF81bRgJIAEoARIQCghsb2FkXzE1bRgKIAEoARIXCg9zd2FwX3VzZWRfYnl0ZXMYCyABKAQSGAoQc3dhcF90b3RhbF9ieXRlcxgMIAEoBBIVCg1wcm9jZXNzX2NvdW50GA0gASgNEhkKEWNwdV9jb3JlX3BlcmNlbnRzGA4gAygBEhwKFG5ldF9yeF9ieXRlc19wZXJfc2VjGA8gASgBEhwKFG5ldF90eF9ieXRlc19wZXJfc2VjGBAgASgBEhsKE21lbV9hdmFpbGFibGVfYnl0ZXMYESABKAQSGQoRbWVtX2J1ZmZlcnNfYnl0ZXMYEiABKAQSGAoQbWVtX2NhY2hlZF9ieXRlcxgTIAEoBCJQCgxOZXRJbnRlcmZhY2USDAoEbmFtZRgBIAEoCRIYChByeF9ieXRlc19wZXJfc2VjGAIgASgBEhgKEHR4X2J5dGVzX3Blcl9zZWMYAyABKAEiWAoJRGlza1VzYWdlEg0KBW1vdW50GAEgASgJEhIKCnVzZWRfYnl0ZXMYAiABKAQSEwoLYXZhaWxfYnl0ZXMYAyABKAQSEwoLdG90YWxfYnl0ZXMYBCABKAQiUwoMUHJvY2Vzc1VzYWdlEgwKBG5hbWUYASABKAkSDQoFY291bnQYAiABKA0SEwoLY3B1X3BlcmNlbnQYAyABKAESEQoJcnNzX2J5dGVzGAQgASgEItQBChBOb2RlSGVhbHRoRGV0YWlsEjUKDm5ldF9pbnRlcmZhY2VzGAEgAygLMh0udHJpemFuby5ub2RlLnYxLk5ldEludGVyZmFjZRIpCgVkaXNrcxgCIAMoCzIaLnRyaXphbm8ubm9kZS52MS5EaXNrVXNhZ2USLgoHdG9wX2NwdRgDIAMoCzIdLnRyaXphbm8ubm9kZS52MS5Qcm9jZXNzVXNhZ2USLgoHdG9wX21lbRgEIAMoCzIdLnRyaXphbm8ubm9kZS52MS5Qcm9jZXNzVXNhZ2UiEgoQR2V0SGVhbHRoUmVxdWVzdCJAChFHZXRIZWFsdGhSZXNwb25zZRIrCgZoZWFsdGgYASABKAsyGy50cml6YW5vLm5vZGUudjEuTm9kZUhlYWx0aCIkChJXYXRjaEhlYWx0aFJlcXVlc3QSDgoGZGV0YWlsGAEgASgIIqMBChNXYXRjaEhlYWx0aFJlc3BvbnNlEisKBmhlYWx0aBgBIAEoCzIbLnRyaXphbm8ubm9kZS52MS5Ob2RlSGVhbHRoEjEKBmRldGFpbBgCIAEoCzIhLnRyaXphbm8ubm9kZS52MS5Ob2RlSGVhbHRoRGV0YWlsEiwKB2hpc3RvcnkYAyADKAsyGy50cml6YW5vLm5vZGUudjEuTm9kZUhlYWx0aCIRCg9TaHV0ZG93blJlcXVlc3QiEgoQU2h1dGRvd25SZXNwb25zZSLDBwoMTm9kZVNldHRpbmdzEjkKBmFnZW50cxgBIAMoCzIpLnRyaXphbm8ubm9kZS52MS5Ob2RlU2V0dGluZ3MuQWdlbnRzRW50cnkSGgoSZGlzYWJsZV9hdXRvX3RpdGxlGAIgASgIEhoKEnRpdGxlX2luc3RydWN0aW9ucxgDIAEoCRIzCg1jdXN0b21fYWdlbnRzGAQgAygLMhwudHJpemFuby5ub2RlLnYxLkN1c3RvbUFnZW50EjkKEGFnZW50X3Bvb2xfc2NvcGUYBSABKA4yHy50cml6YW5vLm5vZGUudjEuQWdlbnRQb29sU2NvcGUSTAoQbGFuZ3VhZ2Vfc2VydmVycxgGIAMoCzIyLnRyaXphbm8ubm9kZS52MS5Ob2RlU2V0dGluZ3MuTGFuZ3VhZ2VTZXJ2ZXJzRW50cnkSHAoUbWF4X2xhbmd1YWdlX3NlcnZlcnMYByABKAUSJAocbGFuZ3VhZ2Vfc2VydmVyX21lbW9yeV9saW1pdBgIIAEoAxIgChNkaXNjYXJkX2JhY2t1cF9kYXlzGAkgASgFSACIAQESIQoUdHJhc2hfcmV0ZW50aW9uX2RheXMYCiABKAVIAYgBARJBCgpmb3JtYXR0ZXJzGAsgAygLMi0udHJpemFuby5ub2RlLnYxLk5vZGVTZXR0aW5ncy5Gb3JtYXR0ZXJzRW50cnkSSAoOZm9ybWF0X2RlZmF1bHQYDCADKAsyMC50cml6YW5vLm5vZGUudjEuTm9kZVNldHRpbmdzLkZvcm1hdERlZmF1bHRFbnRyeRpNCgtBZ2VudHNFbnRyeRILCgNrZXkYASABKAkSLQoFdmFsdWUYAiABKAsyHi50cml6YW5vLm5vZGUudjEuQWdlbnRTZXR0aW5nczoCOAEaXwoUTGFuZ3VhZ2VTZXJ2ZXJzRW50cnkSCwoDa2V5GAEgASgJEjYKBXZhbHVlGAIgASgLMicudHJpemFuby5ub2RlLnYxLkxhbmd1YWdlU2VydmVyU2V0dGluZ3M6AjgBGlUKD0Zvcm1hdHRlcnNFbnRyeRILCgNrZXkYASABKAkSMQoFdmFsdWUYAiABKAsyIi50cml6YW5vLm5vZGUudjEuRm9ybWF0dGVyU2V0dGluZ3M6AjgBGjQKEkZvcm1hdERlZmF1bHRFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBQhYKFF9kaXNjYXJkX2JhY2t1cF9kYXlzQhcKFV90cmFzaF9yZXRlbnRpb25fZGF5cyJ5ChFGb3JtYXR0ZXJTZXR0aW5ncxIQCghkaXNhYmxlZBgBIAEoCBIPCgdjb21tYW5kGAIgAygJEhEKCWxhbmd1YWdlcxgDIAMoCRISCgpmaWxlX3R5cGVzGAQgAygJEgsKA2VudhgFIAMoCRINCgVpbnB1dBgGIAEoCSLFAQoWTGFuZ3VhZ2VTZXJ2ZXJTZXR0aW5ncxIQCghkaXNhYmxlZBgBIAEoCBIPCgdjb21tYW5kGAIgASgJEgwKBGFyZ3MYAyADKAkSCwoDZW52GAQgAygJEhEKCWxhbmd1YWdlcxgFIAMoCRISCgpmaWxlX3R5cGVzGAYgAygJEhQKDHJvb3RfbWFya2VycxgHIAMoCRIeChZpbml0aWFsaXphdGlvbl9vcHRpb25zGAggASgJEhAKCHNldHRpbmdzGAkgASgJIlQKC0N1c3RvbUFnZW50EgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEg8KB2NvbW1hbmQYAyABKAkSDAoEYXJncxgEIAMoCRILCgNlbnYYBSADKAki8gEKDUFnZW50U2V0dGluZ3MSEAoIZGlzYWJsZWQYASABKAgSDwoHY29tbWFuZBgCIAEoCRIYChBkZWxlZ2F0aW9uX21vZGVsGAMgASgJEhcKD2RlbGVnYXRpb25fbW9kZRgEIAEoCRJRChJkZWxlZ2F0aW9uX29wdGlvbnMYBSADKAsyNS50cml6YW5vLm5vZGUudjEuQWdlbnRTZXR0aW5ncy5EZWxlZ2F0aW9uT3B0aW9uc0VudHJ5GjgKFkRlbGVnYXRpb25PcHRpb25zRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASIUChJHZXRTZXR0aW5nc1JlcXVlc3QiRgoTR2V0U2V0dGluZ3NSZXNwb25zZRIvCghzZXR0aW5ncxgBIAEoCzIdLnRyaXphbm8ubm9kZS52MS5Ob2RlU2V0dGluZ3MiSAoVVXBkYXRlU2V0dGluZ3NSZXF1ZXN0Ei8KCHNldHRpbmdzGAEgASgLMh0udHJpemFuby5ub2RlLnYxLk5vZGVTZXR0aW5ncyJJChZVcGRhdGVTZXR0aW5nc1Jlc3BvbnNlEi8KCHNldHRpbmdzGAEgASgLMh0udHJpemFuby5ub2RlLnYxLk5vZGVTZXR0aW5ncyKAAQoYT3BlbkNvbnRyb2xCcmlkZ2VSZXF1ZXN0Ei0KBWhlbGxvGAEgASgLMhwudHJpemFuby5ub2RlLnYxLkJyaWRnZUhlbGxvSAASLQoFcmVwbHkYAiABKAsyHC50cml6YW5vLm5vZGUudjEuQnJpZGdlUmVwbHlIAEIGCgRraW5kIq8BCgtCcmlkZ2VIZWxsbxIPCgdub2RlX2lkGAEgASgJEhEKCWVudHJ5X2tleRgCIAEoDBIQCghlbnRyeV9pZBgDIAEoCRI6CgdyZW5hbWVkGAQgAygLMikudHJpemFuby5ub2RlLnYxLkJyaWRnZUhlbGxvLlJlbmFtZWRFbnRyeRouCgxSZW5hbWVkRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJaCgtCcmlkZ2VSZXBseRIPCgdjYWxsX2lkGAEgASgJEg8KB3BheWxvYWQYAiABKAwSEgoKZXJyb3JfY29kZRgDIAEoCRIVCg1lcnJvcl9tZXNzYWdlGAQgASgJIk0KGU9wZW5Db250cm9sQnJpZGdlUmVzcG9uc2USDwoHY2FsbF9pZBgBIAEoCRIOCgZtZXRob2QYAiABKAkSDwoHcGF5bG9hZBgDIAEoDCJQChFTeW5jUm9zdGVyUmVxdWVzdBIMCgRyb290GAEgASgMEi0KCnN0YXRlbWVudHMYAiADKAsyGS50cml6YW5vLnJvc3Rlci52MS5TaWduZWQiQwoSU3luY1Jvc3RlclJlc3BvbnNlEi0KCnN0YXRlbWVudHMYASADKAsyGS50cml6YW5vLnJvc3Rlci52MS5TaWduZWQiYwoTSW5zdGFsbEJ1aWxkUmVxdWVzdBIzCgVzdGFydBgBIAEoCzIiLnRyaXphbm8ubm9kZS52MS5JbnN0YWxsQnVpbGRTdGFydEgAEg8KBWNodW5rGAIgASgMSABCBgoEa2luZCJRChFJbnN0YWxsQnVpbGRTdGFydBIPCgd2ZXJzaW9uGAEgASgJEg0KBWJ1aWxkGAIgASgJEg4KBnNoYTI1NhgDIAEoDBIMCgRzaXplGAQgASgEIhYKFEluc3RhbGxCdWlsZFJlc3BvbnNlKoIBCg5BZ2VudFBvb2xTY29wZRIgChxBR0VOVF9QT09MX1NDT1BFX1VOU1BFQ0lGSUVEEAASGQoVQUdFTlRfUE9PTF9TQ09QRV9OT05FEAESGQoVQUdFTlRfUE9PTF9TQ09QRV9SRVBPEAISGAoUQUdFTlRfUE9PTF9TQ09QRV9BTEwQAzLBBgoNU3lzdGVtU2VydmljZRJMCgdHZXRJbmZvEh8udHJpemFuby5ub2RlLnYxLkdldEluZm9SZXF1ZXN0GiAudHJpemFuby5ub2RlLnYxLkdldEluZm9SZXNwb25zZRJPCghTaHV0ZG93bhIgLnRyaXphbm8ubm9kZS52MS5TaHV0ZG93blJlcXVlc3QaIS50cml6YW5vLm5vZGUudjEuU2h1dGRvd25SZXNwb25zZRJYCgtHZXRTZXR0aW5ncxIjLnRyaXphbm8ubm9kZS52MS5HZXRTZXR0aW5nc1JlcXVlc3QaJC50cml6YW5vLm5vZGUudjEuR2V0U2V0dGluZ3NSZXNwb25zZRJhCg5VcGRhdGVTZXR0aW5ncxImLnRyaXphbm8ubm9kZS52MS5VcGRhdGVTZXR0aW5nc1JlcXVlc3QaJy50cml6YW5vLm5vZGUudjEuVXBkYXRlU2V0dGluZ3NSZXNwb25zZRJuChFPcGVuQ29udHJvbEJyaWRnZRIpLnRyaXphbm8ubm9kZS52MS5PcGVuQ29udHJvbEJyaWRnZVJlcXVlc3QaKi50cml6YW5vLm5vZGUudjEuT3BlbkNvbnRyb2xCcmlkZ2VSZXNwb25zZSgBMAESUgoJR2V0SGVhbHRoEiEudHJpemFuby5ub2RlLnYxLkdldEhlYWx0aFJlcXVlc3QaIi50cml6YW5vLm5vZGUudjEuR2V0SGVhbHRoUmVzcG9uc2USWgoLV2F0Y2hIZWFsdGgSIy50cml6YW5vLm5vZGUudjEuV2F0Y2hIZWFsdGhSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLldhdGNoSGVhbHRoUmVzcG9uc2UwARJVCgpTeW5jUm9zdGVyEiIudHJpemFuby5ub2RlLnYxLlN5bmNSb3N0ZXJSZXF1ZXN0GiMudHJpemFuby5ub2RlLnYxLlN5bmNSb3N0ZXJSZXNwb25zZRJdCgxJbnN0YWxsQnVpbGQSJC50cml6YW5vLm5vZGUudjEuSW5zdGFsbEJ1aWxkUmVxdWVzdBolLnRyaXphbm8ubm9kZS52MS5JbnN0YWxsQnVpbGRSZXNwb25zZSgBQsABChNjb20udHJpemFuby5ub2RlLnYxQgtTeXN0ZW1Qcm90b1ABWj5naXRodWIuY29tLzFtb2xjaHVhbi90cml6YW5vL3NlcnZlci9nZW4vdHJpemFuby9ub2RlL3YxO25vZGV2MaICA1ROWKoCD1RyaXphbm8uTm9kZS5WMcoCD1RyaXphbm9cTm9kZVxWMeICG1RyaXphbm9cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEVRyaXphbm86Ok5vZGU6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp, file_trizano_roster_v1_roster]);
 
 /**
  * @generated from message trizano.node.v1.GetInfoRequest
@@ -530,6 +530,66 @@ export type NodeSettings = Message<"trizano.node.v1.NodeSettings"> & {
    * @generated from field: trizano.node.v1.AgentPoolScope agent_pool_scope = 5;
    */
   agentPoolScope: AgentPoolScope;
+
+  /**
+   * Language servers (LanguageService) by name. A name in the node's table,
+   * e.g. "gopls", changes that server: the fields set replace the table's.
+   * Another name adds a server. A running server takes a change the next time
+   * it starts.
+   *
+   * @generated from field: map<string, trizano.node.v1.LanguageServerSettings> language_servers = 6;
+   */
+  languageServers: { [key: string]: LanguageServerSettings };
+
+  /**
+   * How many language servers may run at once; 0 is 4. When one more must
+   * start, the one idle longest is stopped.
+   *
+   * @generated from field: int32 max_language_servers = 7;
+   */
+  maxLanguageServers: number;
+
+  /**
+   * A language server whose processes hold more resident memory is stopped;
+   * 0 is 4 GiB.
+   *
+   * @generated from field: int64 language_server_memory_limit = 8;
+   */
+  languageServerMemoryLimit: bigint;
+
+  /**
+   * How many days the files DiscardFiles discards are kept for
+   * RestoreDiscardBackup; 0 keeps none. Unset is 7.
+   *
+   * @generated from field: optional int32 discard_backup_days = 9;
+   */
+  discardBackupDays?: number | undefined;
+
+  /**
+   * How many days FileService's trash keeps what DeleteFiles deletes, at
+   * least 1. Unset is 7.
+   *
+   * @generated from field: optional int32 trash_retention_days = 10;
+   */
+  trashRetentionDays?: number | undefined;
+
+  /**
+   * Formatters (FormatService) by name. A name in the node's table of
+   * presets, e.g. "prettier", replaces that preset as a whole; another name
+   * adds a formatter.
+   *
+   * @generated from field: map<string, trizano.node.v1.FormatterSettings> formatters = 11;
+   */
+  formatters: { [key: string]: FormatterSettings };
+
+  /**
+   * The formatter of files by their name, extension (lowercase, with the dot)
+   * or language id, in that order of precedence: a formatter's name, "lsp" or
+   * "off".
+   *
+   * @generated from field: map<string, string> format_default = 12;
+   */
+  formatDefault: { [key: string]: string };
 };
 
 /**
@@ -538,6 +598,155 @@ export type NodeSettings = Message<"trizano.node.v1.NodeSettings"> & {
  */
 export const NodeSettingsSchema: GenMessage<NodeSettings> = /*@__PURE__*/
   messageDesc(file_trizano_node_v1_system, 14);
+
+/**
+ * FormatterSettings is a command-line formatter of FormatService. A client
+ * that sets a formatter replaces the preset of its name as a whole, so one
+ * that only turns a preset off sets disabled.
+ *
+ * @generated from message trizano.node.v1.FormatterSettings
+ */
+export type FormatterSettings = Message<"trizano.node.v1.FormatterSettings"> & {
+  /**
+   * Not offered for any file.
+   *
+   * @generated from field: bool disabled = 1;
+   */
+  disabled: boolean;
+
+  /**
+   * The program and its arguments, never run through a shell. The program is
+   * looked up in the workspace's node_modules/.bin, then on PATH; a path with
+   * a slash is relative to the workspace. In every element ${file},
+   * ${fileBasename}, ${fileDirname}, ${workspaceFolder}, ${tabSize} and
+   * ${insertSpaces} stand for what they say, ${file} being absolute.
+   *
+   * @generated from field: repeated string command = 2;
+   */
+  command: string[];
+
+  /**
+   * LSP language ids it formats.
+   *
+   * @generated from field: repeated string languages = 3;
+   */
+  languages: string[];
+
+  /**
+   * Lowercase extensions (".md") or exact file names ("nginx.conf") it
+   * formats.
+   *
+   * @generated from field: repeated string file_types = 4;
+   */
+  fileTypes: string[];
+
+  /**
+   * Extra environment variables, each "KEY=VALUE".
+   *
+   * @generated from field: repeated string env = 5;
+   */
+  env: string[];
+
+  /**
+   * How the text goes through it: "stdin" or empty reads the text on standard
+   * input and the result from standard output; "file" writes the text to a
+   * copy of the file in a directory of its own, for a formatter that edits
+   * files in place, and reads the copy back (${file} is the copy).
+   *
+   * @generated from field: string input = 6;
+   */
+  input: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.FormatterSettings.
+ * Use `create(FormatterSettingsSchema)` to create a new message.
+ */
+export const FormatterSettingsSchema: GenMessage<FormatterSettings> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_system, 15);
+
+/**
+ * LanguageServerSettings changes a language server of the node's table or
+ * adds one. An added one needs a command and languages or file types.
+ *
+ * @generated from message trizano.node.v1.LanguageServerSettings
+ */
+export type LanguageServerSettings = Message<"trizano.node.v1.LanguageServerSettings"> & {
+  /**
+   * Not started: documents of its languages are served by the next server
+   * for them, if any.
+   *
+   * @generated from field: bool disabled = 1;
+   */
+  disabled: boolean;
+
+  /**
+   * Executable name on PATH or absolute path, with args replacing the
+   * table's. Empty keeps the table's command and args.
+   *
+   * @generated from field: string command = 2;
+   */
+  command: string;
+
+  /**
+   * @generated from field: repeated string args = 3;
+   */
+  args: string[];
+
+  /**
+   * Extra environment variables, each "KEY=VALUE".
+   *
+   * @generated from field: repeated string env = 4;
+   */
+  env: string[];
+
+  /**
+   * LSP language ids, e.g. "python". Empty keeps the table's; for an added
+   * server, the name.
+   *
+   * @generated from field: repeated string languages = 5;
+   */
+  languages: string[];
+
+  /**
+   * Lowercase extensions (".pyi") or exact file names ("Jenkinsfile") whose
+   * documents it serves, added to the table's.
+   *
+   * @generated from field: repeated string file_types = 6;
+   */
+  fileTypes: string[];
+
+  /**
+   * Files whose directory, the outermost between the workspace and the first
+   * document, the server runs in, e.g. "go.mod". Empty keeps the table's.
+   *
+   * @generated from field: repeated string root_markers = 7;
+   */
+  rootMarkers: string[];
+
+  /**
+   * JSON sent as initializationOptions; ${workspaceFolder} in its strings is
+   * the directory the server runs in. Empty keeps the table's.
+   *
+   * @generated from field: string initialization_options = 8;
+   */
+  initializationOptions: string;
+
+  /**
+   * A JSON object answering the server's workspace/configuration requests.
+   * Empty keeps the table's.
+   *
+   * @generated from field: string settings = 9;
+   */
+  settings: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.LanguageServerSettings.
+ * Use `create(LanguageServerSettingsSchema)` to create a new message.
+ */
+export const LanguageServerSettingsSchema: GenMessage<LanguageServerSettings> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_system, 16);
 
 /**
  * CustomAgent configures a user-defined ACP agent launched over stdio.
@@ -586,7 +795,7 @@ export type CustomAgent = Message<"trizano.node.v1.CustomAgent"> & {
  * Use `create(CustomAgentSchema)` to create a new message.
  */
 export const CustomAgentSchema: GenMessage<CustomAgent> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_system, 15);
+  messageDesc(file_trizano_node_v1_system, 17);
 
 /**
  * @generated from message trizano.node.v1.AgentSettings
@@ -635,7 +844,7 @@ export type AgentSettings = Message<"trizano.node.v1.AgentSettings"> & {
  * Use `create(AgentSettingsSchema)` to create a new message.
  */
 export const AgentSettingsSchema: GenMessage<AgentSettings> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_system, 16);
+  messageDesc(file_trizano_node_v1_system, 18);
 
 /**
  * @generated from message trizano.node.v1.GetSettingsRequest
@@ -648,7 +857,7 @@ export type GetSettingsRequest = Message<"trizano.node.v1.GetSettingsRequest"> &
  * Use `create(GetSettingsRequestSchema)` to create a new message.
  */
 export const GetSettingsRequestSchema: GenMessage<GetSettingsRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_system, 17);
+  messageDesc(file_trizano_node_v1_system, 19);
 
 /**
  * @generated from message trizano.node.v1.GetSettingsResponse
@@ -665,7 +874,7 @@ export type GetSettingsResponse = Message<"trizano.node.v1.GetSettingsResponse">
  * Use `create(GetSettingsResponseSchema)` to create a new message.
  */
 export const GetSettingsResponseSchema: GenMessage<GetSettingsResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_system, 18);
+  messageDesc(file_trizano_node_v1_system, 20);
 
 /**
  * @generated from message trizano.node.v1.UpdateSettingsRequest
@@ -682,7 +891,7 @@ export type UpdateSettingsRequest = Message<"trizano.node.v1.UpdateSettingsReque
  * Use `create(UpdateSettingsRequestSchema)` to create a new message.
  */
 export const UpdateSettingsRequestSchema: GenMessage<UpdateSettingsRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_system, 19);
+  messageDesc(file_trizano_node_v1_system, 21);
 
 /**
  * @generated from message trizano.node.v1.UpdateSettingsResponse
@@ -699,7 +908,7 @@ export type UpdateSettingsResponse = Message<"trizano.node.v1.UpdateSettingsResp
  * Use `create(UpdateSettingsResponseSchema)` to create a new message.
  */
 export const UpdateSettingsResponseSchema: GenMessage<UpdateSettingsResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_system, 20);
+  messageDesc(file_trizano_node_v1_system, 22);
 
 /**
  * @generated from message trizano.node.v1.OpenControlBridgeRequest
@@ -732,7 +941,7 @@ export type OpenControlBridgeRequest = Message<"trizano.node.v1.OpenControlBridg
  * Use `create(OpenControlBridgeRequestSchema)` to create a new message.
  */
 export const OpenControlBridgeRequestSchema: GenMessage<OpenControlBridgeRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_system, 21);
+  messageDesc(file_trizano_node_v1_system, 23);
 
 /**
  * @generated from message trizano.node.v1.BridgeHello
@@ -773,7 +982,7 @@ export type BridgeHello = Message<"trizano.node.v1.BridgeHello"> & {
  * Use `create(BridgeHelloSchema)` to create a new message.
  */
 export const BridgeHelloSchema: GenMessage<BridgeHello> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_system, 22);
+  messageDesc(file_trizano_node_v1_system, 24);
 
 /**
  * @generated from message trizano.node.v1.BridgeReply
@@ -805,7 +1014,7 @@ export type BridgeReply = Message<"trizano.node.v1.BridgeReply"> & {
  * Use `create(BridgeReplySchema)` to create a new message.
  */
 export const BridgeReplySchema: GenMessage<BridgeReply> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_system, 23);
+  messageDesc(file_trizano_node_v1_system, 25);
 
 /**
  * @generated from message trizano.node.v1.OpenControlBridgeResponse
@@ -832,7 +1041,7 @@ export type OpenControlBridgeResponse = Message<"trizano.node.v1.OpenControlBrid
  * Use `create(OpenControlBridgeResponseSchema)` to create a new message.
  */
 export const OpenControlBridgeResponseSchema: GenMessage<OpenControlBridgeResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_system, 24);
+  messageDesc(file_trizano_node_v1_system, 26);
 
 /**
  * @generated from message trizano.node.v1.SyncRosterRequest
@@ -856,7 +1065,7 @@ export type SyncRosterRequest = Message<"trizano.node.v1.SyncRosterRequest"> & {
  * Use `create(SyncRosterRequestSchema)` to create a new message.
  */
 export const SyncRosterRequestSchema: GenMessage<SyncRosterRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_system, 25);
+  messageDesc(file_trizano_node_v1_system, 27);
 
 /**
  * @generated from message trizano.node.v1.SyncRosterResponse
@@ -875,7 +1084,7 @@ export type SyncRosterResponse = Message<"trizano.node.v1.SyncRosterResponse"> &
  * Use `create(SyncRosterResponseSchema)` to create a new message.
  */
 export const SyncRosterResponseSchema: GenMessage<SyncRosterResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_system, 26);
+  messageDesc(file_trizano_node_v1_system, 28);
 
 /**
  * @generated from message trizano.node.v1.InstallBuildRequest
@@ -908,7 +1117,7 @@ export type InstallBuildRequest = Message<"trizano.node.v1.InstallBuildRequest">
  * Use `create(InstallBuildRequestSchema)` to create a new message.
  */
 export const InstallBuildRequestSchema: GenMessage<InstallBuildRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_system, 27);
+  messageDesc(file_trizano_node_v1_system, 29);
 
 /**
  * @generated from message trizano.node.v1.InstallBuildStart
@@ -944,7 +1153,7 @@ export type InstallBuildStart = Message<"trizano.node.v1.InstallBuildStart"> & {
  * Use `create(InstallBuildStartSchema)` to create a new message.
  */
 export const InstallBuildStartSchema: GenMessage<InstallBuildStart> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_system, 28);
+  messageDesc(file_trizano_node_v1_system, 30);
 
 /**
  * @generated from message trizano.node.v1.InstallBuildResponse
@@ -957,7 +1166,7 @@ export type InstallBuildResponse = Message<"trizano.node.v1.InstallBuildResponse
  * Use `create(InstallBuildResponseSchema)` to create a new message.
  */
 export const InstallBuildResponseSchema: GenMessage<InstallBuildResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_system, 29);
+  messageDesc(file_trizano_node_v1_system, 31);
 
 /**
  * AgentPoolScope controls which sessions may share one agent process for

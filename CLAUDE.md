@@ -24,9 +24,10 @@ export PATH=/usr/local/go/bin:$HOME/go/bin:/opt/node24/bin:$PATH
 |---|---|
 | `pnpm install` | 安装 workspace（`web`、`packages/proto-ts`）的依赖 |
 | `make gen` | `buf lint` 加 `buf generate`：从 `proto/` 生成 `server/gen`（Go + connect-go）和 `packages/proto-ts/src/gen`（TS）。生成的代码会提交，不要手改 |
-| `make test` | 依次跑 `go vet`、`GOOS=windows go vet`、`TRIZANO_TEST_SSHD=1 go test -race ./...`（会起一个临时 sshd）和 web 的 `tsc --noEmit`；不含 `desktop-go`（它的 vet 和 test 在 CI 的 `desktop-go.yml` 里跑） |
+| `make test` | 依次跑 `go vet`、`GOOS=windows go vet`、`TRIZANO_TEST_SSHD=1 go test -race ./...`（会起一个临时 sshd）和 web 的 `tsc --noEmit`；不含 `native` 和 `desktop-go`（它们的 vet 和 test 在 CI 的 `desktop-go.yml` 里跑） |
 | `make dev` 和 `make dev-web` | 开两个终端分别跑：hub 监听 `127.0.0.1:47900` 并拉起本机 node；Vite 监听 `localhost:5733`，把 `/trizano.hub.v1.*` 和 `/nodes/` 代理给 hub |
-| `make build` | 构建 web 并内嵌进 hub（`-tags embedweb`），另外构建本机 node、六个平台（linux、darwin、windows × amd64、arm64）的 `bin/dist/trizano-h3_<os>_<arch>`，以及本机的通知插件 `bin/plugins/`（`make dev` 用 `--notify-plugins` 指向它） |
+| `make build` | 构建 web 和原生的浏览器版（`/native/`）并内嵌进 hub（`-tags embedweb`），另外构建本机 node、六个平台（linux、darwin、windows × amd64、arm64）的 `bin/dist/trizano-h3_<os>_<arch>`，以及本机的通知插件 `bin/plugins/`（`make dev` 用 `--notify-plugins` 指向它） |
+| `make native-web` / `make desktop-go` | 前者只出两个网页端（旧网页加 `/native/`）；后者在它之后出桌面安装包，`DESKTOP_PLATFORM=linux/amd64,windows/amd64` 交叉打包 |
 | `make android` / `make android-test` | 构建安卓 release APK。`android-test` 先跑 `make build`，再用 Kotlin 客户端驱动 `bin/trizano-carbon` 跑契约测试（`HubContractTest`） |
 
 单独跑一部分测试：
@@ -80,14 +81,17 @@ cd android && ./gradlew :app:testDebugUnitTest --tests '*AgentBrandTest'
 
 ### 客户端
 
-- **Web**（`web/`）：fork 自 t3code `v0.0.22`。保留了它的 `components/ui` 原语和 `index.css` 主题 token，业务组件已经重写，直接使用本仓库的 proto 类型。技术栈是 React 19、Vite、Tailwind v4 和 zustand，路径别名 `~/` 指向 `web/src`。`vite build` 输出到 `server/hub/webui/dist`，hub 和 MyGo 桌面端都通过 `-tags embedweb` 从这里读取。必须保留许可声明 `web/LICENSE-t3code`，不使用 T3 的品牌资源。
+- **Web**（`web/`）：fork 自 t3code `v0.0.22`。保留了它的 `components/ui` 原语和 `index.css` 主题 token，业务组件已经重写，直接使用本仓库的 proto 类型。技术栈是 React 19、Vite、Tailwind v4 和 zustand，路径别名 `~/` 指向 `web/src`。`vite build` 输出到 `server/hub/webui/dist`，hub 和桌面端里的进程内 hub 都通过 `-tags embedweb` 从这里读取。桌面端自己的窗口不再用它。必须保留许可声明 `web/LICENSE-t3code`，不使用 T3 的品牌资源。
 - **Android**（`android/`）：Kotlin + Compose，只有一个 `app` 模块，包名 `top.onemolchuan.code`，minSdk 31。Gradle 的 protobuf 插件直接从仓库的 `proto/` 生成 java-lite、kotlin-lite 和 connect-kotlin 代码。开启 R8 时，`proguard-rules.pro` 必须保留消息类的 `getDefaultInstance`，否则事件流解析不出任何消息。目标手机没有 GMS，所以不用 FCM：App 在后台时由前台服务保持事件流并发通知。
-- **桌面端**（`desktop-go/`，MyGo，计划见 `docs/desktop-go.md`）：独立 Go 模块，`replace` 引用 `server`；MyGo 窗口里一个 WebView 跑同一份网页，`internal/proxy` 在固定的 loopback 端口 47801（被占用时退回随机端口）上起本地 HTTP 服务，只接受窗口自己的页面发来的请求（校验 `Host` 和 `Origin`）。它做三件事：
-  - 提供内嵌的 Web 资源（复用 `server/hub/webui`）。
-  - 提供 `/_desktop/*` 控制 API，请求要带每次启动随机生成的 secret（请求头 `x-trizano-desktop-secret`）；Web 侧的调用在 `web/src/lib/desktop.ts`。
-  - 把 `/trizano.*` 和 `/nodes/*` 反向代理到当前的 hub，并注入保存的 token。
-
-  桌面端有两种模式：standalone 由 `internal/standalone` 在进程内跑 hub（只附带 `trizano-h3`）；remote 连接已有的 hub。数据目录沿用早先 Tauri 版桌面端的 `top.onemolchuan.code.desktop`，已有数据可以直接读。`CGO_ENABLED=0` 交叉编译，`make desktop-go` 或 `desktop-go/scripts/build.sh` 出包，CI 是 `.github/workflows/desktop-go.yml`（main 上改到 `desktop-go/` 时自动跑，也可手动触发，发版流水线也调用它）。
+- **桌面端**（`desktop-go/`，MyGo 1.0，计划与结构见 `docs/desktop-go.md`）：独立 Go 模块，`replace` 引用 `server` 和 `native`。窗口里是 `native/` 的原生界面（MyGo 自己绘制，不起 WebView），直接用 connect 客户端连 hub，没有本地代理、`/_desktop/*` 控制接口和固定端口；外壳 `cmd/trizano` 负责托盘、系统通知和角标、自动更新、单实例、单机模式和预览端口转发，界面向外壳要东西经 `native/app/shell` 的接口（浏览器里没有外壳，界面只看它在不在），外壳跟随窗口经 `native/desktop` 的 `Host`。依赖方向是 `desktop-go → native → server`。
+  - **模式**：standalone 由 `internal/standalone` 在进程内跑 hub（只附带 `trizano-h3`），这个 hub 同时内嵌旧网页（`/`）和原生的浏览器版（`/native/`）；remote 连接已有的 hub。多入口、Hello 验证与钉扎、票据换发在 `native/client`，`internal/store` 提供保管库（`hubs.json` + `device_key.pem`）。
+  - **数据与升级**：数据目录沿用早先 Tauri 版的 `top.onemolchuan.code.desktop`，登录、配对、单机数据、窗口位置升级后原样保留；WebView 时代的界面设置读不了，回到默认值。
+  - **构建**：`CGO_ENABLED=0` 交叉编译，`make desktop-go`（先 `make native-web`）或 `desktop-go/scripts/build.sh`（要先有 `server/hub/webui/dist/native`）出包；Linux 需要 GTK 4.14（Debian 13 / Ubuntu 24.04 起），macOS 最低 13。CI 是 `.github/workflows/desktop-go.yml`（main 上改到 `desktop-go/` 或 `native/` 时自动跑，也可手动触发，发版流水线也调用它）。
+- **原生界面**（`native/`，计划见 `docs/plans/native-ui.md`，与网页的差异登记在 `docs/plans/native-ui-deviations.md`）：独立 Go 模块，`replace` 引用 `server`，同一份代码编成桌面界面和浏览器里的 wasm。布局：`state/` 是模型契约（信号、`Actions`、`Scope`，写界面前先读它的包注释），`live/` 与 hub 同步（对应 `web/src/state/sync.ts`、`timeline.ts`，三份实现要一起改），`client/` 配对登录（桌面用设备密钥，浏览器用 cookie 加 passkey），`app/` 是各块界面（颜色、尺寸、图标只从 `app/theme`、`app/icon` 取），`desktop/` 是桌面程序共用的窗口入口（只在桌面构建），`fixture/` 是示例数据，`cmd/shot` 无显示器截图，`web/` 是浏览器版的外壳与构建脚本。
+  - 约束：代码要同时能编本机、`GOOS=windows`、`GOOS=js GOARCH=wasm`；桌面独有的放 `!js` 文件；正式代码里不出现 `http.Client`（会给 wasm 多带 5 MB，经 `act.Hub().HTTP`）。
+  - 编译与测试：`cd native && go vet ./... && GOOS=windows go vet ./... && GOOS=js GOARCH=wasm go vet ./... && go test ./...`；`native/web/prepare-embeds.sh`（或 `make native-embeds`）把 mermaid 和 Word 页的库从 `web/node_modules` 放到内嵌的位置，桌面程序编译前要先有；MyGo 在 Linux 上要 GTK 4.14，开发机上跑不了窗口，看效果用 `go run ./cmd/shot -o x.png -open mac-mini/s1`，对拍台在 `native/web/parity/`；桌面程序的内存预算用 `native/membudget/run.sh <工作目录>` 检查（要 Docker，超出 `budget.json` 的上限就失败，见同目录 README）。
+  - MyGo 用的是带补丁的 fork：`native/go.mod` 和 `desktop-go/go.mod` 都把 `github.com/egoist/mygo` `replace` 到 `github.com/1molchuan/mygo`（`trizano-beta10` 分支，基于上游 `v1.0.0-beta.10`，标签形如 `v1.0.0-beta.10-trizano.1`，补丁清单见该分支的 `TRIZANO.md`；基于 beta.6 的旧分支 `trizano` 留着不动）。要改 MyGo 就在那条分支上加提交、打新标签，再把两处 `replace` 一起改；跟上游新版时从新标签开一条新分支、把补丁逐个摘过去（上游已覆盖的不再携带），推送新分支和标签。主题的 `Radius` 要保持 6：MyGo 从 beta.10 起按它定自带控件的圆角，6 才和网页一致。
+  - 浏览器版：`make native-web` 编出 wasm 并放进 `server/hub/webui/dist/native/`（只存压缩过的），带 `embedweb` 的 hub 在 `/native/` 提供，`make build` 和 `make hub-release` 都包含它。
 
 ## 工程约定
 

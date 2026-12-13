@@ -2,11 +2,11 @@
 
 > 🌐 **English** · [简体中文](Client-Internals-zh.md)
 
-This page documents the tech stack, module layout, and key implementation details of Trizano's three clients (Web, Kotlin Android, and MyGo Desktop) for contributors modifying the frontend, mobile app, or desktop shell. For the event-sync state machine, see [Event Sync](Event-Sync.md); for authentication and tickets, see [Security](Security.md).
+This page documents the tech stack, module layout, and key implementation details of Trizano's clients (Web, Kotlin Android, and the native MyGo client with its desktop shell) for contributors modifying the frontend, mobile app, or desktop shell. For the event-sync state machine, see [Event Sync](Event-Sync.md); for authentication and tickets, see [Security](Security.md).
 
 ## Web Client (`web/`)
 
-The Web client is a single-page application shared across desktop browsers and the native desktop WebView. Its UI primitives derive from t3code `v0.0.22`, while all business logic and state management are rewritten directly against this repository's Protobuf contracts.
+The Web client is a single-page application used in browsers. (The desktop app no longer embeds it: the window shows the native client below; the web client remains the page the Hub serves at `/`.) Its UI primitives derive from t3code `v0.0.22`, while all business logic and state management are rewritten directly against this repository's Protobuf contracts.
 
 ### Baseline, Licensing, and Stack
 
@@ -27,7 +27,7 @@ The Web client is a single-page application shared across desktop browsers and t
 |---|---|
 | `web/src/rpc/` | Connect transports and per-service client factories (`client.ts`) |
 | `web/src/state/` | Global zustand store (`store.ts`), event sync (`sync.ts`, `timeline.ts`), split tree (`split.ts`), workbench panes (`panes.ts`), review state (`review.ts`), overlay stack (`overlay.ts`), auth (`auth.ts`) |
-| `web/src/lib/` | Desktop `/_desktop/*` bridge (`desktop.ts`, `desktopAuth.ts`), keyboard shortcuts (`keybindings.ts`), notifications, settings, syntax highlighting (`highlight.ts`), cross-platform path normalization (`paths.ts`), frontend build-update checks (`webBuild.ts`) |
+| `web/src/lib/` | Bridge to the old desktop shell (`desktop.ts`, `desktopAuth.ts`; unused by the native desktop app and kept until the web client is removed), keyboard shortcuts (`keybindings.ts`), notifications, settings, syntax highlighting (`highlight.ts`), cross-platform path normalization (`paths.ts`), frontend build-update checks (`webBuild.ts`) |
 | `web/src/components/ui/` | Base UI primitives retained from t3code |
 | `web/src/components/session/` | Main Session view, timeline, Composer, Approval cards, Discussion Rooms, split stage (`SplitStage.tsx`) |
 | `web/src/components/panes/` | Right tabbed workbench (Terminal, Files, Diff, Background Tasks, Services, Managed Browser & annotations, Side Chat) |
@@ -75,57 +75,80 @@ In `PreviewScreen.kt`, Android renders remote dev servers in a local WebView bac
 - Lifecycle is reference-counted via `Lease`: multiple previews of the same `(nodeId, remotePort)` share one listener, and releasing the last `Lease` stops listening and closes connections without needing an extra foreground service.
 - Each accepted local TCP connection opens an independent WebSocket via `Hub.dialPreviewSocket` to `/nodes/{node}/trizano.node.v1.PreviewService/Dial`, sends `DialRequest{open: {port, annotate: true}}` as the first frame, forwards `data` frames bidirectionally, and propagates `close_write` half-closes. If the tunnel fails before any response bytes are written to the local socket, it returns an `HTTP/1.1 502 Bad Gateway` page explaining the error.
 
-## Desktop Client (`desktop-go/`, MyGo)
+## Native Client and Desktop App (`native/`, `desktop-go/`)
 
-The desktop app is built with MyGo as a standalone Go module (referencing `../server` via `replace`), cross-compiled with `CGO_ENABLED=0`, rendering the exact same embedded Web UI inside the OS native WebView (WKWebView on macOS, WebView2 on Windows, WebKitGTK on Linux).
+Since the desktop app moved off WebView, its UI is drawn by MyGo 1.0 itself (no embedded web page). The same Go code is compiled into the browser build (WebAssembly) that the Hub serves at `/native/`. Two standalone Go modules are involved, and the dependency points one way: `desktop-go → native → server`.
 
 ```mermaid
 flowchart LR
-    WV["MyGo Window & WebView (preloaded secret)"]
-    P["Local Proxy 127.0.0.1:47801 (internal/proxy)"]
-    UI["Embedded Web UI (server/hub/webui)"]
-    CTRL["/_desktop/* Control API (secret verified)"]
-    SH["In-Process Standalone Hub (default 47910)"]
-    LN["Local Node Process (trizano-h3)"]
-    RH["Remote Entry Group (Hello pinning / 250ms race)"]
-    FWD["Preview Forwarder 127.0.0.1:port (internal/forward)"]
+    subgraph DG["desktop-go (shell)"]
+        SHELL["cmd/trizano: window, tray, notifications, updater"]
+        STORE["internal/store: hubs.json + device_key.pem"]
+        SH["internal/standalone: in-process Hub (default 47910)"]
+        FWD["internal/forward: 127.0.0.1:port preview forwarder"]
+    end
+    subgraph NA["native (UI + connection layer)"]
+        APP["app/*: views"]
+        CLIENT["client: pairing, Hello pinning, multi-entry"]
+        LIVE["live + state: model and Watch sync"]
+    end
+    LN["Local Node (trizano-h3)"]
+    RH["Remote Entry group"]
 
-    WV -->|"Checks Host / Origin"| P
-    P --> UI
-    P --> CTRL
-    P -->|"/trizano.* & /nodes/* (injects ticket)"| SH
-    P -->|"/trizano.* & /nodes/* (injects ticket)"| RH
+    SHELL --> APP
+    APP --> LIVE --> CLIENT
+    CLIENT -->|"vault"| STORE
+    CLIENT -->|"connect, ticket"| SH
+    CLIENT -->|"connect, ticket"| RH
     SH --> LN
-    CTRL -->|"/_desktop/forwards/*"| FWD
+    SHELL --> FWD
     FWD -->|"PreviewService.Dial WS"| SH
     FWD -->|"PreviewService.Dial WS"| RH
 ```
 
-### Data Directory and Local Loopback Proxy (Port 47801)
+### `native/` Layout
 
-- **Data directory (`internal/store/paths.go`)**: The app identifier is kept at `top.onemolchuan.code.desktop` for backward compatibility so existing `device_key.pem`, `hubs.json`, `standalone-hub/`, and `standalone-node/` data continues to work across upgrades:
-  - macOS: `~/Library/Application Support/top.onemolchuan.code.desktop`
-  - Windows: `%APPDATA%\top.onemolchuan.code.desktop`
-  - Linux: `$XDG_DATA_HOME/top.onemolchuan.code.desktop` (default `~/.local/share/top.onemolchuan.code.desktop`)
-- **Local server and origin guard (`internal/proxy/proxy.go`)**: Binds `127.0.0.1:47801` (`desktop.PreferredProxyPort`) first so the WebView keeps a stable origin for `localStorage` preferences and split layouts, falling back to `127.0.0.1:0` if occupied. The outermost middleware `requireWindow` verifies that `r.Host` exactly matches the listener address and that any `Origin` header is unique and matches the local origin, returning HTTP 403 otherwise to block DNS rebinding and cross-site access.
-- **Three responsibilities**:
-  1. **Static Web assets**: Serves remaining paths from `server/hub/webui.Handler()` (built with `-tags=embedweb`).
-  2. **`/_desktop/*` control API**: Generates a random 32-byte hex secret on startup (`cmd/trizano/main.go`) and injects `window.__TRIZANO_DESKTOP_INFO__` via `PreloadScript`. Every `/_desktop/*` endpoint enforces `requireSecret` against `X-Trizano-Desktop-Secret` using `subtle.ConstantTimeCompare`. The frontend bridge in `web/src/lib/desktop.ts` covers mode and Hub switching, standalone lifecycle and auto-approval, device key public key / signing, external links, dock badges, notifications and permissions, window focus, titlebar button themes, port forwards, and auto-updater status/settings/relaunch (`/_desktop/update*`).
-  3. **Upstream reverse proxy (`internal/proxy/upstream.go`)**: Forwards `/trizano.*` and `/nodes/*` (HTTP and WebSocket) to the active Hub, strips browser-side `Cookie`/`Authorization`, injects the stored `Authorization: Bearer <token>`, rewrites `Origin` to the target Entry's origin, and strips `Set-Cookie` and `X-Trizano-Token` from responses (persisting renewed tickets silently without exposing them to page scripts).
+| Directory | Responsibility |
+|---|---|
+| `native/state/` | Model contract: signals, `Actions`, `Scope`. Read its package comment before writing a view |
+| `native/live/` | Hub sync (the counterpart of `web/src/state/sync.ts` and `timeline.ts`; keep the three implementations in step) |
+| `native/client/` | Pairing and sign-in: device key on desktop, cookie + passkey in the browser; multi-entry failover with `Hello` pinning on desktop |
+| `native/app/` | One package per piece of UI; colors, sizes and icons come only from `app/theme` and `app/icon` |
+| `native/desktop/` | What desktop programs share: the window's view, tray data, notification-click parsing, the mermaid child process (desktop builds only) |
+| `native/fixture/`, `native/cmd/shot/` | Sample data and screenshots without a display |
+| `native/web/` | The browser shell and its build script (`build.sh`, `prepare-embeds.sh`) |
+
+Every package must compile for the host, `GOOS=windows`, and `GOOS=js GOARCH=wasm`; desktop-only code lives in `//go:build !js` files, and production code must not mention `http.Client` (it would add about 5 MB to the wasm). Check with `cd native && go vet ./... && GOOS=windows go vet ./... && GOOS=js GOARCH=wasm go vet ./... && go test ./...`. MyGo needs GTK 4.14 on Linux, so a window cannot open on older development machines; use `go run ./cmd/shot -o out.png -open mac-mini/s1` to render a screenshot instead.
+
+### Data Directory
+
+The app identifier stays `top.onemolchuan.code.desktop` for backward compatibility, so existing `device_key.pem`, `hubs.json`, `standalone-hub/`, `standalone-node/`, `window-state.json` and `updater.json` keep working across upgrades (`internal/store/paths.go`):
+
+- macOS: `~/Library/Application Support/top.onemolchuan.code.desktop`
+- Windows: `%APPDATA%\top.onemolchuan.code.desktop`
+- Linux: `$XDG_DATA_HOME/top.onemolchuan.code.desktop` (default `~/.local/share/top.onemolchuan.code.desktop`)
+
+UI preferences (the device settings of the native client) live in `storage.json` in the same directory. The WebView build kept its preferences in the WebView's `localStorage`, which the native client cannot read, so they return to their defaults after upgrading from the WebView build; sign-in, pairing, saved Hubs, standalone data and window position are kept, and the notification mode is carried over once from `hubs.json`.
+
+There is no local proxy any more: the window and the shell share one process, the UI talks to the Hub with a Connect client directly, and the `127.0.0.1:47801` server, the `/_desktop/*` control API and its per-launch secret are gone.
 
 ### Standalone and Remote Modes
 
-- **Standalone mode (`internal/standalone/standalone.go`)**: Starts an HTTP/h2c Hub in-process via `hub.New` without needing a separate `trizano-carbon` sidecar binary. Hub data lives in `<dataDir>/standalone-hub/` and local Node data in `<dataDir>/standalone-node/`.
+- **Standalone mode (`internal/standalone/standalone.go`)**: Starts an HTTP/h2c Hub in-process via `hub.New` without a separate `trizano-carbon` sidecar. The Hub is built with `embedweb` and embeds both the web client (`/`) and the native browser build (`/native/`, WebAssembly stored compressed only), like `make hub-release`. Hub data lives in `<dataDir>/standalone-hub/` and local Node data in `<dataDir>/standalone-node/`.
   - Listens on `127.0.0.1:47910` (`store.DefaultStandalonePort`) by default, probing up to 25 consecutive ports on conflict; enabling LAN access (`listenAll = true`) binds `0.0.0.0:<port>`.
   - Before starting, inspects `standalone-hub/hub.lock` and `hub.pid` to terminate any stale process by PID and wait for lock release.
   - `AutoApprove` calls `DecidePairing` on `h.AdminHandler()` over an in-memory `handlerTransport` without spawning a subprocess.
-  - Installers staged via `desktop-go/scripts/stage-resources.sh` bundle only the host `trizano-h3` (`resources/<os>-<arch>/`) plus all 6 cross-platform Node binaries (`resources/dist/trizano-h3_<os>_<arch>[.exe]`) so the embedded Hub can bootstrap remote SSH/WSL/Windows Nodes. Before launching the local Node, `internal/standalone` copies the bundled `trizano-h3` into `<dataDir>/standalone-node/bin/<build>/trizano-h3[.exe]` (reusing an existing copy with the same build ID; older builds are cleaned up by the daemon's `pruneBuilds`) so a running local daemon does not lock files in the desktop installation directory during Windows self-updates. Switching to remote mode (`/_desktop/standalone/stop`) stops both the Hub and the local Node via `node.Stop`; quitting the desktop app stops only the Hub.
-- **Remote mode**: Connects to an external Hub (storing multiple Hub groups in `hubs.json`, each holding user-configured URLs plus Roster Entries synced via `ListEntries`). Performs `Hello` verification and public-key pinning (clock skew ≤ 5 min) before sending any ticket, races multiple Entries with a 250 ms stagger (`raceHello`) on initial connect or failover, and attaches a `rosterTap` to `EventService/Watch` to refresh the Entry list in the background whenever `RosterChanged` arrives.
+  - Installers staged via `desktop-go/scripts/stage-resources.sh` bundle only the host `trizano-h3` (`resources/<os>-<arch>/`) plus all 6 cross-platform Node binaries (`resources/dist/trizano-h3_<os>_<arch>[.exe]`) so the embedded Hub can bootstrap remote SSH/WSL/Windows Nodes. Before launching the local Node, `internal/standalone` copies the bundled `trizano-h3` into `<dataDir>/standalone-node/bin/<build>/trizano-h3[.exe]` (reusing an existing copy with the same build ID; older builds are cleaned up by the daemon's `pruneBuilds`) so a running local daemon does not lock files in the installation directory during Windows self-updates. Switching to a remote Hub first connects to the new one, and only then stops the Hub and, through `node.Stop`, the local Node; exiting the app only stops the Hub.
+- **Remote mode**: Connects to an external Hub (`hubs.json` stores several Hub groups, each with the user's URL plus Roster Entries synced via `ListEntries`). `native/client` performs `Hello` verification and public-key pinning (clock skew ≤ 5 min) before sending any ticket, races Entries with a 250 ms stagger on initial connect or failover, and refreshes the Entry list when `RosterChanged` arrives in the Watch stream; renewed tickets are written back to the vault.
 
 ### Native Shell and Preview Forwarding
 
-- **Single instance, on-demand window, and system tray (`cmd/trizano/main.go`, `reaper.go`, `tray.go`)**: Enforces single-instance execution via `mygo.App.RequestSingleInstanceLock()` and keeps the process alive in the tray via `OnWindowAllClosed`. Closing the window hides it first (`OnClose`), and after 3 minutes hidden with no unsaved editor edits reported via `/_desktop/dirty`, destroys the WebView to reclaim renderer/GPU memory; clicking the tray icon, a dynamically listed "Waiting for you" session in the tray menu, or a notification recreates the window on demand (restoring bounds via `StateKey`) and navigates straight to that session. Exiting cleanly stops the watcher, preview forwards, standalone Hub, and local proxy.
-- **Auto-updates (`cmd/trizano/updater.go`, `desktop-go/mygo.json`)**: Registers MyGo's `plugins/updater` (`zh-Hans` built-in UI strings, automatic background checks enabled, Ed25519 signature verification against `updates.publicKey`, release notes from `CHANGELOG.md`). Exposes `GET /_desktop/update`, `POST /_desktop/update/check`, `POST /_desktop/update/settings`, and `POST /_desktop/update/relaunch` for the desktop-only section in Web Settings → About. When relaunching into an installed update in standalone mode while local Node sessions are still running, a confirmation prompt offers relaunching immediately (local tasks keep running in the background while the UI briefly reconnects), waiting until all local turns finish, or canceling; remote mode relaunches immediately without prompting.
-- **Native notifications and badges (`internal/notify/`, `cmd/trizano/hooks.go`, `notify_darwin.go`, `notify_other.go`)**: The Go shell is the single owner of desktop OS notifications, sounds, and badges, running a lightweight `EventService.Watch` over the proxy's upstream route (fetching `GetSessionView(lastTurns=1)` on demand only when `attention` turns true) while preferences sync from Web via `/_desktop/notify/settings` and sound uses the OS notification sound; clicking a notification opens or recreates the window directly on the target session. macOS queries and requests permission directly against `UNUserNotificationCenter` via `purego/objc`; Windows and Linux return `granted`.
-- **Preview port forwarding (`internal/forward/forward.go`, `/_desktop/forwards/*`)**: `GET /_desktop/forwards`, `POST /_desktop/forwards/start`, and `POST /_desktop/forwards/stop` manage local `127.0.0.1:<port>` TCP listeners (same-port binding; returns HTTP 409 on conflict without substituting a random port). Each connection dials `PreviewService.Dial` over WebSocket against the active Hub using `server/gen` `nodev1.DialRequest`/`DialResponse` frames (`annotate = true`, full `close_write` half-close, and HTTP 502 error pages).
-- **Custom titlebar**: Uses `mygo.TitleBarHiddenInset` on macOS and `mygo.TitleBarHidden` (`TitleBarHeight: 36`) on Windows and Linux. The preload script injects CSS marking `[data-drag-region]` with `--app-region: drag` and interactive elements with `no-drag` (making `/_desktop/drag` a 200 no-op under MyGo); the Web UI reads `--mygo-titlebar-inset-left/right` for traffic-light/caption padding and calls `/_desktop/window-theme` (`win.SetWindowButtonsTheme`) so native window controls follow light/dark theme changes.
+- **Single instance, tray, and window (`cmd/trizano/main.go`, `tray.go`)**: `mygo.App.RequestSingleInstanceLock()` enforces a single instance and `OnWindowAllClosed` keeps the process in the tray. Closing the window only hides it (the UI's model and event stream live with the window, so destroying it would drop them); without a tray (for example GNOME without an AppIndicator extension) it hides all the same, and launching the app again brings it back. Quitting with unsaved editor changes asks first; closing the window does not. A terminal can open in a window of its own, which shares the main window's model rather than opening a second event stream. The tray menu lists up to 5 "Waiting for you" sessions straight from the UI's model, with counts and the app badge.
+- **Notifications and badges (`app/notify`)**: The UI itself posts system notifications, sounds and badges with the same rules as the web client's `lib/notifications.ts`. Clicking a notification jumps to the session through a global callback the shell registers (macOS relaunches the app on a click and only that callback receives it). macOS queries and requests permission against `UNUserNotificationCenter` via `purego/objc` (`cmd/trizano/notify_darwin.go`), injected through `notify.SystemPermission`; Windows and Linux report granted.
+- **Auto-updates (`cmd/trizano/updater.go`, `desktop-go/mygo.json`)**: MyGo's `plugins/updater` (Ed25519 signature check against `updates.publicKey`, release notes from `CHANGELOG.md`). Relaunching into an installed update while local Node sessions are still running asks whether to relaunch now, wait until they finish, or cancel; package-manager installs (deb/rpm) do not update themselves.
+- **Preview port forwarding (`internal/forward/forward.go`)**: Listens on the same `127.0.0.1:<port>` (an occupied port is an error, never a random one). Each connection dials `PreviewService.Dial` over WebSocket against the current Entry with `client.Hub.DialWS`, using `server/gen` `nodev1.DialRequest`/`DialResponse` frames (`annotate = true`, full `close_write` half-close, HTTP 502 error pages). The browser pane uses it through `browserpane.UseForwarder`.
+- **Custom titlebar**: `app/titlebar` reports which side the system window buttons occupy (`c.TitleBar()`) and marks draggable areas (`Element.DragWindow()`); only headers touching the window's top edge drag, and only those in a window corner leave room for the buttons. On Windows the window buttons follow the light/dark theme (`theme.BindWindowButtons`).
+
+### Packaging
+
+`make desktop-go` runs `make native-web` (both web clients into `server/hub/webui/dist`), then `desktop-go/scripts/build.sh`, which puts mermaid and the Word-preview libraries in place (`native/web/prepare-embeds.sh`, copied from `web/node_modules`), stages the six `trizano-h3` programs and calls `mygo build` v1.0.0-beta.6. The Windows installer is compiled through the `scripts/nsis/makensis` patch, which fails the build when a MyGo upgrade changes the script it patches. Requirements: macOS 13, Windows 10, and on Linux GTK 4.14 (Debian 13 / Ubuntu 24.04 or newer); the Linux tray uses D-Bus and no longer needs appindicator. Details and the list of items still checked only on real machines: [docs/desktop-go.md](https://github.com/1molchuan/Trizano/blob/main/docs/desktop-go.md).

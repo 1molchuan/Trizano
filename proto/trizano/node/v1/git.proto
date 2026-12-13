@@ -24,7 +24,24 @@ service GitService {
   rpc UnstageFiles(UnstageFilesRequest) returns (UnstageFilesResponse);
   rpc DiscardFiles(DiscardFilesRequest) returns (DiscardFilesResponse);
   rpc CommitChanges(CommitChangesRequest) returns (CommitChangesResponse);
+  // Fails with ABORTED while another fetch, pull or push of the repository
+  // runs, and with a GitRemoteFailure detail when the remote cannot be reached
+  // or refuses the node's credentials.
   rpc PushBranch(PushBranchRequest) returns (PushBranchResponse);
+  // git fetch --prune: reads the remote and moves the remote-tracking
+  // branches, never the work tree, so no session guard applies. Fails with
+  // ABORTED while another fetch, pull or push of the repository runs,
+  // DEADLINE_EXCEEDED after 60 seconds, and with a GitRemoteFailure detail
+  // when the remote cannot be reached or refuses the node's credentials.
+  rpc FetchRemote(FetchRemoteRequest) returns (FetchRemoteResponse);
+  // git pull --ff-only: moves the branch to its upstream when that is ahead,
+  // and never merges or rebases. Fails with FAILED_PRECONDITION while a
+  // session of the work tree runs a turn, without an upstream, and when local
+  // changes would be overwritten; with ABORTED when the branch has diverged
+  // from its upstream or another remote operation of the repository runs;
+  // and with a GitRemoteFailure detail when the remote cannot be reached or
+  // refuses the node's credentials.
+  rpc PullBranch(PullBranchRequest) returns (PullBranchResponse);
   // The work trees of the workspace's repository.
   rpc ListWorktrees(ListWorktreesRequest) returns (ListWorktreesResponse);
   // Removes a linked work tree. Fails with FAILED_PRECONDITION for the main
@@ -34,6 +51,21 @@ service GitService {
   // The files a diff touches, without their patches: what GetGitDiff answers
   // for the whole tree, never cut short.
   rpc GetGitDiffSummary(GetGitDiffSummaryRequest) returns (GetGitDiffSummaryResponse);
+  // Who last changed each line of a file: the file on disk, or at rev. Fails
+  // with FAILED_PRECONDITION for a file git does not track yet and for one
+  // over 1 MiB. Lines changed and not committed yet have no commit.
+  rpc BlameFile(BlameFileRequest) returns (BlameFileResponse);
+  // The text of a file as the index or a commit holds it. Fails with
+  // FAILED_PRECONDITION for a file over 1 MiB.
+  rpc ReadGitFile(ReadGitFileRequest) returns (ReadGitFileResponse);
+  // The backups DiscardFiles made of a work tree, the newest first.
+  rpc ListDiscardBackups(ListDiscardBackupsRequest) returns (ListDiscardBackupsResponse);
+  // Puts files of a backup back. Fails with NOT_FOUND for a backup that is
+  // gone (kept for NodeSettings.discard_backup_days).
+  rpc RestoreDiscardBackup(RestoreDiscardBackupRequest) returns (RestoreDiscardBackupResponse);
+  // Where the work tree's remotes lie on the web, for links to a file, a
+  // commit or a new pull request. UNIMPLEMENTED on older nodes.
+  rpc GetGitHosting(GetGitHostingRequest) returns (GetGitHostingResponse);
 }
 
 message GitStatus {
@@ -228,6 +260,10 @@ message DiscardFilesRequest {
 
 message DiscardFilesResponse {
   GitStatus status = 1;
+  // The backup made before discarding. Unset when the node keeps no backups
+  // (NodeSettings.discard_backup_days is 0), when no file discarded changed,
+  // and from a node that does not back up at all.
+  DiscardBackup backup = 2;
 }
 
 message CommitChangesRequest {
@@ -251,6 +287,49 @@ message PushBranchRequest {
 message PushBranchResponse {
   string output = 1;
   GitStatus status = 2;
+}
+
+message FetchRemoteRequest {
+  string workspace = 1;
+  // A configured remote. Empty fetches the branch's upstream remote, else
+  // origin, as git does.
+  string remote = 2;
+  string worktree = 3;
+}
+
+message FetchRemoteResponse {
+  GitStatus status = 1;
+}
+
+message PullBranchRequest {
+  string workspace = 1;
+  string worktree = 2;
+}
+
+message PullBranchResponse {
+  // What git printed on its standard output.
+  string output = 1;
+  GitStatus status = 2;
+}
+
+// GitRemoteFailure is the error detail of a fetch, pull or push that failed
+// talking to the remote. Failures of any other kind carry none.
+message GitRemoteFailure {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    // The remote wants credentials the node has none for. The node never
+    // prompts, so only a terminal can sign in.
+    KIND_AUTH = 1;
+    // ssh does not know or no longer trusts the remote's host key.
+    KIND_HOST_KEY = 2;
+    // The remote could not be reached.
+    KIND_NETWORK = 3;
+  }
+  Kind kind = 1;
+  // For KIND_AUTH and KIND_HOST_KEY: the command that repeats the operation,
+  // to run in a terminal of the node where git can ask the person. Empty
+  // otherwise.
+  string terminal_command = 2;
 }
 
 message Worktree {
@@ -332,4 +411,143 @@ message GetGitDiffSummaryResponse {
   // Sums over files.
   int32 insertions = 2;
   int32 deletions = 3;
+}
+
+message BlameFileRequest {
+  string workspace = 1;
+  string worktree = 2;
+  // Relative to GitStatus.root.
+  string path = 3;
+  // A commit, branch or tag; the file on disk when empty.
+  string rev = 4;
+}
+
+message BlameFileResponse {
+  // Full commit of HEAD when blamed.
+  string head = 1;
+  // Lowercase hex SHA-256 of the bytes blamed, as ReadFile gives it for the
+  // file on disk; the client maps the lines of its buffer onto these.
+  string sha256 = 2;
+  // Runs of lines with one origin, in order, covering the file.
+  repeated BlameRange ranges = 3;
+  // The commits the ranges name, each once.
+  repeated BlameCommit commits = 4;
+}
+
+message BlameRange {
+  // The run's first line, from 0, and how many lines it has.
+  int32 start = 1;
+  int32 count = 2;
+  // The lines are not committed, as when the file is added to the index
+  // only; commit is then 0 and means nothing.
+  bool uncommitted = 3;
+  // Index into BlameFileResponse.commits.
+  int32 commit = 4;
+}
+
+message BlameCommit {
+  string sha = 1;
+  string author = 2;
+  string author_email = 3;
+  google.protobuf.Timestamp author_time = 4;
+  string subject = 5;
+}
+
+message ReadGitFileRequest {
+  string workspace = 1;
+  string worktree = 2;
+  // Relative to GitStatus.root.
+  string path = 3;
+  // A commit, branch or tag, such as "HEAD"; the index when empty.
+  string rev = 4;
+}
+
+message ReadGitFileResponse {
+  // The file is not there: new in the work tree, or HEAD names no commit
+  // yet. Not an error; text is empty.
+  bool exists = 1;
+  // Not UTF-8 text; text is empty.
+  bool binary = 2;
+  string text = 3;
+}
+
+// DiscardBackup is what DiscardFiles saved of the files it discarded.
+message DiscardBackup {
+  // Empty when no file could be saved, all being in unbacked.
+  string id = 1;
+  // How many files the backup holds.
+  int32 files = 2;
+  // Files discarded and not saved.
+  repeated DiscardFileNote unbacked = 3;
+}
+
+// DiscardFileNote tells why a file was left out.
+message DiscardFileNote {
+  // Relative to GitStatus.root.
+  string path = 1;
+  // Why, in words for the user: e.g. the file is over 10 MiB, or it was changed after it was discarded.
+  string reason = 2;
+}
+
+message ListDiscardBackupsRequest {
+  string workspace = 1;
+  // As in the other requests: empty for the workspace's own work tree.
+  string worktree = 2;
+}
+
+message ListDiscardBackupsResponse {
+  repeated DiscardBackupInfo backups = 1;
+}
+
+message DiscardBackupInfo {
+  string id = 1;
+  google.protobuf.Timestamp create_time = 2;
+  // The files in path order.
+  repeated DiscardBackupFile files = 3;
+}
+
+message DiscardBackupFile {
+  // Relative to GitStatus.root.
+  string path = 1;
+  // What the file was before it was discarded: GIT_CHANGE_MODIFIED,
+  // GIT_CHANGE_ADDED for an untracked file, or GIT_CHANGE_DELETED.
+  GitChange change = 2;
+}
+
+message RestoreDiscardBackupRequest {
+  string id = 1;
+  // Paths of the backup to restore; empty restores all of them.
+  repeated string paths = 2;
+}
+
+message RestoreDiscardBackupResponse {
+  // Paths put back.
+  repeated string restored = 1;
+  // Paths left alone, each with the reason.
+  repeated DiscardFileNote skipped = 2;
+  GitStatus status = 3;
+}
+
+message GetGitHostingRequest {
+  string workspace = 1;
+  string worktree = 2;
+}
+
+message GetGitHostingResponse {
+  // Full commit of HEAD; empty before the first commit.
+  string head_sha = 1;
+  // The remotes of the repository; none when the workspace is no work tree.
+  repeated GitRemote remotes = 2;
+  // The remote the current branch's upstream lies on; empty without an
+  // upstream (GitStatus.upstream is "<this>/<branch>").
+  string upstream_remote = 3;
+}
+
+message GitRemote {
+  string name = 1;
+  // The fetch URL, with the user's url.*.insteadOf rewrites applied.
+  string url = 2;
+  // The branch the remote's HEAD points at, e.g. "main", as last fetched;
+  // main or master when the remote has no HEAD here and one of them; else empty.
+  string default_branch = 3;
 }

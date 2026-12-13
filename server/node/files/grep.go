@@ -1,36 +1,30 @@
 package files
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"io"
 	"os"
-	"path"
-	"regexp"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
-	"sync/atomic"
-	"unicode"
-	"unicode/utf8"
-
-	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/node/files/grep"
 )
 
 const (
-	// maxLineBytes caps a single returned LineMatch.Text around its first match
-	// so minified files do not bloat responses.
-	maxLineBytes = 400
-	// lineContextBefore is how many bytes of leading context windowLine keeps
-	// before the first match when trimming a long line.
-	lineContextBefore = 80
+	// batchFiles and batchMatches cut a batch of a stream when that much has
+	// piled up, so a search of a workspace full of matches still sends in
+	// pieces a client can take at a time.
+	batchFiles   = 100
+	batchMatches = 500
+	// lookahead is how many files per worker are scanned ahead of the one
+	// being sent, which bounds the results held while a slow client reads.
+	lookahead = 8
 )
 
-// GrepOptions configures Index.SearchContent.
+// GrepOptions configures Index.SearchContent and Index.StreamContent.
 type GrepOptions struct {
 	Query         string
 	Regex         bool
@@ -38,461 +32,247 @@ type GrepOptions struct {
 	WholeWord     bool
 	IncludeGlob   string
 	ExcludeGlob   string
-	MaxMatches    int
+	// Accept filters paths before reading files. FirstPerFile counts only
+	// the first match in each file against MaxMatches.
+	Accept       func(path string) bool
+	FirstPerFile bool
+	// MaxMatches is 500 when 0.
+	MaxMatches int
+	// MaxFileBytes is how large a file may be to be searched, MaxText when 0.
+	MaxFileBytes int64
 }
 
 // SearchContent searches text files in the workspace at dir for lines matching
-// opts.Query. Binary files, files over MaxText bytes, and files git ignores
-// are skipped.
+// opts.Query, whatever encoding the files are in; the lines come back as
+// UTF-8. Binary files, files over opts.MaxFileBytes, and files git ignores are
+// skipped.
 func (x *Index) SearchContent(ctx context.Context, dir string, opts GrepOptions) (*nodev1.SearchContentResponse, error) {
+	var out []*nodev1.ContentMatchGroup
+	truncated, err := x.StreamContent(ctx, dir, opts, func(batch []*nodev1.ContentMatchGroup) error {
+		out = append(out, batch...)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.SearchContentResponse{Files: out, Truncated: truncated}, nil
+}
+
+// StreamContent searches as SearchContent does, handing the files with
+// matches to send in batches, in path order, as they are found. It stops
+// scanning when ctx ends or send fails, and reports whether more matches exist
+// beyond opts.MaxMatches.
+func (x *Index) StreamContent(ctx context.Context, dir string, opts GrepOptions, send func([]*nodev1.ContentMatchGroup) error) (bool, error) {
 	if opts.Query == "" {
-		return &nodev1.SearchContentResponse{}, nil
+		return false, nil
 	}
-	matcher, err := newContentMatcher(opts)
+	matcher, err := grep.NewMatcher(grep.Options{Query: opts.Query, Regex: opts.Regex, CaseSensitive: opts.CaseSensitive, WholeWord: opts.WholeWord})
 	if err != nil {
-		return nil, err
+		return false, err
 	}
-	includes, err := parseGlobs(opts.IncludeGlob)
+	includes, err := grep.ParseGlobs(opts.IncludeGlob)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
-	excludes, err := parseGlobs(opts.ExcludeGlob)
+	excludes, err := grep.ParseGlobs(opts.ExcludeGlob)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 
 	cands, err := x.candidates(ctx, dir)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
 	var targets []string
 	for _, c := range cands {
-		if c.directory {
+		if c.directory || (opts.Accept != nil && !opts.Accept(c.path)) {
 			continue
 		}
-		if len(includes) > 0 && !matchAnyGlob(includes, c.path) {
+		if len(includes) > 0 && !includes.Match(c.path) {
 			continue
 		}
-		if len(excludes) > 0 && matchAnyGlob(excludes, c.path) {
+		if len(excludes) > 0 && excludes.Match(c.path) {
 			continue
 		}
 		targets = append(targets, c.path)
 	}
+	slices.Sort(targets)
 	if len(targets) == 0 {
-		return &nodev1.SearchContentResponse{}, nil
+		return false, nil
 	}
 
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, fileError(err)
+		return false, fileError(err)
 	}
 	defer root.Close()
 
 	maxMatches := cmp.Or(opts.MaxMatches, 500)
+	perFile := maxMatches + 1
+	if opts.FirstPerFile {
+		perFile = 1
+	}
+	maxFile := cmp.Or(opts.MaxFileBytes, MaxText)
 	workers := min(runtime.GOMAXPROCS(0), len(targets))
-	jobs := make(chan string, min(len(targets), 256))
-	results := make([][]*nodev1.ContentMatchGroup, workers)
-	var total atomic.Int64
-	var truncated atomic.Bool
-	fileCap := maxMatches + 1
+	type job struct {
+		rel  string
+		slot chan *nodev1.ContentMatchGroup
+	}
+	jobs := make(chan job)
+	// order holds the slots of the files in the order of their paths, so that
+	// what is sent is sorted however the workers finish.
+	order := make(chan chan *nodev1.ContentMatchGroup, workers*lookahead)
 
+	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
-	for w := range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			buf := make([]byte, MaxText+1)
-			var lowerBuf []byte
-			if matcher.foldASCII {
-				lowerBuf = make([]byte, MaxText)
+	defer func() {
+		cancel()
+		wg.Wait()
+	}()
+	for range workers {
+		wg.Go(func() {
+			var buf []byte
+			scanner := matcher.Scanner()
+			for j := range jobs {
+				var group *nodev1.ContentMatchGroup
+				if data, ok := readTextFile(root, j.rel, &buf, maxFile); ok {
+					if matches, _ := scanner.Scan(data, perFile); len(matches) > 0 {
+						if opts.FirstPerFile {
+							matches[0].Ranges = matches[0].Ranges[:1]
+						}
+						group = &nodev1.ContentMatchGroup{Path: j.rel, Matches: matches}
+					}
+				}
+				// Keeping a large file's buffers would hold their memory for as
+				// long as the search lasts.
+				if len(buf) > MaxText {
+					buf, scanner = nil, matcher.Scanner()
+				}
+				j.slot <- group
 			}
-			for rel := range jobs {
-				if ctx.Err() != nil || truncated.Load() {
-					return
-				}
-				data, ok := readTextFile(root, rel, buf)
-				if !ok {
-					continue
-				}
-				matches, hits := scanFile(data, lowerBuf, matcher, fileCap)
-				if len(matches) == 0 {
-					continue
-				}
-				results[w] = append(results[w], &nodev1.ContentMatchGroup{Path: rel, Matches: matches})
-				if total.Add(int64(hits)) > int64(maxMatches) {
-					truncated.Store(true)
-				}
+		})
+	}
+	wg.Go(func() {
+		defer close(order)
+		defer close(jobs)
+		for _, rel := range targets {
+			slot := make(chan *nodev1.ContentMatchGroup, 1)
+			select {
+			case order <- slot:
+			case <-ctx.Done():
+				return
 			}
-		}()
-	}
-
-feed:
-	for _, rel := range targets {
-		if ctx.Err() != nil || truncated.Load() {
-			break
+			select {
+			case jobs <- job{rel, slot}:
+			case <-ctx.Done():
+				return
+			}
 		}
-		select {
-		case jobs <- rel:
-		case <-ctx.Done():
-			break feed
-		}
-	}
-	close(jobs)
-	wg.Wait()
-
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
-	var groups []*nodev1.ContentMatchGroup
-	for _, part := range results {
-		groups = append(groups, part...)
-	}
-	slices.SortFunc(groups, func(a, b *nodev1.ContentMatchGroup) int {
-		return cmp.Compare(a.Path, b.Path)
 	})
 
-	out := make([]*nodev1.ContentMatchGroup, 0, len(groups))
-	count := 0
-	isTruncated := truncated.Load()
-	for _, g := range groups {
-		if count >= maxMatches {
-			isTruncated = true
-			break
+	var batch []*nodev1.ContentMatchGroup
+	batched, total := 0, 0
+	flush := func() error {
+		if len(batch) == 0 {
+			return nil
 		}
-		kept := make([]*nodev1.LineMatch, 0, len(g.Matches))
-		for _, m := range g.Matches {
-			if count >= maxMatches {
-				isTruncated = true
-				break
+		err := send(batch)
+		batch, batched = nil, 0
+		return err
+	}
+	for slot := range order {
+		var group *nodev1.ContentMatchGroup
+		select {
+		case group = <-slot:
+		default:
+			// Nothing to go on with: send what is held rather than wait with it.
+			if err := flush(); err != nil {
+				return false, err
 			}
-			if rem := maxMatches - count; len(m.Ranges) > rem {
-				m.Ranges = m.Ranges[:rem]
-				isTruncated = true
+			select {
+			case group = <-slot:
+			case <-ctx.Done():
+				return false, ctx.Err()
 			}
-			kept = append(kept, m)
-			count += len(m.Ranges)
 		}
-		if len(kept) > 0 {
-			g.Matches = kept
-			out = append(out, g)
+		if group == nil {
+			continue
+		}
+		kept, used := takeMatches(group, maxMatches-total)
+		total += used
+		if len(kept.Matches) > 0 {
+			batch = append(batch, kept)
+			batched += used
+		}
+		if used < rangeCount(group) {
+			return true, flush()
+		}
+		if len(batch) >= batchFiles || batched >= batchMatches {
+			if err := flush(); err != nil {
+				return false, err
+			}
 		}
 	}
-	return &nodev1.SearchContentResponse{Files: out, Truncated: isTruncated}, nil
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	return false, flush()
 }
 
-// readTextFile reads rel from root into buf, returning false when rel is
-// missing, outside root, not a regular file, larger than MaxText, or binary.
-func readTextFile(root *os.Root, rel string, buf []byte) ([]byte, bool) {
+// takeMatches is group cut to the matches that fit in room ranges, and how
+// many ranges it holds.
+func takeMatches(group *nodev1.ContentMatchGroup, room int) (*nodev1.ContentMatchGroup, int) {
+	var kept []*nodev1.LineMatch
+	used := 0
+	for _, m := range group.Matches {
+		if used == room {
+			break
+		}
+		if over := len(m.Ranges) - (room - used); over > 0 {
+			m.Ranges = m.Ranges[:room-used]
+		}
+		kept = append(kept, m)
+		used += len(m.Ranges)
+	}
+	return &nodev1.ContentMatchGroup{Path: group.Path, Matches: kept}, used
+}
+
+func rangeCount(group *nodev1.ContentMatchGroup) (n int) {
+	for _, m := range group.Matches {
+		n += len(m.Ranges)
+	}
+	return n
+}
+
+// readTextFile reads rel from root into *buf, returning its text as UTF-8 and
+// false when rel is missing, outside root, not a regular file, larger than
+// maxFile, or binary.
+func readTextFile(root *os.Root, rel string, buf *[]byte, maxFile int64) ([]byte, bool) {
 	info, err := root.Stat(rel)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > MaxText {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxFile {
 		return nil, false
 	}
 	f, err := root.Open(rel)
 	if err != nil {
 		return nil, false
 	}
-	n, err := io.ReadFull(f, buf)
+	// One byte more than the file has tells a file that grew past maxFile.
+	*buf = slices.Grow((*buf)[:0], int(info.Size())+1)[:info.Size()+1]
+	n, err := io.ReadFull(f, *buf)
 	f.Close()
 	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
 		return nil, false
 	}
-	if n > MaxText {
+	if int64(n) > maxFile {
 		return nil, false
 	}
-	data := buf[:n]
-	if isBinary(data, false) {
+	data := (*buf)[:n]
+	if IsBinary(data) {
 		return nil, false
 	}
-	return data, true
-}
-
-type contentMatcher struct {
-	re        *regexp.Regexp
-	needle    []byte
-	foldASCII bool
-	wholeWord bool
-	// checkWord applies Unicode word-boundary filtering to regex matches (used
-	// for non-ASCII case-insensitive literals with WholeWord).
-	checkWord bool
-}
-
-func newContentMatcher(opts GrepOptions) (*contentMatcher, error) {
-	if opts.Regex {
-		pat := "(?m)"
-		if !opts.CaseSensitive {
-			pat += "(?i)"
-		}
-		if opts.WholeWord {
-			pat += `\b(?:` + opts.Query + `)\b`
-		} else {
-			pat += opts.Query
-		}
-		re, err := regexp.Compile(pat)
-		if err != nil {
-			if _, qerr := regexp.Compile(opts.Query); qerr != nil {
-				err = qerr
-			}
-			return nil, connect.Errorf(connect.CodeInvalidArgument, "正则表达式无效：%v", err)
-		}
-		return &contentMatcher{re: re}, nil
+	// Only a file that is not UTF-8 is worth finding out the encoding of.
+	if bom, size := bomOf(data); bom == UTF8BOM {
+		return data[size:], true
 	}
-	if !opts.CaseSensitive && !isASCII(opts.Query) {
-		re, err := regexp.Compile("(?mi)" + regexp.QuoteMeta(opts.Query))
-		if err != nil {
-			return nil, connect.Errorf(connect.CodeInvalidArgument, "搜索条件无效：%v", err)
-		}
-		return &contentMatcher{re: re, checkWord: opts.WholeWord}, nil
-	}
-	needle := []byte(opts.Query)
-	foldASCII := !opts.CaseSensitive
-	if foldASCII {
-		asciiLower(needle, needle)
-	}
-	return &contentMatcher{needle: needle, foldASCII: foldASCII, wholeWord: opts.WholeWord}, nil
-}
-
-func scanFile(data, lowerBuf []byte, m *contentMatcher, cap int) ([]*nodev1.LineMatch, int) {
-	var lower []byte
-	switch {
-	case m.re != nil:
-		// Skip whole-file prefilter on CRLF files so $ matches after trimming \r.
-		if bytes.IndexByte(data, '\r') < 0 && !m.re.Match(data) {
-			return nil, 0
-		}
-	case m.foldASCII:
-		lower = lowerBuf[:len(data)]
-		asciiLower(lower, data)
-		if !bytes.Contains(lower, m.needle) {
-			return nil, 0
-		}
-	default:
-		if !bytes.Contains(data, m.needle) {
-			return nil, 0
-		}
-	}
-
-	var matches []*nodev1.LineMatch
-	total := 0
-	var lineNo int32 = 1
-	for off := 0; off < len(data); {
-		nl := bytes.IndexByte(data[off:], '\n')
-		var lineEnd, nextOff int
-		if nl < 0 {
-			lineEnd = len(data)
-			nextOff = len(data)
-		} else {
-			lineEnd = off + nl
-			nextOff = lineEnd + 1
-		}
-		if lineEnd > off && data[lineEnd-1] == '\r' {
-			lineEnd--
-		}
-		line := data[off:lineEnd]
-		var ranges []*nodev1.IntRange
-		if m.re != nil {
-			for _, loc := range m.re.FindAllIndex(line, -1) {
-				if m.checkWord && !hasWordBoundary(line, loc[0], loc[1]) {
-					continue
-				}
-				ranges = append(ranges, &nodev1.IntRange{Start: int32(loc[0]), End: int32(loc[1])})
-			}
-		} else {
-			hay := line
-			if m.foldASCII {
-				hay = lower[off:lineEnd]
-			}
-			for pos := 0; pos <= len(hay)-len(m.needle); {
-				idx := bytes.Index(hay[pos:], m.needle)
-				if idx < 0 {
-					break
-				}
-				start := pos + idx
-				end := start + len(m.needle)
-				if !m.wholeWord || hasWordBoundary(line, start, end) {
-					ranges = append(ranges, &nodev1.IntRange{Start: int32(start), End: int32(end)})
-					pos = end
-				} else {
-					pos = start + 1
-				}
-			}
-		}
-		if len(ranges) > 0 {
-			text, trimmed := windowLine(line, ranges)
-			matches = append(matches, &nodev1.LineMatch{Line: lineNo, Text: text, Ranges: trimmed})
-			total += len(trimmed)
-			if total >= cap {
-				return matches, total
-			}
-		}
-		off = nextOff
-		lineNo++
-	}
-	return matches, total
-}
-
-func windowLine(line []byte, ranges []*nodev1.IntRange) (string, []*nodev1.IntRange) {
-	if len(line) <= maxLineBytes {
-		return string(line), ranges
-	}
-	winStart := max(0, int(ranges[0].Start)-lineContextBefore)
-	for winStart < len(line) && !utf8.RuneStart(line[winStart]) {
-		winStart++
-	}
-	winEnd := min(len(line), winStart+maxLineBytes)
-	if winEnd < len(line) {
-		for winEnd > winStart && !utf8.RuneStart(line[winEnd]) {
-			winEnd--
-		}
-	}
-	var prefix, suffix string
-	if winStart > 0 {
-		prefix = "…"
-	}
-	if winEnd < len(line) {
-		suffix = "…"
-	}
-	shift := int32(len(prefix) - winStart)
-	minOff := int32(len(prefix))
-	maxOff := int32(len(prefix) + winEnd - winStart)
-	kept := make([]*nodev1.IntRange, 0, len(ranges))
-	for _, r := range ranges {
-		if int(r.End) < winStart || int(r.Start) > winEnd {
-			continue
-		}
-		s := max(minOff, r.Start+shift)
-		e := min(maxOff, r.End+shift)
-		if s < e || (r.Start == r.End && s == e) {
-			kept = append(kept, &nodev1.IntRange{Start: s, End: e})
-		}
-	}
-	return prefix + string(line[winStart:winEnd]) + suffix, kept
-}
-
-func isASCII(s string) bool {
-	for i := range len(s) {
-		if s[i] >= utf8.RuneSelf {
-			return false
-		}
-	}
-	return true
-}
-
-func asciiLower(dst, src []byte) {
-	for i, b := range src {
-		if b >= 'A' && b <= 'Z' {
-			b += 'a' - 'A'
-		}
-		dst[i] = b
-	}
-}
-
-func hasWordBoundary(line []byte, start, end int) bool {
-	if start > 0 {
-		r, _ := utf8.DecodeLastRune(line[:start])
-		if isWordRune(r) {
-			return false
-		}
-	}
-	if end < len(line) {
-		r, _ := utf8.DecodeRune(line[end:])
-		if isWordRune(r) {
-			return false
-		}
-	}
-	return true
-}
-
-func isWordRune(r rune) bool {
-	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
-}
-
-type globPattern struct {
-	parts    []string
-	dirParts []string
-	hasSlash bool
-}
-
-func parseGlobs(raw string) ([]globPattern, error) {
-	var out []globPattern
-	for tok := range strings.SplitSeq(raw, ",") {
-		p := strings.TrimSpace(tok)
-		if p == "" {
-			continue
-		}
-		p = strings.ReplaceAll(p, `\`, "/")
-		p = strings.TrimPrefix(p, "./")
-		p = strings.TrimPrefix(p, "/")
-		dirOnly := strings.HasSuffix(p, "/")
-		p = strings.TrimSuffix(p, "/")
-		if p == "" {
-			continue
-		}
-		parts := strings.Split(p, "/")
-		for _, seg := range parts {
-			if seg == "**" {
-				continue
-			}
-			if _, err := path.Match(seg, ""); err != nil {
-				return nil, connect.Errorf(connect.CodeInvalidArgument, "文件过滤模式无效 %q：%v", tok, err)
-			}
-		}
-		if dirOnly {
-			parts = append(parts, "**")
-		}
-		hasSlash := len(parts) > 1
-		var dirParts []string
-		if last := parts[len(parts)-1]; hasSlash && !dirOnly && last != "**" && !strings.ContainsAny(last, "*?[") {
-			dirParts = append(slices.Clone(parts), "**")
-		}
-		out = append(out, globPattern{parts: parts, dirParts: dirParts, hasSlash: hasSlash})
-	}
-	return out, nil
-}
-
-func matchAnyGlob(globs []globPattern, rel string) bool {
-	segs := strings.Split(rel, "/")
-	for _, g := range globs {
-		if g.match(segs) {
-			return true
-		}
-	}
-	return false
-}
-
-func (g globPattern) match(segs []string) bool {
-	if !g.hasSlash {
-		for _, seg := range segs {
-			if ok, _ := path.Match(g.parts[0], seg); ok {
-				return true
-			}
-		}
-		return false
-	}
-	return matchParts(g.parts, segs) || (len(g.dirParts) > 0 && matchParts(g.dirParts, segs))
-}
-
-// matchParts matches path segments against glob segments, where "**" matches
-// zero or more path segments and other segments use path.Match.
-func matchParts(pat, segs []string) bool {
-	dp := make([]bool, len(segs)+1)
-	dp[0] = true
-	for _, p := range pat {
-		if p == "**" {
-			for j := 1; j <= len(segs); j++ {
-				dp[j] = dp[j] || dp[j-1]
-			}
-			continue
-		}
-		for j := len(segs); j >= 1; j-- {
-			ok, _ := path.Match(p, segs[j-1])
-			dp[j] = dp[j-1] && ok
-		}
-		dp[0] = false
-	}
-	return dp[len(segs)]
+	return Text(data), true
 }

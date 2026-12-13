@@ -96,6 +96,12 @@ func (s orchService) HandoffSession(ctx context.Context, req *hubv1.HandoffSessi
 	}, nil
 }
 
+func orchestrationSend(ctx context.Context) context.Context {
+	ctx, call := connect.NewClientContext(ctx)
+	call.RequestHeader().Set(orch.SendHeader, "1")
+	return ctx
+}
+
 // bridgeNodeClient looks up targetNode for a cross-node control bridge call.
 // Missing nodes are reported as Unavailable rather than NotFound so callers
 // such as watch delivery retry while a node is temporarily absent.
@@ -241,7 +247,7 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 			WorktreeBranch: created.Session.WorktreeBranch,
 		}
 		if req.Watch {
-			sendRes, err := sessionsAPI.SendMessage(ctx, &nodev1.SendMessageRequest{
+			sendRes, err := sessionsAPI.SendMessage(orchestrationSend(ctx), &nodev1.SendMessageRequest{
 				Session: created.Session.Name,
 				Text:    req.Task,
 			})
@@ -352,7 +358,11 @@ func (h *Hub) handleBridgeCall(ctx context.Context, fromNodeID, method string, p
 				return nil, connect.NewError(connect.CodeDeadlineExceeded, "等待远端会话中断超时")
 			}
 		}
-		sendRes, err := api.SendMessage(ctx, &nodev1.SendMessageRequest{Session: req.Session, Text: req.Text})
+		mode := nodev1.SendMode_SEND_MODE_UNSPECIFIED
+		if req.Steer {
+			mode = nodev1.SendMode_SEND_MODE_STEER
+		}
+		sendRes, err := api.SendMessage(orchestrationSend(ctx), &nodev1.SendMessageRequest{Session: req.Session, Text: req.Text, Mode: mode})
 		if err != nil {
 			return nil, err
 		}

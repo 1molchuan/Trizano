@@ -10,12 +10,12 @@
 
 | 工具 / 运行时 | 仓库要求 | 来源核实 | 用途 |
 |---|---|---|---|
-| Go | `1.27.4` | `server/go.mod`、`desktop-go/go.mod` | 构建 hub、节点与 MyGo 桌面端 |
+| Go | `1.27.4` | `server/go.mod`、`native/go.mod`、`desktop-go/go.mod` | 构建 hub、节点、原生客户端与 MyGo 桌面端 |
 | Node.js | 24 | `.github/workflows/desktop*.yml` | Web 构建、类型检查与 vitest |
 | pnpm | `12.23.0` | 根目录 `package.json`（`packageManager`） | 管理 `web` 与 `packages/*` workspace 依赖（见 `pnpm-workspace.yaml`） |
 | buf 与 Go protoc 插件 | buf v2、`protoc-gen-go`、`protoc-gen-connect-go` | `buf.yaml`、`buf.gen.yaml` | 校验并从 `proto/` 生成 Go / TS 契约代码（TS 插件 `@bufbuild/protoc-gen-es` 随 `pnpm install` 安装） |
 | JDK 与 Android SDK（可选） | JDK 17、Android `compileSdk 36` | `android/app/build.gradle.kts` | 构建与测试安卓客户端（配置 `ANDROID_HOME` 或 `android/local.properties`） |
-| 桌面打包工具（可选） | Linux 上需 `nsis`（出 Windows 安装包）；macOS 上需 `hdiutil`（出 `.dmg`） | `.github/workflows/desktop-go.yml`、`desktop.yml` | 打包本地桌面安装包 |
+| 桌面打包工具（可选） | Linux 上需 `nsis`（出 Windows 安装包）；macOS 上需 `hdiutil`（出 `.dmg`）；Linux 上只有运行桌面端才需要 GTK 4.14，编译不需要 | `.github/workflows/desktop-go.yml`、`desktop.yml` | 打包本地桌面安装包 |
 
 首次拉取仓库后先安装前端 workspace 依赖：
 
@@ -38,7 +38,9 @@ pnpm install
 | `make test` | 在 `server/` 下依次运行 `go vet ./...`、`GOOS=windows go vet ./...`、`TRIZANO_TEST_SSHD=1 go test -race ./...`，再运行 `pnpm --filter @trizano/web typecheck` |
 | `make dev` | 先执行 `dist`，构建本机 `bin/trizano-h3` 并启动 `trizano-carbon`（监听 `127.0.0.1:47900`，`--origin http://localhost:5733`） |
 | `make dev-web` | 启动 Vite 开发服务器（`127.0.0.1:5733`），代理 `/trizano.hub.v1.` 和 `/nodes/` 到 hub；与 `make dev` 开两个终端配对使用 |
-| `make desktop-go` | 先执行 `web`，再调用 `desktop-go/scripts/build.sh` 打包 MyGo 桌面端；可传 `DESKTOP_PLATFORM=linux/amd64,windows/amd64` 交叉打包 |
+| `make native-web` | 先执行 `web`，再把原生客户端编成浏览器版（WebAssembly）放进 `server/hub/webui/dist/native/`，带 `embedweb` 的 hub 在 `/native/` 提供它 |
+| `make native-embeds` | 只把 mermaid 和 Word 预览的库（从 `web/node_modules` 复制）放到桌面程序内嵌的位置，不编 WebAssembly；`native-web` 也会做这一步 |
+| `make desktop-go` | 先执行 `native-web`，再调用 `desktop-go/scripts/build.sh` 打包 MyGo 桌面端（进程内的 hub 同时内嵌两个网页端）；可传 `DESKTOP_PLATFORM=linux/amd64,windows/amd64` 交叉打包 |
 | `make android` | 在 `android/` 下执行 `./gradlew :app:assembleRelease` 构建开启 R8 缩减的 Release APK |
 | `make android-test` | 先执行 `build`，再运行 `./gradlew :app:testDebugUnitTest`（含驱动真实 `bin/trizano-carbon` 的 `HubContractTest`） |
 | `make clean` | 删除 `bin`、`server/hub/webui/dist`、`desktop-go/build`、`desktop-go/resources` |
@@ -51,7 +53,7 @@ pnpm install
 
 ### 单独运行各部分测试
 
-`make test` 覆盖了服务端 Go 检查/竞态测试与 Web 类型检查，但不包含 Web 的 `vitest` 单元测试和 `desktop-go` 测试，改动对应模块时请单独运行：
+`make test` 覆盖了服务端 Go 检查/竞态测试与 Web 类型检查，但不包含 Web 的 `vitest` 单元测试和 `native`、`desktop-go` 测试，改动对应模块时请单独运行：
 
 ```bash
 # 经 hub 的服务端端到端测试
@@ -59,6 +61,9 @@ cd server && go test -race -run TestSessionThroughHub ./hub/
 
 # 单个驱动包测试
 cd server && go test -run TestName ./node/driver/claude/
+
+# 原生客户端（不在 make test 里）
+cd native && go vet ./... && GOOS=windows go vet ./... && GOOS=js GOARCH=wasm go vet ./... && go test ./...
 
 # MyGo 桌面端（不在 make test 里）
 cd desktop-go && go vet ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./... && go test -race ./...
@@ -181,17 +186,17 @@ location.reload();
 提交版本号更新后推送 `v<version>` 标签（例如 `v0.9.1`），`.github/workflows/desktop.yml` 并行执行三个构建任务，全部通过后由 `publish-release` 创建或更新同名 GitHub Release（`gh release upload --clobber`）：
 
 - **桌面端（MyGo，调用 `.github/workflows/desktop-go.yml`）**：
-  - Ubuntu runner 先在 `desktop-go/` 运行三平台 `go vet` 与 `go test -race ./...`，再交叉产出 Linux（`.deb`、`.rpm`、`.tar.gz`、`install.sh`）和 Windows 安装程序（`*-setup-*.exe`）。
-  - macOS runner 产出 `darwin/arm64` 的 `.dmg`。
+  - Ubuntu runner 先装好工作区依赖并运行 `make native-web`，在 `native/` 运行 `go vet`（本机、Windows、macOS、浏览器 wasm）与 `go test ./...`，在 `desktop-go/` 运行三平台 `go vet` 与 `go test -race ./...`，再交叉产出 Linux（`.deb`、`.rpm`、`.tar.gz`、`install.sh`）和 Windows 安装程序（`*-setup-*.exe`）。
+  - macOS runner 先运行 `make native-web`，再产出 `darwin/arm64` 的 `.dmg`。
   - 若仓库配置了 `MYGO_UPDATER_PRIVATE_KEY`，各平台构建还会签名并随 Release 上传自动更新归档（`*.tar.gz`）、增量补丁（`*.delta`）与清单（`update-*.json`）；未配置该 secret 时仍照常产出安装包，仅不生成更新清单。
-  - 日常推送到 `main` 且修改 `desktop-go/**` 或 `.github/workflows/desktop-go.yml` 时也会自动触发该 workflow（但不创建 Release）。
+  - 日常推送到 `main` 且修改 `desktop-go/**`、`native/**` 或 `.github/workflows/desktop-go.yml` 时也会自动触发该 workflow（但不创建 Release）。
 - **Hub 发行包（`build-hub`）**：在 `ubuntu-latest` 上运行 `make hub-release`，产出 `linux/amd64`、`linux/arm64`、`darwin/arm64`、`darwin/amd64` 的 `trizano_<version>_<os>_<arch>.tar.gz`（内含 `trizano-carbon`、`trizano-h3` 及 6 平台 `dist/`）。
 - **安卓 Release APK（`build-android`）**：在 `ubuntu-latest` 上使用 JDK 17 运行 `./gradlew :app:assembleRelease`，产物命名为 `trizano_<version>_android.apk`。
 
 ### 3. 签名 Secrets
 
 - **桌面端自动更新密钥（MyGo）**：
-  - 用 `go run github.com/egoist/mygo/cmd/mygo@v0.11.1 keygen` 生成 Ed25519 密钥对。
+  - 用 `go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.6 keygen` 生成 Ed25519 密钥对。
   - 将公钥（`mygo-update.pub`）写入 `desktop-go/mygo.json` 的 `updates.publicKey`。
   - 将私钥（`mygo-update.key`）存入 GitHub 仓库 Secret `MYGO_UPDATER_PRIVATE_KEY`（并妥善离线备份，严禁提交到仓库）；`.github/workflows/desktop.yml` 通过 `secrets: inherit` 传入。
 - **安卓签名证书**：

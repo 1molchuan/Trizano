@@ -140,14 +140,19 @@ It lets multiple **Antigravity** or **Codex** sessions on the same machine share
 
 ## 4. Desktop App & Emergency Recovery
 
-### Will the desktop app fail to start if port `47801` is already taken?
+### Are my settings kept when the desktop app upgrades from the WebView version to the native one?
 
-**No, it still starts—but local UI preferences will appear reset temporarily.**
+**Sign-in and saved Hubs are; UI preferences reset to defaults once.**
 
-On launch, the desktop app runs a local proxy on `127.0.0.1:47801` for its embedded WebView. If `47801` is occupied, it falls back to a random available port.
+The desktop window used to be a web page in a system WebView, and its preferences (theme, fonts, shortcuts, sidebar width, read marks, split layout) lived in that WebView's `localStorage`. The native app draws its own UI and cannot read them, so they start at their defaults after the upgrade and you set them again. Everything the shell keeps in the app data directory carries over: the device key and pairing, the saved Hubs and the current Entry, standalone-mode sessions, the window position and size, and the notification mode.
 
-- **Side effect**: The WebView origin changes from `http://127.0.0.1:47801` to `http://127.0.0.1:<random-port>`. Because browser `localStorage` is isolated per origin, frontend preferences (theme, split layout, pane memory) cannot be read from the new origin and appear reset. **Your login credentials and saved Hubs are unaffected**—they live in the app data directory and device key store.
-- **Fix**: Stop whichever process is holding port `47801` (such as another running Trizano desktop instance), then fully quit and relaunch the desktop app; your UI preferences will return.
+The old fixed local port `47801` is gone: the native window talks to the Hub directly and needs no local proxy, so nothing on the machine needs to be stopped to start the desktop app.
+
+### Why does the desktop app draw on the CPU by default on Windows, and how do I switch to the GPU?
+
+**To save memory.** Drawing with the GPU, Direct3D and the graphics driver take about 95 MB more; drawing on the CPU saves that. On a common 1920×1200 screen, scrolling, dragging the split and a flooding terminal stay smooth. In a very large window (on a 4K screen, for example) CPU drawing is slower. In that case switch to "显卡加速" (GPU acceleration) under Settings → 关于 (About) → 桌面应用 (Desktop app) → 绘制方式 (Drawing); it takes effect when Trizano restarts. On macOS and Linux the app still draws with the GPU by default.
+
+If the `MYGO_GPU` environment variable is set when the app starts, it decides instead (`0` means the CPU), and the choice in the settings has no effect until it is removed.
 
 ### Where are Hub and Node logs and data directories located?
 

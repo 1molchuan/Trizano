@@ -6,6 +6,8 @@ This guide covers the features you will use every day—from timelines, message 
 
 > [!NOTE]
 > The Trizano UI is currently in Chinese. Labels below show the English meaning followed by the exact Chinese text displayed in the interface.
+>
+> The screenshots on this page were taken from the web client. The desktop app draws the same UI natively, so it looks the same apart from the small differences tracked in `docs/plans/native-ui-deviations.md`.
 
 ---
 
@@ -23,7 +25,8 @@ Every Session renders its history Turn by Turn:
 - **Sticky user prompts**: While scrolling through a long reply, the prompt for the current Turn pins to the top of the viewport for context.
 - **On-demand loading and search**: Opening a Session loads the latest 2 Turns; scroll to the top to load older Turns. Click the Session title or press `⌘/Ctrl+F` for **in-session search**: the Node searches the whole Session (including the middle of long outputs and earlier Turns that are not loaded yet), the count includes hits in earlier Turns, and those Turns load only when you step onto such a hit with previous/next.
 - **Subagent overlay**: When an agent delegates work to a Subagent session, a status card appears inline showing its progress. Click it to inspect the full Subagent stream or continue chatting in an overlay; the sidebar also displays parent/child Sessions as a tree (hover a parent's icon to expand or collapse it), and hovering a Session shows its machine, Workspace, and Git Worktree branch.
-- **Sidebar grouping and filters**: The funnel above the Session list groups it by **Machine** (「机器」), **Workspace** (「工作区」), **Time** (「时间」), or **Status** (「状态」), sets the sort, picks what rows show (time, child Sessions, and a second line with Workspace, machine, or branch), and filters by status, agent, machine, or archived Sessions; **Collapse all** (「全部收起」) folds every Workspace but keeps the open Session in view. Click the group name to fold the whole list. **Search** (「搜索」) in the navigation, `mod+K`, or `/` opens the command palette.
+- **Sidebar grouping and filters**: The funnel above the Session list groups it by **Machine** (「机器」), **Workspace** (「工作区」), **Time** (「时间」), or **Status** (「状态」), sets the sort, picks what rows show (time, child Sessions, and a second line with Workspace, machine, or branch), and filters by status, agent, machine, or archived Sessions; **Collapse all** (「全部收起」) folds every Workspace but keeps the open Session in view. Click the group name to fold the whole list. An expanded parent always lists its child Sessions that run, wait for you, failed, are unread, or are open; of the rest it lists 5 (3 or all in **Settings → General → Sidebar**) and folds the others into **N more child Sessions** (「还有 N 个子会话」), each click listing 20 more; child Sessions are sorted newest created first. Each Workspace lists its 6 latest Sessions first, but a Session that runs, waits for you, failed, is unread, or is open never hides behind **More** (「更多」), and opening a Session scrolls the sidebar to it; a folded or hidden child Session reports its status on its parent's row. **Search** (「搜索」) in the navigation, `mod+K`, or `/` opens the command palette.
+- **Sorting and archiving**: The sidebar sorts by **Recent activity** (「最近活跃」) by default; the funnel can switch it to **Created** (「创建时间」) or **Last message** (「最近发消息」). The latter counts only messages you send, so an agent working or agents messaging each other never move a Session up; Sessions on a machine that has not been upgraded sort by creation time. While the pointer is over the Session list, existing Sessions keep their places (their contents still update) and the list reorders once the pointer leaves. Archiving a parent archives its child Sessions too, except those running or waiting for you; to archive only the parent, pick **Archive only this Session** (「只归档这个会话（子会话留着）」) from its context menu. Right-click a Workspace and pick **Archive Sessions idle for 7 days…** (「归档 7 天没动静的会话…」), uncheck any you want to keep, and confirm; click **Undo** (「撤销」) or press `mod+Z` within 3 seconds to bring the whole batch back.
 - **Annotate a selection**: Select text in an agent reply and click **「批注并加入对话」** on the floating bar. Write a note (optional), then press `⌘/Ctrl+Enter` or click **「加入对话」**: the quote and note wait above the composer and go out with your next message. To ask about the passage on its own, click **「在侧栏对话中提问」**.
 
 ![Subagent session tree and isolated Worktree branches](../assets/shots/subagents.png)
@@ -106,6 +109,38 @@ Click **IDE ↗** (「IDE ↗」) in the top-right Session header to switch to a
 - Docked agent conversation pane on the right so you can steer the agent while reading code;
 - Layout and editor preferences are editable via the settings dialog or directly in JSON via **Open settings.json** (「打开 settings.json」) (or the command palette).
 
+#### Search and colors in the native IDE
+
+Press `⌘/Ctrl+P` to find a file by name, then click or press Enter to open it. In Search, click a matching line to select the text in the editor. Choose **Search workspace symbols** (「搜索工作区符号」) or press `⌘/Ctrl+T` on desktop to find classes, methods and fields. The outline under Explorer groups members by class. If the Java outline reports a missing jdtls, click its status for setup instructions and check the JDK requirement for that release on the node. You can also carry the symbol name into text search to find references.
+
+Open **Settings → IDE → Open settings.json** and press `Ctrl+Space` to see keys available at the cursor. Comments and trailing commas are supported. Save to apply changes on this device. Use `[java]`, `[go]` or `[typescript]` to override global values for one language. Remove the group to inherit global values again. Font sizes range from 8 to 40. Line height is in pixels, with 0 for automatic spacing. Disable `editor.detectIndentation` to enforce a fixed indentation width.
+
+The code color settings show a live preview. Editors, diffs and code blocks in conversations share global syntax colors. In `settings.json`, choose `default`, `soft` or `plain` and use `[scheme name]` for overrides that apply only to that scheme.
+
+```jsonc
+{
+  "trizano.editor.colorScheme": "soft",
+  "editor.tokenColorCustomizations": {
+    "comments": { "foreground": "#829487", "fontStyle": "italic" },
+    "[soft]": { "properties": "#879BB5" }
+  },
+  "workbench.colorCustomizations": { "editor.selectionBackground": "#6285A344" },
+  "editor.fontSize": 16,
+  "editor.lineHeight": 24,
+  "[java]": {
+    "editor.detectIndentation": false,
+    "editor.tabSize": 4,
+    "editor.formatOnSave": true,
+    "editor.tokenColorCustomizations": { "types": "#649C99" }
+  },
+  "[markdown]": { "editor.wordWrap": "on" }
+}
+```
+
+The supported token keys are `comments`, `strings`, `keywords`, `numbers`, `types`, `functions`, `variables` and the Trizano extension `properties`. Use a hex color or an object with `foreground` and `fontStyle` (`bold`, `italic` or `bold italic`). Press `Ctrl+Space` inside `workbench.colorCustomizations` to find cursor, line number, search match, indent guide and diagnostic colors. `editor.bracketPairColorization.enabled` controls bracket coloring.
+
+Top-level keys also include `vim.enabled`, `editor.languageServices.enabled`, `diffEditor.layout` (`unified` or `split`) and `terminal.integrated.*`. Saving validates the entire document. If a value is invalid, the editor names the offending key and keeps the last applied settings.
+
 ### Multi-Session Splits
 
 In the standard wide conversation view (viewport width ≥ 900px, non-mobile), the main area supports up to **4 panes** in arbitrary split arrangements:
@@ -151,12 +186,13 @@ When building web apps on a remote host, you do not need to set up manual SSH po
   - **Stop to withdraw**: Pressing Stop while the agent is still only thinking—before any reply text or tool calls—discards the Turn and puts the message straight back into the composer.
   - **ACP agents**: ACP agents such as Antigravity (`agy`) and OpenCode do not support native mid-session truncation. Editing or withdrawing to a middle Turn opens a new session and rebuilds context from the earlier transcript (explained in the dialog), and stopping mid-session does not auto-withdraw.
 - **Import local session**: Already started a conversation directly in a CLI? Click **Import local session** (「导入本机会话」) in the **New Session** (「新会话」) header. The Node scans native sessions in the current Workspace (supporting Claude Code, Codex, and ACP agents such as OpenCode and Antigravity); click **Import and take over** (「导入并接管」) to load its history and continue inside Trizano.
+  - Hermes uses the node’s active profile. Gateways that support the session picker also list CLI and TUI conversations created in the same working directory. For a session with no recorded directory, run `hermes --resume <session-id>` in the original terminal.
 
 ---
 
 ## Notifications
 
-- **Web and Desktop**: Whenever any Session awaits an approval, finishes a Turn, or encounters an error, Trizano fires OS notifications, optional sound alerts, in-app toasts, and tab-title / Dock / taskbar badges according to your settings. Closing the desktop window hides it to the system tray and destroys the idle WebView after 3 minutes (when no unsaved editor changes remain) to free memory while the Go shell keeps delivering notifications, badges, and a dynamic list of waiting sessions in the tray menu; clicking a tray entry or notification recreates the window on demand and jumps straight to that Session.
+- **Web and Desktop**: Whenever any Session awaits an approval, finishes a Turn, or encounters an error, Trizano fires OS notifications, optional sound alerts, in-app toasts, and tab-title / Dock / taskbar badges according to your settings. Closing the desktop window only hides it to the system tray; the app keeps delivering notifications, badges, and a dynamic list of waiting sessions in the tray menu, and clicking a tray entry or notification brings the window back and jumps straight to that Session.
 - **Android**: Because Trizano does not rely on Google Play Services (GMS), signing in starts a lightweight foreground service (persistent status bar entry: **Connected to hub** / 「已连接 hub」) to hold the event stream open. When the app is backgrounded, approvals and Turn completions raise instant notifications. **Approval notifications include inline Deny / Allow actions** so you can approve directly from the notification shade (allowing requires unlocking the device); handling an approval on any client immediately clears the notification everywhere.
 - **IM channels**: Add them under **Settings → Connections → Notification channels** (「通知渠道」). The hub sends them itself, so no client needs to be open.
   - **Every kind of channel is a plugin**: pick one when adding a channel. The first time an official plugin is used, the hub downloads it from the plugin release of its own version (tagged `notify-v<version>`, published apart from the installers) and checks it against that release's SHA256SUMS. Offline, drop the matching `trizano-notify-<name>_<os>_<arch>` file into `<data dir>/plugins/<version>/`. Third-party plugins are added by their executable path under **Custom plugins** at the bottom of the page.

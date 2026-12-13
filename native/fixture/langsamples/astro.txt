@@ -1,0 +1,16 @@
+---
+import Layout from "../layouts/Layout.astro";
+const { title = "你好" } = Astro.props;
+const items = ["a", "b", "c"];
+---
+
+<Layout title={title}>
+  <h1 class="big">Hello, {title}</h1>
+  <ul>
+    {items.map((item) => <li>{item}</li>)}
+  </ul>
+</Layout>
+
+<style>
+  .big { color: #c33; }
+</style>

@@ -14,7 +14,7 @@ Trizano 已用于日常多机编码智能体协作，以下能力均已实现并
 - **五种内置智能体接入**：Claude Code（`stream-json` 控制协议）、Codex（`codex app-server`），以及走 ACP 的 Antigravity、OpenCode、GitHub Copilot。模型、思考力度、Fast 和权限模式均从各家 CLI 实时探测，并支持在持久化终端里打开任意智能体的原版交互界面。
 - **三端实时同步客户端**：
   - **Web（浏览器）**：零安装完整工作台，HTTPS 下使用 WebAuthn passkey 登录。
-  - **桌面端（MyGo）**：原生窗口内嵌同一份 Web 界面，P-256 设备密钥登录、多入口自动切换、系统托盘与原生通知、本地端口转发预览，并内置 **本机独立端点**（进程内跑 Hub 与本机节点，免部署单机体验）。
+  - **桌面端（MyGo）**：由 MyGo 1.0 自己绘制的原生窗口（不起 WebView），界面与 hub 在 `/native/` 给浏览器的是同一份，P-256 设备密钥登录、多入口自动切换、系统托盘与原生通知、本地端口转发预览，并内置 **本机独立端点**（进程内跑 Hub 与本机节点，免部署单机体验）。
   - **安卓端（Kotlin + Compose）**：指纹/锁屏硬件密钥登录、多入口自动切换、不依赖 Google 推送服务（GMS）的前台服务保活、通知栏直接批准/拒绝、对话/排队/插话、讨论室、分叉与导入、只读文件与 Diff 查看、触控页面批注、机器监控与用量统计。
 - **工程工作台与审阅**：基于 `tmux` 的持久化终端（Windows 使用 ConPTY）、文件浏览与编辑、Git Diff/暂存/提交/推送、按会话隔离的 Git Worktree 与提交图、独立于 `git stage` 的逐块审阅基线、Monaco IDE 模式、最多 4 块多会话分屏、开发服务器端口自动发现、无头 Chromium 预览与可视化页面批注、Token 用量与账号额度统计。
 - **多智能体协作**：
@@ -30,7 +30,7 @@ Trizano 已用于日常多机编码智能体协作，以下能力均已实现并
 
 - **界面目前只有中文**：Web、桌面端和安卓端的界面文案及错误提示目前都只有中文。英文 Wiki 页面会在英文说明旁附带界面对应的中文标签。
 - **Hub 预编译发行包从 `v0.10.0` 起提供**：包含 `trizano-carbon`、`trizano-h3` 和 `dist/` 的 Hub 压缩包（`trizano_<版本>_<系统>_<架构>.tar.gz`，覆盖 `linux/amd64`、`linux/arm64`、`darwin/arm64`、`darwin/amd64`）从 `v0.10.0` 开始随 GitHub Release 发布；更早的 Release 标签里只附带了桌面端安装包和安卓 APK。
-- **桌面端安装包平台与签名范围**：CI 自动构建 macOS Apple Silicon（`darwin/arm64` `.dmg`）、Windows `x64`（`*-setup-*.exe`）和 Linux `x64`（`.deb`、`.rpm`、`.tar.gz`、`install.sh`）安装包；目前不预构建 Intel Mac 和 Linux `arm64` 桌面安装包，且 macOS / Windows 安装包未做商业代码签名与公证（首次打开会触发系统安全提示）。
+- **桌面端安装包平台与签名范围**：CI 自动构建 macOS Apple Silicon（`darwin/arm64` `.dmg`）、Windows `x64`（`*-setup-*.exe`）和 Linux `x64`（`.deb`、`.rpm`、`.tar.gz`、`install.sh`）安装包；桌面端要求 macOS 13 或更高、Windows 10 或更高，Linux 需要 GTK 4.14 或更高（Debian 13、Ubuntu 24.04 起），不出 Flatpak；目前不预构建 Intel Mac 和 Linux `arm64` 桌面安装包，且 macOS / Windows 安装包未做商业代码签名与公证（首次打开会触发系统安全提示）。
 - **安卓端分发渠道与功能边界**：安卓 APK（`trizano_<版本>_android.apk`，要求 Android 12+ / API 31+）仅在 GitHub Releases 直接分发，未上架 Google Play 或 F-Droid。移动端侧重随时监控、对话插话、审批、讨论室和只读查看文件/Diff；交互式终端、IDE 模式与审阅基线仅在 Web 和桌面端提供（完整三端对比见 [日常使用](Daily-Use-zh.md)）。
 - **单人维护**：项目目前由作者一人在业余时间维护，issue 响应、Bug 修复和 PR 评审均尽力而为，不承诺商业级 SLA。
 - **上游智能体 CLI 协议变动风险**：Trizano 直接驱动外部智能体 CLI。Claude Code 的 `stream-json` 控制协议并非官方承诺的稳定公开 API，Codex 的 `app-server` 协议演进很快，Antigravity（`agy`）为闭源软件且其 ACP 行为会随版本变化——上游 CLI 升级时，驱动层可能偶发需要跟进适配。

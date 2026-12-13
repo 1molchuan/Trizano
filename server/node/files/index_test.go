@@ -68,8 +68,17 @@ func TestIndexExpiryEviction(t *testing.T) {
 	dir := workspace(t, map[string]string{"a.txt": ""})
 	ttl := indexTTL
 	indexTTL = 40 * time.Millisecond
-	t.Cleanup(func() { indexTTL = ttl })
 	var x Index
+	// The sweep the last search arms reads indexTTL, so it is stopped, and
+	// the lock it holds while reading waited for, before indexTTL is put back.
+	t.Cleanup(func() {
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		if x.sweep != nil {
+			x.sweep.Stop()
+		}
+		indexTTL = ttl
+	})
 	if got := searchPaths(t, &x, dir, ""); !slices.Equal(got, []string{"a.txt"}) {
 		t.Fatalf("paths %v, want [a.txt]", got)
 	}

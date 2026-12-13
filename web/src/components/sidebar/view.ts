@@ -3,15 +3,18 @@
 
 import { create } from "zustand";
 
-import type { StatusCat } from "./model";
+import type { HeldOrder, StatusCat } from "./model";
 
 export interface SidebarView {
+  order?: HeldOrder;
   /** By folderKey. */
   folded: Record<string, boolean>;
   /** By folderKey: every session listed, not only the first SHOWN. */
   more: Record<string, boolean>;
   /** By sessionKey ("nodeId/sessions/id"): explicit user expand/collapse of child sessions. */
   expandedParents: Record<string, boolean>;
+  /** Ordinary children requested beyond the device setting, by parent. */
+  extraChildren: Record<string, number>;
   /** Status buckets the filter hides. */
   hiddenStatuses: StatusCat[];
   /** Agent ids the filter hides. */
@@ -37,6 +40,7 @@ export const useSidebarView = create<SidebarView>(() => ({
   folded: {},
   more: {},
   expandedParents: {},
+  extraChildren: {},
   hiddenStatuses: [],
   hiddenAgents: [],
   hiddenNodes: [],
@@ -60,6 +64,12 @@ export const sidebarView = {
   },
   setParentExpanded(key: string, open: boolean) {
     useSidebarView.setState((s) => ({ expandedParents: { ...s.expandedParents, [key]: open } }));
+  },
+  showChildren(key: string, more: boolean) {
+    useSidebarView.setState(({ extraChildren }) => ({
+      // Each press reveals twenty more ordinary children at this level.
+      extraChildren: { ...extraChildren, [key]: more ? (extraChildren[key] ?? 0) + 20 : 0 },
+    }));
   },
   /** Hides what is shown, shows what is hidden. */
   toggleHidden(kind: Hidden, value: string) {

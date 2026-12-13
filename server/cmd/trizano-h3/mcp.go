@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -302,11 +303,15 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			Ref       string `json:"ref"`
 			Text      string `json:"text"`
 			Interrupt bool   `json:"interrupt"`
+			Steer     bool   `json:"steer"`
 			Watch     bool   `json:"watch"`
 			Note      string `json:"note"`
 		}
 		if err := json.Unmarshal(rawArgs, &args); err != nil {
 			return nil, err
+		}
+		if args.Steer && args.Interrupt {
+			return nil, errors.New("steer and interrupt are exclusive")
 		}
 		nodeID, sess := splitSessionRef(args.Ref)
 		var res orch.ThreadSendResponse
@@ -315,6 +320,7 @@ func dispatchMCPTool(ctx context.Context, name string, rawArgs json.RawMessage, 
 			Session:    sess,
 			Text:       args.Text,
 			Interrupt:  args.Interrupt,
+			Steer:      args.Steer,
 			Watch:      args.Watch,
 			Note:       args.Note,
 		}, &res)
@@ -571,6 +577,7 @@ func mcpTools() []mcpTool {
 				"ref":       str("Session reference."),
 				"text":      str("Follow-up instructions."),
 				"interrupt": boolProp("Interrupt an active turn before sending."),
+				"steer":     boolProp("Deliver the text into the active turn, as a correction the session reads at its next step, instead of queuing it after that turn. Exclusive with interrupt."),
 				"watch":     boolProp("Subscribe until this turn finishes; stays active across intermediate needs_input and stall notifications."),
 				"note":      str("Optional note included in the watch callback."),
 			}, "ref", "text"),

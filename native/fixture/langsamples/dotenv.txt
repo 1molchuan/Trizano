@@ -1,0 +1,7 @@
+# Settings of the demo app
+NODE_ENV=production
+export PORT=8080
+DATABASE_URL="postgres://app:secret@db:5432/app"
+GREETING='你好, world'
+LOG_DIR=${HOME}/logs # where logs go
+RETRIES=3

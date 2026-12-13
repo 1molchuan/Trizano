@@ -1,0 +1,719 @@
+syntax = "proto3";
+
+package trizano.node.v1;
+
+option java_multiple_files = true;
+
+// LanguageService gives code intelligence for the files of a workspace from
+// language servers (LSP) that run on the node. The node alone speaks LSP;
+// clients ask typed questions. One server process runs per workspace and
+// server, shared by every client: it starts when the first document of its
+// languages opens and stops 10 minutes after the last one closes.
+//
+// Leases: a client first opens WatchLanguage for a workspace. Its first
+// message is a lease that every other call names; the documents the client
+// opens stay open while that stream does, and close when it ends. An unknown
+// or ended lease is FAILED_PRECONDITION.
+//
+// Versions: the node numbers the text of each open document, from 1 up, one
+// more for each change from any client. OpenDocument and ChangeDocument
+// return the version of the text the caller sent. The last client to send
+// text writes the document: the language server sees its unsaved text. A
+// change from another client names a base_version that is no longer current
+// and fails with FAILED_PRECONDITION; that client sends its whole text again,
+// which makes it the writer. Questions (Complete, Hover, Definition,
+// DocumentSymbols, CodeActions and those after them) name the version they
+// are about and fail with FAILED_PRECONDITION when it is not the current one. When the writer closes the document while others keep it
+// open, the language server sees the file on disk again.
+//
+// Positions are zero-based lines and characters, characters counted in the
+// encoding the lease chose. Paths are relative to the workspace, with
+// slashes; a path the node gives may also be absolute (with slashes) when it
+// lies outside the workspace.
+//
+// A file a client saves through FileService.WriteFile, an agent edits or a
+// git operation changes is passed on to the language servers by the node.
+service LanguageService {
+  // The client's language session in a workspace: a lease, then the state of
+  // the workspace's language servers, their diagnostics and messages as they
+  // change. On opening it sends what it already has.
+  rpc WatchLanguage(WatchLanguageRequest) returns (stream WatchLanguageResponse);
+  // Stops the named server of the lease's workspace if it runs and starts it
+  // anew with the documents open, also after it crashed or went over the
+  // memory limit.
+  rpc RestartLanguageServer(RestartLanguageServerRequest) returns (RestartLanguageServerResponse);
+  // Opens a document for the lease and starts its language server if needed.
+  // Opening again only counts; the document closes when every open is closed.
+  // RESOURCE_EXHAUSTED when the server would have to start but as many
+  // servers as allowed run and none is idle.
+  rpc OpenDocument(OpenDocumentRequest) returns (OpenDocumentResponse);
+  rpc ChangeDocument(ChangeDocumentRequest) returns (ChangeDocumentResponse);
+  rpc CloseDocument(CloseDocumentRequest) returns (CloseDocumentResponse);
+  // Questions wait while the server starts. FAILED_PRECONDITION when it is
+  // missing (the message names how to install it) or the server does not
+  // answer this kind of question; UNAVAILABLE when it crashed.
+  rpc Complete(CompleteRequest) returns (CompleteResponse);
+  // Fills in what the server left out of a completion item until chosen, such
+  // as its documentation and the imports it adds.
+  rpc ResolveCompletion(ResolveCompletionRequest) returns (ResolveCompletionResponse);
+  rpc Hover(HoverRequest) returns (HoverResponse);
+  rpc Definition(DefinitionRequest) returns (DefinitionResponse);
+  // The symbols of a document as a tree: its types, functions, variables and
+  // what they hold. FAILED_PRECONDITION when the server gives none
+  // (LanguageServerStatus.document_symbols).
+  rpc DocumentSymbols(DocumentSymbolsRequest) returns (DocumentSymbolsResponse);
+  // What the server offers to do in a range of a document: fixes of its
+  // diagnostics there, refactorings, actions on the whole file such as
+  // organizing its imports. The node passes the server the diagnostics it
+  // gave of that range, as it gave them. FAILED_PRECONDITION when the server
+  // offers none (LanguageServerStatus.code_actions).
+  rpc CodeActions(CodeActionsRequest) returns (CodeActionsResponse);
+  // Does an action of one of the lease's last CodeActions: the node has the server
+  // fill it in if it left that for later, lands its edit, then has the
+  // server run its command, landing the edits the server asks for meanwhile
+  // (workspace/applyEdit). The edits of documents the lease has open come
+  // back, for the client to make in its buffers; the node writes the other
+  // files as WriteFile does, as a person's edits, and skips a file changed
+  // since it read it, or open elsewhere with other text. An edit that would
+  // create, rename or delete files is refused with FAILED_PRECONDITION
+  // before anything is written; so is a list whose document changed since.
+  rpc ApplyCodeAction(ApplyCodeActionRequest) returns (ApplyCodeActionResponse);
+  // What renaming the symbol at a position would rename: its range and name,
+  // or why it cannot be renamed. A server that does not say ahead has the
+  // word at the position renamed. FAILED_PRECONDITION when the server does
+  // not rename (LanguageServerStatus.rename).
+  rpc PrepareRename(PrepareRenameRequest) returns (PrepareRenameResponse);
+  // Renames the symbol at a position everywhere the server finds it. Its
+  // edits land as ApplyCodeAction's do: those of the documents the lease has
+  // open come back, the node writes the other files, skipping one changed
+  // since it read it, and an edit that would create, rename or delete files
+  // is refused with FAILED_PRECONDITION before anything is written.
+  // INVALID_ARGUMENT when the server refuses the new name; its message says
+  // why.
+  rpc Rename(RenameRequest) returns (RenameResponse);
+  // Where the symbol at a position is used, its implementations and the
+  // definition of its type: at most 500 places, in the order of their paths
+  // and positions, each with the text of its line. FAILED_PRECONDITION when
+  // the server does not answer that (LanguageServerStatus.references,
+  // .implementation, .type_definition).
+  rpc References(ReferencesRequest) returns (ReferencesResponse);
+  rpc Implementation(ImplementationRequest) returns (ImplementationResponse);
+  rpc TypeDefinition(TypeDefinitionRequest) returns (TypeDefinitionResponse);
+  // The signatures of the call a position is in, and which parameter it is
+  // at. FAILED_PRECONDITION when the server does not answer that
+  // (LanguageServerStatus.signature_help).
+  rpc SignatureHelp(SignatureHelpRequest) returns (SignatureHelpResponse);
+  // The edits that format a document, or a range of it, as its server does.
+  // The caller has the document open: the edits come back, nothing is
+  // written. FAILED_PRECONDITION when the server does not format
+  // (LanguageServerStatus.formatting, .range_formatting).
+  rpc Formatting(FormattingRequest) returns (FormattingResponse);
+  rpc RangeFormatting(RangeFormattingRequest) returns (RangeFormattingResponse);
+  // The inlay hints of a range of a document: text an editor shows in it
+  // that is not written, as the names of a call's parameters and the types
+  // it infers. FAILED_PRECONDITION when the server gives none
+  // (LanguageServerStatus.inlay_hints).
+  rpc InlayHints(InlayHintsRequest) returns (InlayHintsResponse);
+  // The symbols of the whole workspace whose names match a query, from each
+  // of its language servers that runs and answers that; a server that is
+  // not running is not started for it.
+  rpc WorkspaceSymbols(WorkspaceSymbolsRequest) returns (WorkspaceSymbolsResponse);
+}
+
+// How Position.character counts.
+enum PositionEncoding {
+  // As UTF16, the default of LSP.
+  POSITION_ENCODING_UNSPECIFIED = 0;
+  // Bytes of UTF-8, as the native client's editor counts.
+  POSITION_ENCODING_UTF8 = 1;
+  // UTF-16 code units, as JavaScript strings (Monaco) count.
+  POSITION_ENCODING_UTF16 = 2;
+}
+
+message Position {
+  int32 line = 1;
+  int32 character = 2;
+}
+
+message Range {
+  Position start = 1;
+  Position end = 2;
+}
+
+message TextEdit {
+  Range range = 1;
+  string text = 2;
+}
+
+message WatchLanguageRequest {
+  string workspace = 1;
+  PositionEncoding encoding = 2;
+}
+
+message WatchLanguageResponse {
+  oneof event {
+    // The first message: the lease the client's other calls name.
+    string lease = 1;
+    LanguageServerStatus status = 2;
+    DocumentDiagnostics diagnostics = 3;
+    LanguageServerMessage message = 4;
+  }
+}
+
+enum LanguageServerState {
+  LANGUAGE_SERVER_STATE_UNSPECIFIED = 0;
+  // Its command is not on the node's PATH; install_hint says how to get it.
+  LANGUAGE_SERVER_STATE_MISSING = 1;
+  LANGUAGE_SERVER_STATE_STARTING = 2;
+  LANGUAGE_SERVER_STATE_READY = 3;
+  // It kept exiting: after 3 restarts, 1, 2 and 4 seconds apart, it stays
+  // down until RestartLanguageServer.
+  LANGUAGE_SERVER_STATE_CRASHED = 4;
+  // Stopped after 10 minutes without open documents, or to make room for
+  // another server; it starts again when a document of its languages opens.
+  LANGUAGE_SERVER_STATE_STOPPED = 5;
+  // Stopped for holding more memory than the limit in the node's settings;
+  // it stays down until RestartLanguageServer.
+  LANGUAGE_SERVER_STATE_OVER_MEMORY = 6;
+}
+
+// LanguageServerStatus is one language server of the workspace, sent each
+// time it changes.
+message LanguageServerStatus {
+  // Its name in the node's table, e.g. "gopls".
+  string name = 1;
+  // The LSP language ids it serves, e.g. "go".
+  repeated string languages = 2;
+  LanguageServerState state = 3;
+  // As the server gives it once ready.
+  string version = 4;
+  // Why it is missing, crashed or over the limit.
+  string error = 5;
+  // The end of what it wrote to stderr before it last crashed, at most 4 KiB.
+  string stderr = 6;
+  // A command that installs it, e.g. "go install golang.org/x/tools/gopls@latest".
+  string install_hint = 7;
+  // Restarts after crashes since it was last started on purpose.
+  int32 restarts = 8;
+  // Work the server reports under way, oldest first.
+  repeated LanguageServerProgress progress = 9;
+  // Resident memory of its processes when last checked, every 15 seconds; 0
+  // before the first check.
+  int64 resident_bytes = 10;
+  int64 memory_limit_bytes = 11;
+  // Characters after which the server offers completions as one types.
+  repeated string completion_triggers = 12;
+  // The questions it answers, known once READY; asking another is
+  // FAILED_PRECONDITION.
+  bool completion = 13;
+  bool hover = 14;
+  bool definition = 15;
+  // It gives document symbols (DocumentSymbols) and code actions
+  // (CodeActions); false on a node older than them.
+  bool document_symbols = 16;
+  bool code_actions = 17;
+  // The kinds of code action it says it offers, e.g. "quickfix",
+  // "source.organizeImports"; empty when it did not say.
+  repeated string code_action_kinds = 18;
+  // It renames symbols (PrepareRename, Rename); false on a node older than
+  // them, as are those below.
+  bool rename = 19;
+  // It answers References, Implementation and TypeDefinition.
+  bool references = 20;
+  bool implementation = 21;
+  bool type_definition = 22;
+  // It answers SignatureHelp; signature_triggers are the characters after
+  // which it is asked as one types, signature_retriggers those after which
+  // it is asked again while signatures show.
+  bool signature_help = 23;
+  repeated string signature_triggers = 24;
+  repeated string signature_retriggers = 25;
+  // It answers Formatting and RangeFormatting.
+  bool formatting = 26;
+  bool range_formatting = 27;
+  // It answers InlayHints, and has its symbols searched by
+  // WorkspaceSymbols; false on a node older than them.
+  bool inlay_hints = 28;
+  bool workspace_symbols = 29;
+}
+
+message LanguageServerProgress {
+  string title = 1;
+  string message = 2;
+  // 0 to 100; unset when the server gives none.
+  optional int32 percentage = 3;
+}
+
+// DocumentDiagnostics replaces what a server last said about a path.
+message DocumentDiagnostics {
+  // The server they are from; each server's diagnostics of a path are kept
+  // apart.
+  string server = 1;
+  string path = 2;
+  // The version of the open document they are about; 0 when it was not open.
+  int64 version = 3;
+  // Lowercase hex SHA-256 of the UTF-8 text they are about. A client shows
+  // them on a buffer whose text hashes the same, and on no other.
+  string sha256 = 4;
+  // Empty clears the path.
+  repeated Diagnostic items = 5;
+}
+
+enum DiagnosticSeverity {
+  // The server gave none; clients show it as an error.
+  DIAGNOSTIC_SEVERITY_UNSPECIFIED = 0;
+  DIAGNOSTIC_SEVERITY_ERROR = 1;
+  DIAGNOSTIC_SEVERITY_WARNING = 2;
+  DIAGNOSTIC_SEVERITY_INFORMATION = 3;
+  DIAGNOSTIC_SEVERITY_HINT = 4;
+}
+
+enum DiagnosticTag {
+  DIAGNOSTIC_TAG_UNSPECIFIED = 0;
+  // Unused code, which clients fade.
+  DIAGNOSTIC_TAG_UNNECESSARY = 1;
+  DIAGNOSTIC_TAG_DEPRECATED = 2;
+}
+
+message Diagnostic {
+  Range range = 1;
+  DiagnosticSeverity severity = 2;
+  string message = 3;
+  // e.g. "compiler".
+  string source = 4;
+  string code = 5;
+  repeated DiagnosticTag tags = 6;
+}
+
+// LanguageServerMessage is an error or warning a server shows the user
+// (window/showMessage); the same text is passed on at most once in 10
+// seconds.
+message LanguageServerMessage {
+  string server = 1;
+  bool error = 2;
+  // At most 200 characters.
+  string text = 3;
+}
+
+message DocumentRef {
+  string lease = 1;
+  string path = 2;
+}
+
+message RestartLanguageServerRequest {
+  string lease = 1;
+  // LanguageServerStatus.name.
+  string server = 2;
+}
+
+message RestartLanguageServerResponse {}
+
+message OpenDocumentRequest {
+  DocumentRef doc = 1;
+  // The client's whole text of the document.
+  string text = 2;
+  // The LSP language id. Empty: the node knows it from the file name.
+  string language = 3;
+}
+
+message OpenDocumentResponse {
+  // The version of the text sent. 0 when server is empty.
+  int64 version = 1;
+  // The server that serves the document. Empty when none serves its language:
+  // the document is not open and the client sends nothing more for it.
+  string server = 2;
+  // The language id the document opened with.
+  string language = 3;
+}
+
+message ChangeDocumentRequest {
+  DocumentRef doc = 1;
+  // The version edits apply to; not checked when text is set.
+  int64 base_version = 2;
+  // Ranges are in the text of base_version, none overlapping.
+  repeated TextEdit edits = 3;
+  // The client's whole text, instead of edits.
+  optional string text = 4;
+}
+
+message ChangeDocumentResponse {
+  int64 version = 1;
+}
+
+message CloseDocumentRequest {
+  DocumentRef doc = 1;
+}
+
+message CloseDocumentResponse {}
+
+message CompleteRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Position position = 3;
+  // The character typed that asks for completions; empty when the user
+  // asked.
+  string trigger_character = 4;
+}
+
+message CompleteResponse {
+  repeated CompletionItem items = 1;
+  // The server did not give every item: typing on asks again.
+  bool incomplete = 2;
+  // Names this list for ResolveCompletion; only the lease's last list resolves.
+  uint64 list = 3;
+  // The server fills items in on ResolveCompletion; otherwise they are whole.
+  bool resolvable = 4;
+}
+
+message CompletionItem {
+  string label = 1;
+  // LSP's CompletionItemKind: 1 Text to 25 TypeParameter; 0 when none.
+  int32 kind = 2;
+  string detail = 3;
+  string documentation = 4;
+  // documentation is Markdown, else plain text.
+  bool markdown = 5;
+  // What to insert; LSP snippet syntax when snippet.
+  string insert_text = 6;
+  bool snippet = 7;
+  // The span insert_text replaces when inserting and when replacing the word
+  // the cursor is in; unset: the word before the cursor.
+  Range insert = 8;
+  Range replace = 9;
+  string sort_text = 10;
+  string filter_text = 11;
+  // Edits elsewhere in the document, such as an import.
+  repeated TextEdit additional_edits = 12;
+}
+
+message ResolveCompletionRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  // CompleteResponse.list.
+  uint64 list = 3;
+  // The item's index in CompleteResponse.items.
+  int32 index = 4;
+}
+
+message ResolveCompletionResponse {
+  CompletionItem item = 1;
+}
+
+message HoverRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Position position = 3;
+}
+
+message HoverResponse {
+  // Empty when there is nothing to say there.
+  string contents = 1;
+  // contents is Markdown, else plain text.
+  bool markdown = 2;
+  // What the hover is about; unset when the server did not say.
+  Range range = 3;
+}
+
+message DefinitionRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Position position = 3;
+}
+
+message DefinitionResponse {
+  // Empty when nothing is defined there.
+  repeated Location locations = 1;
+}
+
+message Location {
+  string path = 1;
+  Range range = 2;
+  // The text of the line range starts on, without its line ending, at most
+  // its first 1000 bytes; given by References, Implementation,
+  // TypeDefinition and WorkspaceSymbols, empty from Definition.
+  string line = 3;
+}
+
+message DocumentSymbolsRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+}
+
+message DocumentSymbolsResponse {
+  // In the order of the document. A server that lists its symbols flat has
+  // them nested by the names of their containers, as far as these tell.
+  repeated DocumentSymbol symbols = 1;
+}
+
+message DocumentSymbol {
+  string name = 1;
+  // LSP's SymbolKind: 1 File to 26 TypeParameter; 0 when none.
+  int32 kind = 2;
+  // e.g. a function's signature; empty when the server gave none.
+  string detail = 3;
+  // All of it, as a function with its body.
+  Range range = 4;
+  // Its name, within range.
+  Range selection = 5;
+  repeated DocumentSymbol children = 6;
+}
+
+message CodeActionsRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Range range = 3;
+  // Only actions of these kinds or of kinds under them ("source" takes
+  // "source.organizeImports"); all when empty.
+  repeated string only = 4;
+}
+
+message CodeActionsResponse {
+  // Those the server prefers first, then as it gave them; none it said are
+  // disabled.
+  repeated CodeAction actions = 1;
+  // Names this list for ApplyCodeAction; the lease's last 4 lists apply.
+  uint64 list = 2;
+}
+
+message CodeAction {
+  string title = 1;
+  // LSP's CodeActionKind, e.g. "quickfix", "refactor.extract",
+  // "source.organizeImports"; empty when the server gave none.
+  string kind = 2;
+  // The server holds it the best fix of a diagnostic.
+  bool preferred = 3;
+}
+
+message ApplyCodeActionRequest {
+  // The document of the CodeActions that gave the list.
+  DocumentRef doc = 1;
+  // CodeActionsResponse.list.
+  uint64 list = 2;
+  // The action's index in CodeActionsResponse.actions.
+  int32 index = 3;
+}
+
+message ApplyCodeActionResponse {
+  // The edits of documents the lease has open, for the client to make.
+  repeated DocumentEdits edits = 1;
+  // The files the node wrote.
+  repeated string written = 2;
+  // The files the node left as they were, and why.
+  repeated SkippedEdit skipped = 3;
+}
+
+// DocumentEdits are edits of an open document.
+message DocumentEdits {
+  string path = 1;
+  // The version of the document whose text the edits' ranges are in.
+  int64 version = 2;
+  // In the order of the text, none overlapping.
+  repeated TextEdit edits = 3;
+}
+
+// SkippedEdit is a file an action's edits were not made in.
+message SkippedEdit {
+  string path = 1;
+  // Why, in words for the user.
+  string reason = 2;
+}
+
+message PrepareRenameRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Position position = 3;
+}
+
+message PrepareRenameResponse {
+  // What would be renamed, and its name now; unset when nothing can be.
+  Range range = 1;
+  string placeholder = 2;
+  // Why nothing can be renamed there, in the server's words when it gave
+  // some; empty when something can.
+  string refusal = 3;
+}
+
+message RenameRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Position position = 3;
+  string new_name = 4;
+}
+
+message RenameResponse {
+  // The edits of documents the lease has open, for the client to make.
+  repeated DocumentEdits edits = 1;
+  // The files the node wrote.
+  repeated string written = 2;
+  // The files the node left as they were, and why.
+  repeated SkippedEdit skipped = 3;
+}
+
+message ReferencesRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Position position = 3;
+  // The declaration of the symbol counts among its references.
+  bool include_declaration = 4;
+}
+
+message ReferencesResponse {
+  // Empty when nothing is found.
+  repeated Location locations = 1;
+  // The server found more than the 500 given.
+  bool more = 2;
+}
+
+message ImplementationRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Position position = 3;
+}
+
+message ImplementationResponse {
+  repeated Location locations = 1;
+  bool more = 2;
+}
+
+message TypeDefinitionRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Position position = 3;
+}
+
+message TypeDefinitionResponse {
+  repeated Location locations = 1;
+  bool more = 2;
+}
+
+message SignatureHelpRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Position position = 3;
+  // The character typed that asks; empty when the user asked, or when signatures
+  // show and the text or the caret changed (retrigger).
+  string trigger_character = 4;
+  // Signatures show already, which the server may keep to.
+  bool retrigger = 5;
+}
+
+message SignatureHelpResponse {
+  // Empty when the position is in no call the server knows.
+  repeated SignatureInformation signatures = 1;
+  // The one the server holds the call's, an index in signatures.
+  int32 active_signature = 2;
+}
+
+message SignatureInformation {
+  // e.g. "Println(a ...any) (n int, err error)".
+  string label = 1;
+  string documentation = 2;
+  // documentation is Markdown, else plain text.
+  bool markdown = 3;
+  repeated SignatureParameter parameters = 4;
+  // The parameter the position is at, an index in parameters; -1 for none.
+  int32 active_parameter = 5;
+}
+
+message SignatureParameter {
+  // Where it is in the signature's label: offsets of its start and end,
+  // counted in the encoding the lease chose.
+  int32 start = 1;
+  int32 end = 2;
+  string documentation = 3;
+  bool markdown = 4;
+}
+
+message FormattingRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  // The editor's tab size, at least 1, and whether it indents with spaces.
+  int32 tab_size = 3;
+  bool insert_spaces = 4;
+}
+
+message FormattingResponse {
+  // In the text of the request's version, in its order, none overlapping;
+  // empty when it is formatted already.
+  repeated TextEdit edits = 1;
+}
+
+message RangeFormattingRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  Range range = 3;
+  int32 tab_size = 4;
+  bool insert_spaces = 5;
+}
+
+message RangeFormattingResponse {
+  repeated TextEdit edits = 1;
+}
+
+message InlayHintsRequest {
+  DocumentRef doc = 1;
+  int64 version = 2;
+  // The part of the document whose hints are asked for, as the lines an
+  // editor shows.
+  Range range = 3;
+}
+
+message InlayHintsResponse {
+  // In the order of their positions; empty when there are none.
+  repeated InlayHint hints = 1;
+}
+
+enum InlayHintKind {
+  // The server did not say.
+  INLAY_HINT_KIND_UNSPECIFIED = 0;
+  // A type, as of a variable the code does not write it of.
+  INLAY_HINT_KIND_TYPE = 1;
+  // The name of a parameter, before the argument of a call.
+  INLAY_HINT_KIND_PARAMETER = 2;
+}
+
+// InlayHint is text shown in a document that is not part of it.
+message InlayHint {
+  // It shows before the character at this position.
+  Position position = 1;
+  // Its text; a hint the server gives in parts is their texts joined.
+  string label = 2;
+  InlayHintKind kind = 3;
+  // A space shows before it, after it.
+  bool padding_left = 4;
+  bool padding_right = 5;
+  // What it is about, when the server gave that with the hint; empty
+  // otherwise.
+  string tooltip = 6;
+  // tooltip is Markdown, else plain text.
+  bool markdown = 7;
+}
+
+message WorkspaceSymbolsRequest {
+  // The lease, which names the workspace and the encoding of the positions.
+  string lease = 1;
+  // As typed; the servers match it as they do, loosely.
+  string query = 2;
+}
+
+message WorkspaceSymbolsResponse {
+  // At most 200, taken from the servers in turn, each server's in its order.
+  repeated WorkspaceSymbol symbols = 1;
+  // The servers gave more than the 200 given.
+  bool more = 2;
+  // No language server of the workspace runs that answers this, so none was
+  // asked and symbols is empty: one starts as a document of its languages
+  // opens.
+  bool no_server = 3;
+}
+
+message WorkspaceSymbol {
+  string name = 1;
+  // LSP's SymbolKind: 1 File to 26 TypeParameter; 0 when none.
+  int32 kind = 2;
+  // The name of the symbol it is in, as a type of a method or a package;
+  // empty when the server gave none.
+  string container = 3;
+  // Where it is, with the text of its line, as References gives places.
+  Location location = 4;
+}

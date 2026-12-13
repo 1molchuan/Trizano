@@ -147,6 +147,62 @@ func (GitDiffScope) EnumDescriptor() ([]byte, []int) {
 	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{1}
 }
 
+type GitRemoteFailure_Kind int32
+
+const (
+	GitRemoteFailure_KIND_UNSPECIFIED GitRemoteFailure_Kind = 0
+	// The remote wants credentials the node has none for. The node never
+	// prompts, so only a terminal can sign in.
+	GitRemoteFailure_KIND_AUTH GitRemoteFailure_Kind = 1
+	// ssh does not know or no longer trusts the remote's host key.
+	GitRemoteFailure_KIND_HOST_KEY GitRemoteFailure_Kind = 2
+	// The remote could not be reached.
+	GitRemoteFailure_KIND_NETWORK GitRemoteFailure_Kind = 3
+)
+
+// Enum value maps for GitRemoteFailure_Kind.
+var (
+	GitRemoteFailure_Kind_name = map[int32]string{
+		0: "KIND_UNSPECIFIED",
+		1: "KIND_AUTH",
+		2: "KIND_HOST_KEY",
+		3: "KIND_NETWORK",
+	}
+	GitRemoteFailure_Kind_value = map[string]int32{
+		"KIND_UNSPECIFIED": 0,
+		"KIND_AUTH":        1,
+		"KIND_HOST_KEY":    2,
+		"KIND_NETWORK":     3,
+	}
+)
+
+func (x GitRemoteFailure_Kind) Enum() *GitRemoteFailure_Kind {
+	p := new(GitRemoteFailure_Kind)
+	*p = x
+	return p
+}
+
+func (x GitRemoteFailure_Kind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (GitRemoteFailure_Kind) Descriptor() protoreflect.EnumDescriptor {
+	return file_trizano_node_v1_git_proto_enumTypes[2].Descriptor()
+}
+
+func (GitRemoteFailure_Kind) Type() protoreflect.EnumType {
+	return &file_trizano_node_v1_git_proto_enumTypes[2]
+}
+
+func (x GitRemoteFailure_Kind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use GitRemoteFailure_Kind.Descriptor instead.
+func (GitRemoteFailure_Kind) EnumDescriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{28, 0}
+}
+
 type GitStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The workspace lies in a git work tree. The other fields are unset when not.
@@ -1451,8 +1507,12 @@ func (x *DiscardFilesRequest) GetWorktree() string {
 }
 
 type DiscardFilesResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        *GitStatus             `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Status *GitStatus             `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	// The backup made before discarding. Unset when the node keeps no backups
+	// (NodeSettings.discard_backup_days is 0), when no file discarded changed,
+	// and from a node that does not back up at all.
+	Backup        *DiscardBackup `protobuf:"bytes,2,opt,name=backup,proto3" json:"backup,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1490,6 +1550,13 @@ func (*DiscardFilesResponse) Descriptor() ([]byte, []int) {
 func (x *DiscardFilesResponse) GetStatus() *GitStatus {
 	if x != nil {
 		return x.Status
+	}
+	return nil
+}
+
+func (x *DiscardFilesResponse) GetBackup() *DiscardBackup {
+	if x != nil {
+		return x.Backup
 	}
 	return nil
 }
@@ -1726,6 +1793,274 @@ func (x *PushBranchResponse) GetStatus() *GitStatus {
 	return nil
 }
 
+type FetchRemoteRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	// A configured remote. Empty fetches the branch's upstream remote, else
+	// origin, as git does.
+	Remote        string `protobuf:"bytes,2,opt,name=remote,proto3" json:"remote,omitempty"`
+	Worktree      string `protobuf:"bytes,3,opt,name=worktree,proto3" json:"worktree,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FetchRemoteRequest) Reset() {
+	*x = FetchRemoteRequest{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FetchRemoteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FetchRemoteRequest) ProtoMessage() {}
+
+func (x *FetchRemoteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FetchRemoteRequest.ProtoReflect.Descriptor instead.
+func (*FetchRemoteRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *FetchRemoteRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *FetchRemoteRequest) GetRemote() string {
+	if x != nil {
+		return x.Remote
+	}
+	return ""
+}
+
+func (x *FetchRemoteRequest) GetWorktree() string {
+	if x != nil {
+		return x.Worktree
+	}
+	return ""
+}
+
+type FetchRemoteResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        *GitStatus             `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FetchRemoteResponse) Reset() {
+	*x = FetchRemoteResponse{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FetchRemoteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FetchRemoteResponse) ProtoMessage() {}
+
+func (x *FetchRemoteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FetchRemoteResponse.ProtoReflect.Descriptor instead.
+func (*FetchRemoteResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *FetchRemoteResponse) GetStatus() *GitStatus {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
+type PullBranchRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Worktree      string                 `protobuf:"bytes,2,opt,name=worktree,proto3" json:"worktree,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PullBranchRequest) Reset() {
+	*x = PullBranchRequest{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PullBranchRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PullBranchRequest) ProtoMessage() {}
+
+func (x *PullBranchRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PullBranchRequest.ProtoReflect.Descriptor instead.
+func (*PullBranchRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *PullBranchRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *PullBranchRequest) GetWorktree() string {
+	if x != nil {
+		return x.Worktree
+	}
+	return ""
+}
+
+type PullBranchResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// What git printed on its standard output.
+	Output        string     `protobuf:"bytes,1,opt,name=output,proto3" json:"output,omitempty"`
+	Status        *GitStatus `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PullBranchResponse) Reset() {
+	*x = PullBranchResponse{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PullBranchResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PullBranchResponse) ProtoMessage() {}
+
+func (x *PullBranchResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PullBranchResponse.ProtoReflect.Descriptor instead.
+func (*PullBranchResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *PullBranchResponse) GetOutput() string {
+	if x != nil {
+		return x.Output
+	}
+	return ""
+}
+
+func (x *PullBranchResponse) GetStatus() *GitStatus {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
+// GitRemoteFailure is the error detail of a fetch, pull or push that failed
+// talking to the remote. Failures of any other kind carry none.
+type GitRemoteFailure struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Kind  GitRemoteFailure_Kind  `protobuf:"varint,1,opt,name=kind,proto3,enum=trizano.node.v1.GitRemoteFailure_Kind" json:"kind,omitempty"`
+	// For KIND_AUTH and KIND_HOST_KEY: the command that repeats the operation,
+	// to run in a terminal of the node where git can ask the person. Empty
+	// otherwise.
+	TerminalCommand string `protobuf:"bytes,2,opt,name=terminal_command,json=terminalCommand,proto3" json:"terminal_command,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *GitRemoteFailure) Reset() {
+	*x = GitRemoteFailure{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GitRemoteFailure) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitRemoteFailure) ProtoMessage() {}
+
+func (x *GitRemoteFailure) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitRemoteFailure.ProtoReflect.Descriptor instead.
+func (*GitRemoteFailure) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *GitRemoteFailure) GetKind() GitRemoteFailure_Kind {
+	if x != nil {
+		return x.Kind
+	}
+	return GitRemoteFailure_KIND_UNSPECIFIED
+}
+
+func (x *GitRemoteFailure) GetTerminalCommand() string {
+	if x != nil {
+		return x.TerminalCommand
+	}
+	return ""
+}
+
 type Worktree struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Absolute top of the work tree, with forward slashes like every path the
@@ -1758,7 +2093,7 @@ type Worktree struct {
 
 func (x *Worktree) Reset() {
 	*x = Worktree{}
-	mi := &file_trizano_node_v1_git_proto_msgTypes[24]
+	mi := &file_trizano_node_v1_git_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1770,7 +2105,7 @@ func (x *Worktree) String() string {
 func (*Worktree) ProtoMessage() {}
 
 func (x *Worktree) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_git_proto_msgTypes[24]
+	mi := &file_trizano_node_v1_git_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1783,7 +2118,7 @@ func (x *Worktree) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Worktree.ProtoReflect.Descriptor instead.
 func (*Worktree) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{24}
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *Worktree) GetPath() string {
@@ -1893,7 +2228,7 @@ type ListWorktreesRequest struct {
 
 func (x *ListWorktreesRequest) Reset() {
 	*x = ListWorktreesRequest{}
-	mi := &file_trizano_node_v1_git_proto_msgTypes[25]
+	mi := &file_trizano_node_v1_git_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1905,7 +2240,7 @@ func (x *ListWorktreesRequest) String() string {
 func (*ListWorktreesRequest) ProtoMessage() {}
 
 func (x *ListWorktreesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_git_proto_msgTypes[25]
+	mi := &file_trizano_node_v1_git_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1918,7 +2253,7 @@ func (x *ListWorktreesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorktreesRequest.ProtoReflect.Descriptor instead.
 func (*ListWorktreesRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{25}
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ListWorktreesRequest) GetWorkspace() string {
@@ -1941,7 +2276,7 @@ type ListWorktreesResponse struct {
 
 func (x *ListWorktreesResponse) Reset() {
 	*x = ListWorktreesResponse{}
-	mi := &file_trizano_node_v1_git_proto_msgTypes[26]
+	mi := &file_trizano_node_v1_git_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1953,7 +2288,7 @@ func (x *ListWorktreesResponse) String() string {
 func (*ListWorktreesResponse) ProtoMessage() {}
 
 func (x *ListWorktreesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_git_proto_msgTypes[26]
+	mi := &file_trizano_node_v1_git_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1966,7 +2301,7 @@ func (x *ListWorktreesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWorktreesResponse.ProtoReflect.Descriptor instead.
 func (*ListWorktreesResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{26}
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ListWorktreesResponse) GetWorktrees() []*Worktree {
@@ -1998,7 +2333,7 @@ type RemoveWorktreeRequest struct {
 
 func (x *RemoveWorktreeRequest) Reset() {
 	*x = RemoveWorktreeRequest{}
-	mi := &file_trizano_node_v1_git_proto_msgTypes[27]
+	mi := &file_trizano_node_v1_git_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2010,7 +2345,7 @@ func (x *RemoveWorktreeRequest) String() string {
 func (*RemoveWorktreeRequest) ProtoMessage() {}
 
 func (x *RemoveWorktreeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_git_proto_msgTypes[27]
+	mi := &file_trizano_node_v1_git_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2023,7 +2358,7 @@ func (x *RemoveWorktreeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveWorktreeRequest.ProtoReflect.Descriptor instead.
 func (*RemoveWorktreeRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{27}
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *RemoveWorktreeRequest) GetWorkspace() string {
@@ -2062,7 +2397,7 @@ type RemoveWorktreeResponse struct {
 
 func (x *RemoveWorktreeResponse) Reset() {
 	*x = RemoveWorktreeResponse{}
-	mi := &file_trizano_node_v1_git_proto_msgTypes[28]
+	mi := &file_trizano_node_v1_git_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2074,7 +2409,7 @@ func (x *RemoveWorktreeResponse) String() string {
 func (*RemoveWorktreeResponse) ProtoMessage() {}
 
 func (x *RemoveWorktreeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_git_proto_msgTypes[28]
+	mi := &file_trizano_node_v1_git_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2087,7 +2422,7 @@ func (x *RemoveWorktreeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveWorktreeResponse.ProtoReflect.Descriptor instead.
 func (*RemoveWorktreeResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{28}
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{33}
 }
 
 type GetGitDiffSummaryRequest struct {
@@ -2106,7 +2441,7 @@ type GetGitDiffSummaryRequest struct {
 
 func (x *GetGitDiffSummaryRequest) Reset() {
 	*x = GetGitDiffSummaryRequest{}
-	mi := &file_trizano_node_v1_git_proto_msgTypes[29]
+	mi := &file_trizano_node_v1_git_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2118,7 +2453,7 @@ func (x *GetGitDiffSummaryRequest) String() string {
 func (*GetGitDiffSummaryRequest) ProtoMessage() {}
 
 func (x *GetGitDiffSummaryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_git_proto_msgTypes[29]
+	mi := &file_trizano_node_v1_git_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2131,7 +2466,7 @@ func (x *GetGitDiffSummaryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetGitDiffSummaryRequest.ProtoReflect.Descriptor instead.
 func (*GetGitDiffSummaryRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{29}
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *GetGitDiffSummaryRequest) GetWorkspace() string {
@@ -2192,7 +2527,7 @@ type GitDiffFile struct {
 
 func (x *GitDiffFile) Reset() {
 	*x = GitDiffFile{}
-	mi := &file_trizano_node_v1_git_proto_msgTypes[30]
+	mi := &file_trizano_node_v1_git_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2204,7 +2539,7 @@ func (x *GitDiffFile) String() string {
 func (*GitDiffFile) ProtoMessage() {}
 
 func (x *GitDiffFile) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_git_proto_msgTypes[30]
+	mi := &file_trizano_node_v1_git_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2217,7 +2552,7 @@ func (x *GitDiffFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GitDiffFile.ProtoReflect.Descriptor instead.
 func (*GitDiffFile) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{30}
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *GitDiffFile) GetPath() string {
@@ -2275,7 +2610,7 @@ type GetGitDiffSummaryResponse struct {
 
 func (x *GetGitDiffSummaryResponse) Reset() {
 	*x = GetGitDiffSummaryResponse{}
-	mi := &file_trizano_node_v1_git_proto_msgTypes[31]
+	mi := &file_trizano_node_v1_git_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2287,7 +2622,7 @@ func (x *GetGitDiffSummaryResponse) String() string {
 func (*GetGitDiffSummaryResponse) ProtoMessage() {}
 
 func (x *GetGitDiffSummaryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_git_proto_msgTypes[31]
+	mi := &file_trizano_node_v1_git_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2300,7 +2635,7 @@ func (x *GetGitDiffSummaryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetGitDiffSummaryResponse.ProtoReflect.Descriptor instead.
 func (*GetGitDiffSummaryResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{31}
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *GetGitDiffSummaryResponse) GetFiles() []*GitDiffFile {
@@ -2322,6 +2657,1056 @@ func (x *GetGitDiffSummaryResponse) GetDeletions() int32 {
 		return x.Deletions
 	}
 	return 0
+}
+
+type BlameFileRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Worktree  string                 `protobuf:"bytes,2,opt,name=worktree,proto3" json:"worktree,omitempty"`
+	// Relative to GitStatus.root.
+	Path string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	// A commit, branch or tag; the file on disk when empty.
+	Rev           string `protobuf:"bytes,4,opt,name=rev,proto3" json:"rev,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlameFileRequest) Reset() {
+	*x = BlameFileRequest{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlameFileRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlameFileRequest) ProtoMessage() {}
+
+func (x *BlameFileRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlameFileRequest.ProtoReflect.Descriptor instead.
+func (*BlameFileRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *BlameFileRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *BlameFileRequest) GetWorktree() string {
+	if x != nil {
+		return x.Worktree
+	}
+	return ""
+}
+
+func (x *BlameFileRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *BlameFileRequest) GetRev() string {
+	if x != nil {
+		return x.Rev
+	}
+	return ""
+}
+
+type BlameFileResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Full commit of HEAD when blamed.
+	Head string `protobuf:"bytes,1,opt,name=head,proto3" json:"head,omitempty"`
+	// Lowercase hex SHA-256 of the bytes blamed, as ReadFile gives it for the
+	// file on disk; the client maps the lines of its buffer onto these.
+	Sha256 string `protobuf:"bytes,2,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	// Runs of lines with one origin, in order, covering the file.
+	Ranges []*BlameRange `protobuf:"bytes,3,rep,name=ranges,proto3" json:"ranges,omitempty"`
+	// The commits the ranges name, each once.
+	Commits       []*BlameCommit `protobuf:"bytes,4,rep,name=commits,proto3" json:"commits,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlameFileResponse) Reset() {
+	*x = BlameFileResponse{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlameFileResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlameFileResponse) ProtoMessage() {}
+
+func (x *BlameFileResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlameFileResponse.ProtoReflect.Descriptor instead.
+func (*BlameFileResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *BlameFileResponse) GetHead() string {
+	if x != nil {
+		return x.Head
+	}
+	return ""
+}
+
+func (x *BlameFileResponse) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *BlameFileResponse) GetRanges() []*BlameRange {
+	if x != nil {
+		return x.Ranges
+	}
+	return nil
+}
+
+func (x *BlameFileResponse) GetCommits() []*BlameCommit {
+	if x != nil {
+		return x.Commits
+	}
+	return nil
+}
+
+type BlameRange struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The run's first line, from 0, and how many lines it has.
+	Start int32 `protobuf:"varint,1,opt,name=start,proto3" json:"start,omitempty"`
+	Count int32 `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	// The lines are not committed, as when the file is added to the index
+	// only; commit is then 0 and means nothing.
+	Uncommitted bool `protobuf:"varint,3,opt,name=uncommitted,proto3" json:"uncommitted,omitempty"`
+	// Index into BlameFileResponse.commits.
+	Commit        int32 `protobuf:"varint,4,opt,name=commit,proto3" json:"commit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlameRange) Reset() {
+	*x = BlameRange{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlameRange) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlameRange) ProtoMessage() {}
+
+func (x *BlameRange) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlameRange.ProtoReflect.Descriptor instead.
+func (*BlameRange) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *BlameRange) GetStart() int32 {
+	if x != nil {
+		return x.Start
+	}
+	return 0
+}
+
+func (x *BlameRange) GetCount() int32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+func (x *BlameRange) GetUncommitted() bool {
+	if x != nil {
+		return x.Uncommitted
+	}
+	return false
+}
+
+func (x *BlameRange) GetCommit() int32 {
+	if x != nil {
+		return x.Commit
+	}
+	return 0
+}
+
+type BlameCommit struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Sha           string                 `protobuf:"bytes,1,opt,name=sha,proto3" json:"sha,omitempty"`
+	Author        string                 `protobuf:"bytes,2,opt,name=author,proto3" json:"author,omitempty"`
+	AuthorEmail   string                 `protobuf:"bytes,3,opt,name=author_email,json=authorEmail,proto3" json:"author_email,omitempty"`
+	AuthorTime    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=author_time,json=authorTime,proto3" json:"author_time,omitempty"`
+	Subject       string                 `protobuf:"bytes,5,opt,name=subject,proto3" json:"subject,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BlameCommit) Reset() {
+	*x = BlameCommit{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlameCommit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlameCommit) ProtoMessage() {}
+
+func (x *BlameCommit) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlameCommit.ProtoReflect.Descriptor instead.
+func (*BlameCommit) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *BlameCommit) GetSha() string {
+	if x != nil {
+		return x.Sha
+	}
+	return ""
+}
+
+func (x *BlameCommit) GetAuthor() string {
+	if x != nil {
+		return x.Author
+	}
+	return ""
+}
+
+func (x *BlameCommit) GetAuthorEmail() string {
+	if x != nil {
+		return x.AuthorEmail
+	}
+	return ""
+}
+
+func (x *BlameCommit) GetAuthorTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.AuthorTime
+	}
+	return nil
+}
+
+func (x *BlameCommit) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+type ReadGitFileRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Worktree  string                 `protobuf:"bytes,2,opt,name=worktree,proto3" json:"worktree,omitempty"`
+	// Relative to GitStatus.root.
+	Path string `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	// A commit, branch or tag, such as "HEAD"; the index when empty.
+	Rev           string `protobuf:"bytes,4,opt,name=rev,proto3" json:"rev,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadGitFileRequest) Reset() {
+	*x = ReadGitFileRequest{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadGitFileRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadGitFileRequest) ProtoMessage() {}
+
+func (x *ReadGitFileRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadGitFileRequest.ProtoReflect.Descriptor instead.
+func (*ReadGitFileRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *ReadGitFileRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *ReadGitFileRequest) GetWorktree() string {
+	if x != nil {
+		return x.Worktree
+	}
+	return ""
+}
+
+func (x *ReadGitFileRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *ReadGitFileRequest) GetRev() string {
+	if x != nil {
+		return x.Rev
+	}
+	return ""
+}
+
+type ReadGitFileResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The file is not there: new in the work tree, or HEAD names no commit
+	// yet. Not an error; text is empty.
+	Exists bool `protobuf:"varint,1,opt,name=exists,proto3" json:"exists,omitempty"`
+	// Not UTF-8 text; text is empty.
+	Binary        bool   `protobuf:"varint,2,opt,name=binary,proto3" json:"binary,omitempty"`
+	Text          string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadGitFileResponse) Reset() {
+	*x = ReadGitFileResponse{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadGitFileResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadGitFileResponse) ProtoMessage() {}
+
+func (x *ReadGitFileResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadGitFileResponse.ProtoReflect.Descriptor instead.
+func (*ReadGitFileResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *ReadGitFileResponse) GetExists() bool {
+	if x != nil {
+		return x.Exists
+	}
+	return false
+}
+
+func (x *ReadGitFileResponse) GetBinary() bool {
+	if x != nil {
+		return x.Binary
+	}
+	return false
+}
+
+func (x *ReadGitFileResponse) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+// DiscardBackup is what DiscardFiles saved of the files it discarded.
+type DiscardBackup struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty when no file could be saved, all being in unbacked.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// How many files the backup holds.
+	Files int32 `protobuf:"varint,2,opt,name=files,proto3" json:"files,omitempty"`
+	// Files discarded and not saved.
+	Unbacked      []*DiscardFileNote `protobuf:"bytes,3,rep,name=unbacked,proto3" json:"unbacked,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscardBackup) Reset() {
+	*x = DiscardBackup{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscardBackup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscardBackup) ProtoMessage() {}
+
+func (x *DiscardBackup) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscardBackup.ProtoReflect.Descriptor instead.
+func (*DiscardBackup) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *DiscardBackup) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *DiscardBackup) GetFiles() int32 {
+	if x != nil {
+		return x.Files
+	}
+	return 0
+}
+
+func (x *DiscardBackup) GetUnbacked() []*DiscardFileNote {
+	if x != nil {
+		return x.Unbacked
+	}
+	return nil
+}
+
+// DiscardFileNote tells why a file was left out.
+type DiscardFileNote struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Relative to GitStatus.root.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// Why, in words for the user: e.g. the file is over 10 MiB, or it was changed after it was discarded.
+	Reason        string `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscardFileNote) Reset() {
+	*x = DiscardFileNote{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[44]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscardFileNote) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscardFileNote) ProtoMessage() {}
+
+func (x *DiscardFileNote) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[44]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscardFileNote.ProtoReflect.Descriptor instead.
+func (*DiscardFileNote) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{44}
+}
+
+func (x *DiscardFileNote) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *DiscardFileNote) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type ListDiscardBackupsRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	// As in the other requests: empty for the workspace's own work tree.
+	Worktree      string `protobuf:"bytes,2,opt,name=worktree,proto3" json:"worktree,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListDiscardBackupsRequest) Reset() {
+	*x = ListDiscardBackupsRequest{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[45]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListDiscardBackupsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListDiscardBackupsRequest) ProtoMessage() {}
+
+func (x *ListDiscardBackupsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[45]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListDiscardBackupsRequest.ProtoReflect.Descriptor instead.
+func (*ListDiscardBackupsRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *ListDiscardBackupsRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *ListDiscardBackupsRequest) GetWorktree() string {
+	if x != nil {
+		return x.Worktree
+	}
+	return ""
+}
+
+type ListDiscardBackupsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Backups       []*DiscardBackupInfo   `protobuf:"bytes,1,rep,name=backups,proto3" json:"backups,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListDiscardBackupsResponse) Reset() {
+	*x = ListDiscardBackupsResponse{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[46]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListDiscardBackupsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListDiscardBackupsResponse) ProtoMessage() {}
+
+func (x *ListDiscardBackupsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[46]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListDiscardBackupsResponse.ProtoReflect.Descriptor instead.
+func (*ListDiscardBackupsResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{46}
+}
+
+func (x *ListDiscardBackupsResponse) GetBackups() []*DiscardBackupInfo {
+	if x != nil {
+		return x.Backups
+	}
+	return nil
+}
+
+type DiscardBackupInfo struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	CreateTime *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	// The files in path order.
+	Files         []*DiscardBackupFile `protobuf:"bytes,3,rep,name=files,proto3" json:"files,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscardBackupInfo) Reset() {
+	*x = DiscardBackupInfo{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscardBackupInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscardBackupInfo) ProtoMessage() {}
+
+func (x *DiscardBackupInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscardBackupInfo.ProtoReflect.Descriptor instead.
+func (*DiscardBackupInfo) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *DiscardBackupInfo) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *DiscardBackupInfo) GetCreateTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreateTime
+	}
+	return nil
+}
+
+func (x *DiscardBackupInfo) GetFiles() []*DiscardBackupFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+type DiscardBackupFile struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Relative to GitStatus.root.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	// What the file was before it was discarded: GIT_CHANGE_MODIFIED,
+	// GIT_CHANGE_ADDED for an untracked file, or GIT_CHANGE_DELETED.
+	Change        GitChange `protobuf:"varint,2,opt,name=change,proto3,enum=trizano.node.v1.GitChange" json:"change,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscardBackupFile) Reset() {
+	*x = DiscardBackupFile{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscardBackupFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscardBackupFile) ProtoMessage() {}
+
+func (x *DiscardBackupFile) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscardBackupFile.ProtoReflect.Descriptor instead.
+func (*DiscardBackupFile) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *DiscardBackupFile) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *DiscardBackupFile) GetChange() GitChange {
+	if x != nil {
+		return x.Change
+	}
+	return GitChange_GIT_CHANGE_UNSPECIFIED
+}
+
+type RestoreDiscardBackupRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Paths of the backup to restore; empty restores all of them.
+	Paths         []string `protobuf:"bytes,2,rep,name=paths,proto3" json:"paths,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RestoreDiscardBackupRequest) Reset() {
+	*x = RestoreDiscardBackupRequest{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestoreDiscardBackupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestoreDiscardBackupRequest) ProtoMessage() {}
+
+func (x *RestoreDiscardBackupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestoreDiscardBackupRequest.ProtoReflect.Descriptor instead.
+func (*RestoreDiscardBackupRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *RestoreDiscardBackupRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *RestoreDiscardBackupRequest) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+type RestoreDiscardBackupResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Paths put back.
+	Restored []string `protobuf:"bytes,1,rep,name=restored,proto3" json:"restored,omitempty"`
+	// Paths left alone, each with the reason.
+	Skipped       []*DiscardFileNote `protobuf:"bytes,2,rep,name=skipped,proto3" json:"skipped,omitempty"`
+	Status        *GitStatus         `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RestoreDiscardBackupResponse) Reset() {
+	*x = RestoreDiscardBackupResponse{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestoreDiscardBackupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestoreDiscardBackupResponse) ProtoMessage() {}
+
+func (x *RestoreDiscardBackupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestoreDiscardBackupResponse.ProtoReflect.Descriptor instead.
+func (*RestoreDiscardBackupResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *RestoreDiscardBackupResponse) GetRestored() []string {
+	if x != nil {
+		return x.Restored
+	}
+	return nil
+}
+
+func (x *RestoreDiscardBackupResponse) GetSkipped() []*DiscardFileNote {
+	if x != nil {
+		return x.Skipped
+	}
+	return nil
+}
+
+func (x *RestoreDiscardBackupResponse) GetStatus() *GitStatus {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
+type GetGitHostingRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	Worktree      string                 `protobuf:"bytes,2,opt,name=worktree,proto3" json:"worktree,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetGitHostingRequest) Reset() {
+	*x = GetGitHostingRequest{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetGitHostingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetGitHostingRequest) ProtoMessage() {}
+
+func (x *GetGitHostingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetGitHostingRequest.ProtoReflect.Descriptor instead.
+func (*GetGitHostingRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{51}
+}
+
+func (x *GetGitHostingRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *GetGitHostingRequest) GetWorktree() string {
+	if x != nil {
+		return x.Worktree
+	}
+	return ""
+}
+
+type GetGitHostingResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Full commit of HEAD; empty before the first commit.
+	HeadSha string `protobuf:"bytes,1,opt,name=head_sha,json=headSha,proto3" json:"head_sha,omitempty"`
+	// The remotes of the repository; none when the workspace is no work tree.
+	Remotes []*GitRemote `protobuf:"bytes,2,rep,name=remotes,proto3" json:"remotes,omitempty"`
+	// The remote the current branch's upstream lies on; empty without an
+	// upstream (GitStatus.upstream is "<this>/<branch>").
+	UpstreamRemote string `protobuf:"bytes,3,opt,name=upstream_remote,json=upstreamRemote,proto3" json:"upstream_remote,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *GetGitHostingResponse) Reset() {
+	*x = GetGitHostingResponse{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetGitHostingResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetGitHostingResponse) ProtoMessage() {}
+
+func (x *GetGitHostingResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetGitHostingResponse.ProtoReflect.Descriptor instead.
+func (*GetGitHostingResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{52}
+}
+
+func (x *GetGitHostingResponse) GetHeadSha() string {
+	if x != nil {
+		return x.HeadSha
+	}
+	return ""
+}
+
+func (x *GetGitHostingResponse) GetRemotes() []*GitRemote {
+	if x != nil {
+		return x.Remotes
+	}
+	return nil
+}
+
+func (x *GetGitHostingResponse) GetUpstreamRemote() string {
+	if x != nil {
+		return x.UpstreamRemote
+	}
+	return ""
+}
+
+type GitRemote struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// The fetch URL, with the user's url.*.insteadOf rewrites applied.
+	Url string `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`
+	// The branch the remote's HEAD points at, e.g. "main", as last fetched;
+	// main or master when the remote has no HEAD here and one of them; else empty.
+	DefaultBranch string `protobuf:"bytes,3,opt,name=default_branch,json=defaultBranch,proto3" json:"default_branch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GitRemote) Reset() {
+	*x = GitRemote{}
+	mi := &file_trizano_node_v1_git_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GitRemote) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitRemote) ProtoMessage() {}
+
+func (x *GitRemote) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_git_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitRemote.ProtoReflect.Descriptor instead.
+func (*GitRemote) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_git_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *GitRemote) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *GitRemote) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *GitRemote) GetDefaultBranch() string {
+	if x != nil {
+		return x.DefaultBranch
+	}
+	return ""
 }
 
 var File_trizano_node_v1_git_proto protoreflect.FileDescriptor
@@ -2428,9 +3813,10 @@ const file_trizano_node_v1_git_proto_rawDesc = "" +
 	"\x13DiscardFilesRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
 	"\x05paths\x18\x02 \x03(\tR\x05paths\x12\x1a\n" +
-	"\bworktree\x18\x03 \x01(\tR\bworktree\"J\n" +
+	"\bworktree\x18\x03 \x01(\tR\bworktree\"\x82\x01\n" +
 	"\x14DiscardFilesResponse\x122\n" +
-	"\x06status\x18\x01 \x01(\v2\x1a.trizano.node.v1.GitStatusR\x06status\"\x80\x01\n" +
+	"\x06status\x18\x01 \x01(\v2\x1a.trizano.node.v1.GitStatusR\x06status\x126\n" +
+	"\x06backup\x18\x02 \x01(\v2\x1e.trizano.node.v1.DiscardBackupR\x06backup\"\x80\x01\n" +
 	"\x14CommitChangesRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12\x14\n" +
@@ -2445,7 +3831,27 @@ const file_trizano_node_v1_git_proto_rawDesc = "" +
 	"\bworktree\x18\x03 \x01(\tR\bworktree\"`\n" +
 	"\x12PushBranchResponse\x12\x16\n" +
 	"\x06output\x18\x01 \x01(\tR\x06output\x122\n" +
-	"\x06status\x18\x02 \x01(\v2\x1a.trizano.node.v1.GitStatusR\x06status\"\x9e\x03\n" +
+	"\x06status\x18\x02 \x01(\v2\x1a.trizano.node.v1.GitStatusR\x06status\"f\n" +
+	"\x12FetchRemoteRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x16\n" +
+	"\x06remote\x18\x02 \x01(\tR\x06remote\x12\x1a\n" +
+	"\bworktree\x18\x03 \x01(\tR\bworktree\"I\n" +
+	"\x13FetchRemoteResponse\x122\n" +
+	"\x06status\x18\x01 \x01(\v2\x1a.trizano.node.v1.GitStatusR\x06status\"M\n" +
+	"\x11PullBranchRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x1a\n" +
+	"\bworktree\x18\x02 \x01(\tR\bworktree\"`\n" +
+	"\x12PullBranchResponse\x12\x16\n" +
+	"\x06output\x18\x01 \x01(\tR\x06output\x122\n" +
+	"\x06status\x18\x02 \x01(\v2\x1a.trizano.node.v1.GitStatusR\x06status\"\xcb\x01\n" +
+	"\x10GitRemoteFailure\x12:\n" +
+	"\x04kind\x18\x01 \x01(\x0e2&.trizano.node.v1.GitRemoteFailure.KindR\x04kind\x12)\n" +
+	"\x10terminal_command\x18\x02 \x01(\tR\x0fterminalCommand\"P\n" +
+	"\x04Kind\x12\x14\n" +
+	"\x10KIND_UNSPECIFIED\x10\x00\x12\r\n" +
+	"\tKIND_AUTH\x10\x01\x12\x11\n" +
+	"\rKIND_HOST_KEY\x10\x02\x12\x10\n" +
+	"\fKIND_NETWORK\x10\x03\"\x9e\x03\n" +
 	"\bWorktree\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x12\n" +
@@ -2497,7 +3903,77 @@ const file_trizano_node_v1_git_proto_rawDesc = "" +
 	"\n" +
 	"insertions\x18\x02 \x01(\x05R\n" +
 	"insertions\x12\x1c\n" +
-	"\tdeletions\x18\x03 \x01(\x05R\tdeletions*\xef\x01\n" +
+	"\tdeletions\x18\x03 \x01(\x05R\tdeletions\"r\n" +
+	"\x10BlameFileRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x1a\n" +
+	"\bworktree\x18\x02 \x01(\tR\bworktree\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12\x10\n" +
+	"\x03rev\x18\x04 \x01(\tR\x03rev\"\xac\x01\n" +
+	"\x11BlameFileResponse\x12\x12\n" +
+	"\x04head\x18\x01 \x01(\tR\x04head\x12\x16\n" +
+	"\x06sha256\x18\x02 \x01(\tR\x06sha256\x123\n" +
+	"\x06ranges\x18\x03 \x03(\v2\x1b.trizano.node.v1.BlameRangeR\x06ranges\x126\n" +
+	"\acommits\x18\x04 \x03(\v2\x1c.trizano.node.v1.BlameCommitR\acommits\"r\n" +
+	"\n" +
+	"BlameRange\x12\x14\n" +
+	"\x05start\x18\x01 \x01(\x05R\x05start\x12\x14\n" +
+	"\x05count\x18\x02 \x01(\x05R\x05count\x12 \n" +
+	"\vuncommitted\x18\x03 \x01(\bR\vuncommitted\x12\x16\n" +
+	"\x06commit\x18\x04 \x01(\x05R\x06commit\"\xb1\x01\n" +
+	"\vBlameCommit\x12\x10\n" +
+	"\x03sha\x18\x01 \x01(\tR\x03sha\x12\x16\n" +
+	"\x06author\x18\x02 \x01(\tR\x06author\x12!\n" +
+	"\fauthor_email\x18\x03 \x01(\tR\vauthorEmail\x12;\n" +
+	"\vauthor_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"authorTime\x12\x18\n" +
+	"\asubject\x18\x05 \x01(\tR\asubject\"t\n" +
+	"\x12ReadGitFileRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x1a\n" +
+	"\bworktree\x18\x02 \x01(\tR\bworktree\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12\x10\n" +
+	"\x03rev\x18\x04 \x01(\tR\x03rev\"Y\n" +
+	"\x13ReadGitFileResponse\x12\x16\n" +
+	"\x06exists\x18\x01 \x01(\bR\x06exists\x12\x16\n" +
+	"\x06binary\x18\x02 \x01(\bR\x06binary\x12\x12\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\"s\n" +
+	"\rDiscardBackup\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05files\x18\x02 \x01(\x05R\x05files\x12<\n" +
+	"\bunbacked\x18\x03 \x03(\v2 .trizano.node.v1.DiscardFileNoteR\bunbacked\"=\n" +
+	"\x0fDiscardFileNote\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"U\n" +
+	"\x19ListDiscardBackupsRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x1a\n" +
+	"\bworktree\x18\x02 \x01(\tR\bworktree\"Z\n" +
+	"\x1aListDiscardBackupsResponse\x12<\n" +
+	"\abackups\x18\x01 \x03(\v2\".trizano.node.v1.DiscardBackupInfoR\abackups\"\x9a\x01\n" +
+	"\x11DiscardBackupInfo\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12;\n" +
+	"\vcreate_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"createTime\x128\n" +
+	"\x05files\x18\x03 \x03(\v2\".trizano.node.v1.DiscardBackupFileR\x05files\"[\n" +
+	"\x11DiscardBackupFile\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x122\n" +
+	"\x06change\x18\x02 \x01(\x0e2\x1a.trizano.node.v1.GitChangeR\x06change\"C\n" +
+	"\x1bRestoreDiscardBackupRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05paths\x18\x02 \x03(\tR\x05paths\"\xaa\x01\n" +
+	"\x1cRestoreDiscardBackupResponse\x12\x1a\n" +
+	"\brestored\x18\x01 \x03(\tR\brestored\x12:\n" +
+	"\askipped\x18\x02 \x03(\v2 .trizano.node.v1.DiscardFileNoteR\askipped\x122\n" +
+	"\x06status\x18\x03 \x01(\v2\x1a.trizano.node.v1.GitStatusR\x06status\"P\n" +
+	"\x14GetGitHostingRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x1a\n" +
+	"\bworktree\x18\x02 \x01(\tR\bworktree\"\x91\x01\n" +
+	"\x15GetGitHostingResponse\x12\x19\n" +
+	"\bhead_sha\x18\x01 \x01(\tR\aheadSha\x124\n" +
+	"\aremotes\x18\x02 \x03(\v2\x1a.trizano.node.v1.GitRemoteR\aremotes\x12'\n" +
+	"\x0fupstream_remote\x18\x03 \x01(\tR\x0eupstreamRemote\"X\n" +
+	"\tGitRemote\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\x12%\n" +
+	"\x0edefault_branch\x18\x03 \x01(\tR\rdefaultBranch*\xef\x01\n" +
 	"\tGitChange\x12\x1a\n" +
 	"\x16GIT_CHANGE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13GIT_CHANGE_MODIFIED\x10\x01\x12\x14\n" +
@@ -2512,7 +3988,7 @@ const file_trizano_node_v1_git_proto_rawDesc = "" +
 	"\x1aGIT_DIFF_SCOPE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15GIT_DIFF_SCOPE_STAGED\x10\x01\x12\x1b\n" +
 	"\x17GIT_DIFF_SCOPE_UNSTAGED\x10\x02\x12\x19\n" +
-	"\x15GIT_DIFF_SCOPE_BRANCH\x10\x032\xcb\t\n" +
+	"\x15GIT_DIFF_SCOPE_BRANCH\x10\x032\xee\x0e\n" +
 	"\n" +
 	"GitService\x12[\n" +
 	"\fGetGitStatus\x12$.trizano.node.v1.GetGitStatusRequest\x1a%.trizano.node.v1.GetGitStatusResponse\x12U\n" +
@@ -2527,10 +4003,18 @@ const file_trizano_node_v1_git_proto_rawDesc = "" +
 	"\fDiscardFiles\x12$.trizano.node.v1.DiscardFilesRequest\x1a%.trizano.node.v1.DiscardFilesResponse\x12^\n" +
 	"\rCommitChanges\x12%.trizano.node.v1.CommitChangesRequest\x1a&.trizano.node.v1.CommitChangesResponse\x12U\n" +
 	"\n" +
-	"PushBranch\x12\".trizano.node.v1.PushBranchRequest\x1a#.trizano.node.v1.PushBranchResponse\x12^\n" +
+	"PushBranch\x12\".trizano.node.v1.PushBranchRequest\x1a#.trizano.node.v1.PushBranchResponse\x12X\n" +
+	"\vFetchRemote\x12#.trizano.node.v1.FetchRemoteRequest\x1a$.trizano.node.v1.FetchRemoteResponse\x12U\n" +
+	"\n" +
+	"PullBranch\x12\".trizano.node.v1.PullBranchRequest\x1a#.trizano.node.v1.PullBranchResponse\x12^\n" +
 	"\rListWorktrees\x12%.trizano.node.v1.ListWorktreesRequest\x1a&.trizano.node.v1.ListWorktreesResponse\x12a\n" +
 	"\x0eRemoveWorktree\x12&.trizano.node.v1.RemoveWorktreeRequest\x1a'.trizano.node.v1.RemoveWorktreeResponse\x12j\n" +
-	"\x11GetGitDiffSummary\x12).trizano.node.v1.GetGitDiffSummaryRequest\x1a*.trizano.node.v1.GetGitDiffSummaryResponseB\xbd\x01\n" +
+	"\x11GetGitDiffSummary\x12).trizano.node.v1.GetGitDiffSummaryRequest\x1a*.trizano.node.v1.GetGitDiffSummaryResponse\x12R\n" +
+	"\tBlameFile\x12!.trizano.node.v1.BlameFileRequest\x1a\".trizano.node.v1.BlameFileResponse\x12X\n" +
+	"\vReadGitFile\x12#.trizano.node.v1.ReadGitFileRequest\x1a$.trizano.node.v1.ReadGitFileResponse\x12m\n" +
+	"\x12ListDiscardBackups\x12*.trizano.node.v1.ListDiscardBackupsRequest\x1a+.trizano.node.v1.ListDiscardBackupsResponse\x12s\n" +
+	"\x14RestoreDiscardBackup\x12,.trizano.node.v1.RestoreDiscardBackupRequest\x1a-.trizano.node.v1.RestoreDiscardBackupResponse\x12^\n" +
+	"\rGetGitHosting\x12%.trizano.node.v1.GetGitHostingRequest\x1a&.trizano.node.v1.GetGitHostingResponseB\xbd\x01\n" +
 	"\x13com.trizano.node.v1B\bGitProtoP\x01Z>github.com/1molchuan/trizano/server/gen/trizano/node/v1;nodev1\xa2\x02\x03TNX\xaa\x02\x0fTrizano.Node.V1\xca\x02\x0fTrizano\\Node\\V1\xe2\x02\x1bTrizano\\Node\\V1\\GPBMetadata\xea\x02\x11Trizano::Node::V1b\x06proto3"
 
 var (
@@ -2545,98 +4029,150 @@ func file_trizano_node_v1_git_proto_rawDescGZIP() []byte {
 	return file_trizano_node_v1_git_proto_rawDescData
 }
 
-var file_trizano_node_v1_git_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_trizano_node_v1_git_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
+var file_trizano_node_v1_git_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_trizano_node_v1_git_proto_msgTypes = make([]protoimpl.MessageInfo, 54)
 var file_trizano_node_v1_git_proto_goTypes = []any{
-	(GitChange)(0),                    // 0: trizano.node.v1.GitChange
-	(GitDiffScope)(0),                 // 1: trizano.node.v1.GitDiffScope
-	(*GitStatus)(nil),                 // 2: trizano.node.v1.GitStatus
-	(*GitFile)(nil),                   // 3: trizano.node.v1.GitFile
-	(*GetGitStatusRequest)(nil),       // 4: trizano.node.v1.GetGitStatusRequest
-	(*GetGitStatusResponse)(nil),      // 5: trizano.node.v1.GetGitStatusResponse
-	(*GetGitDiffRequest)(nil),         // 6: trizano.node.v1.GetGitDiffRequest
-	(*GetGitDiffResponse)(nil),        // 7: trizano.node.v1.GetGitDiffResponse
-	(*Commit)(nil),                    // 8: trizano.node.v1.Commit
-	(*ListCommitsRequest)(nil),        // 9: trizano.node.v1.ListCommitsRequest
-	(*ListCommitsResponse)(nil),       // 10: trizano.node.v1.ListCommitsResponse
-	(*Branch)(nil),                    // 11: trizano.node.v1.Branch
-	(*ListBranchesRequest)(nil),       // 12: trizano.node.v1.ListBranchesRequest
-	(*ListBranchesResponse)(nil),      // 13: trizano.node.v1.ListBranchesResponse
-	(*SwitchBranchRequest)(nil),       // 14: trizano.node.v1.SwitchBranchRequest
-	(*SwitchBranchResponse)(nil),      // 15: trizano.node.v1.SwitchBranchResponse
-	(*StageFilesRequest)(nil),         // 16: trizano.node.v1.StageFilesRequest
-	(*StageFilesResponse)(nil),        // 17: trizano.node.v1.StageFilesResponse
-	(*UnstageFilesRequest)(nil),       // 18: trizano.node.v1.UnstageFilesRequest
-	(*UnstageFilesResponse)(nil),      // 19: trizano.node.v1.UnstageFilesResponse
-	(*DiscardFilesRequest)(nil),       // 20: trizano.node.v1.DiscardFilesRequest
-	(*DiscardFilesResponse)(nil),      // 21: trizano.node.v1.DiscardFilesResponse
-	(*CommitChangesRequest)(nil),      // 22: trizano.node.v1.CommitChangesRequest
-	(*CommitChangesResponse)(nil),     // 23: trizano.node.v1.CommitChangesResponse
-	(*PushBranchRequest)(nil),         // 24: trizano.node.v1.PushBranchRequest
-	(*PushBranchResponse)(nil),        // 25: trizano.node.v1.PushBranchResponse
-	(*Worktree)(nil),                  // 26: trizano.node.v1.Worktree
-	(*ListWorktreesRequest)(nil),      // 27: trizano.node.v1.ListWorktreesRequest
-	(*ListWorktreesResponse)(nil),     // 28: trizano.node.v1.ListWorktreesResponse
-	(*RemoveWorktreeRequest)(nil),     // 29: trizano.node.v1.RemoveWorktreeRequest
-	(*RemoveWorktreeResponse)(nil),    // 30: trizano.node.v1.RemoveWorktreeResponse
-	(*GetGitDiffSummaryRequest)(nil),  // 31: trizano.node.v1.GetGitDiffSummaryRequest
-	(*GitDiffFile)(nil),               // 32: trizano.node.v1.GitDiffFile
-	(*GetGitDiffSummaryResponse)(nil), // 33: trizano.node.v1.GetGitDiffSummaryResponse
-	(*timestamppb.Timestamp)(nil),     // 34: google.protobuf.Timestamp
+	(GitChange)(0),                       // 0: trizano.node.v1.GitChange
+	(GitDiffScope)(0),                    // 1: trizano.node.v1.GitDiffScope
+	(GitRemoteFailure_Kind)(0),           // 2: trizano.node.v1.GitRemoteFailure.Kind
+	(*GitStatus)(nil),                    // 3: trizano.node.v1.GitStatus
+	(*GitFile)(nil),                      // 4: trizano.node.v1.GitFile
+	(*GetGitStatusRequest)(nil),          // 5: trizano.node.v1.GetGitStatusRequest
+	(*GetGitStatusResponse)(nil),         // 6: trizano.node.v1.GetGitStatusResponse
+	(*GetGitDiffRequest)(nil),            // 7: trizano.node.v1.GetGitDiffRequest
+	(*GetGitDiffResponse)(nil),           // 8: trizano.node.v1.GetGitDiffResponse
+	(*Commit)(nil),                       // 9: trizano.node.v1.Commit
+	(*ListCommitsRequest)(nil),           // 10: trizano.node.v1.ListCommitsRequest
+	(*ListCommitsResponse)(nil),          // 11: trizano.node.v1.ListCommitsResponse
+	(*Branch)(nil),                       // 12: trizano.node.v1.Branch
+	(*ListBranchesRequest)(nil),          // 13: trizano.node.v1.ListBranchesRequest
+	(*ListBranchesResponse)(nil),         // 14: trizano.node.v1.ListBranchesResponse
+	(*SwitchBranchRequest)(nil),          // 15: trizano.node.v1.SwitchBranchRequest
+	(*SwitchBranchResponse)(nil),         // 16: trizano.node.v1.SwitchBranchResponse
+	(*StageFilesRequest)(nil),            // 17: trizano.node.v1.StageFilesRequest
+	(*StageFilesResponse)(nil),           // 18: trizano.node.v1.StageFilesResponse
+	(*UnstageFilesRequest)(nil),          // 19: trizano.node.v1.UnstageFilesRequest
+	(*UnstageFilesResponse)(nil),         // 20: trizano.node.v1.UnstageFilesResponse
+	(*DiscardFilesRequest)(nil),          // 21: trizano.node.v1.DiscardFilesRequest
+	(*DiscardFilesResponse)(nil),         // 22: trizano.node.v1.DiscardFilesResponse
+	(*CommitChangesRequest)(nil),         // 23: trizano.node.v1.CommitChangesRequest
+	(*CommitChangesResponse)(nil),        // 24: trizano.node.v1.CommitChangesResponse
+	(*PushBranchRequest)(nil),            // 25: trizano.node.v1.PushBranchRequest
+	(*PushBranchResponse)(nil),           // 26: trizano.node.v1.PushBranchResponse
+	(*FetchRemoteRequest)(nil),           // 27: trizano.node.v1.FetchRemoteRequest
+	(*FetchRemoteResponse)(nil),          // 28: trizano.node.v1.FetchRemoteResponse
+	(*PullBranchRequest)(nil),            // 29: trizano.node.v1.PullBranchRequest
+	(*PullBranchResponse)(nil),           // 30: trizano.node.v1.PullBranchResponse
+	(*GitRemoteFailure)(nil),             // 31: trizano.node.v1.GitRemoteFailure
+	(*Worktree)(nil),                     // 32: trizano.node.v1.Worktree
+	(*ListWorktreesRequest)(nil),         // 33: trizano.node.v1.ListWorktreesRequest
+	(*ListWorktreesResponse)(nil),        // 34: trizano.node.v1.ListWorktreesResponse
+	(*RemoveWorktreeRequest)(nil),        // 35: trizano.node.v1.RemoveWorktreeRequest
+	(*RemoveWorktreeResponse)(nil),       // 36: trizano.node.v1.RemoveWorktreeResponse
+	(*GetGitDiffSummaryRequest)(nil),     // 37: trizano.node.v1.GetGitDiffSummaryRequest
+	(*GitDiffFile)(nil),                  // 38: trizano.node.v1.GitDiffFile
+	(*GetGitDiffSummaryResponse)(nil),    // 39: trizano.node.v1.GetGitDiffSummaryResponse
+	(*BlameFileRequest)(nil),             // 40: trizano.node.v1.BlameFileRequest
+	(*BlameFileResponse)(nil),            // 41: trizano.node.v1.BlameFileResponse
+	(*BlameRange)(nil),                   // 42: trizano.node.v1.BlameRange
+	(*BlameCommit)(nil),                  // 43: trizano.node.v1.BlameCommit
+	(*ReadGitFileRequest)(nil),           // 44: trizano.node.v1.ReadGitFileRequest
+	(*ReadGitFileResponse)(nil),          // 45: trizano.node.v1.ReadGitFileResponse
+	(*DiscardBackup)(nil),                // 46: trizano.node.v1.DiscardBackup
+	(*DiscardFileNote)(nil),              // 47: trizano.node.v1.DiscardFileNote
+	(*ListDiscardBackupsRequest)(nil),    // 48: trizano.node.v1.ListDiscardBackupsRequest
+	(*ListDiscardBackupsResponse)(nil),   // 49: trizano.node.v1.ListDiscardBackupsResponse
+	(*DiscardBackupInfo)(nil),            // 50: trizano.node.v1.DiscardBackupInfo
+	(*DiscardBackupFile)(nil),            // 51: trizano.node.v1.DiscardBackupFile
+	(*RestoreDiscardBackupRequest)(nil),  // 52: trizano.node.v1.RestoreDiscardBackupRequest
+	(*RestoreDiscardBackupResponse)(nil), // 53: trizano.node.v1.RestoreDiscardBackupResponse
+	(*GetGitHostingRequest)(nil),         // 54: trizano.node.v1.GetGitHostingRequest
+	(*GetGitHostingResponse)(nil),        // 55: trizano.node.v1.GetGitHostingResponse
+	(*GitRemote)(nil),                    // 56: trizano.node.v1.GitRemote
+	(*timestamppb.Timestamp)(nil),        // 57: google.protobuf.Timestamp
 }
 var file_trizano_node_v1_git_proto_depIdxs = []int32{
-	3,  // 0: trizano.node.v1.GitStatus.files:type_name -> trizano.node.v1.GitFile
+	4,  // 0: trizano.node.v1.GitStatus.files:type_name -> trizano.node.v1.GitFile
 	0,  // 1: trizano.node.v1.GitFile.staged:type_name -> trizano.node.v1.GitChange
 	0,  // 2: trizano.node.v1.GitFile.unstaged:type_name -> trizano.node.v1.GitChange
-	2,  // 3: trizano.node.v1.GetGitStatusResponse.status:type_name -> trizano.node.v1.GitStatus
+	3,  // 3: trizano.node.v1.GetGitStatusResponse.status:type_name -> trizano.node.v1.GitStatus
 	1,  // 4: trizano.node.v1.GetGitDiffRequest.scope:type_name -> trizano.node.v1.GitDiffScope
-	34, // 5: trizano.node.v1.Commit.time:type_name -> google.protobuf.Timestamp
-	8,  // 6: trizano.node.v1.ListCommitsResponse.commits:type_name -> trizano.node.v1.Commit
-	34, // 7: trizano.node.v1.Branch.commit_time:type_name -> google.protobuf.Timestamp
-	11, // 8: trizano.node.v1.ListBranchesResponse.branches:type_name -> trizano.node.v1.Branch
-	2,  // 9: trizano.node.v1.SwitchBranchResponse.status:type_name -> trizano.node.v1.GitStatus
-	2,  // 10: trizano.node.v1.StageFilesResponse.status:type_name -> trizano.node.v1.GitStatus
-	2,  // 11: trizano.node.v1.UnstageFilesResponse.status:type_name -> trizano.node.v1.GitStatus
-	2,  // 12: trizano.node.v1.DiscardFilesResponse.status:type_name -> trizano.node.v1.GitStatus
-	8,  // 13: trizano.node.v1.CommitChangesResponse.commit:type_name -> trizano.node.v1.Commit
-	2,  // 14: trizano.node.v1.CommitChangesResponse.status:type_name -> trizano.node.v1.GitStatus
-	2,  // 15: trizano.node.v1.PushBranchResponse.status:type_name -> trizano.node.v1.GitStatus
-	34, // 16: trizano.node.v1.Worktree.head_time:type_name -> google.protobuf.Timestamp
-	26, // 17: trizano.node.v1.ListWorktreesResponse.worktrees:type_name -> trizano.node.v1.Worktree
-	1,  // 18: trizano.node.v1.GetGitDiffSummaryRequest.scope:type_name -> trizano.node.v1.GitDiffScope
-	0,  // 19: trizano.node.v1.GitDiffFile.change:type_name -> trizano.node.v1.GitChange
-	32, // 20: trizano.node.v1.GetGitDiffSummaryResponse.files:type_name -> trizano.node.v1.GitDiffFile
-	4,  // 21: trizano.node.v1.GitService.GetGitStatus:input_type -> trizano.node.v1.GetGitStatusRequest
-	6,  // 22: trizano.node.v1.GitService.GetGitDiff:input_type -> trizano.node.v1.GetGitDiffRequest
-	9,  // 23: trizano.node.v1.GitService.ListCommits:input_type -> trizano.node.v1.ListCommitsRequest
-	12, // 24: trizano.node.v1.GitService.ListBranches:input_type -> trizano.node.v1.ListBranchesRequest
-	14, // 25: trizano.node.v1.GitService.SwitchBranch:input_type -> trizano.node.v1.SwitchBranchRequest
-	16, // 26: trizano.node.v1.GitService.StageFiles:input_type -> trizano.node.v1.StageFilesRequest
-	18, // 27: trizano.node.v1.GitService.UnstageFiles:input_type -> trizano.node.v1.UnstageFilesRequest
-	20, // 28: trizano.node.v1.GitService.DiscardFiles:input_type -> trizano.node.v1.DiscardFilesRequest
-	22, // 29: trizano.node.v1.GitService.CommitChanges:input_type -> trizano.node.v1.CommitChangesRequest
-	24, // 30: trizano.node.v1.GitService.PushBranch:input_type -> trizano.node.v1.PushBranchRequest
-	27, // 31: trizano.node.v1.GitService.ListWorktrees:input_type -> trizano.node.v1.ListWorktreesRequest
-	29, // 32: trizano.node.v1.GitService.RemoveWorktree:input_type -> trizano.node.v1.RemoveWorktreeRequest
-	31, // 33: trizano.node.v1.GitService.GetGitDiffSummary:input_type -> trizano.node.v1.GetGitDiffSummaryRequest
-	5,  // 34: trizano.node.v1.GitService.GetGitStatus:output_type -> trizano.node.v1.GetGitStatusResponse
-	7,  // 35: trizano.node.v1.GitService.GetGitDiff:output_type -> trizano.node.v1.GetGitDiffResponse
-	10, // 36: trizano.node.v1.GitService.ListCommits:output_type -> trizano.node.v1.ListCommitsResponse
-	13, // 37: trizano.node.v1.GitService.ListBranches:output_type -> trizano.node.v1.ListBranchesResponse
-	15, // 38: trizano.node.v1.GitService.SwitchBranch:output_type -> trizano.node.v1.SwitchBranchResponse
-	17, // 39: trizano.node.v1.GitService.StageFiles:output_type -> trizano.node.v1.StageFilesResponse
-	19, // 40: trizano.node.v1.GitService.UnstageFiles:output_type -> trizano.node.v1.UnstageFilesResponse
-	21, // 41: trizano.node.v1.GitService.DiscardFiles:output_type -> trizano.node.v1.DiscardFilesResponse
-	23, // 42: trizano.node.v1.GitService.CommitChanges:output_type -> trizano.node.v1.CommitChangesResponse
-	25, // 43: trizano.node.v1.GitService.PushBranch:output_type -> trizano.node.v1.PushBranchResponse
-	28, // 44: trizano.node.v1.GitService.ListWorktrees:output_type -> trizano.node.v1.ListWorktreesResponse
-	30, // 45: trizano.node.v1.GitService.RemoveWorktree:output_type -> trizano.node.v1.RemoveWorktreeResponse
-	33, // 46: trizano.node.v1.GitService.GetGitDiffSummary:output_type -> trizano.node.v1.GetGitDiffSummaryResponse
-	34, // [34:47] is the sub-list for method output_type
-	21, // [21:34] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	57, // 5: trizano.node.v1.Commit.time:type_name -> google.protobuf.Timestamp
+	9,  // 6: trizano.node.v1.ListCommitsResponse.commits:type_name -> trizano.node.v1.Commit
+	57, // 7: trizano.node.v1.Branch.commit_time:type_name -> google.protobuf.Timestamp
+	12, // 8: trizano.node.v1.ListBranchesResponse.branches:type_name -> trizano.node.v1.Branch
+	3,  // 9: trizano.node.v1.SwitchBranchResponse.status:type_name -> trizano.node.v1.GitStatus
+	3,  // 10: trizano.node.v1.StageFilesResponse.status:type_name -> trizano.node.v1.GitStatus
+	3,  // 11: trizano.node.v1.UnstageFilesResponse.status:type_name -> trizano.node.v1.GitStatus
+	3,  // 12: trizano.node.v1.DiscardFilesResponse.status:type_name -> trizano.node.v1.GitStatus
+	46, // 13: trizano.node.v1.DiscardFilesResponse.backup:type_name -> trizano.node.v1.DiscardBackup
+	9,  // 14: trizano.node.v1.CommitChangesResponse.commit:type_name -> trizano.node.v1.Commit
+	3,  // 15: trizano.node.v1.CommitChangesResponse.status:type_name -> trizano.node.v1.GitStatus
+	3,  // 16: trizano.node.v1.PushBranchResponse.status:type_name -> trizano.node.v1.GitStatus
+	3,  // 17: trizano.node.v1.FetchRemoteResponse.status:type_name -> trizano.node.v1.GitStatus
+	3,  // 18: trizano.node.v1.PullBranchResponse.status:type_name -> trizano.node.v1.GitStatus
+	2,  // 19: trizano.node.v1.GitRemoteFailure.kind:type_name -> trizano.node.v1.GitRemoteFailure.Kind
+	57, // 20: trizano.node.v1.Worktree.head_time:type_name -> google.protobuf.Timestamp
+	32, // 21: trizano.node.v1.ListWorktreesResponse.worktrees:type_name -> trizano.node.v1.Worktree
+	1,  // 22: trizano.node.v1.GetGitDiffSummaryRequest.scope:type_name -> trizano.node.v1.GitDiffScope
+	0,  // 23: trizano.node.v1.GitDiffFile.change:type_name -> trizano.node.v1.GitChange
+	38, // 24: trizano.node.v1.GetGitDiffSummaryResponse.files:type_name -> trizano.node.v1.GitDiffFile
+	42, // 25: trizano.node.v1.BlameFileResponse.ranges:type_name -> trizano.node.v1.BlameRange
+	43, // 26: trizano.node.v1.BlameFileResponse.commits:type_name -> trizano.node.v1.BlameCommit
+	57, // 27: trizano.node.v1.BlameCommit.author_time:type_name -> google.protobuf.Timestamp
+	47, // 28: trizano.node.v1.DiscardBackup.unbacked:type_name -> trizano.node.v1.DiscardFileNote
+	50, // 29: trizano.node.v1.ListDiscardBackupsResponse.backups:type_name -> trizano.node.v1.DiscardBackupInfo
+	57, // 30: trizano.node.v1.DiscardBackupInfo.create_time:type_name -> google.protobuf.Timestamp
+	51, // 31: trizano.node.v1.DiscardBackupInfo.files:type_name -> trizano.node.v1.DiscardBackupFile
+	0,  // 32: trizano.node.v1.DiscardBackupFile.change:type_name -> trizano.node.v1.GitChange
+	47, // 33: trizano.node.v1.RestoreDiscardBackupResponse.skipped:type_name -> trizano.node.v1.DiscardFileNote
+	3,  // 34: trizano.node.v1.RestoreDiscardBackupResponse.status:type_name -> trizano.node.v1.GitStatus
+	56, // 35: trizano.node.v1.GetGitHostingResponse.remotes:type_name -> trizano.node.v1.GitRemote
+	5,  // 36: trizano.node.v1.GitService.GetGitStatus:input_type -> trizano.node.v1.GetGitStatusRequest
+	7,  // 37: trizano.node.v1.GitService.GetGitDiff:input_type -> trizano.node.v1.GetGitDiffRequest
+	10, // 38: trizano.node.v1.GitService.ListCommits:input_type -> trizano.node.v1.ListCommitsRequest
+	13, // 39: trizano.node.v1.GitService.ListBranches:input_type -> trizano.node.v1.ListBranchesRequest
+	15, // 40: trizano.node.v1.GitService.SwitchBranch:input_type -> trizano.node.v1.SwitchBranchRequest
+	17, // 41: trizano.node.v1.GitService.StageFiles:input_type -> trizano.node.v1.StageFilesRequest
+	19, // 42: trizano.node.v1.GitService.UnstageFiles:input_type -> trizano.node.v1.UnstageFilesRequest
+	21, // 43: trizano.node.v1.GitService.DiscardFiles:input_type -> trizano.node.v1.DiscardFilesRequest
+	23, // 44: trizano.node.v1.GitService.CommitChanges:input_type -> trizano.node.v1.CommitChangesRequest
+	25, // 45: trizano.node.v1.GitService.PushBranch:input_type -> trizano.node.v1.PushBranchRequest
+	27, // 46: trizano.node.v1.GitService.FetchRemote:input_type -> trizano.node.v1.FetchRemoteRequest
+	29, // 47: trizano.node.v1.GitService.PullBranch:input_type -> trizano.node.v1.PullBranchRequest
+	33, // 48: trizano.node.v1.GitService.ListWorktrees:input_type -> trizano.node.v1.ListWorktreesRequest
+	35, // 49: trizano.node.v1.GitService.RemoveWorktree:input_type -> trizano.node.v1.RemoveWorktreeRequest
+	37, // 50: trizano.node.v1.GitService.GetGitDiffSummary:input_type -> trizano.node.v1.GetGitDiffSummaryRequest
+	40, // 51: trizano.node.v1.GitService.BlameFile:input_type -> trizano.node.v1.BlameFileRequest
+	44, // 52: trizano.node.v1.GitService.ReadGitFile:input_type -> trizano.node.v1.ReadGitFileRequest
+	48, // 53: trizano.node.v1.GitService.ListDiscardBackups:input_type -> trizano.node.v1.ListDiscardBackupsRequest
+	52, // 54: trizano.node.v1.GitService.RestoreDiscardBackup:input_type -> trizano.node.v1.RestoreDiscardBackupRequest
+	54, // 55: trizano.node.v1.GitService.GetGitHosting:input_type -> trizano.node.v1.GetGitHostingRequest
+	6,  // 56: trizano.node.v1.GitService.GetGitStatus:output_type -> trizano.node.v1.GetGitStatusResponse
+	8,  // 57: trizano.node.v1.GitService.GetGitDiff:output_type -> trizano.node.v1.GetGitDiffResponse
+	11, // 58: trizano.node.v1.GitService.ListCommits:output_type -> trizano.node.v1.ListCommitsResponse
+	14, // 59: trizano.node.v1.GitService.ListBranches:output_type -> trizano.node.v1.ListBranchesResponse
+	16, // 60: trizano.node.v1.GitService.SwitchBranch:output_type -> trizano.node.v1.SwitchBranchResponse
+	18, // 61: trizano.node.v1.GitService.StageFiles:output_type -> trizano.node.v1.StageFilesResponse
+	20, // 62: trizano.node.v1.GitService.UnstageFiles:output_type -> trizano.node.v1.UnstageFilesResponse
+	22, // 63: trizano.node.v1.GitService.DiscardFiles:output_type -> trizano.node.v1.DiscardFilesResponse
+	24, // 64: trizano.node.v1.GitService.CommitChanges:output_type -> trizano.node.v1.CommitChangesResponse
+	26, // 65: trizano.node.v1.GitService.PushBranch:output_type -> trizano.node.v1.PushBranchResponse
+	28, // 66: trizano.node.v1.GitService.FetchRemote:output_type -> trizano.node.v1.FetchRemoteResponse
+	30, // 67: trizano.node.v1.GitService.PullBranch:output_type -> trizano.node.v1.PullBranchResponse
+	34, // 68: trizano.node.v1.GitService.ListWorktrees:output_type -> trizano.node.v1.ListWorktreesResponse
+	36, // 69: trizano.node.v1.GitService.RemoveWorktree:output_type -> trizano.node.v1.RemoveWorktreeResponse
+	39, // 70: trizano.node.v1.GitService.GetGitDiffSummary:output_type -> trizano.node.v1.GetGitDiffSummaryResponse
+	41, // 71: trizano.node.v1.GitService.BlameFile:output_type -> trizano.node.v1.BlameFileResponse
+	45, // 72: trizano.node.v1.GitService.ReadGitFile:output_type -> trizano.node.v1.ReadGitFileResponse
+	49, // 73: trizano.node.v1.GitService.ListDiscardBackups:output_type -> trizano.node.v1.ListDiscardBackupsResponse
+	53, // 74: trizano.node.v1.GitService.RestoreDiscardBackup:output_type -> trizano.node.v1.RestoreDiscardBackupResponse
+	55, // 75: trizano.node.v1.GitService.GetGitHosting:output_type -> trizano.node.v1.GetGitHostingResponse
+	56, // [56:76] is the sub-list for method output_type
+	36, // [36:56] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_trizano_node_v1_git_proto_init() }
@@ -2649,8 +4185,8 @@ func file_trizano_node_v1_git_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_trizano_node_v1_git_proto_rawDesc), len(file_trizano_node_v1_git_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   32,
+			NumEnums:      3,
+			NumMessages:   54,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

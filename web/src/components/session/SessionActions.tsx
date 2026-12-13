@@ -3,6 +3,7 @@
 // follows t3code (MIT License, see web/LICENSE-t3code):
 // apps/web/src/components/threadActionMenu.logic.ts.
 
+import { ConnectError } from "@connectrpc/connect";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   ArchiveIcon,
@@ -24,15 +25,17 @@ import { Fragment } from "react";
 
 import type { Session } from "@trizano/proto/node/v1/session";
 
-import { archiveUndo } from "~/components/sidebar/archiveUndo";
-import { confirmWithOption } from "~/components/ui/confirm";
+import { keyOf, planArchive, type ArchivePlan } from "~/components/sidebar/archive";
+import type { Placed } from "~/components/sidebar/model";
+import { archiveUndo, UNDO_MS, useArchiveUndo } from "~/components/sidebar/archiveUndo";
+import { confirm, confirmWithOption } from "~/components/ui/confirm";
 import { MenuItem, MenuSeparator } from "~/components/ui/menu";
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
 import { isDiscussionSession } from "~/lib/discussion";
 import { getSetting, useSetting } from "~/lib/settings";
 import { nodeApi } from "~/rpc/client";
 import { MAX_PANES, countLeaves, findSessionLeaf, splitSession, useSplitSession } from "~/state/split";
-import { sessionIdOf, useNode } from "~/state/store";
+import { sessionIdOf, useAppStore, useNode } from "~/state/store";
 import { putSession } from "~/state/sync";
 import { attempt, toast } from "~/state/toast";
 
@@ -75,18 +78,53 @@ export function setPinned(nodeId: string, session: Session, pinned: boolean) {
  * sidebar's footer when it is on screen, else in a toast; Mod+Z either way.
  */
 export async function setArchived(nodeId: string, session: Session, archived: boolean) {
-  const done = await update(nodeId, archived ? "无法归档" : "无法取回", { name: session.name, archived });
-  if (!done || !archived || archiveUndo.offer(nodeId, session)) return;
-  toast(`已归档「${session.title}」`, undefined, {
+  if (archived) return archiveSessions(planArchive(useAppStore.getState().nodes, [{ nodeId, session }]));
+  await update(nodeId, "无法取回", { name: session.name, archived });
+}
+
+export async function requestArchive(nodeId: string, session: Session, only = false) {
+  if (getSetting("confirmArchive") && !(await confirm({ title: "归档「" + session.title + "」？", action: "归档" }))) return;
+  const { nodes } = useAppStore.getState();
+  const current = nodes[nodeId]?.sessions[session.name];
+  if (current) await archiveSessions(planArchive(nodes, [{ nodeId, session: current }], only ? "only" : "tree"));
+}
+
+async function changeArchive({ nodeId, session }: Placed, archived: boolean): Promise<boolean> {
+  try {
+    const res = await nodeApi(nodeId).sessions.updateSession({ name: session.name, archived });
+    putSession(nodeId, res.session!);
+    return true;
+  } catch (err) {
+    toast((archived ? "无法归档" : "无法取回") + "「" + session.title + "」", ConnectError.from(err).message, { tone: "error" });
+    return false;
+  }
+}
+
+export async function archiveSessions({ targets, restore, skipped }: ArchivePlan) {
+  if (skipped) toast(skipped);
+  const done: Placed[] = [];
+  for (const p of targets) {
+    if (!(await changeArchive(p, true))) break;
+    done.push(p);
+    for (const child of restore.get(keyOf(p)) ?? []) await changeArchive(child, false);
+  }
+  if (!done.length || archiveUndo.offerBatch(done)) return;
+  const offer = useArchiveUndo.getState().pending;
+  toast(done.length === 1 ? "已归档「" + done[0]!.session.title + "」" : "已归档 " + done.length + " 个会话", undefined, {
     tone: "success",
-    actions: [{ label: "撤销", run: () => void setArchived(nodeId, session, false) }],
+    duration: UNDO_MS,
+    actions: [{ label: "撤销", run: () => {
+      if (useArchiveUndo.getState().pending === offer) void undoArchive();
+    } }],
   });
 }
 
-/** Brings back the session archived last, while its undo is on offer. */
-export function undoArchive() {
+/** Restore parents before their descendants. */
+export async function undoArchive() {
   const undo = archiveUndo.take();
-  if (undo) void setArchived(undo.nodeId, undo.session, false);
+  if (undo) {
+    for (const p of undo.batch.toReversed()) await changeArchive(p, false);
+  }
 }
 
 /** Deletes the session once the person confirmed, when the settings ask to; true when it is gone. */
@@ -184,7 +222,7 @@ export function useSessionActions(
       : { id: "pin", label: "置顶", icon: PinIcon, run: () => setPinned(nodeId, session, true) },
     archived
       ? { id: "unarchive", label: "取回", icon: ArchiveRestoreIcon, run: () => void setArchived(nodeId, session, false) }
-      : { id: "archive", label: "归档", icon: ArchiveIcon, run: () => void setArchived(nodeId, session, true) },
+      : { id: "archive", label: "归档", icon: ArchiveIcon, run: () => void requestArchive(nodeId, session) },
     { id: "copy-id", label: "复制会话 ID", icon: CopyIcon, run: () => void copyText(id, "已复制会话 ID") },
     root !== undefined && { id: "copy-path", label: "复制工作目录", icon: FolderIcon, run: () => void copyText(root, "已复制工作目录") },
     canOpenIn &&

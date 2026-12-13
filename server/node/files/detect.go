@@ -17,17 +17,14 @@ func mimeType(name string, head []byte) string {
 	return cmp.Or(mime.TypeByExtension(filepath.Ext(name)), http.DetectContentType(head))
 }
 
-// IsBinary reports whether head, the start of a file, is not text. cut says
-// the file goes on, so head may end in the middle of a character.
-func IsBinary(head []byte, cut bool) bool { return isBinary(head, cut) }
-
-// isBinary reports whether head, the start of a file, is not text. cut says
-// the file goes on, so head may end in the middle of a character.
-func isBinary(head []byte, cut bool) bool {
-	if bytes.IndexByte(head[:min(len(head), sniffLen)], 0) >= 0 {
-		return true
+// IsBinary reports whether head, the start of a file, is not text: it has a
+// NUL in its first bytes, unless a UTF-16 byte order mark says why.
+func IsBinary(head []byte) bool {
+	if bytes.IndexByte(head[:min(len(head), sniffLen)], 0) < 0 {
+		return false
 	}
-	return !utf8.Valid(trimCut(head, cut))
+	enc, _ := bomOf(head)
+	return enc != UTF16LE && enc != UTF16BE
 }
 
 // trimCut drops a character left incomplete at the end of head when cut.

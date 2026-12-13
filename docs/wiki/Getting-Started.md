@@ -36,14 +36,14 @@ In standalone mode, the desktop app starts a local Hub and local Node in the bac
 
 1. Download the desktop installer for your platform from GitHub Releases:
 
-| Platform | Package |
-|---|---|
-| macOS (Apple Silicon / arm64) | `.dmg` image |
-| Windows (x64) | `*-setup-*.exe` installer |
-| Linux (x64) | `.deb`, `.rpm`, or `.tar.gz` |
+| Platform | Package | Requires |
+|---|---|---|
+| macOS (Apple Silicon / arm64) | `.dmg` image | macOS 13 or newer |
+| Windows (x64) | `*-setup-*.exe` installer | Windows 10 or newer |
+| Linux (x64) | `.deb`, `.rpm`, or `.tar.gz` | GTK 4.14 or newer (Debian 13, Ubuntu 24.04, or newer) |
 
 > [!NOTE]
-> On Linux, the desktop app requires WebKitGTK 4.1 (`libwebkit2gtk-4.1-0` on Debian/Ubuntu, `webkit2gtk4.1` on Fedora) and `libayatana-appindicator3-1` for tray support. On Windows, the Microsoft Edge WebView2 Runtime is required.
+> The desktop app draws its own UI, so it needs no WebView to start. On Linux the `.deb` and `.rpm` depend on GTK 4.14 and WebKitGTK 6.0 (used only for diagram, PDF, Word, and web-page previews); older distributions such as Ubuntu 22.04 cannot install them. The tray uses D-Bus (StatusNotifierItem); on GNOME it needs the AppIndicator extension, and without it there is no tray icon: closing the window still hides it, and launching Trizano again brings it back. Upgrading from the WebView-based desktop app keeps your sign-in and Hubs but resets UI preferences to their defaults.
 
 2. Install and launch Trizano. The start screen defaults to **Local standalone endpoint** (「本机独立端点」) on the left.
 3. The default port is `47910` (if busy, Trizano increments and tries up to 25 ports). Enable **LAN access** (「局域网访问」) if you want other devices on the same local network to connect.

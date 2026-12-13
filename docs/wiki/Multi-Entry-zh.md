@@ -140,7 +140,7 @@ trizano-carbon --origin https://code2.example.com --no-local-node [--data DIR]
 所有客户端都会通过 `DeviceService.ListEntries` 拉取名册里带 `origin` 的有效入口列表，并在登录、首次验证新入口以及事件流收到 `RosterChanged` 时刷新；在「设置 → 设备与登录」的「入口」区域可查看全部入口与当前连接的入口。
 
 - **桌面端与安卓端（无感自动切换）**：
-  - **250ms 赛跑 `Hello`**：在多入口组尚未连上任何入口时（冷启动或重新连接），客户端立即向当前入口发 `Hello`，若 250ms 内未成功（或更快失败）则并发向下一个入口发 `Hello`（Happy Eyeballs，`desktop-go/internal/proxy/upstream.go`、`android/app/src/main/kotlin/top/onemolchuan/code/net/Hub.kt`），先返回且通过公钥钉扎校验者胜出。
+  - **250ms 赛跑 `Hello`**：在多入口组尚未连上任何入口时（冷启动或重新连接），客户端立即向当前入口发 `Hello`，若 250ms 内未成功（或更快失败）则并发向下一个入口发 `Hello`（Happy Eyeballs，`native/client/group_other.go`、`android/app/src/main/kotlin/top/onemolchuan/code/net/Hub.kt`），先返回且通过公钥钉扎校验者胜出。
   - **运行期故障切换**：安卓端在当前入口连续 2 次不可达、或收到票据拒绝 / `Hello` 公钥不匹配时按列表顺序切换下一个入口（`android/app/src/main/kotlin/top/onemolchuan/code/state/Failover.kt`）；桌面端本地代理在每次转发请求或建立连接时自动在入口组内顺次切换。每次进程首次向新入口发送票据前必先验证该入口的 `Hello` 公钥与时间戳（±5 分钟）。
   - **状态与游标保留**：切换入口时，本地状态和各节点的 `{boot, seq}` 事件游标保持不动，直接在新入口续传事件流，全程不需要重新签名或弹指纹；运行期发生切换时提示一次“已切换到入口「…」”。只有所有连得上的入口都拒绝票据时才退回登录页（避免个别入口尚未同步到新配对设备导致误退出）。
 - **浏览器（手动打开其他入口）**：

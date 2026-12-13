@@ -11,6 +11,7 @@ import (
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
 	"github.com/1molchuan/trizano/server/node/files"
 	"github.com/1molchuan/trizano/server/node/git"
 )
@@ -18,8 +19,14 @@ import (
 // The Connect handlers of FileService and the raw bytes beside it. They only
 // translate requests; the behavior lives in files.
 
-// fileIndex caches the searchable paths of every workspace.
-var fileIndex files.Index
+const (
+	// streamMaxMatches is how many matches a streamed content search sends
+	// when it is not asked for fewer or more, and streamMaxFile how large a
+	// file it searches: a stream shows what it finds as it goes, so it can
+	// afford more than the one answer of SearchContent.
+	streamMaxMatches = 20_000
+	streamMaxFile    = 16 << 20
+)
 
 type fileService struct{ n *Node }
 
@@ -36,7 +43,7 @@ func (s fileService) ReadFile(ctx context.Context, req *nodev1.ReadFileRequest) 
 	if err != nil {
 		return nil, err
 	}
-	return files.Read(dir, req.Path)
+	return files.Read(dir, req.Path, req.Encoding)
 }
 
 func (s fileService) WriteFile(ctx context.Context, req *nodev1.WriteFileRequest) (*nodev1.WriteFileResponse, error) {
@@ -44,11 +51,12 @@ func (s fileService) WriteFile(ctx context.Context, req *nodev1.WriteFileRequest
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.n.review.WriteFile(ctx, req.Workspace, dir, req.Path, req.Text, req.ExpectedSha256, req.Force)
+	res, err := s.n.review.WriteFile(ctx, req.Workspace, dir, req.Path, req.Text, req.Encoding, req.ExpectedSha256, req.Force)
 	if err != nil {
 		return nil, err
 	}
-	fileIndex.Invalidate(dir)
+	files.WorkspaceIndex.Invalidate(dir)
+	s.n.languages.Saved(req.Workspace, res.File.Path, req.Text)
 	return res, nil
 }
 
@@ -123,7 +131,7 @@ func (s fileService) SearchFiles(ctx context.Context, req *nodev1.SearchFilesReq
 	if err != nil {
 		return nil, err
 	}
-	matches, err := fileIndex.Search(ctx, dir, req.Query, n)
+	matches, err := files.WorkspaceIndex.Search(ctx, dir, req.Query, n)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +147,7 @@ func (s fileService) SearchContent(ctx context.Context, req *nodev1.SearchConten
 	if err != nil {
 		return nil, err
 	}
-	return fileIndex.SearchContent(ctx, dir, files.GrepOptions{
+	return files.WorkspaceIndex.SearchContent(ctx, dir, files.GrepOptions{
 		Query:         req.Query,
 		Regex:         req.Regex,
 		CaseSensitive: req.CaseSensitive,
@@ -148,6 +156,34 @@ func (s fileService) SearchContent(ctx context.Context, req *nodev1.SearchConten
 		ExcludeGlob:   req.ExcludeGlob,
 		MaxMatches:    maxMatches,
 	})
+}
+
+func (s fileService) StreamSearchContent(ctx context.Context, req *nodev1.StreamSearchContentRequest, stream nodev1connect.FileServiceStreamSearchContentServerStream) error {
+	search := req.GetSearch()
+	dir, err := s.n.workspaces.Path(search.GetWorkspace())
+	if err != nil {
+		return err
+	}
+	maxMatches, err := limit(search.GetMaxMatches(), streamMaxMatches)
+	if err != nil {
+		return err
+	}
+	truncated, err := files.WorkspaceIndex.StreamContent(ctx, dir, files.GrepOptions{
+		Query:         search.GetQuery(),
+		Regex:         search.GetRegex(),
+		CaseSensitive: search.GetCaseSensitive(),
+		WholeWord:     search.GetWholeWord(),
+		IncludeGlob:   search.GetIncludeGlob(),
+		ExcludeGlob:   search.GetExcludeGlob(),
+		MaxMatches:    maxMatches,
+		MaxFileBytes:  streamMaxFile,
+	}, func(batch []*nodev1.ContentMatchGroup) error {
+		return stream.Send(&nodev1.StreamSearchContentResponse{Files: batch})
+	})
+	if err != nil {
+		return err
+	}
+	return stream.Send(&nodev1.StreamSearchContentResponse{Truncated: truncated})
 }
 
 // limit is a request's limit on how many it lists, def when 0.
@@ -171,7 +207,7 @@ func (h rawHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type uploadRawHandler struct{ n *Node }
 
 func (h uploadRawHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	files.Upload(h.n.workspaces, fileIndex.Invalidate).ServeHTTP(w, r)
+	files.Upload(h.n.workspaces, files.WorkspaceIndex.Invalidate).ServeHTTP(w, r)
 }
 
 // mediaHandler serves media files (images, video, audio, PDF) at an absolute

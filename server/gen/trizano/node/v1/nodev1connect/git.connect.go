@@ -44,6 +44,10 @@ const (
 	GitServiceCommitChangesProcedure = "/trizano.node.v1.GitService/CommitChanges"
 	// GitServicePushBranchProcedure is the procedure name of the GitService's PushBranch RPC.
 	GitServicePushBranchProcedure = "/trizano.node.v1.GitService/PushBranch"
+	// GitServiceFetchRemoteProcedure is the procedure name of the GitService's FetchRemote RPC.
+	GitServiceFetchRemoteProcedure = "/trizano.node.v1.GitService/FetchRemote"
+	// GitServicePullBranchProcedure is the procedure name of the GitService's PullBranch RPC.
+	GitServicePullBranchProcedure = "/trizano.node.v1.GitService/PullBranch"
 	// GitServiceListWorktreesProcedure is the procedure name of the GitService's ListWorktrees RPC.
 	GitServiceListWorktreesProcedure = "/trizano.node.v1.GitService/ListWorktrees"
 	// GitServiceRemoveWorktreeProcedure is the procedure name of the GitService's RemoveWorktree RPC.
@@ -51,6 +55,18 @@ const (
 	// GitServiceGetGitDiffSummaryProcedure is the procedure name of the GitService's GetGitDiffSummary
 	// RPC.
 	GitServiceGetGitDiffSummaryProcedure = "/trizano.node.v1.GitService/GetGitDiffSummary"
+	// GitServiceBlameFileProcedure is the procedure name of the GitService's BlameFile RPC.
+	GitServiceBlameFileProcedure = "/trizano.node.v1.GitService/BlameFile"
+	// GitServiceReadGitFileProcedure is the procedure name of the GitService's ReadGitFile RPC.
+	GitServiceReadGitFileProcedure = "/trizano.node.v1.GitService/ReadGitFile"
+	// GitServiceListDiscardBackupsProcedure is the procedure name of the GitService's
+	// ListDiscardBackups RPC.
+	GitServiceListDiscardBackupsProcedure = "/trizano.node.v1.GitService/ListDiscardBackups"
+	// GitServiceRestoreDiscardBackupProcedure is the procedure name of the GitService's
+	// RestoreDiscardBackup RPC.
+	GitServiceRestoreDiscardBackupProcedure = "/trizano.node.v1.GitService/RestoreDiscardBackup"
+	// GitServiceGetGitHostingProcedure is the procedure name of the GitService's GetGitHosting RPC.
+	GitServiceGetGitHostingProcedure = "/trizano.node.v1.GitService/GetGitHosting"
 )
 
 var (
@@ -124,6 +140,20 @@ var (
 			Procedure:  GitServicePushBranchProcedure,
 		}
 	})
+	gitServiceFetchRemoteSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("FetchRemote"),
+			Procedure:  GitServiceFetchRemoteProcedure,
+		}
+	})
+	gitServicePullBranchSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("PullBranch"),
+			Procedure:  GitServicePullBranchProcedure,
+		}
+	})
 	gitServiceListWorktreesSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -145,6 +175,41 @@ var (
 			Procedure:  GitServiceGetGitDiffSummaryProcedure,
 		}
 	})
+	gitServiceBlameFileSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("BlameFile"),
+			Procedure:  GitServiceBlameFileProcedure,
+		}
+	})
+	gitServiceReadGitFileSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("ReadGitFile"),
+			Procedure:  GitServiceReadGitFileProcedure,
+		}
+	})
+	gitServiceListDiscardBackupsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("ListDiscardBackups"),
+			Procedure:  GitServiceListDiscardBackupsProcedure,
+		}
+	})
+	gitServiceRestoreDiscardBackupSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("RestoreDiscardBackup"),
+			Procedure:  GitServiceRestoreDiscardBackupProcedure,
+		}
+	})
+	gitServiceGetGitHostingSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_git_proto.Services().ByName("GitService").Methods().ByName("GetGitHosting"),
+			Procedure:  GitServiceGetGitHostingProcedure,
+		}
+	})
 )
 
 // GitServiceClient is a client for the trizano.node.v1.GitService service.
@@ -160,7 +225,24 @@ type GitServiceClient interface {
 	UnstageFiles(context.Context, *v1.UnstageFilesRequest) (*v1.UnstageFilesResponse, error)
 	DiscardFiles(context.Context, *v1.DiscardFilesRequest) (*v1.DiscardFilesResponse, error)
 	CommitChanges(context.Context, *v1.CommitChangesRequest) (*v1.CommitChangesResponse, error)
+	// Fails with ABORTED while another fetch, pull or push of the repository
+	// runs, and with a GitRemoteFailure detail when the remote cannot be reached
+	// or refuses the node's credentials.
 	PushBranch(context.Context, *v1.PushBranchRequest) (*v1.PushBranchResponse, error)
+	// git fetch --prune: reads the remote and moves the remote-tracking
+	// branches, never the work tree, so no session guard applies. Fails with
+	// ABORTED while another fetch, pull or push of the repository runs,
+	// DEADLINE_EXCEEDED after 60 seconds, and with a GitRemoteFailure detail
+	// when the remote cannot be reached or refuses the node's credentials.
+	FetchRemote(context.Context, *v1.FetchRemoteRequest) (*v1.FetchRemoteResponse, error)
+	// git pull --ff-only: moves the branch to its upstream when that is ahead,
+	// and never merges or rebases. Fails with FAILED_PRECONDITION while a
+	// session of the work tree runs a turn, without an upstream, and when local
+	// changes would be overwritten; with ABORTED when the branch has diverged
+	// from its upstream or another remote operation of the repository runs;
+	// and with a GitRemoteFailure detail when the remote cannot be reached or
+	// refuses the node's credentials.
+	PullBranch(context.Context, *v1.PullBranchRequest) (*v1.PullBranchResponse, error)
 	// The work trees of the workspace's repository.
 	ListWorktrees(context.Context, *v1.ListWorktreesRequest) (*v1.ListWorktreesResponse, error)
 	// Removes a linked work tree. Fails with FAILED_PRECONDITION for the main
@@ -170,6 +252,21 @@ type GitServiceClient interface {
 	// The files a diff touches, without their patches: what GetGitDiff answers
 	// for the whole tree, never cut short.
 	GetGitDiffSummary(context.Context, *v1.GetGitDiffSummaryRequest) (*v1.GetGitDiffSummaryResponse, error)
+	// Who last changed each line of a file: the file on disk, or at rev. Fails
+	// with FAILED_PRECONDITION for a file git does not track yet and for one
+	// over 1 MiB. Lines changed and not committed yet have no commit.
+	BlameFile(context.Context, *v1.BlameFileRequest) (*v1.BlameFileResponse, error)
+	// The text of a file as the index or a commit holds it. Fails with
+	// FAILED_PRECONDITION for a file over 1 MiB.
+	ReadGitFile(context.Context, *v1.ReadGitFileRequest) (*v1.ReadGitFileResponse, error)
+	// The backups DiscardFiles made of a work tree, the newest first.
+	ListDiscardBackups(context.Context, *v1.ListDiscardBackupsRequest) (*v1.ListDiscardBackupsResponse, error)
+	// Puts files of a backup back. Fails with NOT_FOUND for a backup that is
+	// gone (kept for NodeSettings.discard_backup_days).
+	RestoreDiscardBackup(context.Context, *v1.RestoreDiscardBackupRequest) (*v1.RestoreDiscardBackupResponse, error)
+	// Where the work tree's remotes lie on the web, for links to a file, a
+	// commit or a new pull request. UNIMPLEMENTED on older nodes.
+	GetGitHosting(context.Context, *v1.GetGitHostingRequest) (*v1.GetGitHostingResponse, error)
 }
 
 // NewGitServiceClient constructs a client for the trizano.node.v1.GitService service. Multiple
@@ -191,7 +288,24 @@ type GitServiceHandler interface {
 	UnstageFiles(context.Context, *v1.UnstageFilesRequest) (*v1.UnstageFilesResponse, error)
 	DiscardFiles(context.Context, *v1.DiscardFilesRequest) (*v1.DiscardFilesResponse, error)
 	CommitChanges(context.Context, *v1.CommitChangesRequest) (*v1.CommitChangesResponse, error)
+	// Fails with ABORTED while another fetch, pull or push of the repository
+	// runs, and with a GitRemoteFailure detail when the remote cannot be reached
+	// or refuses the node's credentials.
 	PushBranch(context.Context, *v1.PushBranchRequest) (*v1.PushBranchResponse, error)
+	// git fetch --prune: reads the remote and moves the remote-tracking
+	// branches, never the work tree, so no session guard applies. Fails with
+	// ABORTED while another fetch, pull or push of the repository runs,
+	// DEADLINE_EXCEEDED after 60 seconds, and with a GitRemoteFailure detail
+	// when the remote cannot be reached or refuses the node's credentials.
+	FetchRemote(context.Context, *v1.FetchRemoteRequest) (*v1.FetchRemoteResponse, error)
+	// git pull --ff-only: moves the branch to its upstream when that is ahead,
+	// and never merges or rebases. Fails with FAILED_PRECONDITION while a
+	// session of the work tree runs a turn, without an upstream, and when local
+	// changes would be overwritten; with ABORTED when the branch has diverged
+	// from its upstream or another remote operation of the repository runs;
+	// and with a GitRemoteFailure detail when the remote cannot be reached or
+	// refuses the node's credentials.
+	PullBranch(context.Context, *v1.PullBranchRequest) (*v1.PullBranchResponse, error)
 	// The work trees of the workspace's repository.
 	ListWorktrees(context.Context, *v1.ListWorktreesRequest) (*v1.ListWorktreesResponse, error)
 	// Removes a linked work tree. Fails with FAILED_PRECONDITION for the main
@@ -201,6 +315,21 @@ type GitServiceHandler interface {
 	// The files a diff touches, without their patches: what GetGitDiff answers
 	// for the whole tree, never cut short.
 	GetGitDiffSummary(context.Context, *v1.GetGitDiffSummaryRequest) (*v1.GetGitDiffSummaryResponse, error)
+	// Who last changed each line of a file: the file on disk, or at rev. Fails
+	// with FAILED_PRECONDITION for a file git does not track yet and for one
+	// over 1 MiB. Lines changed and not committed yet have no commit.
+	BlameFile(context.Context, *v1.BlameFileRequest) (*v1.BlameFileResponse, error)
+	// The text of a file as the index or a commit holds it. Fails with
+	// FAILED_PRECONDITION for a file over 1 MiB.
+	ReadGitFile(context.Context, *v1.ReadGitFileRequest) (*v1.ReadGitFileResponse, error)
+	// The backups DiscardFiles made of a work tree, the newest first.
+	ListDiscardBackups(context.Context, *v1.ListDiscardBackupsRequest) (*v1.ListDiscardBackupsResponse, error)
+	// Puts files of a backup back. Fails with NOT_FOUND for a backup that is
+	// gone (kept for NodeSettings.discard_backup_days).
+	RestoreDiscardBackup(context.Context, *v1.RestoreDiscardBackupRequest) (*v1.RestoreDiscardBackupResponse, error)
+	// Where the work tree's remotes lie on the web, for links to a file, a
+	// commit or a new pull request. UNIMPLEMENTED on older nodes.
+	GetGitHosting(context.Context, *v1.GetGitHostingRequest) (*v1.GetGitHostingResponse, error)
 }
 
 // RegisterGitServiceHandler registers svc as the trizano.node.v1.GitService implementation on
@@ -218,9 +347,16 @@ func RegisterGitServiceHandler(server *connect.Server, svc GitServiceHandler) {
 		connect.Method{Spec: gitServiceDiscardFilesSpec(), Handler: adapter.discardFiles},
 		connect.Method{Spec: gitServiceCommitChangesSpec(), Handler: adapter.commitChanges},
 		connect.Method{Spec: gitServicePushBranchSpec(), Handler: adapter.pushBranch},
+		connect.Method{Spec: gitServiceFetchRemoteSpec(), Handler: adapter.fetchRemote},
+		connect.Method{Spec: gitServicePullBranchSpec(), Handler: adapter.pullBranch},
 		connect.Method{Spec: gitServiceListWorktreesSpec(), Handler: adapter.listWorktrees},
 		connect.Method{Spec: gitServiceRemoveWorktreeSpec(), Handler: adapter.removeWorktree},
 		connect.Method{Spec: gitServiceGetGitDiffSummarySpec(), Handler: adapter.getGitDiffSummary},
+		connect.Method{Spec: gitServiceBlameFileSpec(), Handler: adapter.blameFile},
+		connect.Method{Spec: gitServiceReadGitFileSpec(), Handler: adapter.readGitFile},
+		connect.Method{Spec: gitServiceListDiscardBackupsSpec(), Handler: adapter.listDiscardBackups},
+		connect.Method{Spec: gitServiceRestoreDiscardBackupSpec(), Handler: adapter.restoreDiscardBackup},
+		connect.Method{Spec: gitServiceGetGitHostingSpec(), Handler: adapter.getGitHosting},
 	)
 }
 
@@ -267,6 +403,14 @@ func (UnimplementedGitServiceHandler) PushBranch(context.Context, *v1.PushBranch
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.PushBranch is not implemented")
 }
 
+func (UnimplementedGitServiceHandler) FetchRemote(context.Context, *v1.FetchRemoteRequest) (*v1.FetchRemoteResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.FetchRemote is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) PullBranch(context.Context, *v1.PullBranchRequest) (*v1.PullBranchResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.PullBranch is not implemented")
+}
+
 func (UnimplementedGitServiceHandler) ListWorktrees(context.Context, *v1.ListWorktreesRequest) (*v1.ListWorktreesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.ListWorktrees is not implemented")
 }
@@ -277,6 +421,26 @@ func (UnimplementedGitServiceHandler) RemoveWorktree(context.Context, *v1.Remove
 
 func (UnimplementedGitServiceHandler) GetGitDiffSummary(context.Context, *v1.GetGitDiffSummaryRequest) (*v1.GetGitDiffSummaryResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.GetGitDiffSummary is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) BlameFile(context.Context, *v1.BlameFileRequest) (*v1.BlameFileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.BlameFile is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) ReadGitFile(context.Context, *v1.ReadGitFileRequest) (*v1.ReadGitFileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.ReadGitFile is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) ListDiscardBackups(context.Context, *v1.ListDiscardBackupsRequest) (*v1.ListDiscardBackupsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.ListDiscardBackups is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) RestoreDiscardBackup(context.Context, *v1.RestoreDiscardBackupRequest) (*v1.RestoreDiscardBackupResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.RestoreDiscardBackup is not implemented")
+}
+
+func (UnimplementedGitServiceHandler) GetGitHosting(context.Context, *v1.GetGitHostingRequest) (*v1.GetGitHostingResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.GitService.GetGitHosting is not implemented")
 }
 
 type gitServiceClient struct {
@@ -363,6 +527,22 @@ func (c *gitServiceClient) PushBranch(ctx context.Context, req *v1.PushBranchReq
 	return &res, nil
 }
 
+func (c *gitServiceClient) FetchRemote(ctx context.Context, req *v1.FetchRemoteRequest) (*v1.FetchRemoteResponse, error) {
+	var res v1.FetchRemoteResponse
+	if err := c.client.CallUnary(ctx, gitServiceFetchRemoteSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) PullBranch(ctx context.Context, req *v1.PullBranchRequest) (*v1.PullBranchResponse, error) {
+	var res v1.PullBranchResponse
+	if err := c.client.CallUnary(ctx, gitServicePullBranchSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
 func (c *gitServiceClient) ListWorktrees(ctx context.Context, req *v1.ListWorktreesRequest) (*v1.ListWorktreesResponse, error) {
 	var res v1.ListWorktreesResponse
 	if err := c.client.CallUnary(ctx, gitServiceListWorktreesSpec(), req, &res); err != nil {
@@ -382,6 +562,46 @@ func (c *gitServiceClient) RemoveWorktree(ctx context.Context, req *v1.RemoveWor
 func (c *gitServiceClient) GetGitDiffSummary(ctx context.Context, req *v1.GetGitDiffSummaryRequest) (*v1.GetGitDiffSummaryResponse, error) {
 	var res v1.GetGitDiffSummaryResponse
 	if err := c.client.CallUnary(ctx, gitServiceGetGitDiffSummarySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) BlameFile(ctx context.Context, req *v1.BlameFileRequest) (*v1.BlameFileResponse, error) {
+	var res v1.BlameFileResponse
+	if err := c.client.CallUnary(ctx, gitServiceBlameFileSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) ReadGitFile(ctx context.Context, req *v1.ReadGitFileRequest) (*v1.ReadGitFileResponse, error) {
+	var res v1.ReadGitFileResponse
+	if err := c.client.CallUnary(ctx, gitServiceReadGitFileSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) ListDiscardBackups(ctx context.Context, req *v1.ListDiscardBackupsRequest) (*v1.ListDiscardBackupsResponse, error) {
+	var res v1.ListDiscardBackupsResponse
+	if err := c.client.CallUnary(ctx, gitServiceListDiscardBackupsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) RestoreDiscardBackup(ctx context.Context, req *v1.RestoreDiscardBackupRequest) (*v1.RestoreDiscardBackupResponse, error) {
+	var res v1.RestoreDiscardBackupResponse
+	if err := c.client.CallUnary(ctx, gitServiceRestoreDiscardBackupSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *gitServiceClient) GetGitHosting(ctx context.Context, req *v1.GetGitHostingRequest) (*v1.GetGitHostingResponse, error) {
+	var res v1.GetGitHostingResponse
+	if err := c.client.CallUnary(ctx, gitServiceGetGitHostingSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -509,6 +729,30 @@ func (h gitServiceHandler) pushBranch(ctx context.Context, _ connect.Spec, strea
 	return stream.Send(res)
 }
 
+func (h gitServiceHandler) fetchRemote(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.FetchRemoteRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.FetchRemote(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) pullBranch(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.PullBranchRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.PullBranch(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
 func (h gitServiceHandler) listWorktrees(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
 	var req v1.ListWorktreesRequest
 	if err := stream.Receive(&req); err != nil {
@@ -539,6 +783,66 @@ func (h gitServiceHandler) getGitDiffSummary(ctx context.Context, _ connect.Spec
 		return err
 	}
 	res, err := h.svc.GetGitDiffSummary(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) blameFile(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.BlameFileRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.BlameFile(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) readGitFile(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ReadGitFileRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ReadGitFile(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) listDiscardBackups(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListDiscardBackupsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListDiscardBackups(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) restoreDiscardBackup(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RestoreDiscardBackupRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RestoreDiscardBackup(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h gitServiceHandler) getGitHosting(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetGitHostingRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetGitHosting(ctx, &req)
 	if err != nil {
 		return err
 	}

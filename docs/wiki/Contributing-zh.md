@@ -40,13 +40,16 @@ make dev-web
 make test
 ```
 
-`make test` 不包含 Web 单元测试（`vitest`）、MyGo 桌面端测试和安卓测试，改动对应模块时请单独跑：
+`make test` 不包含 Web 单元测试（`vitest`）、原生客户端与 MyGo 桌面端测试和安卓测试，改动对应模块时请单独跑：
 
 ```bash
 # Web 单元测试
 pnpm --filter @trizano/web test
 
-# MyGo 桌面端（三平台 go vet 与竞态测试）
+# 原生客户端（本机、Windows、浏览器 wasm 的 go vet 和测试；只有编桌面程序时才需要先跑一次 `native/web/prepare-embeds.sh` 或 `make native-embeds`）
+cd native && go vet ./... && GOOS=windows go vet ./... && GOOS=js GOARCH=wasm go vet ./... && go test ./...
+
+# MyGo 桌面端外壳（三平台 go vet 与竞态测试）
 cd desktop-go && go vet ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./... && go test -race ./...
 
 # 安卓单元测试（完整契约测试可运行 make android-test，会驱动 bin/trizano-carbon）

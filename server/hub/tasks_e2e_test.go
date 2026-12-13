@@ -4,13 +4,17 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 	"github.com/1molchuan/trizano/server/gen/trizano/node/v1/nodev1connect"
 	"github.com/1molchuan/trizano/server/hub"
+	"github.com/1molchuan/trizano/server/node"
+	nodestore "github.com/1molchuan/trizano/server/node/store"
 )
 
 // TestTasksThroughHub lists, reads and stops the tasks the fake claude CLI
@@ -71,5 +75,49 @@ func TestTasksThroughHub(t *testing.T) {
 	}
 	if _, err := sessions.GetTaskOutput(th.ctx, &nodev1.GetTaskOutputRequest{Name: name + "/tasks/nope"}); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Errorf("output of an unknown task: %v", err)
+	}
+}
+
+// TestActiveTasksThroughHub lists a node's active tasks through the hub: the
+// subagent that completed two days ago, as the node's store says while the
+// hub and the node are down, is left out of them, and not of every task.
+func TestActiveTasksThroughHub(t *testing.T) {
+	th := startHub(t, tools(t), hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	name := createSession(t, th, th.local, "bg with an agent")
+	waitFor(t, th.events, "the turn's end", turnEnded(name))
+	waitFor(t, th.events, "idle session", sessionIdle(name))
+
+	th.stop()
+	layout := node.Layout{Root: th.cfg.Local.Root}
+	stopDaemon(t, layout)
+	st, err := nodestore.Open(layout.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := st.Tasks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range stored {
+		if s.Task.Name == name+"/tasks/a1" {
+			s.Task.EndTime = timestamppb.New(time.Now().Add(-48 * time.Hour))
+			if err := st.PutTask(s.SessionID, s.Task); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	st.Close()
+
+	th = th.restart(t)
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
+	active, err := sessions.ListTasks(th.ctx, &nodev1.ListTasksRequest{ActiveOnly: true})
+	if err != nil || len(active.Tasks) != 1 || active.Tasks[0].Name != name+"/tasks/b1" {
+		t.Errorf("active tasks %v, %v", active, err)
+	}
+	all, err := sessions.ListTasks(th.ctx, &nodev1.ListTasksRequest{})
+	if err != nil || len(all.Tasks) != 2 {
+		t.Errorf("every task %v, %v", all, err)
 	}
 }

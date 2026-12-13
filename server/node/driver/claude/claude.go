@@ -557,6 +557,12 @@ func (c *conn) release() {
 }
 
 func (c *conn) Interrupt() error {
+	// What the turn sent while the CLI was still setting up never reached
+	// it: the stop takes it back, or the CLI would run it once set up, as a
+	// turn of its own.
+	c.sendMu.Lock()
+	c.held = nil
+	c.sendMu.Unlock()
 	c.mu.Lock()
 	c.interrupting = true
 	gen := c.turnGen

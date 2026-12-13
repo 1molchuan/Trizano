@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file trizano/node/v1/git.proto.
  */
 export const file_trizano_node_v1_git: GenFile = /*@__PURE__*/
-  fileDesc("Chl0cml6YW5vL25vZGUvdjEvZ2l0LnByb3RvEg90cml6YW5vLm5vZGUudjEi3AEKCUdpdFN0YXR1cxISCgpyZXBvc2l0b3J5GAEgASgIEgwKBHJvb3QYAiABKAkSDgoGcHJlZml4GAMgASgJEg4KBmJyYW5jaBgEIAEoCRIMCgRoZWFkGAUgASgJEhAKCHVwc3RyZWFtGAYgASgJEg0KBWFoZWFkGAcgASgFEg4KBmJlaGluZBgIIAEoBRInCgVmaWxlcxgJIAMoCzIYLnRyaXphbm8ubm9kZS52MS5HaXRGaWxlEhIKCmluc2VydGlvbnMYCiABKAUSEQoJZGVsZXRpb25zGAsgASgFIrsBCgdHaXRGaWxlEgwKBHBhdGgYASABKAkSEQoJZnJvbV9wYXRoGAIgASgJEioKBnN0YWdlZBgDIAEoDjIaLnRyaXphbm8ubm9kZS52MS5HaXRDaGFuZ2USLAoIdW5zdGFnZWQYBCABKA4yGi50cml6YW5vLm5vZGUudjEuR2l0Q2hhbmdlEhIKCmluc2VydGlvbnMYBSABKAUSEQoJZGVsZXRpb25zGAYgASgFEg4KBmJpbmFyeRgHIAEoCCI6ChNHZXRHaXRTdGF0dXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCSJCChRHZXRHaXRTdGF0dXNSZXNwb25zZRIqCgZzdGF0dXMYASABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIrEBChFHZXRHaXREaWZmUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCRIsCgVzY29wZRgDIAEoDjIdLnRyaXphbm8ubm9kZS52MS5HaXREaWZmU2NvcGUSDgoGY29tbWl0GAQgASgJEhkKEWlnbm9yZV93aGl0ZXNwYWNlGAUgASgIEhAKCHdvcmt0cmVlGAYgASgJEhAKCGJhc2VfcmVmGAcgASgJIj0KEkdldEdpdERpZmZSZXNwb25zZRIUCgx1bmlmaWVkX2RpZmYYASABKAkSEQoJdHJ1bmNhdGVkGAIgASgIIpIBCgZDb21taXQSCwoDc2hhGAEgASgJEhEKCXNob3J0X3NoYRgCIAEoCRIPCgdzdWJqZWN0GAMgASgJEg4KBmF1dGhvchgEIAEoCRIoCgR0aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIMCgRyZWZzGAYgAygJEg8KB3BhcmVudHMYByADKAkidQoSTGlzdENvbW1pdHNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRILCgNyZWYYAiABKAkSDQoFbGltaXQYAyABKAUSEAoId29ya3RyZWUYBCABKAkSEAoIYWxsX3JlZnMYBSABKAgSDAoEc2tpcBgGIAEoBSJRChNMaXN0Q29tbWl0c1Jlc3BvbnNlEigKB2NvbW1pdHMYASADKAsyFy50cml6YW5vLm5vZGUudjEuQ29tbWl0EhAKCGhhc19tb3JlGAIgASgIInoKBkJyYW5jaBIMCgRuYW1lGAEgASgJEg4KBnJlbW90ZRgCIAEoCBIPCgdjdXJyZW50GAMgASgIEhAKCHVwc3RyZWFtGAQgASgJEi8KC2NvbW1pdF90aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCI6ChNMaXN0QnJhbmNoZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCSJBChRMaXN0QnJhbmNoZXNSZXNwb25zZRIpCghicmFuY2hlcxgBIAMoCzIXLnRyaXphbm8ubm9kZS52MS5CcmFuY2giWgoTU3dpdGNoQnJhbmNoUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDgoGYnJhbmNoGAIgASgJEg4KBmNyZWF0ZRgDIAEoCBIQCgh3b3JrdHJlZRgEIAEoCSJCChRTd2l0Y2hCcmFuY2hSZXNwb25zZRIqCgZzdGF0dXMYASABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzImMKEVN0YWdlRmlsZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVwYXRocxgCIAMoCRILCgNhbGwYAyABKAgSDQoFcGF0Y2gYBCABKAkSEAoId29ya3RyZWUYBSABKAkiQAoSU3RhZ2VGaWxlc1Jlc3BvbnNlEioKBnN0YXR1cxgBIAEoCzIaLnRyaXphbm8ubm9kZS52MS5HaXRTdGF0dXMiZQoTVW5zdGFnZUZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcGF0aHMYAiADKAkSCwoDYWxsGAMgASgIEg0KBXBhdGNoGAQgASgJEhAKCHdvcmt0cmVlGAUgASgJIkIKFFVuc3RhZ2VGaWxlc1Jlc3BvbnNlEioKBnN0YXR1cxgBIAEoCzIaLnRyaXphbm8ubm9kZS52MS5HaXRTdGF0dXMiSQoTRGlzY2FyZEZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcGF0aHMYAiADKAkSEAoId29ya3RyZWUYAyABKAkiQgoURGlzY2FyZEZpbGVzUmVzcG9uc2USKgoGc3RhdHVzGAEgASgLMhoudHJpemFuby5ub2RlLnYxLkdpdFN0YXR1cyJbChRDb21taXRDaGFuZ2VzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDwoHbWVzc2FnZRgCIAEoCRINCgVhbWVuZBgDIAEoCBIQCgh3b3JrdHJlZRgEIAEoCSJsChVDb21taXRDaGFuZ2VzUmVzcG9uc2USJwoGY29tbWl0GAEgASgLMhcudHJpemFuby5ub2RlLnYxLkNvbW1pdBIqCgZzdGF0dXMYAiABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIk4KEVB1c2hCcmFuY2hSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIUCgxzZXRfdXBzdHJlYW0YAiABKAgSEAoId29ya3RyZWUYAyABKAkiUAoSUHVzaEJyYW5jaFJlc3BvbnNlEg4KBm91dHB1dBgBIAEoCRIqCgZzdGF0dXMYAiABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIpwCCghXb3JrdHJlZRIMCgRwYXRoGAEgASgJEg4KBmJyYW5jaBgCIAEoCRIMCgRoZWFkGAMgASgJEhQKDGhlYWRfc3ViamVjdBgEIAEoCRItCgloZWFkX3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEgwKBG1haW4YBiABKAgSDgoGbG9ja2VkGAcgASgIEhMKC2xvY2tfcmVhc29uGAggASgJEhAKCHBydW5hYmxlGAkgASgIEhAKCHVwc3RyZWFtGAogASgJEg0KBWFoZWFkGAsgASgFEg4KBmJlaGluZBgMIAEoBRIVCg1jaGFuZ2VkX2ZpbGVzGA0gASgFEhIKCndvcmtzcGFjZXMYDiADKAkiKQoUTGlzdFdvcmt0cmVlc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJIl8KFUxpc3RXb3JrdHJlZXNSZXNwb25zZRIsCgl3b3JrdHJlZXMYASADKAsyGS50cml6YW5vLm5vZGUudjEuV29ya3RyZWUSGAoQZGVmYXVsdF9iYXNlX3JlZhgCIAEoCSJiChVSZW1vdmVXb3JrdHJlZVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhAKCHdvcmt0cmVlGAIgASgJEg0KBWZvcmNlGAMgASgIEhUKDWRlbGV0ZV9icmFuY2gYBCABKAgiGAoWUmVtb3ZlV29ya3RyZWVSZXNwb25zZSKqAQoYR2V0R2l0RGlmZlN1bW1hcnlSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCRIsCgVzY29wZRgDIAEoDjIdLnRyaXphbm8ubm9kZS52MS5HaXREaWZmU2NvcGUSDgoGY29tbWl0GAQgASgJEhAKCGJhc2VfcmVmGAUgASgJEhkKEWlnbm9yZV93aGl0ZXNwYWNlGAYgASgIIpEBCgtHaXREaWZmRmlsZRIMCgRwYXRoGAEgASgJEhEKCWZyb21fcGF0aBgCIAEoCRIqCgZjaGFuZ2UYAyABKA4yGi50cml6YW5vLm5vZGUudjEuR2l0Q2hhbmdlEhIKCmluc2VydGlvbnMYBCABKAUSEQoJZGVsZXRpb25zGAUgASgFEg4KBmJpbmFyeRgGIAEoCCJvChlHZXRHaXREaWZmU3VtbWFyeVJlc3BvbnNlEisKBWZpbGVzGAEgAygLMhwudHJpemFuby5ub2RlLnYxLkdpdERpZmZGaWxlEhIKCmluc2VydGlvbnMYAiABKAUSEQoJZGVsZXRpb25zGAMgASgFKu8BCglHaXRDaGFuZ2USGgoWR0lUX0NIQU5HRV9VTlNQRUNJRklFRBAAEhcKE0dJVF9DSEFOR0VfTU9ESUZJRUQQARIUChBHSVRfQ0hBTkdFX0FEREVEEAISFgoSR0lUX0NIQU5HRV9ERUxFVEVEEAMSFgoSR0lUX0NIQU5HRV9SRU5BTUVEEAQSFQoRR0lUX0NIQU5HRV9DT1BJRUQQBRIbChdHSVRfQ0hBTkdFX1RZUEVfQ0hBTkdFRBAGEhgKFEdJVF9DSEFOR0VfVU5UUkFDS0VEEAcSGQoVR0lUX0NIQU5HRV9DT05GTElDVEVEEAgqgQEKDEdpdERpZmZTY29wZRIeChpHSVRfRElGRl9TQ09QRV9VTlNQRUNJRklFRBAAEhkKFUdJVF9ESUZGX1NDT1BFX1NUQUdFRBABEhsKF0dJVF9ESUZGX1NDT1BFX1VOU1RBR0VEEAISGQoVR0lUX0RJRkZfU0NPUEVfQlJBTkNIEAMyywkKCkdpdFNlcnZpY2USWwoMR2V0R2l0U3RhdHVzEiQudHJpemFuby5ub2RlLnYxLkdldEdpdFN0YXR1c1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuR2V0R2l0U3RhdHVzUmVzcG9uc2USVQoKR2V0R2l0RGlmZhIiLnRyaXphbm8ubm9kZS52MS5HZXRHaXREaWZmUmVxdWVzdBojLnRyaXphbm8ubm9kZS52MS5HZXRHaXREaWZmUmVzcG9uc2USWAoLTGlzdENvbW1pdHMSIy50cml6YW5vLm5vZGUudjEuTGlzdENvbW1pdHNSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLkxpc3RDb21taXRzUmVzcG9uc2USWwoMTGlzdEJyYW5jaGVzEiQudHJpemFuby5ub2RlLnYxLkxpc3RCcmFuY2hlc1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuTGlzdEJyYW5jaGVzUmVzcG9uc2USWwoMU3dpdGNoQnJhbmNoEiQudHJpemFuby5ub2RlLnYxLlN3aXRjaEJyYW5jaFJlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuU3dpdGNoQnJhbmNoUmVzcG9uc2USVQoKU3RhZ2VGaWxlcxIiLnRyaXphbm8ubm9kZS52MS5TdGFnZUZpbGVzUmVxdWVzdBojLnRyaXphbm8ubm9kZS52MS5TdGFnZUZpbGVzUmVzcG9uc2USWwoMVW5zdGFnZUZpbGVzEiQudHJpemFuby5ub2RlLnYxLlVuc3RhZ2VGaWxlc1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuVW5zdGFnZUZpbGVzUmVzcG9uc2USWwoMRGlzY2FyZEZpbGVzEiQudHJpemFuby5ub2RlLnYxLkRpc2NhcmRGaWxlc1JlcXVlc3QaJS50cml6YW5vLm5vZGUudjEuRGlzY2FyZEZpbGVzUmVzcG9uc2USXgoNQ29tbWl0Q2hhbmdlcxIlLnRyaXphbm8ubm9kZS52MS5Db21taXRDaGFuZ2VzUmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5Db21taXRDaGFuZ2VzUmVzcG9uc2USVQoKUHVzaEJyYW5jaBIiLnRyaXphbm8ubm9kZS52MS5QdXNoQnJhbmNoUmVxdWVzdBojLnRyaXphbm8ubm9kZS52MS5QdXNoQnJhbmNoUmVzcG9uc2USXgoNTGlzdFdvcmt0cmVlcxIlLnRyaXphbm8ubm9kZS52MS5MaXN0V29ya3RyZWVzUmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5MaXN0V29ya3RyZWVzUmVzcG9uc2USYQoOUmVtb3ZlV29ya3RyZWUSJi50cml6YW5vLm5vZGUudjEuUmVtb3ZlV29ya3RyZWVSZXF1ZXN0GicudHJpemFuby5ub2RlLnYxLlJlbW92ZVdvcmt0cmVlUmVzcG9uc2USagoRR2V0R2l0RGlmZlN1bW1hcnkSKS50cml6YW5vLm5vZGUudjEuR2V0R2l0RGlmZlN1bW1hcnlSZXF1ZXN0GioudHJpemFuby5ub2RlLnYxLkdldEdpdERpZmZTdW1tYXJ5UmVzcG9uc2VCvQEKE2NvbS50cml6YW5vLm5vZGUudjFCCEdpdFByb3RvUAFaPmdpdGh1Yi5jb20vMW1vbGNodWFuL3RyaXphbm8vc2VydmVyL2dlbi90cml6YW5vL25vZGUvdjE7bm9kZXYxogIDVE5YqgIPVHJpemFuby5Ob2RlLlYxygIPVHJpemFub1xOb2RlXFYx4gIbVHJpemFub1xOb2RlXFYxXEdQQk1ldGFkYXRh6gIRVHJpemFubzo6Tm9kZTo6VjFiBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("Chl0cml6YW5vL25vZGUvdjEvZ2l0LnByb3RvEg90cml6YW5vLm5vZGUudjEi3AEKCUdpdFN0YXR1cxISCgpyZXBvc2l0b3J5GAEgASgIEgwKBHJvb3QYAiABKAkSDgoGcHJlZml4GAMgASgJEg4KBmJyYW5jaBgEIAEoCRIMCgRoZWFkGAUgASgJEhAKCHVwc3RyZWFtGAYgASgJEg0KBWFoZWFkGAcgASgFEg4KBmJlaGluZBgIIAEoBRInCgVmaWxlcxgJIAMoCzIYLnRyaXphbm8ubm9kZS52MS5HaXRGaWxlEhIKCmluc2VydGlvbnMYCiABKAUSEQoJZGVsZXRpb25zGAsgASgFIrsBCgdHaXRGaWxlEgwKBHBhdGgYASABKAkSEQoJZnJvbV9wYXRoGAIgASgJEioKBnN0YWdlZBgDIAEoDjIaLnRyaXphbm8ubm9kZS52MS5HaXRDaGFuZ2USLAoIdW5zdGFnZWQYBCABKA4yGi50cml6YW5vLm5vZGUudjEuR2l0Q2hhbmdlEhIKCmluc2VydGlvbnMYBSABKAUSEQoJZGVsZXRpb25zGAYgASgFEg4KBmJpbmFyeRgHIAEoCCI6ChNHZXRHaXRTdGF0dXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCSJCChRHZXRHaXRTdGF0dXNSZXNwb25zZRIqCgZzdGF0dXMYASABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIrEBChFHZXRHaXREaWZmUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCRIsCgVzY29wZRgDIAEoDjIdLnRyaXphbm8ubm9kZS52MS5HaXREaWZmU2NvcGUSDgoGY29tbWl0GAQgASgJEhkKEWlnbm9yZV93aGl0ZXNwYWNlGAUgASgIEhAKCHdvcmt0cmVlGAYgASgJEhAKCGJhc2VfcmVmGAcgASgJIj0KEkdldEdpdERpZmZSZXNwb25zZRIUCgx1bmlmaWVkX2RpZmYYASABKAkSEQoJdHJ1bmNhdGVkGAIgASgIIpIBCgZDb21taXQSCwoDc2hhGAEgASgJEhEKCXNob3J0X3NoYRgCIAEoCRIPCgdzdWJqZWN0GAMgASgJEg4KBmF1dGhvchgEIAEoCRIoCgR0aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIMCgRyZWZzGAYgAygJEg8KB3BhcmVudHMYByADKAkidQoSTGlzdENvbW1pdHNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRILCgNyZWYYAiABKAkSDQoFbGltaXQYAyABKAUSEAoId29ya3RyZWUYBCABKAkSEAoIYWxsX3JlZnMYBSABKAgSDAoEc2tpcBgGIAEoBSJRChNMaXN0Q29tbWl0c1Jlc3BvbnNlEigKB2NvbW1pdHMYASADKAsyFy50cml6YW5vLm5vZGUudjEuQ29tbWl0EhAKCGhhc19tb3JlGAIgASgIInoKBkJyYW5jaBIMCgRuYW1lGAEgASgJEg4KBnJlbW90ZRgCIAEoCBIPCgdjdXJyZW50GAMgASgIEhAKCHVwc3RyZWFtGAQgASgJEi8KC2NvbW1pdF90aW1lGAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCI6ChNMaXN0QnJhbmNoZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCSJBChRMaXN0QnJhbmNoZXNSZXNwb25zZRIpCghicmFuY2hlcxgBIAMoCzIXLnRyaXphbm8ubm9kZS52MS5CcmFuY2giWgoTU3dpdGNoQnJhbmNoUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDgoGYnJhbmNoGAIgASgJEg4KBmNyZWF0ZRgDIAEoCBIQCgh3b3JrdHJlZRgEIAEoCSJCChRTd2l0Y2hCcmFuY2hSZXNwb25zZRIqCgZzdGF0dXMYASABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzImMKEVN0YWdlRmlsZXNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRINCgVwYXRocxgCIAMoCRILCgNhbGwYAyABKAgSDQoFcGF0Y2gYBCABKAkSEAoId29ya3RyZWUYBSABKAkiQAoSU3RhZ2VGaWxlc1Jlc3BvbnNlEioKBnN0YXR1cxgBIAEoCzIaLnRyaXphbm8ubm9kZS52MS5HaXRTdGF0dXMiZQoTVW5zdGFnZUZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcGF0aHMYAiADKAkSCwoDYWxsGAMgASgIEg0KBXBhdGNoGAQgASgJEhAKCHdvcmt0cmVlGAUgASgJIkIKFFVuc3RhZ2VGaWxlc1Jlc3BvbnNlEioKBnN0YXR1cxgBIAEoCzIaLnRyaXphbm8ubm9kZS52MS5HaXRTdGF0dXMiSQoTRGlzY2FyZEZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcGF0aHMYAiADKAkSEAoId29ya3RyZWUYAyABKAkicgoURGlzY2FyZEZpbGVzUmVzcG9uc2USKgoGc3RhdHVzGAEgASgLMhoudHJpemFuby5ub2RlLnYxLkdpdFN0YXR1cxIuCgZiYWNrdXAYAiABKAsyHi50cml6YW5vLm5vZGUudjEuRGlzY2FyZEJhY2t1cCJbChRDb21taXRDaGFuZ2VzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDwoHbWVzc2FnZRgCIAEoCRINCgVhbWVuZBgDIAEoCBIQCgh3b3JrdHJlZRgEIAEoCSJsChVDb21taXRDaGFuZ2VzUmVzcG9uc2USJwoGY29tbWl0GAEgASgLMhcudHJpemFuby5ub2RlLnYxLkNvbW1pdBIqCgZzdGF0dXMYAiABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIk4KEVB1c2hCcmFuY2hSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIUCgxzZXRfdXBzdHJlYW0YAiABKAgSEAoId29ya3RyZWUYAyABKAkiUAoSUHVzaEJyYW5jaFJlc3BvbnNlEg4KBm91dHB1dBgBIAEoCRIqCgZzdGF0dXMYAiABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIkkKEkZldGNoUmVtb3RlUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDgoGcmVtb3RlGAIgASgJEhAKCHdvcmt0cmVlGAMgASgJIkEKE0ZldGNoUmVtb3RlUmVzcG9uc2USKgoGc3RhdHVzGAEgASgLMhoudHJpemFuby5ub2RlLnYxLkdpdFN0YXR1cyI4ChFQdWxsQnJhbmNoUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSEAoId29ya3RyZWUYAiABKAkiUAoSUHVsbEJyYW5jaFJlc3BvbnNlEg4KBm91dHB1dBgBIAEoCRIqCgZzdGF0dXMYAiABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIrQBChBHaXRSZW1vdGVGYWlsdXJlEjQKBGtpbmQYASABKA4yJi50cml6YW5vLm5vZGUudjEuR2l0UmVtb3RlRmFpbHVyZS5LaW5kEhgKEHRlcm1pbmFsX2NvbW1hbmQYAiABKAkiUAoES2luZBIUChBLSU5EX1VOU1BFQ0lGSUVEEAASDQoJS0lORF9BVVRIEAESEQoNS0lORF9IT1NUX0tFWRACEhAKDEtJTkRfTkVUV09SSxADIpwCCghXb3JrdHJlZRIMCgRwYXRoGAEgASgJEg4KBmJyYW5jaBgCIAEoCRIMCgRoZWFkGAMgASgJEhQKDGhlYWRfc3ViamVjdBgEIAEoCRItCgloZWFkX3RpbWUYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEgwKBG1haW4YBiABKAgSDgoGbG9ja2VkGAcgASgIEhMKC2xvY2tfcmVhc29uGAggASgJEhAKCHBydW5hYmxlGAkgASgIEhAKCHVwc3RyZWFtGAogASgJEg0KBWFoZWFkGAsgASgFEg4KBmJlaGluZBgMIAEoBRIVCg1jaGFuZ2VkX2ZpbGVzGA0gASgFEhIKCndvcmtzcGFjZXMYDiADKAkiKQoUTGlzdFdvcmt0cmVlc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJIl8KFUxpc3RXb3JrdHJlZXNSZXNwb25zZRIsCgl3b3JrdHJlZXMYASADKAsyGS50cml6YW5vLm5vZGUudjEuV29ya3RyZWUSGAoQZGVmYXVsdF9iYXNlX3JlZhgCIAEoCSJiChVSZW1vdmVXb3JrdHJlZVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhAKCHdvcmt0cmVlGAIgASgJEg0KBWZvcmNlGAMgASgIEhUKDWRlbGV0ZV9icmFuY2gYBCABKAgiGAoWUmVtb3ZlV29ya3RyZWVSZXNwb25zZSKqAQoYR2V0R2l0RGlmZlN1bW1hcnlSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCRIsCgVzY29wZRgDIAEoDjIdLnRyaXphbm8ubm9kZS52MS5HaXREaWZmU2NvcGUSDgoGY29tbWl0GAQgASgJEhAKCGJhc2VfcmVmGAUgASgJEhkKEWlnbm9yZV93aGl0ZXNwYWNlGAYgASgIIpEBCgtHaXREaWZmRmlsZRIMCgRwYXRoGAEgASgJEhEKCWZyb21fcGF0aBgCIAEoCRIqCgZjaGFuZ2UYAyABKA4yGi50cml6YW5vLm5vZGUudjEuR2l0Q2hhbmdlEhIKCmluc2VydGlvbnMYBCABKAUSEQoJZGVsZXRpb25zGAUgASgFEg4KBmJpbmFyeRgGIAEoCCJvChlHZXRHaXREaWZmU3VtbWFyeVJlc3BvbnNlEisKBWZpbGVzGAEgAygLMhwudHJpemFuby5ub2RlLnYxLkdpdERpZmZGaWxlEhIKCmluc2VydGlvbnMYAiABKAUSEQoJZGVsZXRpb25zGAMgASgFIlIKEEJsYW1lRmlsZVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhAKCHdvcmt0cmVlGAIgASgJEgwKBHBhdGgYAyABKAkSCwoDcmV2GAQgASgJIo0BChFCbGFtZUZpbGVSZXNwb25zZRIMCgRoZWFkGAEgASgJEg4KBnNoYTI1NhgCIAEoCRIrCgZyYW5nZXMYAyADKAsyGy50cml6YW5vLm5vZGUudjEuQmxhbWVSYW5nZRItCgdjb21taXRzGAQgAygLMhwudHJpemFuby5ub2RlLnYxLkJsYW1lQ29tbWl0Ik8KCkJsYW1lUmFuZ2USDQoFc3RhcnQYASABKAUSDQoFY291bnQYAiABKAUSEwoLdW5jb21taXR0ZWQYAyABKAgSDgoGY29tbWl0GAQgASgFIoIBCgtCbGFtZUNvbW1pdBILCgNzaGEYASABKAkSDgoGYXV0aG9yGAIgASgJEhQKDGF1dGhvcl9lbWFpbBgDIAEoCRIvCgthdXRob3JfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHc3ViamVjdBgFIAEoCSJUChJSZWFkR2l0RmlsZVJlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhAKCHdvcmt0cmVlGAIgASgJEgwKBHBhdGgYAyABKAkSCwoDcmV2GAQgASgJIkMKE1JlYWRHaXRGaWxlUmVzcG9uc2USDgoGZXhpc3RzGAEgASgIEg4KBmJpbmFyeRgCIAEoCBIMCgR0ZXh0GAMgASgJIl4KDURpc2NhcmRCYWNrdXASCgoCaWQYASABKAkSDQoFZmlsZXMYAiABKAUSMgoIdW5iYWNrZWQYAyADKAsyIC50cml6YW5vLm5vZGUudjEuRGlzY2FyZEZpbGVOb3RlIi8KD0Rpc2NhcmRGaWxlTm90ZRIMCgRwYXRoGAEgASgJEg4KBnJlYXNvbhgCIAEoCSJAChlMaXN0RGlzY2FyZEJhY2t1cHNSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCSJRChpMaXN0RGlzY2FyZEJhY2t1cHNSZXNwb25zZRIzCgdiYWNrdXBzGAEgAygLMiIudHJpemFuby5ub2RlLnYxLkRpc2NhcmRCYWNrdXBJbmZvIoMBChFEaXNjYXJkQmFja3VwSW5mbxIKCgJpZBgBIAEoCRIvCgtjcmVhdGVfdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMQoFZmlsZXMYAyADKAsyIi50cml6YW5vLm5vZGUudjEuRGlzY2FyZEJhY2t1cEZpbGUiTQoRRGlzY2FyZEJhY2t1cEZpbGUSDAoEcGF0aBgBIAEoCRIqCgZjaGFuZ2UYAiABKA4yGi50cml6YW5vLm5vZGUudjEuR2l0Q2hhbmdlIjgKG1Jlc3RvcmVEaXNjYXJkQmFja3VwUmVxdWVzdBIKCgJpZBgBIAEoCRINCgVwYXRocxgCIAMoCSKPAQocUmVzdG9yZURpc2NhcmRCYWNrdXBSZXNwb25zZRIQCghyZXN0b3JlZBgBIAMoCRIxCgdza2lwcGVkGAIgAygLMiAudHJpemFuby5ub2RlLnYxLkRpc2NhcmRGaWxlTm90ZRIqCgZzdGF0dXMYAyABKAsyGi50cml6YW5vLm5vZGUudjEuR2l0U3RhdHVzIjsKFEdldEdpdEhvc3RpbmdSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIQCgh3b3JrdHJlZRgCIAEoCSJvChVHZXRHaXRIb3N0aW5nUmVzcG9uc2USEAoIaGVhZF9zaGEYASABKAkSKwoHcmVtb3RlcxgCIAMoCzIaLnRyaXphbm8ubm9kZS52MS5HaXRSZW1vdGUSFwoPdXBzdHJlYW1fcmVtb3RlGAMgASgJIj4KCUdpdFJlbW90ZRIMCgRuYW1lGAEgASgJEgsKA3VybBgCIAEoCRIWCg5kZWZhdWx0X2JyYW5jaBgDIAEoCSrvAQoJR2l0Q2hhbmdlEhoKFkdJVF9DSEFOR0VfVU5TUEVDSUZJRUQQABIXChNHSVRfQ0hBTkdFX01PRElGSUVEEAESFAoQR0lUX0NIQU5HRV9BRERFRBACEhYKEkdJVF9DSEFOR0VfREVMRVRFRBADEhYKEkdJVF9DSEFOR0VfUkVOQU1FRBAEEhUKEUdJVF9DSEFOR0VfQ09QSUVEEAUSGwoXR0lUX0NIQU5HRV9UWVBFX0NIQU5HRUQQBhIYChRHSVRfQ0hBTkdFX1VOVFJBQ0tFRBAHEhkKFUdJVF9DSEFOR0VfQ09ORkxJQ1RFRBAIKoEBCgxHaXREaWZmU2NvcGUSHgoaR0lUX0RJRkZfU0NPUEVfVU5TUEVDSUZJRUQQABIZChVHSVRfRElGRl9TQ09QRV9TVEFHRUQQARIbChdHSVRfRElGRl9TQ09QRV9VTlNUQUdFRBACEhkKFUdJVF9ESUZGX1NDT1BFX0JSQU5DSBADMu4OCgpHaXRTZXJ2aWNlElsKDEdldEdpdFN0YXR1cxIkLnRyaXphbm8ubm9kZS52MS5HZXRHaXRTdGF0dXNSZXF1ZXN0GiUudHJpemFuby5ub2RlLnYxLkdldEdpdFN0YXR1c1Jlc3BvbnNlElUKCkdldEdpdERpZmYSIi50cml6YW5vLm5vZGUudjEuR2V0R2l0RGlmZlJlcXVlc3QaIy50cml6YW5vLm5vZGUudjEuR2V0R2l0RGlmZlJlc3BvbnNlElgKC0xpc3RDb21taXRzEiMudHJpemFuby5ub2RlLnYxLkxpc3RDb21taXRzUmVxdWVzdBokLnRyaXphbm8ubm9kZS52MS5MaXN0Q29tbWl0c1Jlc3BvbnNlElsKDExpc3RCcmFuY2hlcxIkLnRyaXphbm8ubm9kZS52MS5MaXN0QnJhbmNoZXNSZXF1ZXN0GiUudHJpemFuby5ub2RlLnYxLkxpc3RCcmFuY2hlc1Jlc3BvbnNlElsKDFN3aXRjaEJyYW5jaBIkLnRyaXphbm8ubm9kZS52MS5Td2l0Y2hCcmFuY2hSZXF1ZXN0GiUudHJpemFuby5ub2RlLnYxLlN3aXRjaEJyYW5jaFJlc3BvbnNlElUKClN0YWdlRmlsZXMSIi50cml6YW5vLm5vZGUudjEuU3RhZ2VGaWxlc1JlcXVlc3QaIy50cml6YW5vLm5vZGUudjEuU3RhZ2VGaWxlc1Jlc3BvbnNlElsKDFVuc3RhZ2VGaWxlcxIkLnRyaXphbm8ubm9kZS52MS5VbnN0YWdlRmlsZXNSZXF1ZXN0GiUudHJpemFuby5ub2RlLnYxLlVuc3RhZ2VGaWxlc1Jlc3BvbnNlElsKDERpc2NhcmRGaWxlcxIkLnRyaXphbm8ubm9kZS52MS5EaXNjYXJkRmlsZXNSZXF1ZXN0GiUudHJpemFuby5ub2RlLnYxLkRpc2NhcmRGaWxlc1Jlc3BvbnNlEl4KDUNvbW1pdENoYW5nZXMSJS50cml6YW5vLm5vZGUudjEuQ29tbWl0Q2hhbmdlc1JlcXVlc3QaJi50cml6YW5vLm5vZGUudjEuQ29tbWl0Q2hhbmdlc1Jlc3BvbnNlElUKClB1c2hCcmFuY2gSIi50cml6YW5vLm5vZGUudjEuUHVzaEJyYW5jaFJlcXVlc3QaIy50cml6YW5vLm5vZGUudjEuUHVzaEJyYW5jaFJlc3BvbnNlElgKC0ZldGNoUmVtb3RlEiMudHJpemFuby5ub2RlLnYxLkZldGNoUmVtb3RlUmVxdWVzdBokLnRyaXphbm8ubm9kZS52MS5GZXRjaFJlbW90ZVJlc3BvbnNlElUKClB1bGxCcmFuY2gSIi50cml6YW5vLm5vZGUudjEuUHVsbEJyYW5jaFJlcXVlc3QaIy50cml6YW5vLm5vZGUudjEuUHVsbEJyYW5jaFJlc3BvbnNlEl4KDUxpc3RXb3JrdHJlZXMSJS50cml6YW5vLm5vZGUudjEuTGlzdFdvcmt0cmVlc1JlcXVlc3QaJi50cml6YW5vLm5vZGUudjEuTGlzdFdvcmt0cmVlc1Jlc3BvbnNlEmEKDlJlbW92ZVdvcmt0cmVlEiYudHJpemFuby5ub2RlLnYxLlJlbW92ZVdvcmt0cmVlUmVxdWVzdBonLnRyaXphbm8ubm9kZS52MS5SZW1vdmVXb3JrdHJlZVJlc3BvbnNlEmoKEUdldEdpdERpZmZTdW1tYXJ5EikudHJpemFuby5ub2RlLnYxLkdldEdpdERpZmZTdW1tYXJ5UmVxdWVzdBoqLnRyaXphbm8ubm9kZS52MS5HZXRHaXREaWZmU3VtbWFyeVJlc3BvbnNlElIKCUJsYW1lRmlsZRIhLnRyaXphbm8ubm9kZS52MS5CbGFtZUZpbGVSZXF1ZXN0GiIudHJpemFuby5ub2RlLnYxLkJsYW1lRmlsZVJlc3BvbnNlElgKC1JlYWRHaXRGaWxlEiMudHJpemFuby5ub2RlLnYxLlJlYWRHaXRGaWxlUmVxdWVzdBokLnRyaXphbm8ubm9kZS52MS5SZWFkR2l0RmlsZVJlc3BvbnNlEm0KEkxpc3REaXNjYXJkQmFja3VwcxIqLnRyaXphbm8ubm9kZS52MS5MaXN0RGlzY2FyZEJhY2t1cHNSZXF1ZXN0GisudHJpemFuby5ub2RlLnYxLkxpc3REaXNjYXJkQmFja3Vwc1Jlc3BvbnNlEnMKFFJlc3RvcmVEaXNjYXJkQmFja3VwEiwudHJpemFuby5ub2RlLnYxLlJlc3RvcmVEaXNjYXJkQmFja3VwUmVxdWVzdBotLnRyaXphbm8ubm9kZS52MS5SZXN0b3JlRGlzY2FyZEJhY2t1cFJlc3BvbnNlEl4KDUdldEdpdEhvc3RpbmcSJS50cml6YW5vLm5vZGUudjEuR2V0R2l0SG9zdGluZ1JlcXVlc3QaJi50cml6YW5vLm5vZGUudjEuR2V0R2l0SG9zdGluZ1Jlc3BvbnNlQr0BChNjb20udHJpemFuby5ub2RlLnYxQghHaXRQcm90b1ABWj5naXRodWIuY29tLzFtb2xjaHVhbi90cml6YW5vL3NlcnZlci9nZW4vdHJpemFuby9ub2RlL3YxO25vZGV2MaICA1ROWKoCD1RyaXphbm8uTm9kZS5WMcoCD1RyaXphbm9cTm9kZVxWMeICG1RyaXphbm9cTm9kZVxWMVxHUEJNZXRhZGF0YeoCEVRyaXphbm86Ok5vZGU6OlYxYgZwcm90bzM", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message trizano.node.v1.GitStatus
@@ -682,6 +682,15 @@ export type DiscardFilesResponse = Message<"trizano.node.v1.DiscardFilesResponse
    * @generated from field: trizano.node.v1.GitStatus status = 1;
    */
   status?: GitStatus | undefined;
+
+  /**
+   * The backup made before discarding. Unset when the node keeps no backups
+   * (NodeSettings.discard_backup_days is 0), when no file discarded changed,
+   * and from a node that does not back up at all.
+   *
+   * @generated from field: trizano.node.v1.DiscardBackup backup = 2;
+   */
+  backup?: DiscardBackup | undefined;
 };
 
 /**
@@ -795,6 +804,166 @@ export const PushBranchResponseSchema: GenMessage<PushBranchResponse> = /*@__PUR
   messageDesc(file_trizano_node_v1_git, 23);
 
 /**
+ * @generated from message trizano.node.v1.FetchRemoteRequest
+ */
+export type FetchRemoteRequest = Message<"trizano.node.v1.FetchRemoteRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * A configured remote. Empty fetches the branch's upstream remote, else
+   * origin, as git does.
+   *
+   * @generated from field: string remote = 2;
+   */
+  remote: string;
+
+  /**
+   * @generated from field: string worktree = 3;
+   */
+  worktree: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.FetchRemoteRequest.
+ * Use `create(FetchRemoteRequestSchema)` to create a new message.
+ */
+export const FetchRemoteRequestSchema: GenMessage<FetchRemoteRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 24);
+
+/**
+ * @generated from message trizano.node.v1.FetchRemoteResponse
+ */
+export type FetchRemoteResponse = Message<"trizano.node.v1.FetchRemoteResponse"> & {
+  /**
+   * @generated from field: trizano.node.v1.GitStatus status = 1;
+   */
+  status?: GitStatus | undefined;
+};
+
+/**
+ * Describes the message trizano.node.v1.FetchRemoteResponse.
+ * Use `create(FetchRemoteResponseSchema)` to create a new message.
+ */
+export const FetchRemoteResponseSchema: GenMessage<FetchRemoteResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 25);
+
+/**
+ * @generated from message trizano.node.v1.PullBranchRequest
+ */
+export type PullBranchRequest = Message<"trizano.node.v1.PullBranchRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: string worktree = 2;
+   */
+  worktree: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.PullBranchRequest.
+ * Use `create(PullBranchRequestSchema)` to create a new message.
+ */
+export const PullBranchRequestSchema: GenMessage<PullBranchRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 26);
+
+/**
+ * @generated from message trizano.node.v1.PullBranchResponse
+ */
+export type PullBranchResponse = Message<"trizano.node.v1.PullBranchResponse"> & {
+  /**
+   * What git printed on its standard output.
+   *
+   * @generated from field: string output = 1;
+   */
+  output: string;
+
+  /**
+   * @generated from field: trizano.node.v1.GitStatus status = 2;
+   */
+  status?: GitStatus | undefined;
+};
+
+/**
+ * Describes the message trizano.node.v1.PullBranchResponse.
+ * Use `create(PullBranchResponseSchema)` to create a new message.
+ */
+export const PullBranchResponseSchema: GenMessage<PullBranchResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 27);
+
+/**
+ * GitRemoteFailure is the error detail of a fetch, pull or push that failed
+ * talking to the remote. Failures of any other kind carry none.
+ *
+ * @generated from message trizano.node.v1.GitRemoteFailure
+ */
+export type GitRemoteFailure = Message<"trizano.node.v1.GitRemoteFailure"> & {
+  /**
+   * @generated from field: trizano.node.v1.GitRemoteFailure.Kind kind = 1;
+   */
+  kind: GitRemoteFailure_Kind;
+
+  /**
+   * For KIND_AUTH and KIND_HOST_KEY: the command that repeats the operation,
+   * to run in a terminal of the node where git can ask the person. Empty
+   * otherwise.
+   *
+   * @generated from field: string terminal_command = 2;
+   */
+  terminalCommand: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.GitRemoteFailure.
+ * Use `create(GitRemoteFailureSchema)` to create a new message.
+ */
+export const GitRemoteFailureSchema: GenMessage<GitRemoteFailure> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 28);
+
+/**
+ * @generated from enum trizano.node.v1.GitRemoteFailure.Kind
+ */
+export enum GitRemoteFailure_Kind {
+  /**
+   * @generated from enum value: KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The remote wants credentials the node has none for. The node never
+   * prompts, so only a terminal can sign in.
+   *
+   * @generated from enum value: KIND_AUTH = 1;
+   */
+  AUTH = 1,
+
+  /**
+   * ssh does not know or no longer trusts the remote's host key.
+   *
+   * @generated from enum value: KIND_HOST_KEY = 2;
+   */
+  HOST_KEY = 2,
+
+  /**
+   * The remote could not be reached.
+   *
+   * @generated from enum value: KIND_NETWORK = 3;
+   */
+  NETWORK = 3,
+}
+
+/**
+ * Describes the enum trizano.node.v1.GitRemoteFailure.Kind.
+ */
+export const GitRemoteFailure_KindSchema: GenEnum<GitRemoteFailure_Kind> = /*@__PURE__*/
+  enumDesc(file_trizano_node_v1_git, 28, 0);
+
+/**
  * @generated from message trizano.node.v1.Worktree
  */
 export type Worktree = Message<"trizano.node.v1.Worktree"> & {
@@ -892,7 +1061,7 @@ export type Worktree = Message<"trizano.node.v1.Worktree"> & {
  * Use `create(WorktreeSchema)` to create a new message.
  */
 export const WorktreeSchema: GenMessage<Worktree> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_git, 24);
+  messageDesc(file_trizano_node_v1_git, 29);
 
 /**
  * @generated from message trizano.node.v1.ListWorktreesRequest
@@ -909,7 +1078,7 @@ export type ListWorktreesRequest = Message<"trizano.node.v1.ListWorktreesRequest
  * Use `create(ListWorktreesRequestSchema)` to create a new message.
  */
 export const ListWorktreesRequestSchema: GenMessage<ListWorktreesRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_git, 25);
+  messageDesc(file_trizano_node_v1_git, 30);
 
 /**
  * @generated from message trizano.node.v1.ListWorktreesResponse
@@ -936,7 +1105,7 @@ export type ListWorktreesResponse = Message<"trizano.node.v1.ListWorktreesRespon
  * Use `create(ListWorktreesResponseSchema)` to create a new message.
  */
 export const ListWorktreesResponseSchema: GenMessage<ListWorktreesResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_git, 26);
+  messageDesc(file_trizano_node_v1_git, 31);
 
 /**
  * @generated from message trizano.node.v1.RemoveWorktreeRequest
@@ -974,7 +1143,7 @@ export type RemoveWorktreeRequest = Message<"trizano.node.v1.RemoveWorktreeReque
  * Use `create(RemoveWorktreeRequestSchema)` to create a new message.
  */
 export const RemoveWorktreeRequestSchema: GenMessage<RemoveWorktreeRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_git, 27);
+  messageDesc(file_trizano_node_v1_git, 32);
 
 /**
  * @generated from message trizano.node.v1.RemoveWorktreeResponse
@@ -987,7 +1156,7 @@ export type RemoveWorktreeResponse = Message<"trizano.node.v1.RemoveWorktreeResp
  * Use `create(RemoveWorktreeResponseSchema)` to create a new message.
  */
 export const RemoveWorktreeResponseSchema: GenMessage<RemoveWorktreeResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_git, 28);
+  messageDesc(file_trizano_node_v1_git, 33);
 
 /**
  * @generated from message trizano.node.v1.GetGitDiffSummaryRequest
@@ -1033,7 +1202,7 @@ export type GetGitDiffSummaryRequest = Message<"trizano.node.v1.GetGitDiffSummar
  * Use `create(GetGitDiffSummaryRequestSchema)` to create a new message.
  */
 export const GetGitDiffSummaryRequestSchema: GenMessage<GetGitDiffSummaryRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_git, 29);
+  messageDesc(file_trizano_node_v1_git, 34);
 
 /**
  * @generated from message trizano.node.v1.GitDiffFile
@@ -1079,7 +1248,7 @@ export type GitDiffFile = Message<"trizano.node.v1.GitDiffFile"> & {
  * Use `create(GitDiffFileSchema)` to create a new message.
  */
 export const GitDiffFileSchema: GenMessage<GitDiffFile> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_git, 30);
+  messageDesc(file_trizano_node_v1_git, 35);
 
 /**
  * @generated from message trizano.node.v1.GetGitDiffSummaryResponse
@@ -1110,7 +1279,531 @@ export type GetGitDiffSummaryResponse = Message<"trizano.node.v1.GetGitDiffSumma
  * Use `create(GetGitDiffSummaryResponseSchema)` to create a new message.
  */
 export const GetGitDiffSummaryResponseSchema: GenMessage<GetGitDiffSummaryResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_git, 31);
+  messageDesc(file_trizano_node_v1_git, 36);
+
+/**
+ * @generated from message trizano.node.v1.BlameFileRequest
+ */
+export type BlameFileRequest = Message<"trizano.node.v1.BlameFileRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: string worktree = 2;
+   */
+  worktree: string;
+
+  /**
+   * Relative to GitStatus.root.
+   *
+   * @generated from field: string path = 3;
+   */
+  path: string;
+
+  /**
+   * A commit, branch or tag; the file on disk when empty.
+   *
+   * @generated from field: string rev = 4;
+   */
+  rev: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.BlameFileRequest.
+ * Use `create(BlameFileRequestSchema)` to create a new message.
+ */
+export const BlameFileRequestSchema: GenMessage<BlameFileRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 37);
+
+/**
+ * @generated from message trizano.node.v1.BlameFileResponse
+ */
+export type BlameFileResponse = Message<"trizano.node.v1.BlameFileResponse"> & {
+  /**
+   * Full commit of HEAD when blamed.
+   *
+   * @generated from field: string head = 1;
+   */
+  head: string;
+
+  /**
+   * Lowercase hex SHA-256 of the bytes blamed, as ReadFile gives it for the
+   * file on disk; the client maps the lines of its buffer onto these.
+   *
+   * @generated from field: string sha256 = 2;
+   */
+  sha256: string;
+
+  /**
+   * Runs of lines with one origin, in order, covering the file.
+   *
+   * @generated from field: repeated trizano.node.v1.BlameRange ranges = 3;
+   */
+  ranges: BlameRange[];
+
+  /**
+   * The commits the ranges name, each once.
+   *
+   * @generated from field: repeated trizano.node.v1.BlameCommit commits = 4;
+   */
+  commits: BlameCommit[];
+};
+
+/**
+ * Describes the message trizano.node.v1.BlameFileResponse.
+ * Use `create(BlameFileResponseSchema)` to create a new message.
+ */
+export const BlameFileResponseSchema: GenMessage<BlameFileResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 38);
+
+/**
+ * @generated from message trizano.node.v1.BlameRange
+ */
+export type BlameRange = Message<"trizano.node.v1.BlameRange"> & {
+  /**
+   * The run's first line, from 0, and how many lines it has.
+   *
+   * @generated from field: int32 start = 1;
+   */
+  start: number;
+
+  /**
+   * @generated from field: int32 count = 2;
+   */
+  count: number;
+
+  /**
+   * The lines are not committed, as when the file is added to the index
+   * only; commit is then 0 and means nothing.
+   *
+   * @generated from field: bool uncommitted = 3;
+   */
+  uncommitted: boolean;
+
+  /**
+   * Index into BlameFileResponse.commits.
+   *
+   * @generated from field: int32 commit = 4;
+   */
+  commit: number;
+};
+
+/**
+ * Describes the message trizano.node.v1.BlameRange.
+ * Use `create(BlameRangeSchema)` to create a new message.
+ */
+export const BlameRangeSchema: GenMessage<BlameRange> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 39);
+
+/**
+ * @generated from message trizano.node.v1.BlameCommit
+ */
+export type BlameCommit = Message<"trizano.node.v1.BlameCommit"> & {
+  /**
+   * @generated from field: string sha = 1;
+   */
+  sha: string;
+
+  /**
+   * @generated from field: string author = 2;
+   */
+  author: string;
+
+  /**
+   * @generated from field: string author_email = 3;
+   */
+  authorEmail: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp author_time = 4;
+   */
+  authorTime?: Timestamp | undefined;
+
+  /**
+   * @generated from field: string subject = 5;
+   */
+  subject: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.BlameCommit.
+ * Use `create(BlameCommitSchema)` to create a new message.
+ */
+export const BlameCommitSchema: GenMessage<BlameCommit> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 40);
+
+/**
+ * @generated from message trizano.node.v1.ReadGitFileRequest
+ */
+export type ReadGitFileRequest = Message<"trizano.node.v1.ReadGitFileRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: string worktree = 2;
+   */
+  worktree: string;
+
+  /**
+   * Relative to GitStatus.root.
+   *
+   * @generated from field: string path = 3;
+   */
+  path: string;
+
+  /**
+   * A commit, branch or tag, such as "HEAD"; the index when empty.
+   *
+   * @generated from field: string rev = 4;
+   */
+  rev: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.ReadGitFileRequest.
+ * Use `create(ReadGitFileRequestSchema)` to create a new message.
+ */
+export const ReadGitFileRequestSchema: GenMessage<ReadGitFileRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 41);
+
+/**
+ * @generated from message trizano.node.v1.ReadGitFileResponse
+ */
+export type ReadGitFileResponse = Message<"trizano.node.v1.ReadGitFileResponse"> & {
+  /**
+   * The file is not there: new in the work tree, or HEAD names no commit
+   * yet. Not an error; text is empty.
+   *
+   * @generated from field: bool exists = 1;
+   */
+  exists: boolean;
+
+  /**
+   * Not UTF-8 text; text is empty.
+   *
+   * @generated from field: bool binary = 2;
+   */
+  binary: boolean;
+
+  /**
+   * @generated from field: string text = 3;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.ReadGitFileResponse.
+ * Use `create(ReadGitFileResponseSchema)` to create a new message.
+ */
+export const ReadGitFileResponseSchema: GenMessage<ReadGitFileResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 42);
+
+/**
+ * DiscardBackup is what DiscardFiles saved of the files it discarded.
+ *
+ * @generated from message trizano.node.v1.DiscardBackup
+ */
+export type DiscardBackup = Message<"trizano.node.v1.DiscardBackup"> & {
+  /**
+   * Empty when no file could be saved, all being in unbacked.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * How many files the backup holds.
+   *
+   * @generated from field: int32 files = 2;
+   */
+  files: number;
+
+  /**
+   * Files discarded and not saved.
+   *
+   * @generated from field: repeated trizano.node.v1.DiscardFileNote unbacked = 3;
+   */
+  unbacked: DiscardFileNote[];
+};
+
+/**
+ * Describes the message trizano.node.v1.DiscardBackup.
+ * Use `create(DiscardBackupSchema)` to create a new message.
+ */
+export const DiscardBackupSchema: GenMessage<DiscardBackup> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 43);
+
+/**
+ * DiscardFileNote tells why a file was left out.
+ *
+ * @generated from message trizano.node.v1.DiscardFileNote
+ */
+export type DiscardFileNote = Message<"trizano.node.v1.DiscardFileNote"> & {
+  /**
+   * Relative to GitStatus.root.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * Why, in words for the user: e.g. the file is over 10 MiB, or it was changed after it was discarded.
+   *
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.DiscardFileNote.
+ * Use `create(DiscardFileNoteSchema)` to create a new message.
+ */
+export const DiscardFileNoteSchema: GenMessage<DiscardFileNote> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 44);
+
+/**
+ * @generated from message trizano.node.v1.ListDiscardBackupsRequest
+ */
+export type ListDiscardBackupsRequest = Message<"trizano.node.v1.ListDiscardBackupsRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * As in the other requests: empty for the workspace's own work tree.
+   *
+   * @generated from field: string worktree = 2;
+   */
+  worktree: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.ListDiscardBackupsRequest.
+ * Use `create(ListDiscardBackupsRequestSchema)` to create a new message.
+ */
+export const ListDiscardBackupsRequestSchema: GenMessage<ListDiscardBackupsRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 45);
+
+/**
+ * @generated from message trizano.node.v1.ListDiscardBackupsResponse
+ */
+export type ListDiscardBackupsResponse = Message<"trizano.node.v1.ListDiscardBackupsResponse"> & {
+  /**
+   * @generated from field: repeated trizano.node.v1.DiscardBackupInfo backups = 1;
+   */
+  backups: DiscardBackupInfo[];
+};
+
+/**
+ * Describes the message trizano.node.v1.ListDiscardBackupsResponse.
+ * Use `create(ListDiscardBackupsResponseSchema)` to create a new message.
+ */
+export const ListDiscardBackupsResponseSchema: GenMessage<ListDiscardBackupsResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 46);
+
+/**
+ * @generated from message trizano.node.v1.DiscardBackupInfo
+ */
+export type DiscardBackupInfo = Message<"trizano.node.v1.DiscardBackupInfo"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp create_time = 2;
+   */
+  createTime?: Timestamp | undefined;
+
+  /**
+   * The files in path order.
+   *
+   * @generated from field: repeated trizano.node.v1.DiscardBackupFile files = 3;
+   */
+  files: DiscardBackupFile[];
+};
+
+/**
+ * Describes the message trizano.node.v1.DiscardBackupInfo.
+ * Use `create(DiscardBackupInfoSchema)` to create a new message.
+ */
+export const DiscardBackupInfoSchema: GenMessage<DiscardBackupInfo> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 47);
+
+/**
+ * @generated from message trizano.node.v1.DiscardBackupFile
+ */
+export type DiscardBackupFile = Message<"trizano.node.v1.DiscardBackupFile"> & {
+  /**
+   * Relative to GitStatus.root.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * What the file was before it was discarded: GIT_CHANGE_MODIFIED,
+   * GIT_CHANGE_ADDED for an untracked file, or GIT_CHANGE_DELETED.
+   *
+   * @generated from field: trizano.node.v1.GitChange change = 2;
+   */
+  change: GitChange;
+};
+
+/**
+ * Describes the message trizano.node.v1.DiscardBackupFile.
+ * Use `create(DiscardBackupFileSchema)` to create a new message.
+ */
+export const DiscardBackupFileSchema: GenMessage<DiscardBackupFile> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 48);
+
+/**
+ * @generated from message trizano.node.v1.RestoreDiscardBackupRequest
+ */
+export type RestoreDiscardBackupRequest = Message<"trizano.node.v1.RestoreDiscardBackupRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * Paths of the backup to restore; empty restores all of them.
+   *
+   * @generated from field: repeated string paths = 2;
+   */
+  paths: string[];
+};
+
+/**
+ * Describes the message trizano.node.v1.RestoreDiscardBackupRequest.
+ * Use `create(RestoreDiscardBackupRequestSchema)` to create a new message.
+ */
+export const RestoreDiscardBackupRequestSchema: GenMessage<RestoreDiscardBackupRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 49);
+
+/**
+ * @generated from message trizano.node.v1.RestoreDiscardBackupResponse
+ */
+export type RestoreDiscardBackupResponse = Message<"trizano.node.v1.RestoreDiscardBackupResponse"> & {
+  /**
+   * Paths put back.
+   *
+   * @generated from field: repeated string restored = 1;
+   */
+  restored: string[];
+
+  /**
+   * Paths left alone, each with the reason.
+   *
+   * @generated from field: repeated trizano.node.v1.DiscardFileNote skipped = 2;
+   */
+  skipped: DiscardFileNote[];
+
+  /**
+   * @generated from field: trizano.node.v1.GitStatus status = 3;
+   */
+  status?: GitStatus | undefined;
+};
+
+/**
+ * Describes the message trizano.node.v1.RestoreDiscardBackupResponse.
+ * Use `create(RestoreDiscardBackupResponseSchema)` to create a new message.
+ */
+export const RestoreDiscardBackupResponseSchema: GenMessage<RestoreDiscardBackupResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 50);
+
+/**
+ * @generated from message trizano.node.v1.GetGitHostingRequest
+ */
+export type GetGitHostingRequest = Message<"trizano.node.v1.GetGitHostingRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: string worktree = 2;
+   */
+  worktree: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.GetGitHostingRequest.
+ * Use `create(GetGitHostingRequestSchema)` to create a new message.
+ */
+export const GetGitHostingRequestSchema: GenMessage<GetGitHostingRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 51);
+
+/**
+ * @generated from message trizano.node.v1.GetGitHostingResponse
+ */
+export type GetGitHostingResponse = Message<"trizano.node.v1.GetGitHostingResponse"> & {
+  /**
+   * Full commit of HEAD; empty before the first commit.
+   *
+   * @generated from field: string head_sha = 1;
+   */
+  headSha: string;
+
+  /**
+   * The remotes of the repository; none when the workspace is no work tree.
+   *
+   * @generated from field: repeated trizano.node.v1.GitRemote remotes = 2;
+   */
+  remotes: GitRemote[];
+
+  /**
+   * The remote the current branch's upstream lies on; empty without an
+   * upstream (GitStatus.upstream is "<this>/<branch>").
+   *
+   * @generated from field: string upstream_remote = 3;
+   */
+  upstreamRemote: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.GetGitHostingResponse.
+ * Use `create(GetGitHostingResponseSchema)` to create a new message.
+ */
+export const GetGitHostingResponseSchema: GenMessage<GetGitHostingResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 52);
+
+/**
+ * @generated from message trizano.node.v1.GitRemote
+ */
+export type GitRemote = Message<"trizano.node.v1.GitRemote"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The fetch URL, with the user's url.*.insteadOf rewrites applied.
+   *
+   * @generated from field: string url = 2;
+   */
+  url: string;
+
+  /**
+   * The branch the remote's HEAD points at, e.g. "main", as last fetched;
+   * main or master when the remote has no HEAD here and one of them; else empty.
+   *
+   * @generated from field: string default_branch = 3;
+   */
+  defaultBranch: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.GitRemote.
+ * Use `create(GitRemoteSchema)` to create a new message.
+ */
+export const GitRemoteSchema: GenMessage<GitRemote> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_git, 53);
 
 /**
  * @generated from enum trizano.node.v1.GitChange
@@ -1298,12 +1991,46 @@ export const GitService: GenService<{
     output: typeof CommitChangesResponseSchema;
   },
   /**
+   * Fails with ABORTED while another fetch, pull or push of the repository
+   * runs, and with a GitRemoteFailure detail when the remote cannot be reached
+   * or refuses the node's credentials.
+   *
    * @generated from rpc trizano.node.v1.GitService.PushBranch
    */
   pushBranch: {
     methodKind: "unary";
     input: typeof PushBranchRequestSchema;
     output: typeof PushBranchResponseSchema;
+  },
+  /**
+   * git fetch --prune: reads the remote and moves the remote-tracking
+   * branches, never the work tree, so no session guard applies. Fails with
+   * ABORTED while another fetch, pull or push of the repository runs,
+   * DEADLINE_EXCEEDED after 60 seconds, and with a GitRemoteFailure detail
+   * when the remote cannot be reached or refuses the node's credentials.
+   *
+   * @generated from rpc trizano.node.v1.GitService.FetchRemote
+   */
+  fetchRemote: {
+    methodKind: "unary";
+    input: typeof FetchRemoteRequestSchema;
+    output: typeof FetchRemoteResponseSchema;
+  },
+  /**
+   * git pull --ff-only: moves the branch to its upstream when that is ahead,
+   * and never merges or rebases. Fails with FAILED_PRECONDITION while a
+   * session of the work tree runs a turn, without an upstream, and when local
+   * changes would be overwritten; with ABORTED when the branch has diverged
+   * from its upstream or another remote operation of the repository runs;
+   * and with a GitRemoteFailure detail when the remote cannot be reached or
+   * refuses the node's credentials.
+   *
+   * @generated from rpc trizano.node.v1.GitService.PullBranch
+   */
+  pullBranch: {
+    methodKind: "unary";
+    input: typeof PullBranchRequestSchema;
+    output: typeof PullBranchResponseSchema;
   },
   /**
    * The work trees of the workspace's repository.
@@ -1337,6 +2064,61 @@ export const GitService: GenService<{
     methodKind: "unary";
     input: typeof GetGitDiffSummaryRequestSchema;
     output: typeof GetGitDiffSummaryResponseSchema;
+  },
+  /**
+   * Who last changed each line of a file: the file on disk, or at rev. Fails
+   * with FAILED_PRECONDITION for a file git does not track yet and for one
+   * over 1 MiB. Lines changed and not committed yet have no commit.
+   *
+   * @generated from rpc trizano.node.v1.GitService.BlameFile
+   */
+  blameFile: {
+    methodKind: "unary";
+    input: typeof BlameFileRequestSchema;
+    output: typeof BlameFileResponseSchema;
+  },
+  /**
+   * The text of a file as the index or a commit holds it. Fails with
+   * FAILED_PRECONDITION for a file over 1 MiB.
+   *
+   * @generated from rpc trizano.node.v1.GitService.ReadGitFile
+   */
+  readGitFile: {
+    methodKind: "unary";
+    input: typeof ReadGitFileRequestSchema;
+    output: typeof ReadGitFileResponseSchema;
+  },
+  /**
+   * The backups DiscardFiles made of a work tree, the newest first.
+   *
+   * @generated from rpc trizano.node.v1.GitService.ListDiscardBackups
+   */
+  listDiscardBackups: {
+    methodKind: "unary";
+    input: typeof ListDiscardBackupsRequestSchema;
+    output: typeof ListDiscardBackupsResponseSchema;
+  },
+  /**
+   * Puts files of a backup back. Fails with NOT_FOUND for a backup that is
+   * gone (kept for NodeSettings.discard_backup_days).
+   *
+   * @generated from rpc trizano.node.v1.GitService.RestoreDiscardBackup
+   */
+  restoreDiscardBackup: {
+    methodKind: "unary";
+    input: typeof RestoreDiscardBackupRequestSchema;
+    output: typeof RestoreDiscardBackupResponseSchema;
+  },
+  /**
+   * Where the work tree's remotes lie on the web, for links to a file, a
+   * commit or a new pull request. UNIMPLEMENTED on older nodes.
+   *
+   * @generated from rpc trizano.node.v1.GitService.GetGitHosting
+   */
+  getGitHosting: {
+    methodKind: "unary";
+    input: typeof GetGitHostingRequestSchema;
+    output: typeof GetGitHostingResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_trizano_node_v1_git, 0);

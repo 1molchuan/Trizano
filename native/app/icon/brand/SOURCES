@@ -1,0 +1,15 @@
+The agent marks here are copied from web/src/components/AgentIcon.tsx, which
+names where each comes from:
+
+claude.svg, codex.svg, antigravity.png  t3code, apps/web/src/components/Icons.tsx
+                                        (MIT License, see web/LICENSE-t3code)
+opencode.svg                            the square logo of anomalyco/opencode (MIT License)
+copilot.svg                             the copilot-24 octicon of primer/octicons (MIT License)
+kimi.svg, grok.svg, hermes.svg,         lobehub/lobe-icons, packages/static-svg/icons
+zcode.svg                               (MIT License)
+pi.svg                                  https://pi.dev/logo.svg, badlogic/pi-mono (MIT License)
+omp.svg                                 can1357/oh-my-pi, assets/icon.svg (MIT License)
+
+The editor marks are copied from web/src/lib/openIn.tsx, which has them from
+t3code, apps/web/src/components/Icons.tsx (MIT License, see web/LICENSE-t3code):
+vscode.svg, vscode-insiders.svg, cursor.svg, zed.svg.

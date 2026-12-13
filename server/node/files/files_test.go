@@ -93,15 +93,15 @@ func TestSymlinks(t *testing.T) {
 		}
 	}
 	for _, p := range []string{"etc/passwd", "passwd", "etc"} {
-		if _, err := Read(dir, p); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		if _, err := Read(dir, p, ""); connect.CodeOf(err) != connect.CodeInvalidArgument {
 			t.Errorf("Read(%q): %v, want InvalidArgument", p, err)
 		}
 	}
-	res, err := Read(dir, "inner")
+	res, err := Read(dir, "inner", "")
 	if err != nil || res.Text != "inside" || !res.File.Symlink {
 		t.Errorf("Read(inner) = %v, %v", res, err)
 	}
-	if res, err := Read(dir, "innerdir/file.txt"); err != nil || res.Text != "inside" {
+	if res, err := Read(dir, "innerdir/file.txt", ""); err != nil || res.Text != "inside" {
 		t.Errorf("Read(innerdir/file.txt) = %v, %v", res, err)
 	}
 
@@ -135,10 +135,10 @@ func TestSymlinks(t *testing.T) {
 
 func TestErrors(t *testing.T) {
 	dir := workspace(t, map[string]string{"sub/a.txt": "a"})
-	if _, err := Read(dir, "missing.txt"); connect.CodeOf(err) != connect.CodeNotFound {
+	if _, err := Read(dir, "missing.txt", ""); connect.CodeOf(err) != connect.CodeNotFound {
 		t.Errorf("Read(missing.txt): %v", err)
 	}
-	if _, err := Read(dir, "sub"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+	if _, err := Read(dir, "sub", ""); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Errorf("Read(sub): %v", err)
 	}
 	if _, err := List(dir, "sub/a.txt"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
@@ -223,7 +223,6 @@ func TestRead(t *testing.T) {
 		"notes":    "plain words\n",
 		"img.png":  "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR",
 		"nul.txt":  "abc\x00def",
-		"bad.txt":  "\xff\xfe abc",
 		"big.txt":  big,
 		"exact.md": strings.Repeat("a", maxText),
 	})
@@ -236,11 +235,10 @@ func TestRead(t *testing.T) {
 		{path: "notes", mime: "text/plain; charset=utf-8", textStart: "plain"},
 		{path: "img.png", binary: true, mime: "image/png"},
 		{path: "nul.txt", binary: true},
-		{path: "bad.txt", binary: true},
 		{path: "big.txt", cut: true, textStart: "中中"},
 		{path: "exact.md", textStart: "aaa"},
 	} {
-		res, err := Read(dir, tc.path)
+		res, err := Read(dir, tc.path, "")
 		if err != nil {
 			t.Errorf("Read(%s): %v", tc.path, err)
 			continue
@@ -252,28 +250,27 @@ func TestRead(t *testing.T) {
 			t.Errorf("Read(%s): mime %q, want %q", tc.path, res.MimeType, tc.mime)
 		}
 	}
-	res, _ := Read(dir, "big.txt")
+	res, _ := Read(dir, "big.txt", "")
 	if !utf8.ValidString(res.Text) || len(res.Text) != maxText-maxText%3 || res.File.Size != int64(len(big)) {
 		t.Errorf("big.txt: %d bytes of text, size %d", len(res.Text), res.File.Size)
 	}
 }
 
 func TestDetect(t *testing.T) {
-	cut := []byte(strings.Repeat("中", 10))[:29]
 	for _, tc := range []struct {
 		name   string
 		head   []byte
-		cut    bool
 		binary bool
 	}{
-		{"png", []byte("\x89PNG\r\n\x1a\n\x00\x00"), false, true},
-		{"nul", []byte("text\x00text"), false, true},
-		{"invalid", []byte("a\xffb"), false, true},
-		{"text", []byte("héllo"), false, false},
-		{"cut mid-character", cut, true, false},
-		{"incomplete at the end of the file", cut, false, true},
+		{"png", []byte("\x89PNG\r\n\x1a\n\x00\x00"), true},
+		{"nul", []byte("text\x00text"), true},
+		{"utf-16le with a mark", []byte("\xff\xfea\x00b\x00"), false},
+		{"utf-16be with a mark", []byte("\xfe\xff\x00a\x00b"), false},
+		{"utf-16 without a mark", []byte("a\x00b\x00"), true},
+		{"not utf-8", []byte("a\xffb"), false},
+		{"text", []byte("héllo"), false},
 	} {
-		if got := isBinary(tc.head, tc.cut); got != tc.binary {
+		if got := IsBinary(tc.head); got != tc.binary {
 			t.Errorf("%s: binary %v", tc.name, got)
 		}
 	}
@@ -286,7 +283,7 @@ func TestWrite(t *testing.T) {
 	dir := workspace(t, map[string]string{})
 
 	// Create a new file in a nested directory.
-	created, err := Write(dir, "sub/new.txt", "v1\n", "", false)
+	created, _, err := Write(dir, "sub/new.txt", "v1\n", "", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,13 +291,13 @@ func TestWrite(t *testing.T) {
 		t.Fatalf("created = %v", created)
 	}
 	// ReadFile returns the same sha256.
-	got, err := Read(dir, "sub/new.txt")
+	got, err := Read(dir, "sub/new.txt", "")
 	if err != nil || got.Sha256 != created.Sha256 || got.Text != "v1\n" {
 		t.Fatalf("Read = %v, %v", got, err)
 	}
 
 	// Overwrite with matching expected_sha256 succeeds.
-	updated, err := Write(dir, "sub/new.txt", "v2\n", created.Sha256, false)
+	updated, _, err := Write(dir, "sub/new.txt", "v2\n", "", created.Sha256, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,15 +306,15 @@ func TestWrite(t *testing.T) {
 	}
 
 	// Wrong expected_sha256 (or empty on existing file) fails with FAILED_PRECONDITION.
-	if _, err := Write(dir, "sub/new.txt", "v3\n", created.Sha256, false); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+	if _, _, err := Write(dir, "sub/new.txt", "v3\n", "", created.Sha256, false); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Errorf("stale hash: %v, want FailedPrecondition", err)
 	}
-	if _, err := Write(dir, "sub/new.txt", "v3\n", "", false); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+	if _, _, err := Write(dir, "sub/new.txt", "v3\n", "", "", false); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Errorf("empty hash on existing: %v, want FailedPrecondition", err)
 	}
 
 	// force bypasses expected_sha256 check.
-	forced, err := Write(dir, "sub/new.txt", "v3\n", "wrong", true)
+	forced, _, err := Write(dir, "sub/new.txt", "v3\n", "", "wrong", true)
 	if err != nil || forced.Sha256 != SHA256([]byte("v3\n")) {
 		t.Fatalf("force write = %v, %v", forced, err)
 	}

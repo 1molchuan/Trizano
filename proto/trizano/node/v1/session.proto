@@ -25,7 +25,8 @@ service SessionService {
   rpc AnswerPrompt(AnswerPromptRequest) returns (AnswerPromptResponse);
   rpc UpdateSession(UpdateSessionRequest) returns (UpdateSessionResponse);
   rpc DeleteSession(DeleteSessionRequest) returns (DeleteSessionResponse);
-  // Tasks of one session, or of every session when session is empty.
+  // Tasks of one session, or of every session when session is empty; only
+  // the active ones with active_only.
   rpc ListTasks(ListTasksRequest) returns (ListTasksResponse);
   // Fails with FAILED_PRECONDITION when the agent process is not running or
   // its agent cannot stop tasks.
@@ -143,6 +144,9 @@ message Session {
   // of KnowledgeService). The agent gets their text with the next message
   // after the set changed; other sessions of the workspace do not.
   repeated string knowledge_pins = 33;
+  // Last human message sent to the agent, including steering and drained
+  // queued messages. When absent, sort by create_time.
+  google.protobuf.Timestamp last_prompt_time = 34;
 }
 
 message DiscussionConfig {
@@ -612,6 +616,12 @@ enum TaskState {
 
 message ListTasksRequest {
   string session = 1;
+  // Only the tasks that run, have no end_time, or ended within the last 24
+  // hours by the node's clock. A client loading a node sets it, as a node
+  // that ran thousands of tasks lists megabytes of them, and asks for a
+  // session's tasks without it when it shows that session. Unset: every
+  // task, as before; nodes older than this field ignore it.
+  bool active_only = 2;
 }
 
 message ListTasksResponse {

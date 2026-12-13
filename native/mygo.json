@@ -1,0 +1,9 @@
+{
+  "name": "Trizano Native",
+  "slug": "trizano-native",
+  "identifier": "top.onemolchuan.code.native",
+  "version": "0.0.1",
+  "icon": "../desktop-go/icon.png",
+  "main": "./cmd/trizano-native",
+  "out": "build"
+}

@@ -64,7 +64,7 @@ flowchart LR
 | `thread list` | `--node`、`--parent <sessions/...>` | 列出未归档会话，可按节点或父会话过滤 |
 | `thread read <ref>` | `--messages`、`--from N`、`--to M` | 读取最新结果、待回答提示，或按 1-based 轮次范围读取历史消息 |
 | `thread wait <ref>` | `--timeout`（默认 `5m`） | 轮询（250ms）直到目标离开 `running` 或出现待回答提示 |
-| `thread send <ref>` | `--text`（或位置参数）、`--interrupt`、`--watch`、`--note` | 向子会话发送跟进消息，可选先中断当前轮次并挂载 watch |
+| `thread send <ref>` | `--text`（或位置参数）、`--steer` 或 `--interrupt`、`--watch`、`--note` | 向子会话发送跟进消息。子会话正在一轮中时，默认等这一轮结束才收到；`--steer` 插话，直接送进正在进行的这一轮（Claude、Codex 在下一步就会读到，其他智能体会先打断当前轮再收到）；`--interrupt` 先停掉当前轮再发。可选挂载 watch |
 | `thread answer <ref>` | `--item`（必填）、`--option`（缺省自动选主放行/提交项）、`--text`、`--answers-json` | 回应子会话的批准、计划或提问卡片 |
 | `thread cancel <ref>` | 无 | 中断目标会话当前运行中的轮次 |
 | `thread archive <ref>` | 无 | 归档**当前会话派生**且不在运行的子会话，释放空闲进程（并自动退订 watch） |

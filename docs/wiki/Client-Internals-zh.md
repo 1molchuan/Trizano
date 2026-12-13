@@ -2,11 +2,11 @@
 
 > 🌐 [English](Client-Internals.md) · **简体中文**
 
-本页介绍 Trizano 三个客户端（Web、Kotlin 安卓、桌面端）的技术栈、模块结构与关键实现细节，面向需要修改前端、移动端或桌面端外壳的开发者。事件同步的状态机见 [事件同步](Event-Sync-zh.md)，登录与票据机制见 [安全与授权](Security-zh.md)。
+本页介绍 Trizano 的客户端（Web、Kotlin 安卓、原生 MyGo 客户端及其桌面外壳）的技术栈、模块结构与关键实现细节，面向需要修改前端、移动端或桌面端外壳的开发者。事件同步的状态机见 [事件同步](Event-Sync-zh.md)，登录与票据机制见 [安全与授权](Security-zh.md)。
 
 ## Web 客户端（`web/`）
 
-Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页应用，fork 自 t3code `v0.0.22` 的设计原语并基于本仓库 Protobuf 契约重写了全部业务逻辑。
+Web 端是在浏览器里使用的单页应用（桌面端已不再内嵌它，窗口里是下面的原生客户端；Hub 在 `/` 提供的仍是它），fork 自 t3code `v0.0.22` 的设计原语并基于本仓库 Protobuf 契约重写了全部业务逻辑。
 
 ### 基线、许可与技术栈
 
@@ -27,7 +27,7 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 |---|---|
 | `web/src/rpc/` | Connect transport 与各服务客户端工厂（`client.ts`） |
 | `web/src/state/` | zustand 全局状态（`store.ts`）、事件同步（`sync.ts`、`timeline.ts`）、分屏树（`split.ts`）、工作台窗格（`panes.ts`）、审阅（`review.ts`）、浮层栈（`overlay.ts`）、认证（`auth.ts`） |
-| `web/src/lib/` | 桌面端 `/_desktop/*` 桥接（`desktop.ts`、`desktopAuth.ts`）、快捷键（`keybindings.ts`）、通知、设置、主题高亮（`highlight.ts`）、跨平台路径规范化（`paths.ts`）、前端构建更新检测（`webBuild.ts`） |
+| `web/src/lib/` | 旧桌面外壳的桥接（`desktop.ts`、`desktopAuth.ts`，原生桌面端不用它，网页整个删除前保留）、快捷键（`keybindings.ts`）、通知、设置、主题高亮（`highlight.ts`）、跨平台路径规范化（`paths.ts`）、前端构建更新检测（`webBuild.ts`） |
 | `web/src/components/ui/` | 保留自 t3code 的基础 UI 原语 |
 | `web/src/components/session/` | 会话主视图、时间线、Composer、审批卡、讨论室、分屏舞台（`SplitStage.tsx`） |
 | `web/src/components/panes/` | 右侧标签化工作台（终端、文件、Diff、后台任务、服务列表、托管浏览器与批注、侧栏对话） |
@@ -75,57 +75,80 @@ Web 端是所有桌面浏览体验与桌面端 WebView 共用的同一套单页�
 - 通过 `Lease` 引用计数管理生命周期：同一 `(nodeId, remotePort)` 可复用监听，全部预览页关闭释放最后一个 `Lease` 时停止监听并关闭连接，不依赖额外前台服务。
 - 每条接入的本地 TCP 连接独立通过 `Hub.dialPreviewSocket` 打开一条到 `/nodes/{node}/trizano.node.v1.PreviewService/Dial` 的 WebSocket，首帧发送 `DialRequest{open: {port, annotate: true}}`，随后双向转发 `data` 字节帧并传递 `close_write` 半关闭；隧道在尚未向本地 socket 写出数据前失败或异常关闭时，直接向 WebView 返回带中文错误原因的 `HTTP/1.1 502 Bad Gateway` 页面。
 
-## 桌面端（`desktop-go/`，MyGo）
+## 原生客户端与桌面端（`native/`、`desktop-go/`）
 
-桌面端基于 MyGo 构建：独立 Go 模块（`replace` 引用 `../server`），`CGO_ENABLED=0` 交叉编译，通过系统原生 WebView（macOS WKWebView、Windows WebView2、Linux WebKitGTK）运行同一份内嵌网页。
+桌面端不再用 WebView：界面由 MyGo 1.0 自己绘制，没有内嵌网页；同一份 Go 代码也编成浏览器里的 wasm 版，由 Hub 在 `/native/` 提供。涉及两个独立的 Go 模块，依赖方向是单向的：`desktop-go → native → server`。
 
 ```mermaid
 flowchart LR
-    WV["MyGo 窗口与 WebView (预载 secret)"]
-    P["本地代理 127.0.0.1:47801 (internal/proxy)"]
-    UI["内嵌 Web 资源 (server/hub/webui)"]
-    CTRL["/_desktop/* 控制 API (校验 secret)"]
-    SH["同进程 Standalone Hub (默认 47910)"]
-    LN["本机节点进程 (trizano-h3)"]
-    RH["远端入口组 (Hello 钉扎 / 250ms 竞速)"]
-    FWD["预览转发 127.0.0.1:port (internal/forward)"]
+    subgraph DG["desktop-go（外壳）"]
+        SHELL["cmd/trizano：窗口、托盘、通知、更新"]
+        STORE["internal/store：hubs.json + device_key.pem"]
+        SH["internal/standalone：进程内 hub（默认 47910）"]
+        FWD["internal/forward：127.0.0.1:端口 预览转发"]
+    end
+    subgraph NA["native（界面与连接层）"]
+        APP["app/*：各块界面"]
+        CLIENT["client：配对、Hello 钉扎、多入口"]
+        LIVE["live + state：模型与 Watch 同步"]
+    end
+    LN["本机节点（trizano-h3）"]
+    RH["远端入口组"]
 
-    WV -->|"校验 Host / Origin"| P
-    P --> UI
-    P --> CTRL
-    P -->|"/trizano.* 与 /nodes/* (注入票据)"| SH
-    P -->|"/trizano.* 与 /nodes/* (注入票据)"| RH
+    SHELL --> APP
+    APP --> LIVE --> CLIENT
+    CLIENT -->|"保管库"| STORE
+    CLIENT -->|"connect，票据"| SH
+    CLIENT -->|"connect，票据"| RH
     SH --> LN
-    CTRL -->|"/_desktop/forwards/*"| FWD
+    SHELL --> FWD
     FWD -->|"PreviewService.Dial WS"| SH
     FWD -->|"PreviewService.Dial WS"| RH
 ```
 
-### 数据目录与 47801 本地回环代理
+### `native/` 的布局
 
-- **数据目录（`internal/store/paths.go`）**：应用标识为保持向后兼容固定为 `top.onemolchuan.code.desktop`（早期版本创建的 `device_key.pem`、`hubs.json`、`standalone-hub/` 和 `standalone-node/` 可以直接沿用）：
-  - macOS：`~/Library/Application Support/top.onemolchuan.code.desktop`
-  - Windows：`%APPDATA%\top.onemolchuan.code.desktop`
-  - Linux：`$XDG_DATA_HOME/top.onemolchuan.code.desktop`（默认 `~/.local/share/top.onemolchuan.code.desktop`）
-- **本地服务与来源校验（`internal/proxy/proxy.go`）**：启动时优先绑定 `127.0.0.1:47801`（`desktop.PreferredProxyPort`，固定端口以便 WebView 按 origin 持久保存 `localStorage` 设置与布局），端口被占用时自动退回到 `127.0.0.1:0` 随机端口。最外层中间件 `requireWindow` 检查 `r.Host` 必须精确等于本服务监听地址，且若携带 `Origin` 头则必须唯一并等于本服务 origin，否则直接返回 403，阻断 DNS rebinding 与跨站访问。
-- **三项职责**：
-  1. **静态网页**：其余路径交由 `server/hub/webui.Handler()` 提供（打包时传 `-tags=embedweb`）。
-  2. **`/_desktop/*` 控制 API**：进程启动时生成 32 字节随机 hex 作为 secret（`cmd/trizano/main.go`），通过 `PreloadScript` 注入 `window.__TRIZANO_DESKTOP_INFO__`；每个 `/_desktop/*` 接口经 `requireSecret` 用 `subtle.ConstantTimeCompare` 校验请求头 `X-Trizano-Desktop-Secret`。Web 侧的封装位于 `web/src/lib/desktop.ts`，涵盖模式与 hub 管理、standalone 启停与自动审批、设备密钥公钥与签名、外部链接、角标、通知及权限、窗口聚焦、标题栏按钮主题、端口转发以及自动更新状态/开关/重启（`/_desktop/update*`）。
-  3. **上游反向代理（`internal/proxy/upstream.go`）**：将 `/trizano.*` 和 `/nodes/*`（包括 HTTP 与 WebSocket）转发给当前活跃 hub，剥离页面侧 `Cookie`/`Authorization` 并注入保存的 `Authorization: Bearer <token>`，将 `Origin` 重写为目标入口的 origin；响应头里的 `Set-Cookie` 与 `X-Trizano-Token` 会被剥离（后者用于静默续期落盘，不暴露给页面）。
+| 目录 | 职责 |
+|---|---|
+| `native/state/` | 模型契约：信号、`Actions`、`Scope`；写界面前先读它的包注释 |
+| `native/live/` | 与 hub 同步（对应 `web/src/state/sync.ts`、`timeline.ts`，三份实现要一起改） |
+| `native/client/` | 配对与登录：桌面用设备密钥，浏览器用 cookie 加 passkey；桌面上的多入口故障切换和 `Hello` 钉扎 |
+| `native/app/` | 一块界面一个包；颜色、尺寸、图标只从 `app/theme`、`app/icon` 取 |
+| `native/desktop/` | 桌面程序共用的部分：窗口视图、托盘数据、通知点击解析、mermaid 子进程（只在桌面构建） |
+| `native/fixture/`、`native/cmd/shot/` | 示例数据与无显示器截图 |
+| `native/web/` | 浏览器版的外壳与构建脚本（`build.sh`、`prepare-embeds.sh`） |
 
-### Standalone 与 Remote 双模式
+所有包都要能编本机、`GOOS=windows`、`GOOS=js GOARCH=wasm` 三处；桌面独有的代码放进 `//go:build !js` 文件，正式代码里不要出现 `http.Client`（会让 wasm 多约 5 MB）。检查：`cd native && go vet ./... && GOOS=windows go vet ./... && GOOS=js GOARCH=wasm go vet ./... && go test ./...`。MyGo 在 Linux 上要 GTK 4.14，老一点的开发机开不了窗口，看效果用 `go run ./cmd/shot -o out.png -open mac-mini/s1` 截图。
 
-- **Standalone 模式（`internal/standalone/standalone.go`）**：直接在桌面进程内调用 `hub.New` 启动 HTTP/h2c 服务，无需额外的 `trizano-carbon` sidecar 二进制；数据放在 `<dataDir>/standalone-hub/`，本机节点数据放在 `<dataDir>/standalone-node/`。
-  - 默认监听 `127.0.0.1:47910`（`store.DefaultStandalonePort`），端口冲突时向上顺延探测最多 25 个端口；开启局域网访问（`listenAll = true`）后改为监听 `0.0.0.0:<port>`。
-  - 启动前检查 `standalone-hub/hub.lock` 与 `hub.pid`，发现遗留锁时按 PID 终止旧进程并等待锁释放。
-  - `AutoApprove` 直接经内存中的 `handlerTransport` 调用 `h.AdminHandler()` 的 `DecidePairing`，无需拉起子进程。
-  - 安装包通过 `desktop-go/scripts/stage-resources.sh` 只附带本机 `trizano-h3`（`resources/<os>-<arch>/`）和 6 个目标平台的 `resources/dist/trizano-h3_<os>_<arch>[.exe]`（供本机 hub 安装远端 SSH/WSL/Windows 节点）。拉起本机节点前，`internal/standalone` 先按构建号把内嵌 `trizano-h3` 复制到 `<dataDir>/standalone-node/bin/<build>/trizano-h3[.exe]`（同构建直接复用，旧构建由节点守护进程的 `pruneBuilds` 自动回收），避免 Windows 下节点后台常驻占用安装目录导致桌面端自更新失败。切到 remote 模式调 `/_desktop/standalone/stop` 时会先停 hub 再通过 `node.Stop` 停掉本机节点；仅退出桌面应用时只停 hub。
-- **Remote 模式**：连接外部已有 hub（支持在 `hubs.json` 保存多个 hub 组，每组包含用户填写的地址和 `ListEntries` 同步到的名册入口）。首次向远端入口发送票据前通过 `Hello` 校验并钉扎公钥（时钟偏差 ≤ 5 分钟）；多入口首次建连或故障恢复时以 250 ms 错峰竞速 `raceHello`；代理还会在 `EventService/Watch` 响应流上挂载 `rosterTap`，收到 `RosterChanged` 时后台刷新入口列表。
+### 数据目录
+
+应用标识沿用 `top.onemolchuan.code.desktop`，已有的 `device_key.pem`、`hubs.json`、`standalone-hub/`、`standalone-node/`、`window-state.json`、`updater.json` 升级后继续可用（`internal/store/paths.go`）：
+
+- macOS：`~/Library/Application Support/top.onemolchuan.code.desktop`
+- Windows：`%APPDATA%\top.onemolchuan.code.desktop`
+- Linux：`$XDG_DATA_HOME/top.onemolchuan.code.desktop`（默认 `~/.local/share/top.onemolchuan.code.desktop`）
+
+界面偏好（原生界面的设备设置）存在同一目录的 `storage.json`。WebView 版把偏好放在 WebView 的 `localStorage` 里，原生界面读不了，所以从 WebView 版升级后它们回到默认值；登录、配对、已存的 Hub、单机模式的数据和窗口位置都保留，通知方式从 `hubs.json` 带过来一次。
+
+现在没有本地代理了：窗口和外壳在同一个进程里，界面直接用 Connect 客户端连 hub，`127.0.0.1:47801` 的服务、`/_desktop/*` 控制接口和每次启动的 secret 都已删除。
+
+### Standalone 与 Remote 模式
+
+- **Standalone 模式（`internal/standalone/standalone.go`）**：不需要单独的 `trizano-carbon` 附带程序，直接用 `hub.New` 在进程内起 HTTP/h2c hub。这个 hub 用 `embedweb` 构建，同时内嵌网页（`/`）和原生的浏览器版（`/native/`，wasm 只存压缩过的），做法与 `make hub-release` 一致。hub 数据在 `<dataDir>/standalone-hub/`，本机节点数据在 `<dataDir>/standalone-node/`。
+  - 默认监听 `127.0.0.1:47910`（`store.DefaultStandalonePort`），端口冲突时最多向上顺延探测 25 个；开启局域网访问（`listenAll = true`）则绑定 `0.0.0.0:<port>`。
+  - 启动前检查 `standalone-hub/hub.lock` 和 `hub.pid`，按 PID 结束残留进程并等待锁释放。
+  - `AutoApprove` 经内存里的 `handlerTransport` 调用 `h.AdminHandler()` 的 `DecidePairing`，不拉起子进程。
+  - 安装包经 `desktop-go/scripts/stage-resources.sh` 只附带本机 `trizano-h3`（`resources/<os>-<arch>/`）和 6 个目标平台的 `resources/dist/trizano-h3_<os>_<arch>[.exe]`（供本机 hub 安装远端 SSH/WSL/Windows 节点）。拉起本机节点前，`internal/standalone` 先按构建号把内嵌 `trizano-h3` 复制到 `<dataDir>/standalone-node/bin/<build>/trizano-h3[.exe]`（同构建直接复用，旧构建由节点守护进程的 `pruneBuilds` 自动回收），避免 Windows 下节点后台常驻占用安装目录导致自更新失败。切到远程 hub 时先连上新的，成功后才停 hub 并经 `node.Stop` 停掉本机节点；仅退出桌面应用时只停 hub。
+- **Remote 模式**：连接外部 hub（`hubs.json` 保存多个 hub 组，每组有用户填的地址和经 `ListEntries` 同步的名册入口）。`native/client` 在发出任何票据前先做 `Hello` 验证与公钥钉扎（时钟偏差 ≤ 5 分钟），首次连接或故障切换时按 250 ms 错开多入口竞速，Watch 流里收到 `RosterChanged` 时刷新入口列表；续期换发的票据写回保管库。
 
 ### 原生外壳与预览转发
 
-- **单实例、按需窗口与托盘（`cmd/trizano/main.go`、`reaper.go`、`tray.go`）**：通过 `mygo.App.RequestSingleInstanceLock()` 保证单实例，二次启动触发 `OnSecondInstance` 唤起窗口；注册 `OnWindowAllClosed` 保证无窗口时继续常驻托盘。点击关闭按钮先 `Hide()` 到托盘，隐藏满 3 分钟且网页未通过 `/_desktop/dirty` 报告未保存编辑器改动时销毁 WebView 窗口以释放渲染/GPU 内存；点击托盘、动态列出的「等你处理」会话或系统通知时按需重建窗口（`StateKey` 恢复位置大小）并直达目标会话路由。真正退出时依次停止观察器、所有预览转发、standalone hub 与本地代理。
-- **自动更新（`cmd/trizano/updater.go`、`desktop-go/mygo.json`）**：接入 MyGo `plugins/updater`（沿用内置 `zh-Hans` 窗口文案、默认开启后台自动检查、以 `updates.publicKey` 做 Ed25519 签名校验、更新说明取自根目录 `CHANGELOG.md`），并在 macOS 应用菜单与托盘菜单提供检查与重启入口；同时通过 `GET /_desktop/update`、`POST /_desktop/update/check`、`POST /_desktop/update/settings` 与 `POST /_desktop/update/relaunch` 驱动 Web 设置 → 关于里的「桌面应用」区块。本机独立模式下若本机节点仍有运行中轮次，触发重启前会弹出确认（「仍要重启」「等任务结束后重启」「取消」），本机任务在后台继续执行，界面短暂重连；连远程 hub 时不提示直接重启。
-- **系统通知与角标（`internal/notify/`、`cmd/trizano/hooks.go`、`notify_darwin.go`、`notify_other.go`）**：Go 外壳是桌面端系统通知、提示音与角标的唯一 owner——复用本地代理的上游路由跑一条轻量 `EventService.Watch`（按需在 `attention` 跳变时查一次 `GetSessionView(lastTurns=1)` 取待处理提示标题），网页通过 `/_desktop/notify/settings` 同步通知偏好并仅保留前台应用内提示；提示音由系统通知自带声音发出，点击通知经 `OnNotificationClick` 唤起/重建窗口并直达会话。macOS 通过 `purego/objc` 直接调用 `UNUserNotificationCenter` 查询和申请通知权限，Windows 与 Linux 直接返回 `granted`。
-- **预览端口转发（`internal/forward/forward.go`、`/_desktop/forwards/*`）**：`GET /_desktop/forwards`、`POST /_desktop/forwards/start`、`POST /_desktop/forwards/stop` 管理本地 `127.0.0.1:<port>` TCP 监听（同号端口、冲突返回 409 不换随机端口），每条连接经代理拨通当前 hub 的 `PreviewService.Dial` WebSocket，直接使用 `server/gen` 的 `nodev1.DialRequest`/`DialResponse` 编解码（首帧 `annotate = true`，完整支持 `close_write` 半关闭与中文 502 错误页）。
-- **自定义标题栏**：macOS 使用 `mygo.TitleBarHiddenInset`，Windows/Linux 使用 `mygo.TitleBarHidden`（`TitleBarHeight: 36`）。预载脚本向页面注入 CSS 把 `[data-drag-region]` 设为 `--app-region: drag`、交互元素设为 `no-drag`（因此 `/_desktop/drag` 在 MyGo 下仅返回 200）；网页用 `--mygo-titlebar-inset-left/right` 给贴边顶栏留白，并调用 `/_desktop/window-theme` 经 `win.SetWindowButtonsTheme` 让系统窗口按钮跟随应用深浅色。
+- **单实例、托盘与窗口（`cmd/trizano/main.go`、`tray.go`）**：`mygo.App.RequestSingleInstanceLock()` 保证单实例，`OnWindowAllClosed` 让进程在无窗口时常驻托盘。关窗口只隐藏（界面的数据模型和事件流跟着窗口走，销毁就断流）；没有托盘时（如 GNOME 没装 AppIndicator 扩展）同样只隐藏，再次启动程序把它唤回来。编辑器里有未保存的改动时，退出会先确认，关窗口不问。终端可以在自己的窗口里打开，它和主窗口共用同一份模型，不另开一条事件流。托盘菜单直接读界面的模型，列出最多 5 条「等你处理」的会话，并显示计数和应用角标。
+- **通知与角标（`app/notify`）**：系统通知、提示音和角标由界面自己发，规则与网页 `lib/notifications.ts` 一致。点通知跳到会话经外壳登记的全局回调（macOS 在应用没运行时点通知会把应用拉起来，只有这个回调收得到）。macOS 经 `purego/objc` 直接查询和申请 `UNUserNotificationCenter` 权限（`cmd/trizano/notify_darwin.go`），经 `notify.SystemPermission` 注入界面；Windows 和 Linux 恒为已授权。
+- **自动更新（`cmd/trizano/updater.go`、`desktop-go/mygo.json`）**：MyGo 的 `plugins/updater`（用 `updates.publicKey` 做 Ed25519 签名校验，更新说明取自 `CHANGELOG.md`）。本机节点上还有任务在跑时重启更新，会问立即重启、等任务结束后重启还是取消；包管理器装的（deb/rpm）不自更新。
+- **预览端口转发（`internal/forward/forward.go`）**：监听同号 `127.0.0.1:<port>`（被占用就报错，不换随机端口），每条连接用 `client.Hub.DialWS` 经当前入口拨通 `PreviewService.Dial` WebSocket，帧用 `server/gen` 的 `nodev1.DialRequest`/`DialResponse`（`annotate = true`、完整的 `close_write` 半关闭、HTTP 502 错误页）。浏览器面板经 `browserpane.UseForwarder` 使用它。
+- **自绘标题栏**：`app/titlebar` 给出系统窗口按钮占了哪一侧（`c.TitleBar()`）和哪些区域可以拖动窗口（`Element.DragWindow()`）；只有贴着窗口上沿的头部拖动，只有在窗口角上的头部给按钮让位。Windows 的窗口按钮随明暗主题变化（`theme.BindWindowButtons`）。
+
+### 打包
+
+`make desktop-go` 先跑 `make native-web`（两个网页端放进 `server/hub/webui/dist`），再调 `desktop-go/scripts/build.sh`：放好 mermaid 和 Word 预览的库（`native/web/prepare-embeds.sh`，从 `web/node_modules` 复制）、组装六个平台的 `trizano-h3`、调 `mygo build`（v1.0.0-beta.6）。Windows 安装包经 `scripts/nsis/makensis` 补丁后编译，MyGo 升级改了被补丁的脚本时构建会直接失败。运行要求：macOS 13、Windows 10，Linux 需要 GTK 4.14（Debian 13 / Ubuntu 24.04 起），Linux 托盘走 D-Bus，不再依赖 appindicator。详情和仍只能在真机上验证的项见 [docs/desktop-go.md](https://github.com/1molchuan/Trizano/blob/main/docs/desktop-go.md)。

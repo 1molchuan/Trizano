@@ -4,13 +4,6 @@ package main
 
 import "runtime"
 
-func desktopPlatform() string {
-	if runtime.GOOS == "windows" {
-		return "windows"
-	}
-	return "linux"
-}
-
 func detectDeviceNames() (string, string) {
 	host := rawHostname()
 	if runtime.GOOS == "windows" {
