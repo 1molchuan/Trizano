@@ -214,14 +214,30 @@ func (r *Reviews) Settle(scope state.Scope, node, workspace string, reject bool,
 		res, err := c.AcceptFiles(ctx, &nodev1.AcceptFilesRequest{Workspace: workspace})
 		rv = res.GetReview()
 		return err
-	}, func(err error) {
-		if err != nil {
-			r.m.Report(fmt.Errorf("%s：%w", title, err))
-		} else {
-			r.Put(node, workspace, rv)
-		}
-		done(err == nil)
-	})
+	}, func(err error) { r.answered(title, node, workspace, rv, err, done) })
+}
+
+// Reset takes the workspace's baseline anew from the disk as it is, so that
+// nothing awaits review (the review view's 重建基线, after HEAD moved), and
+// tells done whether it did; a failure goes to App.Report.
+func (r *Reviews) Reset(scope state.Scope, node, workspace string, done func(ok bool)) {
+	var rv *nodev1.Review
+	scope.Do(func(ctx context.Context) error {
+		res, err := r.act.Node(node).Review.ResetReview(ctx, &nodev1.ResetReviewRequest{Workspace: workspace})
+		rv = res.GetReview()
+		return err
+	}, func(err error) { r.answered("重建基线失败", node, workspace, rv, err, done) })
+}
+
+// answered takes the review a call of the whole workspace answered with, or
+// reports its failure under title.
+func (r *Reviews) answered(title, node, workspace string, rv *nodev1.Review, err error, done func(ok bool)) {
+	if err != nil {
+		r.m.Report(fmt.Errorf("%s：%w", title, err))
+	} else {
+		r.Put(node, workspace, rv)
+	}
+	done(err == nil)
 }
 
 func (r *Reviews) onEvent(node string, ev *nodev1.Event) {

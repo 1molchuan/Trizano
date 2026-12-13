@@ -38,6 +38,9 @@ type disk struct {
 	bases     map[fileKey]baseline
 	revs      map[[2]string]uint64
 	encodings map[fileKey]*encoded
+	// drifted are the workspaces whose baseline was taken at a commit that
+	// is no longer HEAD.
+	drifted map[[2]string]bool
 	// ops is the state of renaming, moving, copying and deleting (fileops.go).
 	ops *fileOps
 	// search is the state of the streamed content search (search.go).
@@ -163,7 +166,11 @@ func newDisk() disk {
 			ws("logs/huge.log"): strings.Repeat("2026-12-08T10:00:00Z info a line of the log, again and again\n", readLimit/60+100),
 		},
 		bases: map[fileKey]baseline{ws("src/server.go"): {serverBase, true}, ws("src/feature.go"): {}},
-		revs:  map[[2]string]uint64{}, encodings: map[fileKey]*encoded{}, ops: &fileOps{}, search: &searchStream{}, asked: &fileLog{},
+		revs:  map[[2]string]uint64{},
+		// The workspace notes was checked out at another branch since its
+		// baseline, and nobody changed a file.
+		drifted:   map[[2]string]bool{{"mac-mini", "workspaces/notes"}: true},
+		encodings: map[fileKey]*encoded{}, ops: &fileOps{}, search: &searchStream{}, asked: &fileLog{},
 	}
 	for p, f := range encodedFiles {
 		d.texts[ws(p)], d.encodings[ws(p)] = f.text, &f.encoded
@@ -323,7 +330,8 @@ type review struct {
 
 func (r review) review(workspace string) *nodev1.Review {
 	d := r.a.disk
-	rv := &nodev1.Review{Workspace: workspace, Rev: d.revs[[2]string{r.n.ID, workspace}], Availability: nodev1.ReviewAvailability_REVIEW_AVAILABILITY_AVAILABLE}
+	ws := [2]string{r.n.ID, workspace}
+	rv := &nodev1.Review{Workspace: workspace, Rev: d.revs[ws], Availability: nodev1.ReviewAvailability_REVIEW_AVAILABILITY_AVAILABLE, HeadDrifted: d.drifted[ws]}
 	for k, b := range d.bases {
 		text, ok := d.texts[k]
 		if k.node != r.n.ID || k.workspace != workspace || ok == b.exists && text == b.text {
@@ -437,4 +445,18 @@ func (r review) SetReviewBase(_ context.Context, req *nodev1.SetReviewBaseReques
 	}
 	r.a.disk.changed(k)
 	return &nodev1.SetReviewBaseResponse{Review: r.review(req.GetWorkspace()), BaseSha256: shaOf(req.GetBaseText())}, nil
+}
+
+// ResetReview takes the baseline anew from the disk: nothing awaits review,
+// and HEAD is where the baseline was taken.
+func (r review) ResetReview(_ context.Context, req *nodev1.ResetReviewRequest) (*nodev1.ResetReviewResponse, error) {
+	d := r.a.disk
+	for k := range d.bases {
+		if k.node == r.n.ID && k.workspace == req.GetWorkspace() {
+			delete(d.bases, k)
+		}
+	}
+	delete(d.drifted, [2]string{r.n.ID, req.GetWorkspace()})
+	d.changed(fileKey{r.n.ID, req.GetWorkspace(), ""})
+	return &nodev1.ResetReviewResponse{Review: r.review(req.GetWorkspace())}, nil
 }
