@@ -109,6 +109,24 @@ Click **IDE ↗** (「IDE ↗」) in the top-right Session header to switch to a
 - Docked agent conversation pane on the right so you can steer the agent while reading code;
 - Layout and editor preferences are editable via the settings dialog or directly in JSON via **Open settings.json** (「打开 settings.json」) (or the command palette).
 
+#### Send code to an agent in the native IDE
+
+Select code and press `⌘/Ctrl+L` to quote it, or choose **Annotate and add to chat** (「批注并加入对话」) to include a note. In a review diff, quote lines from either side. In **Problems**, choose **Quote diagnostic and request a fix** (「引用诊断并请求修复」) to include the diagnostic, location and document version.
+
+Hover over a quote above the composer to read the original text. Click its filename to return to the source. You can edit the note, remove the quote or move it to another session in the same workspace. In an existing session, you can also move it to the side chat. When sending across worktrees, check the source and execution directories shown above the composer. Quotes capture the selection, including unsaved edits. File tools read from disk. If a quote is marked stale, check the source and select it again as needed.
+
+Quotes travel with the first message too. If the session opens but its first turn fails, check the timeline and the draft saved in that session. If the creation result is unknown, check recent conversations before retrying. During a turn, you can queue a message or steer the agent. The composer shows when the driver accepts a steer. The model may still be processing earlier input. For agents that need to stop first, the status shows when the resend is waiting, starts or fails.
+
+#### Review changes in the native IDE
+
+Open the IDE from a session to see its execution directory at the top of the agent panel. The main checkout and each worktree have independent tabs, unsaved edits and review lists. With an older node, choose **Return to session to preview worktree files** (「返回会话，只读查看工作树文件」) for read-only access.
+
+**Pending Review** has three tabs.
+
+- **Directory** (「目录」) compares the current files on disk with the review baseline. Accept or reject changes here. If HEAD has moved, choose **Rebuild baseline** (「重建基线」) and confirm to use the current files as the new baseline. This clears the directory’s pending list and removes the option to restore the old baseline by rejecting changes.
+- **Turn tools** (「本轮工具」) lists files reported by tools in the session’s latest turn. Open a file or use **Quote for follow-up** (「引用追问」) to add its location to the composer.
+- **Turn history** (「轮次历史」) lets you pick a turn and a file to see a read-only diff between its start and end checkpoints. This interval can include manual edits and writes by concurrent tasks. The view flags later changes and explains when a turn is still running or a checkpoint is missing.
+
 #### Search and colors in the native IDE
 
 Press `⌘/Ctrl+P` to find a file by name, then click or press Enter to open it. In Search, click a matching line to select the text in the editor. Choose **Search workspace symbols** (「搜索工作区符号」) or press `⌘/Ctrl+T` on desktop to find classes, methods and fields. The outline under Explorer groups members by class. If the Java outline reports a missing jdtls, click its status for setup instructions and check the JDK requirement for that release on the node. You can also carry the symbol name into text search to find references.
