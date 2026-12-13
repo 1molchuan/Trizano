@@ -9,6 +9,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/annotations"
+	"github.com/1molchuan/trizano/native/app/composer"
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/format"
 	"github.com/1molchuan/trizano/native/app/icon"
@@ -343,7 +345,7 @@ func (b *bench) panelTabs() {
 // entry is a row of the problems: a file's, or one of its problems.
 type entry struct {
 	path    string
-	problem int // index in the problems, -1 for the file's row
+	problem lsp.Problem
 	count   int // the file's problems
 }
 
@@ -359,11 +361,11 @@ func (b *bench) problemsView() {
 		for i, p := range ps {
 			if i == 0 || ps[i-1].Path != p.Path {
 				head = len(out)
-				out = append(out, entry{path: p.Path, problem: -1})
+				out = append(out, entry{path: p.Path})
 			}
 			out[head].count++
 			if !folded.Get()[p.Path] {
-				out = append(out, entry{path: p.Path, problem: i})
+				out = append(out, entry{path: p.Path, problem: p})
 			}
 		}
 		return out
@@ -371,12 +373,12 @@ func (b *bench) problemsView() {
 	ui.Show(func() bool { return len(problems.Get()) == 0 }, func() {
 		ui.Text("工作区里没有发现问题。").Style(problemNone)
 	}, func() {
-		ui.List(entries, func(e entry) string { return e.path + "#" + strconv.Itoa(e.problem) }, func(e entry, _ ui.ListRow) {
-			if e.problem < 0 {
+		ui.List(entries, func(e entry) entry { return e }, func(e entry, _ ui.ListRow) {
+			if e.problem.Diagnostic == nil {
 				b.problemFileRow(e, folded)
 				return
 			}
-			b.problemRow(problems.Peek()[e.problem])
+			b.problemRow(e.problem)
 		}).Label("问题").EstimatedRowHeight(22).Style(s.Grow(1), s.MinHeight(0), s.Padding(2, 0))
 	})
 }
@@ -408,31 +410,72 @@ func (b *bench) problemFileRow(e entry, folded *ui.Signal[map[string]bool]) {
 	})
 }
 
-// severityIcons are how the problems show their severity.
-var severityIcons = map[nodev1.DiagnosticSeverity]struct {
+// problemSeverities are how the problems show their severity.
+var problemSeverities = map[nodev1.DiagnosticSeverity]struct {
+	name  string
 	icon  *ui.SVG
 	color s.Color
 }{
-	nodev1.DiagnosticSeverity_DIAGNOSTIC_SEVERITY_WARNING:     {icon.TriangleAlert, theme.WarningForeground},
-	nodev1.DiagnosticSeverity_DIAGNOSTIC_SEVERITY_INFORMATION: {icon.Info, theme.InfoForeground},
-	nodev1.DiagnosticSeverity_DIAGNOSTIC_SEVERITY_HINT:        {icon.Info, s.Palette.TextMuted},
+	nodev1.DiagnosticSeverity_DIAGNOSTIC_SEVERITY_WARNING:     {"警告", icon.TriangleAlert, theme.WarningForeground},
+	nodev1.DiagnosticSeverity_DIAGNOSTIC_SEVERITY_INFORMATION: {"信息", icon.Info, theme.InfoForeground},
+	nodev1.DiagnosticSeverity_DIAGNOSTIC_SEVERITY_HINT:        {"提示", icon.Info, s.Palette.TextMuted},
 }
 
 // problemRow is a problem: its severity, message and source, and where.
 func (b *bench) problemRow(p lsp.Problem) {
-	sev, ok := severityIcons[p.GetSeverity()]
+	sev, ok := problemSeverities[p.GetSeverity()]
 	if !ok {
-		sev.icon, sev.color = icon.CircleX, theme.DestructiveForeground
+		sev.name, sev.icon, sev.color = "错误", icon.CircleX, theme.DestructiveForeground
 	}
 	start := p.GetRange().GetStart()
 	where := fmt.Sprintf("[行 %d，列 %d]", start.GetLine()+1, start.GetCharacter()+1)
 	message, _, _ := strings.Cut(p.GetMessage(), "\n")
-	ui.Row().Role(ui.RoleButton).Label(p.Path + " " + message).Style(problemLine).OnClick(func() { b.goTo(b.placeOf(p)) }).Children(func() {
-		icon.Of(sev.icon, 13).Style(s.TextColor(sev.color))
-		ui.Text(message).Style(oneLine)
-		ui.Text(editor.SourceOf(p.Diagnostic)).Style(muted, s.NoShrink(true))
-		ui.Text(where).Style(muted, s.NoShrink(true), s.FontFeatures("tnum"))
+	ui.Row().Style(row).Children(func() {
+		ui.Row().Role(ui.RoleButton).Label(p.Path+" "+message).Style(problemLine, s.Grow(1), s.MinWidth(0)).OnClick(func() { b.goTo(b.placeOf(p)) }).Children(func() {
+			icon.Of(sev.icon, 13).Style(s.TextColor(sev.color))
+			ui.Text(message).Style(oneLine)
+			ui.Text(editor.SourceOf(p.Diagnostic)).Style(muted, s.NoShrink(true))
+			ui.Text(where).Style(muted, s.NoShrink(true), s.FontFeatures("tnum"))
+		})
+		iconButton(icon.MessageSquareQuote, "引用诊断并请求修复", 22, 14).OnClick(func() { b.quoteProblem(p, sev.name) })
 	})
+}
+
+func (b *bench) quoteProblem(p lsp.Problem, severity string) {
+	start, end := p.GetRange().GetStart(), p.GetRange().GetEnd()
+	loc := &annotations.Location{
+		Node: b.node, Workspace: b.wsName, Root: b.ws.Peek().GetPath(), Path: p.Path,
+		StartLine: int(start.GetLine()) + 1, EndLine: int(end.GetLine()) + 1,
+		Version: uint64(p.Version), BaseSHA: p.Sha256,
+	}
+	models := editor.For(b.m)
+	text, known := models.Text(b.wsKey, p.Path)
+	prefix := "diagnostic:"
+	note := "请修复这条诊断。"
+	if known && lsp.Sha(text) != p.Sha256 {
+		prefix += "stale:"
+		note = "诊断已过期，请根据当前文件核实后修复。"
+		toast.Show(b.c, toast.Toast{Title: "诊断已过期", Description: "文件内容已变化，已引用原诊断。", Tone: toast.Warning})
+		text, known = b.ls.ProblemText(p)
+	} else {
+		loc.Dirty = models.Dirty(b.wsKey, p.Path)
+	}
+	// Only the diagnosed text can translate LSP byte offsets to UTF-16.
+	if known {
+		loc.StartColumn = editor.ColumnOf(text, loc.StartLine, int(start.GetCharacter()))
+		loc.EndColumn = editor.ColumnOf(text, loc.EndLine, int(end.GetCharacter()))
+	}
+	at := fmt.Sprintf("%s:%d:%d-%d:%d", p.Path, loc.StartLine, start.GetCharacter()+1, loc.EndLine, end.GetCharacter()+1)
+	version := ""
+	if p.Version != 0 {
+		version = fmt.Sprintf("文档版本 %d，", p.Version)
+	}
+	quote := fmt.Sprintf("%s · %s %s\n%s\n%s（UTF-8 字节列）\n%sSHA-256 %s",
+		severity, p.Server, editor.SourceOf(p.Diagnostic), p.GetMessage(), at, version, p.Sha256)
+	scope := b.at.Get()
+	annotations.Add(scope, prefix+p.Server+":"+at, quote, note, loc)
+	b.lay.Aux.Set(true)
+	b.c.Post(func() { composer.FocusInput(scope) })
 }
 
 // languageCommands are the commands of the language service: to the
