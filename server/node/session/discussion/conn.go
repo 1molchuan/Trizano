@@ -236,7 +236,7 @@ type activeRun struct {
 	pendingSpeakers     []*nodev1.DiscussionParticipant
 	active              map[string]*activeSpeaker // keyed by child session name
 	roundEntries        []entrySnap
-	pendingSteers       []string
+	pendingSteers       []driver.Input
 	usage               driver.Usage
 	failedInit          map[string]bool
 	inFinale            bool
@@ -1031,7 +1031,7 @@ func (c *Conn) snapshotScriptState() scriptStateSnap {
 		maxRounds:    run.effectiveMaxRounds,
 		maxWallSec:   int(run.maxWall.Seconds()),
 		maxCostUSD:   run.maxCostUSD,
-		steers:       slices.Clone(run.pendingSteers),
+		steers:       run.steerTexts(),
 		roomDir:      c.cfg.RoomDir,
 		human:        c.cfg.HumanCheckpoints,
 	}
@@ -1206,8 +1206,7 @@ func (c *Conn) dispatchSpeakerBatch(req askRequest, batch []*nodev1.DiscussionPa
 	// Freeze the visible entry watermark BEFORE dispatching so parallel speakers
 	// in this batch cannot see each other's responses.
 	dispatchMaxSeq := c.entrySeq
-	steers := run.pendingSteers
-	run.pendingSteers = nil
+	steers := run.steerTexts()
 
 	var cursorChanged bool
 	var sendAttachments []driver.Attachment
@@ -1263,6 +1262,7 @@ func (c *Conn) dispatchSpeakerBatch(req askRequest, batch []*nodev1.DiscussionPa
 			c.emitNotice(nodev1.NoticeLevel_NOTICE_LEVEL_WARNING, fmt.Sprintf("向 %s 派发失败：%v", p.Name, err))
 			continue
 		}
+		run.pendingSteers = nil
 		watchID, werr := c.backend.Watch(c.ctx, p.NodeId, p.Session, c.roomSession, turnSeq, fmt.Sprintf("discussion:%s:%s", p.Id, run.stageName))
 		if werr != nil {
 			if ierr := c.backend.Interrupt(c.ctx, p.NodeId, p.Session); ierr != nil {
@@ -1780,8 +1780,16 @@ func (c *Conn) recordEntry(sp *activeSpeaker, rawText string, durMs int64) entry
 	return c.recordToSnap(rec)
 }
 
+func (r *activeRun) steerTexts() []string {
+	texts := make([]string, len(r.pendingSteers))
+	for i, in := range r.pendingSteers {
+		texts[i] = in.Text
+	}
+	return texts
+}
+
 func (c *Conn) handleSteer(in driver.Input) error {
-	if c.run == nil {
+	if c.run == nil || len(in.Attachments) > 0 {
 		return driver.ErrSteerQueue
 	}
 	if isSummarizeCommand(in.Text) {
@@ -1808,7 +1816,8 @@ func (c *Conn) handleSteer(in driver.Input) error {
 	if len(c.run.pendingSpeakers) == 0 && c.run.effectiveMaxRounds > 0 && c.run.totalRounds >= c.run.effectiveMaxRounds {
 		return driver.ErrSteerQueue
 	}
-	c.run.pendingSteers = append(c.run.pendingSteers, s)
+	in.Text = s
+	c.run.pendingSteers = append(c.run.pendingSteers, in)
 	return nil
 }
 
@@ -1909,8 +1918,8 @@ func (c *Conn) finishRun(err error) {
 	if c.run != nil {
 		usage = c.run.usage
 		stopReason = c.run.stopReason
-		if !c.run.interrupted && len(c.run.pendingSteers) > 0 {
-			unconsumed = c.run.pendingSteers
+		for _, steer := range c.run.pendingSteers {
+			unconsumed = append(unconsumed, steer.ID)
 		}
 		tree = c.run.tree
 	}
