@@ -14,6 +14,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/layout"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/timeline"
 	"github.com/1molchuan/trizano/native/state"
 )
 
@@ -41,6 +42,8 @@ var (
 	small = s.Of(s.Width(20), s.Height(20), s.NoShrink(true), s.Radius(theme.RadiusSM), s.TextColor(s.Palette.TextMuted), s.Cursor(s.CursorPointer),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
 	turned = s.Rotate(180)
+	// A quote's note, after its words in the list.
+	note = s.Of(s.MinWidth(0), s.Padding(0, 6), s.Radius(theme.RadiusSM), s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.TextMuted))
 )
 
 // pulsing is animate-pulse, which the stop button does while it stops.
@@ -74,6 +77,7 @@ func (k *chat) compose(prompts *composer.Prompts, focus *bool) {
 	// instead of sending.
 	takes := func() bool { return prompts != nil && prompts.TakesSubmit() }
 	ui.Column().Style(foot).Children(func() {
+		k.where()
 		ui.Show(func() bool { return len(qs.Get()) > 0 }, k.chips)
 		ui.Show(pending, func() {
 			ui.Box().Style(panel).Children(prompts.Panel)
@@ -170,20 +174,29 @@ func (k *chat) chips() {
 	scope := k.p.Scope
 	qs := annotations.Of(k.dscope)
 	open := ui.NewSignal(false)
-	jump := func(item string) {
+	jump := func(q *annotations.Annotation) {
 		// A pane over the conversation steps aside so the jump shows.
 		if k.ps.View(scope).Mode != layout.ModeColumns {
 			k.ps.SetAway(scope, true)
 		}
-		k.ps.ShowInTimeline(scope, item)
+		timeline.Reveal(k.ps, scope, k.p.WsKey(), q)
 	}
 	ui.Column().Style(s.Gap(4), s.Margin(0, 0, 6, 0)).Children(func() {
 		ui.Show(open, func() {
 			ui.ScrollView().Style(listed).Label("已选文本片段").Children(func() {
 				ui.Column().Style(s.Gap(2)).Children(func() {
 					ui.For(qs, func(q *annotations.Annotation) string { return q.ID }, func(q *annotations.Annotation) {
+						label, tip := timeline.Named(q, 80), q.Quote
+						if q.Note != "" {
+							tip += "\n批注：" + q.Note
+						}
 						ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-							ui.Button("").Label(annotations.Excerpt(q.Quote, 80)).Tooltip(q.Quote).Style(excerpt).OnClick(func() { jump(q.ItemID) }).Children(func() { ui.Text(annotations.Excerpt(q.Quote, 80)) })
+							ui.Button("").Label(label).Tooltip(tip).Style(excerpt).OnClick(func() { jump(q) }).Children(func() {
+								ui.Text(label)
+								if q.Note != "" {
+									ui.Text(q.Note).Style(note)
+								}
+							})
 							ui.Button("").Label("移除片段").Style(small).OnClick(func() { annotations.Remove(k.dscope, q.ID) }).Children(func() { icon.Of(icon.X, 12) })
 						})
 					})
