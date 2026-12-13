@@ -165,6 +165,10 @@ enum DeliveryState {
   DELIVERY_STATE_STARTED = 4;
   DELIVERY_STATE_FAILED = 5;
   DELIVERY_STATE_REQUEUED = 6;
+  // Keep the actual start path across reconnects and coalesced events.
+  DELIVERY_STATE_RESENT = 7;
+  DELIVERY_STATE_RESEND_FAILED = 8;
+  DELIVERY_STATE_STARTED_FROM_REQUEUE = 9;
 }
 
 message DiscussionConfig {
@@ -520,6 +524,8 @@ message QueuedMessage {
   repeated Attachment attachments = 3;
   SendMode mode = 4;
   google.protobuf.Timestamp create_time = 5;
+  // Returned by a driver that could not consume this mid-turn steer.
+  bool requeued = 6;
 }
 
 message SendMessageResponse {

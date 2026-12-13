@@ -229,8 +229,12 @@ func TestServerQueueAndTwoLevelSteering(t *testing.T) {
 			t.Fatal(err)
 		}
 		sess, _ := mgr.Get(created.Name)
-		if _, err := sess.SendWithMode(t.Context(), "urgent override", nil, nodev1.SendMode_SEND_MODE_STEER); err != nil {
+		res, err := sess.SendMessage(t.Context(), &nodev1.SendMessageRequest{Text: "urgent override", Mode: nodev1.SendMode_SEND_MODE_STEER}, false)
+		if err != nil {
 			t.Fatal(err)
+		}
+		if res.Delivery.GetId() == "" || res.Delivery.State != nodev1.DeliveryState_DELIVERY_STATE_WAITING_RESEND {
+			t.Fatalf("before interrupt completes: %v", res.Delivery)
 		}
 		conn := drv.conns[0]
 		waitUntil(t, func() bool {
@@ -238,6 +242,9 @@ func TestServerQueueAndTwoLevelSteering(t *testing.T) {
 			defer conn.mu.Unlock()
 			return conn.interrupted == 1 && len(conn.sent) == 2 && conn.sent[1] == "urgent override"
 		})
+		if got := sess.snapshot().Delivery; got.GetId() != res.Delivery.Id || got.State != nodev1.DeliveryState_DELIVERY_STATE_RESENT {
+			t.Fatalf("after resend: %v, original delivery: %v", got, res.Delivery)
+		}
 	})
 }
 

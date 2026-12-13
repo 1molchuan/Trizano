@@ -32,6 +32,10 @@ const (
 	DeliveryState_DELIVERY_STATE_STARTED        DeliveryState = 4
 	DeliveryState_DELIVERY_STATE_FAILED         DeliveryState = 5
 	DeliveryState_DELIVERY_STATE_REQUEUED       DeliveryState = 6
+	// Keep the actual start path across reconnects and coalesced events.
+	DeliveryState_DELIVERY_STATE_RESENT               DeliveryState = 7
+	DeliveryState_DELIVERY_STATE_RESEND_FAILED        DeliveryState = 8
+	DeliveryState_DELIVERY_STATE_STARTED_FROM_REQUEUE DeliveryState = 9
 )
 
 // Enum value maps for DeliveryState.
@@ -44,15 +48,21 @@ var (
 		4: "DELIVERY_STATE_STARTED",
 		5: "DELIVERY_STATE_FAILED",
 		6: "DELIVERY_STATE_REQUEUED",
+		7: "DELIVERY_STATE_RESENT",
+		8: "DELIVERY_STATE_RESEND_FAILED",
+		9: "DELIVERY_STATE_STARTED_FROM_REQUEUE",
 	}
 	DeliveryState_value = map[string]int32{
-		"DELIVERY_STATE_UNSPECIFIED":    0,
-		"DELIVERY_STATE_QUEUED":         1,
-		"DELIVERY_STATE_STEERED":        2,
-		"DELIVERY_STATE_WAITING_RESEND": 3,
-		"DELIVERY_STATE_STARTED":        4,
-		"DELIVERY_STATE_FAILED":         5,
-		"DELIVERY_STATE_REQUEUED":       6,
+		"DELIVERY_STATE_UNSPECIFIED":          0,
+		"DELIVERY_STATE_QUEUED":               1,
+		"DELIVERY_STATE_STEERED":              2,
+		"DELIVERY_STATE_WAITING_RESEND":       3,
+		"DELIVERY_STATE_STARTED":              4,
+		"DELIVERY_STATE_FAILED":               5,
+		"DELIVERY_STATE_REQUEUED":             6,
+		"DELIVERY_STATE_RESENT":               7,
+		"DELIVERY_STATE_RESEND_FAILED":        8,
+		"DELIVERY_STATE_STARTED_FROM_REQUEUE": 9,
 	}
 )
 
@@ -3203,12 +3213,14 @@ func (x *SendMessageRequest) GetMode() SendMode {
 }
 
 type QueuedMessage struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
-	Attachments   []*Attachment          `protobuf:"bytes,3,rep,name=attachments,proto3" json:"attachments,omitempty"`
-	Mode          SendMode               `protobuf:"varint,4,opt,name=mode,proto3,enum=trizano.node.v1.SendMode" json:"mode,omitempty"`
-	CreateTime    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Text        string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	Attachments []*Attachment          `protobuf:"bytes,3,rep,name=attachments,proto3" json:"attachments,omitempty"`
+	Mode        SendMode               `protobuf:"varint,4,opt,name=mode,proto3,enum=trizano.node.v1.SendMode" json:"mode,omitempty"`
+	CreateTime  *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
+	// Returned by a driver that could not consume this mid-turn steer.
+	Requeued      bool `protobuf:"varint,6,opt,name=requeued,proto3" json:"requeued,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3276,6 +3288,13 @@ func (x *QueuedMessage) GetCreateTime() *timestamppb.Timestamp {
 		return x.CreateTime
 	}
 	return nil
+}
+
+func (x *QueuedMessage) GetRequeued() bool {
+	if x != nil {
+		return x.Requeued
+	}
+	return false
 }
 
 type SendMessageResponse struct {
@@ -7017,14 +7036,15 @@ const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"\asession\x18\x01 \x01(\tR\asession\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12 \n" +
 	"\vattachments\x18\x03 \x03(\tR\vattachments\x12-\n" +
-	"\x04mode\x18\x04 \x01(\x0e2\x19.trizano.node.v1.SendModeR\x04mode\"\xde\x01\n" +
+	"\x04mode\x18\x04 \x01(\x0e2\x19.trizano.node.v1.SendModeR\x04mode\"\xfa\x01\n" +
 	"\rQueuedMessage\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12=\n" +
 	"\vattachments\x18\x03 \x03(\v2\x1b.trizano.node.v1.AttachmentR\vattachments\x12-\n" +
 	"\x04mode\x18\x04 \x01(\x0e2\x19.trizano.node.v1.SendModeR\x04mode\x12;\n" +
 	"\vcreate_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\"n\n" +
+	"createTime\x12\x1a\n" +
+	"\brequeued\x18\x06 \x01(\bR\brequeued\"n\n" +
 	"\x13SendMessageResponse\x12\x19\n" +
 	"\bturn_seq\x18\x01 \x01(\x03R\aturnSeq\x12<\n" +
 	"\bdelivery\x18\x02 \x01(\v2 .trizano.node.v1.MessageDeliveryR\bdelivery\"g\n" +
@@ -7290,7 +7310,7 @@ const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"\x1dRegenerateSessionTitleRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\"T\n" +
 	"\x1eRegenerateSessionTitleResponse\x122\n" +
-	"\asession\x18\x01 \x01(\v2\x18.trizano.node.v1.SessionR\asession*\xdd\x01\n" +
+	"\asession\x18\x01 \x01(\v2\x18.trizano.node.v1.SessionR\asession*\xc3\x02\n" +
 	"\rDeliveryState\x12\x1e\n" +
 	"\x1aDELIVERY_STATE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15DELIVERY_STATE_QUEUED\x10\x01\x12\x1a\n" +
@@ -7298,7 +7318,10 @@ const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"\x1dDELIVERY_STATE_WAITING_RESEND\x10\x03\x12\x1a\n" +
 	"\x16DELIVERY_STATE_STARTED\x10\x04\x12\x19\n" +
 	"\x15DELIVERY_STATE_FAILED\x10\x05\x12\x1b\n" +
-	"\x17DELIVERY_STATE_REQUEUED\x10\x06*\xc2\x01\n" +
+	"\x17DELIVERY_STATE_REQUEUED\x10\x06\x12\x19\n" +
+	"\x15DELIVERY_STATE_RESENT\x10\a\x12 \n" +
+	"\x1cDELIVERY_STATE_RESEND_FAILED\x10\b\x12'\n" +
+	"#DELIVERY_STATE_STARTED_FROM_REQUEUE\x10\t*\xc2\x01\n" +
 	"\x13ContextCategoryKind\x12%\n" +
 	"!CONTEXT_CATEGORY_KIND_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aCONTEXT_CATEGORY_KIND_USED\x10\x01\x12\"\n" +

@@ -256,7 +256,7 @@ func (s *Session) recover() error {
 	if s.data.TitleGenerating || waiting {
 		s.data.TitleGenerating = false
 		if waiting {
-			d.State = nodev1.DeliveryState_DELIVERY_STATE_FAILED
+			d.State = nodev1.DeliveryState_DELIVERY_STATE_RESEND_FAILED
 			d.Error = "节点重启，重发中断，消息已保留在队列中"
 		}
 		s.persist()
@@ -889,7 +889,7 @@ func (s *Session) sendTurnWithMode(ctx context.Context, text string, resolved []
 
 func (s *Session) submitLocked(ctx context.Context, id, text string, resolved []driver.Attachment, mode nodev1.SendMode) error {
 	if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {
-		return s.startMessage(ctx, text, resolved, nil, false, id)
+		return s.startMessage(ctx, text, resolved, nil, false, id, nodev1.DeliveryState_DELIVERY_STATE_STARTED)
 	}
 	if mode == nodev1.SendMode_SEND_MODE_STEER {
 		err := s.steerLocked(id, text, resolved)
@@ -938,7 +938,7 @@ func (s *Session) UpdateQueued(ctx context.Context, id string, text *string, mod
 					serr = connect.NewError(connect.CodeFailedPrecondition, "当前无法插话，消息已保留在队列中")
 				}
 			} else {
-				serr = s.startMessage(ctx, q.Text, resolved, nil, false, q.Id)
+				serr = s.startQueued(ctx, q, resolved)
 			}
 			if serr != nil {
 				s.data.QueuedMessages = slices.Insert(s.data.QueuedMessages, idx, q)
@@ -1080,10 +1080,24 @@ func (s *Session) openTurnLocked(ctx context.Context) {
 }
 
 func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []driver.Attachment, callbacks []*nodev1.WatchCallback, skipMentionRewrite bool, source promptSource) error {
-	return s.startMessage(ctx, text, resolved, callbacks, skipMentionRewrite, source.deliveryID())
+	return s.startMessage(ctx, text, resolved, callbacks, skipMentionRewrite, source.deliveryID(), nodev1.DeliveryState_DELIVERY_STATE_STARTED)
 }
 
-func (s *Session) startMessage(ctx context.Context, text string, resolved []driver.Attachment, callbacks []*nodev1.WatchCallback, skipMentionRewrite bool, id string) error {
+func (s *Session) startQueued(ctx context.Context, q *nodev1.QueuedMessage, resolved []driver.Attachment) error {
+	state := nodev1.DeliveryState_DELIVERY_STATE_STARTED
+	if q.Requeued {
+		state = nodev1.DeliveryState_DELIVERY_STATE_STARTED_FROM_REQUEUE
+	}
+	return s.startMessage(ctx, q.Text, resolved, nil, false, q.Id, state)
+}
+
+func (s *Session) startMessage(ctx context.Context, text string, resolved []driver.Attachment, callbacks []*nodev1.WatchCallback, skipMentionRewrite bool, id string, started nodev1.DeliveryState) error {
+	fail := func(err error) error {
+		s.data.Delivery = failedDelivery(id, err, started == nodev1.DeliveryState_DELIVERY_STATE_RESENT)
+		s.data.LastTurnOutcome = nodev1.TurnOutcome_TURN_OUTCOME_FAILED
+		s.setState(nodev1.SessionState_SESSION_STATE_FAILED, err.Error())
+		return err
+	}
 	var (
 		pinBlock    string
 		pinnedItems []*nodev1.PinnedKnowledge
@@ -1093,7 +1107,7 @@ func (s *Session) startMessage(ctx context.Context, text string, resolved []driv
 		var err error
 		pinBlock, pinnedItems, nextPins, err = s.preparePinsLocked()
 		if err != nil {
-			return err
+			return fail(err)
 		}
 	}
 	if s.restart && s.conn != nil {
@@ -1103,10 +1117,7 @@ func (s *Session) startMessage(ctx context.Context, text string, resolved []driv
 	s.childGrace = false
 	if s.conn == nil {
 		if err := s.startConn(ctx); err != nil {
-			s.data.Delivery = failedDelivery(id, err)
-			s.data.LastTurnOutcome = nodev1.TurnOutcome_TURN_OUTCOME_FAILED
-			s.setState(nodev1.SessionState_SESSION_STATE_FAILED, err.Error())
-			return connect.NewError(connect.CodeFailedPrecondition, err.Error())
+			return fail(connect.NewError(connect.CodeFailedPrecondition, err.Error()))
 		}
 	} else {
 		s.agentIdle.Reset(s.agentIdleDuration())
@@ -1149,12 +1160,9 @@ func (s *Session) startMessage(ctx context.Context, text string, resolved []driv
 	}
 
 	if err := s.conn.Send(driver.Input{ID: userItemID, Text: promptText, Attachments: resolved}); err != nil {
-		s.data.Delivery = failedDelivery(id, err)
-		s.data.LastTurnOutcome = nodev1.TurnOutcome_TURN_OUTCOME_FAILED
-		s.setState(nodev1.SessionState_SESSION_STATE_FAILED, err.Error())
-		return err
+		return fail(err)
 	}
-	s.accepted(id, nodev1.DeliveryState_DELIVERY_STATE_STARTED)
+	s.accepted(id, started)
 	if s.resumeAt != "" {
 		s.resumeAt = ""
 		if err := s.mgr.store.PutResumeAt(s.id, ""); err != nil {
@@ -1885,13 +1893,17 @@ func (s *Session) usage() *nodev1.ContextUsage {
 	return s.data.Context
 }
 
-func failedDelivery(id string, err error) *nodev1.MessageDelivery {
-	return &nodev1.MessageDelivery{Id: id, State: nodev1.DeliveryState_DELIVERY_STATE_FAILED, Error: err.Error()}
+func failedDelivery(id string, err error, resend bool) *nodev1.MessageDelivery {
+	state := nodev1.DeliveryState_DELIVERY_STATE_FAILED
+	if resend {
+		state = nodev1.DeliveryState_DELIVERY_STATE_RESEND_FAILED
+	}
+	return &nodev1.MessageDelivery{Id: id, State: state, Error: err.Error()}
 }
 
-func (s *Session) restoreFailed(q *nodev1.QueuedMessage, err error) {
+func (s *Session) restoreFailed(q *nodev1.QueuedMessage, err error, resend bool) {
 	s.data.QueuedMessages = slices.Insert(s.data.QueuedMessages, 0, q)
-	s.data.Delivery = failedDelivery(q.Id, err)
+	s.data.Delivery = failedDelivery(q.Id, err, resend)
 	s.publish()
 }
 
@@ -2022,7 +2034,9 @@ func (s *Session) turnEnded(err error, usage driver.Usage, unconsumedSteers []st
 		requeued := make([]*nodev1.QueuedMessage, 0, len(unconsumedSteers))
 		for _, itemID := range unconsumedSteers {
 			user := s.items[s.index[itemID]].GetUser()
-			requeued = append(requeued, queuedMessage(user.DeliveryId, user.Text, user.Attachments))
+			q := queuedMessage(user.DeliveryId, user.Text, user.Attachments)
+			q.Requeued = true
+			requeued = append(requeued, q)
 		}
 		s.data.QueuedMessages = append(requeued, s.data.QueuedMessages...)
 		for _, q := range requeued {
@@ -2037,16 +2051,13 @@ func (s *Session) turnEnded(err error, usage driver.Usage, unconsumedSteers []st
 		if ps.turnID != endedTurn {
 			err = errors.New("原回合已变更，无法重发")
 		} else {
-			err = s.startMessage(context.Background(), ps.text, ps.resolved, nil, false, ps.id)
+			err = s.startMessage(context.Background(), ps.text, ps.resolved, nil, false, ps.id, nodev1.DeliveryState_DELIVERY_STATE_RESENT)
 		}
 		if err == nil {
 			return
 		}
-		s.restoreFailed(queuedMessage(ps.id, ps.text, protoAttachments(ps.resolved)), err)
-	}
-
-	// Auto-drain server-side queue after a clean COMPLETED turn.
-	if end.Outcome == nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED && len(s.data.QueuedMessages) > 0 {
+		s.restoreFailed(queuedMessage(ps.id, ps.text, protoAttachments(ps.resolved)), err, true)
+	} else if end.Outcome == nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED && len(s.data.QueuedMessages) > 0 {
 		q := s.data.QueuedMessages[0]
 		var attIDs []string
 		for _, a := range q.Attachments {
@@ -2055,12 +2066,12 @@ func (s *Session) turnEnded(err error, usage driver.Usage, unconsumedSteers []st
 		resolved, err := s.mgr.resolveAttachments(attIDs)
 		s.data.QueuedMessages = s.data.QueuedMessages[1:]
 		if err == nil {
-			err = s.startMessage(context.Background(), q.Text, resolved, nil, false, q.Id)
+			err = s.startQueued(context.Background(), q, resolved)
 		}
 		if err == nil {
 			return
 		}
-		s.restoreFailed(q, err)
+		s.restoreFailed(q, err, false)
 	}
 
 	if s.mgr.watches != nil {
@@ -2520,6 +2531,7 @@ func (s *Session) persist() {
 	data := s.data
 	if ps := s.pendingSteer; ps != nil {
 		data = proto.Clone(data).(*nodev1.Session)
+		data.Delivery = &nodev1.MessageDelivery{Id: ps.id, State: nodev1.DeliveryState_DELIVERY_STATE_WAITING_RESEND}
 		data.QueuedMessages = slices.Insert(data.QueuedMessages, 0, queuedMessage(ps.id, ps.text, protoAttachments(ps.resolved)))
 	}
 	s.mgr.persistSession(s.id, data, s.handle)
