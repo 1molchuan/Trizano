@@ -150,11 +150,12 @@ func (n *Node) saveDiscard(c *discardCapture, workspace, worktree string, days i
 
 // discardFiles discards what the request names, keeping a backup first unless
 // the settings say not to.
-func (s gitService) discardFiles(ctx context.Context, req *nodev1.DiscardFilesRequest, dir string) (*nodev1.DiscardFilesResponse, error) {
+func (s gitService) discardFiles(ctx context.Context, req *nodev1.DiscardFilesRequest, ws *nodev1.Workspace) (*nodev1.DiscardFilesResponse, error) {
+	dir := ws.Path
 	days := s.n.Settings().GetDiscardBackupDays()
 	var st *nodev1.GitStatus
 	var backup *nodev1.DiscardBackup
-	if err := s.runGitOp(ctx, req.Workspace, dir, req.Worktree, func() error {
+	if err := s.n.review.RunGitOp(ctx, ws.Name, dir, func() error {
 		plan, err := git.PlanDiscard(ctx, dir, req.Paths)
 		if err != nil {
 			return err
@@ -181,9 +182,7 @@ func (s gitService) discardFiles(ctx context.Context, req *nodev1.DiscardFilesRe
 	}); err != nil {
 		return nil, err
 	}
-	if req.Worktree == "" {
-		s.n.tellDiscarded(ctx, dir, req.Paths)
-	}
+	s.n.tellDiscarded(ctx, dir, req.Paths)
 	return &nodev1.DiscardFilesResponse{Status: st, Backup: backup}, nil
 }
 
@@ -220,10 +219,11 @@ func (s gitService) RestoreDiscardBackup(ctx context.Context, req *nodev1.Restor
 	if b == nil {
 		return nil, connect.NewError(connect.CodeNotFound, "找不到这份备份，它可能已过期")
 	}
-	dir, err := s.resolveGitDir(ctx, b.Workspace, b.Worktree)
+	ws, err := s.resolveGitWorkspace(ctx, b.Workspace, b.Worktree)
 	if err != nil {
 		return nil, err
 	}
+	dir := ws.Path
 	root, err := git.Root(ctx, dir)
 	if err != nil {
 		return nil, err
@@ -242,14 +242,12 @@ func (s gitService) RestoreDiscardBackup(ctx context.Context, req *nodev1.Restor
 	out := &nodev1.RestoreDiscardBackupResponse{}
 	// The restore goes the way the discard did, so the review keeps its place
 	// whether or not a session works in the directory.
-	if err := s.runGitOp(ctx, b.Workspace, dir, b.Worktree, func() error {
+	if err := s.n.review.RunGitOp(ctx, ws.Name, dir, func() error {
 		return s.n.restoreFiles(root, picked, out)
 	}); err != nil {
 		return nil, err
 	}
-	if b.Worktree == "" {
-		s.n.tellDiscarded(ctx, dir, out.Restored)
-	}
+	s.n.tellDiscarded(ctx, dir, out.Restored)
 	if out.Status, err = git.Status(ctx, dir); err != nil {
 		return nil, err
 	}

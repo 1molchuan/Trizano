@@ -17,6 +17,14 @@ func (s workspaceService) ListWorkspaces(ctx context.Context, _ *nodev1.ListWork
 	return &nodev1.ListWorkspacesResponse{Workspaces: s.n.workspaces.list()}, nil
 }
 
+func (s workspaceService) ResolveWorktree(ctx context.Context, req *nodev1.ResolveWorktreeRequest) (*nodev1.ResolveWorktreeResponse, error) {
+	ws, err := s.n.workspaces.resolveWorktree(ctx, req.Workspace, req.WorktreePath)
+	if err != nil {
+		return nil, err
+	}
+	return &nodev1.ResolveWorktreeResponse{Workspace: ws}, nil
+}
+
 func (s workspaceService) CreateWorkspace(ctx context.Context, req *nodev1.CreateWorkspaceRequest) (*nodev1.CreateWorkspaceResponse, error) {
 	ws, err := s.n.workspaces.create(req.Path, req.Title)
 	if err != nil {

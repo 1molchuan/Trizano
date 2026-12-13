@@ -24,6 +24,7 @@ import (
 	"github.com/1molchuan/trizano/server/internal/ids"
 	"github.com/1molchuan/trizano/server/internal/pricing"
 	"github.com/1molchuan/trizano/server/node/driver"
+	"github.com/1molchuan/trizano/server/node/git"
 	"github.com/1molchuan/trizano/server/node/session/discussion"
 	"github.com/1molchuan/trizano/server/node/store"
 )
@@ -1044,10 +1045,8 @@ func (s *Session) openTurnLocked(ctx context.Context) {
 	}
 	s.turnIDBySeq[s.data.TurnSeq] = s.turn
 	s.interrupting = false
-	if r, dir := s.reviewTarget(); r != nil {
-		r.OnTurnStart(ctx, s.data.Workspace, dir)
-	}
 	if r, ws, dir := s.checkpointTarget(); r != nil {
+		r.OnTurnStart(ctx, ws, dir)
 		if err := r.Checkpoint(ctx, ws, dir, s.id, s.turn, false); err != nil {
 			slog.Error("record turn start checkpoint", "session", s.id, "turn", s.turn, "err", err)
 		}
@@ -1947,10 +1946,8 @@ func (s *Session) turnEnded(err error, usage driver.Usage, unconsumedSteers []st
 	}
 	endedTurn := s.turn
 	s.data.LastTurnOutcome = end.Outcome
-	if r, dir := s.reviewTarget(); r != nil {
-		r.OnTurnEnd(s.data.Workspace, dir)
-	}
 	if r, ws, dir := s.checkpointTarget(); r != nil {
+		r.OnTurnEnd(ws, dir)
 		if cerr := r.Checkpoint(context.Background(), ws, dir, s.id, endedTurn, true); cerr != nil {
 			slog.Error("record turn end checkpoint", "session", s.id, "turn", endedTurn, "err", cerr)
 		}
@@ -2215,32 +2212,13 @@ func (s *Session) upsertFromDriver(it *nodev1.Item) {
 	capToolItem(it)
 	s.upsert(it)
 	if t := it.GetTool(); t != nil && t.Status == nodev1.ToolStatus_TOOL_STATUS_COMPLETED && len(t.GetFileChanges().GetChanges()) > 0 {
-		if r, dir := s.reviewTarget(); r != nil {
-			r.NotifyFileChange(s.data.Workspace, dir)
+		if r, ws, dir := s.checkpointTarget(); r != nil {
+			r.NotifyFileChange(ws, dir)
 		}
 	}
 }
 
-// reviewTarget returns the node's reviewer and the workspace directory when
-// this session participates in workspace review (v1 skips sessions with their
-// own worktree and discussion rooms).
-func (s *Session) reviewTarget() (Reviewer, string) {
-	if s.data.WorktreePath != "" || s.data.Agent == DiscussionAgentID {
-		return nil, ""
-	}
-	r := s.mgr.getReviewer()
-	if r == nil {
-		return nil, ""
-	}
-	dir, err := s.mgr.workspaces.Path(s.data.Workspace)
-	if err != nil {
-		return nil, ""
-	}
-	return r, dir
-}
-
-// checkpointTarget returns the reviewer, workspace ("" for worktree sessions),
-// and actual working directory for turn checkpoints of non-discussion sessions.
+// Reviews and turn checkpoints share the editor's workspace name and directory.
 func (s *Session) checkpointTarget() (Reviewer, string, string) {
 	if s.data.Agent == DiscussionAgentID {
 		return nil, "", ""
@@ -2249,14 +2227,25 @@ func (s *Session) checkpointTarget() (Reviewer, string, string) {
 	if r == nil {
 		return nil, "", ""
 	}
-	if s.data.WorktreePath != "" {
-		return r, "", s.data.WorktreePath
-	}
-	dir, err := s.mgr.workspaces.Path(s.data.Workspace)
+	ws, dir, err := s.reviewTarget()
 	if err != nil {
+		slog.Error("resolve session review directory", "session", s.id, "err", err)
 		return nil, "", ""
 	}
-	return r, s.data.Workspace, dir
+	return r, ws, dir
+}
+
+func (s *Session) reviewTarget() (string, string, error) {
+	ws := s.data.Workspace
+	dir, err := s.mgr.workspaces.Path(ws)
+	if err != nil || s.data.WorktreePath == "" {
+		return ws, dir, err
+	}
+	wt, err := git.ResolveWorktree(context.Background(), dir, s.data.WorktreePath)
+	if err != nil {
+		return "", "", err
+	}
+	return wt.WorkspaceName(ws, dir), wt.Path, nil
 }
 
 func (s *Session) handleReadOnlyPromptLocked(it *nodev1.Item, driverID string) *nodev1.Item {

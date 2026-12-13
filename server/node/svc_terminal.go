@@ -28,11 +28,12 @@ func (s terminalService) ListTerminals(ctx context.Context, _ *nodev1.ListTermin
 }
 
 func (s terminalService) CreateTerminal(ctx context.Context, req *nodev1.CreateTerminalRequest) (*nodev1.CreateTerminalResponse, error) {
-	dir, err := s.n.workspaces.Path(req.Workspace)
+	ws, err := s.n.workspaces.get(req.Workspace)
 	if err != nil {
 		return nil, err
 	}
-	spec := terminal.Spec{Workspace: req.Workspace, Dir: dir, Size: req.Size, Command: req.Command, Shell: req.Shell, Docked: req.Docked}
+	dir := ws.Path
+	spec := terminal.Spec{Workspace: ws.Name, Dir: dir, Size: req.Size, Command: req.Command, Shell: req.Shell, Docked: req.Docked}
 	if req.Agent != "" {
 		if spec.Agent, spec.Argv, err = s.n.sessions.Interactive(req.Agent); err != nil {
 			return nil, err
@@ -52,7 +53,7 @@ func (s terminalService) CreateTerminal(ctx context.Context, req *nodev1.CreateT
 		}
 	}
 	if req.Script != "" {
-		if spec.Script, err = s.n.workspaces.script(req.Workspace, req.Script); err != nil {
+		if spec.Script, err = s.n.workspaces.script(ws, req.Script); err != nil {
 			return nil, err
 		}
 		if req.File != "" {
