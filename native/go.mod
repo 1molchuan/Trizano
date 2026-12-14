@@ -12,6 +12,8 @@ require (
 	github.com/egoist/mygo v1.0.0-beta.10
 	github.com/firede/limu v0.5.2
 	github.com/go-text/typesetting v0.3.5
+	github.com/klippa-app/go-pdfium v1.21.6
+	github.com/tetratelabs/wazero v1.12.0
 	golang.org/x/image v0.46.0
 	google.golang.org/protobuf v1.36.12
 )
@@ -27,6 +29,7 @@ require (
 	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
 	github.com/google/go-tpm v0.9.8 // indirect
 	github.com/google/uuid v1.6.0 // indirect
+	github.com/jolestar/go-commons-pool/v2 v2.1.2 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/philhofer/fwd v1.2.0 // indirect

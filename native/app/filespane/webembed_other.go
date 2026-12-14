@@ -11,10 +11,6 @@ import (
 	"github.com/1molchuan/trizano/native/app/panes"
 )
 
-// pdfViewer says a PDF can be shown: the system's web view has its own
-// viewer.
-func (pn *pane) pdfViewer() bool { return embed.NewWebView != nil }
-
 // webPages says the program's own pages can be shown: where it has a web
 // view.
 func (pn *pane) webPages() bool { return embed.NewWebView != nil }

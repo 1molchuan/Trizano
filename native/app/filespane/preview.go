@@ -13,6 +13,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/panes"
+	"github.com/1molchuan/trizano/native/app/pdf"
 	"github.com/1molchuan/trizano/native/app/picture"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -73,7 +74,7 @@ var (
 // shows Markdown as source; text is the unsaved buffer, shown instead of
 // reading while there is one.
 func (pn *pane) previewOf(path string, version func() int, source func() bool, dirtyText func() (string, bool), dirty func() bool, openLink func(from, ref string, line int)) {
-	ext, pdf := IsExternal(path), icon.IsPdf(path)
+	ext, isPDF := IsExternal(path), icon.IsPdf(path)
 	docx := !ext && icon.IsDocx(path)
 	ws := func() *nodev1.Workspace { return pn.p.Workspace.Peek() }
 	got := ui.NewSignalFunc[*read](nil, nil)
@@ -126,13 +127,16 @@ func (pn *pane) previewOf(path string, version func() int, source func() bool, d
 		return "下载", func() { pn.download(path) }
 	}
 
-	if pdf {
-		if pn.pdfViewer() {
-			pn.embedPage(func() string { return address(false) }, baseName(path), "", nil)
-			return
-		}
+	if isPDF {
 		label, run := fallback()
-		panes.Empty(nil, "无法预览此文件。", label, run)
+		pdf.View(pn.p.Act, pdf.Options{
+			Src:           func() string { return address(false) },
+			Version:       version,
+			Title:         baseName(path),
+			FallbackLabel: label,
+			Fallback:      run,
+			BrowserEmbed:  func(src func() string, title string) { pn.embedPage(src, title, "", nil) },
+		})
 		return
 	}
 	if docx {
