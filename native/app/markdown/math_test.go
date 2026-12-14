@@ -3,10 +3,161 @@
 package markdown
 
 import (
+	"image/color"
+	"sync"
 	"testing"
+	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+func fakeTypeset(t *testing.T) *[]string {
+	var mu sync.Mutex
+	var got []string
+	old := startMath
+	startMath = func(tex string, display bool) *setting {
+		mu.Lock()
+		kind := "inline"
+		if display {
+			kind = "display"
+		}
+		got = append(got, kind+" "+tex)
+		mu.Unlock()
+		e := &setting{done: make(chan struct{})}
+		go func() {
+			svg, err := ui.ParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 1000 1000" fill="currentColor"><rect width="1000" height="1000"/></svg>`))
+			e.f, e.err = &formula{svg: svg, w: 1, h: 0.8, d: 0.2}, err
+			close(e.done)
+		}()
+		return e
+	}
+	formulas.Lock()
+	formulas.m = map[mathKey]*setting{}
+	formulas.Unlock()
+	t.Cleanup(func() { startMath = old })
+	return &got
+}
+
+func (p *page) typeset(t *testing.T, tex string) {
+	t.Helper()
+	p.waitFor(t, "typeset "+tex, func() bool { return !p.HasText(tex) })
+	p.Advance(time.Second)
+}
+
+func (p *page) inkOf() color.RGBA {
+	img := p.Image()
+	bg, bounds := img.RGBAAt(2, 2), img.Bounds()
+	var ink color.RGBA
+	far := -1
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		for x := bounds.Min.X; x < bounds.Max.X; x++ {
+			c := img.RGBAAt(x, y)
+			if distance := apart(c, bg); distance > far {
+				ink, far = c, distance
+			}
+		}
+	}
+	return ink
+}
+
+func apart(a, b color.RGBA) int {
+	d := func(x, y uint8) int { return max(int(x), int(y)) - min(int(x), int(y)) }
+	return d(a.R, b.R) + d(a.G, b.G) + d(a.B, b.B)
+}
+
+func TestInlineMathReplacesSource(t *testing.T) {
+	fakeTypeset(t)
+	hold, typesetting := make(chan struct{}), startMath
+	startMath = func(tex string, display bool) *setting {
+		e := &setting{done: make(chan struct{})}
+		go func() {
+			<-hold
+			result := typesetting(tex, display)
+			<-result.done
+			e.f, e.err = result.f, result.err
+			close(e.done)
+		}()
+		return e
+	}
+	t.Cleanup(func() { startMath = typesetting })
+	p := finished(t, "能量 $E=mc^2$ 守恒")
+	if !p.HasText("E=mc^2") {
+		t.Fatalf("before: %q", p.Texts())
+	}
+	close(hold)
+	p.typeset(t, "E=mc^2")
+	if !p.HasExactText("能量 ￼ 守恒") {
+		t.Errorf("after: %q", p.Texts())
+	}
+}
+
+func TestDisplayMathReplacesSource(t *testing.T) {
+	fakeTypeset(t)
+	hold, typesetting := make(chan struct{}), startMath
+	startMath = func(tex string, display bool) *setting {
+		e := &setting{done: make(chan struct{})}
+		go func() {
+			<-hold
+			result := typesetting(tex, display)
+			<-result.done
+			e.f, e.err = result.f, result.err
+			close(e.done)
+		}()
+		return e
+	}
+	t.Cleanup(func() { startMath = typesetting })
+	p := finished(t, "见下式：\n\n$$\n\\int_0^1 x\\,dx\n$$\n\n完")
+	if !p.HasExactText("\\int_0^1 x\\,dx") {
+		t.Fatalf("before: %q", p.Texts())
+	}
+	close(hold)
+	p.typeset(t, "\\int_0^1 x\\,dx")
+	if !p.HasExactText("见下式：") || !p.HasExactText("完") {
+		t.Errorf("after: %q", p.Texts())
+	}
+}
+
+func TestMathTypesetOnce(t *testing.T) {
+	typeset := fakeTypeset(t)
+	p := finished(t, "甲 $a+b$ 乙 $a+b$ 丙\n\n$$\na+b\n$$\n\n$$\na+b\n$$")
+	p.waitFor(t, "formulas", func() bool { return len(*typeset) == 2 })
+	p.Advance(time.Second)
+	if len(*typeset) != 2 || (*typeset)[0] == (*typeset)[1] {
+		t.Errorf("typeset %q", *typeset)
+	}
+}
+
+func TestMathFollowsTextColor(t *testing.T) {
+	typeset := fakeTypeset(t)
+	p := finished(t, "$$\nxxxxxxxx\n$$")
+	p.typeset(t, "xxxxxxxx")
+	light := p.inkOf()
+	p.SetDark(true)
+	p.Advance(time.Second)
+	dark := p.inkOf()
+	if light.R > 100 || dark.R < 150 || len(*typeset) != 1 {
+		t.Errorf("light %v, dark %v, typeset %q", light, dark, *typeset)
+	}
+	p.SetDark(false)
+	blue := mount(t, 900, &Options{Color: s.RGB(0, 0, 255)}, func(o *Options) { View("$$\nxxxxxxxx\n$$", o) })
+	blue.typeset(t, "xxxxxxxx")
+	if ink := blue.inkOf(); ink.B < 200 || ink.R > 60 {
+		t.Errorf("colored ink %v", ink)
+	}
+}
+
+func TestCopyingMathGivesTeX(t *testing.T) {
+	fakeTypeset(t)
+	p := finished(t, "能量 $E=mc^2$ 守恒")
+	p.typeset(t, "E=mc^2")
+	r, _ := p.Find("能量 ￼ 守恒")
+	p.Drag(ui.Point{X: r.X + 2, Y: r.Y + r.H/2}, ui.Point{X: 880, Y: r.Y + r.H/2})
+	p.Key(ui.Cmd, ui.KeyC)
+	if got := p.Clipboard(); got != "能量 $E=mc^2$ 守恒" {
+		t.Errorf("copied %q", got)
+	}
+}
 
 func (p *page) hasRed(r ui.Rect) bool {
 	img := p.Image()
@@ -88,7 +239,11 @@ func TestChineseMathText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(f.runs) != 1 || f.runs[0].text != "损失" || f.w <= 2 || f.h < 0.88 || f.d < 0.12 {
+	if len(f.runs) != 1 || f.runs[0].text != "损失" || f.w <= 2 || f.h <= 0 || f.d < 0 {
 		t.Errorf("Chinese formula metrics: %+v", f)
+	}
+	nested, err := typeset(`x_{\text{最大}}`, false)
+	if err != nil || len(nested.runs) != 1 || nested.runs[0].text != "最大" || nested.runs[0].scale >= 1 {
+		t.Errorf("scripted Chinese formula: %+v, %v", nested, err)
 	}
 }

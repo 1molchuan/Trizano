@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"sync"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -10,9 +11,17 @@ import (
 	"github.com/1molchuan/trizano/native/app/theme"
 )
 
+// Desktop formulas are laid out synchronously in this process. Browsers load
+// the page's MathJax on demand and lay formulas out asynchronously. Until a
+// formula is ready, Markdown shows its TeX, and shows it in red when it fails.
 const (
-	// Match the size of the web client's KaTeX relative to body text.
+	// .katex is 1.21em. MathJax glyphs align at 1.3, and measured STIX widths
+	// match MathJax at the same scale.
 	mathScale = 1.3
+	// MathJax's viewBox uses thousandths of an em.
+	emUnits   = 1000
+	// settleFor groups formulas from one streamed reply into a single redraw.
+	settleFor = 120 * time.Millisecond
 	// kept is how many formulas stay typeset: a reply that streams a formula
 	// asks for each of its beginnings.
 	kept = 512
@@ -25,13 +34,34 @@ var errorColor = s.RGB(0xcc, 0, 0)
 // formula is a formula typeset: its glyphs, and its box in ems of its font,
 // above the baseline and below it.
 type formula struct {
-	svg *ui.SVG
-	formulaText
+	svg     *ui.SVG
+	runs    []mathRun
 	w, h, d float32
 }
 
+type mathRun struct {
+	text        string
+	x, y, scale float32
+}
+
+// Painting the SVG first releases the font-atlas lock before fallback text is measured.
+func (f *formula) draw(p *ui.Painter, r ui.Rect, color s.Color) {
+	p.Icon(f.svg, r, color)
+	em := r.W / f.w
+	for _, run := range f.runs {
+		l := p.ShapeText(run.text, s.Of(s.Font(theme.Font), s.FontSize(em*run.scale/mathScale)), 0)
+		p.Text(l, r.X+run.x*em, r.Y+(f.h+run.y)*em-l.Lines[0].Baseline, color)
+	}
+}
+
+func (f *formula) display(k float32, color s.Color) {
+	ui.Box().Style(s.Width(f.w*k), s.Height((f.h+f.d)*k), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
+		f.draw(p, r, color)
+	})
+}
+
 type setting struct {
-	done chan struct{} // Only the browser waits for MathJax.
+	done chan struct{}
 	f    *formula
 	err  error
 }
@@ -104,6 +134,37 @@ func (v *view) inlineMath(tex string, size float32) (markdown.InlineObject, bool
 		Width: f.w * k, Height: f.h * k, Depth: f.d * k,
 		Draw: func(p *ui.Painter, r ui.Rect) { f.draw(p, r, themeText(v.o)) },
 	}, true
+}
+
+// formula returns a typeset formula, waiting for it on the next redraw when
+// the browser's asynchronous MathJax has not finished yet.
+func (v *view) formula(tex string, display bool) (*setting, bool) {
+	e := lookup(tex, display)
+	select {
+	case <-e.done:
+		return e, true
+	default:
+	}
+	if !v.math.waiting[e] {
+		v.math.waiting[e] = true
+		go func() {
+			<-e.done
+			v.c.Post(func() { v.settled(e) })
+		}()
+	}
+	return e, false
+}
+
+func (v *view) settled(e *setting) {
+	delete(v.math.waiting, e)
+	if v.math.gone || v.math.pending {
+		return
+	}
+	v.math.pending = true
+	v.math.stop = v.c.After(settleFor, func() {
+		v.math.pending = false
+		v.math.epoch.Update(func(n int) int { return n + 1 })
+	})
 }
 
 // failedMath is the TeX of a formula that failed, as text of the error's

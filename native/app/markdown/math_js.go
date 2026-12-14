@@ -8,9 +8,7 @@ import (
 	"strings"
 	"sync"
 	"syscall/js"
-	"time"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -52,16 +50,7 @@ var typeset = func(tex string, display bool) (string, error) {
 	return node.Call("querySelector", "svg").Get("outerHTML").String(), nil
 }
 
-const (
-	// emUnits is the units of MathJax's SVG to the em: its view box is in
-	// thousandths of the font's size.
-	emUnits = 1000
-	// settleFor is how long a view waits after a formula it showed as TeX is
-	// typeset before it shows them: the formulas of a reply come together.
-	settleFor = 120 * time.Millisecond
-)
-
-func startMath(tex string, display bool) *setting {
+var startMath = func(tex string, display bool) *setting {
 	e := &setting{done: make(chan struct{})}
 	go func() {
 		text, err := typeset(tex, display)
@@ -100,47 +89,4 @@ func parseFormula(text string) (*formula, error) {
 		return nil, err
 	}
 	return &formula{svg: svg, w: v[2] / emUnits, h: -v[1] / emUnits, d: (v[1] + v[3]) / emUnits}, nil
-}
-
-// formula returns the formula of tex, ok false while it is being typeset:
-// the view is made anew once it is.
-func (v *view) formula(tex string, display bool) (*setting, bool) {
-	e := lookup(tex, display)
-	select {
-	case <-e.done:
-		return e, true
-	default:
-	}
-	if !v.math.waiting[e] {
-		v.math.waiting[e] = true
-		go func() {
-			<-e.done
-			v.c.Post(func() { v.settled(e) })
-		}()
-	}
-	return e, false
-}
-
-// settled is a formula the view waited for being typeset: the view shows it
-// after the others that come with it.
-func (v *view) settled(e *setting) {
-	delete(v.math.waiting, e)
-	if v.math.gone || v.math.pending {
-		return
-	}
-	v.math.pending = true
-	v.math.stop = v.c.After(settleFor, func() {
-		v.math.pending = false
-		v.math.epoch.Update(func(n int) int { return n + 1 })
-	})
-}
-
-type formulaText struct{}
-
-func (f *formula) draw(p *ui.Painter, r ui.Rect, color s.Color) {
-	p.Icon(f.svg, r, color)
-}
-
-func (f *formula) display(k float32, color s.Color) {
-	ui.Icon(f.svg).Style(s.Width(f.w*k), s.Height((f.h+f.d)*k), s.NoShrink(true), s.TextColor(color))
 }
