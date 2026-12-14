@@ -7,6 +7,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
@@ -380,5 +381,45 @@ func TestRequestBodyStreamingAndReplay(t *testing.T) {
 	}
 	if a.echoes.Load() != 1 {
 		t.Fatalf("the first entry was called %d times, want 1", a.echoes.Load())
+	}
+}
+
+// TestFilesGoOverConnectionsOfTheirOwn reads a node's files from a hub that
+// speaks HTTP/2, as one behind Tailscale Serve: the calls share its one
+// connection, and each file comes over an HTTP/1.1 connection of its own,
+// so that its megabytes never stand before a call's answer.
+func TestFilesGoOverConnectionsOfTheirOwn(t *testing.T) {
+	id := newIdentity(t)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/trizano.hub.v1.AuthService/Hello":
+			id.hello(0)(w, r)
+		case "/trizano.hub.v1.AuthService/Me":
+			w.Header().Set("Content-Type", "application/proto")
+		default:
+			fmt.Fprint(w, r.Proto)
+		}
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	// The hub's client trusts what the default transport trusts.
+	def := http.DefaultTransport.(*http.Transport)
+	was := def.TLSClientConfig
+	def.TLSClientConfig = &tls.Config{RootCAs: x509.NewCertPool()}
+	def.TLSClientConfig.RootCAs.AddCert(srv.Certificate())
+	t.Cleanup(func() { def.TLSClientConfig = was })
+
+	h := open(t, vaultOf(t, srv.URL, id.b64(), "tt1.tok"))
+	for path, want := range map[string]string{
+		"/trizano.node.v1.FileService/ReadFile":                  "HTTP/2.0",
+		"/nodes/n/trizano.node.v1.SessionService/GetSessionView": "HTTP/2.0",
+		"/nodes/n/raw?path=a.pdf":                                "HTTP/1.1",
+		"/nodes/n/media?path=/a.png":                             "HTTP/1.1",
+		"/nodes/n/attachments/a":                                 "HTTP/1.1",
+	} {
+		if _, proto, _ := get(t, h, path); proto != want {
+			t.Errorf("%s went over %s, want %s", path, proto, want)
+		}
 	}
 }
