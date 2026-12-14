@@ -35,6 +35,7 @@ const (
 	elsewhere place = iota
 	inEditor
 	inTerminal
+	inPDF
 )
 
 // Action is something keys do.
@@ -76,19 +77,23 @@ func (k *Key) works(p place) bool {
 		if p == inTerminal {
 			return false
 		}
+	case InPDF:
+		return p == inPDF
 	}
 	switch p {
 	case inEditor:
 		return !editorKeeps(k.Keys)
 	case inTerminal:
 		return !terminalOwns(k.Keys)
+	case inPDF:
+		return !pdfKeeps(k.Keys)
 	}
 	return true
 }
 
 // overlap reports whether two keys both work somewhere.
 func overlap(a, b *Key) bool {
-	for _, p := range []place{elsewhere, inEditor, inTerminal} {
+	for _, p := range []place{elsewhere, inEditor, inTerminal, inPDF} {
 		if a.works(p) && b.works(p) {
 			return true
 		}

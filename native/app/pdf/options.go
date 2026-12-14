@@ -8,4 +8,6 @@ type Options struct {
 	FallbackLabel string
 	Fallback      func()
 	BrowserEmbed  func(src func() string, title string)
+	// OpenURL overrides opening external http/https links (defaults to ui.Context.OpenURL).
+	OpenURL func(url string)
 }

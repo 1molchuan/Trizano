@@ -34,6 +34,15 @@ import (
 	"github.com/1molchuan/trizano/native/app/pdf"
 )
 
+const (
+	// maxBookmarkDepth bounds outline recursion on deeply nested or cyclic PDFs.
+	maxBookmarkDepth = 16
+	// maxBookmarkNodes bounds total outline entries returned for a document.
+	maxBookmarkNodes = 2000
+	// maxSearchHitsPerPage bounds hits returned for a single page (e.g. 1-char query).
+	maxSearchHitsPerPage = 1000
+)
+
 //go:embed pdfium.wasm.gz
 var wasmGZ []byte
 
@@ -307,16 +316,31 @@ func (s *server) handle(f pdf.Frame) {
 		s.handleRender(f)
 	case pdf.MsgClose:
 		s.handleClose(f)
+	case pdf.MsgBookmarks:
+		s.handleBookmarks(f)
+	case pdf.MsgPageText:
+		s.handlePageText(f)
+	case pdf.MsgPageLinks:
+		s.handlePageLinks(f)
+	case pdf.MsgSearchPage:
+		s.handleSearchPage(f)
 	}
 }
 
 func (s *server) handleOpen(f pdf.Frame) {
 	docID := binary.BigEndian.Uint32(f.Payload[0:4])
 	size := int64(binary.BigEndian.Uint64(f.Payload[4:12]))
+	passLen := int(binary.BigEndian.Uint32(f.Payload[12:16]))
+	var password *string
+	if passLen > 0 {
+		pw := string(f.Payload[16 : 16+passLen])
+		password = &pw
+	}
 	rr := &remoteReader{srv: s, docID: docID, size: size}
 	res, err := s.inst.OpenDocument(&requests.OpenDocument{
 		FileReader:     rr,
 		FileReaderSize: size,
+		Password:       password,
 	})
 	if err != nil {
 		if errors.Is(err, pdfium_errors.ErrPassword) {
@@ -332,9 +356,17 @@ func (s *server) handleOpen(f pdf.Frame) {
 		s.writeError(f.ReqID, pdf.ErrCodeGeneral, err.Error())
 		return
 	}
+	// Treat an outline probe error as "no bookmarks" so a malformed /Outlines
+	// entry never blocks opening and rendering the document.
+	firstBM, _ := s.inst.FPDFBookmark_GetFirstChild(&requests.FPDFBookmark_GetFirstChild{Document: res.Document})
+	var hasBookmarks byte
+	if firstBM != nil && firstBM.Bookmark != nil {
+		hasBookmarks = 1
+	}
 	s.docs[docID] = &openDoc{ref: res.Document, pages: cnt.PageCount}
-	var out [4]byte
+	var out [5]byte
 	binary.BigEndian.PutUint32(out[0:4], uint32(cnt.PageCount))
+	out[4] = hasBookmarks
 	_ = s.writeFrame(pdf.Frame{Kind: pdf.MsgOpenResp, ReqID: f.ReqID, Payload: out[:]})
 }
 
@@ -416,4 +448,506 @@ func (s *server) handleClose(f pdf.Frame) {
 		delete(s.docs, docID)
 	}
 	_ = s.writeFrame(pdf.Frame{Kind: pdf.MsgCloseResp, ReqID: f.ReqID})
+}
+
+// pageAffine maps PDF user-space points to normalized [0..1] device coords
+// (top-left origin, page rotation already baked in by PDFium).
+type pageAffine struct {
+	ox, oy float64
+	ux, uy float64
+	vx, vy float64
+}
+
+func (s *server) computePageAffine(pageRef references.FPDF_PAGE) (pageAffine, error) {
+	const devScale = 100000
+	const step = 1000.0
+	pReq := requests.Page{ByReference: &pageRef}
+	sample := func(px, py float64) (float64, float64, error) {
+		res, err := s.inst.FPDF_PageToDevice(&requests.FPDF_PageToDevice{
+			Page:   pReq,
+			StartX: 0,
+			StartY: 0,
+			SizeX:  devScale,
+			SizeY:  devScale,
+			Rotate: enums.FPDF_PAGE_ROTATION_NONE,
+			PageX:  px,
+			PageY:  py,
+		})
+		if err != nil {
+			return 0, 0, err
+		}
+		return float64(res.DeviceX) / devScale, float64(res.DeviceY) / devScale, nil
+	}
+	ox, oy, err := sample(0, 0)
+	if err != nil {
+		return pageAffine{}, err
+	}
+	xx, xy, err := sample(step, 0)
+	if err != nil {
+		return pageAffine{}, err
+	}
+	yx, yy, err := sample(0, step)
+	if err != nil {
+		return pageAffine{}, err
+	}
+	return pageAffine{
+		ox: ox, oy: oy,
+		ux: (xx - ox) / step, uy: (xy - oy) / step,
+		vx: (yx - ox) / step, vy: (yy - oy) / step,
+	}, nil
+}
+
+func clamp01(v float64) float32 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return float32(v)
+}
+
+func (a pageAffine) rect(left, top, right, bottom float64) pdf.NormRect {
+	x1 := a.ox + a.ux*left + a.vx*top
+	y1 := a.oy + a.uy*left + a.vy*top
+	x2 := a.ox + a.ux*right + a.vx*bottom
+	y2 := a.oy + a.uy*right + a.vy*bottom
+	if x1 > x2 {
+		x1, x2 = x2, x1
+	}
+	if y1 > y2 {
+		y1, y2 = y2, y1
+	}
+	return pdf.NormRect{
+		Left:   clamp01(x1),
+		Top:    clamp01(y1),
+		Right:  clamp01(x2),
+		Bottom: clamp01(y2),
+	}
+}
+
+func putNormRect(dst []byte, r pdf.NormRect) {
+	binary.BigEndian.PutUint32(dst[0:4], math.Float32bits(r.Left))
+	binary.BigEndian.PutUint32(dst[4:8], math.Float32bits(r.Top))
+	binary.BigEndian.PutUint32(dst[8:12], math.Float32bits(r.Right))
+	binary.BigEndian.PutUint32(dst[12:16], math.Float32bits(r.Bottom))
+}
+
+func appendNormRect(buf *bytes.Buffer, r pdf.NormRect) {
+	var tmp [16]byte
+	putNormRect(tmp[:], r)
+	buf.Write(tmp[:])
+}
+
+func (s *server) resolveDestPage(doc references.FPDF_DOCUMENT, dest *references.FPDF_DEST) int {
+	if dest == nil {
+		return -1
+	}
+	res, err := s.inst.FPDFDest_GetDestPageIndex(&requests.FPDFDest_GetDestPageIndex{
+		Document: doc,
+		Dest:     *dest,
+	})
+	if err != nil {
+		return -1
+	}
+	return res.Index
+}
+
+func (s *server) handleBookmarks(f pdf.Frame) {
+	docID := binary.BigEndian.Uint32(f.Payload[0:4])
+	d := s.docs[docID]
+
+	var items []pdf.Bookmark
+	var walk func(parent *references.FPDF_BOOKMARK, depth int) error
+	walk = func(parent *references.FPDF_BOOKMARK, depth int) error {
+		if depth >= maxBookmarkDepth || len(items) >= maxBookmarkNodes {
+			return nil
+		}
+		first, err := s.inst.FPDFBookmark_GetFirstChild(&requests.FPDFBookmark_GetFirstChild{
+			Document: d.ref,
+			Bookmark: parent,
+		})
+		if err != nil || first.Bookmark == nil {
+			return err
+		}
+		cur := first.Bookmark
+		for cur != nil && len(items) < maxBookmarkNodes {
+			// Skip missing/malformed titles or destinations on individual outline
+			// entries so broken PDFs still show the rest of the outline tree.
+			titleRes, err := s.inst.FPDFBookmark_GetTitle(&requests.FPDFBookmark_GetTitle{Bookmark: *cur})
+			title := ""
+			if err == nil {
+				title = titleRes.Title
+			}
+			pageIdx := -1
+			if destRes, err := s.inst.FPDFBookmark_GetDest(&requests.FPDFBookmark_GetDest{Document: d.ref, Bookmark: *cur}); err == nil && destRes.Dest != nil {
+				pageIdx = s.resolveDestPage(d.ref, destRes.Dest)
+			} else if actRes, err := s.inst.FPDFBookmark_GetAction(&requests.FPDFBookmark_GetAction{Bookmark: *cur}); err == nil && actRes.Action != nil {
+				if typRes, err := s.inst.FPDFAction_GetType(&requests.FPDFAction_GetType{Action: *actRes.Action}); err == nil && typRes.Type == enums.FPDF_ACTION_ACTION_GOTO {
+					if adRes, err := s.inst.FPDFAction_GetDest(&requests.FPDFAction_GetDest{Document: d.ref, Action: *actRes.Action}); err == nil {
+						pageIdx = s.resolveDestPage(d.ref, adRes.Dest)
+					}
+				}
+			}
+			items = append(items, pdf.Bookmark{
+				Title:     title,
+				PageIndex: pageIdx,
+				Depth:     depth,
+			})
+			if err := walk(cur, depth+1); err != nil {
+				return err
+			}
+			next, err := s.inst.FPDFBookmark_GetNextSibling(&requests.FPDFBookmark_GetNextSibling{
+				Document: d.ref,
+				Bookmark: *cur,
+			})
+			if err != nil {
+				return err
+			}
+			cur = next.Bookmark
+		}
+		return nil
+	}
+
+	if err := walk(nil, 0); err != nil {
+		s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("读取目录失败：%v", err))
+		return
+	}
+
+	var buf bytes.Buffer
+	var tmp [10]byte
+	binary.BigEndian.PutUint32(tmp[0:4], uint32(len(items)))
+	buf.Write(tmp[0:4])
+	for _, it := range items {
+		binary.BigEndian.PutUint16(tmp[0:2], uint16(it.Depth))
+		binary.BigEndian.PutUint32(tmp[2:6], uint32(int32(it.PageIndex)))
+		binary.BigEndian.PutUint32(tmp[6:10], uint32(len(it.Title)))
+		buf.Write(tmp[0:10])
+		buf.WriteString(it.Title)
+	}
+	_ = s.writeFrame(pdf.Frame{Kind: pdf.MsgBookmarksResp, ReqID: f.ReqID, Payload: buf.Bytes()})
+}
+
+func (s *server) handlePageText(f pdf.Frame) {
+	docID := binary.BigEndian.Uint32(f.Payload[0:4])
+	pageIndex := int(binary.BigEndian.Uint32(f.Payload[4:8]))
+	d := s.docs[docID]
+
+	loaded, err := s.inst.FPDF_LoadPage(&requests.FPDF_LoadPage{Document: d.ref, Index: pageIndex})
+	if err != nil {
+		s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("加载第 %d 页失败：%v", pageIndex+1, err))
+		return
+	}
+	defer func() { _, _ = s.inst.FPDF_ClosePage(&requests.FPDF_ClosePage{Page: loaded.Page}) }()
+
+	aff, err := s.computePageAffine(loaded.Page)
+	if err != nil {
+		s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("计算第 %d 页坐标失败：%v", pageIndex+1, err))
+		return
+	}
+
+	tp, err := s.inst.FPDFText_LoadPage(&requests.FPDFText_LoadPage{
+		Page: requests.Page{ByReference: &loaded.Page},
+	})
+	if err != nil {
+		s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("读取第 %d 页文字失败：%v", pageIndex+1, err))
+		return
+	}
+	defer func() { _, _ = s.inst.FPDFText_ClosePage(&requests.FPDFText_ClosePage{TextPage: tp.TextPage}) }()
+
+	cnt, err := s.inst.FPDFText_CountChars(&requests.FPDFText_CountChars{TextPage: tp.TextPage})
+	if err != nil {
+		s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("统计第 %d 页字符数失败：%v", pageIndex+1, err))
+		return
+	}
+
+	n := max(0, cnt.Count)
+	buf := make([]byte, 4+n*20)
+	binary.BigEndian.PutUint32(buf[0:4], uint32(n))
+	for i := range n {
+		// Unmapped or synthetic characters may have no Unicode value or loose
+		// box; keep zero entries so character indices stay aligned with PDFium.
+		var r rune
+		if u, err := s.inst.FPDFText_GetUnicode(&requests.FPDFText_GetUnicode{TextPage: tp.TextPage, Index: i}); err == nil {
+			r = rune(u.Unicode)
+		}
+		var box pdf.NormRect
+		if r != '\r' && r != '\n' {
+			if lb, err := s.inst.FPDFText_GetLooseCharBox(&requests.FPDFText_GetLooseCharBox{TextPage: tp.TextPage, Index: i}); err == nil {
+				box = aff.rect(float64(lb.Rect.Left), float64(lb.Rect.Top), float64(lb.Rect.Right), float64(lb.Rect.Bottom))
+			}
+		}
+		off := 4 + i*20
+		binary.BigEndian.PutUint32(buf[off:off+4], uint32(r))
+		putNormRect(buf[off+4:off+20], box)
+	}
+	_ = s.writeFrame(pdf.Frame{Kind: pdf.MsgPageTextResp, ReqID: f.ReqID, Payload: buf})
+}
+
+func (s *server) handlePageLinks(f pdf.Frame) {
+	docID := binary.BigEndian.Uint32(f.Payload[0:4])
+	pageIndex := int(binary.BigEndian.Uint32(f.Payload[4:8]))
+	d := s.docs[docID]
+
+	loaded, err := s.inst.FPDF_LoadPage(&requests.FPDF_LoadPage{Document: d.ref, Index: pageIndex})
+	if err != nil {
+		s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("加载第 %d 页失败：%v", pageIndex+1, err))
+		return
+	}
+	defer func() { _, _ = s.inst.FPDF_ClosePage(&requests.FPDF_ClosePage{Page: loaded.Page}) }()
+
+	aff, err := s.computePageAffine(loaded.Page)
+	if err != nil {
+		s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("计算第 %d 页坐标失败：%v", pageIndex+1, err))
+		return
+	}
+
+	var links []pdf.PageLink
+	pReq := requests.Page{ByReference: &loaded.Page}
+
+	// 1. Annotation links via FPDFLink_Enumerate.
+	startPos := 0
+	for {
+		en, err := s.inst.FPDFLink_Enumerate(&requests.FPDFLink_Enumerate{Page: pReq, StartPos: startPos})
+		if err != nil {
+			s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("枚举第 %d 页链接失败：%v", pageIndex+1, err))
+			return
+		}
+		if en.Link == nil || en.NextStartPos == nil {
+			break
+		}
+		startPos = *en.NextStartPos
+		// Skip individual annotations with missing or unsupported targets/rects;
+		// malformed PDFs often include non-GoTo/URI link annotations.
+		var lk pdf.PageLink
+		if destRes, err := s.inst.FPDFLink_GetDest(&requests.FPDFLink_GetDest{Document: d.ref, Link: *en.Link}); err == nil && destRes.Dest != nil {
+			if target := s.resolveDestPage(d.ref, destRes.Dest); target >= 0 {
+				lk.Kind = pdf.LinkGoTo
+				lk.PageIndex = target
+			}
+		} else if actRes, err := s.inst.FPDFLink_GetAction(&requests.FPDFLink_GetAction{Link: *en.Link}); err == nil && actRes.Action != nil {
+			if typRes, err := s.inst.FPDFAction_GetType(&requests.FPDFAction_GetType{Action: *actRes.Action}); err == nil {
+				switch typRes.Type {
+				case enums.FPDF_ACTION_ACTION_GOTO:
+					if adRes, err := s.inst.FPDFAction_GetDest(&requests.FPDFAction_GetDest{Document: d.ref, Action: *actRes.Action}); err == nil {
+						if target := s.resolveDestPage(d.ref, adRes.Dest); target >= 0 {
+							lk.Kind = pdf.LinkGoTo
+							lk.PageIndex = target
+						}
+					}
+				case enums.FPDF_ACTION_ACTION_URI:
+					if uriRes, err := s.inst.FPDFAction_GetURIPath(&requests.FPDFAction_GetURIPath{Document: d.ref, Action: *actRes.Action}); err == nil && uriRes.URIPath != nil && *uriRes.URIPath != "" {
+						lk.Kind = pdf.LinkURI
+						lk.URL = *uriRes.URIPath
+					}
+				}
+			}
+		}
+		if lk.Kind == 0 {
+			continue
+		}
+		if rectRes, err := s.inst.FPDFLink_GetAnnotRect(&requests.FPDFLink_GetAnnotRect{Link: *en.Link}); err == nil && rectRes.Rect != nil {
+			nr := aff.rect(float64(rectRes.Rect.Left), float64(rectRes.Rect.Top), float64(rectRes.Rect.Right), float64(rectRes.Rect.Bottom))
+			if !nr.Empty() {
+				lk.Rects = []pdf.NormRect{nr}
+				links = append(links, lk)
+			}
+		}
+	}
+
+	// 2. Plain-text web links via FPDFLink_LoadWebLinks.
+	tp, err := s.inst.FPDFText_LoadPage(&requests.FPDFText_LoadPage{Page: pReq})
+	if err != nil {
+		s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("加载第 %d 页文字层失败：%v", pageIndex+1, err))
+		return
+	}
+	defer func() { _, _ = s.inst.FPDFText_ClosePage(&requests.FPDFText_ClosePage{TextPage: tp.TextPage}) }()
+
+	wl, err := s.inst.FPDFLink_LoadWebLinks(&requests.FPDFLink_LoadWebLinks{TextPage: tp.TextPage})
+	if err != nil {
+		s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("解析第 %d 页正文链接失败：%v", pageIndex+1, err))
+		return
+	}
+	defer func() { _, _ = s.inst.FPDFLink_CloseWebLinks(&requests.FPDFLink_CloseWebLinks{PageLink: wl.PageLink}) }()
+
+	cnt, err := s.inst.FPDFLink_CountWebLinks(&requests.FPDFLink_CountWebLinks{PageLink: wl.PageLink})
+	if err != nil {
+		s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("统计第 %d 页正文链接失败：%v", pageIndex+1, err))
+		return
+	}
+	for i := range cnt.Count {
+		// Skip individual web links whose URL or rects fail to extract.
+		urlRes, err := s.inst.FPDFLink_GetURL(&requests.FPDFLink_GetURL{PageLink: wl.PageLink, Index: i})
+		if err != nil || urlRes.URL == "" {
+			continue
+		}
+		rcRes, err := s.inst.FPDFLink_CountRects(&requests.FPDFLink_CountRects{PageLink: wl.PageLink, Index: i})
+		if err != nil || rcRes.Count <= 0 {
+			continue
+		}
+		var rects []pdf.NormRect
+		for ri := range rcRes.Count {
+			r, err := s.inst.FPDFLink_GetRect(&requests.FPDFLink_GetRect{PageLink: wl.PageLink, Index: i, RectIndex: ri})
+			if err != nil {
+				continue
+			}
+			nr := aff.rect(r.Left, r.Top, r.Right, r.Bottom)
+			if !nr.Empty() {
+				rects = append(rects, nr)
+			}
+		}
+		if len(rects) > 0 && !duplicateURILink(links, urlRes.URL, rects[0]) {
+			links = append(links, pdf.PageLink{
+				Kind:  pdf.LinkURI,
+				URL:   urlRes.URL,
+				Rects: rects,
+			})
+		}
+	}
+
+	var buf bytes.Buffer
+	var tmp [10]byte
+	binary.BigEndian.PutUint32(tmp[0:4], uint32(len(links)))
+	buf.Write(tmp[0:4])
+	for _, lk := range links {
+		tmp[0] = byte(lk.Kind)
+		binary.BigEndian.PutUint32(tmp[1:5], uint32(int32(lk.PageIndex)))
+		binary.BigEndian.PutUint32(tmp[5:9], uint32(len(lk.URL)))
+		buf.Write(tmp[0:9])
+		buf.WriteString(lk.URL)
+		binary.BigEndian.PutUint16(tmp[0:2], uint16(len(lk.Rects)))
+		buf.Write(tmp[0:2])
+		for _, r := range lk.Rects {
+			appendNormRect(&buf, r)
+		}
+	}
+	_ = s.writeFrame(pdf.Frame{Kind: pdf.MsgPageLinksResp, ReqID: f.ReqID, Payload: buf.Bytes()})
+}
+
+func duplicateURILink(existing []pdf.PageLink, url string, first pdf.NormRect) bool {
+	cx := (first.Left + first.Right) / 2
+	cy := (first.Top + first.Bottom) / 2
+	for _, lk := range existing {
+		if lk.Kind == pdf.LinkURI && lk.URL == url {
+			for _, r := range lk.Rects {
+				if r.Contains(cx, cy, 0.005) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (s *server) handleSearchPage(f pdf.Frame) {
+	docID := binary.BigEndian.Uint32(f.Payload[0:4])
+	pageIndex := int(binary.BigEndian.Uint32(f.Payload[4:8]))
+	flags := f.Payload[8]
+	qLen := int(binary.BigEndian.Uint32(f.Payload[9:13]))
+	query := string(f.Payload[13 : 13+qLen])
+	d := s.docs[docID]
+
+	loaded, err := s.inst.FPDF_LoadPage(&requests.FPDF_LoadPage{Document: d.ref, Index: pageIndex})
+	if err != nil {
+		s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("搜索第 %d 页失败：%v", pageIndex+1, err))
+		return
+	}
+	defer func() { _, _ = s.inst.FPDF_ClosePage(&requests.FPDF_ClosePage{Page: loaded.Page}) }()
+
+	aff, err := s.computePageAffine(loaded.Page)
+	if err != nil {
+		s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("计算第 %d 页坐标失败：%v", pageIndex+1, err))
+		return
+	}
+
+	tp, err := s.inst.FPDFText_LoadPage(&requests.FPDFText_LoadPage{
+		Page: requests.Page{ByReference: &loaded.Page},
+	})
+	if err != nil {
+		s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("搜索第 %d 页文字失败：%v", pageIndex+1, err))
+		return
+	}
+	defer func() { _, _ = s.inst.FPDFText_ClosePage(&requests.FPDFText_ClosePage{TextPage: tp.TextPage}) }()
+
+	var findFlags requests.FPDFText_FindStartFlag
+	if flags&pdf.SearchFlagMatchCase != 0 {
+		findFlags = requests.FPDFText_FindStartFlag_MATCHCASE
+	}
+	var hits []pdf.SearchHit
+	if query != "" {
+		sh, err := s.inst.FPDFText_FindStart(&requests.FPDFText_FindStart{
+			TextPage:   tp.TextPage,
+			Find:       query,
+			Flags:      findFlags,
+			StartIndex: 0,
+		})
+		if err != nil {
+			s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("在第 %d 页启动搜索失败：%v", pageIndex+1, err))
+			return
+		}
+		defer func() { _, _ = s.inst.FPDFText_FindClose(&requests.FPDFText_FindClose{Search: sh.Search}) }()
+		for len(hits) < maxSearchHitsPerPage {
+			nxt, err := s.inst.FPDFText_FindNext(&requests.FPDFText_FindNext{Search: sh.Search})
+			if err != nil {
+				s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("搜索第 %d 页失败：%v", pageIndex+1, err))
+				return
+			}
+			if !nxt.GotMatch {
+				break
+			}
+			idxRes, err := s.inst.FPDFText_GetSchResultIndex(&requests.FPDFText_GetSchResultIndex{Search: sh.Search})
+			if err != nil {
+				s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("读取第 %d 页命中位置失败：%v", pageIndex+1, err))
+				return
+			}
+			cntRes, err := s.inst.FPDFText_GetSchCount(&requests.FPDFText_GetSchCount{Search: sh.Search})
+			if err != nil {
+				s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("读取第 %d 页命中长度失败：%v", pageIndex+1, err))
+				return
+			}
+			rcRes, err := s.inst.FPDFText_CountRects(&requests.FPDFText_CountRects{
+				TextPage:   tp.TextPage,
+				StartIndex: idxRes.Index,
+				Count:      cntRes.Count,
+			})
+			if err != nil {
+				s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("读取第 %d 页高亮区域失败：%v", pageIndex+1, err))
+				return
+			}
+			rects := make([]pdf.NormRect, 0, rcRes.Count)
+			for ri := range rcRes.Count {
+				r, err := s.inst.FPDFText_GetRect(&requests.FPDFText_GetRect{TextPage: tp.TextPage, Index: ri})
+				if err != nil {
+					s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("读取第 %d 页高亮矩形失败：%v", pageIndex+1, err))
+					return
+				}
+				nr := aff.rect(r.Left, r.Top, r.Right, r.Bottom)
+				if !nr.Empty() {
+					rects = append(rects, nr)
+				}
+			}
+			if len(rects) > 0 {
+				hits = append(hits, pdf.SearchHit{
+					Start: idxRes.Index,
+					Count: cntRes.Count,
+					Rects: rects,
+				})
+			}
+		}
+	}
+
+	var buf bytes.Buffer
+	var tmp [10]byte
+	binary.BigEndian.PutUint32(tmp[0:4], uint32(len(hits)))
+	buf.Write(tmp[0:4])
+	for _, h := range hits {
+		binary.BigEndian.PutUint32(tmp[0:4], uint32(h.Start))
+		binary.BigEndian.PutUint32(tmp[4:8], uint32(h.Count))
+		binary.BigEndian.PutUint16(tmp[8:10], uint16(len(h.Rects)))
+		buf.Write(tmp[0:10])
+		for _, r := range h.Rects {
+			appendNormRect(&buf, r)
+		}
+	}
+	_ = s.writeFrame(pdf.Frame{Kind: pdf.MsgSearchPageResp, ReqID: f.ReqID, Payload: buf.Bytes()})
 }

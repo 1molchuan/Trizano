@@ -6,12 +6,19 @@
 // Parent and worker exchange big-endian length-prefixed frames over stdin and
 // stdout: [len:4][kind:1][reqID:4][payload:len].
 //
-//	MsgOpen (1):      [docID:4][fileSize:8]        -> MsgOpenResp (101): [pageCount:4]
-//	MsgPageSizes (2): [docID:4][start:4][count:4]  -> MsgPageSizesResp (102): [n:4] + n*[wPt:8,hPt:8]
-//	MsgRender (3):    [docID:4][page:4][w:4][h:4]  -> MsgRenderResp (103): [w:4][h:4][rgba:w*h*4]
-//	MsgClose (4):     [docID:4]                    -> MsgCloseResp (104): empty
-//	MsgError (255):   [code:1][utf8]               (code 1 = ErrCodePassword)
-//	MsgReadReq (201): [docID:4][offset:8][len:4]   -> MsgReadResp (202): [errLen:4][err][data]
+//	MsgOpen (1):        [docID:4][fileSize:8][passLen:4][pass] -> MsgOpenResp (101): [pageCount:4][hasBookmarks:1]
+//	MsgPageSizes (2):   [docID:4][start:4][count:4]            -> MsgPageSizesResp (102): [n:4] + n*[wPt:8,hPt:8]
+//	MsgRender (3):      [docID:4][page:4][w:4][h:4]            -> MsgRenderResp (103): [w:4][h:4][rgba:w*h*4]
+//	MsgClose (4):       [docID:4]                              -> MsgCloseResp (104): empty
+//	MsgBookmarks (5):   [docID:4]                              -> MsgBookmarksResp (105): [n:4] + n*[depth:2,page:4,tLen:4,title]
+//	MsgPageText (6):    [docID:4][page:4]                      -> MsgPageTextResp (106): [n:4] + n*[rune:4,l:4,t:4,r:4,b:4]
+//	MsgPageLinks (7):   [docID:4][page:4]                      -> MsgPageLinksResp (107): [n:4] + n*[kind:1,page:4,uLen:4,url,rN:2,rN*rect]
+//	MsgSearchPage (8):  [docID:4][page:4][flags:1][qLen:4][q]  -> MsgSearchPageResp (108): [n:4] + n*[start:4,cnt:4,rN:2,rN*rect]
+//	MsgError (255):     [code:1][utf8]                         (code 1 = ErrCodePassword)
+//	MsgReadReq (201):   [docID:4][offset:8][len:4]             -> MsgReadResp (202): [errLen:4][err][data]
+//
+// All rectangles in text, link, and search responses are normalized [0..1]
+// float32 device coordinates (top-left origin, page rotation already applied).
 package pdf
 
 import (
@@ -30,17 +37,25 @@ const (
 
 // Wire message kinds.
 const (
-	MsgOpen          uint8 = 1
-	MsgPageSizes     uint8 = 2
-	MsgRender        uint8 = 3
-	MsgClose         uint8 = 4
-	MsgOpenResp      uint8 = 101
-	MsgPageSizesResp uint8 = 102
-	MsgRenderResp    uint8 = 103
-	MsgCloseResp     uint8 = 104
-	MsgReadReq       uint8 = 201
-	MsgReadResp      uint8 = 202
-	MsgError         uint8 = 255
+	MsgOpen           uint8 = 1
+	MsgPageSizes      uint8 = 2
+	MsgRender         uint8 = 3
+	MsgClose          uint8 = 4
+	MsgBookmarks      uint8 = 5
+	MsgPageText       uint8 = 6
+	MsgPageLinks      uint8 = 7
+	MsgSearchPage     uint8 = 8
+	MsgOpenResp       uint8 = 101
+	MsgPageSizesResp  uint8 = 102
+	MsgRenderResp     uint8 = 103
+	MsgCloseResp      uint8 = 104
+	MsgBookmarksResp  uint8 = 105
+	MsgPageTextResp   uint8 = 106
+	MsgPageLinksResp  uint8 = 107
+	MsgSearchPageResp uint8 = 108
+	MsgReadReq        uint8 = 201
+	MsgReadResp       uint8 = 202
+	MsgError          uint8 = 255
 )
 
 // Error codes carried in MsgError frames.
@@ -49,9 +64,14 @@ const (
 	ErrCodePassword uint8 = 1
 )
 
+// Search flags carried in MsgSearchPage.
+const (
+	SearchFlagMatchCase uint8 = 1 << 0
+)
+
 var (
-	// ErrPassword is returned when opening a password-protected PDF.
-	ErrPassword = errors.New("这个 PDF 有密码，暂不支持")
+	// ErrPassword is returned when opening a password-protected PDF without the right password.
+	ErrPassword = errors.New("此 PDF 受密码保护")
 	// ErrWorkerExited is returned when pdf-worker exits unexpectedly.
 	ErrWorkerExited = errors.New("PDF 渲染进程意外退出")
 )
@@ -60,6 +80,66 @@ var (
 type PageSize struct {
 	Width  float64
 	Height float64
+}
+
+// NormRect is a rectangle in normalized [0..1] page device coordinates
+// (top-left origin, page rotation already applied).
+type NormRect struct {
+	Left, Top, Right, Bottom float32
+}
+
+// Empty reports whether r has zero or negative area.
+func (r NormRect) Empty() bool {
+	return r.Right <= r.Left || r.Bottom <= r.Top
+}
+
+// Contains reports whether normalized point (x, y) lies inside r within pad.
+func (r NormRect) Contains(x, y, pad float32) bool {
+	if r.Empty() {
+		return false
+	}
+	return x >= r.Left-pad && x <= r.Right+pad && y >= r.Top-pad && y <= r.Bottom+pad
+}
+
+// Bookmark is one entry in the document's outline tree (pre-order flattened).
+type Bookmark struct {
+	Title     string
+	PageIndex int // 0-based target page, or -1 if no destination
+	Depth     int // 0 for top-level entries
+}
+
+// TextChar is a single character on a page with its normalized bounding box.
+type TextChar struct {
+	Rune rune
+	Box  NormRect
+}
+
+// PageText holds all extracted characters and their boxes for one page.
+type PageText struct {
+	Chars []TextChar
+}
+
+// LinkKind identifies the action type of a PDF link.
+type LinkKind uint8
+
+const (
+	LinkGoTo LinkKind = 1
+	LinkURI  LinkKind = 2
+)
+
+// PageLink is an interactive link region (annotation or detected plain-text URL).
+type PageLink struct {
+	Kind      LinkKind
+	PageIndex int // valid when Kind == LinkGoTo
+	URL       string
+	Rects     []NormRect
+}
+
+// SearchHit is one search match on a page.
+type SearchHit struct {
+	Start int
+	Count int
+	Rects []NormRect
 }
 
 // Frame is one framed IPC message on the worker pipe.

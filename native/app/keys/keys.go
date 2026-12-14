@@ -116,10 +116,22 @@ const (
 	// The language service's inlay hints, and its symbols of the workspace.
 	InlayHintsToggle  Command = "editor.toggleInlayHints"
 	GoWorkspaceSymbol Command = "go.workspaceSymbol"
+
+	// PDF viewer navigation, search, and zoom commands.
+	PDFFind       Command = "pdf.find"
+	PDFPageDown   Command = "pdf.pageDown"
+	PDFPageUp     Command = "pdf.pageUp"
+	PDFScrollDown Command = "pdf.scrollDown"
+	PDFScrollUp   Command = "pdf.scrollUp"
+	PDFHome       Command = "pdf.home"
+	PDFEnd        Command = "pdf.end"
+	PDFZoomIn     Command = "pdf.zoomIn"
+	PDFZoomOut    Command = "pdf.zoomOut"
+	PDFZoomFit    Command = "pdf.zoomFit"
 )
 
-// When is where a shortcut works: anywhere, outside a terminal, in one, or
-// in an editor.
+// When is where a shortcut works: anywhere, outside a terminal, in one, in an
+// editor, or in a PDF viewer.
 type When uint8
 
 const (
@@ -127,11 +139,12 @@ const (
 	NotTerminal
 	InTerminal
 	InEditor
+	InPDF
 )
 
 // whenNames name where a shortcut works in the user's changes to the table
 // (settings.Keybinding.When), as VS Code's keybindings.json does.
-var whenNames = map[When]string{Always: "", NotTerminal: "!terminalFocus", InTerminal: "terminalFocus", InEditor: "editorTextFocus"}
+var whenNames = map[When]string{Always: "", NotTerminal: "!terminalFocus", InTerminal: "terminalFocus", InEditor: "editorTextFocus", InPDF: "pdfFocus"}
 
 // Binding is a default key of a command of the window's, or of one a view
 // matches itself (When InEditor: the editor's own).
@@ -208,6 +221,17 @@ var Bindings = []Binding{
 	{FormatSelection, "", "格式化选区", "编辑", InEditor},
 	{InlayHintsToggle, "", "切换内联提示", "查看", NotTerminal},
 	{GoWorkspaceSymbol, workspaceSymbolKeys, "转到工作区中的符号…", "转到", NotTerminal},
+	{PDFFind, "mod+f", "在 PDF 中查找", "PDF", InPDF},
+	{PDFPageDown, "pagedown", "PDF 下一页", "PDF", InPDF},
+	{PDFPageUp, "pageup", "PDF 上一页", "PDF", InPDF},
+	{PDFScrollDown, "space", "PDF 向下翻屏", "PDF", InPDF},
+	{PDFScrollUp, "shift+space", "PDF 向上翻屏", "PDF", InPDF},
+	{PDFHome, "home", "PDF 第一页", "PDF", InPDF},
+	{PDFEnd, "end", "PDF 最后一页", "PDF", InPDF},
+	{PDFZoomIn, zoomInKeys, "放大 PDF", "PDF", InPDF},
+	{PDFZoomIn, zoomInShiftKeys, "放大 PDF", "PDF", InPDF},
+	{PDFZoomOut, zoomOutKeys, "缩小 PDF", "PDF", InPDF},
+	{PDFZoomFit, zoomResetKeys, "PDF 适合宽度", "PDF", InPDF},
 }
 
 // mac is a Mac, where mod is Command: the desktop's, or a browser's there.
@@ -363,6 +387,14 @@ func editorKeeps(keys string) bool {
 	return typed(keys) || slices.ContainsFunc(editorKeys, func(e string) bool { return canon(e) == canon(keys) })
 }
 
+// pdfKeys are left to a PDF viewer with the focus so its own find and zoom
+// shortcuts take precedence over window-level bindings.
+var pdfKeys = []string{"mod+f", "mod+=", "mod+shift+=", "mod+-", "mod+0"}
+
+func pdfKeeps(keys string) bool {
+	return slices.ContainsFunc(pdfKeys, func(p string) bool { return canon(p) == canon(keys) })
+}
+
 // typed reports whether keys are a key that types, alone or with Shift,
 // which stays the field's or the editor's.
 func typed(keys string) bool {
@@ -388,8 +420,8 @@ type window struct {
 	handlers  map[Command][]*func()
 	// counts are how many handlers each command has, which its shortcuts
 	// follow.
-	counts             map[Command]*ui.Signal[int]
-	terminals, editors []ui.Element
+	counts                   map[Command]*ui.Signal[int]
+	terminals, editors, pdfs []ui.Element
 }
 
 // windows are the windows' handlers, by their contexts.
@@ -457,6 +489,9 @@ func Terminal(el ui.Element) { declare(&win().terminals, el) }
 
 func Editor(el ui.Element) { declare(&win().editors, el) }
 
+// PDF says that el is a PDF viewer, which handles InPDF shortcuts when focused.
+func PDF(el ui.Element) { declare(&win().pdfs, el) }
+
 func declare(list *[]ui.Element, el ui.Element) {
 	*list = append(*list, el)
 	ui.OnCleanup(func() { *list = slices.DeleteFunc(*list, func(o ui.Element) bool { return o == el }) })
@@ -477,6 +512,11 @@ func (w *window) takes(k *Key) bool {
 		return k.works(inTerminal)
 	case focusIn(w.editors):
 		return k.works(inEditor)
+	case focusIn(w.pdfs):
+		if w.c.FocusTakesText() && !strings.Contains(k.Keys, "mod+") && !strings.Contains(k.Keys, "ctrl+") && !strings.Contains(k.Keys, "alt+") {
+			return false
+		}
+		return k.works(inPDF)
 	}
 	return k.works(elsewhere) && !(typed(k.Keys) && w.c.FocusTakesText())
 }
