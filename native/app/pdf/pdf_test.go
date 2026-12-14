@@ -212,14 +212,16 @@ func TestOnDemandRangeRead(t *testing.T) {
 	}
 
 	var mu sync.Mutex
+	var reqMethods []string
 	var getRanges []string
 	modTime := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		reqMethods = append(reqMethods, r.Method)
 		if r.Method == http.MethodGet {
-			mu.Lock()
 			getRanges = append(getRanges, r.Header.Get("Range"))
-			mu.Unlock()
 		}
+		mu.Unlock()
 		w.Header().Set("ETag", fmt.Sprintf(`W/"%d-%d"`, len(data), modTime.UnixNano()))
 		http.ServeContent(w, r, "large.pdf", modTime, bytes.NewReader(data))
 	}))
@@ -250,15 +252,27 @@ func TestOnDemandRangeRead(t *testing.T) {
 	}
 
 	mu.Lock()
+	methods := append([]string(nil), reqMethods...)
 	ranges := append([]string(nil), getRanges...)
 	mu.Unlock()
 	if len(ranges) == 0 {
 		t.Fatal("expected HTTP GET Range requests, got none")
 	}
+	for i, m := range methods {
+		if m != http.MethodGet {
+			t.Errorf("request #%d method = %q, want GET only (no HEAD RTT)", i, m)
+		}
+	}
 	for i, rh := range ranges {
 		if !strings.HasPrefix(rh, "bytes=") {
 			t.Errorf("GET #%d missing Range header: %q", i, rh)
 		}
+	}
+	// Parallel head + tail 256 KiB ranges open and render page 1 in 2 requests;
+	// cap at 4 to catch regressions to small sequential reads or extra HEAD RTTs.
+	const maxReqs = 4
+	if len(ranges) > maxReqs {
+		t.Fatalf("issued %d HTTP requests, want <= %d: %v", len(ranges), maxReqs, ranges)
 	}
 	limit := src.Size() / 5
 	if src.BytesRead() >= limit {

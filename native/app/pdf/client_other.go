@@ -96,6 +96,17 @@ func WorkerPID() int {
 	return mgr.proc.pid
 }
 
+// warmWorker starts pdf-worker in the background so its startup overlaps with
+// the initial HTTP Range round trip.
+func warmWorker() {
+	if WorkerSubcommand == "" {
+		return
+	}
+	mgr.mu.Lock()
+	_, _ = ensureWorkerLocked()
+	mgr.mu.Unlock()
+}
+
 // errIdleStopped signals that a worker was closed for idleness between
 // acquiring its handle and sending a request, so callers restart cleanly.
 var errIdleStopped = errors.New("worker stopped while idle")

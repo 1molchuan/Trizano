@@ -255,12 +255,21 @@ func (a *actions) serveRaw(req *http.Request) (*http.Response, error) {
 		return answer(http.StatusOK, header, data)
 	}
 	from, to, _ := strings.Cut(spec, "-")
-	start, _ := strconv.Atoi(from)
-	end, err := strconv.Atoi(to)
-	if err != nil || end >= len(data) {
+	var start, end int
+	if from == "" {
+		// RFC 9110 suffix range: bytes=-N requests the final N bytes.
+		n, _ := strconv.Atoi(to)
+		start = max(0, len(data)-n)
 		end = len(data) - 1
+	} else {
+		start, _ = strconv.Atoi(from)
+		var err error
+		end, err = strconv.Atoi(to)
+		if err != nil || end >= len(data) {
+			end = len(data) - 1
+		}
 	}
-	if start >= len(data) {
+	if len(data) == 0 || start >= len(data) {
 		return answer(http.StatusRequestedRangeNotSatisfiable, http.Header{"Content-Range": {fmt.Sprintf("bytes */%d", len(data))}}, nil)
 	}
 	header.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(data)))
