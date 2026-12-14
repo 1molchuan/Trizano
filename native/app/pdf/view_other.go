@@ -19,6 +19,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/app/toast"
 	"github.com/1molchuan/trizano/native/state"
 )
 
@@ -773,9 +774,14 @@ func (v *viewer) ensurePageMeta(idx int) {
 		}
 		if err != nil {
 			if !errors.Is(err, context.Canceled) {
-				// Record failure so hover/pointer events do not re-fetch this page in a loop.
+				// Record failure so hover/pointer events do not re-fetch this page in a loop,
+				// and surface a non-blocking toast so the rendered pages stay visible.
 				v.metaCache[idx] = &cachedMeta{failed: true}
-				v.showError(err)
+				toast.Show(v.c, toast.Toast{
+					Title:       fmt.Sprintf("第 %d 页的文字无法读取", idx+1),
+					Description: toast.Message(err),
+					Tone:        toast.Error,
+				})
 			}
 			return
 		}
