@@ -18,6 +18,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/picture"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
+	"github.com/1molchuan/trizano/native/app/xlsx"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
@@ -161,6 +162,12 @@ func (pn *pane) previewOf(path string, version func() int, source func() bool, d
 				}, title, id, func(string) { run() })
 			},
 		})
+		return
+	}
+
+	if desktop && icon.IsXlsx(path) {
+		label, run := fallback()
+		xlsx.View(pn.p.Act, xlsx.Options{Src: func() string { return address(false) }, Version: version, Title: baseName(path), FallbackLabel: label, Fallback: run})
 		return
 	}
 

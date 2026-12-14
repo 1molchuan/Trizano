@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"connectrpc.com/connect/v2"
+	xlsxsample "github.com/1molchuan/trizano/native/app/xlsx/sample"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -85,7 +86,7 @@ func sampleFiles() map[string]string {
 	}
 	return map[string]string{
 		"README.md": readmeMd, "Makefile": makefile, "docs/guide.md": guideMd, "docs/outline.md": outlineMd, "docs/shot.png": "\x89PNG shot", "docs/poster.png": "\x89PNG poster", "docs/spec.pdf": samplePDFMarker,
-		"docs/report.docx": sampleDocxMarker, "assets/clip.mp4": "mp4", "assets/song.mp3": "mp3", "bin/tool.bin": "\x00\x01\x02 tool", "src/util/helpers.go": utilGo,
+		"assets/budget.xlsx": "PK xlsx", "docs/report.docx": sampleDocxMarker, "assets/clip.mp4": "mp4", "assets/song.mp3": "mp3", "bin/tool.bin": "\x00\x01\x02 tool", "src/util/helpers.go": utilGo,
 		"src/util/strings.go": "package util\n", "src/long.go": long.String(), "node_modules/left-pad/index.js": "module.exports = 1\n",
 		"big/a.txt": "a\n", "big/b.txt": "b\n", ".vscode/demo.code-snippets": demoSnippets,
 	}
@@ -101,6 +102,7 @@ var (
 // mimes are the types of the files the node does not read as text.
 var mimes = map[string]string{
 	".png": "image/png", ".jpg": "image/jpeg", ".mp4": "video/mp4", ".mp3": "audio/mpeg", ".pdf": "application/pdf",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".bin": "application/octet-stream",
 }
 
@@ -196,6 +198,9 @@ func posterPNG() []byte {
 
 // bytesOf are the bytes a file is served as: a PNG's, the sample PDF, else the text.
 func bytesOf(p, text string) []byte {
+	if p == "assets/budget.xlsx" {
+		return xlsxsample.Workbook()
+	}
 	if p == "docs/poster.png" {
 		return posterPNG()
 	}
