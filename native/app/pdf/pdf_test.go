@@ -505,6 +505,21 @@ func TestWorkerIdleExitAndRestart(t *testing.T) {
 	if !hasNonWhitePixels(img) {
 		t.Fatal("restarted worker rendered blank page")
 	}
+
+	// Race window: idle stop marks idleStopped and closes stdin before the OS
+	// process finishes exiting; a render on the open doc must transparently
+	// restart a fresh worker instead of reporting ErrWorkerExited.
+	pdf.TriggerIdleStopForTest()
+	img2, err := doc2.Render(ctx, 1, 420, 300)
+	if err != nil {
+		t.Fatalf("Render racing with idle stop: %v", err)
+	}
+	if !hasNonWhitePixels(img2) {
+		t.Fatal("restarted worker rendered blank page after idle race")
+	}
+	if pid3 := pdf.WorkerPID(); pid3 == 0 || pid3 == pid2 {
+		t.Fatalf("expected fresh worker PID after idle race, got %d (previous %d)", pid3, pid2)
+	}
 }
 
 // 5. Browser wasm build leaves go-pdfium and wazero out completely.

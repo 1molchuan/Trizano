@@ -109,42 +109,67 @@ func WorkerPID() int {
 	return mgr.proc.pid
 }
 
-// Open opens a PDF backed by src in pdf-worker and fetches all page sizes.
+// errIdleStopped signals that a worker was closed for idleness between
+// acquiring its handle and sending a request, so callers restart cleanly.
+var errIdleStopped = errors.New("worker stopped while idle")
+
+// Open opens a PDF backed by src in pdf-worker and fetches initial page sizes.
 func Open(ctx context.Context, src ReadSource) (*Doc, error) {
 	mgr.mu.Lock()
 	mgr.nextDoc++
 	doc := &Doc{id: mgr.nextDoc, src: src}
 	mgr.docs[doc.id] = doc
-	p, err := ensureWorkerLocked()
-	if err != nil {
-		delete(mgr.docs, doc.id)
-		mgr.mu.Unlock()
-		return nil, err
-	}
-	doc.proc = p
 	mgr.mu.Unlock()
 
-	pageCount, err := openOnProc(ctx, p, doc)
-	if err != nil {
+	var (
+		p         *workerProc
+		pageCount int
+		sizes     []PageSize
+		err       error
+	)
+	for {
 		mgr.mu.Lock()
-		delete(mgr.docs, doc.id)
-		doc.closed = true
-		mgr.mu.Unlock()
-		return nil, err
-	}
-	if pageCount > 0 {
-		// Small files are already in memory, so fetch every page size up front;
-		// large files fetch only page 1 up front to avoid touching every page
-		// object across the file over HTTP Range before showing page 1.
-		initial := 0
-		if src.Size() > smallFileLimit {
-			initial = 1
-		}
-		sizes, err := fetchPageSizes(ctx, p, doc.id, 0, initial)
+		p, err = ensureWorkerLocked()
 		if err != nil {
-			doc.Close()
+			delete(mgr.docs, doc.id)
+			doc.closed = true
+			mgr.mu.Unlock()
 			return nil, err
 		}
+		doc.proc = p
+		mgr.mu.Unlock()
+
+		pageCount, err = openOnProc(ctx, p, doc)
+		if errors.Is(err, errIdleStopped) {
+			continue
+		}
+		if err != nil {
+			mgr.mu.Lock()
+			delete(mgr.docs, doc.id)
+			doc.closed = true
+			mgr.mu.Unlock()
+			return nil, err
+		}
+		if pageCount > 0 {
+			// Small files are already in memory, so fetch every page size up front;
+			// large files fetch only page 1 up front to avoid touching every page
+			// object across the file over HTTP Range before showing page 1.
+			initial := 0
+			if src.Size() > smallFileLimit {
+				initial = 1
+			}
+			sizes, err = fetchPageSizes(ctx, p, doc.id, 0, initial)
+			if errors.Is(err, errIdleStopped) {
+				continue
+			}
+			if err != nil {
+				doc.Close()
+				return nil, err
+			}
+		}
+		break
+	}
+	if pageCount > 0 {
 		doc.pages = make([]PageSize, pageCount)
 		doc.known = make([]bool, pageCount)
 		for i := range pageCount {
@@ -159,14 +184,36 @@ func Open(ctx context.Context, src ReadSource) (*Doc, error) {
 	return doc, nil
 }
 
+// runOnDoc executes fn against doc's worker, transparently restarting and
+// reopening if the worker exited cleanly for idleness.
+func runOnDoc(ctx context.Context, d *Doc, fn func(p *workerProc) error) error {
+	for {
+		p, reopen, err := prepareProcForDoc(d)
+		if err != nil {
+			return err
+		}
+		if reopen {
+			if _, err := openOnProc(ctx, p, d); err != nil {
+				if errors.Is(err, errIdleStopped) {
+					continue
+				}
+				return err
+			}
+		}
+		if err := fn(p); err != nil {
+			if errors.Is(err, errIdleStopped) {
+				continue
+			}
+			return err
+		}
+		return nil
+	}
+}
+
 // PageSize returns the exact PDF point dimensions of 0-based pageIndex,
 // querying pdf-worker on demand if not yet known.
 func (d *Doc) PageSize(ctx context.Context, pageIndex int) (PageSize, error) {
 	d.mu.Lock()
-	if pageIndex < 0 || pageIndex >= len(d.pages) {
-		d.mu.Unlock()
-		return PageSize{}, fmt.Errorf("页码越界：%d", pageIndex+1)
-	}
 	if d.known[pageIndex] {
 		sz := d.pages[pageIndex]
 		d.mu.Unlock()
@@ -174,16 +221,12 @@ func (d *Doc) PageSize(ctx context.Context, pageIndex int) (PageSize, error) {
 	}
 	d.mu.Unlock()
 
-	p, reopen, err := prepareProcForDoc(d)
-	if err != nil {
-		return PageSize{}, err
-	}
-	if reopen {
-		if _, err := openOnProc(ctx, p, d); err != nil {
-			return PageSize{}, err
-		}
-	}
-	sizes, err := fetchPageSizes(ctx, p, d.id, pageIndex, 1)
+	var sizes []PageSize
+	err := runOnDoc(ctx, d, func(p *workerProc) error {
+		var err error
+		sizes, err = fetchPageSizes(ctx, p, d.id, pageIndex, 1)
+		return err
+	})
 	if err != nil {
 		return PageSize{}, err
 	}
@@ -195,27 +238,20 @@ func (d *Doc) PageSize(ctx context.Context, pageIndex int) (PageSize, error) {
 }
 
 // Render renders 0-based pageIndex into an RGBA image fitting width x height
-// pixels (each capped at MaxRenderSide).
+// pixels.
 func (d *Doc) Render(ctx context.Context, pageIndex, width, height int) (*image.RGBA, error) {
-	if width < 1 || height < 1 || width > MaxRenderSide || height > MaxRenderSide {
-		return nil, fmt.Errorf("无效的渲染尺寸：%dx%d", width, height)
-	}
-	p, reopen, err := prepareProcForDoc(d)
-	if err != nil {
-		return nil, err
-	}
-	if reopen {
-		if _, err := openOnProc(ctx, p, d); err != nil {
-			return nil, err
-		}
-	}
 	var payload [16]byte
 	binary.BigEndian.PutUint32(payload[0:4], d.id)
 	binary.BigEndian.PutUint32(payload[4:8], uint32(pageIndex))
 	binary.BigEndian.PutUint32(payload[8:12], uint32(width))
 	binary.BigEndian.PutUint32(payload[12:16], uint32(height))
 
-	resp, err := p.call(ctx, MsgRender, payload[:])
+	var resp Frame
+	err := runOnDoc(ctx, d, func(p *workerProc) error {
+		var err error
+		resp, err = p.call(ctx, MsgRender, payload[:])
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +280,7 @@ func (d *Doc) Close() {
 	d.closed = true
 	delete(mgr.docs, d.id)
 	p := d.proc
-	active := p != nil && mgr.proc == p && !p.exited
+	active := p != nil && mgr.proc == p && !p.exited && !p.idleStopped
 	mgr.mu.Unlock()
 
 	if !active {
@@ -263,14 +299,14 @@ func prepareProcForDoc(d *Doc) (*workerProc, bool, error) {
 	if d.closed {
 		return nil, false, errors.New("文档已关闭")
 	}
-	if d.proc != nil && !d.proc.exited {
+	if d.proc != nil && !d.proc.exited && !d.proc.idleStopped {
 		return d.proc, false, nil
 	}
 	// Unexpected crash: surface the error so the panel shows Retry.
 	if d.proc != nil && !d.proc.idleStopped {
 		return nil, false, d.proc.exitError()
 	}
-	// Worker exited cleanly after idle timeout: restart and reopen transparently.
+	// Worker exited or is exiting after idle timeout: restart and reopen transparently.
 	p, err := ensureWorkerLocked()
 	if err != nil {
 		return nil, false, err
@@ -323,7 +359,7 @@ func fetchPageSizes(ctx context.Context, p *workerProc, docID uint32, start, cou
 // ensureWorkerLocked returns the active worker process or spawns one.
 // Caller holds mgr.mu.
 func ensureWorkerLocked() (*workerProc, error) {
-	if mgr.proc != nil && !mgr.proc.exited {
+	if mgr.proc != nil && !mgr.proc.exited && !mgr.proc.idleStopped {
 		return mgr.proc, nil
 	}
 	if WorkerSubcommand == "" {
@@ -376,6 +412,10 @@ func (p *workerProc) writeFrame(f Frame) error {
 
 func (p *workerProc) call(ctx context.Context, kind uint8, payload []byte) (Frame, error) {
 	mgr.mu.Lock()
+	if p.idleStopped {
+		mgr.mu.Unlock()
+		return Frame{}, errIdleStopped
+	}
 	if p.exited {
 		err := p.exitError()
 		mgr.mu.Unlock()
