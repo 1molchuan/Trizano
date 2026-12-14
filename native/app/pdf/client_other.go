@@ -19,19 +19,16 @@ import (
 	"github.com/1molchuan/trizano/native/app/store"
 )
 
-// WorkerSubcommand is the subcommand of this binary that runs pdf-worker, set
-// by package desktop on desktop builds.
+// WorkerSubcommand names the self-invoked pdf-worker subcommand on desktop.
 var WorkerSubcommand string
 
-// CacheDir overrides the base directory for wazero's PDFium compilation cache.
-// When empty, cacheBaseDir places it under the application data directory.
+// CacheDir overrides the wazero compilation cache directory (for tests and cmd/shot).
 var CacheDir string
 
-// IdleTimeout is how long an idle pdf-worker stays alive before exiting so the
-// OS reclaims all of its WASM memory.
+// IdleTimeout is how long an idle pdf-worker waits before exiting to release WASM memory.
 var IdleTimeout = 30 * time.Second
 
-// ReadSource supplies file bytes on demand to pdf-worker via reverse requests.
+// ReadSource supplies file bytes on demand for pdf-worker's reverse reads.
 type ReadSource interface {
 	Size() int64
 	ReadAt(ctx context.Context, offset int64, length int) ([]byte, error)
@@ -48,9 +45,8 @@ type Doc struct {
 	closed bool
 }
 
-// Pages returns the document's page sizes in PDF points. For large on-demand
-// files (> 2 MiB), pages beyond page 1 initially carry page 1's dimensions as
-// placeholders until PageSize resolves them when scrolled into view.
+// Pages returns each page's size in PDF points (placeholders beyond page 1 for
+// > 2 MiB files until PageSize resolves them on scroll).
 func (d *Doc) Pages() []PageSize {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -90,7 +86,7 @@ func cacheBaseDir() string {
 	return filepath.Join(filepath.Dir(store.Path), "pdfium-cache")
 }
 
-// WorkerPID returns the running pdf-worker PID, or 0 if no worker is active.
+// WorkerPID returns the active pdf-worker PID, or 0 when idle.
 func WorkerPID() int {
 	mgr.mu.Lock()
 	defer mgr.mu.Unlock()
@@ -104,7 +100,7 @@ func WorkerPID() int {
 // acquiring its handle and sending a request, so callers restart cleanly.
 var errIdleStopped = errors.New("worker stopped while idle")
 
-// Open opens a PDF backed by src in pdf-worker and fetches initial page sizes.
+// Open opens src in pdf-worker and fetches its initial page sizes.
 func Open(ctx context.Context, src ReadSource) (*Doc, error) {
 	mgr.mu.Lock()
 	mgr.nextDoc++
@@ -201,8 +197,7 @@ func runOnDoc(ctx context.Context, d *Doc, fn func(p *workerProc) error) error {
 	}
 }
 
-// PageSize returns the exact PDF point dimensions of 0-based pageIndex,
-// querying pdf-worker on demand if not yet known.
+// PageSize returns the exact PDF point dimensions of 0-based pageIndex.
 func (d *Doc) PageSize(ctx context.Context, pageIndex int) (PageSize, error) {
 	d.mu.Lock()
 	if d.known[pageIndex] {
@@ -228,8 +223,7 @@ func (d *Doc) PageSize(ctx context.Context, pageIndex int) (PageSize, error) {
 	return sizes[0], nil
 }
 
-// Render renders 0-based pageIndex into an RGBA image fitting width x height
-// pixels.
+// Render rasterizes 0-based pageIndex into an RGBA image fitting width x height.
 func (d *Doc) Render(ctx context.Context, pageIndex, width, height int) (*image.RGBA, error) {
 	var payload [16]byte
 	binary.BigEndian.PutUint32(payload[0:4], d.id)
@@ -261,7 +255,7 @@ func (d *Doc) Render(ctx context.Context, pageIndex, width, height int) (*image.
 	}, nil
 }
 
-// Close releases the document inside pdf-worker and drops its read source.
+// Close releases the document in pdf-worker.
 func (d *Doc) Close() {
 	mgr.mu.Lock()
 	if d.closed {

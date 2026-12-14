@@ -31,9 +31,8 @@ type cachedBlock struct {
 	data []byte
 }
 
-// RangeSource reads a PDF on demand through client.Doer using 64 KiB aligned
-// HTTP Range requests backed by an 8 MiB LRU cache. Files up to 2 MiB are
-// fetched whole in a single GET.
+// RangeSource serves PDF bytes over HTTP Range in 64 KiB cached blocks (or one
+// whole GET when <= 2 MiB).
 type RangeSource struct {
 	http client.Doer
 	url  string
@@ -52,14 +51,12 @@ type RangeSource struct {
 	requests  atomic.Int64
 }
 
-// OpenRangeSource probes fullURL with HEAD and returns a RangeSource ready to
-// serve PDFium's reads. For files <= 2 MiB it fetches the whole file up front.
+// OpenRangeSource probes fullURL with HEAD and prepares on-demand reading.
 func OpenRangeSource(ctx context.Context, doer client.Doer, fullURL string) (*RangeSource, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, fullURL, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Cache-Control", "no-store")
 	res, err := doer.Do(req)
 	if err != nil {
 		return nil, err
@@ -112,7 +109,6 @@ func (r *RangeSource) fetchWhole(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Cache-Control", "no-store")
 	res, err := r.http.Do(req)
 	if err != nil {
 		return nil, err
@@ -185,7 +181,6 @@ func (r *RangeSource) getBlock(ctx context.Context, idx int64) ([]byte, error) {
 		return nil, err
 	}
 	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", start, end))
-	req.Header.Set("Cache-Control", "no-store")
 	res, err := r.http.Do(req)
 	if err != nil {
 		return nil, err

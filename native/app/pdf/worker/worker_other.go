@@ -1,8 +1,6 @@
 //go:build !js
 
-// Package worker implements the pdf-worker child process that executes PDFium
-// compiled to WebAssembly via wazero and serves length-prefixed IPC frames over
-// stdin/stdout.
+// Package worker runs PDFium WASM in the pdf-worker child process over stdio.
 package worker
 
 import (
@@ -39,8 +37,7 @@ import (
 //go:embed pdfium.wasm.gz
 var wasmGZ []byte
 
-// WasmHash returns the hex prefix of SHA-256 of the embedded gzipped pdfium.wasm,
-// used to namespace wazero's compilation cache directory.
+// WasmHash identifies the embedded pdfium.wasm build to isolate wazero's cache.
 func WasmHash() string {
 	sum := sha256.Sum256(wasmGZ)
 	return hex.EncodeToString(sum[:16])
@@ -94,8 +91,7 @@ type server struct {
 	closed   bool
 }
 
-// Serve runs the pdf-worker loop, reading requests from in and writing replies
-// (and reverse read requests) to out until in reaches EOF.
+// Serve runs the pdf-worker stdio loop until in closes.
 func Serve(in io.Reader, out io.Writer, cacheBaseDir string) error {
 	cacheDir, err := prepareCacheDir(cacheBaseDir)
 	if err != nil {
@@ -181,6 +177,12 @@ func (s *server) writeFrame(f pdf.Frame) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	return pdf.WriteFrame(s.out, f)
+}
+
+func (s *server) writeFrameParts(kind uint8, reqID uint32, parts ...[]byte) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return pdf.WriteFrameParts(s.out, kind, reqID, parts...)
 }
 
 func (s *server) writeError(reqID uint32, code uint8, msg string) {
@@ -401,12 +403,10 @@ func (s *server) handleRender(f pdf.Frame) {
 
 	img := r.Result.Image
 	b := img.Bounds()
-	w, h := b.Dx(), b.Dy()
-	buf := make([]byte, 8+len(img.Pix))
-	binary.BigEndian.PutUint32(buf[0:4], uint32(w))
-	binary.BigEndian.PutUint32(buf[4:8], uint32(h))
-	copy(buf[8:], img.Pix)
-	_ = s.writeFrame(pdf.Frame{Kind: pdf.MsgRenderResp, ReqID: f.ReqID, Payload: buf})
+	var dim [8]byte
+	binary.BigEndian.PutUint32(dim[0:4], uint32(b.Dx()))
+	binary.BigEndian.PutUint32(dim[4:8], uint32(b.Dy()))
+	_ = s.writeFrameParts(pdf.MsgRenderResp, f.ReqID, dim[:], img.Pix)
 }
 
 func (s *server) handleClose(f pdf.Frame) {

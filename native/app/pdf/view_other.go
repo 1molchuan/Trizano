@@ -142,8 +142,7 @@ type viewer struct {
 	stopDebounce func()
 }
 
-// View displays a PDF natively on desktop with virtualized pages, on-demand
-// HTTP Range reading, and a bounded 32 MiB bitmap cache.
+// View mounts the native PDF viewer with virtualized pages and on-demand rendering.
 func View(act state.Actions, opts Options) {
 	c := ui.Current()
 	v := &viewer{

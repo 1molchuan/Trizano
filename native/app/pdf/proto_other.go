@@ -1,39 +1,17 @@
 //go:build !js
 
-// Package pdf renders PDF documents natively on desktop using PDFium compiled
-// to WebAssembly (wazero) inside a dedicated pdf-worker child process.
+// Package pdf renders PDFs on desktop via PDFium WASM in a pdf-worker child
+// process so its memory is reclaimed on idle exit.
 //
-// # Worker IPC Protocol
+// Parent and worker exchange big-endian length-prefixed frames over stdin and
+// stdout: [len:4][kind:1][reqID:4][payload:len].
 //
-// The parent process and pdf-worker exchange big-endian length-prefixed frames
-// over stdin (parent -> worker) and stdout (worker -> parent). Each frame has
-// a 9-byte header followed by a variable-length payload:
-//
-//	[0:4]  uint32  payload length L (0 <= L <= MaxFrameBytes)
-//	[4]    uint8   message kind
-//	[5:9]  uint32  request ID (matches replies to requests)
-//	[9:9+L] bytes  payload
-//
-// Parent -> worker requests (reply uses the same request ID):
-//
-//	MsgOpen (1):      [docID:4][fileSize:8]
-//	  -> MsgOpenResp (101):      [pageCount:4]
-//	MsgPageSizes (2): [docID:4][startIndex:4][count:4] (count=0 means all remaining)
-//	  -> MsgPageSizesResp (102): [count:4] + count * ([widthPt:8][heightPt:8] float64)
-//	MsgRender (3):    [docID:4][pageIndex:4][width:4][height:4]
-//	  -> MsgRenderResp (103):    [width:4][height:4][rgba:width*height*4]
-//	MsgClose (4):     [docID:4]
-//	  -> MsgCloseResp (104):     (empty)
-//
-// Any parent -> worker request may receive MsgError (255):
-//
-//	MsgError (255):   [code:1][message:UTF-8]
-//	  code 0 = ErrCodeGeneral, code 1 = ErrCodePassword
-//
-// Worker -> parent reverse file-read request (while executing Open/PageSizes/Render):
-//
-//	MsgReadReq (201):  [docID:4][offset:8][length:4]
-//	  -> MsgReadResp (202): [errLen:4][errMsg:errLen][data:...]
+//	MsgOpen (1):      [docID:4][fileSize:8]        -> MsgOpenResp (101): [pageCount:4]
+//	MsgPageSizes (2): [docID:4][start:4][count:4]  -> MsgPageSizesResp (102): [n:4] + n*[wPt:8,hPt:8]
+//	MsgRender (3):    [docID:4][page:4][w:4][h:4]  -> MsgRenderResp (103): [w:4][h:4][rgba:w*h*4]
+//	MsgClose (4):     [docID:4]                    -> MsgCloseResp (104): empty
+//	MsgError (255):   [code:1][utf8]               (code 1 = ErrCodePassword)
+//	MsgReadReq (201): [docID:4][offset:8][len:4]   -> MsgReadResp (202): [errLen:4][err][data]
 package pdf
 
 import (
@@ -78,37 +56,49 @@ var (
 	ErrWorkerExited = errors.New("PDF 渲染进程意外退出")
 )
 
-// PageSize is a PDF page's dimensions in PDF points (1/72 inch).
+// PageSize is a page's size in PDF points (1/72 inch).
 type PageSize struct {
 	Width  float64
 	Height float64
 }
 
-// Frame is one length-prefixed IPC message on the worker pipe.
+// Frame is one framed IPC message on the worker pipe.
 type Frame struct {
 	Kind    uint8
 	ReqID   uint32
 	Payload []byte
 }
 
-// WriteFrame writes a single framed message to w.
+// WriteFrame writes f to w.
 func WriteFrame(w io.Writer, f Frame) error {
+	return WriteFrameParts(w, f.Kind, f.ReqID, f.Payload)
+}
+
+// WriteFrameParts writes a framed message whose payload is the concatenation of
+// parts, avoiding an extra copy for large pixel buffers.
+func WriteFrameParts(w io.Writer, kind uint8, reqID uint32, parts ...[]byte) error {
+	total := 0
+	for _, p := range parts {
+		total += len(p)
+	}
 	var hdr [9]byte
-	binary.BigEndian.PutUint32(hdr[0:4], uint32(len(f.Payload)))
-	hdr[4] = f.Kind
-	binary.BigEndian.PutUint32(hdr[5:9], f.ReqID)
+	binary.BigEndian.PutUint32(hdr[0:4], uint32(total))
+	hdr[4] = kind
+	binary.BigEndian.PutUint32(hdr[5:9], reqID)
 	if _, err := w.Write(hdr[:]); err != nil {
 		return err
 	}
-	if len(f.Payload) > 0 {
-		if _, err := w.Write(f.Payload); err != nil {
-			return err
+	for _, p := range parts {
+		if len(p) > 0 {
+			if _, err := w.Write(p); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-// ReadFrame reads a single framed message from r.
+// ReadFrame reads one framed message from r.
 func ReadFrame(r io.Reader) (Frame, error) {
 	var hdr [9]byte
 	if _, err := io.ReadFull(r, hdr[:]); err != nil {
