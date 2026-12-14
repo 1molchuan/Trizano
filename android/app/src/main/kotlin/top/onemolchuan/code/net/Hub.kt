@@ -36,9 +36,11 @@ import trizano.node.v1.SessionServiceClient
 import trizano.node.v1.SystemServiceClient
 import trizano.node.v1.UsageServiceClient as NodeUsageServiceClient
 import trizano.node.v1.WorkspaceServiceClient
+import okhttp3.ConnectionPool
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.WebSocket
@@ -118,7 +120,13 @@ class Hub(val entries: Entries) {
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(20, TimeUnit.SECONDS)
         .build()
-    private val transfers = unary.newBuilder().writeTimeout(120, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
+    // Keep large transfers on separate HTTP/1.1 connections so they don't delay RPCs and events on HTTP/2.
+    private val transfers = unary.newBuilder()
+        .connectionPool(ConnectionPool())
+        .protocols(listOf(Protocol.HTTP_1_1))
+        .writeTimeout(120, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .build()
     private val publicHttp = OkHttpClient.Builder().readTimeout(30, TimeUnit.SECONDS).build()
     private val http = ConnectOkHttpClient(unary, streaming)
     private val quietHttp = ConnectOkHttpClient(unary, quietStreaming)
