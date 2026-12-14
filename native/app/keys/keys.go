@@ -229,6 +229,7 @@ var Bindings = []Binding{
 	{PDFHome, "home", "PDF 第一页", "PDF", InPDF},
 	{PDFEnd, "end", "PDF 最后一页", "PDF", InPDF},
 	{PDFZoomIn, zoomInKeys, "放大 PDF", "PDF", InPDF},
+	{PDFZoomIn, zoomInShiftKeys, "放大 PDF", "PDF", InPDF},
 	{PDFZoomOut, zoomOutKeys, "缩小 PDF", "PDF", InPDF},
 	{PDFZoomFit, zoomResetKeys, "PDF 适合宽度", "PDF", InPDF},
 }
@@ -388,7 +389,7 @@ func editorKeeps(keys string) bool {
 
 // pdfKeys are left to a PDF viewer with the focus so its own find and zoom
 // shortcuts take precedence over window-level bindings.
-var pdfKeys = []string{"mod+f", "mod+=", "mod+-", "mod+0"}
+var pdfKeys = []string{"mod+f", "mod+=", "mod+shift+=", "mod+-", "mod+0"}
 
 func pdfKeeps(keys string) bool {
 	return slices.ContainsFunc(pdfKeys, func(p string) bool { return canon(p) == canon(keys) })

@@ -17,6 +17,7 @@ import (
 
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/keys"
+	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
 )
@@ -129,9 +130,52 @@ type cachedPage struct {
 }
 
 type cachedMeta struct {
-	text  *PageText
-	links []PageLink
-	bytes int64
+	text   *PageText
+	links  []PageLink
+	bytes  int64
+	failed bool
+}
+
+// Per-window viewer registry so keys.Handle callbacks (invoked by keys.Dispatch
+// or the command palette) always act on the focused PDF viewer when multiple
+// PDFs are open side by side.
+var (
+	pdfViewers    = map[*ui.Context][]*viewer{}
+	lastActivePDF = map[*ui.Context]*viewer{}
+)
+
+func activePDFViewer(c *ui.Context) *viewer {
+	for _, v := range pdfViewers[c] {
+		if v.phase.Peek() == phaseReady && v.rootEl.Valid() && v.rootEl.FocusWithin() {
+			return v
+		}
+	}
+	if v := lastActivePDF[c]; v != nil && !v.closed && v.phase.Peek() == phaseReady {
+		return v
+	}
+	return nil
+}
+
+func (v *viewer) markActive() {
+	lastActivePDF[v.c] = v
+}
+
+func (v *viewer) unregisterViewer() {
+	list := pdfViewers[v.c]
+	for i, o := range list {
+		if o == v {
+			list = append(list[:i], list[i+1:]...)
+			break
+		}
+	}
+	if len(list) == 0 {
+		delete(pdfViewers, v.c)
+	} else {
+		pdfViewers[v.c] = list
+	}
+	if lastActivePDF[v.c] == v {
+		delete(lastActivePDF, v.c)
+	}
 }
 
 type textPos struct {
@@ -156,6 +200,7 @@ type viewer struct {
 	errMsg    *ui.Signal[string]
 	passDraft *ui.Signal[string]
 	passErr   *ui.Signal[string]
+	password  string
 
 	pages       *ui.Signal[[]*pageItem]
 	curPage     *ui.Signal[int]
@@ -177,6 +222,8 @@ type viewer struct {
 	tocErr       *ui.Signal[string]
 	tocRoots     *ui.Signal[[]*tocNode]
 	tocExpanded  *ui.Signal[int] // version bump when expand/collapse changes
+	tocWidth     *ui.Signal[float32]
+	tocBaseW     float32
 
 	// Search state.
 	searchOpen    *ui.Signal[bool]
@@ -186,8 +233,9 @@ type viewer struct {
 	searchErr     *ui.Signal[string]
 	searchCount   *ui.Signal[int]
 	searchActive  int
+	searchCapped  bool
 	searchHits    []docSearchHit
-	searchByPage  map[int][]int // page -> indices into searchHits
+	searchByPage  map[int]hitRange // page -> [start, end) slice into searchHits
 	searchPending []int
 	searchGen     int
 	searchBusy    bool
@@ -201,8 +249,11 @@ type viewer struct {
 	dragging         bool
 	dragMoved        bool
 	keepSelOnRelease bool
+	dragScrolling    bool
 	pressPt          ui.Point
+	dragWinPt        ui.Point
 	pressLink        *PageLink
+	stopDragScroll   func()
 	hoverCur         *ui.Signal[s.CursorShape]
 	hoverURL         *ui.Signal[string]
 
@@ -216,6 +267,7 @@ type viewer struct {
 	renderGen    int
 	visFirst     int
 	visLast      int
+	pinnedPage   int // >= 0 keeps explicit jump target as curPage while it stays in [visFirst, visLast)
 	cache        map[int]*cachedPage
 	cacheBytes   int64
 	metaCache    map[int]*cachedMeta
@@ -234,50 +286,55 @@ type viewer struct {
 func View(act state.Actions, opts Options) {
 	c := ui.Current()
 	v := &viewer{
-		c:            c,
-		act:          act,
-		rpc:          act.Scope(),
-		opts:         opts,
-		phase:        ui.NewSignal(phaseOpening),
-		errMsg:       ui.NewSignal(""),
-		passDraft:    ui.NewSignal(""),
-		passErr:      ui.NewSignal(""),
-		pages:        ui.NewSignalFunc([]*pageItem(nil), nil),
-		curPage:      ui.NewSignal(1),
-		editingPage:  ui.NewSignal(false),
-		pageDraft:    ui.NewSignal(""),
-		pageFocus:    ui.NewSignal(false),
-		fitWidth:     ui.NewSignal(true),
-		manualZoom:   ui.NewSignal(1.0),
-		viewWidth:    ui.NewSignal[float32](600),
-		maxPtW:       ui.NewSignal[float64](0),
-		hasBookmarks: ui.NewSignal(false),
-		tocOpen:      ui.NewSignal(false),
-		tocLoading:   ui.NewSignal(false),
-		tocErr:       ui.NewSignal(""),
-		tocRoots:     ui.NewSignalFunc([]*tocNode(nil), nil),
-		tocExpanded:  ui.NewSignal(0),
-		searchOpen:   ui.NewSignal(false),
-		searchQuery:  ui.NewSignal(""),
-		searchCase:   ui.NewSignal(false),
-		searchStatus: ui.NewSignal(""),
-		searchErr:    ui.NewSignal(""),
-		searchCount:  ui.NewSignal(0),
-		searchActive: -1,
-		searchByPage: map[int][]int{},
-		hoverCur:     ui.NewSignal(s.CursorDefault),
-		hoverURL:     ui.NewSignal(""),
-		displayScale: 1,
-		visLast:      1,
-		cache:        map[int]*cachedPage{},
-		metaCache:    map[int]*cachedMeta{},
-		metaLoading:  map[int]bool{},
-		cancelOpen:   func() {},
-		cancelRender: func() {},
-		cancelSearch: func() {},
-		cancelTOC:    func() {},
-		stopDebounce: func() {},
+		c:              c,
+		act:            act,
+		rpc:            act.Scope(),
+		opts:           opts,
+		phase:          ui.NewSignal(phaseOpening),
+		errMsg:         ui.NewSignal(""),
+		passDraft:      ui.NewSignal(""),
+		passErr:        ui.NewSignal(""),
+		pages:          ui.NewSignalFunc([]*pageItem(nil), nil),
+		curPage:        ui.NewSignal(1),
+		editingPage:    ui.NewSignal(false),
+		pageDraft:      ui.NewSignal(""),
+		pageFocus:      ui.NewSignal(false),
+		fitWidth:       ui.NewSignal(true),
+		manualZoom:     ui.NewSignal(1.0),
+		viewWidth:      ui.NewSignal[float32](600),
+		maxPtW:         ui.NewSignal[float64](0),
+		hasBookmarks:   ui.NewSignal(false),
+		tocOpen:        ui.NewSignal(false),
+		tocLoading:     ui.NewSignal(false),
+		tocErr:         ui.NewSignal(""),
+		tocRoots:       ui.NewSignalFunc([]*tocNode(nil), nil),
+		tocExpanded:    ui.NewSignal(0),
+		tocWidth:       ui.NewSignal(tocDefaultWidth),
+		tocBaseW:       tocDefaultWidth,
+		searchOpen:     ui.NewSignal(false),
+		searchQuery:    ui.NewSignal(""),
+		searchCase:     ui.NewSignal(false),
+		searchStatus:   ui.NewSignal(""),
+		searchErr:      ui.NewSignal(""),
+		searchCount:    ui.NewSignal(0),
+		searchActive:   -1,
+		searchByPage:   map[int]hitRange{},
+		stopDragScroll: func() {},
+		hoverCur:       ui.NewSignal(s.CursorDefault),
+		hoverURL:       ui.NewSignal(""),
+		displayScale:   1,
+		visLast:        1,
+		pinnedPage:     -1,
+		cache:          map[int]*cachedPage{},
+		metaCache:      map[int]*cachedMeta{},
+		metaLoading:    map[int]bool{},
+		cancelOpen:     func() {},
+		cancelRender:   func() {},
+		cancelSearch:   func() {},
+		cancelTOC:      func() {},
+		stopDebounce:   func() {},
 	}
+	pdfViewers[c] = append(pdfViewers[c], v)
 	v.effectiveZoom = ui.NewMemo(func() float64 {
 		if !v.fitWidth.Get() {
 			return v.manualZoom.Get()
@@ -292,24 +349,32 @@ func View(act state.Actions, opts Options) {
 
 	ui.OnCleanup(v.cleanup)
 
-	// Register customizable PDF shortcuts with the window keymap.
-	keys.Handle(keys.PDFFind, v.openSearch)
-	keys.Handle(keys.PDFPageDown, func() { v.stepPage(1) })
-	keys.Handle(keys.PDFPageUp, func() { v.stepPage(-1) })
-	keys.Handle(keys.PDFScrollDown, func() { v.scrollViewport(0.85) })
-	keys.Handle(keys.PDFScrollUp, func() { v.scrollViewport(-0.85) })
-	keys.Handle(keys.PDFHome, func() { v.jumpToPage(0) })
-	keys.Handle(keys.PDFEnd, func() {
-		if n := len(v.pages.Peek()); n > 0 {
-			v.jumpToPage(n - 1)
+	// Register customizable PDF shortcuts with the window keymap. Each handler
+	// routes to activePDFViewer(c) so side-by-side PDFs act on the focused one.
+	onActive := func(fn func(*viewer)) func() {
+		return func() {
+			if target := activePDFViewer(c); target != nil {
+				fn(target)
+			}
 		}
-	})
-	keys.Handle(keys.PDFZoomIn, v.zoomIn)
-	keys.Handle(keys.PDFZoomOut, v.zoomOut)
-	keys.Handle(keys.PDFZoomFit, v.setFitWidth)
+	}
+	keys.Handle(keys.PDFFind, onActive((*viewer).openSearch))
+	keys.Handle(keys.PDFPageDown, onActive(func(t *viewer) { t.stepPage(1) }))
+	keys.Handle(keys.PDFPageUp, onActive(func(t *viewer) { t.stepPage(-1) }))
+	keys.Handle(keys.PDFScrollDown, onActive(func(t *viewer) { t.scrollViewport(0.85) }))
+	keys.Handle(keys.PDFScrollUp, onActive(func(t *viewer) { t.scrollViewport(-0.85) }))
+	keys.Handle(keys.PDFHome, onActive(func(t *viewer) { t.jumpToPage(0) }))
+	keys.Handle(keys.PDFEnd, onActive(func(t *viewer) {
+		if n := len(t.pages.Peek()); n > 0 {
+			t.jumpToPage(n - 1)
+		}
+	}))
+	keys.Handle(keys.PDFZoomIn, onActive((*viewer).zoomIn))
+	keys.Handle(keys.PDFZoomOut, onActive((*viewer).zoomOut))
+	keys.Handle(keys.PDFZoomFit, onActive((*viewer).setFitWidth))
 
 	// Open initially and reload whenever the file version changes, keeping the
-	// current page as closely as possible.
+	// current page and any in-memory password already entered for this viewer.
 	ui.Watch(opts.Version, func(ver, prev int) {
 		keepPage := 0
 		if v.phase.Peek() == phaseReady {
@@ -317,7 +382,7 @@ func View(act state.Actions, opts Options) {
 		}
 		v.passDraft.Set("")
 		v.passErr.Set("")
-		v.open(keepPage, "")
+		v.open(keepPage, v.password)
 	})
 
 	// Debounce zoom and width changes so old bitmaps stretch immediately and
@@ -361,11 +426,14 @@ func (v *viewer) cleanup() {
 	v.renderGen++
 	v.searchGen++
 	v.stopDebounce()
+	v.stopDragAutoScroll()
 	v.cancelOpen()
 	v.cancelRender()
 	v.cancelSearch()
 	v.cancelTOC()
+	v.password = ""
 	v.passDraft.Set("")
+	v.unregisterViewer()
 	v.clearCache()
 	v.clearMetaCache()
 	if v.doc != nil {
@@ -397,6 +465,7 @@ func (v *viewer) open(keepPage int, password string) {
 	v.renderGen++
 	v.searchGen++
 	v.stopDebounce()
+	v.stopDragAutoScroll()
 	v.cancelOpen()
 	v.cancelRender()
 	v.cancelSearch()
@@ -453,6 +522,7 @@ func (v *viewer) open(keepPage int, password string) {
 		}
 		if err != nil {
 			if errors.Is(err, ErrPassword) {
+				v.password = ""
 				if password != "" {
 					v.passErr.Set("密码不对")
 				} else {
@@ -464,6 +534,7 @@ func (v *viewer) open(keepPage int, password string) {
 			v.showError(err)
 			return
 		}
+		v.password = password
 		v.passDraft.Set("")
 		v.passErr.Set("")
 		sizes := opened.Pages()
@@ -494,6 +565,7 @@ func (v *viewer) open(keepPage int, password string) {
 		v.curPage.Set(target + 1)
 		v.visFirst = target
 		v.visLast = min(len(items), target+1)
+		v.pinnedPage = -1
 		v.phase.Set(phaseReady)
 		if target > 0 {
 			v.c.Post(func() {
@@ -523,7 +595,7 @@ func (v *viewer) showError(err error) {
 
 func (v *viewer) retry() {
 	keep := max(0, v.curPage.Peek()-1)
-	v.open(keep, "")
+	v.open(keep, v.password)
 }
 
 func (v *viewer) scheduleRerender() {
@@ -549,7 +621,12 @@ func (v *viewer) onVisible(first, last int) {
 	first = max(0, min(first, len(pages)-1))
 	last = max(first+1, min(last, len(pages)))
 	v.visFirst, v.visLast = first, last
-	v.curPage.Set(first + 1)
+	if v.pinnedPage >= first && v.pinnedPage < last {
+		v.curPage.Set(v.pinnedPage + 1)
+	} else {
+		v.pinnedPage = -1
+		v.curPage.Set(first + 1)
+	}
 	v.pumpRender()
 }
 
@@ -601,7 +678,7 @@ func (v *viewer) renderPixels(sz PageSize, zoom, scale float64) (int, int) {
 }
 
 func (v *viewer) pumpRender() {
-	if v.closed || v.workerBusy || v.doc == nil || v.phase.Peek() != phaseReady {
+	if v.closed || v.workerBusy || v.phase.Peek() != phaseReady {
 		return
 	}
 	idx := v.nextPageToRender()
@@ -668,7 +745,7 @@ func (v *viewer) ensureVisibleMeta() {
 }
 
 func (v *viewer) ensurePageMeta(idx int) {
-	if v.closed || v.doc == nil || idx < 0 || idx >= len(v.pages.Peek()) {
+	if v.closed {
 		return
 	}
 	if _, ok := v.metaCache[idx]; ok || v.metaLoading[idx] {
@@ -691,7 +768,15 @@ func (v *viewer) ensurePageMeta(idx int) {
 		return err
 	}, func(err error) {
 		delete(v.metaLoading, idx)
-		if v.closed || docGen != v.docGen || err != nil {
+		if v.closed || docGen != v.docGen {
+			return
+		}
+		if err != nil {
+			if !errors.Is(err, context.Canceled) {
+				// Record failure so hover/pointer events do not re-fetch this page in a loop.
+				v.metaCache[idx] = &cachedMeta{failed: true}
+				v.showError(err)
+			}
 			return
 		}
 		v.storeMeta(idx, pt, links)
@@ -711,13 +796,18 @@ func (v *viewer) storeMeta(idx int, pt *PageText, links []PageLink) {
 	}
 	v.metaCache[idx] = &cachedMeta{text: pt, links: links, bytes: sz}
 	v.metaBytes += sz
+	v.evictMeta(idx)
+}
 
+func (v *viewer) evictMeta(keepIdx int) {
 	center := (v.visFirst + v.visLast - 1) / 2
 	for v.metaBytes > maxMetaBytes {
 		farIdx := -1
 		farDist := -1
 		for k := range v.metaCache {
-			if k == idx || (k >= v.visFirst && k < v.visLast) {
+			// Keep visible pages and any page covered by the active text selection
+			// so scrolling away before copying never drops selected text.
+			if k == keepIdx || (k >= v.visFirst && k < v.visLast) || v.isSelectedPage(k) {
 				continue
 			}
 			d := k - center
@@ -820,10 +910,9 @@ func (v *viewer) jumpToPage(idx int) {
 		return
 	}
 	idx = max(0, min(idx, len(pages)-1))
+	v.pinnedPage = idx
 	v.curPage.Set(idx + 1)
-	if v.list != nil {
-		v.list.ScrollTo(idx, s.Start)
-	}
+	v.list.ScrollTo(idx, s.Start)
 	v.onVisible(idx, min(len(pages), idx+1))
 }
 
@@ -832,14 +921,8 @@ func (v *viewer) stepPage(delta int) {
 }
 
 func (v *viewer) scrollViewport(fraction float32) {
-	if v.list == nil {
-		return
-	}
-	h := v.list.Bounds().H
-	if h <= 0 {
-		h = 600
-	}
-	v.list.ScrollBy(h * fraction)
+	v.pinnedPage = -1
+	v.list.ScrollBy(v.list.Bounds().H * fraction)
 }
 
 func (v *viewer) submitPage() {
@@ -847,6 +930,9 @@ func (v *viewer) submitPage() {
 	v.editingPage.Set(false)
 	v.pageDraft.Set("")
 	v.pageFocus.Set(false)
+	if v.rootEl.Valid() {
+		v.rootEl.Focus()
+	}
 	n, err := strconv.Atoi(raw)
 	if err != nil {
 		return
@@ -854,11 +940,17 @@ func (v *viewer) submitPage() {
 	v.jumpToPage(n - 1)
 }
 
+// handleKey runs viewer-local keys (Ctrl/Cmd+C copy, Esc close search) and
+// hands all other keys to keys.Dispatch (aligned with native/app/editor/mount.go).
+// Single-stroke customizable commands (PDFFind, PDFPageDown/Up, PDFScrollDown/Up,
+// PDFHome/End, PDFZoomIn/Out/Fit) therefore flow through the single keys.Handle
+// table: OnKey consumes the key before keys.Root's window shortcuts so each
+// press fires once, and user rebindings or command-palette calls take effect
+// through the same handlers.
 func (v *viewer) handleKey(ev ui.KeyEvent) bool {
 	if v.phase.Peek() != phaseReady {
 		return false
 	}
-	// Copy selected PDF text when not inside a text input.
 	if ev.Mods == ui.Cmd && ev.Key == ui.KeyC && !v.c.FocusTakesText() && v.hasSel {
 		v.copySelection()
 		return true
@@ -867,48 +959,7 @@ func (v *viewer) handleKey(ev ui.KeyEvent) bool {
 		v.closeSearch()
 		return true
 	}
-	if keys.Matches(ev, keys.PDFFind) {
-		v.openSearch()
-		return true
-	}
-	if keys.Matches(ev, keys.PDFZoomIn) || (ev.Mods == ui.Cmd|ui.Shift && ev.Key == ui.KeyEqual) {
-		v.zoomIn()
-		return true
-	}
-	if keys.Matches(ev, keys.PDFZoomOut) {
-		v.zoomOut()
-		return true
-	}
-	if keys.Matches(ev, keys.PDFZoomFit) {
-		v.setFitWidth()
-		return true
-	}
-	if v.c.FocusTakesText() {
-		return false
-	}
-	switch {
-	case keys.Matches(ev, keys.PDFPageDown):
-		v.stepPage(1)
-		return true
-	case keys.Matches(ev, keys.PDFPageUp):
-		v.stepPage(-1)
-		return true
-	case keys.Matches(ev, keys.PDFScrollDown):
-		v.scrollViewport(0.85)
-		return true
-	case keys.Matches(ev, keys.PDFScrollUp):
-		v.scrollViewport(-0.85)
-		return true
-	case keys.Matches(ev, keys.PDFHome):
-		v.jumpToPage(0)
-		return true
-	case keys.Matches(ev, keys.PDFEnd):
-		if n := len(v.pages.Peek()); n > 0 {
-			v.jumpToPage(n - 1)
-		}
-		return true
-	}
-	return false
+	return keys.Dispatch(ev)
 }
 
 func (v *viewer) renderUI() {
@@ -967,6 +1018,12 @@ func (v *viewer) errorView() {
 func (v *viewer) readyView() {
 	root := ui.Column().
 		Focusable().
+		FocusRing(false).
+		OnFocus(func(focused bool) {
+			if focused {
+				v.markActive()
+			}
+		}).
 		OnKey(v.handleKey).
 		Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Background(s.Palette.Background)).
 		Ref(&v.rootEl).
@@ -978,6 +1035,12 @@ func (v *viewer) readyView() {
 			ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 				ui.Show(v.tocOpen.Get, func() {
 					v.tocPanel()
+					panes.Handle(true, "调整目录宽度", func(offset float32) {
+						v.tocWidth.Set(clampTOCWidth(v.tocBaseW + offset))
+					}, func(offset float32) {
+						v.tocBaseW = clampTOCWidth(v.tocBaseW + offset)
+						v.tocWidth.Set(v.tocBaseW)
+					})
 				})
 				v.pageList()
 			})
