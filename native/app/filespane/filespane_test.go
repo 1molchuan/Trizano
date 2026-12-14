@@ -1074,3 +1074,15 @@ func TestNoHostingLinksWithoutAPlatform(t *testing.T) {
 		r.has("复制 GitHub 链接", false)
 	}
 }
+
+func TestXlsxPreview(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open("docs/budget.xlsx")
+	deadline := time.Now().Add(10 * time.Second)
+	for !r.tt.HasText("研发预算") && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+		r.tt.Frame()
+	}
+	r.has("研发预算", true)
+	r.element("表格预览")
+}

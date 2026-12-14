@@ -114,6 +114,9 @@ func main() {
 		}
 		c, n = ui.Current(), nav.Use()
 		m = state.New()
+		if xlsxShot(m) {
+			return
+		}
 		if *file != "" {
 			active = editorShot(m, *file, *review)
 			return
@@ -136,7 +139,7 @@ func main() {
 	if *bar != "" {
 		tt.SetTitleBar(map[string]ui.TitleBar{"mac": {Height: 28, Left: 78, Bottom: 28}, "win": {Height: 36, Right: 138, Bottom: 36}}[*bar])
 	}
-	if !*pairing && !*pair && *file == "" {
+	if !*pairing && !*pair && *file == "" && !hasXLSXShot() {
 		n.Go(nav.Parse(*route))
 	}
 	if *desktop == "remote" && m != nil {
@@ -167,6 +170,7 @@ func main() {
 	tt.SetLocale(theme.Locale)
 	tt.SetScale(float32(*scale))
 	tt.SetDark(*dark)
+	waitXLSXShot(tt)
 	if *opened != "" {
 		// The page is made by a frame before the panes are asked for files.
 		tt.Advance(time.Second)

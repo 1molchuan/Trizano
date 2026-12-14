@@ -84,3 +84,9 @@ func LangOf(path string) string {
 	}
 	return ext
 }
+
+// IsXlsx reports Excel workbooks supported by the spreadsheet preview.
+func IsXlsx(path string) bool {
+	ext := extOf(path)
+	return ext == "xlsx" || ext == "xlsm"
+}
