@@ -83,7 +83,7 @@ func sampleFiles() map[string]string {
 		fmt.Fprintf(long, "func line%03d() int { return %d }\n", i, i)
 	}
 	return map[string]string{
-		"README.md": readmeMd, "Makefile": makefile, "docs/guide.md": guideMd, "docs/outline.md": outlineMd, "docs/shot.png": "\x89PNG shot", "docs/poster.png": "\x89PNG poster", "docs/spec.pdf": "%PDF-1.4 spec",
+		"README.md": readmeMd, "Makefile": makefile, "docs/guide.md": guideMd, "docs/outline.md": outlineMd, "docs/shot.png": "\x89PNG shot", "docs/poster.png": "\x89PNG poster", "docs/spec.pdf": samplePDFMarker,
 		"docs/report.docx": "PK docx", "assets/clip.mp4": "mp4", "assets/song.mp3": "mp3", "bin/tool.bin": "\x00\x01\x02 tool", "src/util/helpers.go": utilGo,
 		"src/util/strings.go": "package util\n", "src/long.go": long.String(), "node_modules/left-pad/index.js": "module.exports = 1\n",
 		"big/a.txt": "a\n", "big/b.txt": "b\n", ".vscode/demo.code-snippets": demoSnippets,
@@ -193,13 +193,16 @@ func posterPNG() []byte {
 	return b.Bytes()
 }
 
-// bytesOf are the bytes a file is served as: a PNG's, an image, else the text.
+// bytesOf are the bytes a file is served as: a PNG's, the sample PDF, else the text.
 func bytesOf(p, text string) []byte {
 	if p == "docs/poster.png" {
 		return posterPNG()
 	}
 	if strings.EqualFold(path.Ext(p), ".png") {
 		return samplePNG()
+	}
+	if text == samplePDFMarker {
+		return SamplePDF()
 	}
 	return []byte(text)
 }

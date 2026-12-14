@@ -52,6 +52,9 @@ import (
 const pairWait = 10 * time.Second
 
 func main() {
+	if runPDFWorker() {
+		return
+	}
 	out := flag.String("o", "shot.png", "the PNG to write")
 	route := flag.String("route", "/", "the route to show, as /s/mac-mini/s1")
 	open := flag.String("open", "", "the session to show, as node/session: -route /s/node/session")
