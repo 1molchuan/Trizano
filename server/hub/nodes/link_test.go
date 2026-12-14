@@ -137,6 +137,47 @@ func TestSilentLinkIsDropped(t *testing.T) {
 	waitUntil(t, "online again", n.online)
 }
 
+// A link that worked is dialed again at once each time it is lost, however
+// often it is: the wait grows only for links that do not come up.
+func TestWorkingLinkIsRedialedAtOnce(t *testing.T) {
+	linkIdle, linkTimeout = 50*time.Millisecond, 50*time.Millisecond
+	heldFor, redialAfter = 0, 20*time.Millisecond
+	t.Cleanup(func() {
+		linkIdle, linkTimeout = 10*time.Second, 5*time.Second
+		heldFor, redialAfter = 5*time.Second, minBackoff
+	})
+
+	server := connect.NewServer()
+	nodev1connect.RegisterSystemServiceHandler(server, fakeSystem{})
+	nodev1connect.RegisterEventServiceHandler(server, fakeEvents{})
+	mux := http.NewServeMux()
+	connecthttp.Mount(mux, server)
+	d := &holeDialer{handler: mux}
+
+	r := NewRegistry(func(*hubv1.Event) {}, nil)
+	r.Add(t.Context(), "n", "n", d)
+	t.Cleanup(r.Close)
+	n := r.nodes["n"]
+	waitUntil(t, "online", n.online)
+
+	// Waits that doubled would have the eighth loss wait over two seconds.
+	for range 8 {
+		before, _ := d.counts()
+		d.mu.Lock()
+		d.freeze()
+		d.mu.Unlock()
+		lost := time.Now()
+		waitUntil(t, "the next dial", func() bool {
+			dials, _ := d.counts()
+			return dials > before
+		})
+		if waited := time.Since(lost); waited > 1500*time.Millisecond {
+			t.Fatalf("dialed again %v after the link was lost", waited)
+		}
+		waitUntil(t, "online again", n.online)
+	}
+}
+
 type bigSessions struct {
 	nodev1connect.UnimplementedSessionServiceHandler
 }
