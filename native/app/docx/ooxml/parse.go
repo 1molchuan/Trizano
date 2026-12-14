@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/xml"
+	"errors"
+	"fmt"
 	"io"
 	"path"
 	"strconv"
@@ -22,8 +24,28 @@ var oleMagic = [4]byte{0xD0, 0xCF, 0x11, 0xE0}
 
 // Parse validates and parses a .docx archive from r into a Document.
 // All trust-boundary checks (file size, OLE header, zip validity, decompression
-// limits, XML depth, and safe part paths) are enforced here.
+// limits, XML depth, and safe part paths) are enforced here. Every error
+// returned wraps one of the package's Chinese sentinel errors.
 func Parse(r io.ReaderAt, size int64) (*Document, error) {
+	doc, err := parseArchive(r, size)
+	if err != nil {
+		return nil, normalizeParseErr(err)
+	}
+	return doc, nil
+}
+
+func normalizeParseErr(err error) error {
+	if errors.Is(err, ErrTooLarge) ||
+		errors.Is(err, ErrEncryptedOrLegacy) ||
+		errors.Is(err, ErrInvalidDocx) ||
+		errors.Is(err, ErrDecompressLimit) ||
+		errors.Is(err, ErrXMLTooDeep) {
+		return err
+	}
+	return fmt.Errorf("%w：%v", ErrInvalidDocx, err)
+}
+
+func parseArchive(r io.ReaderAt, size int64) (*Document, error) {
 	if size > MaxFileBytes {
 		return nil, ErrTooLarge
 	}
@@ -198,13 +220,13 @@ func (a *archive) readBounded(part string, partLimit int64) ([]byte, bool, error
 	limit := min(partLimit, remain)
 	rc, err := f.Open()
 	if err != nil {
-		return nil, false, ErrInvalidDocx
+		return nil, false, fmt.Errorf("%w：%v", ErrInvalidDocx, err)
 	}
 	defer rc.Close()
 
 	data, err := io.ReadAll(io.LimitReader(rc, limit+1))
 	if err != nil {
-		return nil, false, ErrInvalidDocx
+		return nil, false, fmt.Errorf("%w：%v", ErrInvalidDocx, err)
 	}
 	if int64(len(data)) > limit {
 		return nil, false, ErrDecompressLimit
@@ -221,6 +243,25 @@ func (a *archive) readMedia(part string) ([]byte, bool, error) {
 	return a.readBounded(part, MaxImageBytes)
 }
 
+// sniffMediaHeader reads at most 64 bytes from part so unsupported formats
+// (EMF, WMF, etc.) can be identified without buffering the whole payload.
+func (a *archive) sniffMediaHeader(part string) ([]byte, bool, error) {
+	f := a.find(part)
+	if f == nil {
+		return nil, false, nil
+	}
+	rc, err := f.Open()
+	if err != nil {
+		return nil, false, fmt.Errorf("%w：%v", ErrInvalidDocx, err)
+	}
+	defer rc.Close()
+	hdr, err := io.ReadAll(io.LimitReader(rc, 64))
+	if err != nil {
+		return nil, false, fmt.Errorf("%w：%v", ErrInvalidDocx, err)
+	}
+	return hdr, true, nil
+}
+
 // --- XML depth-checked decoder ---
 
 type xmlReader struct {
@@ -229,10 +270,7 @@ type xmlReader struct {
 }
 
 func newXMLReader(r io.Reader) *xmlReader {
-	dec := xml.NewDecoder(r)
-	dec.Strict = false
-	dec.AutoClose = xml.HTMLAutoClose
-	return &xmlReader{dec: dec}
+	return &xmlReader{dec: xml.NewDecoder(r)}
 }
 
 func (xr *xmlReader) token() (xml.Token, error) {
@@ -257,9 +295,6 @@ func (xr *xmlReader) skipCurrent() error {
 	target := xr.depth - 1
 	for xr.depth > target {
 		if _, err := xr.token(); err != nil {
-			if err == io.EOF {
-				return nil
-			}
 			return err
 		}
 	}
@@ -566,9 +601,6 @@ func (p *parser) parseBlockContainer(xr *xmlReader, pc partCtx, rev *Revision) (
 	for {
 		tok, err := xr.token()
 		if err != nil {
-			if err == io.EOF {
-				return blocks, nil
-			}
 			return nil, err
 		}
 		switch t := tok.(type) {
@@ -585,12 +617,14 @@ func (p *parser) parseBlockContainer(xr *xmlReader, pc partCtx, rev *Revision) (
 				if err != nil {
 					return nil, err
 				}
-				blk := Block{Kind: BlockTable, Table: tbl}
-				if len(p.pendingMarks) > 0 {
-					blk.Bookmarks = append(blk.Bookmarks, p.pendingMarks...)
-					p.pendingMarks = nil
+				if tbl != nil {
+					blk := Block{Kind: BlockTable, Table: tbl}
+					if len(p.pendingMarks) > 0 {
+						blk.Bookmarks = append(blk.Bookmarks, p.pendingMarks...)
+						p.pendingMarks = nil
+					}
+					blocks = append(blocks, blk)
 				}
-				blocks = append(blocks, blk)
 			case "sdt":
 				blks, err := p.parseSdtBlocks(xr, pc, rev)
 				if err != nil {
@@ -1450,14 +1484,21 @@ func (p *parser) resolveImage(pc partCtx, embedID, linkID string, w, h float32, 
 	}
 	media, loaded := p.doc.Media[partPath]
 	if !loaded {
-		data, exists, err := p.arc.readMedia(partPath)
+		hdr, exists, err := p.arc.sniffMediaHeader(partPath)
 		if err != nil {
 			return nil, err
 		}
 		if !exists {
 			return nil, nil
 		}
-		format, supported := detectImageFormat(partPath, data)
+		format, supported := detectImageFormat(partPath, hdr)
+		var data []byte
+		if supported {
+			data, _, err = p.arc.readMedia(partPath)
+			if err != nil {
+				return nil, err
+			}
+		}
 		media = &Media{
 			Path:      partPath,
 			Format:    format,
@@ -1642,6 +1683,26 @@ func (p *parser) parseTable(xr *xmlReader, pc partCtx) (*Table, error) {
 					}
 					tbl.ColWidths = derived
 				}
+				numCols := len(tbl.ColWidths)
+				numRows := len(tbl.Rows)
+				if numCols == 0 || numRows == 0 {
+					return nil, nil
+				}
+				// Guarantee every non-covered cell stays strictly inside the grid bounds.
+				for rIdx := range tbl.Rows {
+					valid := tbl.Rows[rIdx].Cells[:0]
+					for _, cell := range tbl.Rows[rIdx].Cells {
+						if cell.Col < 0 || cell.Col >= numCols {
+							continue
+						}
+						if !cell.Covered {
+							cell.ColSpan = min(max(cell.ColSpan, 1), numCols-cell.Col)
+							cell.RowSpan = min(max(cell.RowSpan, 1), numRows-rIdx)
+						}
+						valid = append(valid, cell)
+					}
+					tbl.Rows[rIdx].Cells = valid
+				}
 				return tbl, nil
 			}
 		}
@@ -1787,7 +1848,9 @@ func (p *parser) parseTableCell(xr *xmlReader, pc partCtx, col int) (parsedCell,
 				if err != nil {
 					return out, err
 				}
-				out.cell.Blocks = append(out.cell.Blocks, Block{Kind: BlockTable, Table: tbl})
+				if tbl != nil {
+					out.cell.Blocks = append(out.cell.Blocks, Block{Kind: BlockTable, Table: tbl})
+				}
 			case "sdt":
 				blks, err := p.parseSdtBlocks(xr, pc, nil)
 				if err != nil {
