@@ -108,10 +108,9 @@ type viewer struct {
 	rpc  state.Scope
 	opts Options
 
-	phase        *ui.Signal[uint8]
-	errMsg       *ui.Signal[string]
-	errPassword  *ui.Signal[bool]
-	errRetryable *ui.Signal[bool]
+	phase       *ui.Signal[uint8]
+	errMsg      *ui.Signal[string]
+	errPassword *ui.Signal[bool]
 
 	pages       *ui.Signal[[]*pageItem]
 	curPage     *ui.Signal[int]
@@ -155,7 +154,6 @@ func View(act state.Actions, opts Options) {
 		phase:        ui.NewSignal(phaseOpening),
 		errMsg:       ui.NewSignal(""),
 		errPassword:  ui.NewSignal(false),
-		errRetryable: ui.NewSignal(false),
 		pages:        ui.NewSignalFunc([]*pageItem(nil), nil),
 		curPage:      ui.NewSignal(1),
 		editingPage:  ui.NewSignal(false),
@@ -258,7 +256,6 @@ func (v *viewer) open(keepPage int) {
 	v.phase.Set(phaseOpening)
 	v.errMsg.Set("")
 	v.errPassword.Set(false)
-	v.errRetryable.Set(false)
 
 	gen := v.docGen
 	hub := v.act.Hub()
@@ -332,7 +329,6 @@ func (v *viewer) open(keepPage int) {
 
 func (v *viewer) showError(err error) {
 	v.errPassword.Set(errors.Is(err, ErrPassword))
-	v.errRetryable.Set(errors.Is(err, ErrWorkerExited))
 	v.errMsg.Set(err.Error())
 	v.phase.Set(phaseError)
 }
@@ -450,7 +446,7 @@ func (v *viewer) pumpRender() {
 			return
 		}
 		if err != nil {
-			if errors.Is(err, ErrWorkerExited) {
+			if !errors.Is(err, context.Canceled) {
 				v.showError(err)
 			}
 			return
@@ -595,20 +591,14 @@ func (v *viewer) errorView() {
 		panes.Empty(icon.Lock, msg, v.opts.FallbackLabel, v.opts.Fallback)
 		return
 	}
-	if v.errRetryable.Peek() {
-		ui.Column().Style(stateBox).Children(func() {
-			icon.Of(icon.CircleAlert, 24).Style(s.Opacity(0.6))
-			ui.Text(msg).Style(stateText)
-			ui.Row().Style(s.Gap(8)).Children(func() {
-				ui.Button("重试").Style(theme.Outline, theme.ButtonXS).OnClick(v.retry)
-				if v.opts.FallbackLabel != "" {
-					ui.Button(v.opts.FallbackLabel).Style(theme.Outline, theme.ButtonXS).OnClick(v.opts.Fallback)
-				}
-			})
+	ui.Column().Style(stateBox).Children(func() {
+		icon.Of(icon.FileQuestionMark, 24).Style(s.Opacity(0.6))
+		ui.Text("无法预览此文件。\n" + msg).Style(stateText)
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			ui.Button("重试").Style(theme.Outline, theme.ButtonXS).OnClick(v.retry)
+			ui.Button(v.opts.FallbackLabel).Style(theme.Outline, theme.ButtonXS).OnClick(v.opts.Fallback)
 		})
-		return
-	}
-	panes.Empty(icon.FileQuestionMark, "无法预览此文件。\n"+msg, v.opts.FallbackLabel, v.opts.Fallback)
+	})
 }
 
 func (v *viewer) readyView() {

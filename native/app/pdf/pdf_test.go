@@ -373,6 +373,9 @@ func TestViewerUI(t *testing.T) {
 	if !errTT.HasText("不是有效的 PDF 文件") {
 		t.Fatalf("expected error message for broken PDF, got %q", errTT.Texts())
 	}
+	if _, ok := errTT.Find("重试"); !ok {
+		t.Fatalf("expected Retry button on error view, got %q", errTT.Texts())
+	}
 	if err := errTT.Click("用本机默认程序打开"); err != nil {
 		t.Fatalf("click fallback button: %v; texts %q", err, errTT.Texts())
 	}
