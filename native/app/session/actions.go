@@ -65,9 +65,9 @@ func Actions(c *ui.Context, key state.SessionKey, o Opts) []Action {
 		}
 	}})
 	if info.GetPinned() {
-		out = append(out, Action{ID: "unpin", Label: "取消置顶", Icon: icon.PinOff, Run: func() { h.update(key, "无法取消置顶", &nodev1.UpdateSessionRequest{Pinned: new(false)}, nil) }})
+		out = append(out, Action{ID: "unpin", Label: "取消置顶", Icon: icon.PinOff, Run: func() { SetPinned(c, key, false) }})
 	} else {
-		out = append(out, Action{ID: "pin", Label: "置顶", Icon: icon.Pin, Run: func() { h.update(key, "无法置顶", &nodev1.UpdateSessionRequest{Pinned: new(true)}, nil) }})
+		out = append(out, Action{ID: "pin", Label: "置顶", Icon: icon.Pin, Run: func() { SetPinned(c, key, true) }})
 	}
 	if info.GetArchiveTime() != nil {
 		out = append(out, Action{ID: "unarchive", Label: "取回", Icon: icon.ArchiveRestore, Run: func() { SetArchived(c, key, false) }})
@@ -103,6 +103,16 @@ func MenuItems(m *ui.Menu, actions []Action) {
 			it.Danger()
 		}
 	}
+}
+
+// SetPinned puts a session on the pinned shelf or takes it off: the menu's
+// action and the row's button.
+func SetPinned(c *ui.Context, key state.SessionKey, pinned bool) {
+	title := "无法置顶"
+	if !pinned {
+		title = "无法取消置顶"
+	}
+	hosts[c].update(key, title, &nodev1.UpdateSessionRequest{Pinned: &pinned}, nil)
 }
 
 // update changes a session as req says (its name filled in here), takes the

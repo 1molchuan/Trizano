@@ -73,8 +73,8 @@ package filespane
 //     (TestCodeSettings).
 // 25. The tabs fade out at an end with more tabs scrolled away past it
 //     (TestTabsFadeOutWhereMoreAreScrolledAway).
-// 26. A Word file where there is no web view to show it says so and offers
-//     the way out, as a PDF does (TestDocxWithoutWebView).
+// 26. A Word file renders natively on desktop without needing a web view,
+//     and keeps the fallback action in its toolbar (TestDocxWithoutWebView).
 
 import (
 	"context"
@@ -943,7 +943,9 @@ func TestTabsFadeOutWhereMoreAreScrolledAway(t *testing.T) {
 func TestDocxWithoutWebView(t *testing.T) {
 	r := newRig(t, 1400, 800)
 	r.open("docs/report.docx")
-	r.has("无法预览此文件。", true)
+	r.has("项目周报", true)
+	r.has("桌面端原生 Word 预览示例内容。", true)
+	r.has("无法预览此文件。", false)
 	r.element("用本机默认程序打开")
 }
 
@@ -1073,4 +1075,16 @@ func TestNoHostingLinksWithoutAPlatform(t *testing.T) {
 		r.choose("复制路径")
 		r.has("复制 GitHub 链接", false)
 	}
+}
+
+func TestXlsxPreview(t *testing.T) {
+	r := newRig(t, 1400, 800)
+	r.open("assets/budget.xlsx")
+	deadline := time.Now().Add(10 * time.Second)
+	for !r.tt.HasText("研发预算") && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+		r.tt.Frame()
+	}
+	r.has("研发预算", true)
+	r.element("表格预览")
 }

@@ -23,7 +23,8 @@ desktop-go/                       独立 Go 模块，replace 引用 ../server �
   internal/desktop/               standalone 与 forward 的接口定义
   scripts/                        build.sh（出包）、stage-resources.sh（各平台节点程序）、nsis/（安装脚本补丁）
 native/                           界面与连接层（见 CLAUDE.md 的“native/ 模块”）
-  desktop/                        桌面程序共用的窗口入口、弹出的终端窗口、托盘数据、通知点击解析、出图子进程（mermaid 与公式）；浏览器版不含
+  desktop/                        桌面程序共用的窗口入口、弹出的终端窗口、托盘数据、通知点击解析、PDF 渲染子进程；浏览器版不含
+  app/markdown/                   桌面端用 gomathgo 在进程内同步排版公式，浏览器版用 MathJax
   app/shell/                      界面向外壳要东西的接口（已存的 hub、本机端点、更新、开终端窗口、未保存状态）；外壳实现它，浏览器里没有
 ```
 
@@ -37,7 +38,7 @@ native/                           界面与连接层（见 CLAUDE.md 的“nativ
 | Windows | Windows 10 或更高，x64；不再需要 WebView2 才能出界面 |
 | Linux | GTK 4.14 或更高（Debian 13、Ubuntu 24.04 起），x64；托盘走 D-Bus 的 StatusNotifierItem，不再依赖 `libayatana-appindicator3-1`；更老的发行版装不上 deb/rpm（包管理器按依赖拒绝，不会装坏） |
 
-WebKitGTK 6.0 仍在 deb/rpm 的依赖里，因为 mermaid 出图、PDF 与 Word 文档预览、网页预览这几处要用系统 WebView；它们只在用到时才起，缺了只影响这几处。GNOME 没装 AppIndicator 扩展时没有托盘图标，这时关窗口仍然只隐藏，再次启动程序（单实例的二次启动）把它唤回来。
+WebKitGTK 6.0 仍在 deb/rpm 的依赖里，因为网页预览这一处要用系统 WebView（公式已改为进程内排版，PDF 预览已改为原生 PDFium WASM 子进程渲染，Word 预览已改为纯 Go 原生流式渲染）；它只在用到时才起，缺了只影响这一处。GNOME 没装 AppIndicator 扩展时没有托盘图标，这时关窗口仍然只隐藏，再次启动程序（单实例的二次启动）把它唤回来。
 
 ## 4. 数据与升级
 
@@ -52,6 +53,7 @@ WebKitGTK 6.0 仍在 deb/rpm 的依赖里，因为 mermaid 出图、PDF 与 Word
 | 更新偏好 | `updater.json` |
 | 界面设置 | `storage.json` |
 | 绘制方式（`cpu` 或 `gpu`，没选过就没有这个文件） | `drawing` |
+| PDFium WASM 编译缓存（按 wasm 哈希分目录，旧哈希启动时清理） | `pdfium-cache/` |
 
 从 v0.13 的 WebView 版覆盖安装后：登录和配对、已存的 hub、单机模式的会话、窗口位置都原样保留，不会出现配对页；通知方式从 `hubs.json` 带过来一次。**网页里的界面设置（主题、字体、快捷键、侧栏宽度、已读状态等）存在 WebView 的 localStorage 里，原生读不了，升级后回到默认值。** 要迁移得在主进程里起一次 WebView（常驻多一百多 MB），为少点几下设置不值得，所以接受重置（Tauri 换 MyGo 那次也出现过同样的情况）。
 
@@ -68,6 +70,7 @@ WebKitGTK 6.0 仍在 deb/rpm 的依赖里，因为 mermaid 出图、PDF 与 Word
   - 设置页“关于 → 桌面应用 → 绘制方式”可以在“省内存”和“显卡加速”之间切换，重启后生效。
   - 选择存在数据目录的 `drawing` 文件，不放进 `storage.json`：外壳要在 MyGo 建第一个窗口之前读到它，而 `storage.json` 归界面的设置存储所有，界面改设置时会整个重写这个文件。
   - 启动时外壳按选择设好 `MYGO_GPU`；环境里已经有 `MYGO_GPU` 时以它为准，设置行会说明。`MYGO_GPU=0` 会被子进程继承，单机模式拉起的节点、节点上的终端都会带着它，只影响在那些终端里启动的 MyGo 程序。
+- **Excel 预览**支持 `.xlsx`、`.xlsm` 的只读原生表格，工作表标签、固定行号列标、双向虚拟化、区域选择与制表符复制。文件上限 32 MiB，每张表显示前 100,000 行、256 列。公式显示缓存结果，无缓存时显示公式，复杂版式可用工具条的本机程序打开按钮。浏览器版提供下载。
 - **打开本机文件、外部链接**由界面直接做（`filespane`、`c.OpenURL`），外壳不再提供。
 
 ## 6. 出包与 CI
@@ -77,7 +80,7 @@ make desktop-go                                   # 本机平台
 make desktop-go DESKTOP_PLATFORM=linux/amd64,windows/amd64
 ```
 
-`make desktop-go` 先跑 `make native-web`（旧网页加原生浏览器版，放进 `server/hub/webui/dist`，进程内的 hub 用 `-tags embedweb` 内嵌它们），再调 `desktop-go/scripts/build.sh`：放好 mermaid 和 Word 页的第三方文件（`native/web/prepare-embeds.sh`，来自 `web/node_modules`，缺了会出空白页，所以构建前必须就位）、组装六个平台的 `trizano-h3`（`stage-resources.sh`）、调 `mygo build`（版本 `v1.0.0-beta.10`，`go run` 取；beta.10 写出的 `install.sh` 在 GTK 低于 4.14 的系统上拒绝安装并说明原因）。Windows 安装包经 `scripts/nsis/makensis` 补丁后编译，补丁的匹配次数和 MyGo 写出的不一致时构建直接失败。
+`make desktop-go` 先跑 `make native-web`（旧网页加原生浏览器版，放进 `server/hub/webui/dist`，进程内的 hub 用 `-tags embedweb` 内嵌它们），再调 `desktop-go/scripts/build.sh`：放好 Word 页的第三方文件（`native/web/prepare-embeds.sh`，来自 `web/node_modules`，缺了会出空白页，所以构建前必须就位）、组装六个平台的 `trizano-h3`（`stage-resources.sh`）、调 `mygo build`（版本 `v1.0.0-beta.10`，`go run` 取；beta.10 写出的 `install.sh` 在 GTK 低于 4.14 的系统上拒绝安装并说明原因）。Windows 安装包经 `scripts/nsis/makensis` 补丁后编译，补丁的匹配次数和 MyGo 写出的不一致时构建直接失败。
 
 `mygo.json` 的字段在 1.0 里没有改名；相对旧版改了两处：`macos.minimumSystemVersion` 为 `13.0`，Linux 的 `depends` 去掉了 `libayatana-appindicator3-1`（GTK 和 WebKitGTK 的依赖由 MyGo 自己写进包里）。`NSAllowsLocalNetworking` 保留：预览转发的 WebView 要访问 `http://127.0.0.1:<端口>`。
 
@@ -99,7 +102,7 @@ CI 是 `.github/workflows/desktop-go.yml`（main 上改到 `desktop-go/**` 或 `
 - 自绘标题栏的拖动、双击最大化、系统按钮让位（macOS 红绿灯、Windows 右上角三键、Linux 按钮）。
 - 更新：从 v0.13 覆盖安装、自动更新到新版、有任务时的三选一。
 - 多入口断一个再连；新窗口里的终端；退出前未保存改动的确认框。
-- Windows 与 macOS 上的 mermaid 出图子进程、PDF 与 Word 预览、端口转发预览。
+- Windows 与 macOS 上的 mermaid 出图、PDF 原生渲染子进程（含慢链路按需加载）、Word 原生预览、Excel 真实表格首屏时间和滚动、端口转发预览。
 - 中文输入法在启动页地址框和配对码框里的候选框位置。
 - 带补丁的 MyGo 在真机上的表现：Windows 上 CPU 绘制只送变化的部分后画面是否完整、空闲放掉画面后第一次重画有没有卡顿、显卡绘制藏起再打开是否正常；macOS 上画面缓冲是否真的少了一两张（`footprint -p <pid>` 看 IOSurface）、有没有掉帧。
 

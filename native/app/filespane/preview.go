@@ -9,13 +9,16 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/docx"
 	"github.com/1molchuan/trizano/native/app/editor"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/panes"
+	"github.com/1molchuan/trizano/native/app/pdf"
 	"github.com/1molchuan/trizano/native/app/picture"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
+	"github.com/1molchuan/trizano/native/app/xlsx"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
 
@@ -73,8 +76,8 @@ var (
 // shows Markdown as source; text is the unsaved buffer, shown instead of
 // reading while there is one.
 func (pn *pane) previewOf(path string, version func() int, source func() bool, dirtyText func() (string, bool), dirty func() bool, openLink func(from, ref string, line int)) {
-	ext, pdf := IsExternal(path), icon.IsPdf(path)
-	docx := !ext && icon.IsDocx(path)
+	ext, isPDF := IsExternal(path), icon.IsPdf(path)
+	isDocx := !ext && icon.IsDocx(path)
 	ws := func() *nodev1.Workspace { return pn.p.Workspace.Peek() }
 	got := ui.NewSignalFunc[*read](nil, nil)
 	// A workspace's file is read again as it is found changed on disk too.
@@ -126,31 +129,45 @@ func (pn *pane) previewOf(path string, version func() int, source func() bool, d
 		return "下载", func() { pn.download(path) }
 	}
 
-	if pdf {
-		if pn.pdfViewer() {
-			pn.embedPage(func() string { return address(false) }, baseName(path), "", nil)
-			return
-		}
+	if isPDF {
 		label, run := fallback()
-		panes.Empty(nil, "无法预览此文件。", label, run)
+		pdf.View(pn.p.Act, pdf.Options{
+			Src:           func() string { return address(false) },
+			Version:       version,
+			Title:         baseName(path),
+			FallbackLabel: label,
+			Fallback:      run,
+			BrowserEmbed:  func(src func() string, title string) { pn.embedPage(src, title, "", nil) },
+		})
 		return
 	}
-	if docx {
+	if isDocx {
 		label, run := fallback()
-		if !pn.webPages() {
-			panes.Empty(nil, "无法预览此文件。", label, run)
-			return
-		}
 		// A Word page that cannot show the file offers the way out, as the web's.
 		id := "docx:" + pn.wsKey + "/" + path
-		pn.embedPage(func() string {
-			// The page's gray is the palette's muted one, which follows light and dark.
-			// In the dark it is a veil of white, which lies on the background.
-			a := theme.Current()
-			vs, _ := theme.Derive(a.Variant.Get(), a.Custom.Get(), a.Dark.Get())
-			m := vs.Color("--muted").Over(vs.Color("--background"))
-			return embedURL(fmt.Sprintf("embed/docx.html?bg=%%23%02x%02x%02x&action=%s&id=%s&src=%s", m.R, m.G, m.B, encodeComponent(label), encodeComponent(id), encodeComponent(address(false))))
-		}, baseName(path), id, func(string) { run() })
+		docx.View(pn.p.Act, docx.Options{
+			Src:           func() string { return address(false) },
+			Version:       version,
+			Title:         baseName(path),
+			FallbackLabel: label,
+			Fallback:      run,
+			BrowserEmbed: func(src func() string, title string) {
+				pn.embedPage(func() string {
+					// The page's gray is the palette's muted one, which follows light and dark.
+					// In the dark it is a veil of white, which lies on the background.
+					a := theme.Current()
+					vs, _ := theme.Derive(a.Variant.Get(), a.Custom.Get(), a.Dark.Get())
+					m := vs.Color("--muted").Over(vs.Color("--background"))
+					return embedURL(fmt.Sprintf("embed/docx.html?bg=%%23%02x%02x%02x&action=%s&id=%s&src=%s", m.R, m.G, m.B, encodeComponent(label), encodeComponent(id), encodeComponent(src())))
+				}, title, id, func(string) { run() })
+			},
+		})
+		return
+	}
+
+	if desktop && icon.IsXlsx(path) {
+		label, run := fallback()
+		xlsx.View(pn.p.Act, xlsx.Options{Src: func() string { return address(false) }, Version: version, Title: baseName(path), FallbackLabel: label, Fallback: run})
 		return
 	}
 

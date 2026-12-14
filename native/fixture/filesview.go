@@ -1,6 +1,7 @@
 package fixture
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -16,6 +17,7 @@ import (
 	"strings"
 
 	"connectrpc.com/connect/v2"
+	xlsxsample "github.com/1molchuan/trizano/native/app/xlsx/sample"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -83,8 +85,8 @@ func sampleFiles() map[string]string {
 		fmt.Fprintf(long, "func line%03d() int { return %d }\n", i, i)
 	}
 	return map[string]string{
-		"README.md": readmeMd, "Makefile": makefile, "docs/guide.md": guideMd, "docs/outline.md": outlineMd, "docs/shot.png": "\x89PNG shot", "docs/poster.png": "\x89PNG poster", "docs/spec.pdf": "%PDF-1.4 spec",
-		"docs/report.docx": "PK docx", "assets/clip.mp4": "mp4", "assets/song.mp3": "mp3", "bin/tool.bin": "\x00\x01\x02 tool", "src/util/helpers.go": utilGo,
+		"README.md": readmeMd, "Makefile": makefile, "docs/guide.md": guideMd, "docs/outline.md": outlineMd, "docs/shot.png": "\x89PNG shot", "docs/poster.png": "\x89PNG poster", "docs/spec.pdf": samplePDFMarker,
+		"assets/budget.xlsx": "PK xlsx", "docs/report.docx": sampleDocxMarker, "assets/clip.mp4": "mp4", "assets/song.mp3": "mp3", "bin/tool.bin": "\x00\x01\x02 tool", "src/util/helpers.go": utilGo,
 		"src/util/strings.go": "package util\n", "src/long.go": long.String(), "node_modules/left-pad/index.js": "module.exports = 1\n",
 		"big/a.txt": "a\n", "big/b.txt": "b\n", ".vscode/demo.code-snippets": demoSnippets,
 	}
@@ -100,6 +102,7 @@ var (
 // mimes are the types of the files the node does not read as text.
 var mimes = map[string]string{
 	".png": "image/png", ".jpg": "image/jpeg", ".mp4": "video/mp4", ".mp3": "audio/mpeg", ".pdf": "application/pdf",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".bin": "application/octet-stream",
 }
 
@@ -193,15 +196,63 @@ func posterPNG() []byte {
 	return b.Bytes()
 }
 
-// bytesOf are the bytes a file is served as: a PNG's, an image, else the text.
+// bytesOf are the bytes a file is served as: a PNG's, the sample PDF, else the text.
 func bytesOf(p, text string) []byte {
+	if p == "assets/budget.xlsx" {
+		return xlsxsample.Workbook()
+	}
 	if p == "docs/poster.png" {
 		return posterPNG()
 	}
 	if strings.EqualFold(path.Ext(p), ".png") {
 		return samplePNG()
 	}
+	if text == samplePDFMarker {
+		return SamplePDF()
+	}
+	if text == sampleDocxMarker {
+		return sampleDocx()
+	}
 	return []byte(text)
+}
+
+const sampleDocxMarker = "PK docx"
+
+func sampleDocx() []byte {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	writePart := func(name, body string) {
+		w, _ := zw.Create(name)
+		w.Write([]byte(body))
+	}
+	writePart("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+</Types>`)
+	writePart("_rels/.rels", `<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`)
+	writePart("word/_rels/document.xml.rels", `<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`)
+	writePart("word/styles.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style>
+</w:styles>`)
+	writePart("word/document.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>项目周报</w:t></w:r></w:p>
+    <w:p><w:r><w:t>桌面端原生 Word 预览示例内容。</w:t></w:r></w:p>
+  </w:body>
+</w:document>`)
+	zw.Close()
+	return buf.Bytes()
 }
 
 // serveRaw answers the hub's /nodes/{node}/raw and /media: the bytes of a
@@ -252,12 +303,21 @@ func (a *actions) serveRaw(req *http.Request) (*http.Response, error) {
 		return answer(http.StatusOK, header, data)
 	}
 	from, to, _ := strings.Cut(spec, "-")
-	start, _ := strconv.Atoi(from)
-	end, err := strconv.Atoi(to)
-	if err != nil || end >= len(data) {
+	var start, end int
+	if from == "" {
+		// RFC 9110 suffix range: bytes=-N requests the final N bytes.
+		n, _ := strconv.Atoi(to)
+		start = max(0, len(data)-n)
 		end = len(data) - 1
+	} else {
+		start, _ = strconv.Atoi(from)
+		var err error
+		end, err = strconv.Atoi(to)
+		if err != nil || end >= len(data) {
+			end = len(data) - 1
+		}
 	}
-	if start >= len(data) {
+	if len(data) == 0 || start >= len(data) {
 		return answer(http.StatusRequestedRangeNotSatisfiable, http.Header{"Content-Range": {fmt.Sprintf("bytes */%d", len(data))}}, nil)
 	}
 	header.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(data)))

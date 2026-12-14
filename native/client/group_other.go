@@ -5,6 +5,7 @@ package client
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -76,8 +77,9 @@ type group struct {
 	// prefix is the address the hub's requests start with, the vault's URL.
 	prefix string
 	// http sends to the entries, watch the event stream, which must be
-	// answered in time. Neither follows redirects: the Hub's client does.
-	http, watch *http.Client
+	// answered in time, files the bytes of a node's files. None follows
+	// redirects: the Hub's client does.
+	http, watch, files *http.Client
 
 	signing  sync.Mutex
 	signedIn bool
@@ -98,12 +100,26 @@ func newGroup(v Vault) (*group, error) {
 	watch.DialContext = (&net.Dialer{Timeout: watchAnswerTimeout}).DialContext
 	watch.TLSHandshakeTimeout = watchAnswerTimeout
 	watch.ResponseHeaderTimeout = watchAnswerTimeout
+	// A file goes over a connection of its own. On the HTTP/2 connection the
+	// calls share, megabytes of a file already sent stand in the line before
+	// every answer that follows, and stay there after the file is no longer
+	// wanted: over a slow link each call then waits for them.
+	files := base.Clone()
+	files.Protocols = new(http.Protocols)
+	files.Protocols.SetHTTP1(true)
+	files.ForceAttemptHTTP2 = false
+	files.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+	if files.TLSClientConfig != nil {
+		// What the clone took of a transport already used asks for HTTP/2.
+		files.TLSClientConfig.NextProtos = nil
+	}
 	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &group{
 		vault:    v,
 		prefix:   prefix,
 		http:     &http.Client{Transport: base, CheckRedirect: noRedirect},
 		watch:    &http.Client{Transport: watch, CheckRedirect: noRedirect},
+		files:    &http.Client{Transport: files, CheckRedirect: noRedirect},
 		verified: map[verifiedKey]struct{}{},
 	}, nil
 }
@@ -253,8 +269,11 @@ func (g *group) send(req *http.Request, ticket bool) (*http.Response, error) {
 	pageOrigin := req.Header.Get("Origin") != ""
 	watch := strings.HasPrefix(rel, watchPath)
 	client := g.http
-	if watch {
+	switch {
+	case watch:
 		client = g.watch
+	case carriesFile(req.URL.Path):
+		client = g.files
 	}
 
 	resp, err := viaGroup(req.Context(), g, rt, !ticket, func(ctx context.Context, base string) attempt[*http.Response] {
@@ -315,6 +334,15 @@ func (g *group) send(req *http.Request, ticket bool) (*http.Response, error) {
 		return nil, err
 	}
 	return resp, nil
+}
+
+// carriesFile says a request reads or writes a node's file, as the bytes of
+// its body: /nodes/{node}/raw, /media and /attachments.
+func carriesFile(path string) bool {
+	_, rest, _ := strings.Cut(path, "/nodes/")
+	_, rest, _ = strings.Cut(rest, "/")
+	name, _, _ := strings.Cut(rest, "/")
+	return name == "raw" || name == "media" || name == "attachments"
 }
 
 // keepTicket keeps the ticket the hub renewed, and takes it from the response.
