@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	_ "golang.org/x/image/bmp" // register BMP decoder for native/app/picture
 
+	"github.com/1molchuan/trizano/native/app/docx/ooxml"
 	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/panes"
@@ -70,9 +71,9 @@ type docRow struct {
 	key     uint64
 	index   int
 	kind    rowKind
-	block   *Block
+	block   *ooxml.Block
 	section string
-	note    *Note
+	note    *ooxml.Note
 }
 
 type themeSnap struct {
@@ -90,7 +91,8 @@ type cachedMedia struct {
 }
 
 var (
-	// toolbarStyle matches native/app/pdf/view_other.go's compact top bar.
+	// toolbarStyle and toolButton mirror native/app/pdf/view_other.go's compact
+	// top bar so PDF and Word previews share the same chrome; keep them in sync.
 	toolbarStyle = s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true),
 		s.Padding(4, 12), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
@@ -172,6 +174,7 @@ type viewer struct {
 	phase     *ui.Signal[uint8]
 	errMsg    *ui.Signal[string]
 	errRetry  *ui.Signal[bool]
+	errLocked *ui.Signal[bool]
 	rows      *ui.Signal[[]*docRow]
 	viewWidth *ui.Signal[float32]
 
@@ -180,7 +183,7 @@ type viewer struct {
 	codeFont     *ui.Memo[string]
 
 	list           *ui.ListElement[*docRow, uint64]
-	doc            *Document
+	doc            *ooxml.Document
 	docGen         int
 	nextKey        uint64
 	bookmarkRowIdx map[string]int
@@ -214,6 +217,7 @@ func View(act state.Actions, opts Options) {
 		phase:          ui.NewSignal(phaseLoading),
 		errMsg:         ui.NewSignal(""),
 		errRetry:       ui.NewSignal(false),
+		errLocked:      ui.NewSignal(false),
 		rows:           ui.NewSignalFunc([]*docRow(nil), nil),
 		viewWidth:      ui.NewSignal[float32](720),
 		bookmarkRowIdx: map[string]int{},
@@ -280,18 +284,21 @@ func (v *viewer) load() {
 	v.phase.Set(phaseLoading)
 	v.errMsg.Set("")
 	v.errRetry.Set(false)
+	v.errLocked.Set(false)
 
 	gen := v.docGen
 	hub := v.act.Hub()
 	fullURL := hub.URL + ui.Untrack(v.opts.Src)
-	var parsed *Document
+	var parsed *ooxml.Document
+	retryable := false
 
 	v.cancelLoad = v.rpc.Do(func(ctx context.Context) error {
 		data, err := fetchDocx(ctx, hub.HTTP, fullURL)
 		if err != nil {
+			retryable = !errors.Is(err, ooxml.ErrTooLarge)
 			return err
 		}
-		doc, err := Parse(bytes.NewReader(data), int64(len(data)))
+		doc, err := ooxml.Parse(bytes.NewReader(data), int64(len(data)))
 		if err != nil {
 			return err
 		}
@@ -302,7 +309,7 @@ func (v *viewer) load() {
 			return
 		}
 		if err != nil {
-			v.showError(err)
+			v.showError(err, retryable)
 			return
 		}
 		v.applyDocument(parsed)
@@ -324,31 +331,27 @@ func fetchDocx(ctx context.Context, httpClient interface {
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("无法读取文件（%s）", res.Status)
 	}
-	if res.ContentLength > MaxFileBytes {
-		return nil, ErrTooLarge
+	if res.ContentLength > ooxml.MaxFileBytes {
+		return nil, ooxml.ErrTooLarge
 	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, MaxFileBytes+1))
+	data, err := io.ReadAll(io.LimitReader(res.Body, ooxml.MaxFileBytes+1))
 	if err != nil {
 		return nil, err
 	}
-	if int64(len(data)) > MaxFileBytes {
-		return nil, ErrTooLarge
+	if int64(len(data)) > ooxml.MaxFileBytes {
+		return nil, ooxml.ErrTooLarge
 	}
 	return data, nil
 }
 
-func (v *viewer) showError(err error) {
+func (v *viewer) showError(err error, retryable bool) {
 	v.errMsg.Set(err.Error())
-	permanent := errors.Is(err, ErrTooLarge) ||
-		errors.Is(err, ErrEncryptedOrLegacy) ||
-		errors.Is(err, ErrInvalidDocx) ||
-		errors.Is(err, ErrDecompressLimit) ||
-		errors.Is(err, ErrXMLTooDeep)
-	v.errRetry.Set(!permanent)
+	v.errRetry.Set(retryable)
+	v.errLocked.Set(errors.Is(err, ooxml.ErrEncryptedOrLegacy))
 	v.phase.Set(phaseError)
 }
 
-func (v *viewer) applyDocument(doc *Document) {
+func (v *viewer) applyDocument(doc *ooxml.Document) {
 	v.doc = doc
 	clear(v.bookmarkRowIdx)
 	clear(v.footnoteRowIdx)
@@ -375,7 +378,7 @@ func (v *viewer) applyDocument(doc *Document) {
 		v.indexBlockMedia(idx, blk)
 	}
 	for bm, blkIdx := range doc.Bookmarks {
-		if _, ok := v.bookmarkRowIdx[bm]; !ok && blkIdx >= 0 && blkIdx < len(doc.Blocks) {
+		if _, ok := v.bookmarkRowIdx[bm]; !ok {
 			v.bookmarkRowIdx[bm] = blkIdx
 		}
 	}
@@ -410,15 +413,15 @@ func (v *viewer) applyDocument(doc *Document) {
 	v.c.Post(v.pumpVisibleMedia)
 }
 
-func (v *viewer) indexBlockMedia(rowIdx int, blk *Block) {
+func (v *viewer) indexBlockMedia(rowIdx int, blk *ooxml.Block) {
 	switch blk.Kind {
-	case BlockParagraph:
+	case ooxml.BlockParagraph:
 		for _, in := range blk.Paragraph.Inlines {
-			if in.Kind == InlineImage && in.Image != nil && in.Image.Supported && in.Image.MediaPath != "" {
+			if in.Kind == ooxml.InlineImage && in.Image.Supported && in.Image.MediaPath != "" {
 				v.recordRowMedia(rowIdx, in.Image.MediaPath)
 			}
 		}
-	case BlockTable:
+	case ooxml.BlockTable:
 		for _, row := range blk.Table.Rows {
 			for _, cell := range row.Cells {
 				if cell.Covered {
@@ -455,24 +458,15 @@ func (v *viewer) onVisible(first, last int) {
 	if v.closed || v.phase.Peek() != phaseReady {
 		return
 	}
-	rows := v.rows.Peek()
-	if len(rows) == 0 {
-		return
-	}
-	first = max(0, min(first, len(rows)-1))
-	last = max(first+1, min(last, len(rows)))
 	v.visFirst, v.visLast = first, last
 	v.pumpVisibleMedia()
 }
 
 func (v *viewer) pumpVisibleMedia() {
-	if v.closed || v.doc == nil || v.phase.Peek() != phaseReady {
+	if v.closed || v.phase.Peek() != phaseReady {
 		return
 	}
 	rows := v.rows.Peek()
-	if len(rows) == 0 {
-		return
-	}
 	lo := max(0, v.visFirst-imageOverscanRows)
 	hi := min(len(rows)-1, v.visLast+imageOverscanRows-1)
 	for i := lo; i <= hi; i++ {
@@ -488,10 +482,6 @@ func (v *viewer) ensureMediaDecoded(mediaPath string) {
 		return
 	}
 	media := v.doc.Media[mediaPath]
-	if media == nil || !media.Supported {
-		cm.failed.Set(true)
-		return
-	}
 	cm.loading = true
 	gen := v.docGen
 	ctx := v.mediaCtx
@@ -569,10 +559,6 @@ func (v *viewer) evictFarMedia(keepPath string) {
 }
 
 func (v *viewer) scrollToRow(idx int) {
-	rows := v.rows.Peek()
-	if v.list == nil || idx < 0 || idx >= len(rows) {
-		return
-	}
 	v.list.ScrollTo(idx, s.Start)
 }
 
@@ -596,7 +582,7 @@ func (v *viewer) errorView() {
 	msg := v.errMsg.Peek()
 	if !v.errRetry.Peek() {
 		ic := icon.FileQuestionMark
-		if msg == ErrEncryptedOrLegacy.Error() {
+		if v.errLocked.Peek() {
 			ic = icon.Lock
 		}
 		panes.Empty(ic, msg, v.opts.FallbackLabel, v.opts.Fallback)
@@ -607,9 +593,7 @@ func (v *viewer) errorView() {
 		ui.Text(msg).Style(stateText)
 		ui.Row().Style(s.Gap(8)).Children(func() {
 			ui.Button("重试").Style(theme.Outline, theme.ButtonXS).OnClick(v.load)
-			if v.opts.Fallback != nil && v.opts.FallbackLabel != "" {
-				ui.Button(v.opts.FallbackLabel).Style(theme.Outline, theme.ButtonXS).OnClick(v.opts.Fallback)
-			}
+			ui.Button(v.opts.FallbackLabel).Style(theme.Outline, theme.ButtonXS).OnClick(v.opts.Fallback)
 		})
 	})
 }
@@ -623,16 +607,14 @@ func (v *viewer) toolbar() {
 	ui.Row().Style(toolbarStyle).Children(func() {
 		icon.Of(icon.FileText, 14).Style(s.NoShrink(true))
 		ui.Text(v.opts.Title).Style(toolbarTitle)
-		if v.opts.Fallback != nil && v.opts.FallbackLabel != "" {
-			ui.ButtonBase().Style(toolButton, s.Margin(0, 0, 0, s.AutoMargin)).
-				Label(v.opts.FallbackLabel).
-				Tooltip(v.opts.FallbackLabel).
-				OnClick(v.opts.Fallback).
-				Children(func() {
-					icon.Of(icon.ExternalLink, 13)
-					ui.Text(v.opts.FallbackLabel)
-				})
-		}
+		ui.ButtonBase().Style(toolButton, s.Margin(0, 0, 0, s.AutoMargin)).
+			Label(v.opts.FallbackLabel).
+			Tooltip(v.opts.FallbackLabel).
+			OnClick(v.opts.Fallback).
+			Children(func() {
+				icon.Of(icon.ExternalLink, 13)
+				ui.Text(v.opts.FallbackLabel)
+			})
 	})
 }
 
@@ -650,7 +632,9 @@ func (v *viewer) docList() {
 			padBot = 24
 		}
 		ui.Column().Style(rowWrapStyle, s.Padding(padTop, docPaddingH, padBot, docPaddingH)).Children(func() {
-			ui.Column().Style(s.Width(v.contentWidth.Get)).Selectable().DragAxis(s.Horizontal).Children(func() {
+			// DragAxis(Horizontal) lets vertical touch swipes scroll the list while
+			// mouse drag selects freely across rows via v.list.Selectable().
+			ui.Column().Style(s.Width(v.contentWidth.Get)).DragAxis(s.Horizontal).Children(func() {
 				v.renderRow(r)
 			})
 		})
@@ -658,7 +642,8 @@ func (v *viewer) docList() {
 		if w > 0 && w != v.viewWidth.Peek() {
 			v.c.Post(func() { v.viewWidth.Set(w) })
 		}
-	}).Label("Word预览").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
+	})
+	v.list.Label("Word 预览").Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Selectable()
 
 	v.list.Keep(func() []int {
 		first, last := v.list.Visible()
@@ -680,30 +665,30 @@ func (v *viewer) renderRow(r *docRow) {
 		v.renderNote(r.note, availW, bgFn)
 	case rowBlock:
 		switch r.block.Kind {
-		case BlockBreak:
+		case ooxml.BlockBreak:
 			ui.Box().Style(breakRule)
-		case BlockParagraph:
+		case ooxml.BlockParagraph:
 			v.renderParagraph(r.block.Paragraph, availW, false, bgFn)
-		case BlockTable:
+		case ooxml.BlockTable:
 			v.renderTable(r.block.Table, 0)
 		}
 	}
 }
 
-func (v *viewer) renderNote(note *Note, availW float32, bgFn func() s.Color) {
+func (v *viewer) renderNote(note *ooxml.Note, availW float32, bgFn func() s.Color) {
 	ui.Row().Style(noteRowStyle).Children(func() {
 		ui.Text(fmt.Sprintf("[%d]", note.Number)).Style(noteNumStyle)
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
 			for i := range note.Blocks {
 				b := &note.Blocks[i]
 				switch b.Kind {
-				case BlockParagraph:
+				case ooxml.BlockParagraph:
 					para := b.Paragraph
 					if i == 0 {
 						para = trimLeadingNoteSpace(para)
 					}
 					v.renderParagraph(para, max(float32(120), availW-32), true, bgFn)
-				case BlockTable:
+				case ooxml.BlockTable:
 					v.renderTable(b.Table, max(float32(120), availW-32))
 				}
 			}
@@ -713,8 +698,8 @@ func (v *viewer) renderNote(note *Note, availW float32, bgFn func() s.Color) {
 
 // trimLeadingNoteSpace removes the single leading space Word inserts after
 // <w:footnoteRef/> / <w:endnoteRef/> so our "[1]" prefix doesn't double-space.
-func trimLeadingNoteSpace(p *Paragraph) *Paragraph {
-	if len(p.Inlines) == 0 || p.Inlines[0].Kind != InlineText {
+func trimLeadingNoteSpace(p *ooxml.Paragraph) *ooxml.Paragraph {
+	if len(p.Inlines) == 0 || p.Inlines[0].Kind != ooxml.InlineText {
 		return p
 	}
 	trimmed := strings.TrimLeft(p.Inlines[0].Text, " \t")
@@ -722,12 +707,12 @@ func trimLeadingNoteSpace(p *Paragraph) *Paragraph {
 		return p
 	}
 	cp := *p
-	cp.Inlines = append([]Inline(nil), p.Inlines...)
+	cp.Inlines = append([]ooxml.Inline(nil), p.Inlines...)
 	cp.Inlines[0].Text = trimmed
 	return &cp
 }
 
-func (v *viewer) renderParagraph(para *Paragraph, availW float32, compact bool, parentBg func() s.Color) {
+func (v *viewer) renderParagraph(para *ooxml.Paragraph, availW float32, compact bool, parentBg func() s.Color) {
 	if len(para.Inlines) == 0 && para.ListMarker == "" {
 		if compact {
 			return
@@ -810,7 +795,7 @@ func (v *viewer) renderParagraph(para *Paragraph, availW float32, compact bool, 
 	ui.Column().Style(wrapAttrs...).Children(body)
 }
 
-func (v *viewer) renderRichInlines(para *Paragraph, availW float32, paraBg func() s.Color) {
+func (v *viewer) renderRichInlines(para *ooxml.Paragraph, availW float32, paraBg func() s.Color) {
 	baseSize := bodyFontSize
 	baseWeight := s.Regular
 	if para.Heading >= 1 && para.Heading <= 6 {
@@ -821,14 +806,14 @@ func (v *viewer) renderRichInlines(para *Paragraph, availW float32, paraBg func(
 
 	ta := s.Start
 	switch para.Align {
-	case AlignCenter:
+	case ooxml.AlignCenter:
 		ta = s.Center
-	case AlignRight:
+	case ooxml.AlignRight:
 		ta = s.End
 	}
 
 	ui.RichText(func() {
-		if para.ListMarker == "" && para.IndentFirst > 4 && para.Align == AlignLeft {
+		if para.ListMarker == "" && para.IndentFirst > 4 && para.Align == ooxml.AlignLeft {
 			indent := min(para.IndentFirst, min(maxFirstIndent, availW*0.2))
 			ui.Box().Style(s.Width(indent), s.Height(1))
 		}
@@ -845,15 +830,15 @@ func (v *viewer) renderRichInlines(para *Paragraph, availW float32, paraBg func(
 	)
 }
 
-func (v *viewer) renderInline(in *Inline, heading int, baseSize, availW float32, paraBg func() s.Color) {
+func (v *viewer) renderInline(in *ooxml.Inline, heading int, baseSize, availW float32, paraBg func() s.Color) {
 	switch in.Kind {
-	case InlineBreak:
+	case ooxml.InlineBreak:
 		ui.Text("\n")
-	case InlineTab:
+	case ooxml.InlineTab:
 		ui.Text("    ")
-	case InlineImage:
+	case ooxml.InlineImage:
 		v.renderImage(in.Image, availW)
-	case InlineFootnote:
+	case ooxml.InlineFootnote:
 		id := in.NoteID
 		num := in.NoteNum
 		ui.Text(fmt.Sprintf("[%d]", num)).Style(
@@ -867,7 +852,7 @@ func (v *viewer) renderInline(in *Inline, heading int, baseSize, availW float32,
 				v.scrollToRow(idx)
 			}
 		})
-	case InlineEndnote:
+	case ooxml.InlineEndnote:
 		id := in.NoteID
 		num := in.NoteNum
 		ui.Text(fmt.Sprintf("[%d]", num)).Style(
@@ -881,7 +866,7 @@ func (v *viewer) renderInline(in *Inline, heading int, baseSize, availW float32,
 				v.scrollToRow(idx)
 			}
 		})
-	case InlineCommentRef:
+	case ooxml.InlineCommentRef:
 		tip := v.formatCommentsTip(in.CommentIDs)
 		el := ui.Box().Style(commentBadge).Children(func() {
 			icon.Of(icon.MessageSquare, 12)
@@ -889,15 +874,15 @@ func (v *viewer) renderInline(in *Inline, heading int, baseSize, availW float32,
 		if tip != "" {
 			el.Tooltip(tip)
 		}
-	case InlineText:
+	case ooxml.InlineText:
 		v.renderTextRun(in, heading, baseSize, paraBg)
 	}
 }
 
-func (v *viewer) renderTextRun(in *Inline, heading int, baseSize float32, paraBg func() s.Color) {
+func (v *viewer) renderTextRun(in *ooxml.Inline, heading int, baseSize float32, paraBg func() s.Color) {
 	rs := in.Style
 	size := baseSize
-	if heading == 0 && rs.FontSizeHalf > 0 && v.doc != nil && v.doc.BaseSizeHalf > 0 && rs.FontSizeHalf != v.doc.BaseSizeHalf {
+	if heading == 0 && rs.FontSizeHalf > 0 && v.doc.BaseSizeHalf > 0 && rs.FontSizeHalf != v.doc.BaseSizeHalf {
 		scaled := bodyFontSize * float32(rs.FontSizeHalf) / float32(v.doc.BaseSizeHalf)
 		size = min(max(scaled, minFontSize), maxFontSize)
 	}
@@ -944,13 +929,13 @@ func (v *viewer) renderTextRun(in *Inline, heading int, baseSize float32, paraBg
 
 	// Text color priority: tracked changes > link > explicit contrast-checked color > theme body text.
 	switch {
-	case in.Revision != nil && in.Revision.Kind == RevDelete:
+	case in.Revision != nil && in.Revision.Kind == ooxml.RevDelete:
 		attrs = append(attrs,
 			s.TextColor(theme.DiffDel),
 			s.Strikethrough(true),
 			s.DecorationColor(theme.DiffDel),
 		)
-	case in.Revision != nil && in.Revision.Kind == RevInsert:
+	case in.Revision != nil && in.Revision.Kind == ooxml.RevInsert:
 		attrs = append(attrs,
 			s.TextColor(theme.DiffAdd),
 			s.Underline(true),
@@ -1014,10 +999,7 @@ func (v *viewer) renderTextRun(in *Inline, heading int, baseSize float32, paraBg
 	}
 }
 
-func (v *viewer) renderImage(ref *ImageRef, availW float32) {
-	if ref == nil {
-		return
-	}
+func (v *viewer) renderImage(ref *ooxml.ImageRef, availW float32) {
 	if !ref.Supported || ref.External || ref.MediaPath == "" {
 		v.renderImagePlaceholder(ref.Format)
 		return
@@ -1089,9 +1071,9 @@ func fitImageDIP(wantW, wantH float32, pic *picture.Picture, maxW float32) (w, h
 	return float32(math.Round(float64(w))), float32(math.Round(float64(h)))
 }
 
-func formatRevisionTip(rev *Revision) string {
+func formatRevisionTip(rev *ooxml.Revision) string {
 	action := "插入"
-	if rev.Kind == RevDelete {
+	if rev.Kind == ooxml.RevDelete {
 		action = "删除"
 	}
 	date := rev.Date
@@ -1111,15 +1093,9 @@ func formatRevisionTip(rev *Revision) string {
 }
 
 func (v *viewer) formatCommentsTip(ids []string) string {
-	if v.doc == nil {
-		return ""
-	}
 	var parts []string
 	for _, id := range ids {
 		cm := v.doc.Comments[id]
-		if cm == nil {
-			continue
-		}
 		if cm.Author != "" && cm.Text != "" {
 			parts = append(parts, cm.Author+"："+cm.Text)
 		} else if cm.Text != "" {

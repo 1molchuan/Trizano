@@ -22,6 +22,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/docx/ooxml"
 	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/store"
 	"github.com/1molchuan/trizano/native/app/theme"
@@ -238,7 +239,7 @@ func mountViewer(t *testing.T, data []byte, w, h float32) *ui.Tester {
 // gridSpan + vMerge table, image size, hyperlink, footnote, revisions, comments.
 func TestParseRichDocument(t *testing.T) {
 	raw := buildRichDocx(t)
-	doc, err := Parse(bytes.NewReader(raw), int64(len(raw)))
+	doc, err := ooxml.Parse(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -287,7 +288,7 @@ func TestParseRichDocument(t *testing.T) {
 
 	// Image dimensions: 1524000 EMU = 160 DIP, 762000 EMU = 80 DIP.
 	imgIn := doc.Blocks[10].Paragraph.Inlines[0]
-	if imgIn.Kind != InlineImage || imgIn.Image == nil {
+	if imgIn.Kind != ooxml.InlineImage || imgIn.Image == nil {
 		t.Fatalf("expected image inline at block 10")
 	}
 	if imgIn.Image.WidthDIP != 160 || imgIn.Image.HeightDIP != 80 {
@@ -299,7 +300,7 @@ func TestParseRichDocument(t *testing.T) {
 	if linkPara.Inlines[0].LinkURL != "https://example.com/docs" {
 		t.Errorf("link URL = %q, want https://example.com/docs", linkPara.Inlines[0].LinkURL)
 	}
-	if linkPara.Inlines[1].Kind != InlineFootnote || linkPara.Inlines[1].NoteNum != 1 {
+	if linkPara.Inlines[1].Kind != ooxml.InlineFootnote || linkPara.Inlines[1].NoteNum != 1 {
 		t.Errorf("expected footnote 1, got %+v", linkPara.Inlines[1])
 	}
 	if len(doc.Footnotes) != 1 {
@@ -308,11 +309,11 @@ func TestParseRichDocument(t *testing.T) {
 
 	// Revisions: w:ins by 张三, w:del by 王五.
 	revPara := doc.Blocks[12].Paragraph
-	if revPara.Inlines[0].Revision == nil || revPara.Inlines[0].Revision.Kind != RevInsert || revPara.Inlines[0].Revision.Author != "张三" {
+	if revPara.Inlines[0].Revision == nil || revPara.Inlines[0].Revision.Kind != ooxml.RevInsert || revPara.Inlines[0].Revision.Author != "张三" {
 		t.Errorf("insert revision = %+v", revPara.Inlines[0].Revision)
 	}
 	delIn := revPara.Inlines[len(revPara.Inlines)-1]
-	if delIn.Revision == nil || delIn.Revision.Kind != RevDelete || delIn.Revision.Author != "王五" {
+	if delIn.Revision == nil || delIn.Revision.Kind != ooxml.RevDelete || delIn.Revision.Author != "王五" {
 		t.Errorf("delete revision = %+v", delIn.Revision)
 	}
 
@@ -366,6 +367,19 @@ func TestViewerRendersRichDocument(t *testing.T) {
 	if !foundRed {
 		t.Errorf("expected red pixels inside deleted text bounds %v", box)
 	}
+
+	// Drag-select across paragraphs 1..3 and copy to clipboard.
+	r1, ok1 := tt.Find("一级标题")
+	r3, ok3 := tt.Find("三级标题")
+	if !ok1 || !ok3 {
+		t.Fatalf("could not locate paragraphs 1 and 3: %v %v", ok1, ok3)
+	}
+	tt.Drag(ui.Point{X: r1.X + 1, Y: r1.Y + r1.H/2}, ui.Point{X: r3.X + r3.W - 1, Y: r3.Y + r3.H/2})
+	tt.SetClipboard("")
+	tt.Key(ui.Cmd, ui.KeyC)
+	if got, want := tt.Clipboard(), "一级标题\n二级标题\n三级标题"; got != want {
+		t.Errorf("cross-paragraph copy = %q, want %q", got, want)
+	}
 }
 
 // 3. Bad inputs: OLE header, zip missing word/document.xml, and oversized
@@ -391,6 +405,10 @@ func TestBadInputs(t *testing.T) {
 	w.Write([]byte(`</w:t></w:r></w:p></w:body></w:document>`))
 	zw.Close()
 
+	truncatedXMLZip := buildZip(t, map[string][]byte{
+		"word/document.xml": []byte(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>未闭合的正文`),
+	})
+
 	cases := []struct {
 		name    string
 		data    []byte
@@ -398,6 +416,7 @@ func TestBadInputs(t *testing.T) {
 	}{
 		{"ole_legacy_or_encrypted", oleData, "这是加密的或旧版 Word 文档，无法预览"},
 		{"zip_missing_document_xml", missingDocZip, "文件已损坏或不是 Word 文档"},
+		{"truncated_xml", truncatedXMLZip, "文件已损坏或不是 Word 文档"},
 		{"decompress_limit", bombBuf.Bytes(), "文档解压后超出安全大小限制，无法预览"},
 	}
 
@@ -409,6 +428,9 @@ func TestBadInputs(t *testing.T) {
 			}
 			if !tt.HasText("用本机默认程序打开") {
 				t.Errorf("missing fallback button in %q", tt.Texts())
+			}
+			if tt.HasText("重试") {
+				t.Errorf("permanent parse error should not show retry button: %q", tt.Texts())
 			}
 		})
 	}
@@ -464,7 +486,7 @@ func TestBrowserBuildLeavesDocxOut(t *testing.T) {
 		t.Fatalf("go list GoFiles: %v: %s", err, fout)
 	}
 	files := string(fout)
-	if strings.Contains(files, "view_other.go") || strings.Contains(files, "parse_other.go") {
+	if strings.Contains(files, "view_other.go") || strings.Contains(files, "table_other.go") || strings.Contains(files, "colors_other.go") {
 		t.Errorf("the browser build includes desktop docx files: %s", files)
 	}
 }

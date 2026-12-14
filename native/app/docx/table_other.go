@@ -6,6 +6,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/docx/ooxml"
 	"github.com/1molchuan/trizano/native/app/theme"
 )
 
@@ -35,11 +36,9 @@ var (
 	)
 )
 
-func (v *viewer) renderTable(tbl *Table, availW float32) {
+func (v *viewer) renderTable(tbl *ooxml.Table, availW float32) {
 	numCols := len(tbl.ColWidths)
-	if numCols == 0 || len(tbl.Rows) == 0 {
-		return
-	}
+	numRows := len(tbl.Rows)
 
 	colW := make([]float32, numCols)
 	var naturalTotal float32 = float32(numCols + 1) // 1 DIP borders & gaps
@@ -61,7 +60,6 @@ func (v *viewer) renderTable(tbl *Table, availW float32) {
 	frTrackList := s.Tracks(frTracks...)
 
 	// Track occupied grid slots so ragged Word tables never expose raw divider blocks.
-	numRows := len(tbl.Rows)
 	occupied := make([][]bool, numRows)
 	for r := range numRows {
 		occupied[r] = make([]bool, numCols)
@@ -82,11 +80,10 @@ func (v *viewer) renderTable(tbl *Table, availW float32) {
 			for rIdx, row := range tbl.Rows {
 				for cIdx := range row.Cells {
 					cell := &row.Cells[cIdx]
-					if cell.Covered || cell.Col >= numCols {
+					if cell.Covered {
 						continue
 					}
-					cSpan := min(max(cell.ColSpan, 1), numCols-cell.Col)
-					rSpan := min(max(cell.RowSpan, 1), numRows-rIdx)
+					cSpan, rSpan := cell.ColSpan, cell.RowSpan
 					for rr := rIdx; rr < rIdx+rSpan; rr++ {
 						for cc := cell.Col; cc < cell.Col+cSpan; cc++ {
 							occupied[rr][cc] = true
@@ -122,12 +119,12 @@ func (v *viewer) renderTable(tbl *Table, availW float32) {
 	})
 }
 
-func (v *viewer) renderTableCell(cell *TableCell, rowIdx, colSpan, rowSpan int, isHeader bool, innerW float32) {
+func (v *viewer) renderTableCell(cell *ooxml.TableCell, rowIdx, colSpan, rowSpan int, isHeader bool, innerW float32) {
 	just := s.Start
 	switch cell.VAlign {
-	case VAlignCenter:
+	case ooxml.VAlignCenter:
 		just = s.Center
-	case VAlignBottom:
+	case ooxml.VAlignBottom:
 		just = s.End
 	}
 	shading := cell.Shading
@@ -166,11 +163,11 @@ func (v *viewer) renderTableCell(cell *TableCell, rowIdx, colSpan, rowSpan int, 
 		for i := range cell.Blocks {
 			b := &cell.Blocks[i]
 			switch b.Kind {
-			case BlockParagraph:
+			case ooxml.BlockParagraph:
 				v.renderParagraph(b.Paragraph, innerW, true, cellBgColor)
-			case BlockTable:
+			case ooxml.BlockTable:
 				v.renderTable(b.Table, innerW)
-			case BlockBreak:
+			case ooxml.BlockBreak:
 				ui.Box().Style(breakRule)
 			}
 		}
