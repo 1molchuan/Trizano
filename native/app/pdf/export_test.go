@@ -4,8 +4,10 @@ package pdf
 
 // Test hooks for package pdf_test.
 var (
-	TestMaxBitmapBytes = &maxBitmapBytes
-	TestOnPageRendered = &onPageRendered
+	TestMaxBitmapBytes     = &maxBitmapBytes
+	TestMaxMetaBytes       = &maxMetaBytes
+	TestMaxTotalSearchHits = &maxTotalSearchHits
+	TestOnPageRendered     = &onPageRendered
 )
 
 // TriggerIdleStopForTest triggers idle shutdown on the active worker immediately

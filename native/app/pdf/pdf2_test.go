@@ -17,7 +17,9 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/pdf"
+	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/fixture"
 	"github.com/1molchuan/trizano/native/state"
@@ -36,11 +38,14 @@ func waitCondition(t *testing.T, tt *ui.Tester, timeout time.Duration, desc stri
 	t.Fatalf("timed out waiting for %s; texts=%q", desc, tt.Texts())
 }
 
-func mountViewer(t *testing.T, data []byte, openURL func(string)) (*ui.Tester, *ui.Signal[int]) {
+func mountViewer(t *testing.T, data []byte, openURL func(string)) (*ui.Tester, *ui.Signal[int], *settings.Settings) {
 	t.Helper()
 	var ver *ui.Signal[int]
+	var set *settings.Settings
 	tt := ui.NewTester(func() {
 		theme.Use()
+		set = settings.Use()
+		keys.Root()
 		m := state.New()
 		act := fixture.NewInstant(m)
 		if data != nil {
@@ -67,7 +72,7 @@ func mountViewer(t *testing.T, data []byte, openURL func(string)) (*ui.Tester, *
 		}
 		tt.Close()
 	})
-	return tt, ver
+	return tt, ver, set
 }
 
 func findWordCharRange(pt *pdf.PageText, word string) (int, int, bool) {
@@ -132,6 +137,18 @@ func TestProtocolTextBookmarksAndLinks(t *testing.T) {
 		t.Fatalf("SliceText = %q, want %q", got, "PDFium")
 	}
 
+	// SliceText strips C0 control characters (except '\n'), PDFium's U+0002 soft
+	// hyphen sentinel, and U+FFFE/U+FFFF noncharacters while normalizing CRLF.
+	dirty := &pdf.PageText{Chars: []pdf.TextChar{
+		{Rune: 'v'}, {Rune: 'i'}, {Rune: 'b'}, {Rune: 'e'},
+		{Rune: 0x0002}, {Rune: 'c'}, {Rune: 'o'}, {Rune: 'd'}, {Rune: 'e'}, {Rune: 'd'},
+		{Rune: '\r'}, {Rune: '\n'},
+		{Rune: 0x0000}, {Rune: 0xFFFE}, {Rune: 0xFFFF}, {Rune: 'o'}, {Rune: 'k'},
+	}}
+	if got := dirty.Text(); got != "vibecoded\nok" {
+		t.Fatalf("dirty.Text() = %q, want %q", got, "vibecoded\nok")
+	}
+
 	// 2-level bookmarks.
 	bms, err := doc.Bookmarks(ctx)
 	if err != nil {
@@ -194,7 +211,7 @@ func TestSelectionAndCopy(t *testing.T) {
 		t.Fatalf("PageText: %v", err)
 	}
 
-	tt, _ := mountViewer(t, nil, nil)
+	tt, _, _ := mountViewer(t, nil, nil)
 	waitCondition(t, tt, 3*time.Second, "page 1 ready", func() bool {
 		return tt.HasText("1 / 4")
 	})
@@ -247,6 +264,28 @@ func TestSelectionAndCopy(t *testing.T) {
 	if got := tt.Clipboard(); got != "PDFium" {
 		t.Fatalf("double-click clipboard = %q, want %q", got, "PDFium")
 	}
+
+	// Pinning check: even with a tiny meta cache cap, scrolling away to load other
+	// pages must not evict the selected page before copying.
+	prevMetaCap := *pdf.TestMaxMetaBytes
+	*pdf.TestMaxMetaBytes = 1
+	t.Cleanup(func() { *pdf.TestMaxMetaBytes = prevMetaCap })
+	if err := tt.Click("页码"); err != nil {
+		t.Fatalf("click page pill: %v", err)
+	}
+	tt.Frame()
+	tt.Type("4")
+	tt.Key(0, ui.KeyEnter)
+	waitCondition(t, tt, 2*time.Second, "jumped to page 4", func() bool {
+		return tt.HasText("4 / 4")
+	})
+	tt.Advance(250 * time.Millisecond)
+	tt.SetClipboard("")
+	tt.Key(ui.Cmd, ui.KeyC)
+	tt.Frame()
+	if got := tt.Clipboard(); got != "PDFium" {
+		t.Fatalf("clipboard after scrolling away with tiny meta cap = %q, want %q", got, "PDFium")
+	}
 }
 
 func regionDiffers(a, b *image.RGBA, r ui.Rect) bool {
@@ -268,7 +307,7 @@ func regionDiffers(a, b *image.RGBA, r ui.Rect) bool {
 // 3. Search: typing query shows "第 1 个，共 N 个", Enter advances and scrolls to
 // target page, changing query drops old results, closing bar clears highlights.
 func TestSearchBarAndHighlights(t *testing.T) {
-	tt, _ := mountViewer(t, nil, nil)
+	tt, _, _ := mountViewer(t, nil, nil)
 	waitCondition(t, tt, 3*time.Second, "page 1 ready", func() bool {
 		return tt.HasText("1 / 4")
 	})
@@ -328,12 +367,25 @@ func TestSearchBarAndHighlights(t *testing.T) {
 	if !regionDiffers(withHighlight, withoutHighlight, page4Box) {
 		t.Fatal("closing search bar did not clear highlight pixels on page 4")
 	}
+
+	// Verify total hit cap stops scanning and displays "共 N+ 个".
+	// Starting from page 4, outward search hits page 4 first, then inserts page 3
+	// ahead of it and stops at the cap of 2 -> "第 2 个，共 2+ 个".
+	prevCap := *pdf.TestMaxTotalSearchHits
+	*pdf.TestMaxTotalSearchHits = 2
+	t.Cleanup(func() { *pdf.TestMaxTotalSearchHits = prevCap })
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Frame()
+	tt.Type("PDFium")
+	waitCondition(t, tt, 3*time.Second, "capped search status", func() bool {
+		return tt.HasText("第 2 个，共 2+ 个")
+	})
 }
 
 // 4. Bookmarks: clicking a 2nd-level bookmark updates page number; PDF without
 // bookmarks hides the "目录" toggle.
 func TestBookmarksAndNoBookmarkPDF(t *testing.T) {
-	tt, _ := mountViewer(t, nil, nil)
+	tt, _, set := mountViewer(t, nil, nil)
 	waitCondition(t, tt, 3*time.Second, "page 1 ready", func() bool {
 		return tt.HasText("1 / 4")
 	})
@@ -344,6 +396,26 @@ func TestBookmarksAndNoBookmarkPDF(t *testing.T) {
 	waitCondition(t, tt, 3*time.Second, "2nd-level bookmark visible", func() bool {
 		return tt.HasText("1.2 Block Cache")
 	})
+	// On page 1, only the last bookmark with target <= page 1 ("1.1 Architecture")
+	// is highlighted, not both "1. Overview" and "1.1 Architecture".
+	ov, ok1 := tt.AccessNamed("1. Overview")
+	arch, ok2 := tt.AccessNamed("1.1 Architecture")
+	if !ok1 || !ok2 || ov.Selected || !arch.Selected {
+		t.Fatalf("page 1 TOC active state: Overview.Selected=%v Architecture.Selected=%v, want false/true", ov.Selected, arch.Selected)
+	}
+	// Collapsing "1. Overview" transfers the active highlight up to the collapsed parent.
+	if err := tt.Click("展开或折叠 1. Overview"); err != nil {
+		t.Fatalf("collapse 1. Overview: %v", err)
+	}
+	tt.Frame()
+	if ov, ok := tt.AccessNamed("1. Overview"); !ok || !ov.Selected {
+		t.Fatalf("collapsed parent 1. Overview should be highlighted: ok=%v selected=%v", ok, ov.Selected)
+	}
+	// Re-expand and click the 2nd-level item -> jumps to page 3.
+	if err := tt.Click("展开或折叠 1. Overview"); err != nil {
+		t.Fatalf("expand 1. Overview: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("1.2 Block Cache"); err != nil {
 		t.Fatalf("click 2nd-level bookmark: %v", err)
 	}
@@ -351,9 +423,41 @@ func TestBookmarksAndNoBookmarkPDF(t *testing.T) {
 		return tt.HasText("3 / 4")
 	})
 
+	// Keyboard check (Item 12): PageDown turns exactly one page (3 -> 4), and
+	// rebinding pdf.pageDown stops PageDown and runs on the new key.
+	if err := tt.Focus("第 3 页"); err != nil {
+		// Focus viewer root by clicking blank margin on page 3.
+		if p3, ok := tt.Find("第 3 页"); ok {
+			tt.ClickAt(ui.Point{X: p3.X + 4, Y: p3.Y + 4})
+			tt.Frame()
+		}
+	}
+	tt.Key(0, ui.KeyPageDown)
+	waitCondition(t, tt, 2*time.Second, "PageDown advanced 1 page to 4 / 4", func() bool {
+		return tt.HasText("4 / 4")
+	})
+	tt.Key(0, ui.KeyHome)
+	waitCondition(t, tt, 2*time.Second, "Home jumped to 1 / 4", func() bool {
+		return tt.HasText("1 / 4")
+	})
+	// Rebind pdf.pageDown to "j" via settings -> old PageDown stops working, new "j" works.
+	prevKB := set.Keybindings.Peek()
+	set.Keybindings.Set(keys.Current().Set(keys.PDFPageDown, "j"))
+	t.Cleanup(func() { set.Keybindings.Set(prevKB) })
+	tt.Frame()
+	tt.Key(0, ui.KeyPageDown)
+	tt.Frame()
+	if !tt.HasText("1 / 4") {
+		t.Fatalf("old PageDown key still turned page after rebind: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyJ)
+	waitCondition(t, tt, 2*time.Second, "rebound key j advanced to 2 / 4", func() bool {
+		return tt.HasText("2 / 4")
+	})
+
 	// PDF without bookmarks hides the "目录" toggle button.
 	plain := fixture.BuildSimplePDF([][2]float64{{595, 842}}, "No Bookmarks")
-	tt2, _ := mountViewer(t, plain, nil)
+	tt2, _, _ := mountViewer(t, plain, nil)
 	waitCondition(t, tt2, 3*time.Second, "plain PDF ready", func() bool {
 		return tt2.HasText("1 / 1")
 	})
@@ -394,7 +498,7 @@ func TestLinksInternalAndExternal(t *testing.T) {
 	}
 
 	var opened []string
-	tt, _ := mountViewer(t, nil, func(u string) { opened = append(opened, u) })
+	tt, _, _ := mountViewer(t, nil, func(u string) { opened = append(opened, u) })
 	waitCondition(t, tt, 3*time.Second, "page 1 ready", func() bool {
 		return tt.HasText("1 / 4")
 	})
@@ -441,7 +545,7 @@ func TestPasswordProtectedPDF(t *testing.T) {
 	const secret = "trizano-pdf2!"
 	enc := fixture.BuildEncryptedPDF([][2]float64{{595, 842}, {595, 842}}, "Confidential", secret)
 
-	tt, _ := mountViewer(t, enc, nil)
+	tt, ver, _ := mountViewer(t, enc, nil)
 	waitCondition(t, tt, 3*time.Second, "password prompt", func() bool {
 		return tt.HasText("此 PDF 受密码保护")
 	})
@@ -467,6 +571,13 @@ func TestPasswordProtectedPDF(t *testing.T) {
 	}
 	waitCondition(t, tt, 3*time.Second, "encrypted PDF opened", func() bool {
 		return tt.HasText("1 / 2")
+	})
+
+	// Reloading the same file (Version increment) reuses the in-memory password
+	// without prompting again.
+	ver.Set(1)
+	waitCondition(t, tt, 3*time.Second, "encrypted PDF reloaded without re-prompting", func() bool {
+		return tt.HasText("1 / 2") && !tt.HasText("此 PDF 受密码保护")
 	})
 }
 
