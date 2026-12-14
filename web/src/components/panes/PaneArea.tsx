@@ -103,7 +103,7 @@ export function PaneArea({
 
   const pane = (kind: PaneKind) => {
     const Pane = PANES[kind].component;
-    return <Pane {...props} />;
+    return <Pane {...props} paneId={paneId} />;
   };
 
   if (mode === "sheet") {
@@ -111,7 +111,13 @@ export function PaneArea({
     const placement: PanePlacement = { mode: "sheet", onBack: () => panes.setAway(scope, true) };
     return (
       <Sheet open onOpenChange={(open) => !open && panes.setAway(scope, true)}>
-        <SheetPopup data-drawer="right" side="right" showCloseButton={false} className="h-dvh w-full max-w-none rounded-none border-0 bg-background pt-safe pb-safe">
+        <SheetPopup
+          data-drawer="right"
+          side="right"
+          initialFocus={kind === "sidechat" ? false : undefined}
+          showCloseButton={false}
+          className="h-dvh w-full max-w-none rounded-none border-0 bg-background pt-safe pb-safe"
+        >
           <SheetTitle className="sr-only">{PANES[kind].title}</SheetTitle>
           <PanePlacementContext value={placement}>{pane(kind)}</PanePlacementContext>
         </SheetPopup>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { acceptHunk, rejectHunk, resolveEditorMode, type HunkChange } from "./hunks";
+import { acceptHunk, rejectHunk, reviewDiff, type HunkChange } from "./hunks";
 
 describe("acceptHunk and rejectHunk", () => {
   it("handles a modification hunk in the middle", () => {
@@ -110,19 +110,32 @@ describe("acceptHunk and rejectHunk", () => {
   });
 });
 
-describe("resolveEditorMode", () => {
-  it("picks review-new for newly created files without a baseline and review for modified files", () => {
-    expect(
-      resolveEditorMode({ viewingDiskDiff: false, hasDiskText: false, reviewing: true, hasBaseModel: true, baseExists: false }),
-    ).toBe("review-new");
-    expect(
-      resolveEditorMode({ viewingDiskDiff: false, hasDiskText: false, reviewing: true, hasBaseModel: true, baseExists: true }),
-    ).toBe("review");
-    expect(
-      resolveEditorMode({ viewingDiskDiff: false, hasDiskText: false, reviewing: false, hasBaseModel: true, baseExists: false }),
-    ).toBe("normal");
-    expect(
-      resolveEditorMode({ viewingDiskDiff: true, hasDiskText: true, reviewing: true, hasBaseModel: true, baseExists: false }),
-    ).toBe("disk-diff");
+describe("reviewDiff", () => {
+  it.each([
+    ["", "a\n"],
+    ["a\n", ""],
+    ["a", "a\n"],
+    ["a\n", "a"],
+    ["\n", ""],
+    ["", "\n"],
+    ["a\n", "a\nb"],
+    ["a\nb", "a\n"],
+    ["a\nb\nc\n", "a\nb\n"],
+    ["a\nb\n", "a\nb\nc\n"],
+    ["a\r\nb\nc\r\n", "a\r\nB\nc\r\n"],
+  ])("preserves the exact text for %j → %j", (base, disk) => {
+    const { blocks } = reviewDiff(base, disk);
+    expect(blocks).toHaveLength(1);
+    expect(acceptHunk(base, disk, blocks[0]!)).toBe(disk);
+    expect(rejectHunk(base, disk, blocks[0]!)).toBe(base);
+  });
+
+  it("separates changes with just one unchanged line, including a pure deletion", () => {
+    const base = "one\nx\ntwo\ny\nthree\n";
+    const disk = "ONE\nx\ny\nTHREE\n";
+    const { blocks } = reviewDiff(base, disk);
+    expect(blocks).toHaveLength(3);
+    expect(acceptHunk(base, disk, blocks[0]!)).toBe("ONE\nx\ntwo\ny\nthree\n");
+    expect(rejectHunk(base, disk, blocks[1]!)).toBe("ONE\nx\ntwo\ny\nTHREE\n");
   });
 });

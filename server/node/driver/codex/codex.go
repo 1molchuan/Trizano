@@ -129,6 +129,8 @@ type pending struct {
 	request  json.RawMessage
 	toolItem string
 	reply    func(prompt *nodev1.Prompt, option string) (any, error)
+	// Async questions are answered by steering only the turn that asked.
+	asyncTurnID string
 }
 
 func newConnForHost(h *host, spec driver.Spec) *conn {
@@ -299,7 +301,7 @@ func (c *conn) selection(res *threadResponse) driver.Selection {
 		sel.Options[optEffort] = res.ReasoningEffort
 	}
 	if _, set := s.Options[optServiceTier]; !set && res.ServiceTier != "" {
-		sel.Options[optServiceTier] = res.ServiceTier
+		sel.Options[optServiceTier] = canonicalTier(res.ServiceTier)
 	}
 	return sel
 }
@@ -376,12 +378,16 @@ func (c *conn) Steer(in driver.Input) error {
 	if turnID == "" {
 		return errors.New("no active codex turn to steer")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	return c.steerTurn(turnID, c.buildUserInputs(in))
+}
+
+func (c *conn) steerTurn(turnID string, input []userInput) error {
+	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
 	defer cancel()
 	_, err := c.peer.CallContext(ctx, "turn/steer", turnSteerParams{
 		ThreadID:       c.threadID,
 		ExpectedTurnID: turnID,
-		Input:          c.buildUserInputs(in),
+		Input:          input,
 	})
 	return err
 }
@@ -510,6 +516,23 @@ func (c *conn) Close() error {
 func (c *conn) Answer(prompt *nodev1.Item, option, text string) error {
 	c.mu.Lock()
 	req, ok := c.pending[prompt.Id]
+	if req.asyncTurnID != "" {
+		delete(c.pending, prompt.Id)
+		c.mu.Unlock()
+		if option == optionDecline {
+			return nil
+		}
+		if err := c.answerAsyncQuestions(req.asyncTurnID, prompt); err != nil {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if !c.turnActive || c.turnID != req.asyncTurnID {
+				return driver.ErrPromptNotPending
+			}
+			c.pending[prompt.Id] = req
+			return err
+		}
+		return nil
+	}
 	c.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("prompt %s: %w", prompt.Id, driver.ErrPromptNotPending)
@@ -535,6 +558,12 @@ func (c *conn) setTurn(id string) {
 func (c *conn) endTurn() {
 	c.mu.Lock()
 	c.turnActive = false
+	// The session cancels unanswered prompts when it receives TurnEnded.
+	for id, req := range c.pending {
+		if req.asyncTurnID != "" {
+			delete(c.pending, id)
+		}
+	}
 	c.mu.Unlock()
 }
 
@@ -556,8 +585,7 @@ func (c *conn) handle(line []byte) error {
 	return c.peer.Dispatch(line, c)
 }
 
-// Notification handles what Codex reports about the thread. Subagents run
-// in threads of their own, whose turns only tell how their tasks fare.
+// Notification handles the main thread and routes subagent threads to their tasks.
 func (c *conn) Notification(method string, params json.RawMessage) error {
 	// serverRequest/resolved may belong to a subagent thread's approval request.
 	if method == "serverRequest/resolved" {
@@ -595,6 +623,13 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		var n itemNotification
 		if err := json.Unmarshal(params, &n); err != nil {
 			return err
+		}
+		if n.Item.Type == "subAgentActivity" {
+			c.agentActivity(&n.Item, nil)
+			return nil
+		}
+		if n.Item.Type == "agentMessage" && c.asyncQuestions(&n) {
+			return nil
 		}
 		if it := renderItem(&n.Item, method == "item/completed"); it != nil {
 			c.items[it.Id] = it
@@ -795,12 +830,19 @@ func (c *conn) agentNotification(threadID, method string, params json.RawMessage
 			return err
 		}
 		completed := method == "item/completed"
+		if n.Item.Type == "subAgentActivity" {
+			c.agentActivity(&n.Item, t)
+			return nil
+		}
 		if it := renderItem(&n.Item, completed); it != nil {
 			it.Id = "sub-" + threadID + "-" + it.Id
 			it.ParentToolId = t.ToolItem
 			c.items[it.Id] = it
 			c.emitItem(it)
 			c.noteAgentItem(threadID, it, completed)
+			if completed && n.Item.Type == "agentMessage" && (n.Item.Phase == "final_answer" || n.Item.Phase == "") {
+				c.agentReply(t, n.Item.Text)
+			}
 		}
 		if completed {
 			delete(c.reasoningSummary, "sub-"+threadID+"-"+n.Item.ID)
@@ -879,7 +921,9 @@ func (c *conn) pruneItems() {
 				delete(c.items, id)
 			}
 		case *nodev1.Item_Prompt:
-			if _, ok := c.pending[id]; !ok {
+			// A child turn can finish while the parent still receives
+			// duplicates of an async question that was already answered.
+			if _, ok := c.pending[id]; !ok && !c.turnActive {
 				delete(c.items, id)
 			}
 		default:
@@ -902,19 +946,21 @@ func turnErr(t turn, failure string) error {
 
 func settingsSelection(n *threadSettingsNotification) driver.Selection {
 	t := n.ThreadSettings
-	plan := t.CollaborationMode.Mode == "plan"
 	sel := driver.Selection{
 		Model:         t.Model,
 		ResolvedModel: t.Model,
 		Mode:          modeOf(t.SandboxPolicy.Type, t.ApprovalsReviewer),
-		Plan:          &plan,
 		Options:       map[string]string{},
+	}
+	if mode := t.CollaborationMode.Mode; mode != "" {
+		plan := mode == "plan"
+		sel.Plan = &plan
 	}
 	if t.Effort != nil {
 		sel.Options[optEffort] = *t.Effort
 	}
 	if t.ServiceTier != nil {
-		sel.Options[optServiceTier] = *t.ServiceTier
+		sel.Options[optServiceTier] = canonicalTier(*t.ServiceTier)
 	}
 	return sel
 }

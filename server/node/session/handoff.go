@@ -191,6 +191,7 @@ type HandoffInput struct {
 	TargetModel     string
 	CutoffTurn      int  // 0 uses the latest completed turn
 	AllowIncomplete bool // include interrupted/failed turns (used by REBUILD truncation)
+	SideSnapshot    bool // fixed context, with no instruction to fetch later messages
 	Items           []*nodev1.Item
 }
 
@@ -198,6 +199,9 @@ type HandoffInput struct {
 // <handoff_context> block strictly bounded by 16,000 UTF-8 bytes.
 func BuildHandoff(in HandoffInput) (string, *nodev1.SessionHandoff, error) {
 	all := ExtractTurns(in.Items)
+	if in.SideSnapshot && len(all) == 0 {
+		return "", nil, nil
+	}
 	var completed []TurnRecord
 	for _, t := range all {
 		if in.AllowIncomplete || t.Outcome == nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED {
@@ -246,7 +250,11 @@ func BuildHandoff(in HandoffInput) (string, *nodev1.SessionHandoff, error) {
 		fmt.Fprintf(&header, "cwd: %s\n", in.SourceCwd)
 	}
 	fmt.Fprintf(&header, "turns: %d/%d\n", cutoff, len(all))
-	fmt.Fprintf(&header, "read_more: \"$TRIZANO_CLI\" thread read %s --messages --from <n> --to <m>\n", ref)
+	if in.SideSnapshot {
+		header.WriteString("This is a fixed snapshot for a side conversation. The last turn may still be in progress. Answer the side question independently.\n")
+	} else {
+		fmt.Fprintf(&header, "read_more: \"$TRIZANO_CLI\" thread read %s --messages --from <n> --to <m>\n", ref)
+	}
 	if latestPlan != "" {
 		header.WriteString("\n## Active Plan\n")
 		header.WriteString(truncateHeadUTF8(strings.TrimSpace(latestPlan), maxHandoffPlanBytes))

@@ -104,7 +104,9 @@ export function SidebarSectionBar() {
   const agents = useMemo(() => {
     const seen = new Set<string>();
     for (const id of nodeOrder) {
-      for (const s of Object.values(nodes[id]!.sessions)) seen.add(s.agent);
+      for (const s of Object.values(nodes[id]!.sessions)) {
+        if (!s.sideSessionOf) seen.add(s.agent);
+      }
     }
     return [...seen].sort((a, b) => agentRank(a) - agentRank(b) || a.localeCompare(b));
   }, [nodes, nodeOrder]);

@@ -5,12 +5,13 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal, type ITerminalOptions } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { ClipboardPasteIcon, CopyIcon, EraserIcon, TextSelectIcon } from "lucide-react";
+import { ClipboardPasteIcon, CopyIcon, EraserIcon, ImagePlusIcon, TextSelectIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { create } from "@bufbuild/protobuf";
 import { TerminalSizeSchema, type TerminalSize } from "@trizano/proto/node/v1/terminal";
 
+import { pasteTerminalImages, readTerminalClipboard, uploadTerminalImage } from "~/components/panes/terminal/images";
 import { planTerminalInsert } from "~/components/panes/terminal/insert";
 import { terminalKeyAction } from "~/components/panes/terminal/keyHandler";
 import { pathLinks, type Cell } from "~/components/panes/terminal/pathLinks";
@@ -18,9 +19,11 @@ import { isTerminalResponse } from "~/components/panes/terminal/replayFilter";
 import { attachTerminal, type TerminalStatus } from "~/components/panes/terminal/socket";
 import { xtermTheme } from "~/components/panes/terminal/xtermTheme";
 import { ContextMenu, ContextMenuItem, ContextMenuPopup, ContextMenuSeparator, ContextMenuTrigger } from "~/components/ui/context-menu";
+import { Spinner } from "~/components/ui/spinner";
 import { desktopOpenExternal, isDesktop } from "~/lib/desktop";
 import { getSetting, onSettingsChange } from "~/lib/settings";
-import { attempt } from "~/state/toast";
+import { isImageMime, transferFiles } from "~/lib/uploads";
+import { attempt, toast } from "~/state/toast";
 
 export type TerminalInsertResult = { ok: true } | { ok: false; reason: string };
 
@@ -31,6 +34,8 @@ export interface XtermApi {
   selectAll(): void;
   selection(): string;
   paste(text: string): void;
+  pickImages(): void;
+  uploadImages(files: File[]): void;
   /** Safely inserts text without executing it, checking bracketed paste mode. */
   insert(text: string): TerminalInsertResult;
   send(data: string): void;
@@ -133,6 +138,9 @@ export function XtermView(p: {
 }) {
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const api = useRef<XtermApi>(null);
+  const [uploading, setUploading] = useState(false);
   const callbacks = useRef(p);
   callbacks.current = p;
   const [selected, setSelected] = useState(false);
@@ -160,6 +168,7 @@ export function XtermView(p: {
 
     // Fitted only while shown: a hidden pane measures 0×0, which fits to 2×1 and would squash the shell's lines.
     let disposed = false;
+    let exited = false;
     let opened = false;
     let shown!: () => void;
     const sized = new Promise<void>((resolve) => (shown = resolve));
@@ -274,8 +283,14 @@ export function XtermView(p: {
             ack();
           });
         },
-        exited: (code) => t.write(`\r\n\x1b[2m[进程已退出，退出码 ${code}]\x1b[0m`),
-        status: (status) => callbacks.current.onStatus?.(status),
+        exited: (code) => {
+          exited = true;
+          t.write(`\r\n\x1b[2m[进程已退出，退出码 ${code}]\x1b[0m`);
+        },
+        status: (status) => {
+          if (status.kind === "closed") exited = true;
+          callbacks.current.onStatus?.(status);
+        },
       },
       ready,
     );
@@ -306,7 +321,32 @@ export function XtermView(p: {
       }
     });
 
-    callbacks.current.onApi?.({
+    // Keep paste order even across separate drops. Each image gets its own
+    // bracketed paste so a native CLI can recognize it as a single path.
+    let uploads = Promise.resolve();
+    setUploading(false);
+    const uploadImages = (files: File[]) => {
+      const images = files.filter((file) => isImageMime(file.type));
+      if (!images.length) return toast("请选择图片文件", undefined, { tone: "warning" });
+      uploads = uploads.then(async () => {
+        if (disposed) return;
+        setUploading(true);
+        for (const image of images) {
+          if (exited) break;
+          const path = await attempt("无法上传图片", () => uploadTerminalImage(nodeId, image));
+          if (disposed) return;
+          if (exited) break;
+          if (path) {
+            t.paste(path);
+            socket.input(encoder.encode(" "));
+          }
+        }
+        setUploading(false);
+        if (exited) toast("终端已关闭，无法插入图片", undefined, { tone: "warning" });
+        else if (!touch() && host.current?.clientWidth) t.focus();
+      });
+    };
+    api.current = {
       clear: () => t.clear(),
       focus: () => {
         if (!touch()) t.focus();
@@ -315,6 +355,8 @@ export function XtermView(p: {
       selectAll: () => t.selectAll(),
       selection: () => t.getSelection(),
       paste: (text) => t.paste(text),
+      pickImages: () => imageInput.current?.click(),
+      uploadImages,
       insert: (text) => {
         const plan = planTerminalInsert(text, t.modes.bracketedPasteMode);
         if (plan.kind === "refuse") return { ok: false, reason: plan.reason };
@@ -324,10 +366,12 @@ export function XtermView(p: {
       },
       send: (data) => socket.input(encoder.encode(data)),
       search,
-    });
+    };
+    callbacks.current.onApi?.(api.current);
 
     return () => {
       disposed = true;
+      api.current = null;
       callbacks.current.onApi?.(undefined);
       clearTimeout(graceTimer);
       clearTimeout(resizing);
@@ -359,16 +403,52 @@ export function XtermView(p: {
     term.current!.focus();
   };
   const paste = async () => {
-    const text = await attempt("无法读取剪贴板", () => navigator.clipboard.readText());
-    if (text !== undefined) run((t) => t.paste(text))();
+    const target = api.current;
+    const content = await attempt("无法读取剪贴板", readTerminalClipboard);
+    if (!target || target !== api.current || content === undefined) return;
+    if (typeof content === "string") {
+      target.paste(content);
+      target.focus();
+    } else target.uploadImages(content);
   };
 
   return (
     <ContextMenu onOpenChange={(open) => open && setSelected(term.current!.hasSelection())}>
       <ContextMenuTrigger
-        render={<div data-terminal={name} className="h-full w-full overflow-hidden bg-(--terminal-background) px-3 pt-3 pb-1" />}
+        render={<div data-terminal={name} className="relative h-full w-full overflow-hidden bg-(--terminal-background) px-3 pt-3 pb-1" />}
+        onPasteCapture={(e) => api.current && pasteTerminalImages(e, api.current.uploadImages)}
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+          e.stopPropagation();
+          e.dataTransfer.dropEffect = "copy";
+        }}
+        onDrop={(e) => {
+          if (!e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+          e.stopPropagation();
+          api.current?.uploadImages(transferFiles(e.dataTransfer));
+        }}
       >
+        <input
+          ref={imageInput}
+          hidden
+          type="file"
+          accept="image/*"
+          multiple
+          onChange={(e) => {
+            const files = Array.from(e.currentTarget.files ?? []);
+            e.currentTarget.value = "";
+            if (files.length) api.current?.uploadImages(files);
+          }}
+        />
         <div ref={host} className="h-full w-full overflow-hidden" />
+        {uploading && (
+          <div role="status" className="absolute top-2 right-2 z-10 flex items-center gap-2 rounded-lg border border-border bg-popover px-3 py-1.5 text-xs shadow-sm">
+            <Spinner className="size-3" />
+            正在上传图片…
+          </div>
+        )}
       </ContextMenuTrigger>
       <ContextMenuPopup className="w-40">
         <ContextMenuItem disabled={!selected} onClick={copy}>
@@ -378,6 +458,10 @@ export function XtermView(p: {
         <ContextMenuItem onClick={() => void paste()}>
           <ClipboardPasteIcon />
           粘贴
+        </ContextMenuItem>
+        <ContextMenuItem onClick={() => api.current?.pickImages()}>
+          <ImagePlusIcon />
+          上传图片
         </ContextMenuItem>
         <ContextMenuItem onClick={run((t) => t.selectAll())}>
           <TextSelectIcon />

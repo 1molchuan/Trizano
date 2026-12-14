@@ -158,11 +158,13 @@ type ReviewFile struct {
 	Path string         `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
 	Kind FileChangeKind `protobuf:"varint,2,opt,name=kind,proto3,enum=trizano.node.v1.FileChangeKind" json:"kind,omitempty"`
 	// Lines; zero for a binary file.
-	Added         int32 `protobuf:"varint,3,opt,name=added,proto3" json:"added,omitempty"`
-	Removed       int32 `protobuf:"varint,4,opt,name=removed,proto3" json:"removed,omitempty"`
-	Binary        bool  `protobuf:"varint,5,opt,name=binary,proto3" json:"binary,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Added   int32 `protobuf:"varint,3,opt,name=added,proto3" json:"added,omitempty"`
+	Removed int32 `protobuf:"varint,4,opt,name=removed,proto3" json:"removed,omitempty"`
+	Binary  bool  `protobuf:"varint,5,opt,name=binary,proto3" json:"binary,omitempty"`
+	// A manual save overlapped pending changes. Restoring requires confirmation.
+	ManualConflict bool `protobuf:"varint,6,opt,name=manual_conflict,json=manualConflict,proto3" json:"manual_conflict,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ReviewFile) Reset() {
@@ -226,6 +228,13 @@ func (x *ReviewFile) GetRemoved() int32 {
 func (x *ReviewFile) GetBinary() bool {
 	if x != nil {
 		return x.Binary
+	}
+	return false
+}
+
+func (x *ReviewFile) GetManualConflict() bool {
+	if x != nil {
+		return x.ManualConflict
 	}
 	return false
 }
@@ -384,9 +393,12 @@ type GetReviewFileResponse struct {
 	// Either side is binary: both texts are empty.
 	Binary bool `protobuf:"varint,7,opt,name=binary,proto3" json:"binary,omitempty"`
 	// Either side is longer than ReadFile returns: both texts are empty.
-	Truncated     bool `protobuf:"varint,8,opt,name=truncated,proto3" json:"truncated,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Truncated bool `protobuf:"varint,8,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	// The saved text just before the first overlapping manual edit, when
+	// available. This is only for comparison, never a restoration target.
+	BeforeManualText *string `protobuf:"bytes,9,opt,name=before_manual_text,json=beforeManualText,proto3,oneof" json:"before_manual_text,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *GetReviewFileResponse) Reset() {
@@ -475,6 +487,266 @@ func (x *GetReviewFileResponse) GetTruncated() bool {
 	return false
 }
 
+func (x *GetReviewFileResponse) GetBeforeManualText() string {
+	if x != nil && x.BeforeManualText != nil {
+		return *x.BeforeManualText
+	}
+	return ""
+}
+
+type DecideReviewRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	// Explicit pending paths, never empty. The complete list's revision
+	// protects both file actions and the exact batch the user selected.
+	Paths       []string `protobuf:"bytes,2,rep,name=paths,proto3" json:"paths,omitempty"`
+	ExpectedRev uint64   `protobuf:"varint,3,opt,name=expected_rev,json=expectedRev,proto3" json:"expected_rev,omitempty"`
+	Reject      bool     `protobuf:"varint,4,opt,name=reject,proto3" json:"reject,omitempty"`
+	// Only for a hunk of an existing text file. The editor supplies the
+	// resulting baseline (keep) or disk text (restore), including line endings.
+	ResultText *string `protobuf:"bytes,5,opt,name=result_text,json=resultText,proto3,oneof" json:"result_text,omitempty"`
+	// The exact pair shown by GetReviewFile. Required for a hunk.
+	ExpectedSha256      *string `protobuf:"bytes,6,opt,name=expected_sha256,json=expectedSha256,proto3,oneof" json:"expected_sha256,omitempty"`
+	ExpectedBaseSha256  *string `protobuf:"bytes,7,opt,name=expected_base_sha256,json=expectedBaseSha256,proto3,oneof" json:"expected_base_sha256,omitempty"`
+	AllowManualConflict bool    `protobuf:"varint,8,opt,name=allow_manual_conflict,json=allowManualConflict,proto3" json:"allow_manual_conflict,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *DecideReviewRequest) Reset() {
+	*x = DecideReviewRequest{}
+	mi := &file_trizano_node_v1_review_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DecideReviewRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DecideReviewRequest) ProtoMessage() {}
+
+func (x *DecideReviewRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_review_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DecideReviewRequest.ProtoReflect.Descriptor instead.
+func (*DecideReviewRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *DecideReviewRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *DecideReviewRequest) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+func (x *DecideReviewRequest) GetExpectedRev() uint64 {
+	if x != nil {
+		return x.ExpectedRev
+	}
+	return 0
+}
+
+func (x *DecideReviewRequest) GetReject() bool {
+	if x != nil {
+		return x.Reject
+	}
+	return false
+}
+
+func (x *DecideReviewRequest) GetResultText() string {
+	if x != nil && x.ResultText != nil {
+		return *x.ResultText
+	}
+	return ""
+}
+
+func (x *DecideReviewRequest) GetExpectedSha256() string {
+	if x != nil && x.ExpectedSha256 != nil {
+		return *x.ExpectedSha256
+	}
+	return ""
+}
+
+func (x *DecideReviewRequest) GetExpectedBaseSha256() string {
+	if x != nil && x.ExpectedBaseSha256 != nil {
+		return *x.ExpectedBaseSha256
+	}
+	return ""
+}
+
+func (x *DecideReviewRequest) GetAllowManualConflict() bool {
+	if x != nil {
+		return x.AllowManualConflict
+	}
+	return false
+}
+
+type DecideReviewResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Review        *Review                `protobuf:"bytes,1,opt,name=review,proto3" json:"review,omitempty"`
+	UndoToken     string                 `protobuf:"bytes,2,opt,name=undo_token,json=undoToken,proto3" json:"undo_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DecideReviewResponse) Reset() {
+	*x = DecideReviewResponse{}
+	mi := &file_trizano_node_v1_review_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DecideReviewResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DecideReviewResponse) ProtoMessage() {}
+
+func (x *DecideReviewResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_review_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DecideReviewResponse.ProtoReflect.Descriptor instead.
+func (*DecideReviewResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *DecideReviewResponse) GetReview() *Review {
+	if x != nil {
+		return x.Review
+	}
+	return nil
+}
+
+func (x *DecideReviewResponse) GetUndoToken() string {
+	if x != nil {
+		return x.UndoToken
+	}
+	return ""
+}
+
+type UndoReviewRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
+	UndoToken     string                 `protobuf:"bytes,2,opt,name=undo_token,json=undoToken,proto3" json:"undo_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UndoReviewRequest) Reset() {
+	*x = UndoReviewRequest{}
+	mi := &file_trizano_node_v1_review_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UndoReviewRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UndoReviewRequest) ProtoMessage() {}
+
+func (x *UndoReviewRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_review_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UndoReviewRequest.ProtoReflect.Descriptor instead.
+func (*UndoReviewRequest) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *UndoReviewRequest) GetWorkspace() string {
+	if x != nil {
+		return x.Workspace
+	}
+	return ""
+}
+
+func (x *UndoReviewRequest) GetUndoToken() string {
+	if x != nil {
+		return x.UndoToken
+	}
+	return ""
+}
+
+type UndoReviewResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Review        *Review                `protobuf:"bytes,1,opt,name=review,proto3" json:"review,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UndoReviewResponse) Reset() {
+	*x = UndoReviewResponse{}
+	mi := &file_trizano_node_v1_review_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UndoReviewResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UndoReviewResponse) ProtoMessage() {}
+
+func (x *UndoReviewResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_trizano_node_v1_review_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UndoReviewResponse.ProtoReflect.Descriptor instead.
+func (*UndoReviewResponse) Descriptor() ([]byte, []int) {
+	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *UndoReviewResponse) GetReview() *Review {
+	if x != nil {
+		return x.Review
+	}
+	return nil
+}
+
 type AcceptFilesRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Workspace string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
@@ -486,7 +758,7 @@ type AcceptFilesRequest struct {
 
 func (x *AcceptFilesRequest) Reset() {
 	*x = AcceptFilesRequest{}
-	mi := &file_trizano_node_v1_review_proto_msgTypes[6]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -498,7 +770,7 @@ func (x *AcceptFilesRequest) String() string {
 func (*AcceptFilesRequest) ProtoMessage() {}
 
 func (x *AcceptFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_review_proto_msgTypes[6]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -511,7 +783,7 @@ func (x *AcceptFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptFilesRequest.ProtoReflect.Descriptor instead.
 func (*AcceptFilesRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{6}
+	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *AcceptFilesRequest) GetWorkspace() string {
@@ -537,7 +809,7 @@ type AcceptFilesResponse struct {
 
 func (x *AcceptFilesResponse) Reset() {
 	*x = AcceptFilesResponse{}
-	mi := &file_trizano_node_v1_review_proto_msgTypes[7]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -549,7 +821,7 @@ func (x *AcceptFilesResponse) String() string {
 func (*AcceptFilesResponse) ProtoMessage() {}
 
 func (x *AcceptFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_review_proto_msgTypes[7]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -562,7 +834,7 @@ func (x *AcceptFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptFilesResponse.ProtoReflect.Descriptor instead.
 func (*AcceptFilesResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{7}
+	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *AcceptFilesResponse) GetReview() *Review {
@@ -583,7 +855,7 @@ type RejectFilesRequest struct {
 
 func (x *RejectFilesRequest) Reset() {
 	*x = RejectFilesRequest{}
-	mi := &file_trizano_node_v1_review_proto_msgTypes[8]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -595,7 +867,7 @@ func (x *RejectFilesRequest) String() string {
 func (*RejectFilesRequest) ProtoMessage() {}
 
 func (x *RejectFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_review_proto_msgTypes[8]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -608,7 +880,7 @@ func (x *RejectFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectFilesRequest.ProtoReflect.Descriptor instead.
 func (*RejectFilesRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{8}
+	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *RejectFilesRequest) GetWorkspace() string {
@@ -634,7 +906,7 @@ type RejectFilesResponse struct {
 
 func (x *RejectFilesResponse) Reset() {
 	*x = RejectFilesResponse{}
-	mi := &file_trizano_node_v1_review_proto_msgTypes[9]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -646,7 +918,7 @@ func (x *RejectFilesResponse) String() string {
 func (*RejectFilesResponse) ProtoMessage() {}
 
 func (x *RejectFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_review_proto_msgTypes[9]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -659,7 +931,7 @@ func (x *RejectFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectFilesResponse.ProtoReflect.Descriptor instead.
 func (*RejectFilesResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{9}
+	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *RejectFilesResponse) GetReview() *Review {
@@ -683,7 +955,7 @@ type SetReviewBaseRequest struct {
 
 func (x *SetReviewBaseRequest) Reset() {
 	*x = SetReviewBaseRequest{}
-	mi := &file_trizano_node_v1_review_proto_msgTypes[10]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -695,7 +967,7 @@ func (x *SetReviewBaseRequest) String() string {
 func (*SetReviewBaseRequest) ProtoMessage() {}
 
 func (x *SetReviewBaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_review_proto_msgTypes[10]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -708,7 +980,7 @@ func (x *SetReviewBaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetReviewBaseRequest.ProtoReflect.Descriptor instead.
 func (*SetReviewBaseRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{10}
+	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *SetReviewBaseRequest) GetWorkspace() string {
@@ -749,7 +1021,7 @@ type SetReviewBaseResponse struct {
 
 func (x *SetReviewBaseResponse) Reset() {
 	*x = SetReviewBaseResponse{}
-	mi := &file_trizano_node_v1_review_proto_msgTypes[11]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -761,7 +1033,7 @@ func (x *SetReviewBaseResponse) String() string {
 func (*SetReviewBaseResponse) ProtoMessage() {}
 
 func (x *SetReviewBaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_review_proto_msgTypes[11]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -774,7 +1046,7 @@ func (x *SetReviewBaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetReviewBaseResponse.ProtoReflect.Descriptor instead.
 func (*SetReviewBaseResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{11}
+	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SetReviewBaseResponse) GetReview() *Review {
@@ -801,7 +1073,7 @@ type ResetReviewRequest struct {
 
 func (x *ResetReviewRequest) Reset() {
 	*x = ResetReviewRequest{}
-	mi := &file_trizano_node_v1_review_proto_msgTypes[12]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -813,7 +1085,7 @@ func (x *ResetReviewRequest) String() string {
 func (*ResetReviewRequest) ProtoMessage() {}
 
 func (x *ResetReviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_review_proto_msgTypes[12]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -826,7 +1098,7 @@ func (x *ResetReviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetReviewRequest.ProtoReflect.Descriptor instead.
 func (*ResetReviewRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{12}
+	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ResetReviewRequest) GetWorkspace() string {
@@ -852,7 +1124,7 @@ type ResetReviewResponse struct {
 
 func (x *ResetReviewResponse) Reset() {
 	*x = ResetReviewResponse{}
-	mi := &file_trizano_node_v1_review_proto_msgTypes[13]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -864,7 +1136,7 @@ func (x *ResetReviewResponse) String() string {
 func (*ResetReviewResponse) ProtoMessage() {}
 
 func (x *ResetReviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_review_proto_msgTypes[13]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -877,7 +1149,7 @@ func (x *ResetReviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetReviewResponse.ProtoReflect.Descriptor instead.
 func (*ResetReviewResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{13}
+	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ResetReviewResponse) GetReview() *Review {
@@ -899,7 +1171,7 @@ type GetTurnChangesRequest struct {
 
 func (x *GetTurnChangesRequest) Reset() {
 	*x = GetTurnChangesRequest{}
-	mi := &file_trizano_node_v1_review_proto_msgTypes[14]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -911,7 +1183,7 @@ func (x *GetTurnChangesRequest) String() string {
 func (*GetTurnChangesRequest) ProtoMessage() {}
 
 func (x *GetTurnChangesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_review_proto_msgTypes[14]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -924,7 +1196,7 @@ func (x *GetTurnChangesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTurnChangesRequest.ProtoReflect.Descriptor instead.
 func (*GetTurnChangesRequest) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{14}
+	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *GetTurnChangesRequest) GetSession() string {
@@ -960,7 +1232,7 @@ type GetTurnChangesResponse struct {
 
 func (x *GetTurnChangesResponse) Reset() {
 	*x = GetTurnChangesResponse{}
-	mi := &file_trizano_node_v1_review_proto_msgTypes[15]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -972,7 +1244,7 @@ func (x *GetTurnChangesResponse) String() string {
 func (*GetTurnChangesResponse) ProtoMessage() {}
 
 func (x *GetTurnChangesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_trizano_node_v1_review_proto_msgTypes[15]
+	mi := &file_trizano_node_v1_review_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -985,7 +1257,7 @@ func (x *GetTurnChangesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTurnChangesResponse.ProtoReflect.Descriptor instead.
 func (*GetTurnChangesResponse) Descriptor() ([]byte, []int) {
-	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{15}
+	return file_trizano_node_v1_review_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *GetTurnChangesResponse) GetFiles() []*ReviewFile {
@@ -1019,21 +1291,22 @@ const file_trizano_node_v1_review_proto_rawDesc = "" +
 	"\x03rev\x18\x02 \x01(\x04R\x03rev\x12G\n" +
 	"\favailability\x18\x03 \x01(\x0e2#.trizano.node.v1.ReviewAvailabilityR\favailability\x121\n" +
 	"\x05files\x18\x04 \x03(\v2\x1b.trizano.node.v1.ReviewFileR\x05files\x12!\n" +
-	"\fhead_drifted\x18\x05 \x01(\bR\vheadDrifted\"\x9d\x01\n" +
+	"\fhead_drifted\x18\x05 \x01(\bR\vheadDrifted\"\xc6\x01\n" +
 	"\n" +
 	"ReviewFile\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x123\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1f.trizano.node.v1.FileChangeKindR\x04kind\x12\x14\n" +
 	"\x05added\x18\x03 \x01(\x05R\x05added\x12\x18\n" +
 	"\aremoved\x18\x04 \x01(\x05R\aremoved\x12\x16\n" +
-	"\x06binary\x18\x05 \x01(\bR\x06binary\"0\n" +
+	"\x06binary\x18\x05 \x01(\bR\x06binary\x12'\n" +
+	"\x0fmanual_conflict\x18\x06 \x01(\bR\x0emanualConflict\"0\n" +
 	"\x10GetReviewRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\"D\n" +
 	"\x11GetReviewResponse\x12/\n" +
 	"\x06review\x18\x01 \x01(\v2\x17.trizano.node.v1.ReviewR\x06review\"H\n" +
 	"\x14GetReviewFileRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x12\n" +
-	"\x04path\x18\x02 \x01(\tR\x04path\"\xf0\x01\n" +
+	"\x04path\x18\x02 \x01(\tR\x04path\"\xba\x02\n" +
 	"\x15GetReviewFileResponse\x12\x1b\n" +
 	"\tbase_text\x18\x01 \x01(\tR\bbaseText\x12\x1f\n" +
 	"\vbase_exists\x18\x02 \x01(\bR\n" +
@@ -1044,7 +1317,32 @@ const file_trizano_node_v1_review_proto_rawDesc = "" +
 	"\x06exists\x18\x05 \x01(\bR\x06exists\x12\x16\n" +
 	"\x06sha256\x18\x06 \x01(\tR\x06sha256\x12\x16\n" +
 	"\x06binary\x18\a \x01(\bR\x06binary\x12\x1c\n" +
-	"\ttruncated\x18\b \x01(\bR\ttruncated\"H\n" +
+	"\ttruncated\x18\b \x01(\bR\ttruncated\x121\n" +
+	"\x12before_manual_text\x18\t \x01(\tH\x00R\x10beforeManualText\x88\x01\x01B\x15\n" +
+	"\x13_before_manual_text\"\x80\x03\n" +
+	"\x13DecideReviewRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
+	"\x05paths\x18\x02 \x03(\tR\x05paths\x12!\n" +
+	"\fexpected_rev\x18\x03 \x01(\x04R\vexpectedRev\x12\x16\n" +
+	"\x06reject\x18\x04 \x01(\bR\x06reject\x12$\n" +
+	"\vresult_text\x18\x05 \x01(\tH\x00R\n" +
+	"resultText\x88\x01\x01\x12,\n" +
+	"\x0fexpected_sha256\x18\x06 \x01(\tH\x01R\x0eexpectedSha256\x88\x01\x01\x125\n" +
+	"\x14expected_base_sha256\x18\a \x01(\tH\x02R\x12expectedBaseSha256\x88\x01\x01\x122\n" +
+	"\x15allow_manual_conflict\x18\b \x01(\bR\x13allowManualConflictB\x0e\n" +
+	"\f_result_textB\x12\n" +
+	"\x10_expected_sha256B\x17\n" +
+	"\x15_expected_base_sha256\"f\n" +
+	"\x14DecideReviewResponse\x12/\n" +
+	"\x06review\x18\x01 \x01(\v2\x17.trizano.node.v1.ReviewR\x06review\x12\x1d\n" +
+	"\n" +
+	"undo_token\x18\x02 \x01(\tR\tundoToken\"P\n" +
+	"\x11UndoReviewRequest\x12\x1c\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x1d\n" +
+	"\n" +
+	"undo_token\x18\x02 \x01(\tR\tundoToken\"E\n" +
+	"\x12UndoReviewResponse\x12/\n" +
+	"\x06review\x18\x01 \x01(\v2\x17.trizano.node.v1.ReviewR\x06review\"H\n" +
 	"\x12AcceptFilesRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
 	"\x05paths\x18\x02 \x03(\tR\x05paths\"F\n" +
@@ -1081,11 +1379,14 @@ const file_trizano_node_v1_review_proto_rawDesc = "" +
 	"\x12ReviewAvailability\x12#\n" +
 	"\x1fREVIEW_AVAILABILITY_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dREVIEW_AVAILABILITY_AVAILABLE\x10\x01\x12!\n" +
-	"\x1dREVIEW_AVAILABILITY_TOO_LARGE\x10\x022\x94\x05\n" +
+	"\x1dREVIEW_AVAILABILITY_TOO_LARGE\x10\x022\xc8\x06\n" +
 	"\rReviewService\x12a\n" +
 	"\x0eGetTurnChanges\x12&.trizano.node.v1.GetTurnChangesRequest\x1a'.trizano.node.v1.GetTurnChangesResponse\x12R\n" +
 	"\tGetReview\x12!.trizano.node.v1.GetReviewRequest\x1a\".trizano.node.v1.GetReviewResponse\x12^\n" +
-	"\rGetReviewFile\x12%.trizano.node.v1.GetReviewFileRequest\x1a&.trizano.node.v1.GetReviewFileResponse\x12X\n" +
+	"\rGetReviewFile\x12%.trizano.node.v1.GetReviewFileRequest\x1a&.trizano.node.v1.GetReviewFileResponse\x12[\n" +
+	"\fDecideReview\x12$.trizano.node.v1.DecideReviewRequest\x1a%.trizano.node.v1.DecideReviewResponse\x12U\n" +
+	"\n" +
+	"UndoReview\x12\".trizano.node.v1.UndoReviewRequest\x1a#.trizano.node.v1.UndoReviewResponse\x12X\n" +
 	"\vAcceptFiles\x12#.trizano.node.v1.AcceptFilesRequest\x1a$.trizano.node.v1.AcceptFilesResponse\x12X\n" +
 	"\vRejectFiles\x12#.trizano.node.v1.RejectFilesRequest\x1a$.trizano.node.v1.RejectFilesResponse\x12^\n" +
 	"\rSetReviewBase\x12%.trizano.node.v1.SetReviewBaseRequest\x1a&.trizano.node.v1.SetReviewBaseResponse\x12X\n" +
@@ -1105,7 +1406,7 @@ func file_trizano_node_v1_review_proto_rawDescGZIP() []byte {
 }
 
 var file_trizano_node_v1_review_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_trizano_node_v1_review_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_trizano_node_v1_review_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_trizano_node_v1_review_proto_goTypes = []any{
 	(ReviewAvailability)(0),        // 0: trizano.node.v1.ReviewAvailability
 	(*Review)(nil),                 // 1: trizano.node.v1.Review
@@ -1114,48 +1415,58 @@ var file_trizano_node_v1_review_proto_goTypes = []any{
 	(*GetReviewResponse)(nil),      // 4: trizano.node.v1.GetReviewResponse
 	(*GetReviewFileRequest)(nil),   // 5: trizano.node.v1.GetReviewFileRequest
 	(*GetReviewFileResponse)(nil),  // 6: trizano.node.v1.GetReviewFileResponse
-	(*AcceptFilesRequest)(nil),     // 7: trizano.node.v1.AcceptFilesRequest
-	(*AcceptFilesResponse)(nil),    // 8: trizano.node.v1.AcceptFilesResponse
-	(*RejectFilesRequest)(nil),     // 9: trizano.node.v1.RejectFilesRequest
-	(*RejectFilesResponse)(nil),    // 10: trizano.node.v1.RejectFilesResponse
-	(*SetReviewBaseRequest)(nil),   // 11: trizano.node.v1.SetReviewBaseRequest
-	(*SetReviewBaseResponse)(nil),  // 12: trizano.node.v1.SetReviewBaseResponse
-	(*ResetReviewRequest)(nil),     // 13: trizano.node.v1.ResetReviewRequest
-	(*ResetReviewResponse)(nil),    // 14: trizano.node.v1.ResetReviewResponse
-	(*GetTurnChangesRequest)(nil),  // 15: trizano.node.v1.GetTurnChangesRequest
-	(*GetTurnChangesResponse)(nil), // 16: trizano.node.v1.GetTurnChangesResponse
-	(FileChangeKind)(0),            // 17: trizano.node.v1.FileChangeKind
+	(*DecideReviewRequest)(nil),    // 7: trizano.node.v1.DecideReviewRequest
+	(*DecideReviewResponse)(nil),   // 8: trizano.node.v1.DecideReviewResponse
+	(*UndoReviewRequest)(nil),      // 9: trizano.node.v1.UndoReviewRequest
+	(*UndoReviewResponse)(nil),     // 10: trizano.node.v1.UndoReviewResponse
+	(*AcceptFilesRequest)(nil),     // 11: trizano.node.v1.AcceptFilesRequest
+	(*AcceptFilesResponse)(nil),    // 12: trizano.node.v1.AcceptFilesResponse
+	(*RejectFilesRequest)(nil),     // 13: trizano.node.v1.RejectFilesRequest
+	(*RejectFilesResponse)(nil),    // 14: trizano.node.v1.RejectFilesResponse
+	(*SetReviewBaseRequest)(nil),   // 15: trizano.node.v1.SetReviewBaseRequest
+	(*SetReviewBaseResponse)(nil),  // 16: trizano.node.v1.SetReviewBaseResponse
+	(*ResetReviewRequest)(nil),     // 17: trizano.node.v1.ResetReviewRequest
+	(*ResetReviewResponse)(nil),    // 18: trizano.node.v1.ResetReviewResponse
+	(*GetTurnChangesRequest)(nil),  // 19: trizano.node.v1.GetTurnChangesRequest
+	(*GetTurnChangesResponse)(nil), // 20: trizano.node.v1.GetTurnChangesResponse
+	(FileChangeKind)(0),            // 21: trizano.node.v1.FileChangeKind
 }
 var file_trizano_node_v1_review_proto_depIdxs = []int32{
 	0,  // 0: trizano.node.v1.Review.availability:type_name -> trizano.node.v1.ReviewAvailability
 	2,  // 1: trizano.node.v1.Review.files:type_name -> trizano.node.v1.ReviewFile
-	17, // 2: trizano.node.v1.ReviewFile.kind:type_name -> trizano.node.v1.FileChangeKind
+	21, // 2: trizano.node.v1.ReviewFile.kind:type_name -> trizano.node.v1.FileChangeKind
 	1,  // 3: trizano.node.v1.GetReviewResponse.review:type_name -> trizano.node.v1.Review
-	1,  // 4: trizano.node.v1.AcceptFilesResponse.review:type_name -> trizano.node.v1.Review
-	1,  // 5: trizano.node.v1.RejectFilesResponse.review:type_name -> trizano.node.v1.Review
-	1,  // 6: trizano.node.v1.SetReviewBaseResponse.review:type_name -> trizano.node.v1.Review
-	1,  // 7: trizano.node.v1.ResetReviewResponse.review:type_name -> trizano.node.v1.Review
-	2,  // 8: trizano.node.v1.GetTurnChangesResponse.files:type_name -> trizano.node.v1.ReviewFile
-	6,  // 9: trizano.node.v1.GetTurnChangesResponse.file:type_name -> trizano.node.v1.GetReviewFileResponse
-	15, // 10: trizano.node.v1.ReviewService.GetTurnChanges:input_type -> trizano.node.v1.GetTurnChangesRequest
-	3,  // 11: trizano.node.v1.ReviewService.GetReview:input_type -> trizano.node.v1.GetReviewRequest
-	5,  // 12: trizano.node.v1.ReviewService.GetReviewFile:input_type -> trizano.node.v1.GetReviewFileRequest
-	7,  // 13: trizano.node.v1.ReviewService.AcceptFiles:input_type -> trizano.node.v1.AcceptFilesRequest
-	9,  // 14: trizano.node.v1.ReviewService.RejectFiles:input_type -> trizano.node.v1.RejectFilesRequest
-	11, // 15: trizano.node.v1.ReviewService.SetReviewBase:input_type -> trizano.node.v1.SetReviewBaseRequest
-	13, // 16: trizano.node.v1.ReviewService.ResetReview:input_type -> trizano.node.v1.ResetReviewRequest
-	16, // 17: trizano.node.v1.ReviewService.GetTurnChanges:output_type -> trizano.node.v1.GetTurnChangesResponse
-	4,  // 18: trizano.node.v1.ReviewService.GetReview:output_type -> trizano.node.v1.GetReviewResponse
-	6,  // 19: trizano.node.v1.ReviewService.GetReviewFile:output_type -> trizano.node.v1.GetReviewFileResponse
-	8,  // 20: trizano.node.v1.ReviewService.AcceptFiles:output_type -> trizano.node.v1.AcceptFilesResponse
-	10, // 21: trizano.node.v1.ReviewService.RejectFiles:output_type -> trizano.node.v1.RejectFilesResponse
-	12, // 22: trizano.node.v1.ReviewService.SetReviewBase:output_type -> trizano.node.v1.SetReviewBaseResponse
-	14, // 23: trizano.node.v1.ReviewService.ResetReview:output_type -> trizano.node.v1.ResetReviewResponse
-	17, // [17:24] is the sub-list for method output_type
-	10, // [10:17] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	1,  // 4: trizano.node.v1.DecideReviewResponse.review:type_name -> trizano.node.v1.Review
+	1,  // 5: trizano.node.v1.UndoReviewResponse.review:type_name -> trizano.node.v1.Review
+	1,  // 6: trizano.node.v1.AcceptFilesResponse.review:type_name -> trizano.node.v1.Review
+	1,  // 7: trizano.node.v1.RejectFilesResponse.review:type_name -> trizano.node.v1.Review
+	1,  // 8: trizano.node.v1.SetReviewBaseResponse.review:type_name -> trizano.node.v1.Review
+	1,  // 9: trizano.node.v1.ResetReviewResponse.review:type_name -> trizano.node.v1.Review
+	2,  // 10: trizano.node.v1.GetTurnChangesResponse.files:type_name -> trizano.node.v1.ReviewFile
+	6,  // 11: trizano.node.v1.GetTurnChangesResponse.file:type_name -> trizano.node.v1.GetReviewFileResponse
+	19, // 12: trizano.node.v1.ReviewService.GetTurnChanges:input_type -> trizano.node.v1.GetTurnChangesRequest
+	3,  // 13: trizano.node.v1.ReviewService.GetReview:input_type -> trizano.node.v1.GetReviewRequest
+	5,  // 14: trizano.node.v1.ReviewService.GetReviewFile:input_type -> trizano.node.v1.GetReviewFileRequest
+	7,  // 15: trizano.node.v1.ReviewService.DecideReview:input_type -> trizano.node.v1.DecideReviewRequest
+	9,  // 16: trizano.node.v1.ReviewService.UndoReview:input_type -> trizano.node.v1.UndoReviewRequest
+	11, // 17: trizano.node.v1.ReviewService.AcceptFiles:input_type -> trizano.node.v1.AcceptFilesRequest
+	13, // 18: trizano.node.v1.ReviewService.RejectFiles:input_type -> trizano.node.v1.RejectFilesRequest
+	15, // 19: trizano.node.v1.ReviewService.SetReviewBase:input_type -> trizano.node.v1.SetReviewBaseRequest
+	17, // 20: trizano.node.v1.ReviewService.ResetReview:input_type -> trizano.node.v1.ResetReviewRequest
+	20, // 21: trizano.node.v1.ReviewService.GetTurnChanges:output_type -> trizano.node.v1.GetTurnChangesResponse
+	4,  // 22: trizano.node.v1.ReviewService.GetReview:output_type -> trizano.node.v1.GetReviewResponse
+	6,  // 23: trizano.node.v1.ReviewService.GetReviewFile:output_type -> trizano.node.v1.GetReviewFileResponse
+	8,  // 24: trizano.node.v1.ReviewService.DecideReview:output_type -> trizano.node.v1.DecideReviewResponse
+	10, // 25: trizano.node.v1.ReviewService.UndoReview:output_type -> trizano.node.v1.UndoReviewResponse
+	12, // 26: trizano.node.v1.ReviewService.AcceptFiles:output_type -> trizano.node.v1.AcceptFilesResponse
+	14, // 27: trizano.node.v1.ReviewService.RejectFiles:output_type -> trizano.node.v1.RejectFilesResponse
+	16, // 28: trizano.node.v1.ReviewService.SetReviewBase:output_type -> trizano.node.v1.SetReviewBaseResponse
+	18, // 29: trizano.node.v1.ReviewService.ResetReview:output_type -> trizano.node.v1.ResetReviewResponse
+	21, // [21:30] is the sub-list for method output_type
+	12, // [12:21] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_trizano_node_v1_review_proto_init() }
@@ -1164,14 +1475,16 @@ func file_trizano_node_v1_review_proto_init() {
 		return
 	}
 	file_trizano_node_v1_item_proto_init()
-	file_trizano_node_v1_review_proto_msgTypes[12].OneofWrappers = []any{}
+	file_trizano_node_v1_review_proto_msgTypes[5].OneofWrappers = []any{}
+	file_trizano_node_v1_review_proto_msgTypes[6].OneofWrappers = []any{}
+	file_trizano_node_v1_review_proto_msgTypes[16].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_trizano_node_v1_review_proto_rawDesc), len(file_trizano_node_v1_review_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   16,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

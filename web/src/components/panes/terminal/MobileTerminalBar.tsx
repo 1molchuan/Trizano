@@ -1,6 +1,7 @@
 import { CornerDownLeftIcon, SendHorizontalIcon } from "lucide-react";
 import { useState } from "react";
 
+import { pasteTerminalImages } from "~/components/panes/terminal/images";
 import type { XtermApi } from "~/components/panes/terminal/XtermView";
 import { cn, isComposing } from "~/lib/utils";
 
@@ -81,6 +82,7 @@ export function MobileTerminalBar({ api }: { api: XtermApi | undefined }) {
       <div className="flex items-end gap-1.5">
         <textarea
           value={text}
+          onPaste={(e) => pasteTerminalImages(e, api.uploadImages)}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (isComposing(e.nativeEvent)) return;

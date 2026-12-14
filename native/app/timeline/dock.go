@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -44,6 +45,11 @@ const annExcerpt = 36
 
 // Dock shows quotes attached to the session, with their sources and targets.
 func Dock(m *state.App, se *state.Session, to Reassign) {
+	DockIn(m, se, "", to)
+}
+
+// DockIn reveals a side conversation's files in its host workbench.
+func DockIn(m *state.App, se *state.Session, host string, to Reassign) {
 	scope := scopeOf(se.Key)
 	ps := panes.Use()
 	SourceHint(scope, func() string {
@@ -59,7 +65,26 @@ func Dock(m *state.App, se *state.Session, to Reassign) {
 		return ""
 	})
 	QuoteDock(m, scope, se.Key.Node, se.Info.Peek().GetWorkspace(), func(a *annotations.Annotation) {
+		if a.Source != "" && a.Location == nil && a.Source != scope {
+			if a.Source == se.Key.Node+"/"+ps.SideSession(scope) {
+				ps.Open(scope, layout.Sidechat)
+			} else if ps.SideSession(a.Source) == "sessions/"+se.Key.Session {
+				ps.Maximize(a.Source, "")
+				if ps.View(a.Source).Mode != layout.ModeColumns {
+					ps.SetAway(a.Source, true)
+				}
+			} else {
+				ps.BindSide(scope, strings.TrimPrefix(a.Source, se.Key.Node+"/"))
+				ps.Open(scope, layout.Sidechat)
+			}
+			ps.ShowInTimeline(a.Source, a.ItemID)
+			return
+		}
 		ws := ps.SessionWorkspace(scope, se.Info.Peek().GetWorkspace())
+		if host != "" && a.Location != nil {
+			Reveal(m, ps, host, layout.WsKey(se.Key.Node, ws), a)
+			return
+		}
 		Reveal(m, ps, scope, layout.WsKey(se.Key.Node, ws), a)
 	}, to)
 }
@@ -122,7 +147,7 @@ func QuoteDock(m *state.App, scope, nodeID, project string, jump func(*annotatio
 					tip += "\n批注：" + a.Note
 				}
 				ui.Row().Style(annChip).OnHover(func(in bool) {
-					if a.Location == nil {
+					if a.Location == nil && a.Source == "" {
 						hovered.Set(map[bool]string{true: a.ItemID}[in])
 					}
 				}).Children(func() {

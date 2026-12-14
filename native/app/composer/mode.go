@@ -79,9 +79,11 @@ func ModeMenu(a *nodev1.Agent, value func() string, change func(string), busy fu
 		open.Set(!open.Peek())
 	}
 	// Through the shortcut table: one menu answers it.
-	keys.Handle(keys.ComposerMode, func() {
-		toggle()
-		byKeys = true
+	ui.Show(func() bool { return f.Focused == nil || f.Focused() }, func() {
+		keys.Handle(keys.ComposerMode, func() {
+			toggle()
+			byKeys = true
+		})
 	})
 	words := func() string { return "权限：" + current.Get().GetTitle() }
 	anchor := ui.Button("").Label(words).Tooltip(words).OnClick(toggle).

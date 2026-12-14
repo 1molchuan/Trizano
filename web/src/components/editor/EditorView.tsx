@@ -1,5 +1,4 @@
-// Monaco editor and inline review view, loaded lazily in its own chunk
-// (docs/ide.md §7, §12, §13).
+// Lazy source editor. Only the explicit save-conflict comparison uses a diff editor.
 
 import { Code, ConnectError } from "@connectrpc/connect";
 import { AlertCircleIcon, FileQuestionIcon, MessageSquareQuoteIcon } from "lucide-react";
@@ -16,23 +15,16 @@ import { nodeApi } from "~/rpc/client";
 import { panes } from "~/state/panes";
 import { toast } from "~/state/toast";
 
-import "./editor.css";
-import { acceptHunk, readLinesText, replaceLinesEdit, resolveEditorMode, type HunkChange } from "./hunks";
 import { firstLineOf } from "./language";
 import { editorUriString, modelPool, type ConflictKind, type ModelEntry } from "./models";
 import { ensureJsonSchema, ensureLanguage, ensureLanguageId, ensureMonacoReady, monaco } from "./monaco";
 import { bindActiveEditor } from "./monaco-bridge";
-import { ConflictBanner, ReviewBar } from "./ReviewBar";
+import { ConflictBanner } from "./ConflictBanner";
 import type { EditorTabProps } from "./types";
 
 /** Thresholds above which syntax highlighting and word wrap are turned off (docs/ide.md §7). */
 const LARGE_TEXT_LENGTH = 256 * 1024;
 const MAX_LINE_LENGTH = 4_000;
-/** Unchanged regions fold only up to this many hunks (docs/ide.md §7). */
-const FOLD_HUNK_LIMIT = 50;
-
-const MOD_N = isMac ? "⌘N" : "Ctrl+N";
-const MOD_Y = isMac ? "⌘Y" : "Ctrl+Y";
 const MOD_L = isMac ? "⌘L" : "Ctrl+L";
 
 type MonacoEntry = ModelEntry<monaco.editor.ITextModel>;
@@ -78,7 +70,6 @@ function getEntry(wsKey: string, path: string): MonacoEntry | undefined {
 }
 
 function getOrCreateModel(
-  scheme: "trizano" | "trizano-base",
   nodeId: string,
   workspace: string,
   path: string,
@@ -86,7 +77,7 @@ function getOrCreateModel(
   lang: string,
 ): monaco.editor.ITextModel {
   const uri = monaco.Uri.parse(
-    scheme === "trizano" && isIdeSettingsPath(path) ? IDE_SETTINGS_URI : editorUriString(scheme, nodeId, workspace, path),
+    isIdeSettingsPath(path) ? IDE_SETTINGS_URI : editorUriString("trizano", nodeId, workspace, path),
   );
   const existing = monaco.editor.getModel(uri);
   if (existing) {
@@ -97,89 +88,6 @@ function getOrCreateModel(
   return monaco.editor.createModel(text, lang, uri);
 }
 
-function hunkAnchorLine(change: HunkChange, lineCount: number): number {
-  const raw = change.modifiedEndLineNumber > 0 ? change.modifiedEndLineNumber : Math.max(change.modifiedStartLineNumber, 1);
-  return Math.max(1, Math.min(raw, lineCount));
-}
-
-function hunkStartLine(change: HunkChange, lineCount: number): number {
-  return Math.max(1, Math.min(Math.max(change.modifiedStartLineNumber, 1), lineCount));
-}
-
-function findHunkIndexAtLine(changes: readonly HunkChange[], line: number): number {
-  const idx = changes.findIndex((c) => {
-    const start = Math.max(c.modifiedStartLineNumber, 1);
-    const end = c.modifiedEndLineNumber > 0 ? c.modifiedEndLineNumber : start;
-    return line >= start && line <= end;
-  });
-  return idx;
-}
-
-function sameHunk(a: HunkChange, b: HunkChange): boolean {
-  return (
-    a.originalStartLineNumber === b.originalStartLineNumber &&
-    a.originalEndLineNumber === b.originalEndLineNumber &&
-    a.modifiedStartLineNumber === b.modifiedStartLineNumber &&
-    a.modifiedEndLineNumber === b.modifiedEndLineNumber
-  );
-}
-
-function buildHunkWidget(
-  modified: monaco.editor.ICodeEditor,
-  change: HunkChange,
-  onReject: (c: HunkChange) => void,
-  onAccept: (c: HunkChange) => void,
-  onRejectMenu?: (c: HunkChange, anchor: DOMRect) => void,
-): monaco.editor.IContentWidget {
-  const node = document.createElement("div");
-  node.className = "ide-hunk-actions";
-
-  const addButton = (label: string, shortcut: string, variant: "reject" | "accept", run: () => void) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = `ide-hunk-btn ide-hunk-btn--${variant}`;
-    btn.innerHTML = `${label}<span class="ide-hunk-kbd">${shortcut}</span>`;
-    btn.onmousedown = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      run();
-    };
-    node.append(btn);
-  };
-
-  addButton("拒绝", MOD_N, "reject", () => onReject(change));
-  if (onRejectMenu) {
-    const more = document.createElement("button");
-    more.type = "button";
-    more.className = "ide-hunk-btn ide-hunk-btn--reject ide-hunk-btn--more";
-    more.title = "更多拒绝操作";
-    more.setAttribute("aria-label", "更多拒绝操作");
-    more.innerHTML =
-      '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
-    more.onmousedown = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      onRejectMenu(change, more.getBoundingClientRect());
-    };
-    node.append(more);
-  }
-  addButton("接受", MOD_Y, "accept", () => onAccept(change));
-
-  return {
-    getId: () => `ide-hunk-${change.modifiedStartLineNumber}-${change.originalStartLineNumber}`,
-    getDomNode: () => node,
-    getPosition: () => {
-      const model = modified.getModel();
-      if (!model) return null;
-      const lineNumber = hunkAnchorLine(change, model.getLineCount());
-      return {
-        position: { lineNumber, column: model.getLineMaxColumn(lineNumber) },
-        preference: [monaco.editor.ContentWidgetPositionPreference.EXACT],
-      };
-    },
-  };
-}
-
 export default function EditorView(props: EditorTabProps) {
   const {
     nodeId,
@@ -188,14 +96,9 @@ export default function EditorView(props: EditorTabProps) {
     path,
     line,
     lineNonce,
-    revealHunkNonce,
-    reviewing,
     reviewRev,
     fallback,
     onQuote,
-    hasNextReviewFile,
-    onNextReviewFile,
-    onRejectWithReason,
     onUserEdit,
     onCursor,
   } = props;
@@ -211,18 +114,14 @@ export default function EditorView(props: EditorTabProps) {
 
   const [load, setLoad] = useState<LoadState>(() => {
     const existing = getEntry(wsKey, path);
-    if (existing && (!reviewing || existing.baseModel !== null)) {
+    if (existing && !existing.refreshBeforeEdit) {
       return { status: "ready", key: tabKey, large: isLargeText(existing.model.getValue()) };
     }
     return { status: "loading", key: tabKey };
   });
   const [viewingDiskDiff, setViewingDiskDiff] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [hunkCount, setHunkCount] = useState(0);
-  const [activeHunk, setActiveHunk] = useState(0);
   const [hasSelection, setHasSelection] = useState(false);
-  const [rejectMenu, setRejectMenu] = useState<{ change: HunkChange; top: number; left: number } | null>(null);
-
   const conflict: ConflictKind | null = useSyncExternalStore(
     modelPool.subscribe,
     () => modelPool.conflictOf(wsKey, path),
@@ -238,20 +137,13 @@ export default function EditorView(props: EditorTabProps) {
   const codeEditorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const diffEditorRef = useRef<monaco.editor.IStandaloneDiffEditor | null>(null);
   const diskModelRef = useRef<monaco.editor.ITextModel | null>(null);
-  const hunksRef = useRef<HunkChange[]>([]);
-  const activeHunkRef = useRef(0);
   const busyRef = useRef(false);
   const onQuoteRef = useRef(onQuote);
   onQuoteRef.current = onQuote;
-  const onRejectWithReasonRef = useRef(onRejectWithReason);
-  onRejectWithReasonRef.current = onRejectWithReason;
   const onUserEditRef = useRef(onUserEdit);
   onUserEditRef.current = onUserEdit;
   const onCursorRef = useRef(onCursor);
   onCursorRef.current = onCursor;
-  const lastRevealNonceRef = useRef(revealHunkNonce ?? 0);
-  const pendingRevealHunkRef = useRef((revealHunkNonce ?? 0) > 0 && !getEntry(wsKey, path)?.viewState);
-
   const setBusyState = (next: boolean) => {
     busyRef.current = next;
     setBusy(next);
@@ -260,39 +152,19 @@ export default function EditorView(props: EditorTabProps) {
   // Reset per-tab transient UI state when switching files.
   useEffect(() => {
     setViewingDiskDiff(false);
-    setHunkCount(0);
-    setActiveHunk(0);
-    activeHunkRef.current = 0;
     setHasSelection(false);
-    setRejectMenu(null);
-    pendingRevealHunkRef.current = false;
   }, [tabKey]);
-
-  // Dismiss the hunk reject menu on outside pointerdown or Escape.
-  useEffect(() => {
-    if (!rejectMenu) return;
-    const close = () => setRejectMenu(null);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setRejectMenu(null);
-    };
-    window.addEventListener("pointerdown", close);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("pointerdown", close);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [rejectMenu]);
 
   // Clear disk-diff overlay once conflict is resolved.
   useEffect(() => {
     if (conflict === null) setViewingDiskDiff(false);
   }, [conflict]);
 
-  // Fetch file or review pair; keep unsaved edits untouched on reviewRev updates.
+  // Refresh clean files on workspace changes. Keep a draft when the disk changes.
   useEffect(() => {
     let cancelled = false;
     const existing = getEntry(wsKey, path);
-    const alreadyReady = existing !== undefined && (!reviewing || existing.baseModel !== null);
+    const alreadyReady = existing !== undefined && !existing.refreshBeforeEdit;
     if (alreadyReady) {
       setLoad({ status: "ready", key: tabKey, large: isLargeText(existing.model.getValue()) });
     } else {
@@ -309,22 +181,6 @@ export default function EditorView(props: EditorTabProps) {
           mimeType: "application/json",
           text: serializeIdeSettings(),
           sha256: "",
-          baseText: "",
-          baseExists: false,
-          baseSha256: "",
-        };
-      }
-      if (reviewing) {
-        const res = await nodeApi(nodeId).review.getReviewFile({ workspace, path });
-        return {
-          binary: res.binary,
-          truncated: res.truncated,
-          mimeType: "",
-          text: res.text,
-          sha256: res.sha256,
-          baseText: res.baseText,
-          baseExists: res.baseExists,
-          baseSha256: res.baseSha256,
         };
       }
       const res = await nodeApi(nodeId).files.readFile({ workspace, path });
@@ -334,16 +190,17 @@ export default function EditorView(props: EditorTabProps) {
         mimeType: res.mimeType,
         text: res.text,
         sha256: res.sha256,
-        baseText: "",
-        baseExists: false,
-        baseSha256: "",
       };
     };
 
     fetchContent()
       .then(async (data) => {
         if (cancelled) return;
-        if (data.binary || (!reviewing && isFallbackMime(data.mimeType))) {
+        if ((data.binary || data.truncated || isFallbackMime(data.mimeType)) && getEntry(wsKey, path)?.dirty) {
+          modelPool.setConflict(wsKey, path, "disk-changed");
+          return;
+        }
+        if (data.binary || isFallbackMime(data.mimeType)) {
           if (getEntry(wsKey, path)) modelPool.close(wsKey, path);
           setLoad({ status: "fallback", key: tabKey });
           return;
@@ -356,7 +213,7 @@ export default function EditorView(props: EditorTabProps) {
         await ensureMonacoReady();
         if (cancelled) return;
 
-        const large = isLargeText(data.text) || (reviewing && isLargeText(data.baseText));
+        const large = isLargeText(data.text);
         const override = getEntry(wsKey, path)?.languageOverride;
         const lang = isIdeSettingsPath(path)
           ? await ensureLanguageId("json")
@@ -367,10 +224,7 @@ export default function EditorView(props: EditorTabProps) {
 
         let entry = getEntry(wsKey, path);
         if (!entry) {
-          const model = getOrCreateModel("trizano", nodeId, workspace, path, data.text, lang);
-          const baseModel = reviewing
-            ? getOrCreateModel("trizano-base", nodeId, workspace, path, data.baseText, lang)
-            : null;
+          const model = getOrCreateModel(nodeId, workspace, path, data.text, lang);
           entry = modelPool.register({
             nodeId,
             workspace,
@@ -378,25 +232,13 @@ export default function EditorView(props: EditorTabProps) {
             path,
             model,
             sha256: data.sha256,
-            baseModel,
-            baseExists: data.baseExists,
-            baseSha256: data.baseSha256,
           }) as MonacoEntry;
         } else {
-          if (reviewing) {
-            if (!entry.baseModel) {
-              entry.baseModel = getOrCreateModel("trizano-base", nodeId, workspace, path, data.baseText, lang);
-            } else if (entry.baseModel.getValue() !== data.baseText) {
-              entry.baseModel.setValue(data.baseText);
-            }
-            entry.baseExists = data.baseExists;
-            entry.baseSha256 = data.baseSha256;
-          }
           if (!entry.dirty) {
             const active = diffEditorRef.current?.getModifiedEditor() ?? codeEditorRef.current;
             const savedScroll = active?.getModel() === entry.model ? active.getScrollTop() : undefined;
             const savedView = active?.getModel() === entry.model ? active.saveViewState() : undefined;
-            if (data.text !== entry.model.getValue() || data.sha256 !== entry.sha256) {
+            if (entry.refreshBeforeEdit || data.text !== entry.model.getValue() || data.sha256 !== entry.sha256) {
               modelPool.syncFromDisk(wsKey, path, data.text, data.sha256);
               if (active && active.getModel() === entry.model) {
                 if (savedView) active.restoreViewState(savedView);
@@ -423,7 +265,7 @@ export default function EditorView(props: EditorTabProps) {
     return () => {
       cancelled = true;
     };
-  }, [nodeId, workspace, wsKey, path, tabKey, reviewing, reviewRev]);
+  }, [nodeId, workspace, wsKey, path, tabKey, reviewRev]);
 
   // Keep a clean settings.json tab in sync when preferences change from the UI.
   useEffect(() => {
@@ -444,7 +286,6 @@ export default function EditorView(props: EditorTabProps) {
     });
   }, [wsKey, path]);
 
-  // Actions shared between Monaco keybindings, hunk widgets, and floating review bar.
   const activeCodeEditor = () => diffEditorRef.current?.getModifiedEditor() ?? codeEditorRef.current;
 
   const quoteSelection = () => {
@@ -470,164 +311,6 @@ export default function EditorView(props: EditorTabProps) {
         toast("保存失败", ConnectError.from(err).rawMessage, { tone: "error" });
       }
     }
-  };
-
-  const acceptSingleHunk = async (change: HunkChange) => {
-    if (busyRef.current) return;
-    const entry = getEntry(wsKey, path);
-    if (!entry?.baseModel) return;
-    setBusyState(true);
-    try {
-      // Never write unsaved edits into baseline before they are persisted (docs/ide.md §5.5).
-      if (entry.dirty) {
-        await modelPool.save(wsKey, path);
-        if (entry.dirty || entry.conflict === "save-conflict") return;
-      }
-      const nextBase = acceptHunk(entry.baseModel.getValue(), entry.model.getValue(), change);
-      const res = await nodeApi(nodeId).review.setReviewBase({
-        workspace,
-        path,
-        baseText: nextBase,
-        expectedBaseSha256: entry.baseSha256,
-      });
-      entry.baseSha256 = res.baseSha256;
-      entry.baseExists = true;
-      entry.baseModel?.setValue(nextBase);
-    } catch (err) {
-      toast("接受改动失败", ConnectError.from(err).rawMessage, { tone: "error" });
-    } finally {
-      setBusyState(false);
-    }
-  };
-
-  const rejectSingleHunk = async (change: HunkChange, withReason = false) => {
-    if (busyRef.current) return;
-    const entry = getEntry(wsKey, path);
-    if (!entry) return;
-    if (!entry.baseExists) {
-      setBusyState(true);
-      try {
-        const lineCount = entry.model.getLineCount();
-        const rejectedText = withReason ? entry.model.getValue() : "";
-        await nodeApi(nodeId).review.rejectFiles({ workspace, paths: [path] });
-        modelPool.syncFromDisk(wsKey, path, "", "");
-        if (withReason && onRejectWithReasonRef.current) {
-          onRejectWithReasonRef.current({ path, startLine: 1, endLine: lineCount, original: "", modified: rejectedText });
-        }
-      } catch (err) {
-        toast("拒绝文件失败", ConnectError.from(err).rawMessage, { tone: "error" });
-      } finally {
-        setBusyState(false);
-      }
-      return;
-    }
-    const modified = diffEditorRef.current?.getModifiedEditor();
-    if (!entry.baseModel || !modified) return;
-    setBusyState(true);
-    try {
-      const wasDirty = entry.dirty;
-      const replacement = readLinesText(entry.baseModel, change.originalStartLineNumber, change.originalEndLineNumber);
-      const rejectedText = withReason
-        ? readLinesText(entry.model, change.modifiedStartLineNumber, change.modifiedEndLineNumber)
-        : null;
-      const edit = replaceLinesEdit(entry.model, change.modifiedStartLineNumber, change.modifiedEndLineNumber, replacement);
-      modified.pushUndoStop();
-      modified.executeEdits("reject-hunk", [
-        {
-          range: new monaco.Range(edit.startLineNumber, edit.startColumn, edit.endLineNumber, edit.endColumn),
-          text: edit.text,
-        },
-      ]);
-      modified.pushUndoStop();
-      if (!wasDirty) {
-        await modelPool.save(wsKey, path);
-      }
-      if (withReason && onRejectWithReasonRef.current) {
-        const lineCount = entry.model.getLineCount();
-        let startLine: number;
-        let endLine: number;
-        if (change.originalEndLineNumber > 0) {
-          startLine = change.modifiedEndLineNumber === 0 ? change.modifiedStartLineNumber + 1 : change.modifiedStartLineNumber;
-          endLine = startLine + (change.originalEndLineNumber - change.originalStartLineNumber);
-        } else {
-          startLine = Math.max(1, Math.min(change.modifiedStartLineNumber, lineCount));
-          endLine = startLine;
-        }
-        onRejectWithReasonRef.current({
-          path,
-          startLine,
-          endLine,
-          original: replacement ?? "",
-          modified: rejectedText ?? "",
-        });
-      }
-    } catch (err) {
-      toast("拒绝改动失败", ConnectError.from(err).rawMessage, { tone: "error" });
-    } finally {
-      setBusyState(false);
-    }
-  };
-
-  const openRejectMenu = (change: HunkChange, anchor: DOMRect) => {
-    const box = hostRef.current!.getBoundingClientRect();
-    const flipUp = box.bottom - anchor.bottom < 84;
-    const top = flipUp ? Math.max(8, anchor.top - box.top - 36) : anchor.bottom - box.top + 4;
-    const left = Math.max(8, Math.min(anchor.left - box.left, box.width - 156));
-    setRejectMenu((cur) => (cur && sameHunk(cur.change, change) ? null : { change, top, left }));
-  };
-
-  const acceptAllHunks = async () => {
-    if (busyRef.current) return;
-    const entry = getEntry(wsKey, path);
-    if (!entry) return;
-    setBusyState(true);
-    try {
-      if (entry.dirty) {
-        await modelPool.save(wsKey, path);
-        if (entry.dirty || entry.conflict === "save-conflict") return;
-      }
-      await nodeApi(nodeId).review.acceptFiles({ workspace, paths: [path] });
-      if (entry.baseModel) {
-        entry.baseModel.setValue(entry.model.getValue());
-        entry.baseSha256 = entry.sha256;
-        entry.baseExists = true;
-      }
-    } catch (err) {
-      toast("接受文件失败", ConnectError.from(err).rawMessage, { tone: "error" });
-    } finally {
-      setBusyState(false);
-    }
-  };
-
-  const rejectAllHunks = async () => {
-    if (busyRef.current) return;
-    const entry = getEntry(wsKey, path);
-    if (!entry) return;
-    setBusyState(true);
-    try {
-      await nodeApi(nodeId).review.rejectFiles({ workspace, paths: [path] });
-      const nextText = entry.baseExists && entry.baseModel ? entry.baseModel.getValue() : "";
-      const nextSha = entry.baseExists ? entry.baseSha256 : "";
-      modelPool.syncFromDisk(wsKey, path, nextText, nextSha);
-    } catch (err) {
-      toast("拒绝文件失败", ConnectError.from(err).rawMessage, { tone: "error" });
-    } finally {
-      setBusyState(false);
-    }
-  };
-
-  const jumpToHunk = (index: number) => {
-    const changes = hunksRef.current;
-    const editor = activeCodeEditor();
-    const model = editor?.getModel();
-    if (!editor || !model || changes.length === 0) return;
-    const wrapped = ((index % changes.length) + changes.length) % changes.length;
-    const target = hunkStartLine(changes[wrapped]!, model.getLineCount());
-    activeHunkRef.current = wrapped;
-    setActiveHunk(wrapped);
-    editor.setPosition({ lineNumber: target, column: 1 });
-    editor.revealLineInCenter(target);
-    editor.focus();
   };
 
   const toggleConflictDiff = async () => {
@@ -682,28 +365,13 @@ export default function EditorView(props: EditorTabProps) {
   };
 
   // Keep action refs current so Monaco commands installed once per widget call fresh closures.
-  const actionsRef = useRef({
-    quoteSelection,
-    handleSave,
-    acceptSingleHunk,
-    rejectSingleHunk,
-    acceptAllHunks,
-    rejectAllHunks,
-    openRejectMenu,
-  });
-  actionsRef.current = { quoteSelection, handleSave, acceptSingleHunk, rejectSingleHunk, acceptAllHunks, rejectAllHunks, openRejectMenu };
+  const actionsRef = useRef({ quoteSelection, handleSave });
+  actionsRef.current = { quoteSelection, handleSave };
 
   const isReady = load.status === "ready" && load.key === tabKey;
   const isLarge = isReady && load.large;
   const currentEntry = isReady ? getEntry(wsKey, path) : undefined;
-  const mode = resolveEditorMode({
-    viewingDiskDiff,
-    hasDiskText: currentEntry !== undefined && currentEntry.diskText !== null,
-    reviewing,
-    hasBaseModel: currentEntry?.baseModel != null,
-    baseExists: currentEntry?.baseExists ?? false,
-  });
-  const isReviewMode = mode === "review" || mode === "review-new";
+  const showConflict = viewingDiskDiff && currentEntry?.diskText != null;
 
   // Mount and tear down the Monaco editor / diff editor when file or mode changes.
   useEffect(() => {
@@ -728,72 +396,18 @@ export default function EditorView(props: EditorTabProps) {
       maxTokenizationLineLength: MAX_LINE_LENGTH,
       lineNumbersMinChars: 4,
       renderLineHighlight: "line",
-      padding: { top: 8, bottom: isReviewMode ? 56 : 16 },
+      padding: { top: 8, bottom: 16 },
       ...(path.toLowerCase().endsWith(".star") ? { unicodeHighlight: { ambiguousCharacters: false } } : {}),
     };
 
     const disposables: { dispose(): void }[] = [];
     let activeEditor: monaco.editor.IStandaloneCodeEditor;
-    let rafId = 0;
-    let shownWidgets: monaco.editor.IContentWidget[] = [];
 
-    if (mode === "normal" || mode === "review-new") {
+    if (!showConflict) {
       const ed = monaco.editor.create(hostRef.current, { ...common, model: entry.model });
       codeEditorRef.current = ed;
       diffEditorRef.current = null;
       activeEditor = ed;
-
-      if (mode === "review-new") {
-        const decorations = ed.createDecorationsCollection();
-        const wholeHunk = {
-          originalStartLineNumber: 1,
-          originalEndLineNumber: 0,
-          modifiedStartLineNumber: 1,
-          modifiedEndLineNumber: entry.model.getLineCount(),
-        };
-        const widget = buildHunkWidget(
-          ed,
-          wholeHunk,
-          () => void actionsRef.current.rejectAllHunks(),
-          () => void actionsRef.current.acceptAllHunks(),
-          onRejectWithReasonRef.current ? (h, rect) => actionsRef.current.openRejectMenu(h, rect) : undefined,
-        );
-        const syncNewFile = () => {
-          const lineCount = entry.model.getLineCount();
-          wholeHunk.modifiedEndLineNumber = lineCount;
-          decorations.set([
-            {
-              range: new monaco.Range(1, 1, lineCount, 1),
-              options: {
-                isWholeLine: true,
-                className: "ide-new-file-line",
-                marginClassName: "ide-new-file-gutter",
-                overviewRuler: {
-                  color: { id: "diffEditorOverview.insertedForeground" },
-                  position: monaco.editor.OverviewRulerLane.Full,
-                },
-              },
-            },
-          ]);
-          hunksRef.current = [wholeHunk];
-          setHunkCount(1);
-          setActiveHunk(0);
-          activeHunkRef.current = 0;
-          ed.layoutContentWidget(widget);
-        };
-        ed.addContentWidget(widget);
-        syncNewFile();
-        disposables.push(
-          ed.onDidChangeModelContent(syncNewFile),
-          ed.onDidScrollChange(() => setRejectMenu(null)),
-          {
-            dispose: () => {
-              decorations.clear();
-              ed.removeContentWidget(widget);
-            },
-          },
-        );
-      }
     } else {
       const diff = monaco.editor.createDiffEditor(hostRef.current, {
         ...common,
@@ -801,99 +415,20 @@ export default function EditorView(props: EditorTabProps) {
         useInlineViewWhenSpaceIsLimited: false,
         originalEditable: false,
         renderOverviewRuler: true,
-        hideUnchangedRegions: { enabled: mode === "review" },
       });
       diffEditorRef.current = diff;
       codeEditorRef.current = null;
 
-      let originalModel: monaco.editor.ITextModel;
-      if (mode === "disk-diff") {
-        originalModel = monaco.editor.createModel(entry.diskText ?? "", entry.model.getLanguageId());
-        diskModelRef.current = originalModel;
-      } else {
-        originalModel = entry.baseModel!;
-      }
-
+      const originalModel = monaco.editor.createModel(entry.diskText ?? "", entry.model.getLanguageId());
+      diskModelRef.current = originalModel;
       diff.setModel({ original: originalModel, modified: entry.model });
       activeEditor = diff.getModifiedEditor();
-
-      if (mode === "review") {
-        let folded = true;
-        let revealedInitial = false;
-
-        const clearWidgets = () => {
-          for (const w of shownWidgets) activeEditor.removeContentWidget(w);
-          shownWidgets = [];
-        };
-
-        const syncVisibleWidgets = () => {
-          rafId = 0;
-          clearWidgets();
-          const model = activeEditor.getModel();
-          if (!model) return;
-          const ranges = activeEditor.getVisibleRanges();
-          const lineCount = model.getLineCount();
-          const visible = hunksRef.current.filter((c) => {
-            const start = hunkStartLine(c, lineCount);
-            const end = hunkAnchorLine(c, lineCount);
-            return ranges.some((r) => end >= r.startLineNumber && start <= r.endLineNumber);
-          });
-          shownWidgets = visible.map((c) =>
-            buildHunkWidget(
-              activeEditor,
-              c,
-              (h) => void actionsRef.current.rejectSingleHunk(h),
-              (h) => void actionsRef.current.acceptSingleHunk(h),
-              onRejectWithReasonRef.current ? (h, rect) => actionsRef.current.openRejectMenu(h, rect) : undefined,
-            ),
-          );
-          for (const w of shownWidgets) activeEditor.addContentWidget(w);
-        };
-
-        const scheduleWidgets = () => {
-          if (rafId !== 0) return;
-          rafId = requestAnimationFrame(syncVisibleWidgets);
-        };
-
-        disposables.push(
-          diff.onDidUpdateDiff(() => {
-            const changes = diff.getLineChanges() ?? [];
-            hunksRef.current = changes;
-            setHunkCount(changes.length);
-            const nextFold = changes.length <= FOLD_HUNK_LIMIT;
-            if (nextFold !== folded) {
-              folded = nextFold;
-              diff.updateOptions({ hideUnchangedRegions: { enabled: nextFold } });
-            }
-            if (changes.length > 0 && activeHunkRef.current >= changes.length) {
-              activeHunkRef.current = changes.length - 1;
-              setActiveHunk(activeHunkRef.current);
-            }
-            if ((pendingRevealHunkRef.current || (!revealedInitial && !entry.viewState)) && line === undefined && changes.length > 0) {
-              revealedInitial = true;
-              pendingRevealHunkRef.current = false;
-              const firstLine = hunkStartLine(changes[0]!, entry.model.getLineCount());
-              activeEditor.revealLineInCenter(firstLine);
-            }
-            scheduleWidgets();
-          }),
-          activeEditor.onDidScrollChange(() => {
-            setRejectMenu(null);
-            scheduleWidgets();
-          }),
-          {
-            dispose: () => {
-              if (rafId !== 0) cancelAnimationFrame(rafId);
-              clearWidgets();
-            },
-          },
-        );
-      }
     }
 
     if (entry.viewState) {
       activeEditor.restoreViewState(entry.viewState as monaco.editor.ICodeEditorViewState);
     }
+    if (panes.consumeReviewFocus(wsKey, path) && document.activeElement === document.body) activeEditor.focus();
     const at = activeEditor.getPosition()!;
     entry.cursorLine = at.lineNumber;
     onCursorRef.current?.(at.lineNumber, at.column);
@@ -904,36 +439,6 @@ export default function EditorView(props: EditorTabProps) {
     activeEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyL, () => {
       actionsRef.current.quoteSelection();
     });
-    if (mode === "review-new") {
-      activeEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyY, () => {
-        void actionsRef.current.acceptAllHunks();
-      });
-      activeEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyN, () => {
-        void actionsRef.current.rejectAllHunks();
-      });
-      activeEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
-        void actionsRef.current.acceptAllHunks();
-      });
-    } else if (mode === "review") {
-      const currentHunk = (): HunkChange | undefined => {
-        const changes = hunksRef.current;
-        if (changes.length === 0) return undefined;
-        const pos = activeEditor.getPosition();
-        const atCursor = pos ? findHunkIndexAtLine(changes, pos.lineNumber) : -1;
-        return changes[atCursor >= 0 ? atCursor : Math.min(activeHunkRef.current, changes.length - 1)];
-      };
-      activeEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyY, () => {
-        const h = currentHunk();
-        if (h) void actionsRef.current.acceptSingleHunk(h);
-      });
-      activeEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyN, () => {
-        const h = currentHunk();
-        if (h) void actionsRef.current.rejectSingleHunk(h);
-      });
-      activeEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
-        void actionsRef.current.acceptAllHunks();
-      });
-    }
 
     disposables.push(
       bindActiveEditor(wsKey, path, activeEditor, entry),
@@ -947,13 +452,6 @@ export default function EditorView(props: EditorTabProps) {
         entry.cursorLine = e.selection.positionLineNumber;
         setHasSelection(!e.selection.isEmpty());
         onCursorRef.current?.(e.selection.positionLineNumber, e.selection.positionColumn);
-        if (mode === "review" && hunksRef.current.length > 0) {
-          const idx = findHunkIndexAtLine(hunksRef.current, e.selection.positionLineNumber);
-          if (idx >= 0 && idx !== activeHunkRef.current) {
-            activeHunkRef.current = idx;
-            setActiveHunk(idx);
-          }
-        }
       }),
     );
 
@@ -974,23 +472,8 @@ export default function EditorView(props: EditorTabProps) {
         diskModelRef.current.dispose();
         diskModelRef.current = null;
       }
-      hunksRef.current = [];
     };
-  }, [isReady, tabKey, wsKey, path, mode, isLarge]);
-
-  // Dispose the review baseline model when leaving review mode or closing/switching the tab.
-  useEffect(() => {
-    const clear = () => {
-      const entry = getEntry(wsKey, path);
-      if (!entry?.baseModel) return;
-      entry.baseModel.dispose();
-      entry.baseModel = null;
-      entry.baseExists = false;
-      entry.baseSha256 = "";
-    };
-    if (!reviewing) clear();
-    return clear;
-  }, [wsKey, path, reviewing]);
+  }, [isReady, tabKey, wsKey, path, showConflict, isLarge]);
 
   // Update live editor options without recreating the editor.
   useEffect(() => {
@@ -1003,22 +486,7 @@ export default function EditorView(props: EditorTabProps) {
       minimap: { enabled: editorMinimap },
       stickyScroll: { enabled: editorStickyScroll, defaultModel: "outlineModel" },
     });
-  }, [codeFontSize, codeFontFamily, codeWrap, editorMinimap, editorStickyScroll, isLarge, isReady, mode]);
-
-  // Reveal the first hunk when following or jumping to a file without a specific line.
-  useEffect(() => {
-    const next = revealHunkNonce ?? 0;
-    if (next <= lastRevealNonceRef.current) return;
-    lastRevealNonceRef.current = next;
-    pendingRevealHunkRef.current = true;
-    const changes = hunksRef.current;
-    const editor = diffEditorRef.current?.getModifiedEditor();
-    const model = editor?.getModel();
-    if (isReady && mode === "review" && line === undefined && editor && model && changes.length > 0) {
-      pendingRevealHunkRef.current = false;
-      editor.revealLineInCenter(hunkStartLine(changes[0]!, model.getLineCount()));
-    }
-  }, [isReady, mode, line, revealHunkNonce]);
+  }, [codeFontSize, codeFontFamily, codeWrap, editorMinimap, editorStickyScroll, isLarge, isReady, showConflict]);
 
   // Reveal requested line whenever line or lineNonce changes.
   useEffect(() => {
@@ -1029,7 +497,7 @@ export default function EditorView(props: EditorTabProps) {
     const clamped = Math.max(1, Math.min(line, model.getLineCount()));
     editor.setPosition({ lineNumber: clamped, column: 1 });
     editor.revealLineInCenter(clamped);
-  }, [isReady, mode, line, lineNonce]);
+  }, [isReady, showConflict, line, lineNonce]);
 
   if (load.key !== tabKey || load.status === "loading") {
     return (
@@ -1095,44 +563,6 @@ export default function EditorView(props: EditorTabProps) {
             添加到对话
             <span className="text-[10px] text-muted-foreground">{MOD_L}</span>
           </button>
-        )}
-        {rejectMenu && (
-          <div
-            role="menu"
-            aria-label="拒绝选项"
-            onPointerDown={(e) => e.stopPropagation()}
-            onMouseDown={(e) => e.preventDefault()}
-            style={{ top: rejectMenu.top, left: rejectMenu.left }}
-            className="absolute z-30 min-w-36 rounded-lg border border-border-line bg-popover p-1 text-xs shadow-panel"
-          >
-            <button
-              type="button"
-              role="menuitem"
-              disabled={busy}
-              onClick={() => {
-                const target = rejectMenu.change;
-                setRejectMenu(null);
-                void rejectSingleHunk(target, true);
-              }}
-              className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-left font-medium text-foreground transition-colors hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
-            >
-              <MessageSquareQuoteIcon className="size-3.5 text-diff-deletion-foreground" />
-              拒绝并说明原因
-            </button>
-          </div>
-        )}
-        {isReviewMode && (
-          <ReviewBar
-            activeIndex={activeHunk}
-            hunkCount={hunkCount}
-            busy={busy}
-            onPrev={() => jumpToHunk(activeHunkRef.current - 1)}
-            onNext={() => jumpToHunk(activeHunkRef.current + 1)}
-            onRejectAll={() => void rejectAllHunks()}
-            onAcceptAll={() => void acceptAllHunks()}
-            hasNextFile={hasNextReviewFile}
-            onNextFile={onNextReviewFile}
-          />
         )}
       </div>
     </div>

@@ -81,10 +81,11 @@ var (
 )
 
 type fakeThread struct {
-	id       string
-	cwd      string
-	settings map[string]any
-	turns    int
+	id          string
+	cwd         string
+	settings    map[string]any
+	turns       int
+	asyncTurnID string
 	// turnIDs are the thread's turns, oldest first, less those reverted.
 	turnIDs []string
 }
@@ -215,9 +216,38 @@ func handle(m message) {
 		respond(m.ID, map[string]any{})
 		notify("thread/settings/updated", map[string]any{"threadId": ft.id, "threadSettings": ft.settings})
 	case "turn/start":
-		t := threadOf(params).newTurn()
+		ft := threadOf(params)
+		t := ft.newTurn()
 		respond(m.ID, map[string]any{"turn": t.object("inProgress")})
-		go t.run(inputText(params["input"].([]any)))
+		text := inputText(params["input"].([]any))
+		if text == "ask async" {
+			ft.asyncTurnID = t.id
+			t.notify("turn/started", map[string]any{"turn": t.object("inProgress")})
+			item := map[string]any{
+				"type": "agentMessage", "id": "call_questions", "delivery": "async", "phase": "final_answer",
+				"text": "选哪种颜色？\n- 红\n- 蓝\n\n名字？",
+				"questions": []any{
+					map[string]any{"title": "选哪种颜色？", "options": []string{"红", "蓝"}},
+					map[string]any{"title": "名字？", "options": nil},
+				},
+			}
+			t.item("item/started", item)
+			t.item("item/completed", item)
+			t.item("item/completed", map[string]any{"type": "webSearch", "id": "search", "query": "colors"})
+			return
+		}
+		go t.run(text)
+	case "turn/steer":
+		ft := threadOf(params)
+		if ft.asyncTurnID == "" || params["expectedTurnId"] != ft.asyncTurnID {
+			emit(map[string]any{"id": m.ID, "error": map[string]any{"code": -32600, "message": "wrong turn"}})
+			return
+		}
+		t := turn{threadID: ft.id, id: ft.asyncTurnID}
+		ft.asyncTurnID = ""
+		respond(m.ID, map[string]any{"turnId": t.id})
+		t.item("item/completed", map[string]any{"type": "plan", "id": t.id + "-plan", "text": "按所选颜色设计"})
+		t.notify("turn/completed", map[string]any{"turn": t.object("completed")})
 	case "thread/compact/start":
 		respond(m.ID, map[string]any{})
 		go threadOf(params).newTurn().compact()
@@ -507,7 +537,9 @@ func (t turn) run(text string) {
 		})
 		reply = "你的回答：" + string(result)
 	}
-	if strings.Contains(text, "agent") {
+	if text == "agent v2" {
+		t.subAgentActivity()
+	} else if strings.Contains(text, "agent") {
 		t.spawnAgent()
 	}
 	if strings.Contains(text, "bg") {
@@ -564,6 +596,27 @@ func (t turn) review(target map[string]any) {
 	t.item("item/started", exited)
 	t.item("item/completed", exited)
 	t.notify("turn/completed", map[string]any{"turn": t.object("completed")})
+}
+
+// Codex 0.177 reports each activity on the parent independently of the
+// child's own event stream. The parent's completion can win the race.
+func (t turn) subAgentActivity() {
+	sub := turn{id: t.id + "-child", threadID: "agent-v2"}
+	activity := func(id, kind string) {
+		item := map[string]any{
+			"type": "subAgentActivity", "id": id, "kind": kind,
+			"agentThreadId": sub.threadID, "agentPath": "/root/audit",
+		}
+		t.item("item/started", item)
+		t.item("item/completed", item)
+	}
+	activity(t.id+"-spawn", "started")
+	sub.notify("turn/started", map[string]any{"turn": sub.object("inProgress")})
+	activity("subagent-completed-"+sub.id, "completed")
+	sub.item("item/completed", map[string]any{
+		"type": "agentMessage", "id": "reply", "phase": "final_answer", "text": "Audit done",
+	})
+	sub.notify("turn/completed", map[string]any{"turn": sub.object("completed")})
 }
 
 // spawnAgent spawns a subagent, whose thread runs one turn, then waits for

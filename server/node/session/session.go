@@ -100,6 +100,7 @@ type Session struct {
 	mgr      *Manager
 	id       string
 	agent    string
+	sideHost string // immutable creation-time owner for manager lookups
 	running  atomic.Bool
 	cmds     chan command
 	quit     chan struct{}
@@ -123,6 +124,9 @@ type Session struct {
 	// in use: both are nil while the session sleeps, see wake and sleep.
 	items []*nodev1.Item
 	index map[string]int
+	// Older nodes skipped Codex's subAgentActivity items. Read the native
+	// record lazily, only for sessions that already have a thread on disk.
+	codexSubagents func() []*nodev1.Item
 	// unsaved are the items streamed into since they were stored.
 	unsaved map[string]bool
 	// idle fires once the session was left alone for timelineIdle.
@@ -173,6 +177,7 @@ func newSession(m *Manager, data *nodev1.Session, handle, pendingContext string,
 		mgr:            m,
 		id:             idOf(data.Name),
 		agent:          data.Agent,
+		sideHost:       data.SideSessionOf,
 		cmds:           make(chan command),
 		quit:           make(chan struct{}),
 		stopped:        make(chan struct{}),
@@ -185,6 +190,9 @@ func newSession(m *Manager, data *nodev1.Session, handle, pendingContext string,
 		sessionAllows:  make(map[string]bool),
 	}
 	s.running.Store(data.State == nodev1.SessionState_SESSION_STATE_RUNNING)
+	if data.Agent == "codex" && handle != "" {
+		s.codexSubagents = sync.OnceValue(func() []*nodev1.Item { return readCodexSubagents(handle) })
+	}
 	for _, t := range tasks {
 		s.tasks[taskID(t.Name)] = t
 	}
@@ -593,6 +601,16 @@ func (s *Session) GetView(ctx context.Context, lastTurns int, briefTools bool) (
 		}
 		return nil
 	})
+	if err == nil && s.codexSubagents != nil && len(view.Items) > 0 {
+		view.Items = mergeCodexSubagents(view.Items, s.codexSubagents())
+	}
+	// Old timelines stored OpenCode echoes as text. Normalize the returned
+	// copies for both sleeping tail views and full views without rewriting history.
+	if err == nil && s.agent == "opencode" {
+		for i, it := range view.Items {
+			openCodeResult(it, view.Items[:i])
+		}
+	}
 	return view, err
 }
 
@@ -2365,6 +2383,10 @@ func (s *Session) upsert(it *nodev1.Item) {
 			}
 		}
 		it.Turn, it.CreateTime = turn, timestamppb.New(s.mgr.now())
+		i = len(s.items)
+	}
+	if s.agent == "opencode" && openCodeResult(it, s.items[:i]) {
+		capToolItem(it)
 	}
 	brief, abbreviated := abbreviateItem(it)
 	if exists {
@@ -2479,9 +2501,17 @@ func (s *Session) flushStreamed() {
 	}
 	for _, st := range s.streamed {
 		s.unsaved[st.item] = true
-		switch body := s.items[s.index[st.item]].Body.(type) {
+		i := s.index[st.item]
+		it := s.items[i]
+		switch body := it.Body.(type) {
 		case *nodev1.Item_Text:
 			body.Text.Text += st.text
+			// The marker may span deltas. Publish the type change before
+			// subsequent deltas start appending to tool output.
+			if s.agent == "opencode" && openCodeResult(it, s.items[:i]) {
+				s.upsert(it)
+				continue
+			}
 		case *nodev1.Item_Reasoning:
 			body.Reasoning.Text += st.text
 		case *nodev1.Item_Tool:

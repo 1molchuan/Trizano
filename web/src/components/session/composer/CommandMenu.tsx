@@ -113,7 +113,7 @@ function useDelegateOptions(source: MenuSource | undefined, trigger: Trigger | n
       const n = nodes[nid];
       if (!n) continue;
       for (const s of Object.values(n.sessions)) {
-        if (s.archiveTime !== undefined) continue;
+        if (s.archiveTime || s.sideSessionOf) continue;
         if (query && !`${s.title} ${s.agent} ${n.node.title}`.toLowerCase().includes(query)) continue;
         options.push({
           key: `session:${nid}/${s.name}`,

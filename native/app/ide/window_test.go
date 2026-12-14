@@ -442,12 +442,17 @@ func TestReviewView(t *testing.T) {
 	if got := r.ps.Files(trizanoWs).Active; got != "src/server.go" {
 		t.Fatalf("open %q", got)
 	}
-	r.click("全部拒绝")
-	r.has("拒绝全部 2 个文件的待审阅改动？", true)
+	r.click("目录审阅操作")
+	r.click("还原全部 2 个文件")
+	r.has("还原全部 2 个文件？", true)
 	r.click("取消")
-	r.has("拒绝全部 2 个文件的待审阅改动？", false)
-	r.click("全部接受")
+	r.has("还原全部 2 个文件？", false)
+	r.click("目录审阅操作")
+	r.click("保留全部 2 个文件")
 	r.has("没有待审阅的改动。智能体改了文件后会列在这里。", true)
+	r.has("审阅完成", true)
+	r.click("撤销上次")
+	r.has("本文件剩余 4 处", true)
 }
 
 func TestReviewHeadDrift(t *testing.T) {
@@ -547,7 +552,11 @@ func TestFollowAgent(t *testing.T) {
 		r.m.Timeline(key).Items.Set(append(append([]*state.Item(nil), items...), state.NewItem(it)))
 		r.settle()
 	}
-	// What it changed before is not followed; what it changes now is.
+	change("t-inactive", "src/feature.go")
+	if got := r.ps.Files(trizanoWs).Active; got != "" {
+		t.Fatalf("followed without opting in to %q", got)
+	}
+	r.click("跟随")
 	change("t-a", "src/server.go")
 	if got := r.ps.Files(trizanoWs).Active; got != "src/server.go" {
 		t.Fatalf("followed to %q", got)

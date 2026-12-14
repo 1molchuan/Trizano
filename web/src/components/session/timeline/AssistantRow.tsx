@@ -28,7 +28,7 @@ export function AssistantRow({
   highlighted?: boolean;
   time: Timestamp | undefined;
 }) {
-  const { onOpenFile, onRunCommand, resolveMediaUrl, onOpenSubagent, onFork } = useTimelineCtx();
+  const { onOpenFile, onRunCommand, resolveMediaUrl, onOpenSubagent, onFork, onQuoteToMain } = useTimelineCtx();
   return (
     <div
       tabIndex={-1}
@@ -62,6 +62,9 @@ export function AssistantRow({
             >
               <GitForkIcon className="size-3" />
             </Button>
+          )}
+          {onQuoteToMain && itemId && (
+            <Button variant="ghost" size="xs" onClick={() => onQuoteToMain(itemId, text)}>引用到主会话</Button>
           )}
           <RelativeTime time={time} className="ms-0.5" />
         </div>

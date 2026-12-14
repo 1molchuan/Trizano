@@ -3,10 +3,10 @@
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
 
-import type { AgentModel, AgentOption } from "@trizano/proto/node/v1/agent";
+import type { Agent, AgentModel, AgentOption } from "@trizano/proto/node/v1/agent";
 
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
-import { choiceTitle, isBoolean, shortModelTitle, valueOf, type OptionLayout, type OptionValues } from "~/lib/agentOptions";
+import { choiceTitle, isBoolean, modelOf, shortModelTitle, valueOf, type OptionLayout, type OptionValues } from "~/lib/agentOptions";
 import { cn } from "~/lib/utils";
 
 import { Hint } from "~/components/ui/hint";
@@ -36,17 +36,21 @@ export function focusColumn(column: HTMLElement | null) {
  * select options as one row each that opens the choices beside the column.
  */
 export function EffortColumn({
+  agent,
   model,
   layout,
   values,
   onChange,
 }: {
+  agent: Agent;
   model: AgentModel | undefined;
   layout: OptionLayout;
   values: OptionValues;
   onChange: (id: string, value: string) => void;
 }) {
   const { reasoning, menus } = layout;
+  // The catalog names a specific successor, not the newest release of a family.
+  const successor = model?.upgrade && model.upgrade !== model.id ? modelOf(agent, model.upgrade) : undefined;
   return (
     <>
       <div className="shrink-0 px-3">
@@ -72,6 +76,11 @@ export function EffortColumn({
           </div>
         )}
       </div>
+      {successor && !successor.hidden && !agent.unavailableReason && (
+        <p className="mx-3 shrink-0 border-border border-t py-2 text-muted-foreground text-xs break-words">
+          建议改用 <span className="text-foreground">{shortModelTitle(successor)}</span>
+        </p>
+      )}
     </>
   );
 }
@@ -96,7 +105,7 @@ function Levels({ option, value, onPick }: { option: AgentOption; value: string;
             className={ROW}
             onClick={() => onPick(c.id)}
           >
-            <span className="min-w-0 flex-1 truncate">{c.title}</span>
+            <span className="min-w-0 flex-1 truncate">{c.title || c.id}</span>
             {c.id === option.defaultValue && c.id !== value && <span className="text-muted-foreground/70 text-xs">默认</span>}
             {c.id === value && <CheckIcon className="size-3.5 shrink-0" />}
           </button>
@@ -139,7 +148,7 @@ function OptionMenuRow({ option, value, onPick }: { option: AgentOption; value: 
             <MenuRadioItem key={c.id} value={c.id} closeOnClick>
               <span className="flex items-center gap-3">
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">{c.title}</span>
+                  <span className="truncate">{c.title || c.id}</span>
                   {c.description && <span className="line-clamp-2 text-muted-foreground text-xs">{c.description}</span>}
                 </span>
                 {c.id === option.defaultValue && <span className="text-muted-foreground/70 text-xs">默认</span>}

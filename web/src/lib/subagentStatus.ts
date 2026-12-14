@@ -7,7 +7,7 @@ import { SessionState, TaskState, type Session, type Task } from "@trizano/proto
 
 import { entryLabel } from "./workLog";
 
-/** "gone": the delegated child session is not among the sessions the client knows. */
+/** "gone": the client no longer has the child session or the native task and its tool. */
 export type SubagentState = "running" | "completed" | "stopped" | "failed" | "gone";
 
 const ENDED: Record<Exclude<SubagentState, "running">, string> = {
@@ -18,7 +18,7 @@ const ENDED: Record<Exclude<SubagentState, "running">, string> = {
 };
 
 /** A native subagent's state: its Task's when the agent reports tasks, else its spawning call's. */
-export function nativeSubagentState(call: ToolCall, task: Task | undefined): SubagentState {
+export function nativeSubagentState(call: ToolCall | undefined, task: Task | undefined): SubagentState {
   if (task) {
     switch (task.state) {
       case TaskState.RUNNING:
@@ -31,6 +31,7 @@ export function nativeSubagentState(call: ToolCall, task: Task | undefined): Sub
         return "completed";
     }
   }
+  if (!call) return "gone";
   switch (call.status) {
     case ToolStatus.RUNNING:
       return "running";

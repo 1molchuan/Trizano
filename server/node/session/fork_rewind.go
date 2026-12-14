@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect/v2"
@@ -38,15 +39,15 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 		nativeForked  string
 		claudeForkSrc bool
 		forker        driver.Forker
+		srcPending    string
 	)
 	if err := src.do(ctx, func() error {
 		if src.data.Agent == DiscussionAgentID {
 			return connect.NewError(connect.CodeFailedPrecondition, "讨论室不支持分叉")
 		}
-		if src.data.State == nodev1.SessionState_SESSION_STATE_RUNNING {
-			return connect.NewError(connect.CodeFailedPrecondition, "会话正在运行中，请等待本轮结束后再分叉")
-		}
+		running := src.data.State == nodev1.SessionState_SESSION_STATE_RUNNING
 		srcData = proto.Clone(src.data).(*nodev1.Session)
+		srcPending = src.pendingContext
 		srcHandle = cmp.Or(src.handle, src.forkFrom)
 		// The fork copies the stored rows, so what an interrupted turn left
 		// streamed in memory goes to the store first.
@@ -54,7 +55,21 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 		turns := ExtractTurns(src.items)
 		totalTurns = len(turns)
 		cutoff := int(req.CutoffTurn)
-		if cutoff <= 0 || cutoff > totalTurns {
+		// A live driver would fork its in-progress turn. Use a fixed history
+		// snapshot and handoff instead, even between turns in a queue.
+		if running {
+			if cutoff == 0 {
+				for i := len(turns) - 1; i >= 0; i-- {
+					if turns[i].Outcome == nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED {
+						cutoff = i + 1
+						break
+					}
+				}
+			}
+			if cutoff <= 0 || cutoff > totalTurns || turns[cutoff-1].Outcome != nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED {
+				return connect.NewError(connect.CodeFailedPrecondition, "只能从已完成的轮次分叉，请先独立提问或等待本轮结束")
+			}
+		} else if cutoff <= 0 || cutoff > totalTurns {
 			cutoff = totalTurns
 		}
 		actualCutoff = cutoff
@@ -64,18 +79,21 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 			allowedTurns[turns[i].TurnID] = true
 		}
 		for _, it := range src.items {
+			if running && !allowedTurns[cmp.Or(it.Turn, it.Id)] {
+				continue
+			}
 			if cutoff == totalTurns || it.Turn == "" || allowedTurns[it.Turn] {
 				clonedItems = append(clonedItems, proto.Clone(it).(*nodev1.Item))
 			}
 		}
-		if cutoff < totalTurns {
+		if running || cutoff < totalTurns {
 			copyIDs = make([]string, len(clonedItems))
 			for i, it := range clonedItems {
 				copyIDs[i] = it.Id
 			}
 		}
 
-		atLatest := cutoff == totalTurns
+		atLatest := !running && cutoff == totalTurns
 		if atLatest && src.conn != nil {
 			if f, ok := src.conn.(driver.Forker); ok {
 				forker = f
@@ -97,7 +115,7 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 		}
 	}
 
-	var pendingCtx string
+	pendingCtx := srcPending
 	var forkHandle, forkFrom string
 	switch {
 	case nativeForked != "":
@@ -121,7 +139,7 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 			Items:         clonedItems,
 		})
 		if berr == nil {
-			pendingCtx = ctxText
+			pendingCtx = strings.TrimSpace(srcPending + "\n\n" + ctxText)
 		}
 	}
 
@@ -146,6 +164,7 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 		Agent:          srcData.Agent,
 		Model:          srcData.Model,
 		Mode:           srcData.Mode,
+		ReadOnly:       srcData.ReadOnly,
 		Title:          title,
 		State:          nodev1.SessionState_SESSION_STATE_IDLE,
 		Rev:            uint64(len(clonedItems)),
@@ -157,6 +176,7 @@ func (m *Manager) Fork(ctx context.Context, req *nodev1.ForkSessionRequest) (*no
 		WorktreeBranch: srcData.WorktreeBranch,
 		ForkedFrom:     srcData.Name,
 		ForkedAtTurn:   int32(actualCutoff),
+		KnowledgePins:  slices.Clone(srcData.KnowledgePins),
 	}
 
 	if err := m.store.PutSession(newID, newData, forkHandle); err != nil {

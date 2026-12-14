@@ -291,6 +291,7 @@ func TestPeekCodexRollout(t *testing.T) {
 	ws := t.TempDir()
 	lines := []string{
 		`{"type":"session_meta","payload":{"id":"c1","cwd":` + jsonQuote(ws) + `}}`,
+		`{"type":"session_meta","payload":{"id":"forked-from","cwd":"/parent"}}`,
 		`{"type":"event_msg","payload":{"type":"user_message","message":"加索引"}}`,
 		`{"type":"response_item","payload":{"type":"function_call_output","call_id":"x","output":"{\"role\":\"user\"}"}}`,
 		`{"type":"event_msg","payload":{"type":"agent_message","message":"好了"}}`,

@@ -89,7 +89,10 @@ func (m *Manager) ImportNative(ctx context.Context, req *nodev1.ImportNativeSess
 	if err != nil {
 		return nil, 0, err
 	}
-	for _, it := range items {
+	for i, it := range items {
+		if agent == "opencode" {
+			openCodeResult(it, items[:i])
+		}
 		capToolItem(it)
 	}
 	if title == "" {
@@ -628,6 +631,11 @@ func peekCodexJSONL(path string) nativePeek {
 		}
 		switch rec.Type {
 		case "session_meta":
+			// A forked subagent can embed the parent's session_meta later
+			// in its rollout. Only the first header identifies this file.
+			if out.nativeID != "" {
+				return true
+			}
 			var p struct {
 				ID  string `json:"id"`
 				Cwd string `json:"cwd"`

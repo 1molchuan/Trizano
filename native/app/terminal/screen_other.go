@@ -77,6 +77,18 @@ func (l look) theme() *terminal.Theme {
 	}
 }
 
+// MyGo starts its reader inside terminal.New. A snapshot can already be
+// waiting by then, and finishing it needs the new terminal's input queue.
+type desktopConn struct {
+	*term.Conn
+	mounted chan struct{}
+}
+
+func (c *desktopConn) Read(p []byte) (int, error) {
+	<-c.mounted
+	return c.Conn.Read(p)
+}
+
 // mount shows the terminal with MyGo's terminal (libghostty-vt).
 func mount(conn *term.Conn, sc *Screen, p screenProps) (emulator, error) {
 	c := ui.Current()
@@ -86,8 +98,9 @@ func mount(conn *term.Conn, sc *Screen, p screenProps) (emulator, error) {
 	}
 	first := ui.Untrack(lookOf)
 	r := ui.Untrack(func() remade { return remakeOf(set) })
+	reader := &desktopConn{Conn: conn, mounted: make(chan struct{})}
 	t, err := terminal.New(terminal.Options{
-		Conn: conn, NoExitMessage: true,
+		Conn: reader, NoExitMessage: true,
 		Font: first.font(), Theme: first.theme(), DarkTheme: first.theme(),
 		Cursor: cursors[r.cursor], NoBlink: !r.blink, Scrollback: int(r.scrollback) * bytesPerRow,
 		// The frame around the view pads the grid, as the web's host does.
@@ -118,9 +131,11 @@ func mount(conn *term.Conn, sc *Screen, p screenProps) (emulator, error) {
 		},
 	})
 	if err != nil {
+		conn.Close()
 		return nil, err
 	}
 	conn.Term = t
+	close(reader.mounted)
 	ui.OnCleanup(func() { t.Close() })
 	// The view takes files dropped on it: its screen stays with MyGo's
 	// drop handlers unless told.

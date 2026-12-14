@@ -12,7 +12,7 @@ import { Segmented, SegmentedItem } from "~/components/ui/segmented";
 import { Spinner } from "~/components/ui/spinner";
 import { useCommand } from "~/lib/keybindings";
 import { cn } from "~/lib/utils";
-import { usePaneFocused } from "~/state/split";
+import { useChatFocused } from "~/components/session/chatFocus";
 
 const levelIcons: Record<ModeLevel, LucideIcon> = {
   [ModeLevel.UNSPECIFIED]: ShieldIcon,
@@ -48,7 +48,7 @@ export function ModeMenu({
   const [preview, setPreview] = useState<string>();
   const currentRef = useRef<HTMLButtonElement>(null);
   // Through the shortcut table: it leaves terminals and IME composition alone, and one menu answers it.
-  useCommand("composer.mode", () => setOpen((o) => !o), usePaneFocused(paneId) && agent.modes.length > 0);
+  useCommand("composer.mode", () => setOpen((o) => !o), useChatFocused(paneId) && agent.modes.length > 0);
 
   if (agent.modes.length === 0) return null;
   const modes = agent.modes.toSorted((a, b) => a.level - b.level);

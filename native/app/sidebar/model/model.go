@@ -250,9 +250,10 @@ func ms(t *timestamppb.Timestamp) int64 {
 	return t.GetSeconds()*1000 + int64(math.Round(float64(t.GetNanos())/1e6))
 }
 
-// Listed says a session is not archived: archived sessions are kept but out
-// of the lists.
-func Listed(info *nodev1.Session) bool { return info.GetArchiveTime() == nil }
+// Side conversations belong to their host's history, including in archive view.
+func Listed(info *nodev1.Session) bool {
+	return info.GetSideSessionOf() == "" && info.GetArchiveTime() == nil
+}
 
 func timeOf(info *nodev1.Session, sort settings.SessionSort) int64 {
 	if sort == settings.SortPrompt {
@@ -603,7 +604,7 @@ func Build(in Input) Model {
 	}
 
 	passes := func(p Placed) bool {
-		if !view.ShowArchived && !Listed(p.Info) {
+		if p.Info.GetSideSessionOf() != "" || !view.ShowArchived && p.Info.GetArchiveTime() != nil {
 			return false
 		}
 		if slices.Contains(hiddenAgents, p.Info.GetAgent()) {

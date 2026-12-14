@@ -36,6 +36,8 @@ Every Session renders its history Turn by Turn:
 The composer at the bottom supports:
 
 - **Quick inputs**: Type `/` to list agent slash commands and skills, `@` to reference workspace files or Discussion Room participants, or `#` to delegate to an agent or reference a Session (it shows in the composer as the agent's icon and a colored name). Paste or upload images and file attachments directly. Use the bottom-left controls to switch models (`⌘/Ctrl+Shift+M`), cycle permission modes (`⌘/Ctrl+Shift+A`), or toggle plan mode.
+- Select **Refresh models** (「刷新模型」) beside the model search box to have the current Node probe its agents and models again. You can keep using the cached list during the refresh. On Android, the same action appears beside 「AI 智能体」 in a new Session and under 「模型与参数」 in the Session menu.
+- When the Codex catalog offers **Persistent** for GPT-6.3 Astra, choose it under reasoning effort (「思考力度」) to let Codex work through a multi-stage task. Select a regular effort such as Medium to exit. Persistent mode can use more of your allowance.
 - **Queuing**: While a Turn is running, the composer prompts **Continue typing (Enter to queue, Alt+Enter to steer immediately)** (「继续输入（回车排队，Alt+Enter 立即插话）」). Press `Enter` to add your message to the **Queued** (「排队中」) list above the composer; queued items send sequentially once the current Turn finishes. You can edit, remove, or click **Steer now** (「立即插话」) on any queued item.
 - **Mid-turn steering**: If an agent starts drifting or needs extra constraints, press `Alt+Enter` or click **Steer** (「插话」). Drivers with native steering (Claude Code, Codex, and Discussion Rooms) inject your instruction directly into the running Turn without aborting it; other drivers automatically cancel the current Turn and re-send immediately.
 - **Stopping a Turn**: Press `Esc` while focused in the composer to stop immediately; when focus is elsewhere, press `Esc` twice within 1.5 seconds.
@@ -57,6 +59,7 @@ You can open a real interactive shell on any remote Node at any time:
 - **Three ways to open**: From a Workspace menu in the sidebar, the **Terminal** (「终端」) button in the **New Session** (「新会话」) header, or the **Terminal** (「终端」) pane in the right workbench (`` Ctrl+` `` to toggle, `` Ctrl+Shift+` `` for a new terminal). The first two open standalone terminals, listed under their Workspace in the sidebar; terminals opened in the right pane or the IDE's bottom panel stay in that pane and are left out of the sidebar.
 - **tmux persistence**: If `tmux` is installed on the Node host, Trizano places terminals inside a dedicated Node tmux session. Long builds, log tails, and interactive programs survive browser disconnects and automatic Node upgrades and reattach automatically. (Without `tmux`, terminals exit when the Node daemon restarts.)
 - **Native agent CLI**: To drop into an agent's own TUI, select **Open native CLI in terminal** (「在终端打开原版 CLI」) from the Session header menu or sidebar context menu. The Node opens a new terminal running that agent's interactive command.
+- Select **Upload image** (「上传图片」) in the terminal toolbar, paste an image, or drop one onto the terminal. Trizano uploads the image to the current Node's temporary attachment directory and inserts its path at the prompt. Add any instructions and press Enter to submit. The Node cleans up these images at startup once they are over a day old.
 
 ---
 
@@ -70,13 +73,17 @@ On wide viewports, the top-right header includes the workbench toggle (`⌘/Ctrl
 | **Terminal** (「终端」) | `` Ctrl+` `` | Remote Node shells and native CLIs (stays alive when switching tabs) |
 | **Git** (「Git」) | `⌘/Ctrl+Shift+G` | Diffs, staging, commits/pushes, Worktrees, and commit graph |
 | **Files** (「文件」) | `⌘/Ctrl+Shift+E` | Browse directory tree, edit files inline, and save (`⌘/Ctrl+S`) |
-| **Side Chat** (「侧栏对话」) | `⌘/Ctrl+Shift+K` | Quick side questions or forking a follow-up from current context |
+| **Side Chat** (「侧栏对话」) | `⌘/Ctrl+Shift+K` | Ask follow-up questions using a snapshot of the main conversation |
 | **Services** (「服务」) | `⌘/Ctrl+Shift+V` | Auto-discovered dev server ports on the Node; open or stop in one click |
 | **Browser** (「浏览器」) | `⌘/Ctrl+Alt+W` | Preview dev pages and capture visual annotations (stays alive across tab switches) |
 
+Find side chats in the history menu on the right of their main conversation. The first send captures a snapshot, including the visible part of a reply in progress. Snapshots use up to 16,000 bytes and prioritize recent turns. Click **快照 · 第 N 轮** to see what was included. Follow-ups use the same snapshot. Click **+** for a fresh snapshot or clear **带上主会话快照** to ask independently.
+
+A side chat inherits the workspace, worktree, model settings, read-only policy, and attached notes and plans. Selected excerpts accompany the question. You can quote answers back into the main conversation. Deleting the main conversation moves its side chats to the archive.
+
 ### Files, Git Diff, and Worktrees
 
-- **File browsing and editing**: Press `⌘/Ctrl+P` to fuzzy-jump to any Workspace file. In a Session's **Files** (「文件」) pane, files open in a lightweight read-only preview by default—click **Edit** (「编辑」) in the tab bar to switch to the built-in editor (files under review or with unsaved edits open directly in the editor), while IDE mode opens directly for editing. The built-in editor supports syntax highlighting, saving (`⌘/Ctrl+S`), and quoting selected lines into the composer. Markdown files open rendered by default with a tab-bar toggle (and **Toggle Markdown Preview** / 「切换 Markdown 预览」 in the command palette) to switch between preview and source; PDF files preview inline via the browser's built-in viewer and `.docx` files render inline directly (falling back to opening with the local default app on desktop or downloading on web). Text files larger than 1 MiB open in a read-only streaming viewer (fetching 256 KiB ranges on demand, with start/end/percentage jumps and live tailing at EOF) in both the file preview and IDE. In the desktop app, file menus also offer **Open with default app** (「用本机默认程序打开」), **Reveal in folder** (「在本机文件夹中显示」), and **Open with…** (「打开方式…」, Windows only); files on remote nodes open from a local temporary copy.
+- **File browsing and editing**: Press `⌘/Ctrl+P` to fuzzy-jump to any Workspace file. In a Session's **Files** (「文件」) pane, files open in a lightweight read-only preview by default—click **Edit** (「编辑」) in the tab bar to switch to the built-in editor (files with unsaved edits open directly in the editor), while IDE mode opens directly for editing. The built-in editor supports syntax highlighting, saving (`⌘/Ctrl+S`), and quoting selected lines into the composer. Markdown files open rendered by default with a tab-bar toggle (and **Toggle Markdown Preview** / 「切换 Markdown 预览」 in the command palette) to switch between preview and source; PDF files preview inline via the browser's built-in viewer and `.docx` files render inline directly (falling back to opening with the local default app on desktop or downloading on web). Text files larger than 1 MiB open in a read-only streaming viewer (fetching 256 KiB ranges on demand, with start/end/percentage jumps and live tailing at EOF) in both the file preview and IDE. In the desktop app, file menus also offer **Open with default app** (「用本机默认程序打开」), **Reveal in folder** (「在本机文件夹中显示」), and **Open with…** (「打开方式…」, Windows only); files on remote nodes open from a local temporary copy.
 - **Web addresses open as links**: Web addresses in inline code (such as `127.0.0.1:47994`, `localhost:5733`, or `github.com/...`) open as URLs instead of file references. Loopback addresses point at the node, so in a session they open in the built-in browser pane; in the desktop IDE window the port is forwarded first and the page opens in the system browser.
 - **Git pane**: Provides three views—**Changes** (「变更」), **Worktrees** (「Worktrees」), and **Commit Graph** (「提交图」). Under **Changes**, filter by **All uncommitted changes** (「未提交的全部改动」), **Staged** (「已暂存」), **Unstaged** (「未暂存」), **Branch** (「分支」), **Pending review** (「待审阅」), or **Recent commits** (「最近的提交」). Stage or unstage by file or hunk, click **Discard changes in file** (「放弃此文件改动」), write a commit message, and click **Commit** (「提交」) (`⌘/Ctrl+Enter`) and push.
 - **Line-level code annotations**: Click the comment button beside any diff line, type your note, and click **Add annotation** (「加入批注」). Annotations queue above the composer and are sent with file paths and line numbers on your next message.
@@ -84,15 +91,16 @@ On wide viewports, the top-right header includes the workbench toggle (`⌘/Ctrl
 
 ![Git commit graph and Worktree view with agent badges](../assets/shots/git-graph.png)
 
-### Review (Accept / Reject Changes)
+### Editing and reviewing in the IDE
 
-Each Node maintains an independent **review baseline** per Workspace. Every file modification—whether applied by an agent edit tool or produced by a shell script—accumulates into the pending review list so you can inspect everything in one pass.
+Opening source from the file tree, search or a definition shows the full editing context. To compare versions, choose **Review this file** (「审阅此文件」) or select a file under **Pending Review** (「待审阅」). Review compares the directory baseline with saved files. The same directory can contain edits from several sessions and scripts.
 
 ![Review baseline vs. Git staging area](../assets/review-vs-git-en.svg)
 
-- When unreviewed edits exist, an **N files to review** (「N 个文件待审阅」) bar appears above the composer with an expandable file list plus **View** (「查看」), **Reject all** (「全部拒绝」), and **Accept all** (「全部接受」).
-- Opening a file lets you act on each hunk individually: **Accept** (「接受」), **Reject** (「拒绝」), or **Reject with reason** (「拒绝并说明原因」), which reverts the hunk and drops a code reference into the composer so you can tell the agent what to do instead.
-- **Key distinction**: **Accept** only advances the review baseline ("I have inspected and approved this edit") and does **not** touch Git's staging area. **Reject** writes the baseline content back to disk (and deletes newly created files).
+- **One change**. Select a hunk and choose **Keep this change** (「保留此处」) or **Restore this change** (「还原此处」) in the bottom bar. With focus in the review, use `J` / `K` to move forward or back and `Y` / `N` to keep or restore. **Restore with reason** (「还原并说明原因」) also puts a reference in the composer.
+- **One file**. The file header and row menu offer **Keep file** (「保留本文件」) and **Restore file** (「还原本文件」). These resolve the remaining changes and preserve earlier decisions. Review advances to the next pending file. Use the bottom arrows to skip a file. The directory menu shows the file count for batch operations.
+- **Resume editing**. Choose **Edit in source** (「在源码中编辑」) to jump to the code. Save a draft and continue or skip that file. The node carries independent manual edits into the baseline and asks for confirmation before restoring overlapping edits.
+- **Undo**. Keeping updates the review baseline. Restoring writes to disk and can delete newly added files. Git staging is managed in Source Control. **Undo last** (「撤销上次」) returns to the original location. Each directory retains its latest decision until another decision, a node restart or a baseline reset. If the files change again, review them first.
 
 ---
 
@@ -199,7 +207,7 @@ When building web apps on a remote host, you do not need to set up manual SSH po
 
 ## Fork, Edit & Withdraw, and Importing Local Sessions
 
-- **Fork**: Want to test a different approach from an earlier point without losing your current thread? Hover a historical reply and click the fork icon (branching a new Session from Turn N). The original Session stays intact. The **Side Chat** (「侧栏对话」) pane also offers **Fork follow-up from current context** (「基于当前上下文分叉追问」).
+- **Fork**: Want to test a different approach from an earlier point without losing your current thread? Hover a historical reply and click the fork icon (branching a new Session from Turn N). The original Session stays intact.
 - **Edit and withdraw messages**: Hover the first user message of any Turn (or long-press it on Android) and click **Edit** (「编辑」). Its text and attachments return to the bottom composer with an **Editing Turn N message · Cancel** (「正在编辑第 N 轮的消息 · 取消」) banner above it, and all later messages dim in the timeline. Nothing takes effect until you send—sending discards that Turn and everything after it (you can also edit while a Turn is running, in which case sending stops the active Turn first):
   - If the dropped Turns modified files, a dialog lists the affected files with **Revert files** (「回退文件」, default on Enter), **Keep files** (「不回退文件」), and **Cancel** (「取消」).
   - Clearing the text and attachments before sending withdraws the message (asking once to confirm). Editing and resending when only the latest Turn is dropped and no files need reverting runs directly without a dialog.

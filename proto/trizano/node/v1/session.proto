@@ -149,6 +149,9 @@ message Session {
   google.protobuf.Timestamp last_prompt_time = 34;
   // Last delivery transition, with a stable id across queue and steer.
   MessageDelivery delivery = 35;
+  // Host session on this node. Side conversations appear only in its side panel.
+  // When present, handoff is the fixed snapshot taken at creation.
+  string side_session_of = 36;
 }
 
 message MessageDelivery {
@@ -439,6 +442,12 @@ message CreateSessionRequest {
   // Runs the session in this linked work tree of the workspace's repository,
   // a Worktree.path from GitService.ListWorktrees; not with worktree_branch.
   string worktree_path = 17;
+  // Workspace notes and plans attached before the first message is sent.
+  repeated string knowledge_pins = 18;
+  // Create a side conversation within this session's workspace and worktree.
+  string side_session_of = 19;
+  // Start without the host transcript. Only applies to a side conversation.
+  bool skip_side_context = 20;
 }
 
 message CreateSessionResponse {

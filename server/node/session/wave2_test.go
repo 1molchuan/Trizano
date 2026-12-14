@@ -335,3 +335,39 @@ func TestDiscoverSkills(t *testing.T) {
 		t.Fatalf("global skill failed: %+v", skills[1])
 	}
 }
+
+func TestForkDuringActiveTurn(t *testing.T) {
+	drv := &steerFakeDriver{id: "codex", nativeSteer: true}
+	mgr, _ := openWave2Mgr(t, drv)
+	created, err := mgr.Create(t.Context(), &nodev1.CreateSessionRequest{Workspace: "workspaces/w", Agent: "codex", Text: "first q"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, _ := mgr.Get(created.Name)
+	conn := drv.conns[0]
+	conn.events <- driver.Upsert{Item: &nodev1.Item{Id: "a1", Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: "first a"}}}}
+	conn.events <- driver.TurnEnded{}
+	waitUntil(t, func() bool { return sess.snapshot().State == nodev1.SessionState_SESSION_STATE_IDLE })
+
+	if err := sess.Send(t.Context(), "second q", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Fork(t.Context(), &nodev1.ForkSessionRequest{Session: created.Name, CutoffTurn: 2}); err == nil {
+		t.Fatal("forked an unfinished turn")
+	}
+	fork, err := mgr.Fork(t.Context(), &nodev1.ForkSessionRequest{Session: created.Name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, _ := mgr.Get(fork.Name)
+	view, err := child.View(t.Context(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if turns := ExtractTurns(view.Items); len(turns) != 1 || turns[0].AssistantText != "first a" || fork.ForkedAtTurn != 1 {
+		t.Fatalf("fork included the active turn: %+v", turns)
+	}
+	if sess.snapshot().State != nodev1.SessionState_SESSION_STATE_RUNNING {
+		t.Fatal("fork interrupted the parent")
+	}
+}

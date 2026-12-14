@@ -22,7 +22,7 @@ import type { SubagentRef } from "~/lib/subagents";
 import { nativeSubagentState } from "~/lib/subagentStatus";
 import { enterEditDraft, useDraft } from "~/state/drafts";
 import { useOverlay } from "~/state/overlay";
-import { paneFocused } from "~/state/split";
+import { useChatFocused } from "~/components/session/chatFocus";
 import { timelineKey, useAppStore, useNode, useSession, useTasks, useTimeline } from "~/state/store";
 import { loadTimeline, openTimeline } from "~/state/sync";
 import { attempt } from "~/state/toast";
@@ -56,7 +56,8 @@ export function SubagentOverlay({
   onExpand: (nodeId: string, sessionName: string) => void;
   onClose: () => void;
 }) {
-  useOverlay("pane", true, onClose, () => paneFocused(paneId));
+  const focused = useChatFocused(paneId);
+  useOverlay("pane", true, onClose, () => focused);
 
   return (
     <div className="@container/subagent-overlay absolute inset-0 z-[15]">
@@ -239,14 +240,21 @@ function NativeOverlayContent({
   onClose: () => void;
 }) {
   const tasks = useTasks(parentNodeId, parentSession.name);
-  // The overlay opens from the subagent's row, so the parent timeline holds its tool item.
-  const toolItem = parentItems!.find((it) => it.id === toolItemId)!;
-  const { value: call } = toolItem.body as Extract<Item["body"], { case: "tool" }>;
-  const sub = call.detail.case === "subagent" ? call.detail.value : undefined;
-  const task = tasks.find((t) => t.toolItem === toolItemId);
+  // The running-tasks dock can open before the spawning item arrives, or
+  // while that item's turn is outside the loaded tail of the timeline.
+  const toolItem = parentItems?.find((it) => it.id === toolItemId);
+  const call = toolItem?.body.case === "tool" ? toolItem.body.value : undefined;
+  const sub = call?.detail.case === "subagent" ? call.detail.value : undefined;
+  const task = toolItemId ? tasks.find((t) => t.toolItem === toolItemId) : undefined;
   const state = nativeSubagentState(call, task);
   const running = state === "running";
-  const title = call.title;
+  const title = call?.title || task?.title || "子代理";
+  const earlier = useAppStore((s) => s.timelines[timelineKey(parentNodeId, parentSession.name)]?.earlier ?? 0);
+  useEffect(() => {
+    if (toolItemId && !toolItem && earlier > 0) {
+      void attempt("无法加载子代理记录", () => loadTimeline(parentNodeId, parentSession.name, true));
+    }
+  }, [toolItemId, toolItem, earlier, parentNodeId, parentSession.name]);
 
   const syntheticSession = useMemo<Session>(
     () => ({
@@ -262,28 +270,34 @@ function NativeOverlayContent({
   );
 
   // The subagent's run as a conversation of its own: its brief, its steps, then how it ended.
-  const syntheticItems = useMemo<Item[]>(() => {
+  const syntheticItems = useMemo<Item[] | undefined>(() => {
+    if (!call && !task) return undefined;
     const turn = `sub-${toolItemId}`;
-    const start = task?.createTime ?? toolItem.createTime!;
-    const children = parentItems!.filter((it) => it.parentToolId === toolItemId);
-    const out: Item[] = [
-      create(ItemSchema, { id: `sub-prompt-${toolItemId}`, turn, createTime: start, body: { case: "user", value: { text: sub?.prompt ?? "" } } }),
-      ...children.map((child) => ({ ...child, parentToolId: "", turn })),
-    ];
-    if (running) return out;
-    // Agents that stream no child text report the subagent's answer only as the call's output.
+    const start = task?.createTime ?? toolItem?.createTime;
+    const children = parentItems?.filter((it) => it.parentToolId === toolItemId) ?? [];
+    const out: Item[] = [];
+    const brief = sub?.prompt || task?.title;
+    if (brief) {
+      out.push(create(ItemSchema, { id: `sub-prompt-${toolItemId}`, turn, createTime: start, body: { case: "user", value: { text: brief } } }));
+    }
+    for (const child of children) out.push({ ...child, parentToolId: "", turn });
+    if (running && children.length > 0) return out;
+    // Some agents report only task progress until they return their answer.
     const lastText = children.findLast((it) => it.body.case === "text");
-    if (call.output && !(lastText?.body.case === "text" && lastText.body.value.text.trim() === call.output.trim())) {
+    const summary = lastText ? undefined : task?.summary || sub?.progress;
+    const output = running ? summary : call?.output || summary;
+    if (output && !(lastText?.body.case === "text" && lastText.body.value.text.trim() === output.trim())) {
       out.push(
         create(ItemSchema, {
           id: `sub-output-${toolItemId}`,
           turn,
-          createTime: task?.endTime ?? toolItem.createTime,
-          body: { case: "text", value: { text: call.output } },
+          createTime: task?.endTime ?? start,
+          body: { case: "text", value: { text: output } },
         }),
       );
     }
-    const end = task?.endTime ?? out.at(-1)!.createTime!;
+    if (running) return out;
+    const end = task?.endTime ?? out.at(-1)?.createTime;
     out.push(
       create(ItemSchema, {
         id: `sub-end-${toolItemId}`,
@@ -293,7 +307,7 @@ function NativeOverlayContent({
           case: "turnEnd",
           value: {
             outcome: state === "stopped" ? TurnOutcome.INTERRUPTED : state === "failed" ? TurnOutcome.FAILED : TurnOutcome.COMPLETED,
-            duration: durationFromMs(timestampMs(end) - timestampMs(start)),
+            duration: start && end ? durationFromMs(timestampMs(end) - timestampMs(start)) : undefined,
           },
         },
       }),
@@ -303,7 +317,12 @@ function NativeOverlayContent({
 
   return (
     <OverlayFrame title={title} running={running} onClose={onClose}>
-      <Timeline
+      {!syntheticItems ? (
+        <div className="flex flex-1 items-center justify-center text-muted-foreground text-sm">
+          {parentItems ? "暂无子代理记录" : <Spinner />}
+        </div>
+      ) : (
+        <Timeline
           key={toolItemId}
           nodeId={parentNodeId}
           session={syntheticSession}
@@ -320,6 +339,7 @@ function NativeOverlayContent({
           stickyUser={false}
           bottomInset={12}
         />
+      )}
     </OverlayFrame>
   );
 }

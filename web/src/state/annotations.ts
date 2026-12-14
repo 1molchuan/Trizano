@@ -24,6 +24,15 @@ export const annotationsStore = {
       byScope: { ...s.byScope, [scope]: [...(s.byScope[scope] ?? EMPTY), entry] },
     }));
   },
+  quoteFrom(scope: string, source: string, itemId: string, quote: string) {
+    // Forked sessions share item ids with the parent. Keep cross-session
+    // jumps distinct from highlights in the receiving timeline.
+    const id = `ann-${++annSeq}`;
+    const entry = { id, itemId: `quote:${id}`, quote, note: "", source: { scope: source, itemId } };
+    useAnnotationsStore.setState((s) => ({
+      byScope: { ...s.byScope, [scope]: [...(s.byScope[scope] ?? EMPTY), entry] },
+    }));
+  },
   remove(scope: string, id: string) {
     useAnnotationsStore.setState((s) => ({
       byScope: { ...s.byScope, [scope]: (s.byScope[scope] ?? EMPTY).filter((a) => a.id !== id) },

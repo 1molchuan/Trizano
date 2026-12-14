@@ -133,6 +133,19 @@ function orderOf(
 }
 
 describe("sidebar model", () => {
+  it("keeps side chats out of every grouping, including archived and pinned rows", () => {
+    const ws = "workspaces/w";
+    const data = { a: node("a", [ws], [
+      session("host", ws, 1, { state: SessionState.RUNNING }),
+      session("side", ws, 3, { sideSessionOf: "sessions/host", attention: true, pinned: true }),
+      session("archived", ws, 2, { sideSessionOf: "sessions/host", ...archived }),
+    ]) };
+    for (const sidebarGroup of ["machine", "workspace", "time", "status"] as const) {
+      expect(orderOf({ nodes: data, nodeOrder: ["a"], settings: { sidebarGroup }, view: { showArchived: true } })).toEqual(["host"]);
+    }
+    expect(ids(splitCandidates(data, ["a"], new Set()))).toEqual(["host"]);
+  });
+
   it("walks the sidebar top to bottom, each session once", () => {
     expect(orderOf({ nodes, nodeOrder: order })).toEqual(["pin", "ask", "new", "old", "busy", "wait"]);
   });

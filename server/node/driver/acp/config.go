@@ -37,8 +37,10 @@ func parseOffer(modeLevels map[string]nodev1.ModeLevel, config []configOption, l
 		switch {
 		case opt.Type == "select" && (opt.Category == "model" || opt.ID == "model"):
 			o.modelConfig = opt.ID
-			o.catalog.Models = []*nodev1.AgentModel{}
 			for _, c := range choices(opt.Options) {
+				if c.Value == "" {
+					continue
+				}
 				o.catalog.Models = append(o.catalog.Models, &nodev1.AgentModel{Id: c.Value, Title: c.Name, Description: c.Description})
 			}
 			json.Unmarshal(opt.CurrentValue, &o.selection.Model)
@@ -65,12 +67,14 @@ func parseOffer(modeLevels map[string]nodev1.ModeLevel, config []configOption, l
 		}
 		o.selection.Mode = legacyModes.CurrentModeID
 	}
-	if o.modelConfig == "" && legacyModels != nil {
-		o.catalog.Models = []*nodev1.AgentModel{}
+	// An empty selector can be a placeholder while the provider loads.
+	if len(o.catalog.Models) == 0 && legacyModels != nil {
 		for _, m := range legacyModels.AvailableModels {
 			o.catalog.Models = append(o.catalog.Models, &nodev1.AgentModel{Id: m.ModelID, Title: m.Name, Description: m.Description})
 		}
-		o.selection.Model = legacyModels.CurrentModelID
+		if o.selection.Model == "" {
+			o.selection.Model = legacyModels.CurrentModelID
+		}
 	}
 	if m := o.model(o.selection.Model); m != nil {
 		m.Options = modelOptions

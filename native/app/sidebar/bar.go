@@ -236,7 +236,8 @@ func (sb *side) agents() []string {
 	var out []string
 	for _, n := range sb.m.Nodes.Get() {
 		for _, se := range n.Sessions.Get() {
-			if a := se.Info.Get().GetAgent(); !slices.Contains(out, a) {
+			info := se.Info.Get()
+			if a := info.GetAgent(); info.GetSideSessionOf() == "" && !slices.Contains(out, a) {
 				out = append(out, a)
 			}
 		}

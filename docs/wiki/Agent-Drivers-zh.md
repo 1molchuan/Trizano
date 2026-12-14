@@ -80,8 +80,11 @@ Claude 驱动直接启动 `claude` CLI 并通过 stdio 双向通信，复用 Cla
 Codex 驱动拉起 `codex app-server`，经共用包 `server/node/driver/rpc` 在 stdio 上收发不带 `"jsonrpc"` 字段的 JSONL JSON-RPC 消息：
 
 - **会话握手与轮次**：依次调用 `initialize`、通知 `initialized`、读取 `config/read`，再执行 `thread/start` 或 `thread/resume`。发消息走 `turn/start`，插话走 `turn/steer`，中断走 `turn/interrupt`，在线修改设置走 `thread/settings/update`，分叉走 `thread/fork`，消息编辑与撤回走 `thread/revert`。
+- 计划模式下，驱动将 `item/tool/requestUserInput` 和带 `delivery: "async"` 与 `questions` 的助手消息都显示为问答卡片。异步提问期间 Codex 可继续工作。提交时驱动通过 `turn/steer` 把回答发回提问的轮次，跳过或轮次结束后卡片关闭。
+- 速度档位取自当前提供方的 `serviceTiers`，结合 Codex 的功能开关和管理策略筛选。旧版本缺少该字段时读取 `additionalSpeedTiers`。Fast 使用 `priority`，Ultrafast 使用 `ultrafast`。实际处理速度取决于上游服务。
 - **权限模式映射**（`server/node/driver/codex/settings.go`）：提供四种模式：`read-only`（只读沙箱、`untrusted`）、`default`（`workspace-write`、`on-request`）、`auto`（`workspace-write` + `auto_review` 审核员）、`full-access`（`danger-full-access` + 细粒度放行策略，保留 MCP elicitation 提示）。
 - **后台任务**：仅后台 shell 命令声明 `Task.stoppable = true`，可通过 `Tasks` 接口停止和读输出。
+- Codex 内置子代理在父会话的时间线里各有一张卡片。点开可查看子线程上报的步骤和回复。轮次结束后，展开该轮的工作记录可找到卡片。旧节点漏记的卡片可从本机保留的 Codex 记录中恢复任务说明和最终回复。
 - **进程合用**（`server/node/driver/codex/host.go`）：实现 `driver.Sharer`（`Shares() = true`）。`spec.Pool` 非空时按 `(Pool, ReadOnly, 排序后的 Env)` 共用一个 `codex app-server` 宿主进程；每会话身份变量（`TRIZANO_SESSION`、`TRIZANO_SESSION_TOKEN`）连同 `TRIZANO_CLI`、`TRIZANO_SOCKET`、`TRIZANO_NODE` 不进进程环境，而是在 `thread/start` 和 `thread/resume` 时经 `config.shell_environment_policy.set` 按对话注入。Codex 的沙箱按对话生效，各对话写权限彼此隔离；关闭合用对话时若轮次仍在运行先发 `turn/interrupt`，再调 `thread/unsubscribe`。
 
 ### `pi`（`server/node/driver/pi/`）
@@ -147,7 +150,7 @@ ACP 驱动实现 Agent Client Protocol v1 客户端，与 `codex` 共用 `server
 
 ### 能力探测（各驱动 `probe.go`）
 
-节点管理器（`server/node/session/manager.go`）在启动及刷新时异步调用各驱动的 `Probe(ctx)`，按 CLI 版本缓存目录，最长有效期为 `catalogMaxAge = 1h`。默认探测超时：`claude` 20 秒、`codex` 15 秒、`acp` 45 秒。
+节点管理器（`server/node/session/manager.go`）在启动及刷新时异步调用各驱动的 `Probe(ctx)`，按 CLI 版本缓存目录，最长有效期为 `catalogMaxAge = 1h`。空目录和带警告的目录在 1 分钟后可重新探测。手动刷新时，`ListAgents` 先返回缓存和各智能体的 `catalog_refreshing` 状态，`AgentsChanged` 陆续推送结果。默认探测超时为 `claude` 20 秒、`codex` 15 秒、`acp` 45 秒。
 
 - **Claude**（`server/node/driver/claude/probe.go`）：在临时目录起短命无持久化进程（`--no-session-persistence --strict-mcp-config --settings '{"disableAllHooks":true}' --permission-mode default`），并发发送 `initialize` 和 `get_settings`，提取模型、思考力度、Fast、Ultracode、扩展思考开关及斜杠命令。
 - **Codex**（`server/node/driver/codex/probe.go`）：起短命 `codex app-server`，依次调用 `model/list`（含分页）、`config/read`、`account/read`、可选 `collaborationMode/list` 与技能列表，映射模型的 `reasoningEffort`、`serviceTier`、是否支持 Plan 模式及未登录提醒。

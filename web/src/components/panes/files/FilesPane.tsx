@@ -57,6 +57,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "~/components/ui/menu";
+import { ReviewButton, ReviewPage } from "~/components/editor/ReviewPage";
 import { isPdf } from "~/lib/fileIcon";
 import { useCommand } from "~/lib/keybindings";
 import { editorOf, openIn, useCanOpenIn } from "~/lib/openIn";
@@ -118,13 +119,13 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
   useEffect(() => {
     setFloating(false);
   }, [narrow]);
-  const treeShown = narrow ? floating || !files.active : files.tree;
-  const place = !narrow ? "beside" : files.active ? "over" : "alone";
+  const shown = files.review?.path ?? files.active;
+  const treeShown = narrow ? floating || !shown : files.tree;
+  const place = !narrow ? "beside" : shown ? "over" : "alone";
   const showTree = (shown: boolean) => (narrow ? setFloating(shown) : set({ tree: shown }));
 
-  const activeReviewing = files.active !== null && reviewFiles.has(files.active);
   const editsFile = useEditsFile(files.active);
-  const inEditor = useFileInEditor(key, files.active, activeReviewing, true);
+  const inEditor = useFileInEditor(key, files.active, true) && !files.review;
   const canEdit = files.active !== null && editsFile && !isPdf(files.active);
   const paneActive = placement.mode === "sheet" || placement.active;
   useCommand("file.save", () => saveFile(key, files.active!), inEditor && paneActive);
@@ -157,26 +158,27 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
         <FileTabs
           wsKey={key}
           tabs={files.tabs}
-          active={files.active}
+          active={files.review ? null : files.active}
           editingPath={editingPath}
           reviewFiles={reviewFiles}
           onSelect={(path) => panes.selectFile(key, path)}
           onClose={(path) => void closeFileTab(key, path)}
         />
-        {files.active && <MarkdownModeButton wsKey={key} path={files.active} />}
-        {files.active && canEdit && !inEditor && <EditFileButton wsKey={key} path={files.active} />}
-        {files.active && !external && <RunButton nodeId={nodeId} scope={scope} workspace={workspace} path={files.active} active={paneActive} />}
+        {!files.review && files.active && <MarkdownModeButton wsKey={key} path={files.active} />}
+        {!files.review && files.active && canEdit && !inEditor && <EditFileButton wsKey={key} path={files.active} />}
+        {!files.review && files.active && !external && <RunButton nodeId={nodeId} scope={scope} workspace={workspace} path={files.active} active={paneActive} />}
       </div>
     ) : undefined;
 
   const toolbar = (
     <div className="flex h-8 shrink-0 items-center gap-1 border-divider border-b ps-2 pe-1.5">
-      {external ? (
+      {files.review ? <span className="truncate">目录待审阅</span> : external ? (
         <ExternalPath path={files.active!} worktree={session.worktreePath} />
       ) : (
         <FileBreadcrumb path={files.active} workspaceTitle={workspace.title} onPick={showInTree} />
       )}
       <div className="ms-auto flex shrink-0 items-center gap-1">
+        {!files.review && <ReviewButton id={key} path={files.active} review={review} />}
         <input
           ref={uploadInput}
           type="file"
@@ -189,7 +191,7 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
           }}
         />
         <PaneButton icon={UploadIcon} label="上传文件到工作区" onClick={() => pickUpload(defaultUploadDir())} />
-        {files.active && !external && (
+        {!files.review && files.active && !external && (
           <PaneButton
             icon={DownloadIcon}
             label="下载"
@@ -201,7 +203,7 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
           icon={ListTreeIcon}
           label={treeShown ? "隐藏文件树" : "显示文件树"}
           aria-pressed={treeShown}
-          disabled={narrow && !files.active}
+          disabled={narrow && !shown}
           className="aria-pressed:bg-accent aria-pressed:text-foreground"
           onClick={() => showTree(!treeShown)}
         />
@@ -246,9 +248,11 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
             松开上传到 {defaultUploadDir() || workspace.title}
           </div>
         )}
-        {(files.active || !narrow) && (
+        {(shown || !narrow) && (
           <div className="relative min-w-0 flex-1" onPointerDown={() => setFloating(false)}>
-            {files.active ? (
+            {files.review ? (
+              <ReviewPage nodeId={nodeId} workspace={workspace.name} scope={scope} entry={review} path={files.review.path} />
+            ) : files.active ? (
               <OpenFile
                 nodeId={nodeId}
                 workspace={workspace}
@@ -280,7 +284,7 @@ export function FilesPane({ scope, nodeId, session, workspace }: PaneProps) {
             className={cn(
               "min-w-0 shrink-0",
               {
-                beside: files.active ? "max-w-[70%]" : "max-w-[85%]",
+                beside: shown ? "max-w-[70%]" : "max-w-[85%]",
                 over: cn(
                   "absolute inset-y-0 z-10 border-divider bg-background shadow-panel",
                   files.treeSide === "left" ? "left-0 border-r" : "right-0 border-l",

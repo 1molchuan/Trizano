@@ -94,6 +94,18 @@ func (m *Manager) SweepBlobs(before time.Time) error {
 	if err != nil {
 		return err
 	}
+	// The one undo offered per directory lives as long as its actor.
+	m.mu.Lock()
+	for _, a := range m.dirs {
+		if decision := a.undo.Load(); decision != nil {
+			for _, change := range decision.changes {
+				keep[change.before.base] = true
+				keep[change.before.disk] = true
+				keep[change.before.beforeManual] = true
+			}
+		}
+	}
+	m.mu.Unlock()
 	return m.blobs.sweep(keep, before)
 }
 
@@ -381,6 +393,7 @@ type dirActor struct {
 	rev            uint64
 	lastFP         string
 	lastEmittedRev uint64
+	undo           atomic.Pointer[reviewDecision]
 }
 
 func (a *dirActor) run() {
@@ -533,10 +546,13 @@ func (a *dirActor) setTooLarge() {
 
 // putOverrides sets the baselines of the files ovs stand for.
 func (a *dirActor) putOverrides(ovs ...store.ReviewOverride) error {
+	if err := a.mgr.store.UpdateReviewOverrides(a.key, ovs); err != nil {
+		return err
+	}
 	for _, o := range ovs {
 		a.overrides[o.Path] = o
 	}
-	return a.mgr.store.UpdateReviewOverrides(a.key, ovs)
+	return nil
 }
 
 func fingerprint(avail nodev1.ReviewAvailability, drifted bool, files string) string {
@@ -544,7 +560,11 @@ func fingerprint(avail nodev1.ReviewAvailability, drifted bool, files string) st
 }
 
 func (a *dirActor) computeReview(ctx context.Context) (*nodev1.Review, error) {
-	var l listing
+	return a.listReview(ctx, nil)
+}
+
+func (a *dirActor) listReview(ctx context.Context, diskHashes map[string]string) (*nodev1.Review, error) {
+	l := listing{diskHashes: diskHashes}
 	var err error
 	switch {
 	case a.tooLarge:
@@ -561,8 +581,16 @@ func (a *dirActor) computeReview(ctx context.Context) (*nodev1.Review, error) {
 		avail = nodev1.ReviewAvailability_REVIEW_AVAILABILITY_TOO_LARGE
 	}
 	drifted := a.mode == modeGit && a.head != a.baseCommit
+	for _, f := range l.files {
+		if a.overrides[f.Path].HumanOverlap {
+			f.ManualConflict = true
+			fmt.Fprintf(&l.fp, "manual:%s:%s\n", f.Path, a.overrides[f.Path].BeforeManualSHA)
+		}
+	}
 	if fp := fingerprint(avail, drifted, l.fp.String()); fp != a.lastFP {
-		a.rev++
+		// A stale file list from before a node restart must not authorize
+		// a new decision just because it was also the first list read.
+		a.rev = max(a.rev+1, uint64(time.Now().UnixMicro()))
 		a.lastFP = fp
 	}
 	return &nodev1.Review{Workspace: a.workspace, Rev: a.rev, Availability: avail, Files: l.files, HeadDrifted: drifted}, nil
@@ -570,11 +598,15 @@ func (a *dirActor) computeReview(ctx context.Context) (*nodev1.Review, error) {
 
 // listing collects the files awaiting review and a fingerprint of their state.
 type listing struct {
-	files []*nodev1.ReviewFile
-	fp    strings.Builder
+	files      []*nodev1.ReviewFile
+	fp         strings.Builder
+	diskHashes map[string]string
 }
 
 func (l *listing) add(f *nodev1.ReviewFile, baseID, diskID string) {
+	if l.diskHashes != nil {
+		l.diskHashes[f.Path] = diskID
+	}
 	l.files = append(l.files, f)
 	fmt.Fprintf(&l.fp, "%s|%d|%d|%d|%t|%s|%s\n", f.Path, f.Kind, f.Added, f.Removed, f.Binary, baseID, diskID)
 }
@@ -739,7 +771,18 @@ func (a *dirActor) getReviewFile(ctx context.Context, rel string) (*nodev1.GetRe
 	if diskOK && !regular {
 		return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 不是普通文件", rel)
 	}
-	return fileVersions(base, baseOK, disk, diskOK), nil
+	pair := fileVersions(base, baseOK, disk, diskOK)
+	if sha := a.overrides[rel].BeforeManualSHA; sha != "" && !pair.Truncated && !pair.Binary {
+		before, err := a.mgr.blobs.get(sha, files.MaxText+1)
+		if err != nil {
+			return nil, err
+		}
+		if len(before) <= files.MaxText && !files.IsBinary(before) {
+			text := files.Decode(before)
+			pair.BeforeManualText = &text
+		}
+	}
+	return pair, nil
 }
 
 func fileVersions(base []byte, baseOK bool, disk []byte, diskOK bool) *nodev1.GetReviewFileResponse {
@@ -786,6 +829,11 @@ func (a *dirActor) rejectFiles(ctx context.Context, rels []string) (*nodev1.Revi
 	rels, err := a.orPending(ctx, rels)
 	if err != nil {
 		return nil, err
+	}
+	for _, rel := range rels {
+		if a.overrides[rel].HumanOverlap {
+			return nil, connect.Errorf(connect.CodeFailedPrecondition, "%s 包含手动编辑，请在新版审阅页核对后还原", rel)
+		}
 	}
 	root, err := os.OpenRoot(a.dir)
 	if err != nil {
@@ -836,7 +884,8 @@ func (a *dirActor) setReviewBase(ctx context.Context, rel, baseText, expectedBas
 	if cur != expectedBaseSHA {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "审阅基线已变化，请重新加载")
 	}
-	o := store.ReviewOverride{Path: rel, Present: true}
+	o := a.overrides[rel]
+	o.Path, o.Present = rel, true
 	if o.BlobSHA, err = a.mgr.blobs.put([]byte(baseText)); err != nil {
 		return nil, err
 	}
@@ -854,38 +903,70 @@ func (a *dirActor) resetReview(ctx context.Context) (*nodev1.Review, error) {
 	if err := a.buildBaseline(ctx); err != nil {
 		return nil, err
 	}
+	a.undo.Store(nil)
 	return a.check(ctx)
 }
 
-// writeFile writes rel. A file that matched its baseline keeps matching it:
-// what the person saves is no change to review.
+// writeFile keeps human edits out of review, including edits that can be
+// replayed on a baseline with other changes still pending.
 func (a *dirActor) writeFile(ctx context.Context, rel, text, encoding, expectedSHA string, force bool) (*nodev1.WriteFileResponse, error) {
 	root, err := os.OpenRoot(a.dir)
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
-	matched := false
-	if !a.tooLarge && !(a.mode == modeSnapshot && snapshotIgnored(root, rel)) {
-		base, baseOK, err := a.readBase(ctx, rel, whole)
+	var base, disk []byte
+	var baseOK, diskOK, regular bool
+	tracked := !a.tooLarge && !(a.mode == modeSnapshot && snapshotIgnored(root, rel))
+	if tracked {
+		base, baseOK, err = a.readBase(ctx, rel, whole)
 		if err != nil {
 			return nil, err
 		}
-		disk, diskOK, regular, err := readDisk(root, rel, whole)
+		disk, diskOK, regular, err = readDisk(root, rel, whole)
 		if err != nil {
 			return nil, err
 		}
-		matched = baseOK == diskOK && (!diskOK || regular) && bytes.Equal(base, disk)
+		tracked = !diskOK || regular
 	}
 	res, data, err := files.Write(a.dir, rel, text, encoding, expectedSHA, force)
 	if err != nil {
 		return nil, err
 	}
-	if matched {
-		if _, err := a.mgr.blobs.put(data); err != nil {
-			return nil, err
+	if tracked && (!diskOK || !bytes.Equal(disk, data)) {
+		o := store.ReviewOverride{Path: rel, Present: baseOK}
+		switch {
+		case baseOK == diskOK && bytes.Equal(base, disk):
+			base, o.Present = data, true
+		case !baseOK || !diskOK:
+			// Editing a pending addition or recreating a pending deletion
+			// changes the same file-level decision.
+			o.HumanOverlap = true
+		default:
+			base, o.HumanOverlap = projectHumanEdit(base, disk, text, encoding)
+			o.HumanOverlap = o.HumanOverlap || a.overrides[rel].HumanOverlap
 		}
-		if err := a.putOverrides(store.ReviewOverride{Path: rel, Present: true, BlobSHA: res.Sha256}); err != nil {
+		if o.Present {
+			o.HumanOverlap = o.HumanOverlap && !bytes.Equal(base, data)
+			o.BlobSHA, err = a.mgr.blobs.put(base)
+		}
+		if err == nil && o.HumanOverlap {
+			// Preserve the first pre-edit version across further saves so
+			// the reviewer can still inspect the agent's original change.
+			prior := a.overrides[rel]
+			o.BeforeManualSHA = prior.BeforeManualSHA
+			if !prior.HumanOverlap && diskOK && len(disk) <= files.MaxText && !files.IsBinary(disk) {
+				o.BeforeManualSHA, err = a.mgr.blobs.put(disk)
+			}
+		}
+		if err == nil {
+			err = a.putOverrides(o)
+		}
+		if err != nil {
+			// Undo the failed save only if the file still holds our write.
+			if sha, readErr := diskSum(root, rel); readErr == nil && sha == res.Sha256 {
+				return nil, errors.Join(err, restoreFile(root, rel, disk, diskOK))
+			}
 			return nil, err
 		}
 	}

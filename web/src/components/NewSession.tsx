@@ -23,6 +23,7 @@ import { AgentIcon } from "~/components/AgentIcon";
 import { DiscussionSetup } from "~/components/DiscussionSetup";
 import { Composer } from "~/components/session/composer/Composer";
 import { ModelPicker } from "~/components/session/composer/ModelPicker";
+import { RefreshModels } from "~/components/session/composer/RefreshModels";
 import { ModeMenu } from "~/components/session/composer/ModeMenu";
 import { PlanToggle } from "~/components/session/composer/PlanToggle";
 import { ImportNativeDialog } from "~/components/session/ImportNativeDialog";
@@ -226,7 +227,7 @@ export function NewSession({
       const n = nodes[id];
       if (!n) continue;
       for (const s of Object.values(n.sessions)) {
-        if (s.archiveTime !== undefined) continue;
+        if (s.archiveTime || s.sideSessionOf) continue;
         all.push({
           nodeId: id,
           nodeTitle: n.node.title,
@@ -511,9 +512,7 @@ export function NewSession({
                   </span>
                 )
               ) : (
-                nodeId &&
-                choice &&
-                agent && (
+                nodeId && (choice && agent ? (
                   <>
                     <ModelPicker
                       nodeId={nodeId}
@@ -529,7 +528,7 @@ export function NewSession({
                     <ModeMenu agent={agent} value={choice.mode} onChange={(mode) => choose({ mode })} paneId={paneId} />
                     <PlanToggle agent={agent} value={choice.plan} onChange={(plan) => choose({ plan })} />
                   </>
-                )
+                ) : <RefreshModels nodeId={nodeId} />)
               )
             }
           />

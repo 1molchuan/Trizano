@@ -293,19 +293,22 @@ const (
 	optionDecline = "decline"
 )
 
-// questionPrompt renders request_user_input, which Codex asks in Plan mode,
-// and returns the ids of its questions in order.
-func questionPrompt(p *userInputParams) (*nodev1.Prompt, []string) {
-	prompt := &nodev1.Prompt{
-		Kind:     nodev1.PromptKind_PROMPT_KIND_QUESTION,
-		State:    nodev1.PromptState_PROMPT_STATE_PENDING,
-		Title:    "Codex 想问你",
-		ToolItem: p.ItemID,
+func newQuestionPrompt() *nodev1.Prompt {
+	return &nodev1.Prompt{
+		Kind:  nodev1.PromptKind_PROMPT_KIND_QUESTION,
+		State: nodev1.PromptState_PROMPT_STATE_PENDING,
+		Title: "Codex 想问你",
 		Options: []*nodev1.PromptOption{
 			{Id: optionAnswer, Label: "提交回答", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
 			{Id: optionDecline, Label: "不回答", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY},
 		},
 	}
+}
+
+// questionPrompt renders request_user_input and returns the ids of its questions in order.
+func questionPrompt(p *userInputParams) (*nodev1.Prompt, []string) {
+	prompt := newQuestionPrompt()
+	prompt.ToolItem = p.ItemID
 	var ids []string
 	for _, q := range p.Questions {
 		question := &nodev1.PromptQuestion{Header: q.Header, Question: q.Question}
@@ -316,6 +319,65 @@ func questionPrompt(p *userInputParams) (*nodev1.Prompt, []string) {
 		ids = append(ids, q.ID)
 	}
 	return prompt, ids
+}
+
+// Codex emits the same async question at item start and completion and
+// continues working. Completion of the message does not end the question.
+func (c *conn) asyncQuestions(n *itemNotification) bool {
+	m := &n.Item
+	if c.items[m.ID].GetPrompt() != nil {
+		return true
+	}
+	// AgentMessage.delivery is nullable. The structured questions, unlike
+	// the Markdown copy in text, identify what Codex can accept answers to.
+	if len(m.Questions) == 0 || (m.Delivery != "" && m.Delivery != "async") {
+		return false
+	}
+	prompt := newQuestionPrompt()
+	for _, q := range m.Questions {
+		if strings.TrimSpace(q.Title) == "" {
+			return false
+		}
+		question := &nodev1.PromptQuestion{Question: q.Title}
+		for _, label := range q.Options {
+			question.Choices = append(question.Choices, &nodev1.PromptChoice{Label: label})
+		}
+		prompt.Questions = append(prompt.Questions, question)
+	}
+	c.mu.Lock()
+	if !c.turnActive || n.TurnID != c.turnID {
+		c.mu.Unlock()
+		return false
+	}
+	c.pending[m.ID] = pending{asyncTurnID: n.TurnID}
+	c.mu.Unlock()
+	it := &nodev1.Item{Id: m.ID, Body: &nodev1.Item_Prompt{Prompt: prompt}}
+	c.items[it.Id] = it
+	c.emitItem(it)
+	return true
+}
+
+// Use Codex's desktop reply envelope and original zero-based question IDs.
+func (c *conn) answerAsyncQuestions(turnID string, item *nodev1.Item) error {
+	type answer struct {
+		QuestionItemID string `json:"questionItemId"`
+		Question       string `json:"question"`
+		Answer         string `json:"answer"`
+	}
+	var answers []answer
+	for i, q := range item.GetPrompt().Questions {
+		if len(q.Answer) != 1 || strings.TrimSpace(q.Answer[0]) == "" {
+			return fmt.Errorf("请回答第 %d 个问题", i+1)
+		}
+		id, _ := json.Marshal([]any{"request_user_input_async", item.Id, i})
+		answers = append(answers, answer{QuestionItemID: string(id), Question: q.Question, Answer: q.Answer[0]})
+	}
+	body, err := json.Marshal(answers)
+	if err != nil {
+		return err
+	}
+	text := "<send_user_message_question_reply>\n" + string(body) + "\n</send_user_message_question_reply>"
+	return c.steerTurn(turnID, textInput(text))
 }
 
 // answerWith answers request_user_input: every question when the person

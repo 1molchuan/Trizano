@@ -7,11 +7,13 @@ import { ItemSchema, PromptKind, PromptOptionKind, PromptState } from "@trizano/
 import { QueuedMessageSchema, SessionSchema, SessionState } from "@trizano/proto/node/v1/session";
 
 import { claude, codex } from "~/lib/__fixtures__/agents";
+import { layoutOf, modelOf, optionsOf } from "~/lib/agentOptions";
 
 import { menuKey } from "./CommandMenu";
 import { draftOf, updateDraft } from "~/state/drafts";
 
 import { Composer, isSendKey, SessionComposer } from "./Composer";
+import { EffortColumn } from "./EffortColumn";
 import { ModelPicker } from "./ModelPicker";
 import { usePromptSlots, type PromptSlots } from "./PendingPromptPanel";
 import { queueOf, releases, setQueue } from "./queue";
@@ -67,6 +69,23 @@ function renderComposer(items: ReturnType<typeof prompt>[]) {
 }
 
 describe("ModelPicker", () => {
+  it("shows the catalog's direct, selectable successor only in the preview", () => {
+    const source = modelOf(codex, "gpt-5.6-terra")!;
+    const preview = (upgrade: string) => renderToStaticMarkup(
+      <EffortColumn
+        agent={codex}
+        model={{ ...source, upgrade }}
+        layout={layoutOf(optionsOf(codex, source.id))}
+        values={{}}
+        onChange={() => undefined}
+      />,
+    );
+    expect(preview(source.upgrade)).toContain("GPT-6-Sol");
+    for (const target of ["", source.id, "missing", "codex-auto-review"]) {
+      expect(preview(target)).not.toContain("建议改用");
+    }
+  });
+
   it("names model, effort and fast on the trigger", () => {
     const html = renderToStaticMarkup(
       <ModelPicker nodeId="n1" agents={[claude, codex]} value={{ agent: "codex", model: "gpt-6-sol", options: {} }} onChange={() => undefined} />,

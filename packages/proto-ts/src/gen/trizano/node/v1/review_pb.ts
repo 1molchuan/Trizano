@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file trizano/node/v1/review.proto.
  */
 export const file_trizano_node_v1_review: GenFile = /*@__PURE__*/
-  fileDesc("Chx0cml6YW5vL25vZGUvdjEvcmV2aWV3LnByb3RvEg90cml6YW5vLm5vZGUudjEipQEKBlJldmlldxIRCgl3b3Jrc3BhY2UYASABKAkSCwoDcmV2GAIgASgEEjkKDGF2YWlsYWJpbGl0eRgDIAEoDjIjLnRyaXphbm8ubm9kZS52MS5SZXZpZXdBdmFpbGFiaWxpdHkSKgoFZmlsZXMYBCADKAsyGy50cml6YW5vLm5vZGUudjEuUmV2aWV3RmlsZRIUCgxoZWFkX2RyaWZ0ZWQYBSABKAgieQoKUmV2aWV3RmlsZRIMCgRwYXRoGAEgASgJEi0KBGtpbmQYAiABKA4yHy50cml6YW5vLm5vZGUudjEuRmlsZUNoYW5nZUtpbmQSDQoFYWRkZWQYAyABKAUSDwoHcmVtb3ZlZBgEIAEoBRIOCgZiaW5hcnkYBSABKAgiJQoQR2V0UmV2aWV3UmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkiPAoRR2V0UmV2aWV3UmVzcG9uc2USJwoGcmV2aWV3GAEgASgLMhcudHJpemFuby5ub2RlLnYxLlJldmlldyI3ChRHZXRSZXZpZXdGaWxlUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCSKlAQoVR2V0UmV2aWV3RmlsZVJlc3BvbnNlEhEKCWJhc2VfdGV4dBgBIAEoCRITCgtiYXNlX2V4aXN0cxgCIAEoCBITCgtiYXNlX3NoYTI1NhgDIAEoCRIMCgR0ZXh0GAQgASgJEg4KBmV4aXN0cxgFIAEoCBIOCgZzaGEyNTYYBiABKAkSDgoGYmluYXJ5GAcgASgIEhEKCXRydW5jYXRlZBgIIAEoCCI2ChJBY2NlcHRGaWxlc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEg0KBXBhdGhzGAIgAygJIj4KE0FjY2VwdEZpbGVzUmVzcG9uc2USJwoGcmV2aWV3GAEgASgLMhcudHJpemFuby5ub2RlLnYxLlJldmlldyI2ChJSZWplY3RGaWxlc1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEg0KBXBhdGhzGAIgAygJIj4KE1JlamVjdEZpbGVzUmVzcG9uc2USJwoGcmV2aWV3GAEgASgLMhcudHJpemFuby5ub2RlLnYxLlJldmlldyJoChRTZXRSZXZpZXdCYXNlUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDAoEcGF0aBgCIAEoCRIRCgliYXNlX3RleHQYAyABKAkSHAoUZXhwZWN0ZWRfYmFzZV9zaGEyNTYYBCABKAkiVQoVU2V0UmV2aWV3QmFzZVJlc3BvbnNlEicKBnJldmlldxgBIAEoCzIXLnRyaXphbm8ubm9kZS52MS5SZXZpZXcSEwoLYmFzZV9zaGEyNTYYAiABKAkiUwoSUmVzZXRSZXZpZXdSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIZCgxleHBlY3RlZF9yZXYYAiABKARIAIgBAUIPCg1fZXhwZWN0ZWRfcmV2Ij4KE1Jlc2V0UmV2aWV3UmVzcG9uc2USJwoGcmV2aWV3GAEgASgLMhcudHJpemFuby5ub2RlLnYxLlJldmlldyJEChVHZXRUdXJuQ2hhbmdlc1JlcXVlc3QSDwoHc2Vzc2lvbhgBIAEoCRIMCgR0dXJuGAIgASgJEgwKBHBhdGgYAyABKAkilgEKFkdldFR1cm5DaGFuZ2VzUmVzcG9uc2USKgoFZmlsZXMYASADKAsyGy50cml6YW5vLm5vZGUudjEuUmV2aWV3RmlsZRI0CgRmaWxlGAIgASgLMiYudHJpemFuby5ub2RlLnYxLkdldFJldmlld0ZpbGVSZXNwb25zZRIaChJ1bmF2YWlsYWJsZV9yZWFzb24YAyABKAkqfwoSUmV2aWV3QXZhaWxhYmlsaXR5EiMKH1JFVklFV19BVkFJTEFCSUxJVFlfVU5TUEVDSUZJRUQQABIhCh1SRVZJRVdfQVZBSUxBQklMSVRZX0FWQUlMQUJMRRABEiEKHVJFVklFV19BVkFJTEFCSUxJVFlfVE9PX0xBUkdFEAIylAUKDVJldmlld1NlcnZpY2USYQoOR2V0VHVybkNoYW5nZXMSJi50cml6YW5vLm5vZGUudjEuR2V0VHVybkNoYW5nZXNSZXF1ZXN0GicudHJpemFuby5ub2RlLnYxLkdldFR1cm5DaGFuZ2VzUmVzcG9uc2USUgoJR2V0UmV2aWV3EiEudHJpemFuby5ub2RlLnYxLkdldFJldmlld1JlcXVlc3QaIi50cml6YW5vLm5vZGUudjEuR2V0UmV2aWV3UmVzcG9uc2USXgoNR2V0UmV2aWV3RmlsZRIlLnRyaXphbm8ubm9kZS52MS5HZXRSZXZpZXdGaWxlUmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5HZXRSZXZpZXdGaWxlUmVzcG9uc2USWAoLQWNjZXB0RmlsZXMSIy50cml6YW5vLm5vZGUudjEuQWNjZXB0RmlsZXNSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLkFjY2VwdEZpbGVzUmVzcG9uc2USWAoLUmVqZWN0RmlsZXMSIy50cml6YW5vLm5vZGUudjEuUmVqZWN0RmlsZXNSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLlJlamVjdEZpbGVzUmVzcG9uc2USXgoNU2V0UmV2aWV3QmFzZRIlLnRyaXphbm8ubm9kZS52MS5TZXRSZXZpZXdCYXNlUmVxdWVzdBomLnRyaXphbm8ubm9kZS52MS5TZXRSZXZpZXdCYXNlUmVzcG9uc2USWAoLUmVzZXRSZXZpZXcSIy50cml6YW5vLm5vZGUudjEuUmVzZXRSZXZpZXdSZXF1ZXN0GiQudHJpemFuby5ub2RlLnYxLlJlc2V0UmV2aWV3UmVzcG9uc2VCwAEKE2NvbS50cml6YW5vLm5vZGUudjFCC1Jldmlld1Byb3RvUAFaPmdpdGh1Yi5jb20vMW1vbGNodWFuL3RyaXphbm8vc2VydmVyL2dlbi90cml6YW5vL25vZGUvdjE7bm9kZXYxogIDVE5YqgIPVHJpemFuby5Ob2RlLlYxygIPVHJpemFub1xOb2RlXFYx4gIbVHJpemFub1xOb2RlXFYxXEdQQk1ldGFkYXRh6gIRVHJpemFubzo6Tm9kZTo6VjFiBnByb3RvMw", [file_trizano_node_v1_item]);
+  fileDesc("Chx0cml6YW5vL25vZGUvdjEvcmV2aWV3LnByb3RvEg90cml6YW5vLm5vZGUudjEipQEKBlJldmlldxIRCgl3b3Jrc3BhY2UYASABKAkSCwoDcmV2GAIgASgEEjkKDGF2YWlsYWJpbGl0eRgDIAEoDjIjLnRyaXphbm8ubm9kZS52MS5SZXZpZXdBdmFpbGFiaWxpdHkSKgoFZmlsZXMYBCADKAsyGy50cml6YW5vLm5vZGUudjEuUmV2aWV3RmlsZRIUCgxoZWFkX2RyaWZ0ZWQYBSABKAgikgEKClJldmlld0ZpbGUSDAoEcGF0aBgBIAEoCRItCgRraW5kGAIgASgOMh8udHJpemFuby5ub2RlLnYxLkZpbGVDaGFuZ2VLaW5kEg0KBWFkZGVkGAMgASgFEg8KB3JlbW92ZWQYBCABKAUSDgoGYmluYXJ5GAUgASgIEhcKD21hbnVhbF9jb25mbGljdBgGIAEoCCIlChBHZXRSZXZpZXdSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCSI8ChFHZXRSZXZpZXdSZXNwb25zZRInCgZyZXZpZXcYASABKAsyFy50cml6YW5vLm5vZGUudjEuUmV2aWV3IjcKFEdldFJldmlld0ZpbGVSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIMCgRwYXRoGAIgASgJIt0BChVHZXRSZXZpZXdGaWxlUmVzcG9uc2USEQoJYmFzZV90ZXh0GAEgASgJEhMKC2Jhc2VfZXhpc3RzGAIgASgIEhMKC2Jhc2Vfc2hhMjU2GAMgASgJEgwKBHRleHQYBCABKAkSDgoGZXhpc3RzGAUgASgIEg4KBnNoYTI1NhgGIAEoCRIOCgZiaW5hcnkYByABKAgSEQoJdHJ1bmNhdGVkGAggASgIEh8KEmJlZm9yZV9tYW51YWxfdGV4dBgJIAEoCUgAiAEBQhUKE19iZWZvcmVfbWFudWFsX3RleHQilAIKE0RlY2lkZVJldmlld1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEg0KBXBhdGhzGAIgAygJEhQKDGV4cGVjdGVkX3JldhgDIAEoBBIOCgZyZWplY3QYBCABKAgSGAoLcmVzdWx0X3RleHQYBSABKAlIAIgBARIcCg9leHBlY3RlZF9zaGEyNTYYBiABKAlIAYgBARIhChRleHBlY3RlZF9iYXNlX3NoYTI1NhgHIAEoCUgCiAEBEh0KFWFsbG93X21hbnVhbF9jb25mbGljdBgIIAEoCEIOCgxfcmVzdWx0X3RleHRCEgoQX2V4cGVjdGVkX3NoYTI1NkIXChVfZXhwZWN0ZWRfYmFzZV9zaGEyNTYiUwoURGVjaWRlUmV2aWV3UmVzcG9uc2USJwoGcmV2aWV3GAEgASgLMhcudHJpemFuby5ub2RlLnYxLlJldmlldxISCgp1bmRvX3Rva2VuGAIgASgJIjoKEVVuZG9SZXZpZXdSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRISCgp1bmRvX3Rva2VuGAIgASgJIj0KElVuZG9SZXZpZXdSZXNwb25zZRInCgZyZXZpZXcYASABKAsyFy50cml6YW5vLm5vZGUudjEuUmV2aWV3IjYKEkFjY2VwdEZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcGF0aHMYAiADKAkiPgoTQWNjZXB0RmlsZXNSZXNwb25zZRInCgZyZXZpZXcYASABKAsyFy50cml6YW5vLm5vZGUudjEuUmV2aWV3IjYKElJlamVjdEZpbGVzUmVxdWVzdBIRCgl3b3Jrc3BhY2UYASABKAkSDQoFcGF0aHMYAiADKAkiPgoTUmVqZWN0RmlsZXNSZXNwb25zZRInCgZyZXZpZXcYASABKAsyFy50cml6YW5vLm5vZGUudjEuUmV2aWV3ImgKFFNldFJldmlld0Jhc2VSZXF1ZXN0EhEKCXdvcmtzcGFjZRgBIAEoCRIMCgRwYXRoGAIgASgJEhEKCWJhc2VfdGV4dBgDIAEoCRIcChRleHBlY3RlZF9iYXNlX3NoYTI1NhgEIAEoCSJVChVTZXRSZXZpZXdCYXNlUmVzcG9uc2USJwoGcmV2aWV3GAEgASgLMhcudHJpemFuby5ub2RlLnYxLlJldmlldxITCgtiYXNlX3NoYTI1NhgCIAEoCSJTChJSZXNldFJldmlld1JlcXVlc3QSEQoJd29ya3NwYWNlGAEgASgJEhkKDGV4cGVjdGVkX3JldhgCIAEoBEgAiAEBQg8KDV9leHBlY3RlZF9yZXYiPgoTUmVzZXRSZXZpZXdSZXNwb25zZRInCgZyZXZpZXcYASABKAsyFy50cml6YW5vLm5vZGUudjEuUmV2aWV3IkQKFUdldFR1cm5DaGFuZ2VzUmVxdWVzdBIPCgdzZXNzaW9uGAEgASgJEgwKBHR1cm4YAiABKAkSDAoEcGF0aBgDIAEoCSKWAQoWR2V0VHVybkNoYW5nZXNSZXNwb25zZRIqCgVmaWxlcxgBIAMoCzIbLnRyaXphbm8ubm9kZS52MS5SZXZpZXdGaWxlEjQKBGZpbGUYAiABKAsyJi50cml6YW5vLm5vZGUudjEuR2V0UmV2aWV3RmlsZVJlc3BvbnNlEhoKEnVuYXZhaWxhYmxlX3JlYXNvbhgDIAEoCSp/ChJSZXZpZXdBdmFpbGFiaWxpdHkSIwofUkVWSUVXX0FWQUlMQUJJTElUWV9VTlNQRUNJRklFRBAAEiEKHVJFVklFV19BVkFJTEFCSUxJVFlfQVZBSUxBQkxFEAESIQodUkVWSUVXX0FWQUlMQUJJTElUWV9UT09fTEFSR0UQAjLIBgoNUmV2aWV3U2VydmljZRJhCg5HZXRUdXJuQ2hhbmdlcxImLnRyaXphbm8ubm9kZS52MS5HZXRUdXJuQ2hhbmdlc1JlcXVlc3QaJy50cml6YW5vLm5vZGUudjEuR2V0VHVybkNoYW5nZXNSZXNwb25zZRJSCglHZXRSZXZpZXcSIS50cml6YW5vLm5vZGUudjEuR2V0UmV2aWV3UmVxdWVzdBoiLnRyaXphbm8ubm9kZS52MS5HZXRSZXZpZXdSZXNwb25zZRJeCg1HZXRSZXZpZXdGaWxlEiUudHJpemFuby5ub2RlLnYxLkdldFJldmlld0ZpbGVSZXF1ZXN0GiYudHJpemFuby5ub2RlLnYxLkdldFJldmlld0ZpbGVSZXNwb25zZRJbCgxEZWNpZGVSZXZpZXcSJC50cml6YW5vLm5vZGUudjEuRGVjaWRlUmV2aWV3UmVxdWVzdBolLnRyaXphbm8ubm9kZS52MS5EZWNpZGVSZXZpZXdSZXNwb25zZRJVCgpVbmRvUmV2aWV3EiIudHJpemFuby5ub2RlLnYxLlVuZG9SZXZpZXdSZXF1ZXN0GiMudHJpemFuby5ub2RlLnYxLlVuZG9SZXZpZXdSZXNwb25zZRJYCgtBY2NlcHRGaWxlcxIjLnRyaXphbm8ubm9kZS52MS5BY2NlcHRGaWxlc1JlcXVlc3QaJC50cml6YW5vLm5vZGUudjEuQWNjZXB0RmlsZXNSZXNwb25zZRJYCgtSZWplY3RGaWxlcxIjLnRyaXphbm8ubm9kZS52MS5SZWplY3RGaWxlc1JlcXVlc3QaJC50cml6YW5vLm5vZGUudjEuUmVqZWN0RmlsZXNSZXNwb25zZRJeCg1TZXRSZXZpZXdCYXNlEiUudHJpemFuby5ub2RlLnYxLlNldFJldmlld0Jhc2VSZXF1ZXN0GiYudHJpemFuby5ub2RlLnYxLlNldFJldmlld0Jhc2VSZXNwb25zZRJYCgtSZXNldFJldmlldxIjLnRyaXphbm8ubm9kZS52MS5SZXNldFJldmlld1JlcXVlc3QaJC50cml6YW5vLm5vZGUudjEuUmVzZXRSZXZpZXdSZXNwb25zZULAAQoTY29tLnRyaXphbm8ubm9kZS52MUILUmV2aWV3UHJvdG9QAVo+Z2l0aHViLmNvbS8xbW9sY2h1YW4vdHJpemFuby9zZXJ2ZXIvZ2VuL3RyaXphbm8vbm9kZS92MTtub2RldjGiAgNUTliqAg9Ucml6YW5vLk5vZGUuVjHKAg9Ucml6YW5vXE5vZGVcVjHiAhtUcml6YW5vXE5vZGVcVjFcR1BCTWV0YWRhdGHqAhFUcml6YW5vOjpOb2RlOjpWMWIGcHJvdG8z", [file_trizano_node_v1_item]);
 
 /**
  * @generated from message trizano.node.v1.Review
@@ -90,6 +90,13 @@ export type ReviewFile = Message<"trizano.node.v1.ReviewFile"> & {
    * @generated from field: bool binary = 5;
    */
   binary: boolean;
+
+  /**
+   * A manual save overlapped pending changes. Restoring requires confirmation.
+   *
+   * @generated from field: bool manual_conflict = 6;
+   */
+  manualConflict: boolean;
 };
 
 /**
@@ -208,6 +215,14 @@ export type GetReviewFileResponse = Message<"trizano.node.v1.GetReviewFileRespon
    * @generated from field: bool truncated = 8;
    */
   truncated: boolean;
+
+  /**
+   * The saved text just before the first overlapping manual edit, when
+   * available. This is only for comparison, never a restoration target.
+   *
+   * @generated from field: optional string before_manual_text = 9;
+   */
+  beforeManualText?: string | undefined;
 };
 
 /**
@@ -216,6 +231,127 @@ export type GetReviewFileResponse = Message<"trizano.node.v1.GetReviewFileRespon
  */
 export const GetReviewFileResponseSchema: GenMessage<GetReviewFileResponse> = /*@__PURE__*/
   messageDesc(file_trizano_node_v1_review, 5);
+
+/**
+ * @generated from message trizano.node.v1.DecideReviewRequest
+ */
+export type DecideReviewRequest = Message<"trizano.node.v1.DecideReviewRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * Explicit pending paths, never empty. The complete list's revision
+   * protects both file actions and the exact batch the user selected.
+   *
+   * @generated from field: repeated string paths = 2;
+   */
+  paths: string[];
+
+  /**
+   * @generated from field: uint64 expected_rev = 3;
+   */
+  expectedRev: bigint;
+
+  /**
+   * @generated from field: bool reject = 4;
+   */
+  reject: boolean;
+
+  /**
+   * Only for a hunk of an existing text file. The editor supplies the
+   * resulting baseline (keep) or disk text (restore), including line endings.
+   *
+   * @generated from field: optional string result_text = 5;
+   */
+  resultText?: string | undefined;
+
+  /**
+   * The exact pair shown by GetReviewFile. Required for a hunk.
+   *
+   * @generated from field: optional string expected_sha256 = 6;
+   */
+  expectedSha256?: string | undefined;
+
+  /**
+   * @generated from field: optional string expected_base_sha256 = 7;
+   */
+  expectedBaseSha256?: string | undefined;
+
+  /**
+   * @generated from field: bool allow_manual_conflict = 8;
+   */
+  allowManualConflict: boolean;
+};
+
+/**
+ * Describes the message trizano.node.v1.DecideReviewRequest.
+ * Use `create(DecideReviewRequestSchema)` to create a new message.
+ */
+export const DecideReviewRequestSchema: GenMessage<DecideReviewRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_review, 6);
+
+/**
+ * @generated from message trizano.node.v1.DecideReviewResponse
+ */
+export type DecideReviewResponse = Message<"trizano.node.v1.DecideReviewResponse"> & {
+  /**
+   * @generated from field: trizano.node.v1.Review review = 1;
+   */
+  review?: Review | undefined;
+
+  /**
+   * @generated from field: string undo_token = 2;
+   */
+  undoToken: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.DecideReviewResponse.
+ * Use `create(DecideReviewResponseSchema)` to create a new message.
+ */
+export const DecideReviewResponseSchema: GenMessage<DecideReviewResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_review, 7);
+
+/**
+ * @generated from message trizano.node.v1.UndoReviewRequest
+ */
+export type UndoReviewRequest = Message<"trizano.node.v1.UndoReviewRequest"> & {
+  /**
+   * @generated from field: string workspace = 1;
+   */
+  workspace: string;
+
+  /**
+   * @generated from field: string undo_token = 2;
+   */
+  undoToken: string;
+};
+
+/**
+ * Describes the message trizano.node.v1.UndoReviewRequest.
+ * Use `create(UndoReviewRequestSchema)` to create a new message.
+ */
+export const UndoReviewRequestSchema: GenMessage<UndoReviewRequest> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_review, 8);
+
+/**
+ * @generated from message trizano.node.v1.UndoReviewResponse
+ */
+export type UndoReviewResponse = Message<"trizano.node.v1.UndoReviewResponse"> & {
+  /**
+   * @generated from field: trizano.node.v1.Review review = 1;
+   */
+  review?: Review | undefined;
+};
+
+/**
+ * Describes the message trizano.node.v1.UndoReviewResponse.
+ * Use `create(UndoReviewResponseSchema)` to create a new message.
+ */
+export const UndoReviewResponseSchema: GenMessage<UndoReviewResponse> = /*@__PURE__*/
+  messageDesc(file_trizano_node_v1_review, 9);
 
 /**
  * @generated from message trizano.node.v1.AcceptFilesRequest
@@ -239,7 +375,7 @@ export type AcceptFilesRequest = Message<"trizano.node.v1.AcceptFilesRequest"> &
  * Use `create(AcceptFilesRequestSchema)` to create a new message.
  */
 export const AcceptFilesRequestSchema: GenMessage<AcceptFilesRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_review, 6);
+  messageDesc(file_trizano_node_v1_review, 10);
 
 /**
  * @generated from message trizano.node.v1.AcceptFilesResponse
@@ -256,7 +392,7 @@ export type AcceptFilesResponse = Message<"trizano.node.v1.AcceptFilesResponse">
  * Use `create(AcceptFilesResponseSchema)` to create a new message.
  */
 export const AcceptFilesResponseSchema: GenMessage<AcceptFilesResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_review, 7);
+  messageDesc(file_trizano_node_v1_review, 11);
 
 /**
  * @generated from message trizano.node.v1.RejectFilesRequest
@@ -280,7 +416,7 @@ export type RejectFilesRequest = Message<"trizano.node.v1.RejectFilesRequest"> &
  * Use `create(RejectFilesRequestSchema)` to create a new message.
  */
 export const RejectFilesRequestSchema: GenMessage<RejectFilesRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_review, 8);
+  messageDesc(file_trizano_node_v1_review, 12);
 
 /**
  * @generated from message trizano.node.v1.RejectFilesResponse
@@ -297,7 +433,7 @@ export type RejectFilesResponse = Message<"trizano.node.v1.RejectFilesResponse">
  * Use `create(RejectFilesResponseSchema)` to create a new message.
  */
 export const RejectFilesResponseSchema: GenMessage<RejectFilesResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_review, 9);
+  messageDesc(file_trizano_node_v1_review, 13);
 
 /**
  * @generated from message trizano.node.v1.SetReviewBaseRequest
@@ -332,7 +468,7 @@ export type SetReviewBaseRequest = Message<"trizano.node.v1.SetReviewBaseRequest
  * Use `create(SetReviewBaseRequestSchema)` to create a new message.
  */
 export const SetReviewBaseRequestSchema: GenMessage<SetReviewBaseRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_review, 10);
+  messageDesc(file_trizano_node_v1_review, 14);
 
 /**
  * @generated from message trizano.node.v1.SetReviewBaseResponse
@@ -354,7 +490,7 @@ export type SetReviewBaseResponse = Message<"trizano.node.v1.SetReviewBaseRespon
  * Use `create(SetReviewBaseResponseSchema)` to create a new message.
  */
 export const SetReviewBaseResponseSchema: GenMessage<SetReviewBaseResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_review, 11);
+  messageDesc(file_trizano_node_v1_review, 15);
 
 /**
  * @generated from message trizano.node.v1.ResetReviewRequest
@@ -376,7 +512,7 @@ export type ResetReviewRequest = Message<"trizano.node.v1.ResetReviewRequest"> &
  * Use `create(ResetReviewRequestSchema)` to create a new message.
  */
 export const ResetReviewRequestSchema: GenMessage<ResetReviewRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_review, 12);
+  messageDesc(file_trizano_node_v1_review, 16);
 
 /**
  * @generated from message trizano.node.v1.ResetReviewResponse
@@ -393,7 +529,7 @@ export type ResetReviewResponse = Message<"trizano.node.v1.ResetReviewResponse">
  * Use `create(ResetReviewResponseSchema)` to create a new message.
  */
 export const ResetReviewResponseSchema: GenMessage<ResetReviewResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_review, 13);
+  messageDesc(file_trizano_node_v1_review, 17);
 
 /**
  * @generated from message trizano.node.v1.GetTurnChangesRequest
@@ -422,7 +558,7 @@ export type GetTurnChangesRequest = Message<"trizano.node.v1.GetTurnChangesReque
  * Use `create(GetTurnChangesRequestSchema)` to create a new message.
  */
 export const GetTurnChangesRequestSchema: GenMessage<GetTurnChangesRequest> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_review, 14);
+  messageDesc(file_trizano_node_v1_review, 18);
 
 /**
  * @generated from message trizano.node.v1.GetTurnChangesResponse
@@ -451,7 +587,7 @@ export type GetTurnChangesResponse = Message<"trizano.node.v1.GetTurnChangesResp
  * Use `create(GetTurnChangesResponseSchema)` to create a new message.
  */
 export const GetTurnChangesResponseSchema: GenMessage<GetTurnChangesResponse> = /*@__PURE__*/
-  messageDesc(file_trizano_node_v1_review, 15);
+  messageDesc(file_trizano_node_v1_review, 19);
 
 /**
  * @generated from enum trizano.node.v1.ReviewAvailability
@@ -524,6 +660,25 @@ export const ReviewService: GenService<{
     methodKind: "unary";
     input: typeof GetReviewFileRequestSchema;
     output: typeof GetReviewFileResponseSchema;
+  },
+  /**
+   * Resolve the explicit selection seen by the reviewer, or undo the
+   * directory's most recent decision while its targets still match.
+   *
+   * @generated from rpc trizano.node.v1.ReviewService.DecideReview
+   */
+  decideReview: {
+    methodKind: "unary";
+    input: typeof DecideReviewRequestSchema;
+    output: typeof DecideReviewResponseSchema;
+  },
+  /**
+   * @generated from rpc trizano.node.v1.ReviewService.UndoReview
+   */
+  undoReview: {
+    methodKind: "unary";
+    input: typeof UndoReviewRequestSchema;
+    output: typeof UndoReviewResponseSchema;
   },
   /**
    * Makes the files' state on disk their baseline.

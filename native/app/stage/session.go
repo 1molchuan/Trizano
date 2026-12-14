@@ -79,6 +79,15 @@ func (st *stage) session(key state.SessionKey, pane *Pane) {
 			st.missing(pane)
 			return
 		}
+		if host := found.Info.Peek().GetSideSessionOf(); host != "" {
+			ps := panes.Use()
+			scope := key.Node + "/" + host
+			ps.BindSide(scope, found.Info.Peek().GetName())
+			st.sp.Replace(pane.ID, layout.SessionContent(state.KeyOf(key.Node, host)))
+			st.sp.ForgetSession(key.Node, found.Info.Peek().GetName())
+			ps.Open(scope, layout.Sidechat)
+			return
+		}
 		st.page(panes.Props{M: m, Act: st.act, Scope: key.Node + "/" + found.Info.Peek().GetName(), Key: key, Session: found, Workspace: ws, Agent: agent}, pane)
 	})
 }
@@ -95,7 +104,7 @@ func (st *stage) page(p panes.Props, pane *Pane) {
 	// Entering a split of several panes sends the panes away, so that they
 	// do not crowd narrow panes: they stay a click away in the header.
 	ui.Watch(pane.Multi, func(multi, was bool) {
-		if multi && !was {
+		if multi && !was && ps.View(scope).Asked != layout.Sidechat {
 			ps.SetAway(scope, true)
 		}
 	})

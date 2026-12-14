@@ -199,52 +199,11 @@ func (b *bench) newChat(sessions *ui.Memo[[]*state.Session]) {
 		}
 		return nil
 	})
-	change := func(edit func(*settings.NewSessionPrefs)) {
-		v := *choice.Peek()
-		edit(&v)
-		picked.Set(&v)
-	}
-	idle := func() bool { return false }
-	slots := composer.Slots{
-		Above: func(*state.Session) {
-			timeline.QuoteDock(b.m, scope, b.node, b.projectName, func(a *annotations.Annotation) {
-				b.files.OpenQuote(scope, b.wsKey, a)
-			}, timeline.Reassign{Show: func(key state.SessionKey) { b.onSession(key.Session) }})
-		},
-		Model: func(_ *state.Session, f composer.Footer) {
-			ui.Show(func() bool { return agent.Get() != nil }, func() {
-				composer.ModelPicker(b.act, node, func() composer.Choice {
-					v := choice.Get()
-					return composer.Choice{Agent: v.Agent, Model: v.Model, Options: v.Options}
-				}, func(next composer.Choice) {
-					change(func(v *settings.NewSessionPrefs) {
-						if next.Agent != v.Agent {
-							// Another agent starts in its own default mode, not planning.
-							for _, a := range node.Agents.Peek() {
-								if a.GetId() == next.Agent {
-									v.Mode, v.Plan = a.GetDefaultMode(), false
-								}
-							}
-						}
-						v.Agent, v.Model, v.Options = next.Agent, next.Model, next.Options
-					})
-				}, composer.PickerOptions{Busy: idle, Footer: f})
-			})
-		},
-		Mode: func(_ *state.Session, f composer.Footer) {
-			ui.DynamicOn(agent.Get, func(a *nodev1.Agent) {
-				if a != nil {
-					composer.ModeMenu(a, func() string { return choice.Get().Mode }, func(mode string) { change(func(v *settings.NewSessionPrefs) { v.Mode = mode }) }, idle, f)
-				}
-			})
-		},
-		Plan: func(_ *state.Session, f composer.Footer) {
-			ui.DynamicOn(agent.Get, func(a *nodev1.Agent) {
-				if a != nil {
-					composer.PlanToggle(a, func() bool { return choice.Get().Plan }, func(plan bool) { change(func(v *settings.NewSessionPrefs) { v.Plan = plan }) }, idle, f)
-				}
-			})
-		},
+	slots := composer.StartSlots(b.act, node, choice, picked, agent)
+	slots.Above = func(*state.Session) {
+		timeline.QuoteDock(b.m, scope, b.node, b.projectName, func(a *annotations.Annotation) {
+			b.files.OpenQuote(scope, b.wsKey, a)
+		}, timeline.Reassign{Show: func(key state.SessionKey) { b.onSession(key.Session) }})
 	}
 	ui.Column().Style(newChatBox).Children(func() {
 		scroll := ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).DragAxis(s.Vertical)

@@ -50,6 +50,9 @@ type FilesState struct {
 	Col, EndCol int
 	// Quote is the transient selection for a jump to an annotation.
 	Quote *annotations.Annotation
+	// Reviewing is an explicit request from the IDE's review list or a
+	// review action. Restored tabs always open as source.
+	Reviewing bool
 }
 
 // DefaultFiles is what a workspace never opened a file in shows.
@@ -257,7 +260,8 @@ func filesFrom(v any) (FilesState, bool) {
 	line, _ := num(m["line"])
 	lineNonce, _ := num(m["lineNonce"])
 	hunkNonce, _ := num(m["hunkNonce"])
-	return FilesState{tabs, active, preview, tree, side, width, int(line), int(lineNonce), int(hunkNonce), 0, 0, nil}, true
+	return FilesState{Tabs: tabs, Active: active, Preview: preview, Tree: tree, TreeSide: side, TreeWidth: width,
+		Line: int(line), LineNonce: int(lineNonce), HunkNonce: int(hunkNonce)}, true
 }
 
 // entriesOf are the entries of a stored record that read accepts.

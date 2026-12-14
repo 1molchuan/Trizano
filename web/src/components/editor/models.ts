@@ -28,12 +28,11 @@ export interface ModelEntry<M extends TextModelLike = TextModelLike> {
   wsKey: string;
   path: string;
   model: M;
-  baseModel: M | null;
-  baseExists: boolean;
-  baseSha256: string;
   sha256: string;
   savedVersionId: number;
   dirty: boolean;
+  /** Re-read a cached model before it can receive edits following a review write. */
+  refreshBeforeEdit?: boolean;
   cursorLine: number;
   languageOverride: string | null;
   viewState: unknown;
@@ -96,9 +95,6 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
     path: string;
     model: M;
     sha256: string;
-    baseModel?: M | null;
-    baseExists?: boolean;
-    baseSha256?: string;
   }): ModelEntry<M> {
     const key = modelKey(opts.wsKey, opts.path);
     const existing = this.entries.get(key);
@@ -115,9 +111,6 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
       wsKey: opts.wsKey,
       path: opts.path,
       model: opts.model,
-      baseModel: opts.baseModel ?? null,
-      baseExists: opts.baseExists ?? false,
-      baseSha256: opts.baseSha256 ?? "",
       sha256: opts.sha256,
       savedVersionId,
       dirty: false,
@@ -158,7 +151,6 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
   private disposeEntry(entry: ModelEntry<M>) {
     entry.subscription.dispose();
     entry.model.dispose();
-    entry.baseModel?.dispose();
     this.entries.delete(entry.key);
   }
 
@@ -208,12 +200,20 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
     return false;
   }
 
+  invalidateClean(wsKey: string, paths: readonly string[]) {
+    for (const path of paths) {
+      const entry = this.entries.get(modelKey(wsKey, path));
+      if (entry && !entry.dirty) entry.refreshBeforeEdit = true;
+    }
+  }
+
   /** Replaces a clean or reloaded model's text from disk and resets its saved version and conflict. */
   syncFromDisk(wsKey: string, path: string, text: string, sha256: string) {
     const entry = this.entries.get(modelKey(wsKey, path));
     if (!entry) return;
     if (entry.model.getValue() !== text) entry.model.setValue(text);
     entry.sha256 = sha256;
+    entry.refreshBeforeEdit = false;
     entry.savedVersionId = entry.model.getAlternativeVersionId();
     entry.dirty = false;
     entry.conflict = null;

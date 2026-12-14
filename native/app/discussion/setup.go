@@ -401,11 +401,7 @@ func (r *Room) optionPick(p *part, a *nodev1.Agent, o *nodev1.AgentOption, label
 				opts = append(opts, option{"true", "开"}, option{"false", "关"})
 			}
 			for _, c := range o.GetChoices() {
-				l := c.GetTitle()
-				if l == "" {
-					l = c.GetId()
-				}
-				opts = append(opts, option{c.GetId(), l})
+				opts = append(opts, option{c.GetId(), agentoptions.ChoiceLabel(c)})
 			}
 			pick(value, opts, label(title), bareSelect, s.MaxWidth(96))
 		})

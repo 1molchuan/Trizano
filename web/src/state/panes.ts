@@ -49,8 +49,8 @@ export interface FilesState {
   treeWidth: number;
   line?: number;
   lineNonce?: number;
-  /** Bumped when opening or following a file without a line, so review mode scrolls to its first hunk. */
-  hunkNonce?: number;
+  /** A separate, transient page above the source tabs. Identity changes on explicit navigation. */
+  review?: { path: string };
 }
 
 export interface PanesState {
@@ -58,7 +58,7 @@ export interface PanesState {
   layouts: Record<string, PaneLayout & { touched: number }>;
   /** What a conversation never laid out opens with. */
   lastLayout: PaneLayout;
-  /** By scope: whether the IDE window's editor follows the files the agent of that session changes (default true). */
+  /** By scope: whether the IDE window's editor follows the files the agent of that session changes (default false). */
   followAgent: Record<string, boolean>;
   /** By wsKey. */
   files: Record<string, FilesState>;
@@ -84,6 +84,7 @@ export const MAX_COLUMNS = 2;
  * the scope of the agent panel's session, whose following picks made there pause.
  */
 let ideWindow: { wsKey: string; scope: string | undefined } | null = null;
+let reviewFocus: { wsKey: string; path: string } | undefined;
 
 /** Pauses following the agent in the IDE window when it shows wsKey and a pick there switched files. */
 function pausedFollow(s: PanesState, wsKey: string, switched: boolean): Partial<PanesState> {
@@ -164,7 +165,7 @@ function panesOf(raw: unknown): PanesState | undefined {
     layouts: Object.fromEntries(layouts),
     lastLayout: { ...(layoutFrom(raw.lastLayout) ?? EMPTY_LAYOUT), maximized: null },
     followAgent: entriesOf(raw.followAgent, (x): x is boolean => typeof x === "boolean"),
-    files: entriesOf(raw.files, isFiles),
+    files: Object.fromEntries(Object.entries(entriesOf(raw.files, isFiles)).map(([key, file]) => [key, { ...file, review: undefined }])),
     terminals: entriesOf(raw.terminals, (x): x is string | null => x === null || typeof x === "string"),
     browserTabs: entriesOf(raw.browserTabs, (x): x is string | null => x === null || typeof x === "string"),
     terminalShells: entriesOf(raw.terminalShells, (x): x is string => typeof x === "string"),
@@ -203,7 +204,7 @@ export function useLayout(scope: string): PaneLayout {
 }
 
 export function followAgentOf(state: PanesState, scope: string): boolean {
-  return state.followAgent[scope] ?? true;
+  return state.followAgent[scope] ?? false;
 }
 
 export function useFollowAgent(scope: string): boolean {
@@ -507,7 +508,7 @@ export const panes = {
       active: path,
       preview: f.preview === path ? undefined : f.preview,
       line: undefined,
-      hunkNonce: (f.hunkNonce ?? 0) + 1,
+      review: undefined,
     }));
   },
   /** Opens path in the workspace's single preview tab (italic), replacing any previous unpinned preview tab. */
@@ -533,7 +534,7 @@ export const panes = {
             active: path,
             preview: existing ? f.preview : path,
             line: undefined,
-            hunkNonce: (f.hunkNonce ?? 0) + 1,
+            review: undefined,
           },
         },
         ...pausedFollow(s, wsKey, switched),
@@ -561,7 +562,7 @@ export const panes = {
     usePanes.setState((s) => {
       const f = s.files[wsKey] ?? DEFAULT_FILES;
       return {
-        files: { ...s.files, [wsKey]: { ...f, active: path, line: undefined } },
+        files: { ...s.files, [wsKey]: { ...f, active: path, line: undefined, review: undefined } },
         ...pausedFollow(s, wsKey, f.active !== path),
       };
     });
@@ -570,6 +571,30 @@ export const panes = {
   openFile(scope: string, wsKey: string, path: string, line?: number) {
     if (ideWindow?.wsKey !== wsKey) panes.open(scope, "files");
     panes.showFile(wsKey, path, line);
+  },
+  /** Opens one review page, leaving all source tabs and the current selection alone. */
+  showReview(wsKey: string, path: string, scope?: string) {
+    if (scope && ideWindow?.wsKey !== wsKey) panes.open(scope, "files");
+    usePanes.setState((s) => ({
+      files: { ...s.files, [wsKey]: { ...(s.files[wsKey] ?? DEFAULT_FILES), review: { path } } },
+      ...pausedFollow(s, wsKey, true),
+    }));
+  },
+  returnToSource(wsKey: string, path?: string, line?: number) {
+    const active = usePanes.getState().files[wsKey]?.active;
+    const source = path ?? active;
+    reviewFocus = source ? { wsKey, path: source } : undefined;
+    if (path) {
+      panes.showFile(wsKey, path, line);
+      panes.setFileEditMode(wsKey, path, true);
+    } else {
+      setFilesOf(wsKey, () => ({ review: undefined, line: undefined }));
+    }
+  },
+  consumeReviewFocus(wsKey: string, path: string) {
+    const focus = reviewFocus;
+    reviewFocus = undefined;
+    return focus?.wsKey === wsKey && focus.path === path;
   },
   /** Makes path the workspace's file shown, at line; in the IDE window, showing another than the one shown pauses following the agent. */
   showFile(wsKey: string, path: string, line?: number) {
@@ -587,7 +612,7 @@ export const panes = {
             preview: f.preview === path ? undefined : f.preview,
             line,
             lineNonce: line !== undefined ? (f.lineNonce ?? 0) + 1 : f.lineNonce,
-            hunkNonce: line === undefined ? (f.hunkNonce ?? 0) + 1 : f.hunkNonce,
+            review: undefined,
           },
         },
         ...pausedFollow(s, wsKey, switched),

@@ -21,9 +21,13 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/connect"
 	"github.com/1molchuan/trizano/native/app/nav"
 	appshell "github.com/1molchuan/trizano/native/app/shell"
+	"github.com/1molchuan/trizano/native/app/theme"
+	"github.com/1molchuan/trizano/native/client"
 	"github.com/1molchuan/trizano/native/fixture"
+	"github.com/1molchuan/trizano/native/state"
 )
 
 var (
@@ -40,6 +44,44 @@ func desktopWin(t *testing.T, bar ui.TitleBar, route string) (*ui.Tester, *nav.N
 	n.Go(nav.Parse(route))
 	tt.Advance(time.Second)
 	return tt, n
+}
+
+// Connecting replaces the connection screen and its confirmation host in
+// the same window. The first close must still ask before killing the shell.
+func TestCloseTerminalAfterConnecting(t *testing.T) {
+	appshell.Current = fixture.NewShell(appshell.Remote)
+	t.Cleanup(func() { appshell.Current = nil })
+	var n *nav.Nav
+	connected := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		theme.Use()
+		n = nav.Use()
+		m := state.New()
+		act := fixture.NewInstant(m)
+		ui.DynamicOn(connected.Get, func(on bool) {
+			if !on {
+				connect.View(func(*client.Hub) {})
+				return
+			}
+			Window(m, act, func() {})
+		})
+	}, 1200, 800)
+	t.Cleanup(tt.Close)
+	tt.SetTitleBar(windowButtons)
+	connected.Set(true)
+	tt.Frame()
+	n.Go(nav.Parse("/t/mac-mini/t1"))
+	tt.Frame()
+	click(t, tt, "关闭终端")
+	click(t, tt, "取消")
+	at(t, n, "/t/mac-mini/t1")
+	click(t, tt, "关闭终端")
+	click(t, tt, "关闭")
+	tt.Frame()
+	at(t, n, "/")
+	if !tt.HasText("新建会话") {
+		t.Fatal("main window lost after closing the terminal")
+	}
 }
 
 // drags says a press on the top of the window at x starts moving the window.

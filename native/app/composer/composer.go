@@ -47,7 +47,8 @@ func NewOutbox(scope state.Scope) *Outbox {
 // Hooks are what the composer asks of the packages it does not import.
 type Hooks struct {
 	// Outbox shares pending sends across views. Standalone inputs use their own scope.
-	Outbox *Outbox
+	Outbox    *Outbox
+	SideScope string
 	// Extra says that something goes with a message besides its words, as
 	// the quotes taken of the conversation, so that it sends with none
 	// written; Outgoing makes the words a message sends of those written,
@@ -183,7 +184,7 @@ func View(m *state.App, act state.Actions, key state.SessionKey, slots Slots, ho
 	c := ui.Current()
 	size := c.Size()
 	gutter := func() s.Edges {
-		if size.Get().Width >= theme.LaneBreak {
+		if hooks.SideScope == "" && size.Get().Width >= theme.LaneBreak {
 			return s.Pad(0, theme.LaneWide, 10, theme.LaneWide)
 		}
 		return s.Pad(0, theme.LaneNarrow, 10, theme.LaneNarrow)
@@ -207,12 +208,13 @@ type raw struct {
 
 // composer is the state of a session's composer.
 type composer struct {
-	m     *state.App
-	act   state.Actions
-	se    *state.Session
-	c     *ui.Context
-	scope state.Scope
-	hooks Hooks
+	sideFocus *ui.Signal[string]
+	m         *state.App
+	act       state.Actions
+	se        *state.Session
+	c         *ui.Context
+	scope     state.Scope
+	hooks     Hooks
 	// box shows the attached images large.
 	box    *markdown.Lightbox
 	drafts *Drafts
@@ -252,7 +254,8 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 	set := settings.Use()
 	touch := ui.NewSignal(false)
 	k := &composer{
-		m: m, act: act, se: se, c: c, scope: act.Scope(), hooks: hooks, box: markdown.NewLightbox(act), drafts: UseDrafts(),
+		sideFocus: keys.SideFocus(),
+		m:         m, act: act, se: se, c: c, scope: act.Scope(), hooks: hooks, box: markdown.NewLightbox(act), drafts: UseDrafts(),
 		scopeKey: scopeOf(se.Key.Node, se.Key.Session),
 		running:  ui.NewMemo(func() bool { return se.Info.Get().GetState() == nodev1.SessionState_SESSION_STATE_RUNNING }),
 		stops:    ui.NewSignal(0), armed: ui.NewSignal(false),
@@ -295,7 +298,7 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 	})
 	k.menu = newMenu(k)
 	k.prompt = newPrompts(k, hooks)
-	ui.Show(func() bool { return !k.prompt.takesSubmit() }, func() { keys.Handle(keys.ComposerStash, k.stashCurrent) })
+	ui.Show(func() bool { return k.focused() && !k.prompt.takesSubmit() }, func() { keys.Handle(keys.ComposerStash, k.stashCurrent) })
 	ui.Watch(func() bool { return k.running.Get() && !k.editing() }, func(on, _ bool) {
 		if !on {
 			k.armed.Set(false)
@@ -340,8 +343,12 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 			k.attachments()
 			ui.Column().Style(field).Children(func() {
 				ui.Box().Style(box).Children(func() {
+					inputLabel := "消息"
+					if hooks.SideScope != "" {
+						inputLabel = "侧栏输入"
+					}
 					k.ed = richtext.EditorBase(k.doc, richtext.EditorOptions{
-						Label: "消息", FontSize: fontSize, LineHeight: float32(lineHeight) / fontSize, NoMarkdown: true,
+						Label: inputLabel, FontSize: fontSize, LineHeight: float32(lineHeight) / fontSize, NoMarkdown: true,
 						OnKey:     func(key ui.Key, mods ui.Modifiers) bool { return k.key(key, mods, set) },
 						OnCommand: k.command, Menu: k.contextMenu,
 					}).Style(s.Width(s.Fill), s.MinHeight(minHeight))
@@ -387,9 +394,13 @@ func panel(m *state.App, act state.Actions, se *state.Session, slots Slots, hook
 		put(slots.Below, se)
 		ui.Show(k.off, func() { ui.Box().Style(off).PassThrough(true) })
 	})
-	overlay.Use(overlay.Composer, k.escape, func() bool { return k.editing() || k.running.Get() || k.ed.Focused() })
+	overlay.Use(overlay.Composer, k.escape, func() bool { return k.focused() && (k.editing() || k.running.Get() || k.ed.Focused()) })
 	k.followEdit()
 	listenPaste(c, k.ed.Focused, k.addFiles)
+}
+
+func (k *composer) focused() bool {
+	return k.sideFocus.Get() == k.hooks.SideScope
 }
 
 func put(fn func(*state.Session), se *state.Session) {
@@ -762,7 +773,7 @@ func (k *composer) stashCurrent() {
 // steering, sending or stopping.
 func (k *composer) footer(slots Slots, set *settings.Settings) {
 	row := ui.Row().Style(footer)
-	f := Footer{Width: func() float32 { return row.Size().Get().Width }, Touch: k.touch.Get}
+	f := Footer{Focused: k.focused, Width: func() float32 { return row.Size().Get().Width }, Touch: k.touch.Get}
 	row.Children(func() {
 		// A question that the text answers takes no attachments and sets
 		// nothing aside.
@@ -810,7 +821,11 @@ func (k *composer) sendOrStop() {
 			ui.Button("").Label("正在停止，再按一次强制结束").Tooltip("正在停止… 再按一次强制结束").Style(stop, pulse()).OnClick(k.stop).
 				Children(func() { icon.Of(icon.Stop, 8) })
 		}, func() {
-			ui.Button("").Label("停止").Tooltip("停止 (Esc)").Style(stop).OnClick(k.stop).
+			label := "停止"
+			if k.hooks.SideScope != "" {
+				label = "停止侧栏对话"
+			}
+			ui.Button("").Label(label).Tooltip("停止 (Esc)").Style(stop).OnClick(k.stop).
 				Children(func() { icon.Of(icon.Stop, 8) })
 		})
 	}, func() {

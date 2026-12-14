@@ -1220,6 +1220,8 @@ fun SessionScreen(store: Store, hub: Hub, state: AppState, nodeId: String, sessi
             onToggleThinking = { showThinking = !showThinking },
             onNavigate = { sheetPage = it },
             onDismiss = { sheetPage = null },
+            refreshingModels = node.probingAgents,
+            onRefreshModels = { attempt("无法刷新模型列表") { store.refreshAgents(nodeId) } },
             onSelectModel = { modelId ->
                 attempt("无法切换模型") {
                     api.updateSession(updateSessionRequest { name = session.name; this.model = modelId }).getOrThrow()
@@ -1646,6 +1648,8 @@ private fun SessionMenuSheet(
     onToggleThinking: () -> Unit,
     onNavigate: (String) -> Unit,
     onDismiss: () -> Unit,
+    refreshingModels: Boolean,
+    onRefreshModels: () -> Unit,
     onSelectModel: (String) -> Unit,
     onSelectMode: (String) -> Unit,
     onSetOption: (String, String) -> Unit,
@@ -1706,6 +1710,8 @@ private fun SessionMenuSheet(
                 val hiddenModels = allModels.filter { it.hidden && it.id != session.model }
                 val activeModel = session.model.ifBlank { agent?.defaultModel.orEmpty() }
 
+                RefreshModelsButton(refreshingModels, onRefreshModels)
+                agent?.warning?.takeIf { it.isNotBlank() }?.let { Muted(it, Modifier.padding(12.dp)) }
                 if (visibleModels.isNotEmpty()) {
                     SurfaceGroup {
                         visibleModels.forEachIndexed { i, m ->
@@ -1737,7 +1743,7 @@ private fun SessionMenuSheet(
                             }
                         }
                     }
-                } else {
+                } else if (!refreshingModels) {
                     Muted("当前智能体未公布可选模型列表。", Modifier.padding(12.dp))
                 }
 
@@ -1837,7 +1843,7 @@ private fun SessionMenuSheet(
                 val activeOpts = activeAgentOptions(agent, session)
                 val optSummary = activeOpts.mapNotNull { opt ->
                     val v = session.optionsMap[opt.id]?.takeIf { it.isNotBlank() } ?: opt.defaultValue
-                    if (opt.choicesCount > 0) opt.choicesList.firstOrNull { it.id == v }?.title else null
+                    opt.choicesList.firstOrNull { it.id == v }?.let { it.title.ifBlank { it.id } }
                 }.firstOrNull()
                 val modelValue = listOfNotNull(currentModelTitle(agent, session), optSummary).joinToString(" · ")
 
@@ -2135,7 +2141,7 @@ private fun QuickSessionStrip(
         val seen = HashSet<String>()
         val out = ArrayList<QuickTab>()
         fun add(nid: String, s: Session?, tag: String?) {
-            if (s == null || s.hasArchiveTime()) return
+            if (s == null || s.hasArchiveTime() || s.sideSessionOf.isNotEmpty()) return
             val key = "$nid/${s.name}"
             if (seen.add(key)) out.add(QuickTab(nid, s, tag))
         }

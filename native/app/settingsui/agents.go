@@ -293,7 +293,7 @@ func (p *page) agentAdvanced(command *ui.Signal[string], agent func() *nodev1.Ag
 						opts = append(opts, choice[string]{value: "true", label: "开"}, choice[string]{value: "false", label: "关"})
 					}
 					for _, c := range o.GetChoices() {
-						opts = append(opts, choice[string]{value: c.GetId(), label: cmp.Or(c.GetTitle(), c.GetId())})
+						opts = append(opts, choice[string]{value: c.GetId(), label: agentoptions.ChoiceLabel(c)})
 					}
 					pickOne(cmp.Or(o.GetTitle(), o.GetId()), func() string { return own().GetDelegationOptions()[o.GetId()] }, func(v string, done func(error)) {
 						save(func(as *nodev1.AgentSettings) {

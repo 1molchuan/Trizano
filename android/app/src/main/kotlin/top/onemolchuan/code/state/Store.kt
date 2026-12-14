@@ -64,7 +64,10 @@ data class NodeData(
     val rateLimits: Map<String, AgentRateLimits> = emptyMap(),
     /** How often the node has said hello: a screen loads its timeline again after one, if missing. */
     val hellos: Int = 0,
-)
+    val refreshingAgents: Boolean = false,
+) {
+    val probingAgents get() = refreshingAgents || agents.any { it.catalogRefreshing }
+}
 
 enum class Stream { CONNECTING, LIVE, RECONNECTING }
 
@@ -233,6 +236,19 @@ class Store(private val hub: Hub) {
     suspend fun refresh() = coroutineScope {
         reloadEntry()
         _state.value.nodes.values.filter { it.node.state == NodeState.NODE_STATE_ONLINE }.forEach { launch { catchUp(nodeIdOf(it.node.name)) } }
+    }
+
+    suspend fun refreshAgents(nodeId: String) {
+        val node = _state.value.nodes[nodeId] ?: return
+        if (node.probingAgents) return
+        updateNode(nodeId) { it.copy(refreshingAgents = true) }
+        try {
+            val result = hub.node(nodeId).agents.listAgents(listAgentsRequest { refresh = true }).getOrThrow()
+            // A probe can finish and publish a newer snapshot before the RPC returns.
+            updateNode(nodeId) { if (it.agents === node.agents) it.copy(agents = result.agentsList) else it }
+        } finally {
+            updateNode(nodeId) { it.copy(refreshingAgents = false) }
+        }
     }
 
     /** Asks the hub to check GitHub for a newer release now and applies the returned state. */

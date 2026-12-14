@@ -285,7 +285,7 @@ func (mn *menu) delegates(q string) []option {
 	for _, n := range ordered {
 		for _, se := range n.Sessions.Get() {
 			i := se.Info.Get()
-			if i.GetArchiveTime() != nil || q != "" && !strings.Contains(strings.ToLower(i.GetTitle()+" "+i.GetAgent()+" "+n.Info.Get().GetTitle()), q) {
+			if i.GetArchiveTime() != nil || i.GetSideSessionOf() != "" || q != "" && !strings.Contains(strings.ToLower(i.GetTitle()+" "+i.GetAgent()+" "+n.Info.Get().GetTitle()), q) {
 				continue
 			}
 			hint := n.Info.Get().GetTitle()

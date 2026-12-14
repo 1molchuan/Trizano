@@ -84,6 +84,7 @@ hub 和 node 都是 Go 写的静态二进制（`CGO_ENABLED=0`）。
   - `trizano.node.v1`：节点自己的 API，资源名在节点内部，如 `sessions/{id}`、`workspaces/{id}`。
   - `trizano.hub.v1`：hub 自己的 API，包括授权与设备、节点列表、合并后的事件流、跨节点交接和用量汇总。
 - hub 把 `/nodes/{node}/<procedure>` 原样反向代理到该节点，只去掉路径前缀，不解码消息体，所以 unary、server-stream 和以后的接口都自动可用，路由层不随方法增加。节点上的几个普通 HTTP 端点也走同一前缀：上传附件（`/attachments`）、读写原始文件（`/raw`）、图片预览（`/media`）。
+- 终端上传图片时向 `/attachments` 传 `includePath=1`，响应带节点本地路径。终端按顺序粘贴路径，由用户按回车提交。图片沿用未发送附件的清理规则。
 - 客户端为每个节点建一个 base URL 为 `/nodes/{node}` 的 Connect transport。全局唯一的键是 (节点 id, 资源名)。
 - hub 的事件流用 `NodeEvent{node, event}` 包装节点事件，客户端由此知道每条事件属于哪个节点。
 
@@ -232,7 +233,9 @@ hub 自己的服务（`trizano.hub.v1`）：
 - **FileService**：`StatFiles`（客户端报上手里各文件的 sha256，节点回答还在不在、现在的指纹，不传内容；变了的顺带通知语言服务器——客户端在窗口回到前台、切标签、终端里的命令跑完时用它核对打开的文件，节点不监听文件）、`ListDirectory`、`ReadFile`（文本带 `sha256`）、`WriteFile`（带期望哈希，对不上返回 `FailedPrecondition`；临时文件加改名，保留权限位）、`SearchFiles`（模糊搜索）、`SearchContent`（工作区内文本内容搜索，支持大小写、全词、正则和 glob 过滤）、`StreamSearchContent`（同样的搜索，服务端流分批给结果，客户端断开即停；默认最多 2 万条、单文件 16 MiB，长行只带匹配前后各约 200 字节并用 `text_offset` 标出起点；不是 git 仓库时节点自己按各级 `.gitignore` 忽略）、`ReadExternalFile`（只读打开工作区外的智能体产物，文本带 `sha256`：符号链接解析后须落在工作区、会话 Worktree 或 `~/.claude`、`~/.codex`、`~/.gemini`、`~/.agents`、`~/.config/opencode`、`/tmp` 内，未命中时再按 `git rev-parse --git-common-dir` 放行与任一工作区同属一个仓库的关联 worktree，仍拒绝 `~/.ssh`、`*.pem`、`*.key`、`.env*` 等凭据，限 1 MiB）、`WriteExternalFile`（仅允许写入 `~/.claude`、`~/.codex`、`~/.gemini`、`~/.agents`、`~/.config/opencode` 下的非凭据文本文件；`expected_sha256` 校验乐观锁，为空时要求文件不存在并自动建目录，临时文件加原子改名）
 - **KnowledgeService**：`GetKnowledge`、`CreateNote`、`UpdateNote`、`DeleteNote`、`CreateTodo`、`UpdateTodo`、`DeleteTodo`、`ReorderTodos`、`ClearDoneTodos`、`CreatePlan`、`ReadPlan`、`WritePlan`、`DeletePlan`、`SetPlanSession`、`ListAgentMemory`。笔记和项目待办按工作区资源名存节点 `state.db`（worktree 会话归属其工作区），`GetKnowledge` 将已完成待办排在后面；待办的 `depends_on` 仅允许指向同一计划下的其他待办且禁止自依赖与成环（违者 `INVALID_ARGUMENT`），删待办时自动从其他待办的 `depends_on` 中清除，删计划时解除其笔记与待办关联并清空对应待办依赖。计划正文存于工作区 `.trizano/plans/<slug>-<id>.md`，数据库仅存 id、文件名、关联会话与创建时间，标题取首个 `# ` 标题，进度只统计 `## Steps` 小节下的 `- [ ]`/`- [x]`（按文件 mtime 缓存），`WritePlan` 用 `expected_sha256` 乐观锁加临时文件原子改名。每次变更推送 `KnowledgeChanged{workspace}`。`ListAgentMemory` 仅列节点上已探测到的智能体（Claude、Codex、Antigravity、OpenCode、Copilot）的全局与项目原生指令、规则和记忆文件（主指令文件不存在也以 `exists=false` 列出，通配文件仅列已存在的），节点不复制也不额外注入。
   - **会话挂接机制**：通过 `UpdateSession.knowledge_pins` 将本工作区的笔记或计划挂到单个会话（持久化在 `Session.knowledge_pins`）。发送消息（含排队消息真正发出及原生 steer）时，节点解析当前挂接项及正文并计算摘要，若与该会话上次附上的摘要（持久化在 `sessions.pinned_state`）不同，则在发给智能体的文本前插入 `<trizano-pinned>` 块（含 `<note>`、`<plan title="..." path="...">` 以及取消挂接时的 `No longer attached: ... (stop relying on them)`），同时时间线里的 `UserMessage.text` 只存用户原文、`UserMessage.pinned` 记录本次附上的条目及 `attached=false` 的取消条目；内容未变则不再重复附带。
-- **ReviewService**（docs/ide.md §5、§6）：`GetReview`、`GetReviewFile`、`AcceptFiles`、`RejectFiles`、`SetReviewBase`、`ResetReview`、`GetTurnChanges`。按实际目录跟踪“磁盘相对审阅基线”的改动，与是谁改的（编辑工具、shell、别的编辑器）无关。基线在一轮开始且没有待审阅改动时推进，多轮累积到用户接受；接受只动基线，不碰 git 暂存区；拒绝把基线写回磁盘。git 目录的基线是“提交号 + 建基线时已脏文件的覆盖表”（取内容用 `git cat-file --filters`），非 git 目录或没装 git 时用 Go 遍历快照，超过上限返回 `TOO_LARGE`。每个目录一个 owner goroutine（`server/node/review`），状态在 SQLite 和 `<root>/review/blobs/`。同一个 owner 还给每个会话的每一轮拍开始、结束两个检查点（`turn_checkpoints`，表示法同基线，单文件超过 10 MiB 不进检查点），供历史查看和 `EditMessage` 回退文件使用。blob 用标记清除回收：引用集合是基线和检查点用到的 blob，节点启动时和之后每 6 小时各清一次，宽限 10 分钟。
+- **ReviewService**（docs/ide.md §5、§6）：`GetReview`、`GetReviewFile`、`DecideReview`、`UndoReview`、`AcceptFiles`、`RejectFiles`、`SetReviewBase`、`ResetReview`、`GetTurnChanges`。按实际目录跟踪“磁盘相对审阅基线”的改动，与是谁改的（编辑工具、shell、别的编辑器）无关。基线在一轮开始且没有待审阅改动时推进，多轮累积到用户接受；接受只动基线，不碰 git 暂存区；拒绝把基线写回磁盘。git 目录的基线是“提交号 + 建基线时已脏文件的覆盖表”（取内容用 `git cat-file --filters`），非 git 目录或没装 git 时用 Go 遍历快照，超过上限返回 `TOO_LARGE`。每个目录一个 owner goroutine（`server/node/review`），状态在 SQLite 和 `<root>/review/blobs/`。同一个 owner 还给每个会话的每一轮拍开始、结束两个检查点（`turn_checkpoints`，表示法同基线，单文件超过 10 MiB 不进检查点），供历史查看和 `EditMessage` 回退文件使用。blob 用标记清除回收：引用集合包括基线、检查点、Git 丢弃备份和目录最近一次可撤销审阅用到的 blob，节点启动时和之后每 6 小时各清一次，宽限 10 分钟。
+  - Web 与原生 IDE 用 `DecideReview` 提交非空路径列表和用户看到的完整 `Review.rev`。逐块决定还会提交基线哈希、磁盘哈希和应用该块后的整份基线或磁盘文本。节点在目录内串行校验、备份并提交，失败时按写后版本核对并回滚。整文件操作涵盖空文件、二进制、新增与删除。旧接口供已有客户端使用。
+  - 普通保存时，节点将可独立定位的手改同步到审阅基线。手改与待审内容重叠或无法可靠定位时，在覆盖表持久化 `human_overlap`，由 `ReviewFile.manual_conflict` 提醒客户端，还原需要明确确认。每个目录保留最近一次决定的撤销令牌，`UndoReview` 会核对 HEAD、原目标的基线、磁盘、权限和存在性。后续决定、重建基线或节点重启会使旧令牌失效。
   - 原生端确认重建基线后，`ResetReview` 携带用户确认时的 `expected_rev`。目录的 owner 重新计算审阅版本，版本变化时返回 `ABORTED`。
   - `GetTurnChanges` 以会话和轮次读取起止检查点，省略 `path` 时列出文件，指定路径时返回两个历史版本。缺少检查点时返回 `unavailable_reason`。原生端另用 `StatFiles` 提示文件后续变化。
 - **调节点的 Go 客户端**：hub 和桌面端调节点的 Connect 客户端统一由 `hub/nodes.NewClient` 构造，不限单条消息大小（Go 的 Connect 默认单条 4 MiB，节点的全量列表会超过）；原生客户端同样不限（`native/live`）。服务端收请求的上限不变。新加调节点的 Go 客户端时用它。
@@ -261,7 +264,7 @@ hub 自己的服务（`trizano.hub.v1`）：
 - **视觉**：沿用 t3code 的 `index.css` token 结构、布局变量（topbar 高度、`--chat-content-max-width`）和组件密度。t3code 的 `TRADEMARK.md`（2026-11-23）主张名称、logo 和 visual trade dress，所以要换品牌名、logo、主色，字体也自选，不照抄 T3 标识（现状见 D9）。
 - **状态同步**：全局只有一条 `EventService.Watch` 流，所有视图从 store 派生。store 每次变化都会立即通知普通订阅者（如通知），而 React 视图每个任务只收到一次通知，一批事件只渲染一次。断线后带入口和各节点的游标重连；`resync` 时只重拉正在显示的时间线，其他打开过的时间线直接丢掉，等再次显示时加载。节点断线又续上后，补拉正在显示却没加载成功的时间线。
 - **时间线加载**：打开会话只拉最后 2 轮，顶部点「显示更早的 N 轮对话」可加载更早轮次；工具条目以摘要形态进 store（§7），展开很长的输出或超大 diff 时先显示头尾，再经 `GetItemDetails` 取全文，全文放在 store 之外的缓存里（每个会话最多 32 条、4 MiB）；时间线搜索在已加载条目里本地匹配，并合并节点 `SearchItems` 的命中（长输出中段、未加载的更早轮次），跳到更早轮次的命中时才加载那些轮次；上下文弹窗里的产出文件需要全部轮次，用到时补拉（Git 面板的“待审阅”范围读 `ReviewService`，不触发补拉）；输入框上方的改动汇总用节点随视图返回的省略轮次改动合计（`earlier_changes`），不必补拉。轮次按节点编号，前面省略的轮数作为偏移，编辑、分叉用的轮次编号不受影响。store 里已有的时间线由事件流保持最新，再次打开同一个会话时不重新拉取。
-- **IDE 窗口**（docs/ide.md）：独立全窗口路由 `/ide`（欢迎页）与 `/ide/$node/$workspace`（无应用侧栏，经顶栏「IDE ↗」进入，不设 `⌘E` 快捷键），按 VS Code 工作台布局组织：一侧活动栏与主侧栏（文件树、搜索、源代码管理、审阅、扩展），中间是编辑区（懒加载的 Monaco，单独分包，Shiki 出颜色）叠在底部终端面板之上，另一侧是智能体对话栏，底部为状态栏；待审阅文件支持单栏红绿视图、逐块接受/拒绝与审阅条。Markdown 文件默认渲染预览并在标签栏一键切换源码（待审阅、带行号跳转、跟随智能体与新建文件直进源码），PDF 通过浏览器内置查看器内嵌预览。智能体改文件时编辑器跟随；输入框上方的摘要条显示待审阅文件数和“查看 / 全部接受 / 全部拒绝”；Git 面板「变更」视图的“待审阅”范围读 `ReviewService`。手机不加载 Monaco。
+- **IDE 窗口**（docs/ide.md）：独立全窗口路由 `/ide`（欢迎页）与 `/ide/$node/$workspace`（无应用侧栏，经顶栏「IDE ↗」进入，不设 `⌘E` 快捷键），按 VS Code 工作台布局组织：一侧活动栏与主侧栏（文件树、搜索、源代码管理、审阅、扩展），中间是编辑区（懒加载的 Monaco，单独分包，Shiki 出颜色）叠在底部终端面板之上，另一侧是智能体对话栏，底部为状态栏；文件树与搜索打开普通编辑器。主动进入审阅后，独立页面比较基线与已保存内容，默认展开上下文。工作台保存审阅顺序与位置，支持逐处、按文件或按明确的目录清单保留和还原，处理后继续到下一处或下一份文件。Markdown 文件默认渲染预览并在标签栏一键切换源码，PDF 通过浏览器内置查看器内嵌预览。默认关闭跟随智能体，输入框上方的摘要条提供「审阅更改」和目录批量操作；Git 面板「变更」视图的“待审阅”范围读 `ReviewService`。手机不加载 Monaco。
 - **通知**：会话等你回应、一轮完成或出错时，在页面内提示，并按设置发系统通知（浏览器用 Notification API，桌面端走 §4.6 的原生通知）。
 
 ### 4.5 Android（`android/`）
@@ -402,6 +405,8 @@ type Sharer interface {
 - **生命周期与上限**：关闭单个会话只结束该会话（ACP 若在轮次中先发 `session/cancel` 再发 `session/close`；Codex 若有活跃轮次先发 `turn/interrupt` 再发 `thread/unsubscribe`）。因为两种智能体关会话都不退内存，最后一个会话离开后宿主宽限 30 秒（`pooledIdleGrace`）无新会话即退出；单个宿主累计接满 16 个会话（`maxPooledSessions`）后退休、不再接新会话，并在最后一个会话离开后立刻退出。宿主进程意外退出时，其上所有会话同时收到退出事件。
 - **沙箱边界与实测内存**：Antigravity 的沙箱是进程级的，合用同一进程的会话之间**不隔离**（实测同进程另一会话可读写前一个会话的工作目录与附加目录）；Codex 的沙箱按对话生效，写权限严格按各对话目录隔离。实测（Linux，真实消息）：agy 1.5.25 独占每会话约 340 MB，单进程 4 个跑过消息的会话共 308 MB（RSS）；codex 0.172.0 4 个跑过消息的会话合用 269 MB（PSS），4 个独立进程合计 473 MB（空对话）至 ~620–720 MB（跑过消息，PSS）。
 
+Codex 驱动将 `collabAgentToolCall` 和 `subAgentActivity` 都映射为子代理任务。进程宿主在启动事件入队前登记子线程的归属，驱动用子线程 ID 将后续活动关联到同一张卡片。读取旧会话时，`GetSessionView` 按需从父线程的 Codex 记录补齐已结束轮次中缺失的卡片，结果只用于本次视图。
+
 ### 5.3 原生会话发现与导入
 
 当前没有实时旁观面板外会话的 `observe` 模式，实现的是发现与导入（`DiscoverNativeSessions` / `ImportNativeSession`），把在面板外启动的原生会话导入成面板里可续聊的会话：
@@ -418,7 +423,9 @@ Hermes 的 ACP 目录只列出经 ACP 创建的会话。节点通过 `hermes gat
 
 - **排队与插话**：会话忙时新消息排在节点上（`Session.queued_messages`），所有端同步可见，可以编辑、删除或提升为插话。支持 `Steerer` 的驱动接收原生插话。其他驱动先中断，结束时核对轮次 ID，再启动重发。
   - `SendMessageResponse.delivery` 返回本次交付结果，`Session.delivery` 同步最近一次状态变化。`MessageDelivery.id`、`QueuedMessage.id` 和 `UserMessage.delivery_id` 标识同一条消息。原生插话标记驱动已接收，讨论室未消费的插话沿用原 ID 退回队列并标记 `requeued`。节点记录等待重发、重发启动、重发失败或退回后启动等状态，重发失败的消息保留在队列。
-- **fork**：从某个已完成的轮次分叉出新会话。Claude 用 `--fork-session`，Codex 用 `thread/fork`。Web 的"侧栏对话"可以从主会话 fork 出一个旁支会话；在助手回复里划词后选"在侧栏对话中提问"，片段会挂在侧栏输入框上方（"N 个已选文本片段"），随下一条问题发出，还没有侧栏会话时新建一个（讨论室不提供这个入口）。
+- **fork** 从某个已完成的轮次分叉出新会话。Claude 用 `--fork-session`，Codex 用 `thread/fork`。分叉复制附加列表和尚待注入的上下文。
+- **侧栏对话** 走 `CreateSessionRequest.side_session_of`。节点从主会话同一份视图提取静态上下文，包含进行中轮次已显示的文字。沿用交接格式和 16,000 字节上限，省略追读主会话的命令。首次发送普通消息时注入，重建或编辑首轮时复用创建时的快照。关闭「带上主会话快照」可单独提问。工作树、只读策略及笔记和计划的附加列表取自主会话，内容由工作区知识服务解析。
+  - Web 和原生端通过 `Session.side_session_of` 在所属会话的右侧历史中列出对话。旧版关联从本地记录恢复。链接打开主会话和对应侧栏。删除主会话后，节点解除归属并归档侧栏记录。讨论室暂不提供这个入口。
 - **编辑与撤回**（`docs/plans/issue12-edit-message.md`）：每轮第一条用户消息（不含委派回调）可以编辑或撤回，客户端把它放回底部输入框改，按发送才动手。`PreviewEdit` 告诉客户端会丢几轮、清掉几条排队消息、对话怎么截断、能不能回退文件以及会写哪些文件，客户端据此决定弹不弹确认；`EditMessage` 丢掉这条消息所在的轮次及之后所有轮次，按需写回这些轮次改过的文件，再把新内容作为新的一轮发出（文字和附件都空就是撤回）。会话在运行时先中断，编辑记在 `pendingEdit` 上，等 `turnEnded` 收尾后、处理排队消息之前执行，不在 actor 里阻塞等待。
   - 对话截断按驱动来，截断后一律关掉智能体进程：退到第 0 轮一律开新的原生会话（RESET）；Claude 的 user 消息带由条目 id 推出的 UUIDv5，截断时从 transcript 里找第一条被丢 prompt 的 `parentUuid` 当锚点，存进 `sessions.resume_at`，下次用 `--resume <id> --resume-session-at <锚点>` 拉起，原地分叉，之后普通 `--resume` 沿新分支走（NATIVE，找不到锚点就是 REBUILD）；Codex 用 `thread/revert`（先用 `thread/turns/list` 数出要退到哪一轮之前，进程不在就先拉起）；ACP 协议没有截断，开新会话并把留下的轮次拼成 `pending_context`（REBUILD，客户端弹窗里明说）。
   - 文件回退用 `ReviewService` 的轮次检查点：只恢复被丢各轮「开始 vs 结束」之间变过的路径，恢复成第一条被丢轮开始时的样子，轮与轮之间别人改的文件不动；某轮没有结束检查点（还在跑、被节点重启打断）就拿当前磁盘代替。检查点不可用时 `restore_files` 返回 `FAILED_PRECONDITION`，不静默跳过。
@@ -607,6 +614,7 @@ trizano/
 - **重试只放在连接层**：SSH 重连、事件流续传有上限，并有可见状态。业务层没有隐式重试。
 - **契约驱动**：类型从 proto 生成，生成代码不手改。
 - **能力从 CLI 探测，不写死**：模型、思考力度、Fast、模式和其他选项一律由驱动在 `Probe` 时从各 CLI 探测，按 CLI 版本缓存，客户端只渲染探测结果。代码里不写死任何模型或模式列表。
+- 模型选择器通过 `ListAgents(refresh=true)` 重新探测。节点先返回缓存，使用 `Agent.catalog_refreshing` 标记在探测的智能体，探测结束后通过 `AgentsChanged` 广播结果。CLI 只报告当前模型时，节点在响应中列出该模型，仍按部分目录处理校验。
 - **按需抽象**：先做 3 个驱动和 2 种 Dialer（`RemoteDialer` 用同一套引导覆盖 ssh、WSL 和 ssh 加 WSL），不为想象中的需求加层。
 
 ## 12. 里程碑

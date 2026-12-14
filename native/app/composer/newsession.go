@@ -3,6 +3,7 @@ package composer
 import (
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/settings"
 	"github.com/1molchuan/trizano/native/state"
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -40,4 +41,50 @@ func StartView(m *state.App, act state.Actions, st *Start, slots Slots) {
 		se.Info.Set(&nodev1.Session{Workspace: v[0], Agent: v[1]})
 	})
 	panel(m, act, se, slots, st.Hooks, st)
+}
+
+// StartSlots supplies the same model, mode and plan controls to embedded drafts.
+func StartSlots(act state.Actions, node *state.Node, choice *ui.Memo[*settings.NewSessionPrefs], picked *ui.Signal[*settings.NewSessionPrefs], agent *ui.Memo[*nodev1.Agent]) Slots {
+	change := func(edit func(*settings.NewSessionPrefs)) {
+		v := *choice.Peek()
+		edit(&v)
+		picked.Set(&v)
+	}
+	idle := func() bool { return false }
+	return Slots{
+		Model: func(_ *state.Session, f Footer) {
+			ui.Show(func() bool { return agent.Get() != nil }, func() {
+				ModelPicker(act, node, func() Choice {
+					v := choice.Get()
+					return Choice{Agent: v.Agent, Model: v.Model, Options: v.Options}
+				}, func(next Choice) {
+					change(func(v *settings.NewSessionPrefs) {
+						if next.Agent != v.Agent {
+							// Another agent starts in its own default mode, not planning.
+							for _, a := range node.Agents.Peek() {
+								if a.GetId() == next.Agent {
+									v.Mode, v.Plan = a.GetDefaultMode(), false
+								}
+							}
+						}
+						v.Agent, v.Model, v.Options = next.Agent, next.Model, next.Options
+					})
+				}, PickerOptions{Busy: idle, Footer: f})
+			})
+		},
+		Mode: func(_ *state.Session, f Footer) {
+			ui.DynamicOn(agent.Get, func(a *nodev1.Agent) {
+				if a != nil {
+					ModeMenu(a, func() string { return choice.Get().Mode }, func(mode string) { change(func(v *settings.NewSessionPrefs) { v.Mode = mode }) }, idle, f)
+				}
+			})
+		},
+		Plan: func(_ *state.Session, f Footer) {
+			ui.DynamicOn(agent.Get, func(a *nodev1.Agent) {
+				if a != nil {
+					PlanToggle(a, func() bool { return choice.Get().Plan }, func(plan bool) { change(func(v *settings.NewSessionPrefs) { v.Plan = plan }) }, idle, f)
+				}
+			})
+		},
+	}
 }

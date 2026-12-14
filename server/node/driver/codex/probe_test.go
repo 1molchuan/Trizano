@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/node/driver"
 )
 
 // fixture is what Codex 0.172.0 answered on a Mac without a login.
@@ -114,6 +115,77 @@ func TestCatalogConfig(t *testing.T) {
 	if v := option(t, findModel(t, agent, "gpt-6.2-sol"), optEffort).DefaultValue; v != "low" {
 		t.Errorf("other model's effort default %q", v)
 	}
+}
+
+func TestPersistentEffort(t *testing.T) {
+	var m model
+	if err := json.Unmarshal([]byte(`{
+		"model":"gpt-6.3-astra","defaultReasoningEffort":"medium",
+		"supportedReasoningEfforts":[
+			{"reasoningEffort":"medium"},
+			{"reasoningEffort":"persistent","description":"Keep working on long-running tasks"},
+			{"reasoningEffort":"custom"}
+		]
+	}`), &m); err != nil {
+		t.Fatal(err)
+	}
+	effort := option(t, catalogModel(m, config{}, true), optEffort)
+	if effort.DefaultValue != "medium" || len(effort.Choices) != 3 || effort.Choices[1].Title != "Persistent" ||
+		effort.Choices[1].Description == "" || effort.Choices[2].Title != "custom" {
+		t.Fatalf("effort = %v", effort)
+	}
+	s := driver.Settings{Model: m.Model, Options: map[string]string{optEffort: "persistent"}}
+	update := settingsParams("thread", s, m.Model)
+	turn := turnParams("thread", textInput("hi"), s, m.Model, "auto")
+	if update.Effort != "persistent" || update.CollaborationMode.Settings.ReasoningEffort != "persistent" ||
+		turn.Effort != "persistent" || turn.CollaborationMode.Settings.ReasoningEffort != "persistent" || turn.ServiceTier != "" {
+		t.Fatalf("update = %+v, turn = %+v", update, turn)
+	}
+	m.SupportedReasoningEfforts = m.SupportedReasoningEfforts[:1]
+	if hasChoice(option(t, catalogModel(m, config{}, true), optEffort), "persistent") {
+		t.Fatal("added an effort missing from the provider's catalog")
+	}
+}
+
+func TestSpeedOptions(t *testing.T) {
+	var m model
+	if err := json.Unmarshal([]byte(`{
+		"additionalSpeedTiers":["fast","stale"],
+		"serviceTiers":[{"id":"priority","name":"Fast"},{"id":"fast"},{"id":"ultrafast","name":"Ultrafast"}],
+		"defaultServiceTier":"ultrafast"
+	}`), &m); err != nil {
+		t.Fatal(err)
+	}
+	assert := func(cfg config, wantDefault string, want ...string) {
+		t.Helper()
+		got := speedOption(m, cfg)
+		if len(want) == 0 && got == nil {
+			return
+		}
+		if got == nil || got.DefaultValue != wantDefault || !slices.Equal(choiceIDs(got), want) {
+			t.Fatalf("speed = %v, want default %q in %v", got, wantDefault, want)
+		}
+	}
+	assert(config{}, "ultrafast", "default", "priority", "ultrafast")
+	var policy configRequirementsResponse
+	if err := json.Unmarshal([]byte(`{"supportsIndependentSpeedModes":true,"requirements":{"featureRequirements":{"fast_mode":false}}}`), &policy); err != nil {
+		t.Fatal(err)
+	}
+	var cfg config
+	cfg.Features.constrain(policy)
+	assert(cfg, "ultrafast", "default", "ultrafast")
+	policy.SupportsIndependentSpeedModes = false
+	cfg.Features.constrain(policy)
+	assert(cfg, "")
+	off := false
+	assert(config{Features: speedFeatures{Ultrafast: &off}}, "default", "default", "priority")
+
+	// Explicitly empty modern capabilities must not resurrect a stale legacy tier.
+	m.ServiceTiers = m.ServiceTiers[:0]
+	assert(config{}, "")
+	m.ServiceTiers = nil
+	m.AdditionalSpeedTiers = []string{"fast", "priority", "ultrafast"}
+	assert(config{}, "ultrafast", "default", "priority", "ultrafast")
 }
 
 // Without a model in config.toml its effort is the default model's, and its

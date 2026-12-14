@@ -14,11 +14,12 @@ import {
   TurnOutcome,
   WatchOutcome,
 } from "@trizano/proto/node/v1/item";
-import { SessionSchema, SessionState, TaskSchema, TaskState } from "@trizano/proto/node/v1/session";
+import { SessionSchema, SessionState, TaskKind, TaskSchema, TaskState } from "@trizano/proto/node/v1/session";
 
 import { resetSettings, setSetting } from "~/lib/settings";
 import { resetAppStore, useAppStore } from "~/state/store";
 
+import { SubagentOverlay } from "./SubagentOverlay";
 import { followsEnd, Timeline } from "./Timeline";
 import { WorkingRow } from "./WorkingRow";
 
@@ -76,6 +77,34 @@ const render = (state: SessionState, items: ReturnType<typeof item>[], plan = fa
   );
 
 describe("Timeline", () => {
+  it("folds inherited turns in a side fork while keeping its replies and a way back to the source", () => {
+    const html = renderToStaticMarkup(
+      <Timeline
+        nodeId="n1"
+        session={create(SessionSchema, { name: "sessions/side", state: SessionState.IDLE, forkedFrom: "sessions/main", forkedAtTurn: 3 })}
+        agent={undefined}
+        items={[
+          item("t3", { case: "text", value: { text: "主会话原文" } }),
+          item("t3", { case: "turnEnd", value: { outcome: TurnOutcome.COMPLETED } }),
+          item("t4", { case: "user", value: { text: "独立追问" } }),
+          item("t4", { case: "text", value: { text: "侧栏回复" } }),
+          item("t4", { case: "turnEnd", value: { outcome: TurnOutcome.COMPLETED } }),
+        ]}
+        earlier={2}
+        foldInherited
+        onQuoteToMain={() => {}}
+        onLoadEarlier={async () => undefined}
+        onAnswer={async () => true}
+        bottomInset={120}
+      />,
+    );
+    expect(html).toContain("展开主会话历史");
+    expect(html).not.toContain("主会话原文");
+    expect(html).toContain("独立追问");
+    expect(html).toContain("侧栏回复");
+    expect(html).toContain("引用到主会话");
+  });
+
   it("folds a finished turn behind its duration and keeps the answer", () => {
     const html = render(SessionState.IDLE, [
       item("t1", { case: "user", value: { text: "列出文件" } }),
@@ -298,6 +327,75 @@ describe("Timeline", () => {
     expect(html).toContain("排查权限审批流");
     expect(html).toContain("正在规划下一步");
     expect(html).not.toContain("permissions.go");
+  });
+
+  it("opens a running Codex task before its spawning item arrives and then shows its steps", ({ onTestFinished }) => {
+    onTestFinished(resetAppStore);
+    const session = create(SessionSchema, { name: "sessions/s1", agent: "codex", state: SessionState.RUNNING });
+    const task = create(TaskSchema, {
+      name: "sessions/s1/tasks/a1",
+      kind: TaskKind.AGENT,
+      state: TaskState.RUNNING,
+      title: "检查终端",
+      summary: "正在读取日志",
+      toolItem: "spawn-1",
+      createTime: timestampFromMs(1000),
+    });
+    useAppStore.setState({
+      nodes: {
+        n1: {
+          node: create(NodeSchema, { name: "nodes/n1" }),
+          agents: [],
+          workspaces: {},
+          sessions: { [session.name]: session },
+          terminals: {},
+          browserTabs: {},
+          tasks: { [task.name]: task },
+          settings: undefined,
+          rateLimits: {},
+        },
+      },
+    });
+    const overlay = (items?: ReturnType<typeof item>[]) => renderToStaticMarkup(
+      <SubagentOverlay
+        subagent={{ kind: "native", toolItem: task.toolItem }}
+        parentNodeId="n1"
+        parentSession={session}
+        parentAgent={undefined}
+        parentItems={items}
+        parentHandlers={{ onAnswer: async () => true, onOpenFile: () => {}, onRunCommand: () => {}, resolveMediaUrl: () => null }}
+        scope="n1/sessions/s1"
+        bottomInset={0}
+        onOpenSubagent={() => {}}
+        onExpand={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(overlay()).toContain(task.title);
+    expect(overlay([])).toContain(task.summary);
+    const spawn = item("t1", { case: "tool", value: { kind: ToolKind.TASK, status: ToolStatus.COMPLETED, title: task.title } });
+    const reply = item("t1", { case: "text", value: { text: "已定位异常" } });
+    const html = overlay([{ ...spawn, id: task.toolItem }, { ...reply, parentToolId: task.toolItem }]);
+    expect(html).toContain("已定位异常");
+    expect(html).not.toContain(task.summary);
+    const done = create(TaskSchema, { ...task, state: TaskState.COMPLETED, endTime: timestampFromMs(2000), summary: "任务已结束" });
+    useAppStore.setState((s) => ({ nodes: { n1: { ...s.nodes.n1!, tasks: { [task.name]: done } } } }));
+    expect(overlay([])).toContain(done.summary);
+    resetAppStore();
+    expect(overlay([])).toContain("暂无子代理记录");
+
+    // Recovered Codex cards carry the brief and reply without a live Task.
+    const recovered = item("t1", {
+      case: "tool",
+      value: {
+        name: "subAgentActivity", title: "audit", kind: ToolKind.TASK, status: ToolStatus.COMPLETED,
+        detail: { case: "subagent", value: { subagentId: "a1", prompt: "检查终端日志" } },
+        output: "终端日志检查完成",
+      },
+    });
+    const history = overlay([{ ...recovered, id: task.toolItem }]);
+    expect(history).toContain("检查终端日志");
+    expect(history).toContain("终端日志检查完成");
   });
 
   describe("WatchTurnRow NEEDS_INPUT and STALLED live state", () => {

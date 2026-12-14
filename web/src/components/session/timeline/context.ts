@@ -26,6 +26,7 @@ export interface TimelineCtx {
   /** Opens the Context Handoff modal, optionally cutting off at a 1-based turn index. */
   onHandoff?: (cutoffTurn?: number) => void;
   /** Forks the session from a 1-based completed turn index (0 = latest). */
+  onQuoteToMain?: (itemId: string, text: string) => void;
   onFork?: (cutoffTurn: number) => void;
   /** Opens a turn's first user message in the composer to edit or withdraw it. */
   onEditMessage?: (item: Item, turnIndex: number) => void;

@@ -1,6 +1,7 @@
 import { ModelPicker } from "~/components/session/composer/ModelPicker";
 import { ModeMenu } from "~/components/session/composer/ModeMenu";
 import { PlanToggle } from "~/components/session/composer/PlanToggle";
+import { RefreshModels } from "~/components/session/composer/RefreshModels";
 import { resolvePrefs, usePrefs, writePrefs, type NewSessionPrefs } from "~/lib/prefs";
 import { useAppStore } from "~/state/store";
 
@@ -28,8 +29,7 @@ function NodeDefaults({ nodeId }: { nodeId: string }) {
       title={data.node.title}
       description={agent ? "在这台机器上新建会话时预选这些。新建页上换了选择，这里也跟着变。" : "这台机器上没有可用的智能体。"}
       control={
-        choice &&
-        agent && (
+        choice && agent ? (
           <div className="flex flex-wrap items-center gap-1">
             <ModelPicker
               nodeId={nodeId}
@@ -43,7 +43,7 @@ function NodeDefaults({ nodeId }: { nodeId: string }) {
             <ModeMenu agent={agent} value={choice.mode} onChange={(mode) => choose({ mode })} />
             <PlanToggle agent={agent} value={choice.plan} onChange={(plan) => choose({ plan })} />
           </div>
-        )
+        ) : <RefreshModels nodeId={nodeId} />
       }
     />
   );

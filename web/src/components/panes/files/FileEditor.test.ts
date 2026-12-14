@@ -12,7 +12,6 @@ describe("shouldEditFile", () => {
     mobile: false,
     previewFirst: true,
     editing: false,
-    reviewing: false,
     dirty: false,
   };
 
@@ -24,15 +23,15 @@ describe("shouldEditFile", () => {
     expect(shouldEditFile({ ...base, editing: true })).toBe(true);
   });
 
-  it("opens directly in the editor when reviewing or dirty", () => {
-    expect(shouldEditFile({ ...base, reviewing: true })).toBe(true);
+  it("opens source tabs directly in the IDE and keeps dirty session buffers editable", () => {
+    expect(shouldEditFile({ ...base, previewFirst: false })).toBe(true);
     expect(shouldEditFile({ ...base, dirty: true })).toBe(true);
   });
 
   it("stays in preview on mobile or for external paths", () => {
-    expect(shouldEditFile({ ...base, mobile: true, editing: true, reviewing: true, dirty: true })).toBe(false);
-    expect(shouldEditFile({ ...base, path: "/etc/hosts", editing: true, reviewing: true, dirty: true })).toBe(false);
-    expect(shouldEditFile({ ...base, path: "~/plan.md", editing: true, reviewing: true, dirty: true })).toBe(false);
+    expect(shouldEditFile({ ...base, mobile: true, editing: true, dirty: true })).toBe(false);
+    expect(shouldEditFile({ ...base, path: "/etc/hosts", editing: true, dirty: true })).toBe(false);
+    expect(shouldEditFile({ ...base, path: "~/plan.md", editing: true, dirty: true })).toBe(false);
   });
 
   it("returns to preview when a tab is closed and opened again", () => {

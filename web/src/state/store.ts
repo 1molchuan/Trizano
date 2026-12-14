@@ -24,6 +24,8 @@ import { splitSession } from "./split";
 export interface NodeData {
   node: Node;
   agents: Agent[];
+  refreshingAgents?: boolean;
+  lastAgentRefresh?: number;
   workspaces: Record<string, Workspace>;
   sessions: Record<string, Session>;
   terminals: Record<string, Terminal>;
@@ -33,6 +35,10 @@ export interface NodeData {
   settings: NodeSettings | undefined;
   /** Latest account rate limits reported by each agent on this node, by agent id. */
   rateLimits: Record<string, AgentRateLimits>;
+}
+
+export function agentsRefreshing(node: NodeData): boolean {
+  return !!node.refreshingAgents || node.agents.some((a) => a.catalogRefreshing);
 }
 
 /** An opened session's timeline at revision rev. */

@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"strings"
@@ -13,10 +14,8 @@ import (
 	"github.com/1molchuan/trizano/server/node/driver"
 )
 
-// Tasks are the subagents spawnAgent starts, named by their thread ids, and
-// the commands that outlive their turn in a background terminal, named by
-// their process ids. Codex tells of subagents in collab tool calls and in
-// their threads' turns; of background terminals only when asked.
+// Tasks are the subagents, named by their thread ids, and the commands
+// that outlive their turn in a background terminal, named by their process ids.
 
 const (
 	running   = nodev1.TaskState_TASK_STATE_RUNNING
@@ -40,6 +39,13 @@ var turnStates = map[string]nodev1.TaskState{
 	"completed":   completed,
 	"failed":      failed,
 	"interrupted": stopped,
+}
+
+var activityStatuses = map[nodev1.TaskState]nodev1.ToolStatus{
+	running:   nodev1.ToolStatus_TOOL_STATUS_RUNNING,
+	completed: nodev1.ToolStatus_TOOL_STATUS_COMPLETED,
+	failed:    nodev1.ToolStatus_TOOL_STATUS_FAILED,
+	stopped:   nodev1.ToolStatus_TOOL_STATUS_CANCELED,
 }
 
 // changeTasks runs f under c.mu and reports the tasks it returns once the
@@ -74,6 +80,81 @@ func advance(t *nodev1.Task, state nodev1.TaskState) bool {
 	return (t.State == running || state == running) && setState(t, state)
 }
 
+func agentTask(id, itemID, title string) *nodev1.Task {
+	return &nodev1.Task{
+		Name: id, Kind: nodev1.TaskKind_TASK_KIND_AGENT, Title: title, State: running,
+		ToolItem: itemID, Background: true, CreateTime: timestamppb.Now(),
+	}
+}
+
+// Codex multi-agent v2 emits both item/started and item/completed for each
+// activity. The activity's kind, not the notification method, describes the
+// agent. Later activities have their own item ids but refer to the same task.
+func (c *conn) agentActivity(it *threadItem, parent *nodev1.Task) {
+	id := it.AgentThreadID
+	if id == "" || c.handshaken() && id == c.threadID {
+		return
+	}
+	switch it.Kind {
+	case "completed", "interrupted":
+		c.agentTurn(id, it.Kind)
+		return
+	case "started":
+		if it.ID == "" || c.task(id) != nil {
+			return
+		}
+	default:
+		// An interaction can address a sibling or parent. A new turn on
+		// the agent's own thread tells us if it actually resumed.
+		return
+	}
+	title := strings.TrimSpace(it.AgentPath)
+	if i := strings.LastIndexByte(title, '/'); i >= 0 {
+		title = title[i+1:]
+	}
+	call := &nodev1.ToolCall{
+		Name: it.Type, Kind: nodev1.ToolKind_TOOL_KIND_TASK, Title: cmp.Or(title, id),
+		Status: nodev1.ToolStatus_TOOL_STATUS_RUNNING,
+		Detail: &nodev1.ToolCall_Subagent{Subagent: &nodev1.SubagentDetail{
+			SubagentId: id, SubagentType: "spawnAgent", Model: it.Model, Prompt: it.Prompt, Background: true,
+		}},
+	}
+	item := &nodev1.Item{Id: it.ID, Body: &nodev1.Item_Tool{Tool: call}}
+	if parent != nil {
+		item.Id = "sub-" + parent.Name + "-" + it.ID
+		item.ParentToolId = parent.ToolItem
+	}
+	c.items[item.Id] = item
+	c.emitItem(item)
+	c.changeTasks(func() []*nodev1.Task {
+		t := agentTask(id, item.Id, call.Title)
+		c.tasks[id] = t
+		return []*nodev1.Task{t}
+	})
+}
+
+// An activity has no result of its own. Its answer comes from the child
+// thread; the last tool's progress is not an answer.
+func (c *conn) agentReply(t *nodev1.Task, text string) {
+	item := c.items[t.ToolItem]
+	call := item.GetTool()
+	if call.GetName() != "subAgentActivity" || call.Output == text {
+		return
+	}
+	call.Output = text
+	// The parent's completion may precede the child's final message. In
+	// that order agentTurn has already published the terminal task.
+	if t.State == completed {
+		c.changeTasks(func() []*nodev1.Task {
+			task := c.tasks[t.Name]
+			task.Summary = text
+			return []*nodev1.Task{task}
+		})
+		call.GetSubagent().Progress = text
+	}
+	c.emitItem(item)
+}
+
 // collab follows a collab tool call: spawnAgent starts a task per agent it
 // spawned, and every call tells the states of the agents it addressed.
 func (c *conn) collab(it *threadItem) {
@@ -84,10 +165,7 @@ func (c *conn) collab(it *threadItem) {
 			for _, id := range it.ReceiverThreadIDs {
 				if _, ok := c.tasks[id]; !ok {
 					first, _, _ := strings.Cut(strings.TrimSpace(it.Prompt), "\n")
-					t := &nodev1.Task{
-						Name: id, Kind: nodev1.TaskKind_TASK_KIND_AGENT, Title: first, State: running,
-						ToolItem: it.ID, Background: true, CreateTime: timestamppb.Now(),
-					}
+					t := agentTask(id, it.ID, first)
 					c.tasks[id] = t
 					changed = append(changed, t)
 				}
@@ -148,11 +226,20 @@ func (c *conn) syncAgentTaskToTool(threadID string) {
 		sub.ToolUses = t.ToolUses
 		changed = true
 	}
-	if t.Summary != "" && sub.Progress != t.Summary {
+	if sub.Progress != t.Summary && (t.Summary != "" || pcall.Name == "subAgentActivity") {
 		sub.Progress = t.Summary
 		changed = true
 	}
-	if t.State != running && t.Summary != "" && pcall.Output == "" {
+	if pcall.Name == "subAgentActivity" {
+		status := activityStatuses[t.State]
+		if status != pcall.Status {
+			pcall.Status = status
+			if t.State == running {
+				pcall.Output = ""
+			}
+			changed = true
+		}
+	} else if t.State != running && t.Summary != "" && pcall.Output == "" {
 		pcall.Output = t.Summary
 		changed = true
 	}
@@ -173,10 +260,16 @@ func appendNew(list []*nodev1.Task, t *nodev1.Task) []*nodev1.Task {
 func (c *conn) agentTurn(threadID, status string) {
 	c.changeTasks(func() []*nodev1.Task {
 		t, ok := c.tasks[threadID]
-		if ok && advance(t, turnStates[status]) {
-			return []*nodev1.Task{t}
+		if !ok || t.Kind != nodev1.TaskKind_TASK_KIND_AGENT || !advance(t, turnStates[status]) {
+			return nil
 		}
-		return nil
+		if call := c.items[t.ToolItem].GetTool(); call.GetName() == "subAgentActivity" {
+			t.Summary = call.Output
+			if t.State == running {
+				t.Summary = ""
+			}
+		}
+		return []*nodev1.Task{t}
 	})
 	c.syncAgentTaskToTool(threadID)
 }

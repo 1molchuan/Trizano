@@ -100,7 +100,7 @@ func TestAttachmentsUploadResolveServe(t *testing.T) {
 	if err := json.NewDecoder(res.Body).Decode(&uploaded); err != nil {
 		t.Fatal(err)
 	}
-	if uploaded.ID == "" || uploaded.Name != "screen shot.png" || uploaded.MimeType != "image/png" || uploaded.Size != int64(len(png)) {
+	if uploaded.ID == "" || uploaded.Name != "screen shot.png" || uploaded.MimeType != "image/png" || uploaded.Size != int64(len(png)) || uploaded.Path != "" {
 		t.Fatalf("uploaded %+v", uploaded)
 	}
 
@@ -110,6 +110,20 @@ func TestAttachmentsUploadResolveServe(t *testing.T) {
 	}
 	if att.Name != "screen shot.png" || att.MimeType != "image/png" || att.Size != int64(len(png)) || !filepath.IsAbs(att.Path) {
 		t.Errorf("resolved %+v", att)
+	}
+
+	terminal, err := http.Post(srv.URL+"/attachments?includePath=1&name=dir/screen%20shot.png", "image/png", bytes.NewReader(png))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer terminal.Body.Close()
+	var image uploadedAttachment
+	if err := json.NewDecoder(terminal.Body).Decode(&image); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := store.Resolve(image.ID)
+	if err != nil || !filepath.IsAbs(image.Path) || image.Path != resolved.Path {
+		t.Fatalf("terminal image path = %q, resolved = %q, err = %v", image.Path, resolved.Path, err)
 	}
 
 	getRes, err := http.Get(srv.URL + "/attachments/" + uploaded.ID)

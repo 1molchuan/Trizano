@@ -6,6 +6,8 @@ export interface UploadedAttachment {
   name: string;
   mimeType: string;
   size: number;
+  /** Absolute path on the node, only requested by terminal pastes. */
+  path?: string;
 }
 
 export interface UploadedWorkspaceFile {
@@ -22,9 +24,11 @@ export function isImageMime(mimeType: string): boolean {
   return mimeType.toLowerCase().startsWith("image/");
 }
 
-export async function uploadAttachment(nodeId: string, file: File): Promise<UploadedAttachment> {
+export async function uploadAttachment(nodeId: string, file: File, opts: { includePath?: boolean } = {}): Promise<UploadedAttachment> {
   const name = file.name || defaultName(file.type);
-  const res = await fetch(`/nodes/${nodeId}/attachments?name=${encodeURIComponent(name)}`, {
+  const query = new URLSearchParams({ name });
+  if (opts.includePath) query.set("includePath", "1");
+  const res = await fetch(`/nodes/${nodeId}/attachments?${query}`, {
     method: "POST",
     credentials: "same-origin",
     headers: file.type ? { "Content-Type": file.type } : undefined,

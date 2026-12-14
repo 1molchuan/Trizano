@@ -10,7 +10,7 @@ import { useSetting } from "~/lib/settings";
 import { isComposing } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { useOverlay } from "~/state/overlay";
-import { paneFocused } from "~/state/split";
+import { useChatFocused } from "~/components/session/chatFocus";
 
 /** Debounces remote SearchItems RPCs by 200ms so fast typing does not flood the node while keeping full-output hits responsive. */
 export const SEARCH_DEBOUNCE_MS = 200;
@@ -220,7 +220,8 @@ export function TimelineSearchBar({
   }, [all, matches, open, selected]);
 
   // Esc closes the bar from anywhere in the focused pane, once whatever is open over it has closed.
-  useOverlay("bar", open, onClose, () => paneFocused(paneId));
+  const focused = useChatFocused(paneId);
+  useOverlay("bar", open, onClose, () => focused);
 
   if (!open) return null;
 

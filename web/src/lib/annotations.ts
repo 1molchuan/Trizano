@@ -11,6 +11,7 @@ export interface TextAnnotation {
   quote: string;
   note: string;
   location?: AnnotationLocation;
+  source?: { scope: string; itemId: string };
 }
 
 /** Formats a file location as "path:Lstart-Lend" (or "path:Lline" for a single line). */

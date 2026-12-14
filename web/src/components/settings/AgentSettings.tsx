@@ -34,7 +34,8 @@ import { Textarea } from "~/components/ui/textarea";
 import { isBoolean, optionsOf, pruneOptions, valueTitle } from "~/lib/agentOptions";
 import { getSetting } from "~/lib/settings";
 import { nodeApi } from "~/rpc/client";
-import { useAppStore } from "~/state/store";
+import { agentsRefreshing, useAppStore } from "~/state/store";
+import { refreshAgents } from "~/state/sync";
 import { attempt } from "~/state/toast";
 
 import { patchNodeSettings, useOnlineNodes } from "./nodes";
@@ -56,21 +57,15 @@ export function AgentSettingsPage() {
 
 function NodeAgents({ nodeId, multiNode }: { nodeId: string; multiNode: boolean }) {
   const data = useAppStore((s) => s.nodes[nodeId]!);
-  const [probing, setProbing] = useState(false);
+  const probing = agentsRefreshing(data);
   if (!data.settings) return null;
-
-  const reprobe = async () => {
-    setProbing(true);
-    await attempt("无法重新探测", () => nodeApi(nodeId).agents.listAgents({ refresh: true }));
-    setProbing(false);
-  };
 
   return (
     <div className="flex flex-col gap-6">
       <SettingsSection
         title={data.node.title}
         action={
-          <Button size="xs" variant="outline" disabled={probing} onClick={() => void reprobe()}>
+          <Button size="xs" variant="outline" disabled={probing} onClick={() => void refreshAgents(nodeId)}>
             {probing ? "正在探测…" : "重新探测"}
           </Button>
         }

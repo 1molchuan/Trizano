@@ -216,10 +216,11 @@ function HintKeys({ text, keys }: { text: string; keys: string }) {
  * (search, a split view beside another), then the session's actions; renaming
  * edits the title in place.
  */
-function TitleMenu(props: {
+export function TitleMenu(props: {
   nodeId: string;
   session: Session;
-  onHandoff: () => void;
+  onHandoff?: () => void;
+  embedded?: boolean;
   onSearch: () => void;
 }) {
   const { nodeId, session, onHandoff, onSearch } = props;
@@ -234,7 +235,7 @@ function TitleMenu(props: {
       setRenaming(true);
     },
     onHandoff,
-  }).filter((a) => a.id !== "split-open");
+  }).filter((a) => a.id !== "split-open" && !(props.embedded && ["pin", "unpin", "archive"].includes(a.id)));
 
   const rename = (title: string) => {
     renamePicked.current = false;
@@ -283,7 +284,7 @@ function TitleMenu(props: {
           会话内搜索
           <MenuShortcut>{keysLabel(keysOf("session.search"))}</MenuShortcut>
         </MenuItem>
-        {!pane.singleOnly && <SplitMenu />}
+        {!props.embedded && !pane.singleOnly && <SplitMenu />}
         <MenuSeparator />
         <SessionActionItems actions={actions} />
       </MenuPopup>

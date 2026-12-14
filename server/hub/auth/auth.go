@@ -80,10 +80,14 @@ type Auth struct {
 	pairings     map[string]*pairing
 	logins       map[string]*login
 	starts       []time.Time
-	active       map[string]map[*activeRequest]struct{}
 	// seen is when each device signed in with a ticket was last recorded
 	// as seen.
 	seen map[string]time.Time
+
+	// AwaitPairing holds mu while admitting a device. Admission can call
+	// Cut synchronously when the roster replaces a previous device ID.
+	activeMu sync.Mutex
+	active   map[string]map[*activeRequest]struct{}
 }
 
 // New loads the hub's identity key from keyPath, creating it on first use.
@@ -427,8 +431,8 @@ func (a *Auth) Wrap(next http.Handler, public func(path string) bool) http.Handl
 }
 
 func (a *Auth) track(deviceID string, r *activeRequest) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	a.activeMu.Lock()
+	defer a.activeMu.Unlock()
 	if a.roster.Current().FindID(rosterv1.Role_ROLE_DEVICE, deviceID) == nil {
 		return false
 	}
@@ -440,8 +444,8 @@ func (a *Auth) track(deviceID string, r *activeRequest) bool {
 }
 
 func (a *Auth) untrack(deviceID string, r *activeRequest) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	a.activeMu.Lock()
+	defer a.activeMu.Unlock()
 	delete(a.active[deviceID], r)
 	if len(a.active[deviceID]) == 0 {
 		delete(a.active, deviceID)
@@ -459,10 +463,10 @@ func (a *Auth) Cut(deviceID string) error {
 	if err := a.store.DeleteDeviceTokens(deviceID); err != nil {
 		return err
 	}
-	a.mu.Lock()
+	a.activeMu.Lock()
 	running := a.active[deviceID]
 	delete(a.active, deviceID)
-	a.mu.Unlock()
+	a.activeMu.Unlock()
 	for r := range running {
 		r.cancel()
 	}

@@ -150,6 +150,11 @@ func runningDot() ui.Element {
 // directory too large to review. It says whether it has anything to show,
 // and draws it among the other docks of the row over the composer.
 func Dock(m *state.App, act state.Actions, se *state.Session) (shown func() bool, view func()) {
+	return DockIn(m, act, se, "")
+}
+
+// DockIn opens workbench actions beside the host, and jumps inside the source timeline.
+func DockIn(m *state.App, act state.Actions, se *state.Session, host string) (shown func() bool, view func()) {
 	info := se.Info.Peek()
 	node := se.Key.Node
 	scope := node + "/" + info.GetName()
@@ -157,6 +162,9 @@ func Dock(m *state.App, act state.Actions, se *state.Session) (shown func() bool
 	ws := ps.SessionWorkspace(scope, info.GetWorkspace())
 	entry := review.For(m, act).Watch(node, ws)
 	running := func() bool { return se.Info.Get().GetState() == nodev1.SessionState_SESSION_STATE_RUNNING }
+	if host == "" {
+		host = scope
+	}
 	wsKey := layout.WsKey(node, ws)
 	t := m.Timeline(se.Key)
 	items := ui.NewMemoFunc(func() []*nodev1.Item {
@@ -189,12 +197,14 @@ func Dock(m *state.App, act state.Actions, se *state.Session) (shown func() bool
 		ui.DynamicOn(kind.Get, func(sh shows) {
 			switch sh {
 			case toReview:
-				reviewSummary(m, act, entry, running, func(path string) {
-					// The files awaiting review open in the files pane's editor, in review.
-					if path != "" {
-						ps.OpenFile(scope, wsKey, path, 0)
+				ide := ps.IsIDE(wsKey)
+				reviewSummary(m, act, entry, running, ide, func(path string) {
+					if ide {
+						ps.ShowReviewFile(wsKey, path)
+					} else if path != "" {
+						ps.OpenFile(host, wsKey, path, 0)
 					} else {
-						ps.Open(scope, layout.Files)
+						ps.Open(host, layout.Files)
 					}
 				}, node, ws)
 			case changed:
@@ -205,9 +215,9 @@ func Dock(m *state.App, act state.Actions, se *state.Session) (shown func() bool
 					}
 					ps.SetDiffScope(wsKey, "all")
 					if f.path != "" {
-						ps.ShowDiffFile(scope, wsKey, f.path)
+						ps.ShowDiffFile(host, wsKey, f.path)
 					} else {
-						ps.Open(scope, layout.Diff)
+						ps.Open(host, layout.Diff)
 					}
 				})
 			}
@@ -216,7 +226,7 @@ func Dock(m *state.App, act state.Actions, se *state.Session) (shown func() bool
 }
 
 // reviewSummary is the bar of the files awaiting review (ReviewSummaryBar).
-func reviewSummary(m *state.App, act state.Actions, entry *review.Entry, running func() bool, view func(path string), node, ws string) {
+func reviewSummary(m *state.App, act state.Actions, entry *review.Entry, running func() bool, ide bool, view func(path string), node, ws string) {
 	c, rs, scope := ui.Current(), review.For(m, act), act.Scope()
 	expanded, busy := ui.NewSignal(false), ui.NewSignal(false)
 	files := func() []*nodev1.ReviewFile { return entry.Review.Get().GetFiles() }
@@ -263,6 +273,14 @@ func reviewSummary(m *state.App, act state.Actions, entry *review.Entry, running
 				lines(func() int { return int(entry.Counts.Get().Added) }, func() int { return int(entry.Counts.Get().Removed) })
 			})
 			ui.Row().Style(s.Gap(4), s.Margin(0, 0, 0, s.AutoMargin), noShrink).Children(func() {
+				if ide {
+					ui.Button("审阅更改").Style(viewButton).OnClick(func() {
+						if f := files(); len(f) > 0 {
+							open(f[0].GetPath())
+						}
+					})
+					return
+				}
 				ui.ButtonBase().Style(viewButton).Disabled(busy).OnClick(func() {
 					first := ""
 					if f := files(); len(f) > 0 {

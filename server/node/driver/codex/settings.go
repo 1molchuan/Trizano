@@ -151,7 +151,7 @@ func settingsParams(threadID string, s driver.Settings, threadModel string) thre
 		if rawTier == standardTier {
 			p.ServiceTier = json.RawMessage("null")
 		} else if rawTier != "" {
-			p.ServiceTier = rawTier
+			p.ServiceTier = canonicalTier(rawTier)
 		}
 	}
 	return p
@@ -168,10 +168,18 @@ func collaboration(s driver.Settings, threadModel string) *collaborationMode {
 	}
 }
 
+// Codex uses "priority" on the wire for the legacy "fast" selection.
+func canonicalTier(tier string) string {
+	if tier == "fast" {
+		return "priority"
+	}
+	return tier
+}
+
 // fastTier is the service tier s asks for, or "" for the standard one.
 func fastTier(s driver.Settings) string {
 	if tier := s.Options[optServiceTier]; tier != standardTier {
-		return tier
+		return canonicalTier(tier)
 	}
 	return ""
 }

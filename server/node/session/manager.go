@@ -228,10 +228,20 @@ func (m *Manager) load() error {
 	if err != nil {
 		return err
 	}
+	names := make(map[string]bool, len(stored))
+	for _, row := range stored {
+		names[row.Session.Name] = true
+	}
 	for _, s := range stored {
 		id := idOf(s.Session.Name)
 		upgrade(s.Session)
-		if migrateDiscussionSnapshot(s.Session) {
+		// Finish a host deletion interrupted before its side chats were archived.
+		orphan := s.Session.SideSessionOf != "" && !names[s.Session.SideSessionOf]
+		if orphan {
+			s.Session.SideSessionOf = ""
+			s.Session.ArchiveTime = timestamppb.Now()
+		}
+		if migrateDiscussionSnapshot(s.Session) || orphan {
 			if err := m.store.PutSession(id, s.Session, s.Handle); err != nil {
 				return err
 			}
@@ -437,7 +447,19 @@ func (m *Manager) offer(id string, force bool) {
 func (m *Manager) agentList() []*nodev1.Agent {
 	list := make([]*nodev1.Agent, 0, len(m.order))
 	for _, id := range m.order {
-		list = append(list, m.agents[id])
+		a := m.agents[id]
+		_, probing := m.probing.Load(m.drivers[id])
+		// Some CLIs report only the current model. Show it without turning
+		// that partial result into an exhaustive catalog for validation.
+		onlyDefault := len(a.Models) == 0 && a.DefaultModel != ""
+		if a.UnavailableReason == "" && (probing || onlyDefault) {
+			a = proto.Clone(a).(*nodev1.Agent)
+			a.CatalogRefreshing = probing
+			if onlyDefault {
+				a.Models = []*nodev1.AgentModel{{Id: a.DefaultModel, Title: a.DefaultModel, Description: "CLI 仅报告了当前模型"}}
+			}
+		}
+		list = append(list, a)
 	}
 	return list
 }
@@ -753,7 +775,11 @@ func (m *Manager) Reprobe(id string) {
 
 func fresh(c store.StoredCatalog, version string) bool {
 	probed := c.Agent.GetCatalogTime()
-	return c.Version == version && probed != nil && time.Since(probed.AsTime()) < catalogMaxAge
+	maxAge := catalogMaxAge
+	if c.Agent.GetWarning() != "" || len(c.Agent.GetModels()) == 0 {
+		maxAge = time.Minute
+	}
+	return c.Version == version && probed != nil && time.Since(probed.AsTime()) < maxAge
 }
 
 // probe runs the agent's Probe in the background unless one already runs.
@@ -971,10 +997,58 @@ func (m *Manager) Get(name string) (*Session, error) {
 }
 
 func (m *Manager) Create(ctx context.Context, req *nodev1.CreateSessionRequest) (*nodev1.Session, error) {
+	if req.SideSessionOf != "" {
+		return m.createSideSession(ctx, req)
+	}
 	if req.Agent == DiscussionAgentID {
 		return m.createDiscussion(ctx, req)
 	}
 	return m.createSession(ctx, req, true)
+}
+
+// Capture the host once, including the part of a running turn already visible.
+// The new driver gets its own history. Replaying the first message after an
+// edit uses this same preview, never a fresh read of the host.
+func (m *Manager) createSideSession(ctx context.Context, req *nodev1.CreateSessionRequest) (*nodev1.Session, error) {
+	if req.Agent == DiscussionAgentID || req.Discussion != nil || req.Parent != nil || req.Handoff != nil ||
+		req.PendingContext != "" || req.WorktreeBranch != "" || req.WorktreeBase != "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "侧栏对话只能从主会话创建")
+	}
+	host, err := m.Get(req.SideSessionOf)
+	if err != nil {
+		return nil, err
+	}
+	view, err := host.GetView(ctx, 0, true)
+	if err != nil {
+		return nil, err
+	}
+	src := view.Session
+	if src.Agent == DiscussionAgentID || src.SideSessionOf != "" {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "讨论室和侧栏对话不能再创建侧栏对话")
+	}
+	if req.Workspace != src.Workspace || req.WorktreePath != "" && req.WorktreePath != src.WorktreePath {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "侧栏对话必须使用主会话的工作区和工作树")
+	}
+	side := proto.Clone(req).(*nodev1.CreateSessionRequest)
+	side.WorktreePath = src.WorktreePath
+	side.ReadOnly = src.ReadOnly || req.ReadOnly
+	side.KnowledgePins = src.KnowledgePins
+	if side.Agent == "" {
+		side.Agent, side.Model, side.Mode = src.Agent, src.Model, src.Mode
+		side.Plan, side.Options = src.Plan, src.Options
+	}
+	if !side.SkipSideContext {
+		side.PendingContext, side.Handoff, err = BuildHandoff(HandoffInput{
+			SourceNodeID: m.LocalNodeID(), SourceSession: src.Name, SourceAgent: src.Agent,
+			SourceModel: src.Model, SourceCwd: src.WorktreePath,
+			TargetAgent: side.Agent, TargetModel: side.Model,
+			SideSnapshot: true, AllowIncomplete: true, Items: view.Items,
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return m.createSession(ctx, side, false)
 }
 
 func (m *Manager) createSession(ctx context.Context, req *nodev1.CreateSessionRequest, resolveParent bool) (*nodev1.Session, error) {
@@ -1027,6 +1101,14 @@ func (m *Manager) createSession(ctx context.Context, req *nodev1.CreateSessionRe
 	if err != nil {
 		return nil, err
 	}
+	pins := dedupPinNames(req.KnowledgePins)
+	// An inherited pin may have been deleted since it was attached.
+	// preparePinsLocked resolves the host's names, skipping stale ones.
+	if k := m.getKnowledge(); k != nil && req.SideSessionOf == "" && len(pins) > 0 {
+		if err := k.ValidatePins(req.Workspace, pins); err != nil {
+			return nil, err
+		}
+	}
 
 	var wtPath, wtBranch string
 	var createdWT bool
@@ -1071,6 +1153,8 @@ func (m *Manager) createSession(ctx context.Context, req *nodev1.CreateSessionRe
 		WorktreeBranch: wtBranch,
 		Handoff:        proto.Clone(req.Handoff).(*nodev1.SessionHandoff),
 		ReadOnly:       req.ReadOnly,
+		KnowledgePins:  pins,
+		SideSessionOf:  req.SideSessionOf,
 	}
 	s := newSession(m, data, "", req.PendingContext, nil)
 	s.titleLocked = strings.TrimSpace(req.Title) != ""
@@ -1087,11 +1171,17 @@ func (m *Manager) createSession(ctx context.Context, req *nodev1.CreateSessionRe
 		}
 		return nil, err
 	}
+	initial := proto.Clone(data).(*nodev1.Session)
 	m.mu.Lock()
+	if data.SideSessionOf != "" && m.sessions[idOf(data.SideSessionOf)] == nil {
+		m.mu.Unlock()
+		_ = m.store.DeleteSession(s.id)
+		return nil, connect.NewError(connect.CodeNotFound, "主会话已删除")
+	}
 	m.sessions[s.id] = s
 	m.mu.Unlock()
 	go s.run()
-	m.publish(&nodev1.Event{Kind: &nodev1.Event_Session{Session: &nodev1.SessionChanged{Session: proto.Clone(data).(*nodev1.Session)}}})
+	m.publish(&nodev1.Event{Kind: &nodev1.Event_Session{Session: &nodev1.SessionChanged{Session: initial}}})
 	if req.Text != "" || len(resolved) > 0 {
 		// A first message that fails leaves the session FAILED with the
 		// error, which the client opens it to show.
@@ -1240,6 +1330,9 @@ func (m *Manager) Delete(ctx context.Context, name string, removeWorktree bool) 
 		return connect.NewError(connect.CodeNotFound, "session not found")
 	}
 	var repoDir string
+	if removeWorktree && snap.SideSessionOf != "" {
+		return connect.NewError(connect.CodeFailedPrecondition, "侧栏对话与主会话共用工作树，请从主会话清理")
+	}
 	if removeWorktree && snap.WorktreePath != "" {
 		repoDir, err = m.workspaces.Path(snap.Workspace)
 		if err != nil {
@@ -1274,6 +1367,9 @@ func (m *Manager) Delete(ctx context.Context, name string, removeWorktree bool) 
 		return err
 	}
 	m.publish(&nodev1.Event{Kind: &nodev1.Event_SessionRemoved{SessionRemoved: &nodev1.SessionRemoved{Name: name}}})
+	if snap.SideSessionOf == "" && snap.Agent != DiscussionAgentID {
+		archiveErr = m.archiveSideSessions(context.WithoutCancel(ctx), name)
+	}
 	for _, id := range own {
 		if err := m.attachments.Remove(id); err != nil {
 			slog.Error("remove attachment", "session", s.id, "attachment", id, "err", err)
@@ -1294,9 +1390,38 @@ func (m *Manager) Delete(ctx context.Context, name string, removeWorktree bool) 
 		}
 	}
 	if archiveErr != nil {
+		if snap.Agent != DiscussionAgentID {
+			return connect.Errorf(connect.CodeInternal, "主会话已删除，部分侧栏对话归档失败：%v", archiveErr)
+		}
 		return connect.Errorf(connect.CodeInternal, "讨论室已删除，但部分参与者归档失败：%v", archiveErr)
 	}
 	return nil
+}
+
+// Keep side history recoverable through the archive once its host is gone.
+func (m *Manager) archiveSideSessions(ctx context.Context, name string) error {
+	var errs []error
+	for _, child := range m.all() {
+		if child.sideHost != name {
+			continue
+		}
+		err := child.look(ctx, func() error {
+			child.data.SideSessionOf = ""
+			child.data.ArchiveTime = timestamppb.Now()
+			if !child.running.Load() {
+				if child.conn != nil {
+					child.closeConn()
+				}
+				child.sleep()
+			}
+			child.publish()
+			return nil
+		})
+		if err != nil && !errors.Is(err, errStopped) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Close stops the probes, watch manager and every session's agent process.

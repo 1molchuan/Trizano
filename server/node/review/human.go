@@ -83,10 +83,11 @@ func (a *dirActor) human(ctx context.Context, from []string, moving bool, run fu
 			}
 		default:
 			for _, c := range before[mv.From] {
-				if c.base != "" {
-					ovs = append(ovs,
-						store.ReviewOverride{Path: mv.To + strings.TrimPrefix(c.path, mv.From), Present: true, BlobSHA: c.base},
-						store.ReviewOverride{Path: c.path})
+				o := a.overrides[c.path]
+				if c.base != "" || o.HumanOverlap {
+					o.Path = mv.To + strings.TrimPrefix(c.path, mv.From)
+					o.Present, o.BlobSHA = c.base != "", c.base
+					ovs = append(ovs, o, store.ReviewOverride{Path: c.path})
 				}
 			}
 		}

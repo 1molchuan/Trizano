@@ -32,7 +32,7 @@ import { nodeApi } from "~/rpc/client";
 import { panes, wsKey } from "~/state/panes";
 import { focusKnowledge } from "~/state/knowledge";
 import { exitEditDraft, revokeDraftPreviews, unsentText, updateDraft, useDraft, type DraftAttachment, type PromptDraft } from "~/state/drafts";
-import { paneFocused, usePaneFocused } from "~/state/split";
+import { useChatFocused } from "~/components/session/chatFocus";
 import { timelineKey, useAppStore, useCommands, useNode } from "~/state/store";
 import { putSession } from "~/state/sync";
 import { useOverlay } from "~/state/overlay";
@@ -88,6 +88,7 @@ export function Composer({
   stopping = false,
   disabled,
   onSend,
+  onDelivered,
   onSteer,
   onStop,
   edit,
@@ -113,6 +114,7 @@ export function Composer({
   stopping?: boolean;
   disabled?: boolean;
   onSend: (text: string, attachments: UploadedAttachment[]) => Promise<boolean>;
+  onDelivered?: () => void;
   onSteer?: (text: string, attachments: UploadedAttachment[]) => Promise<boolean>;
   onStop?: () => void;
   edit?: {
@@ -154,7 +156,7 @@ export function Composer({
   const inFlight = useRef(false);
   const latestAttachments = useRef(attachments);
   latestAttachments.current = attachments;
-  const focusedPane = usePaneFocused(paneId);
+  const focusedPane = useChatFocused(paneId);
   const [preview, setPreview] = useState<ImageLightboxTarget | null>(null);
   const [stashOpen, setStashOpen] = useState(false);
   const stashes = usePromptStash();
@@ -230,8 +232,9 @@ export function Composer({
   }, [running, edit]);
   const takesEsc = () => {
     const focus = document.activeElement;
+    if (!focusedPane) return false;
     if (rootRef.current!.contains(focus)) return true;
-    return !focus?.closest("input, textarea, select, [contenteditable]") && !rootRef.current!.closest("[data-pane]") && paneFocused(paneId);
+    return !focus?.closest("input, textarea, select, [contenteditable]") && !rootRef.current!.closest("[data-pane]");
   };
   useOverlay("composer", !!edit, () => edit!.onCancel(), takesEsc);
   useOverlay(
@@ -310,6 +313,7 @@ export function Composer({
     setText((now) => unsentText(now, sentText));
     setAttachments((prev) => prev.filter((a) => !keys.has(a.key)));
     inputRef.current?.focus();
+    onDelivered?.();
   };
   const sendEdit = async () => {
     if (!edit || !canEditSend || inFlight.current) return;
@@ -795,6 +799,7 @@ export function SessionComposer({
   onClearAnnotations,
   onHeightChange,
   paneId,
+  paneScope,
   markdown,
   placeholder,
   onOpenSubagent,
@@ -814,6 +819,7 @@ export function SessionComposer({
   onClearAnnotations?: () => void;
   onHeightChange?: (px: number) => void;
   paneId?: string;
+  paneScope?: string;
   /** What a prompt's markdown does with the files, commands and images it names. */
   markdown?: MarkdownHandlers;
   /** Overrides the default idle/running placeholder (e.g. subagent follow-up). */
@@ -997,8 +1003,8 @@ export function SessionComposer({
               onOpenDiff={(path) => {
                 const key = wsKey(nodeId, session.workspace);
                 panes.setDiffScope(key, "all");
-                if (path) panes.showDiffFile(scope, key, path);
-                else panes.open(scope, "diff");
+                if (path) panes.showDiffFile(paneScope ?? scope, key, path);
+                else panes.open(paneScope ?? scope, "diff");
               }}
               onShowChange={(itemId) => panes.showInTimeline(scope, itemId)}
               onReview={onReview}
@@ -1024,7 +1030,7 @@ export function SessionComposer({
             session={session}
             onOpen={(kind, name) => {
               focusKnowledge(nodeId, session.workspace, kind === "note" ? "notes" : "plans", name);
-              panes.open(scope, "knowledge");
+              panes.open(paneScope ?? scope, "knowledge");
             }}
           />
         </>

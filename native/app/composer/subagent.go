@@ -48,14 +48,7 @@ func SubagentComposer(m *state.App, act state.Actions, owner state.SessionKey, s
 		return
 	}
 	scope := act.Scope()
-	task := ui.NewMemo(func() *nodev1.Task {
-		for _, t := range nodeOf(m, owner.Node).Tasks.Get() {
-			if i := t.Info.Get(); i.GetToolItem() == sub.Tool {
-				return i
-			}
-		}
-		return nil
-	})
+	task := ui.NewMemo(func() *nodev1.Task { return m.TaskForTool(owner, sub.Tool) })
 	inLane(func() {
 		ui.DynamicOn(func() bool {
 			t := task.Get()

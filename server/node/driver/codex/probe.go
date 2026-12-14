@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -57,6 +58,10 @@ func (d *Driver) probe(ctx context.Context) (*probed, error) {
 		}
 		// Optional endpoints on older or restricted app-server builds.
 		_ = callInto(ctx, peer, "collaborationMode/list", struct{}{}, &r.collab)
+		var policy configRequirementsResponse
+		if err := callInto(ctx, peer, "configRequirements/read", struct{}{}, &policy); err == nil {
+			r.config.Features.constrain(policy)
+		}
 		r.skills, _ = listSkills(ctx, peer, dir)
 		return nil
 	})
@@ -114,14 +119,15 @@ func (r refuser) Request(id json.RawMessage, method string, _ json.RawMessage) e
 }
 
 var effortTitles = map[string]string{
-	"none":    "None",
-	"minimal": "Minimal",
-	"low":     "Low",
-	"medium":  "Medium",
-	"high":    "High",
-	"xhigh":   "Extra high",
-	"max":     "Max",
-	"ultra":   "Ultra",
+	"none":       "None",
+	"minimal":    "Minimal",
+	"low":        "Low",
+	"medium":     "Medium",
+	"high":       "High",
+	"xhigh":      "Extra high",
+	"max":        "Max",
+	"ultra":      "Ultra",
+	"persistent": "Persistent",
 }
 
 // catalog maps what app-server told to the agent's models and defaults, as
@@ -168,47 +174,89 @@ func catalogModel(m model, cfg config, isDefault bool) *nodev1.AgentModel {
 			Id: optEffort, Title: "思考力度", Role: nodev1.OptionRole_OPTION_ROLE_REASONING, DefaultValue: m.DefaultReasoningEffort,
 		}
 		for _, e := range m.SupportedReasoningEfforts {
-			effort.Choices = append(effort.Choices, &nodev1.OptionChoice{Id: e.ReasoningEffort, Title: effortTitles[e.ReasoningEffort], Description: e.Description})
+			effort.Choices = append(effort.Choices, &nodev1.OptionChoice{
+				Id:          e.ReasoningEffort,
+				Title:       cmp.Or(effortTitles[e.ReasoningEffort], e.ReasoningEffort),
+				Description: e.Description,
+			})
 		}
 		if isDefault && cfg.ModelReasoningEffort != nil && hasChoice(effort, *cfg.ModelReasoningEffort) {
 			effort.DefaultValue = *cfg.ModelReasoningEffort
 		}
 		out.Options = append(out.Options, effort)
 	}
-	if len(m.ServiceTiers) > 0 || len(m.AdditionalSpeedTiers) > 0 {
-		tier := &nodev1.AgentOption{
-			Id: optServiceTier, Title: "速度", Role: nodev1.OptionRole_OPTION_ROLE_SPEED, DefaultValue: standardTier,
-			Choices: []*nodev1.OptionChoice{{Id: standardTier, Title: "Standard"}},
-		}
-		if len(m.ServiceTiers) > 0 {
-			for _, t := range m.ServiceTiers {
-				tier.Choices = append(tier.Choices, &nodev1.OptionChoice{Id: t.ID, Title: t.Name, Description: t.Description})
-			}
-		} else {
-			for _, id := range m.AdditionalSpeedTiers {
-				if id != "" && id != standardTier {
-					tier.Choices = append(tier.Choices, &nodev1.OptionChoice{Id: id, Title: id})
-				}
-			}
-		}
-		for _, id := range []*string{m.DefaultServiceTier, configuredTier(cfg)} {
-			if id != nil && hasChoice(tier, *id) {
-				tier.DefaultValue = *id
-			}
-		}
+	if tier := speedOption(m, cfg); tier != nil {
 		out.Options = append(out.Options, tier)
 	}
 	return out
 }
 
-// configuredTier is config's service_tier, where "fast" is the legacy name
-// of "priority".
-func configuredTier(cfg config) *string {
-	if cfg.ServiceTier != nil && *cfg.ServiceTier == "fast" {
-		priority := "priority"
-		return &priority
+// Older servers enforce both speed modes through one managed Fast gate.
+func (f *speedFeatures) constrain(policy configRequirementsResponse) {
+	required := policy.Requirements.Features
+	if required.Fast != nil && !*required.Fast {
+		f.Fast = required.Fast
+		if !policy.SupportsIndependentSpeedModes {
+			f.Ultrafast = required.Fast
+		}
 	}
-	return cfg.ServiceTier
+	if required.Ultrafast != nil && !*required.Ultrafast {
+		f.Ultrafast = required.Ultrafast
+	}
+}
+
+func (f speedFeatures) allows(id string) bool {
+	switch id {
+	case "ultrafast":
+		return f.Ultrafast == nil || *f.Ultrafast
+	case "flex":
+		return true
+	default:
+		return f.Fast == nil || *f.Fast
+	}
+}
+
+// Codex filters outgoing requests against the selected provider's serviceTiers.
+// Only fall back to the deprecated speed list when the field is absent.
+func speedOption(m model, cfg config) *nodev1.AgentOption {
+	tier := &nodev1.AgentOption{
+		Id: optServiceTier, Title: "速度", Role: nodev1.OptionRole_OPTION_ROLE_SPEED, DefaultValue: standardTier,
+		Choices: []*nodev1.OptionChoice{{Id: standardTier, Title: "Standard"}},
+	}
+	add := func(id, title, description string) {
+		id = canonicalTier(id)
+		if id == "" || hasChoice(tier, id) || !cfg.Features.allows(id) {
+			return
+		}
+		if title == "" {
+			switch id {
+			case "priority":
+				title = "Fast"
+			case "ultrafast":
+				title = "Ultrafast"
+			default:
+				title = id
+			}
+		}
+		tier.Choices = append(tier.Choices, &nodev1.OptionChoice{Id: id, Title: title, Description: description})
+	}
+	for _, t := range m.ServiceTiers {
+		add(t.ID, t.Name, t.Description)
+	}
+	if m.ServiceTiers == nil {
+		for _, id := range m.AdditionalSpeedTiers {
+			add(id, "", "")
+		}
+	}
+	if len(tier.Choices) == 1 {
+		return nil
+	}
+	for _, id := range []*string{m.DefaultServiceTier, cfg.ServiceTier} {
+		if id != nil && hasChoice(tier, canonicalTier(*id)) {
+			tier.DefaultValue = canonicalTier(*id)
+		}
+	}
+	return tier
 }
 
 func hasChoice(opt *nodev1.AgentOption, id string) bool {

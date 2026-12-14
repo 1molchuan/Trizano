@@ -1,6 +1,7 @@
 package timeline
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -146,38 +147,50 @@ func nativeOverlay(m *state.App, act state.Actions, sub Subagent, hooks Hooks, o
 		}
 		return nil
 	})
-	ui.DynamicOn(tool.Get, func(it *state.Item) {
-		if it == nil {
-			return
+	task := ui.NewMemo(func() *nodev1.Task { return m.TaskForTool(sub.Key, sub.Tool) })
+	call := func() *nodev1.ToolCall {
+		if it := tool.Get(); it != nil {
+			return it.Value.Get().GetTool()
 		}
-		call := func() *nodev1.ToolCall { return it.Value.Get().GetTool() }
-		task := ui.NewMemo(func() *nodev1.Task {
-			for _, n := range m.Nodes.Get() {
-				if n.ID != sub.Key.Node {
-					continue
-				}
-				for _, t := range n.Tasks.Get() {
-					if strings.HasPrefix(t.Name, "sessions/"+sub.Key.Session+"/tasks/") && t.Info.Get().GetToolItem() == sub.Tool {
-						return t.Info.Get()
-					}
-				}
-			}
+		return nil
+	}
+	title := func() string { return cmp.Or(call().GetTitle(), task.Get().GetTitle(), "子代理") }
+	st := func() subState { return nativeState(call(), task.Get()) }
+	running := func() bool { return st() == subRunning }
+	o.info = func() *nodev1.Session {
+		se := m.Session(sub.Key)
+		if se == nil {
 			return nil
-		})
-		st := func() subState { return nativeState(call(), task.Get()) }
-		running := func() bool { return st() == subRunning }
-		o.info = func() *nodev1.Session {
-			x := proto.Clone(m.Session(sub.Key).Info.Get()).(*nodev1.Session)
-			x.Name += "/subagents/" + sub.Tool
-			x.Title, x.Attention, x.Handoff, x.Plan = call().GetTitle(), false, nil, false
-			x.State = nodev1.SessionState_SESSION_STATE_IDLE
-			if running() {
-				x.State = nodev1.SessionState_SESSION_STATE_RUNNING
-			}
-			return x
 		}
-		overlayFrame(func() string { return call().GetTitle() }, running, nil, close, func() {
-			show(m, act, run(parent, it, task.Get, st), hooks, o)
+		x := proto.Clone(se.Info.Get()).(*nodev1.Session)
+		x.Name += "/subagents/" + sub.Tool
+		x.Title, x.Attention, x.Handoff, x.Plan = title(), false, nil, false
+		x.State = nodev1.SessionState_SESSION_STATE_IDLE
+		if running() {
+			x.State = nodev1.SessionState_SESSION_STATE_RUNNING
+		}
+		return x
+	}
+	// The dock can receive the task before the timeline has its tool. Codex
+	// may also report the agent's name and progress without a brief.
+	empty := func() {
+		ui.Column().Style(overEmpty).Children(func() {
+			ui.Text(func() string {
+				if call() == nil && task.Get() == nil {
+					return "暂无子代理记录"
+				}
+				return cmp.Or(task.Get().GetSummary(), call().GetSubagent().GetProgress(), statusLine(st(), nil, false, ""))
+			})
+		})
+	}
+	overlayFrame(title, running, nil, close, func() {
+		ui.DynamicOn(tool.Get, func(it *state.Item) {
+			if it == nil {
+				empty()
+				return
+			}
+			t := run(parent, it, task.Get, st)
+			ui.Show(func() bool { return len(t.Items.Get()) > 0 }, func() { show(m, act, t, hooks, o) }, empty)
 		})
 	})
 }
@@ -204,8 +217,11 @@ func run(parent *state.Timeline, call *state.Item, task func() *nodev1.Task, st 
 		if tk := task(); tk.GetCreateTime() != nil {
 			start = tk.GetCreateTime()
 		}
-		out := []step{{v: &nodev1.Item{Id: "sub-prompt-" + id, Turn: turn, CreateTime: start,
-			Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: cv.GetTool().GetSubagent().GetPrompt()}}}}}
+		var out []step
+		if prompt := cv.GetTool().GetSubagent().GetPrompt(); strings.TrimSpace(prompt) != "" {
+			out = append(out, step{v: &nodev1.Item{Id: "sub-prompt-" + id, Turn: turn, CreateTime: start,
+				Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: prompt}}}})
+		}
 		var lastText *state.Item
 		for _, it := range parent.Items.Get() {
 			v := it.Value.Get()
@@ -231,6 +247,9 @@ func run(parent *state.Timeline, call *state.Item, task func() *nodev1.Task, st 
 				at = tk.GetEndTime()
 			}
 			out = append(out, step{v: &nodev1.Item{Id: "sub-output-" + id, Turn: turn, CreateTime: at, Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: output}}}})
+		}
+		if len(out) == 0 {
+			return nil
 		}
 		end := out[len(out)-1].v.GetCreateTime()
 		if tk := task(); tk.GetEndTime() != nil {

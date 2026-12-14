@@ -22,6 +22,10 @@ service ReviewService {
   rpc GetReview(GetReviewRequest) returns (GetReviewResponse);
   // Both texts of one file, for an editor to show as a diff.
   rpc GetReviewFile(GetReviewFileRequest) returns (GetReviewFileResponse);
+  // Resolve the explicit selection seen by the reviewer, or undo the
+  // directory's most recent decision while its targets still match.
+  rpc DecideReview(DecideReviewRequest) returns (DecideReviewResponse);
+  rpc UndoReview(UndoReviewRequest) returns (UndoReviewResponse);
   // Makes the files' state on disk their baseline.
   rpc AcceptFiles(AcceptFilesRequest) returns (AcceptFilesResponse);
   // Writes the files' baseline back to the disk; a file the baseline lacks is
@@ -63,6 +67,8 @@ message ReviewFile {
   int32 added = 3;
   int32 removed = 4;
   bool binary = 5;
+  // A manual save overlapped pending changes. Restoring requires confirmation.
+  bool manual_conflict = 6;
 }
 
 message GetReviewRequest {
@@ -92,6 +98,39 @@ message GetReviewFileResponse {
   bool binary = 7;
   // Either side is longer than ReadFile returns: both texts are empty.
   bool truncated = 8;
+  // The saved text just before the first overlapping manual edit, when
+  // available. This is only for comparison, never a restoration target.
+  optional string before_manual_text = 9;
+}
+
+message DecideReviewRequest {
+  string workspace = 1;
+  // Explicit pending paths, never empty. The complete list's revision
+  // protects both file actions and the exact batch the user selected.
+  repeated string paths = 2;
+  uint64 expected_rev = 3;
+  bool reject = 4;
+  // Only for a hunk of an existing text file. The editor supplies the
+  // resulting baseline (keep) or disk text (restore), including line endings.
+  optional string result_text = 5;
+  // The exact pair shown by GetReviewFile. Required for a hunk.
+  optional string expected_sha256 = 6;
+  optional string expected_base_sha256 = 7;
+  bool allow_manual_conflict = 8;
+}
+
+message DecideReviewResponse {
+  Review review = 1;
+  string undo_token = 2;
+}
+
+message UndoReviewRequest {
+  string workspace = 1;
+  string undo_token = 2;
+}
+
+message UndoReviewResponse {
+  Review review = 1;
 }
 
 message AcceptFilesRequest {

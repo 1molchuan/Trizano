@@ -16,6 +16,7 @@
 package timeline
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -27,6 +28,7 @@ import (
 	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/details"
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/nav"
 	"github.com/1molchuan/trizano/native/app/settings"
@@ -38,6 +40,9 @@ import (
 
 // Hooks are what the timeline asks of the panes and dialogs around it.
 type Hooks struct {
+	SideScope   string
+	SearchOpen  *ui.Signal[bool]
+	QuoteToMain func(item, quote string)
 	// OpenFile opens a file of the session's workspace in the files pane,
 	// at a line, 0 for none.
 	OpenFile func(path string, line int)
@@ -238,15 +243,16 @@ type derived struct {
 
 // view is one timeline being shown.
 type view struct {
-	m    *state.App
-	act  state.Actions
-	key  state.SessionKey
-	t    *state.Timeline
-	h    Hooks
-	c    *ui.Context
-	set  *settings.Settings
-	det  *details.Details
-	info *ui.Memo[*nodev1.Session]
+	historyOpen *ui.Signal[bool]
+	m           *state.App
+	act         state.Actions
+	key         state.SessionKey
+	t           *state.Timeline
+	h           Hooks
+	c           *ui.Context
+	set         *settings.Settings
+	det         *details.Details
+	info        *ui.Memo[*nodev1.Session]
 	// taskList are the session's tasks; running, its delegated sessions
 	// that run, as "node/session".
 	taskList *ui.Memo[[]*nodev1.Task]
@@ -306,7 +312,10 @@ func View(m *state.App, act state.Actions, key state.SessionKey, hooks Hooks) {
 	sub := Overlay(key)
 	ui.OnCleanup(func() { sub.Set(nil) })
 	n := nav.Use()
-	o := opts{sub: sub, focused: func() bool { return n.Current().Key() == key }}
+	focus := keys.SideFocus()
+	o := opts{sub: sub, focused: func() bool {
+		return focus.Get() == hooks.SideScope && (hooks.SideScope != "" || n.Current().Key() == key)
+	}}
 	ui.Column().Style(pane).Children(func() {
 		frame(m, act, key, hooks, o)
 		subagentOverlay(m, act, key, hooks, o)
@@ -326,7 +335,8 @@ func show(m *state.App, act state.Actions, t *state.Timeline, hooks Hooks, o opt
 	c := ui.Current()
 	size := c.Size()
 	v := &view{
-		m: m, act: act, key: t.Key, t: t, h: hooks, c: c, set: settings.Use(), det: details.For(m, act),
+		historyOpen: ui.NewSignal(false),
+		m:           m, act: act, key: t.Key, t: t, h: hooks, c: c, set: settings.Use(), det: details.For(m, act),
 		head: &slot{key: "head"}, slots: map[string]*slot{},
 		rows: ui.NewSignalFunc[[]*slot](nil, slices.Equal), ctx: ui.NewSignalFunc(&derived{}, nil),
 		folds: map[string]*ui.Signal[bool]{}, now: ui.NewSignal(c.Now()),
@@ -365,7 +375,7 @@ func show(m *state.App, act state.Actions, t *state.Timeline, hooks Hooks, o opt
 			return innerLane
 		case o.inner:
 			return theme.LaneNarrow
-		case size.Get().Width >= theme.LaneBreak:
+		case hooks.SideScope == "" && size.Get().Width >= theme.LaneBreak:
 			return theme.LaneWide
 		}
 		return theme.LaneNarrow
@@ -398,7 +408,11 @@ func show(m *state.App, act state.Actions, t *state.Timeline, hooks Hooks, o opt
 		if !o.inner {
 			v.minimap()
 			v.selectionMenu()
-			v.searchBar(ui.NewSignal(false))
+			open := hooks.SearchOpen
+			if open == nil {
+				open = ui.NewSignal(false)
+			}
+			v.searchBar(open)
 		}
 	})
 
@@ -428,6 +442,16 @@ func (v *view) derive() []*worklog.Row {
 	for i, it := range items {
 		values[i] = it.Value.Get()
 	}
+	if v.hideInherited() {
+		indices := worklog.TurnIndices(values, v.t.Earlier.Get())
+		cutoff := int(v.info.Get().GetForkedAtTurn())
+		first := slices.IndexFunc(values, func(it *nodev1.Item) bool { return indices[turnOf(it)] > cutoff })
+		if first < 0 {
+			values = nil
+		} else {
+			values = values[first:]
+		}
+	}
 	info := v.info.Get()
 	session := &nodev1.Session{State: info.GetState(), Attention: info.GetAttention(), Agent: info.GetAgent()}
 	return worklog.Derive(values, session, v.taskList.Get(), worklog.Options{
@@ -437,13 +461,22 @@ func (v *view) derive() []*worklog.Row {
 
 // tasks are the session's tasks.
 func (v *view) tasks() []*nodev1.Task {
+	// A native subagent shares its owner's session key. Its own task and
+	// its siblings must not make it appear to be waiting on itself.
+	var nested map[string]bool
+	if v.o.info != nil {
+		nested = map[string]bool{}
+		for _, item := range v.t.Items.Get() {
+			nested[item.ID] = true
+		}
+	}
 	var out []*nodev1.Task
 	for _, n := range v.m.Nodes.Get() {
 		if n.ID != v.key.Node {
 			continue
 		}
 		for _, t := range n.Tasks.Get() {
-			if strings.HasPrefix(t.Name, "sessions/"+v.key.Session+"/tasks/") {
+			if strings.HasPrefix(t.Name, "sessions/"+v.key.Session+"/tasks/") && (nested == nil || nested[t.Info.Get().GetToolItem()]) {
 				out = append(out, t.Info.Get())
 			}
 		}
@@ -454,6 +487,9 @@ func (v *view) tasks() []*nodev1.Task {
 // runningChildren are the delegated sessions of this one that run, as
 // "node/session".
 func (v *view) runningChildren() map[string]bool {
+	if v.o.info != nil {
+		return nil
+	}
 	out := map[string]bool{}
 	for _, n := range v.m.Nodes.Get() {
 		for _, se := range n.Sessions.Get() {
@@ -660,7 +696,7 @@ func (v *view) row(sl *slot) {
 			case worklog.KindStopped:
 				stopped(r.End)
 			case worklog.KindWorking:
-				working(r.Phase)
+				working(sl)
 			}
 		})
 	})
@@ -673,14 +709,29 @@ func (v *view) rowsOf(sl *slot) {
 	})
 }
 
+// A side fork starts at the boundary. Keep the full index for search and edit.
+func (v *view) hideInherited() bool {
+	return !v.o.inner && v.h.SideScope != "" && !v.historyOpen.Get() && int(v.info.Get().GetForkedAtTurn()) > v.t.Earlier.Get()
+}
+
 // headView heads the list: the handoff the session came of, and the button
 // that loads the turns before.
 func (v *view) headView() {
-	ui.Show(func() bool { return v.info.Get().GetHandoff() != nil }, func() { v.handoff() })
+	ui.Show(func() bool {
+		info := v.info.Get()
+		return info.GetHandoff() != nil && info.GetSideSessionOf() == ""
+	}, func() { v.handoff() })
 	busy := ui.NewSignal(false)
 	// The load settles as the turns come, or fail to.
 	ui.WatchFunc(func() any { return [2]any{v.t.Earlier.Get(), v.m.Failure.Get()} }, func(any, any) { busy.Set(false) }, nil)
-	ui.Show(func() bool { return v.t.Earlier.Get() > 0 }, func() {
+	ui.Show(v.hideInherited, func() {
+		ui.Button("").Label("展开主会话历史").Style(earlier).OnClick(func() { v.historyOpen.Set(true) }).Children(func() {
+			ui.Text(func() string {
+				return fmt.Sprintf("展开主会话历史（前 %d 轮）", v.info.Get().GetForkedAtTurn())
+			})
+		})
+	})
+	ui.Show(func() bool { return !v.hideInherited() && v.t.Earlier.Get() > 0 }, func() {
 		ui.Button("").Style(earlier).Disabled(busy).OnClick(func() {
 			// The list holds a row where it is as rows come above it, but
 			// for a view at its very top, which this one is: a hair below,

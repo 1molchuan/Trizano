@@ -87,6 +87,8 @@ export function Timeline(props: {
   onLoadEarlier: () => Promise<unknown>;
   onAnswer: TimelineCtx["onAnswer"];
   onHandoff?: (cutoffTurn?: number) => void;
+  foldInherited?: boolean;
+  onQuoteToMain?: (itemId: string, text: string) => void;
   onFork?: (cutoffTurn: number) => void;
   onEditMessage?: (item: Item, turnIndex: number) => void;
   /** User message currently open in the composer's edit mode; later rows dim. */
@@ -115,6 +117,7 @@ export function Timeline(props: {
     onAnswer,
     onHandoff,
     onFork,
+    onQuoteToMain,
     onEditMessage,
     editingItemId,
     onOpenFile,
@@ -176,17 +179,6 @@ export function Timeline(props: {
     }
     return { childrenByParent: byParent, tasksByToolItem: byTool };
   }, [items, tasks]);
-  const rows = useMemo(
-    () =>
-      items &&
-      deriveRows(items, session, tasks, {
-        nodeId,
-        runningDelegated,
-        showReasoning,
-      }),
-    [items, session, tasks, nodeId, runningDelegated, showReasoning],
-  );
-  const minimapTurns = useMemo(() => (items ? extractMinimapTurns(items, earlier) : []), [items, earlier]);
   // Numbered as the node numbers turns for fork and edit.
   const turnIndices = useMemo(() => {
     const map = new Map<string, number>();
@@ -198,6 +190,27 @@ export function Timeline(props: {
     }
     return map;
   }, [items, earlier]);
+  // A side fork inherits the parent's timeline. Keep the real turn numbers
+  // for editing, but show its own work first until history is requested.
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const cutoff = props.foldInherited ? session.forkedAtTurn : 0;
+  const folded = cutoff > earlier && !historyOpen && !scrollTarget && !editingItemId;
+  const shown = useMemo(() => {
+    if (!folded || !items) return items;
+    const first = items.findIndex((it) => (turnIndices.get(it.turn || it.id) ?? 0) > cutoff);
+    return first < 0 ? [] : items.slice(first);
+  }, [items, folded, cutoff, turnIndices]);
+  const rows = useMemo(
+    () =>
+      shown &&
+      deriveRows(shown, session, tasks, {
+        nodeId,
+        runningDelegated,
+        showReasoning,
+      }),
+    [shown, session, tasks, nodeId, runningDelegated, showReasoning],
+  );
+  const minimapTurns = useMemo(() => (shown ? extractMinimapTurns(shown, folded ? cutoff : earlier) : []), [shown, earlier, folded, cutoff]);
   // Only the first non-callback user message of each turn can be edited, and never in a discussion room.
   const editableUserIds = useMemo(() => {
     const ids = new Set<string>();
@@ -265,6 +278,7 @@ export function Timeline(props: {
       onAnswer,
       onHandoff,
       onFork,
+      onQuoteToMain,
       onEditMessage,
       onOpenFile,
       onRunCommand,
@@ -284,6 +298,7 @@ export function Timeline(props: {
       onAnswer,
       onHandoff,
       onFork,
+      onQuoteToMain,
       onEditMessage,
       onOpenFile,
       onRunCommand,
@@ -489,8 +504,14 @@ export function Timeline(props: {
           }}
         >
           <div ref={setContentEl} className="chat-content flex min-w-0 flex-col pt-2">
-            {session.handoff && <HandoffBanner nodeId={nodeId} handoff={session.handoff} />}
-            {earlier > 0 && (
+            {session.handoff && !session.sideSessionOf && <HandoffBanner nodeId={nodeId} handoff={session.handoff} />}
+            {folded && (
+              <button type="button" onClick={() => setHistoryOpen(true)}
+                className="mx-auto mb-3 cursor-pointer rounded-full border border-border px-3 py-1 text-xs text-muted-foreground hover:bg-accent">
+                展开主会话历史（前 {cutoff} 轮）
+              </button>
+            )}
+            {!folded && earlier > 0 && (
               <button
                 type="button"
                 disabled={loadingEarlier}
@@ -524,7 +545,7 @@ export function Timeline(props: {
           </div>
         </div>
         {minimapRoom && <TurnMinimap turns={minimapTurns} activeIndex={activeTurn} onJump={jumpToItem} />}
-        <SelectionMenu containerRef={scroller} onQuote={onQuote} onAskSide={onAskSide} />
+        <SelectionMenu containerRef={scroller} onQuote={onQuote} onAskSide={onQuoteToMain ?? onAskSide} toMain={!!onQuoteToMain} />
         {far && !onBackToBottom && (
           <BackToBottom
             attention={session.attention}

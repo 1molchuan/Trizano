@@ -32,9 +32,9 @@ function drop(keep: (key: string) => boolean) {
   useReviewStore.setState((s) => ({ byWs: Object.fromEntries(Object.entries(s.byWs).filter(([k]) => keep(k))) }));
 }
 
-function putReview(nodeId: string, workspace: string, review: Review) {
+export function putReview(nodeId: string, workspace: string, review: Review) {
   const key = wsKey(nodeId, workspace);
-  const held = useReviewStore.getState().byWs[key]?.review;
+  const held = useReviewStore.getState().byWs[key];
   if (held && held.rev > review.rev) return;
   const sum = (f: (x: Review["files"][number]) => number) => review.files.reduce((n, x) => n + f(x), 0);
   useReviewStore.setState((s) => ({
@@ -43,7 +43,7 @@ function putReview(nodeId: string, workspace: string, review: Review) {
 }
 
 /** Fetches a workspace's files; an answer older than what the store holds, or for a device signed out since, is dropped. */
-async function loadReview(nodeId: string, workspace: string) {
+export async function loadReview(nodeId: string, workspace: string) {
   const epoch = storeEpoch();
   const review = (await nodeApi(nodeId).review.getReview({ workspace })).review!;
   if (epoch !== storeEpoch()) return;
@@ -75,6 +75,8 @@ const load = (nodeId: string, workspace: string) => void attempt("无法加载�
 
 export function applyReviewChanged(nodeId: string, ev: ReviewChanged) {
   const key = wsKey(nodeId, ev.workspace);
+  const held = useReviewStore.getState().byWs[key];
+  if (held && ev.rev < held.rev) return;
   useReviewStore.setState((s) => ({ byWs: { ...s.byWs, [key]: { ...s.byWs[key], rev: ev.rev, files: ev.files, added: ev.added, removed: ev.removed } } }));
   if (watched.has(key)) load(nodeId, ev.workspace);
 }

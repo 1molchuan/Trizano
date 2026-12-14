@@ -149,6 +149,11 @@ func Confirm(c *ui.Context, r Request, done func(confirmed bool)) {
 // whether it was ticked too, false unless confirmed.
 func ConfirmWithOption(c *ui.Context, r Request, done func(confirmed, checked bool)) {
 	q := hosts[c]
+	if q == nil {
+		// The window may have closed while the caller was waiting.
+		done(false, false)
+		return
+	}
 	if old := q.Peek(); old != nil {
 		old.done(false, false)
 	}
@@ -195,7 +200,12 @@ func Host() {
 	c := ui.Current()
 	q := ui.NewSignal[*question](nil)
 	hosts[c] = q
-	ui.OnCleanup(func() { delete(hosts, c) })
+	ui.OnCleanup(func() {
+		// A hub switch mounts the next view before disposing the old one.
+		if hosts[c] == q {
+			delete(hosts, c)
+		}
+	})
 	wide := func() bool { return c.Size().Get().Width >= sm }
 	pick := func(w, n s.Attr) func() s.Attr {
 		return func() s.Attr {

@@ -304,10 +304,14 @@ func (s *Session) truncateLocked(ctx context.Context, target editTarget, mode no
 			TargetModel:     s.data.Model,
 			CutoffTurn:      target.targetIdx,
 			AllowIncomplete: true,
+			SideSnapshot:    s.data.SideSessionOf != "",
 			Items:           kept,
 		})
 		if err != nil {
 			return nil, err
+		}
+		if s.data.SideSessionOf != "" && s.data.GetHandoff().GetPreview() != "" {
+			rebuildCtx = s.data.Handoff.Preview + "\n\n" + rebuildCtx
 		}
 	}
 

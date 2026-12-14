@@ -496,8 +496,9 @@ func TestEveryRowFollowsItsSetting(t *testing.T) {
 	set := reflect.ValueOf(e.set).Elem()
 	for i := range set.NumField() {
 		f := set.Type().Field(i)
-		// The shortcuts' page has a row of each action: shortcuts_test.go.
-		if !f.IsExported() || f.Name == "EditorHosts" || f.Name == "Keybindings" {
+		// Editors lists detected apps, not a setting. Shortcuts have one
+		// row per action and are covered in shortcuts_test.go.
+		if !f.IsExported() || f.Name == "Editors" || f.Name == "EditorHosts" || f.Name == "Keybindings" {
 			continue
 		}
 		id := strings.ToLower(strings.Join(splitWords(f.Name), "-"))

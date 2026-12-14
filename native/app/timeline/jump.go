@@ -64,6 +64,10 @@ func (v *view) into(el ui.Element) {
 func (v *view) jump(id string, start bool) {
 	at, ok := v.ctx.Peek().top[id]
 	if !ok {
+		if ui.Untrack(v.hideInherited) && v.byID(id) != nil {
+			v.historyOpen.Set(true)
+			v.c.Post(func() { v.jump(id, start) })
+		}
 		return
 	}
 	rows := v.rows.Peek()

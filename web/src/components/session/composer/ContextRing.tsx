@@ -9,7 +9,7 @@ import { Popover, PopoverTrigger } from "~/components/ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { formatPercent, formatTokens } from "~/lib/format";
 import { cn } from "~/lib/utils";
-import { usePaneFocused } from "~/state/split";
+import { useChatFocused } from "~/components/session/chatFocus";
 import { timelineKey } from "~/state/store";
 
 const RADIUS = 2.75; // the pie's stroke runs from the center out to 5.5
@@ -39,7 +39,7 @@ export function ContextRing({
   paneId?: string;
 }) {
   const scope = timelineKey(nodeId, session.name);
-  const focused = usePaneFocused(paneId);
+  const focused = useChatFocused(paneId);
   // Each composer its own: of a split, one side's ring opens one popover.
   const open = useContextPopover((s) => s.open === scope || (s.open === FOCUSED && focused));
   const trigger = useRef<HTMLButtonElement>(null);

@@ -825,7 +825,12 @@ func (s sessions) CreateSession(_ context.Context, req *nodev1.CreateSessionRequ
 	info := &nodev1.Session{
 		Name: fmt.Sprintf("sessions/n%d", s.a.next), Workspace: req.GetWorkspace(), Agent: req.GetAgent(), Title: req.GetTitle(),
 		Model: req.GetModel(), Mode: req.GetMode(), Options: req.GetOptions(), Plan: req.GetPlan(),
-		State: nodev1.SessionState_SESSION_STATE_IDLE, CreateTime: now, UpdateTime: now,
+		KnowledgePins: slices.Clone(req.GetKnowledgePins()),
+		SideSessionOf: req.GetSideSessionOf(),
+		State:         nodev1.SessionState_SESSION_STATE_IDLE, CreateTime: now, UpdateTime: now,
+	}
+	if info.SideSessionOf != "" && !req.GetSkipSideContext() {
+		info.Handoff = &nodev1.SessionHandoff{SourceSession: info.SideSessionOf, CutoffTurn: 1, SourceTotalTurns: 1, IncludedTurns: 1}
 	}
 	s.n.PutSession(info)
 	key := state.KeyOf(s.n.ID, info.Name)

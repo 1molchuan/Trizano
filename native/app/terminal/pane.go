@@ -509,8 +509,12 @@ func (t *paneState) tabs() {
 			}
 			return ""
 		}, "终端", t.show, func(name string) {
-			all := t.terminals.Peek()
-			t.close([]*state.Terminal{all[slices.IndexFunc(all, func(tm *state.Terminal) bool { return tm.Name == name })]})
+			for _, tm := range t.terminals.Peek() {
+				if tm.Name == name {
+					t.close([]*state.Terminal{tm})
+					return
+				}
+			}
 		})
 	})
 }

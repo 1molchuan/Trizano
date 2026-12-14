@@ -180,7 +180,13 @@ func (ch *changes) header(f *git.DiffFile) {
 	}
 	canDiscard := func() bool { return ch.writable.Get() && st().GetUnstaged() != 0 }
 	opens := f.Change != git.ChangeDeleted || sc == "session"
-	open := func() { ch.ps.OpenFile(ch.p.Scope, ch.wsKey, at.relative, firstLine(f)) }
+	open := func() {
+		if sc == "session" && ch.ps.IsIDE(ch.wsKey) {
+			ch.ps.ShowReviewFile(ch.wsKey, f.Path)
+			return
+		}
+		ch.ps.OpenFile(ch.p.Scope, ch.wsKey, at.relative, firstLine(f))
+	}
 	foldLabel := func() string {
 		if ch.collapsed(f.Path) {
 			return "展开 " + at.shown

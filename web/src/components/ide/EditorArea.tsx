@@ -7,6 +7,7 @@ import { useMemo } from "react";
 
 import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
+import { ReviewButton, ReviewPage } from "~/components/editor/ReviewPage";
 import { DiscussionModePreviewBar } from "~/components/ide/DiscussionModePreviewBar";
 import { ideLayout } from "~/components/ide/layout";
 import { FileBreadcrumb } from "~/components/panes/files/FileBreadcrumb";
@@ -51,7 +52,7 @@ export function EditorArea(props: {
   const files = useFiles(key);
   const reviewList = review?.review?.files ?? [];
   const reviewFiles = useMemo(() => new Map(reviewList.map((f) => [f.path, f])), [reviewList]);
-  const edits = useEditsFile(files.active);
+  const edits = useEditsFile(files.active) && !files.review;
   useCommand("file.save", () => saveFile(key, files.active!), edits);
 
   const showInTree = (path: string) => {
@@ -66,20 +67,22 @@ export function EditorArea(props: {
           <FileTabs
             wsKey={key}
             tabs={files.tabs}
-            active={files.active}
+            active={files.review ? null : files.active}
             editingPath={props.editingPath}
             reviewFiles={reviewFiles}
             onSelect={(path) => panes.selectFile(key, path)}
             onClose={(path) => void closeFileTab(key, path)}
           />
-          {files.active && <MarkdownModeButton wsKey={key} path={files.active} />}
-          {files.active && !isExternalPath(files.active) && !isIdeSettingsPath(files.active) && (
+          {!files.review && files.active && <MarkdownModeButton wsKey={key} path={files.active} />}
+          {!files.review && files.active && !isExternalPath(files.active) && !isIdeSettingsPath(files.active) && (
             <RunButton nodeId={nodeId} scope={props.scope ?? `ide:${key}`} workspace={workspace} path={files.active} active />
           )}
           {props.scope !== undefined && <FollowToggle scope={props.scope} />}
         </div>
       )}
-      {files.active ? (
+      {files.review ? (
+        <ReviewPage nodeId={nodeId} workspace={workspace.name} scope={props.scope} entry={review} path={files.review.path} />
+      ) : files.active ? (
         <>
           <div className="flex h-6 shrink-0 items-center gap-1 ps-2.5 pe-1">
             {isIdeSettingsPath(files.active) ? (
@@ -94,6 +97,7 @@ export function EditorArea(props: {
             ) : (
               <FileBreadcrumb path={files.active} workspaceTitle={workspace.title} onPick={showInTree} />
             )}
+            <ReviewButton id={key} path={files.active} review={review} />
             <FileMenu nodeId={nodeId} workspace={workspace} path={files.active} line={files.line} />
           </div>
           <DiscussionModePreviewBar

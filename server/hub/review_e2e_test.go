@@ -13,7 +13,7 @@ import (
 )
 
 // TestReviewThroughHub drives an agent edit through the hub and verifies
-// ReviewChanged events, GetReview listing, and RejectFiles restoration.
+// the event, a versioned decision and its undo, then the legacy restore.
 func TestReviewThroughHub(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -66,6 +66,18 @@ func TestReviewThroughHub(t *testing.T) {
 		t.Fatalf("GetReview = %+v", rev.Review)
 	}
 
+	kept, err := reviewClient.DecideReview(th.ctx, &nodev1.DecideReviewRequest{
+		Workspace: workspace, Paths: []string{"notes.md"}, ExpectedRev: rev.Review.Rev,
+	})
+	if err != nil || len(kept.GetReview().GetFiles()) != 0 || kept.GetUndoToken() == "" {
+		t.Fatalf("DecideReview = %v, %v", kept, err)
+	}
+	undone, err := reviewClient.UndoReview(th.ctx, &nodev1.UndoReviewRequest{
+		Workspace: workspace, UndoToken: kept.UndoToken,
+	})
+	if err != nil || len(undone.GetReview().GetFiles()) != 1 || undone.GetReview().GetRev() <= kept.Review.Rev {
+		t.Fatalf("UndoReview = %v, %v", undone, err)
+	}
 	rejected, err := reviewClient.RejectFiles(th.ctx, &nodev1.RejectFilesRequest{
 		Workspace: workspace,
 		Paths:     []string{"notes.md"},

@@ -1,3 +1,4 @@
+import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 
 import type { Event as HubEvent } from "@trizano/proto/hub/v1/event";
@@ -9,6 +10,7 @@ import type { GetSessionViewResponse, Session } from "@trizano/proto/node/v1/ses
 import { getDesktopState, isDesktop } from "~/lib/desktop";
 import { measureSyncEvent, perfEnabled } from "~/lib/perf";
 import { moveLocalPrefs } from "~/lib/prefs";
+import { restoreSideChats } from "~/lib/sideChat";
 import { checkWebBuild } from "~/lib/webBuild";
 import { hub, nodeApi } from "~/rpc/client";
 
@@ -35,6 +37,7 @@ import {
 import { forgetNodeScripts, forgetWorkspaceScripts, reloadNodeScripts, reloadWorkspaceScripts } from "./scripts";
 import { splitSession } from "./split";
 import {
+  agentsRefreshing,
   behind,
   nodeIdOf,
   shownSessions,
@@ -327,7 +330,7 @@ export async function reloadNode(nodeId: string) {
           ...held,
           agents: agents.agents,
           workspaces: Object.fromEntries(workspaces.workspaces.map((w) => [w.name, w])),
-          sessions: Object.fromEntries(sessions.sessions.map((x) => [x.name, x])),
+          sessions: restoreSideChats(nodeId, sessions.sessions),
           terminals: Object.fromEntries(terminals.terminals.map((t) => [t.name, t])),
           browserTabs: Object.fromEntries(browserTabs.tabs.map((t) => [t.name, t])),
           tasks: Object.fromEntries(tasks.tasks.map((t) => [t.name, t])),
@@ -369,10 +372,31 @@ function loadMissing(nodeId: string) {
   loadMissingKnowledge(nodeId, wsNames);
 }
 
-/** Asks the node to probe its agents' catalogs again; the answer and later changes land in the store. */
-export async function refreshAgents(nodeId: string) {
-  const { agents } = await nodeApi(nodeId).agents.listAgents({ refresh: true });
-  updateNode(nodeId, (n) => ({ ...n, agents }));
+/** Recheck incomplete catalogs sooner, without launching every CLI on each picker open. */
+function needsAgentRefresh(node: NodeData): boolean {
+  const now = Date.now();
+  if (node.lastAgentRefresh && now - node.lastAgentRefresh < 60_000) return false;
+  const usable = node.agents.filter((a) => !a.unavailableReason);
+  return usable.length === 0 || usable.some((a) => {
+    const maxAge = a.warning || (!a.models.length && !a.customModels) ? 60_000 : 10 * 60_000;
+    return !a.catalogTime || now - timestampMs(a.catalogTime) > maxAge;
+  });
+}
+
+/** ListAgents answers before probes finish. The stream can even deliver a newer snapshot first. */
+export async function refreshAgents(nodeId: string, automatic = false) {
+  const node = useAppStore.getState().nodes[nodeId];
+  if (!node || agentsRefreshing(node)) return;
+  if (automatic && !needsAgentRefresh(node)) return;
+  const epoch = storeEpoch();
+  updateNode(nodeId, (n) => ({ ...n, refreshingAgents: true, lastAgentRefresh: Date.now() }));
+  const result = await attempt("无法刷新模型列表", () => nodeApi(nodeId).agents.listAgents({ refresh: true }));
+  if (epoch !== storeEpoch()) return;
+  updateNode(nodeId, (n) => ({
+    ...n,
+    refreshingAgents: false,
+    agents: result && n.agents === node.agents ? result.agents : n.agents,
+  }));
 }
 
 /** Asks every online node to query its agents' account rate limits again; answers land in the store. */
@@ -491,6 +515,10 @@ async function fetchTimeline(nodeId: string, sessionName: string, f: Fetch, gaps
 function withSession(nodes: Record<string, NodeData>, nodeId: string, session: Session) {
   const held = nodes[nodeId];
   if (!held || !newerSession(held.sessions[session.name], session)) return nodes;
+  const host = held.sessions[session.name]?.sideSessionOf;
+  if (host && held.sessions[host] && !session.sideSessionOf && !session.archiveTime) {
+    session = { ...session, sideSessionOf: host };
+  }
   return { ...nodes, [nodeId]: { ...held, sessions: { ...held.sessions, [session.name]: session } } };
 }
 

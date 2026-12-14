@@ -51,7 +51,7 @@ func (p *page) recentsOf() []recent {
 	var all []recent
 	for _, n := range p.m.Nodes.Get() {
 		for _, se := range n.Sessions.Get() {
-			if se.Info.Get().GetArchiveTime() == nil {
+			if info := se.Info.Get(); info.GetArchiveTime() == nil && info.GetSideSessionOf() == "" {
 				all = append(all, recent{n, se})
 			}
 		}

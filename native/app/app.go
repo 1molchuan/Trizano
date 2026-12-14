@@ -204,6 +204,7 @@ func View(m *state.App, act state.Actions) {
 		ide.Remember(r)
 	})
 	knowledge.Keep(m, act)
+	sidechat.Restore(m, act)
 	kh := knowledgeHooks(c, m, act, n)
 	knowledgepane.Register(kh)
 
@@ -366,7 +367,7 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 		Away: sh.away, Open: sh.open.Get, Fold: sh.open.Set,
 		Trigger: sh.trigger, Drawer: sh.drawer.Set,
 	}
-	installPanes(sh.files, sh.browser)
+	sh.installPanes()
 	gitpane.Register(gitpane.Hooks{
 		Annotate: func(p panes.Props, id, snippet, note string, loc *annotations.Location) {
 			annotations.Add(p.Scope, id, snippet, note, loc)
@@ -420,6 +421,10 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 // pickers and, under the overlay of a subagent, the subagent's own. The stage
 // and the IDE's agent panel both make it.
 func (sh *shell) composerView(m *state.App, act state.Actions, key state.SessionKey) {
+	sh.composerWith(m, act, key, sh.timelineHooks(ui.Current(), key))
+}
+
+func (sh *shell) composerWith(m *state.App, act state.Actions, key state.SessionKey, of timeline.Hooks) {
 	c := ui.Current()
 	open := func(sub composer.Subagent) {
 		if sub.Tool != "" {
@@ -432,7 +437,7 @@ func (sh *shell) composerView(m *state.App, act state.Actions, key state.Session
 		OpenSubagent: open,
 		Handoff:      func(se *state.Session, agent string) { session.Handoff(c, se.Key, 0, agent, nil) },
 		ShowContext:  func(se *state.Session) { session.ToggleContext(c, se.Key) },
-		Dock:         func(se *state.Session) (func() bool, func()) { return gitpane.Dock(m, act, se) },
+		Dock:         func(se *state.Session) (func() bool, func()) { return gitpane.DockIn(m, act, se, of.SideScope) },
 	})
 	// Over the input, in the web's order: what runs, the notes taken on
 	// pages, the quotes taken of the conversation, then the knowledge
@@ -442,7 +447,7 @@ func (sh *shell) composerView(m *state.App, act state.Actions, key state.Session
 		docks(se)
 		webannotations.Dock(m, act, se)
 		ps := panes.Use()
-		timeline.Dock(m, se, timeline.Reassign{
+		to := timeline.Reassign{
 			Show: func(k state.SessionKey) {
 				if sh.nav.Current().Page == nav.IDE {
 					sh.nav.Replace(ide.Link(k.Node, se.Info.Peek().GetWorkspace(), k.Session))
@@ -450,18 +455,26 @@ func (sh *shell) composerView(m *state.App, act state.Actions, key state.Session
 				}
 				sh.nav.Go(nav.SessionOf(k))
 			},
-			Side: func(a *annotations.Annotation) {
+		}
+		if of.SideScope == "" {
+			to.Side = func(a *annotations.Annotation) {
 				if sh.nav.Current().Page == nav.IDE {
 					sh.nav.Go(nav.SessionOf(se.Key))
 				}
-				sidechat.Take(ps, scopeOf(se.Key), a)
-			},
-		})
-		knowledgepane.Pinned(m, se)
+				sidechat.Take(m, ps, scopeOf(se.Key), a)
+			}
+		}
+		timeline.DockIn(m, se, of.SideScope, to)
+		if of.SideScope != "" {
+			_, name, _ := strings.Cut(of.SideScope, "/")
+			knowledgepane.PinnedIn(m, se, state.KeyOf(key.Node, name))
+		} else {
+			knowledgepane.Pinned(m, se)
+		}
 	}
-	of := sh.timelineHooks(c, key)
 	hooks := composer.Hooks{
-		Outbox: sh.outbox,
+		Outbox:    sh.outbox,
+		SideScope: of.SideScope,
 		// The notes taken on pages go before the quotes taken of the
 		// conversation, which go before the words, the notes' screenshots
 		// before the draft's attachments (sendWithAnnotations).
@@ -478,7 +491,7 @@ func (sh *shell) composerView(m *state.App, act state.Actions, key state.Session
 		},
 		Attach:     func(se *state.Session) []string { return webannotations.Shots(scopeOf(se.Key)) },
 		SubmitEdit: timeline.Editor(m, act),
-		Markdown:   markdown.Options{OpenFile: of.OpenFile, RunCommand: of.RunCommand, OpenURL: of.OpenURL},
+		Markdown:   markdown.Options{OpenFile: of.OpenFile, RunCommand: of.RunCommand, OpenURL: of.OpenURL, Media: of.Media},
 	}
 	// Under the overlay of a subagent, the composer is the subagent's.
 	ui.DynamicOn(timeline.Overlay(key).Get, func(sub *timeline.Subagent) {
@@ -605,7 +618,9 @@ func (sh *shell) sidebarHooks(c *ui.Context) sidebar.Hooks {
 }
 
 // installPanes gives the side panes what they ask of the other panes.
-func installPanes(files *filespane.Files, browser *browserpane.Browser) {
+func (sh *shell) installPanes() {
+	files, browser := sh.files, sh.browser
+	c := ui.Current()
 	media := func(p panes.Props, path string, download bool) string { return files.Media(p.Key, path, download) }
 	open := func(p panes.Props, path string, line int) { files.Open(p.Key, path, line) }
 	ps := panes.Use()
@@ -624,12 +639,17 @@ func installPanes(files *filespane.Files, browser *browserpane.Browser) {
 		Media:      media,
 	})
 	sidechat.Install(sidechat.Hooks{
-		// The files its messages name are those of the side session's worktree, shown in the panes beside it.
-		OpenFile: func(p panes.Props, side state.SessionKey, path string, line int) {
-			files.OpenAs(p.Key, side, path, line)
+		Timeline: func(p panes.Props, side state.SessionKey) timeline.Hooks {
+			h := sh.timelineHooks(c, side)
+			h.OpenFile = func(path string, line int) { files.OpenAs(p.Key, side, path, line) }
+			h.RunCommand = func(command string, insert bool) { run(p, command, insert) }
+			h.OpenURL = func(url string) { sh.openURL(p.Scope, p.Key.Node, p.Workspace.Peek().GetName(), url) }
+			h.ShowChanges = func() { ps.ShowChanges(p.Scope, p.WsKey()) }
+			h.OpenPlan = func(ws, plan string) { knowledgepane.Open(sh.m, p.Key, ws, knowledge.Plans, plan) }
+			return h
 		},
-		RunCommand: run,
-		Media:      files.Media,
+		Title:    session.EmbeddedTitle,
+		Composer: sh.composerWith,
 	})
 	servicespane.Install(servicespane.Hooks{
 		OpenInBrowser: func(p panes.Props, workspace, url, title string, done func()) {
@@ -658,7 +678,7 @@ func (sh *shell) timelineHooks(c *ui.Context, key state.SessionKey) timeline.Hoo
 			}
 			return ""
 		},
-		AskSide:  func(item, quote string) { sidechat.Ask(ps, scopeOf(key), item, quote) },
+		AskSide:  func(item, quote string) { sidechat.Ask(sh.m, ps, scopeOf(key), item, quote) },
 		OpenFile: func(path string, line int) { sh.files.Open(key, path, line) },
 		// A loopback address is a server of the node's, which the browser
 		// pane shows.

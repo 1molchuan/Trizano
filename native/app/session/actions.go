@@ -158,7 +158,7 @@ func Remove(c *ui.Context, key state.SessionKey, removed func()) {
 			return err
 		}, h.attempt("无法删除会话", removed))
 	}
-	hasWorktree := info.GetWorktreePath() != ""
+	hasWorktree := info.GetWorktreePath() != "" && info.GetSideSessionOf() == ""
 	if !h.set.ConfirmDelete.Peek() && !hasWorktree {
 		remove(false)
 		return

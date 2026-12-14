@@ -1,20 +1,4 @@
-// Pure text transformations and Monaco edit builders for accepting or rejecting
-// individual diff hunks (docs/ide.md §5.5).
-
-export type EditorMode = "normal" | "review" | "review-new" | "disk-diff";
-
-/** Chooses which editor widget shows a file: disk-conflict diff, inline review diff, new-file green review, or plain editor. */
-export function resolveEditorMode(opts: {
-  viewingDiskDiff: boolean;
-  hasDiskText: boolean;
-  reviewing: boolean;
-  hasBaseModel: boolean;
-  baseExists: boolean;
-}): EditorMode {
-  if (opts.viewingDiskDiff && opts.hasDiskText) return "disk-diff";
-  if (!opts.reviewing || !opts.hasBaseModel) return "normal";
-  return opts.baseExists ? "review" : "review-new";
-}
+import { diffTextLines, type DiffLine } from "~/lib/diff";
 
 export interface HunkChange {
   readonly originalStartLineNumber: number;
@@ -23,28 +7,69 @@ export interface HunkChange {
   readonly modifiedEndLineNumber: number;
 }
 
-export interface LineEditRange {
-  startLineNumber: number;
-  startColumn: number;
-  endLineNumber: number;
-  endColumn: number;
-  text: string;
+export interface ReviewBlock extends HunkChange {
+  /** Half-open interval in the displayed inline rows, including deleted lines. */
+  start: number;
+  end: number;
+  line: number;
+  context: string;
 }
 
-export interface LineModelLike {
-  getEOL(): string;
-  getLineCount(): number;
-  getLineMaxColumn(lineNumber: number): number;
-  getValueInRange(range: {
-    startLineNumber: number;
-    startColumn: number;
-    endLineNumber: number;
-    endColumn: number;
-  }): string;
+/** Only consecutive changed rows form a decision, regardless of context folding. */
+export function reviewDiff(baseText: string, text: string) {
+  const rows = diffTextLines(baseText, text);
+  const blocks: ReviewBlock[] = [];
+  let original = 0;
+  let modified = 0;
+  let i = 0;
+  while (i < rows.length) {
+    if (rows[i]!.kind === "ctx") {
+      original++;
+      modified++;
+      i++;
+      continue;
+    }
+    const start = i;
+    const oldStart = original;
+    const newStart = modified;
+    while (i < rows.length && rows[i]!.kind !== "ctx") {
+      if (rows[i]!.kind === "del") original++;
+      else modified++;
+      i++;
+    }
+    // Text patches below use split("\n"). Include its final empty element
+    // when a change reaches EOF, including transitions to/from an empty file.
+    const oldEnd = original + Number(i === rows.length && (baseText === "" || baseText.endsWith("\n")));
+    const newEnd = modified + Number(i === rows.length && (text === "" || text.endsWith("\n")));
+    blocks.push({
+      start,
+      end: i,
+      originalStartLineNumber: oldStart + Number(oldEnd > oldStart),
+      originalEndLineNumber: oldEnd > oldStart ? oldEnd : 0,
+      modifiedStartLineNumber: newStart + Number(newEnd > newStart),
+      modifiedEndLineNumber: newEnd > newStart ? newEnd : 0,
+      line: Math.max(1, Math.min(newStart + 1, i === rows.length ? modified : Infinity)),
+      context: [rows[start - 1], rows[start], rows[i - 1], rows[i]].map((row) => row?.text.slice(0, 120)).join("\n"),
+    });
+  }
+  return { rows, blocks };
 }
 
-function detectEol(text: string): string {
-  return text.includes("\r\n") ? "\r\n" : "\n";
+export type BlockAnchor = Pick<ReviewBlock, "line" | "context">;
+
+export function locateBlock(blocks: ReviewBlock[], anchor?: BlockAnchor): number {
+  if (!anchor || !blocks.length) return 0;
+  let closest = -1;
+  for (const [index, block] of blocks.entries()) {
+    if (block.context !== anchor.context) continue;
+    if (closest < 0 || Math.abs(block.line - anchor.line) < Math.abs(blocks[closest]!.line - anchor.line)) closest = index;
+  }
+  if (closest !== -1) return closest;
+  return Math.max(0, blocks.findIndex((b) => b.line >= anchor.line));
+}
+
+export function quoteBlock(rows: DiffLine[], block: ReviewBlock): string {
+  return rows.slice(block.start, block.end).map((row) => (row.kind === "del" ? "- " : "+ ") + row.text).join("\n");
 }
 
 function applyLinePatch(
@@ -55,18 +80,10 @@ function applyLinePatch(
   sourceStart: number,
   sourceEnd: number,
 ): string {
-  const targetEol = detectEol(targetText);
-  const sourceEol = detectEol(sourceText);
-  const targetLines = targetText.split(targetEol);
-  const sourceLines = sourceText.split(sourceEol);
-  const replacement = sourceEnd === 0 ? [] : sourceLines.slice(sourceStart - 1, sourceEnd);
-
-  if (targetEnd === 0) {
-    targetLines.splice(targetStart, 0, ...replacement);
-  } else {
-    targetLines.splice(targetStart - 1, targetEnd - targetStart + 1, ...replacement);
-  }
-  return targetLines.join(targetEol);
+  const target = targetText.split("\n");
+  const start = targetEnd === 0 ? targetStart : targetStart - 1;
+  const replacement = sourceEnd === 0 ? [] : sourceText.split("\n").slice(sourceStart - 1, sourceEnd);
+  return target.slice(0, start).concat(replacement, target.slice(targetEnd || start)).join("\n");
 }
 
 /** Returns the updated baseline text after accepting one hunk from modifiedText. */
@@ -91,60 +108,4 @@ export function rejectHunk(originalText: string, modifiedText: string, change: H
     change.originalStartLineNumber,
     change.originalEndLineNumber,
   );
-}
-
-/** Reads lines start..end from a model; end === 0 means an empty range. */
-export function readLinesText(model: LineModelLike, start: number, end: number): string | null {
-  if (end === 0) return null;
-  return model.getValueInRange({
-    startLineNumber: start,
-    startColumn: 1,
-    endLineNumber: end,
-    endColumn: model.getLineMaxColumn(end),
-  });
-}
-
-/** Builds a Monaco edit that replaces lines start..end with text (null deletes them). */
-export function replaceLinesEdit(
-  model: LineModelLike,
-  start: number,
-  end: number,
-  text: string | null,
-): LineEditRange {
-  const eol = model.getEOL();
-  if (end === 0) {
-    if (start === 0) {
-      return { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 1, text: text! + eol };
-    }
-    const col = model.getLineMaxColumn(start);
-    return { startLineNumber: start, startColumn: col, endLineNumber: start, endColumn: col, text: eol + text! };
-  }
-  if (text !== null) {
-    return {
-      startLineNumber: start,
-      startColumn: 1,
-      endLineNumber: end,
-      endColumn: model.getLineMaxColumn(end),
-      text,
-    };
-  }
-  if (end < model.getLineCount()) {
-    return { startLineNumber: start, startColumn: 1, endLineNumber: end + 1, endColumn: 1, text: "" };
-  }
-  if (start > 1) {
-    return {
-      startLineNumber: start - 1,
-      startColumn: model.getLineMaxColumn(start - 1),
-      endLineNumber: end,
-      endColumn: model.getLineMaxColumn(end),
-      text: "",
-    };
-  }
-  return {
-    startLineNumber: 1,
-    startColumn: 1,
-    endLineNumber: end,
-    endColumn: model.getLineMaxColumn(end),
-    text: "",
-  };
 }

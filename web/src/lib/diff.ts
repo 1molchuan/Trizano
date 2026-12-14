@@ -325,7 +325,7 @@ function myersOps(n: number, m: number, same: (i: number, j: number) => boolean)
   return [...Array<"del">(n).fill("del"), ...Array<"add">(m).fill("add")];
 }
 
-function diffTextLines(baseText: string, text: string): DiffLine[] {
+export function diffTextLines(baseText: string, text: string): DiffLine[] {
   const a = splitTextLines(baseText);
   const b = splitTextLines(text);
   const same = (i: number, j: number) =>

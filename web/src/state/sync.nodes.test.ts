@@ -4,17 +4,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EventSchema as HubEventSchema } from "@trizano/proto/hub/v1/event";
 import { NodeSchema, NodeState, type Node } from "@trizano/proto/hub/v1/node";
+import { AgentSchema } from "@trizano/proto/node/v1/agent";
 import { EventSchema as NodeEventSchema } from "@trizano/proto/node/v1/event";
 import { SessionSchema } from "@trizano/proto/node/v1/session";
 
 import { resetAppStore, useAppStore } from "./store";
-import { runSync } from "./sync";
+import { refreshAgents, runSync } from "./sync";
 
 /**
  * A hub that sends each event pushed once, as it comes, and ends the stream at a "drop", and nodes that hold one
  * session each unless away.
  */
 const rpc = vi.hoisted(() => ({ events: [] as unknown[], nodes: [] as unknown[], away: new Set<string>(), watched: [] as unknown[] }));
+const listAgents = vi.hoisted(() => vi.fn(async () => ({ agents: [] })));
 
 vi.mock("~/rpc/client", async () => {
   const { create } = await import("@bufbuild/protobuf");
@@ -45,7 +47,7 @@ vi.mock("~/rpc/client", async () => {
         return value;
       };
       return {
-        agents: { listAgents: answer({ agents: [] }) },
+        agents: { listAgents },
         workspaces: { listWorkspaces: answer({ workspaces: [] }) },
         sessions: {
           listSessions: answer({ sessions: [create(SessionSchema, { name: "sessions/held", title: `held by ${nodeId}` })] }),
@@ -109,6 +111,26 @@ describe("the event stream", () => {
     rpc.away.clear();
     rpc.nodes = [];
     rpc.watched = [];
+  });
+
+  it("refreshes an empty catalog once and keeps newer results delivered before the response", async () => {
+    rpc.events = [hubEvent(1n, { case: "node", value: { node: node("local", NodeState.ONLINE) } })];
+    const sync = new AbortController();
+    void runSync(sync.signal);
+    await vi.waitFor(() => expect(useAppStore.getState().nodes.local).toBeDefined());
+    sync.abort();
+    listAgents.mockClear();
+    const refreshing = refreshAgents("local", true);
+    void refreshAgents("local");
+    const agents = [create(AgentSchema, { id: "new", models: [{ id: "fresh" }] })];
+    useAppStore.setState((s) => ({ nodes: { local: { ...s.nodes.local!, agents } } }));
+    await refreshing;
+    await refreshAgents("local", true);
+    expect(listAgents).toHaveBeenCalledExactlyOnceWith({ refresh: true });
+    expect(useAppStore.getState().nodes.local?.agents).toBe(agents);
+    await refreshAgents("local");
+    expect(listAgents).toHaveBeenCalledTimes(2);
+    expect(useAppStore.getState().nodes.local?.agents).toEqual([]);
   });
 
   it("reloads only the entry's own state when the entry cannot resume, and each node by its own hello", async () => {

@@ -10,7 +10,7 @@ import type { Item } from "@trizano/proto/node/v1/item";
 import { SessionState } from "@trizano/proto/node/v1/session";
 import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
-import { EditorTab, editorModels, type RejectedHunk } from "~/components/editor";
+import { EditorTab, editorModels } from "~/components/editor";
 import { FilePreview } from "~/components/panes/files/FilePreview";
 import {
   absolutePath,
@@ -20,7 +20,6 @@ import {
   filesView,
   isRelativeRef,
   joinPath,
-  nextReviewFile,
   relativeTo,
   useVersion,
 } from "~/components/panes/files/files";
@@ -122,15 +121,14 @@ export interface FileEditDecision {
   /** Session files pane opens files in read-only preview first; IDE mode edits directly. */
   previewFirst: boolean;
   editing: boolean;
-  reviewing: boolean;
   dirty: boolean;
 }
 
 /** Whether path opens in the Monaco editor rather than the lightweight preview. */
-export function shouldEditFile({ path, mobile, previewFirst, editing, reviewing, dirty }: FileEditDecision): boolean {
+export function shouldEditFile({ path, mobile, previewFirst, editing, dirty }: FileEditDecision): boolean {
   if (mobile || path === null || isExternalPath(path) || isPdf(path) || isDocx(path)) return false;
   if (!previewFirst) return true;
-  return editing || reviewing || dirty;
+  return editing || dirty;
 }
 
 /** Whether the open file shows in the editor rather than the preview: on a computer, for a file of the workspace. */
@@ -139,41 +137,14 @@ export function useEditsFile(path: string | null): boolean {
 }
 
 /** Whether the active file renders in the Monaco editor. */
-export function useFileInEditor(wsKey: string, path: string | null, reviewing: boolean, previewFirst = false): boolean {
+export function useFileInEditor(wsKey: string, path: string | null, previewFirst = false): boolean {
   const mobile = useIsMobile();
   const editing = useFileEditMode(wsKey, path);
   const dirty = editorModels.useDirty(wsKey, path ?? "");
-  return shouldEditFile({ path, mobile, previewFirst, editing, reviewing, dirty });
+  return shouldEditFile({ path, mobile, previewFirst, editing, dirty });
 }
 
-function formatRejectedHunkQuote(h: RejectedHunk): string {
-  const lines: string[] = [];
-  if (h.original !== "") {
-    for (const l of h.original.split("\n")) lines.push(`- ${l}`);
-  }
-  if (h.modified !== "") {
-    for (const l of h.modified.split("\n")) lines.push(`+ ${l}`);
-  }
-  return lines.join("\n");
-}
-
-function focusSessionComposer(from: HTMLElement | null) {
-  for (let el = from?.parentElement ?? null; el; el = el.parentElement) {
-    const inputs = el.querySelectorAll<HTMLElement>("[data-composer-input]");
-    for (const input of inputs) {
-      if (!input.closest("[data-pane]")) {
-        input.focus();
-        return;
-      }
-    }
-  }
-}
-
-/**
- * The workspace's open file: in the editor, whose quotes and "拒绝并说明原因"
- * go to the composer of scope (with none, there are neither), or read-only in
- * the preview.
- */
+/** Normal editing and preview always use the source model, even when the file awaits review. */
 export function OpenFile(props: {
   nodeId: string;
   workspace: Workspace;
@@ -189,22 +160,13 @@ export function OpenFile(props: {
   const key = wsKey(nodeId, workspace.name);
   const path = files.active;
   const version = useVersion(key);
-  const box = useRef<HTMLDivElement>(null);
-  const reviewList = review?.review?.files ?? [];
-  const external = isExternalPath(path);
   const virtualSettings = isIdeSettingsPath(path);
-  const reviewing = !virtualSettings && reviewList.some((f) => f.path === path);
-  const nextReview = external || virtualSettings ? undefined : nextReviewFile(reviewList.map((f) => f.path), path);
   const md = isMarkdown(path);
   const mode = useMarkdownMode(key, path);
-  const showSource = mode === "source" || (mode === undefined && reviewing);
+  const showSource = mode === "source";
   const dirty = editorModels.useDirty(key, path);
   const mobile = useIsMobile();
   const editing = useFileEditMode(key, path);
-
-  useEffect(() => {
-    if (md && reviewing && mode === undefined) panes.setMarkdownMode(key, path, "source");
-  }, [key, path, md, reviewing, mode]);
 
   /** A link of the Markdown file from leads from where that file is: a workspace path opens in the tree, any other read-only. */
   const openLink = (from: string, ref: string, line?: number) => {
@@ -228,47 +190,29 @@ export function OpenFile(props: {
       onOpenLink={openLink}
     />
   );
-  const edits = shouldEditFile({ path, mobile, previewFirst: props.previewFirst ?? false, editing, reviewing, dirty });
+  const edits = shouldEditFile({ path, mobile, previewFirst: props.previewFirst ?? false, editing, dirty });
   if (!edits || (md && !showSource)) return preview;
   return (
-    <div ref={box} className="contents">
-      <EditorTab
-        nodeId={nodeId}
-        workspace={workspace.name}
-        wsKey={key}
-        path={path}
-        line={files.line}
-        lineNonce={files.lineNonce}
-        revealHunkNonce={files.hunkNonce}
-        reviewing={reviewing}
-        reviewRev={Number(review?.rev ?? 0n)}
-        fallback={virtualSettings ? null : preview}
-        onQuote={(q) =>
-          scope !== undefined &&
-          annotationsStore.add(scope, `file:${q.path}:${q.startLine}-${q.endLine}`, q.text, "", {
-            path: q.path,
-            startLine: q.startLine,
-            endLine: q.endLine,
-          })
-        }
-        hasNextReviewFile={nextReview !== undefined}
-        onNextReviewFile={nextReview ? () => onOpen(nextReview) : undefined}
-        onRejectWithReason={
-          scope === undefined
-            ? undefined
-            : (h) => {
-                annotationsStore.add(scope, `reject:${h.path}:${h.startLine}-${h.endLine}`, formatRejectedHunkQuote(h), "已拒绝此处改动", {
-                  path: h.path,
-                  startLine: h.startLine,
-                  endLine: h.endLine,
-                });
-                requestAnimationFrame(() => focusSessionComposer(box.current));
-              }
-        }
-        onUserEdit={props.onUserEdit}
-        onCursor={props.onCursor}
-      />
-    </div>
+    <EditorTab
+      nodeId={nodeId}
+      workspace={workspace.name}
+      wsKey={key}
+      path={path}
+      line={files.line}
+      lineNonce={files.lineNonce}
+      reviewRev={Number(review?.rev ?? 0n)}
+      fallback={virtualSettings ? null : preview}
+      onQuote={(q) =>
+        scope !== undefined &&
+        annotationsStore.add(scope, `file:${q.path}:${q.startLine}-${q.endLine}`, q.text, "", {
+          path: q.path,
+          startLine: q.startLine,
+          endLine: q.endLine,
+        })
+      }
+      onUserEdit={props.onUserEdit}
+      onCursor={props.onCursor}
+    />
   );
 }
 

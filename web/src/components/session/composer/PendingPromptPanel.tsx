@@ -14,6 +14,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { cn, isComposing } from "~/lib/utils";
 import type { PromptDraft } from "~/state/drafts";
 import { isTopOverlay, useOverlay } from "~/state/overlay";
+import { useChatFocused } from "~/components/session/chatFocus";
 import { paneFocused } from "~/state/split";
 
 /** Answers a prompt; resolves to whether the node took the answer. */
@@ -191,10 +192,11 @@ export function usePromptSlots({
       ),
     };
   })();
-  useDigitShortcuts(slots?.choose, paneId);
+  const focused = useChatFocused(paneId);
+  useDigitShortcuts(focused ? slots?.choose : undefined, paneId);
   // Esc denies a waiting approval, and Enter allows it once, while no field has the keys and nothing is open over it.
-  useOverlay("approval", slots?.deny !== undefined, () => slots!.deny!(), () => !typing() && paneFocused(paneId));
-  useEnterAllows(slots?.allow, paneId);
+  useOverlay("approval", focused && slots?.deny !== undefined, () => slots!.deny!(), () => !typing() && paneFocused(paneId));
+  useEnterAllows(focused ? slots?.allow : undefined, paneId);
   return slots ?? {};
 }
 

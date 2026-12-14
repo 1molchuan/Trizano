@@ -117,6 +117,24 @@ func TestLearnConfigLegacy(t *testing.T) {
 	}
 }
 
+func TestProbeDelayedModels(t *testing.T) {
+	setup := recordedSetup(t, "opencode_new.json")
+	empty := sessionSetup{ConfigOptions: []configOption{{
+		ID: "model", Type: "select", Options: json.RawMessage(`[]`),
+	}}}
+	pr := &probe{updated: make(chan struct{}, 1)}
+	// An update can already be waiting when session/new returns.
+	pr.set(setup.ConfigOptions)
+	pr.updated <- struct{}{}
+	if got := pr.openingOffer(t.Context(), nil, empty); len(got.catalog.Models) != 11 {
+		t.Fatalf("missed early update: %v", idsOf(got.catalog.Models))
+	}
+	legacy := recordedSetup(t, "agy_new.json").Models
+	if got := parseOffer(nil, empty.ConfigOptions, nil, legacy); len(got.catalog.Models) != 27 || got.selection.Model != legacy.CurrentModelID {
+		t.Fatalf("empty selector masked legacy models: %v", got)
+	}
+}
+
 func TestOptionValues(t *testing.T) {
 	var config []configOption
 	json.Unmarshal([]byte(`[

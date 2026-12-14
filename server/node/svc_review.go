@@ -35,6 +35,30 @@ func (s reviewService) GetReviewFile(ctx context.Context, req *nodev1.GetReviewF
 	return s.n.review.GetReviewFile(ctx, req.Workspace, dir, req.Path)
 }
 
+func (s reviewService) DecideReview(ctx context.Context, req *nodev1.DecideReviewRequest) (*nodev1.DecideReviewResponse, error) {
+	dir, err := s.n.workspaces.Path(req.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.n.review.DecideReview(ctx, dir, req)
+	if err == nil && req.Reject {
+		files.WorkspaceIndex.Invalidate(dir)
+	}
+	return result, err
+}
+
+func (s reviewService) UndoReview(ctx context.Context, req *nodev1.UndoReviewRequest) (*nodev1.UndoReviewResponse, error) {
+	dir, err := s.n.workspaces.Path(req.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.n.review.UndoReview(ctx, dir, req)
+	if err == nil {
+		files.WorkspaceIndex.Invalidate(dir)
+	}
+	return result, err
+}
+
 func (s reviewService) AcceptFiles(ctx context.Context, req *nodev1.AcceptFilesRequest) (*nodev1.AcceptFilesResponse, error) {
 	dir, err := s.n.workspaces.Path(req.Workspace)
 	if err != nil {

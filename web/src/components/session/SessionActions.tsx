@@ -129,7 +129,7 @@ export async function undoArchive() {
 
 /** Deletes the session once the person confirmed, when the settings ask to; true when it is gone. */
 export async function removeSession(nodeId: string, session: Session): Promise<boolean> {
-  const hasWorktree = session.worktreePath !== "";
+  const hasWorktree = session.worktreePath !== "" && !session.sideSessionOf;
   let removeWorktree = false;
   if (getSetting("confirmDelete") || hasWorktree) {
     const res = await confirmWithOption({

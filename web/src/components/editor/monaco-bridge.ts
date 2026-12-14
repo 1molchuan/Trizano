@@ -46,7 +46,6 @@ export function bindActiveEditor(
       const loaded = await ensureLanguageId(langId);
       modelPool.setLanguageOverride(wsKey, path, loaded);
       if (!entry.model.isDisposed()) monaco.editor.setModelLanguage(entry.model, loaded);
-      if (entry.baseModel && !entry.baseModel.isDisposed()) monaco.editor.setModelLanguage(entry.baseModel, loaded);
       reg.notify();
     },
     revealPosition(line, column = 1) {

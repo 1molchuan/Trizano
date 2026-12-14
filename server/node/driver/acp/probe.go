@@ -85,14 +85,9 @@ func (d *Driver) Probe(ctx context.Context) (*nodev1.Agent, error) {
 	}
 	defer pr.remove(init, setup.SessionID)
 
-	pr.set(setup.ConfigOptions)
-	o := parseOffer(d.agent.ModeLevels, setup.ConfigOptions, setup.Modes, setup.Models)
-	if o.catalog.Models == nil {
-		select {
-		case <-pr.updated:
-		case <-time.After(updateGrace):
-		}
-		o = parseOffer(d.agent.ModeLevels, pr.latest(), setup.Modes, setup.Models)
+	o := pr.openingOffer(ctx, d.agent.ModeLevels, setup)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	if o.modelConfig != "" {
 		pr.learnModels(ctx, setup.SessionID, o)
@@ -119,6 +114,31 @@ type probe struct {
 	mu       sync.Mutex
 	config   []configOption // the option set as the agent last told it
 	commands []*nodev1.SlashCommand
+}
+
+// A config update can precede the session/new response, and mode or
+// permission updates may arrive before the actual model list.
+func (pr *probe) openingOffer(ctx context.Context, levels map[string]nodev1.ModeLevel, setup sessionSetup) offer {
+	o := parseOffer(levels, setup.ConfigOptions, setup.Modes, setup.Models)
+	if len(o.catalog.Models) > 0 {
+		return o
+	}
+	timer := time.NewTimer(updateGrace)
+	defer timer.Stop()
+	for {
+		select {
+		case <-pr.updated:
+			next := parseOffer(levels, pr.latest(), setup.Modes, setup.Models)
+			if len(next.catalog.Models) > 0 {
+				return next
+			}
+			o = next
+		case <-timer.C:
+			return o
+		case <-ctx.Done():
+			return o
+		}
+	}
 }
 
 func (pr *probe) set(config []configOption) {

@@ -101,6 +101,7 @@ type bench struct {
 	// which the status bar's branch asks for too.
 	branchOpen *ui.Signal[bool]
 	rv         *review.Entry
+	queue      *reviewQueue
 	// cursor is where the caret of the file shown was last, for the status
 	// bar of a file the editor does not show.
 	cursor *ui.Signal[Location]
@@ -161,6 +162,7 @@ func (w *window) workbench(t target, ws *nodev1.Workspace) {
 	b.tree = git.For(w.m, w.act).Watch(git.Key{Node: node, Workspace: wsName}, false)
 	b.sync, b.branchOpen = b.newSync(), ui.NewSignal(false)
 	b.rv = review.For(w.m, w.act).Watch(node, wsName)
+	b.queue = b.newReviewQueue()
 	panelPlace := panes.Inline()
 	props := panes.Props{M: w.m, Act: w.act, Scope: b.at.Peek(), Key: state.SessionKey{Node: node}, Session: b.session.Peek(), Workspace: b.ws, Place: panelPlace}
 	b.part = w.files.Part(props, filespane.PartHooks{
@@ -348,7 +350,7 @@ func (b *bench) keys() {
 		keys.Handle(keys.EditorOpen, func() { session.OpenFile(b.c, b.node, b.ws.Peek().GetPath(), 0, true) })
 	})
 	ui.Show(func() bool { return !l.Panel.Get() }, func() { keys.Handle(keys.TerminalNew, b.newTerminal) })
-	ui.Show(b.part.InEditor, func() { keys.Handle(keys.FileSave, b.part.Save) })
+	ui.Show(func() bool { return !b.ps.Files(b.wsKey).Reviewing && b.part.InEditor() }, func() { keys.Handle(keys.FileSave, b.part.Save) })
 }
 
 // newTerminal opens the panel with a terminal of the workspace's: a panel

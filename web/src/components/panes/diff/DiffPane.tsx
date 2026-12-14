@@ -604,9 +604,11 @@ export function DiffPane({ scope, nodeId, workspace, worktree }: Pick<PaneProps,
                         toast("已加入批注栏", `${at.shown}:${lineNo}`, { tone: "success", duration: 2000 });
                       }}
                       onOpenFile={
-                        file.change === "deleted" && diffScope !== "session"
-                          ? undefined
-                          : () => panes.openFile(scope, key, at.relative, firstLine(file))
+                        diffScope === "session"
+                          ? () => panes.showReview(key, file.path, scope)
+                          : file.change === "deleted"
+                            ? undefined
+                            : () => panes.openFile(scope, key, at.relative, firstLine(file))
                       }
                       onOpenEditor={
                         file.change === "deleted" || !canOpenIn ? undefined : () => openIn(editor, node, at.absolute, { line: firstLine(file) })

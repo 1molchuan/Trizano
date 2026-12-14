@@ -11,7 +11,8 @@ import type { Item } from "@trizano/proto/node/v1/item";
 import { MarkdownUrlContext } from "~/components/Markdown";
 import { openBrowserUrl } from "~/components/panes/browser/open";
 import { PaneArea } from "~/components/panes/PaneArea";
-import { askInSideChat } from "~/components/panes/sidechat/SideChatPane";
+import { ChatKeys } from "~/components/session/chatFocus";
+import { askInSideChat, openSideChat, showSideQuote } from "~/components/panes/sidechat/SideChatPane";
 import { ChatHeader } from "~/components/session/ChatHeader";
 import { HandoffDialog } from "~/components/session/HandoffDialog";
 import { MissingView } from "~/components/session/MissingView";
@@ -41,7 +42,7 @@ import { cn } from "~/lib/utils";
 import { nodeApi } from "~/rpc/client";
 import { annotationsStore, useScopeAnnotations } from "~/state/annotations";
 import { enterEditDraft, useDraft } from "~/state/drafts";
-import { panes, useGitView, useLayout, usePaneViewOf, useTimelineJump, wsKey } from "~/state/panes";
+import { isShown, panes, useGitView, useLayout, usePaneViewOf, useTimelineJump, wsKey } from "~/state/panes";
 import { splitSession, usePaneFocused } from "~/state/split";
 import { sessionIdOf, timelineKey, useAppStore, useNode, useSession, useTimeline } from "~/state/store";
 import { loadTimeline, openTimeline, putSession } from "~/state/sync";
@@ -86,6 +87,11 @@ export function SessionView({
   const canOpenIn = useCanOpenIn();
   const covered = layout.maximized !== null;
   const focused = usePaneFocused(paneId);
+  const [sideFocused, setSideFocused] = useState(false);
+  const sideKeys = isShown(scope, "sidechat") && (sideFocused || covered || paneView.mode !== "columns");
+  const trackChat = (e: { target: EventTarget }) => {
+    if (e.target instanceof Element) setSideFocused(!!e.target.closest('[data-pane="sidechat"]'));
+  };
   const handlers = useSessionHandlers(nodeId, sessionName, scope);
 
   // Keep git status fresh (event-driven, no polling) so ChatHeader can surface "+N −M" diff chips.
@@ -100,11 +106,21 @@ export function SessionView({
   // they remain one click away in the header and open as overlays when the pane is narrow.
   const wasMultiRef = useRef(false);
   useEffect(() => {
-    if (pane.isMulti && !wasMultiRef.current) {
+    if (pane.isMulti && !wasMultiRef.current && paneView.asked !== "sidechat") {
       panes.setAway(scope, true);
     }
     wasMultiRef.current = pane.isMulti;
-  }, [pane.isMulti, scope]);
+  }, [pane.isMulti, scope, paneView.asked]);
+
+  const host = session?.sideSessionOf;
+  useEffect(() => {
+    if (!host) return;
+    const target = { kind: "session" as const, nodeId, sessionName: host };
+    if (paneId) splitSession.replace(paneId, target);
+    else splitSession.openSession(nodeId, host);
+    splitSession.forget(nodeId, sessionName);
+    openSideChat(timelineKey(nodeId, host), sessionName);
+  }, [host, nodeId, sessionName, paneId]);
 
   useSwipeDrawers(swipeEl, {
     enabled: !covered,
@@ -138,7 +154,7 @@ export function SessionView({
   useCommand("pane.toggleArea", () => panes.toggleArea(scope), focused);
   useCommand("pane.closeAll", () => panes.closeAll(scope), focused);
   useCommand("pane.maximize", () => panes.toggleMaximized(scope), focused);
-  useCommand("session.search", () => setSearchOpen((o) => !o), focused);
+  useCommand("session.search", () => setSearchOpen((o) => !o), focused && !sideKeys);
   useCommand(
     "editor.open",
     () => openIn(getSetting("editor"), node!.node, session!.worktreePath || workspace!.path, { directory: true }),
@@ -191,7 +207,7 @@ export function SessionView({
   const openReview = useCallback(
     (path?: string) => {
       if (!sessionWorkspace) return;
-      if (path) panes.openFile(scope, wsKey(nodeId, sessionWorkspace), path);
+      if (path) panes.showReview(wsKey(nodeId, sessionWorkspace), path, scope);
       else panes.open(scope, "files");
     },
     [nodeId, scope, sessionWorkspace],
@@ -199,6 +215,7 @@ export function SessionView({
   const jumpToAnnotation = useCallback(
     (itemId: string) => {
       const ann = annotations.find((a) => a.itemId === itemId);
+      if (ann?.source) return showSideQuote(scope, nodeId, ann.source);
       if (ann?.location && sessionWorkspace) {
         panes.openFile(scope, wsKey(nodeId, sessionWorkspace), ann.location.path, ann.location.startLine);
         return;
@@ -238,6 +255,7 @@ export function SessionView({
     [scope, nodeId, wsName],
   );
 
+  if (host) return null;
   if (!node || !session || !workspace) {
     if (!pane.isMulti) return <MissingView loading={!live} message="找不到这个会话" />;
     const titleBar = hasCustomTitleBar();
@@ -274,9 +292,12 @@ export function SessionView({
         {/* A composer floating over the maximized Git pane: its views scroll their ends out from under it. */}
         <div
           ref={setMain}
+          onPointerDownCapture={trackChat}
+          onFocusCapture={trackChat}
           className="relative flex min-h-0 min-w-0 flex-1"
           style={{ "--composer-float": floatComposer ? `${composerHeight + 12}px` : "0px" } as CSSProperties}
         >
+          <ChatKeys value={!sideKeys}>
           {/* Keep the single composer mounted here; dropping relative lifts it to main above a maximized Git pane. */}
           <div className={cn("flex min-w-0 flex-1 flex-col", !floatComposer && "relative")}>
             {/* Under a maximized pane the chat keeps its place and scroll, out of sight and reach. */}
@@ -401,19 +422,22 @@ export function SessionView({
               </div>
             </div>
           </div>
+          </ChatKeys>
           {mainWidth > 0 && (
-            <PaneArea
-              scope={scope}
-              nodeId={nodeId}
-              session={session}
-              workspace={workspace}
-              agent={agent}
-              width={mainWidth}
-              paneId={paneId}
-              flushTop={pane.atTop}
-              flushLeft={pane.atTopLeft}
-              flushRight={pane.atTopRight}
-            />
+            <ChatKeys value={sideKeys}>
+              <PaneArea
+                scope={scope}
+                nodeId={nodeId}
+                session={session}
+                workspace={workspace}
+                agent={agent}
+                width={mainWidth}
+                paneId={paneId}
+                flushTop={pane.atTop}
+                flushLeft={pane.atTopLeft}
+                flushRight={pane.atTopRight}
+              />
+            </ChatKeys>
           )}
           {gitFullscreen && !ownWorktree && (
             <div className="pointer-events-none absolute inset-x-0 bottom-0 z-40 flex justify-center px-4 pb-3">

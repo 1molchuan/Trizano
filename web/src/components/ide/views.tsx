@@ -5,7 +5,6 @@
 import { Code, ConnectError } from "@connectrpc/connect";
 import {
   CaseSensitiveIcon,
-  CheckIcon,
   ChevronRightIcon,
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
@@ -24,7 +23,7 @@ import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { FileTree } from "~/components/panes/files/FileTree";
 import { baseName, dirName, filesView, listingKey, useFilesView } from "~/components/panes/files/files";
-import { acceptAllReview, rejectAllReview, ReviewFileList } from "~/components/session/composer/ChangesDock";
+import { ReviewBatchMenu, ReviewFileList } from "~/components/session/composer/ChangesDock";
 import { Hint } from "~/components/ui/hint";
 import { Spinner } from "~/components/ui/spinner";
 import { consumeNewFileSignal, useNewFileSignal } from "~/lib/commands";
@@ -494,25 +493,13 @@ export function SearchView({ nodeId, workspace }: { nodeId: string; workspace: W
 
 export function ReviewView({ nodeId, workspace, review }: { nodeId: string; workspace: Workspace; review: ReviewEntry | undefined }) {
   const key = wsKey(nodeId, workspace.name);
-  const [busy, setBusy] = useState(false);
   const files = review?.review?.files;
-  const run = async (act: () => Promise<boolean>) => {
-    setBusy(true);
-    await act().finally(() => setBusy(false));
-  };
-
+  const open = (path: string) => panes.showReview(key, path);
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <ViewHeader title="待审阅">
-        {files && files.length > 0 && (
-          <>
-            <ViewButton label="全部拒绝" className="hover:text-diff-deletion-foreground" onClick={() => !busy && void run(() => rejectAllReview(nodeId, workspace.name, files.length))}>
-              <XIcon />
-            </ViewButton>
-            <ViewButton label="全部接受" className="hover:text-diff-addition-foreground" onClick={() => !busy && void run(() => acceptAllReview(nodeId, workspace.name))}>
-              <CheckIcon />
-            </ViewButton>
-          </>
+      <ViewHeader title="目录待审阅">
+        {review?.review && review.files > 0 && (
+          <ReviewBatchMenu nodeId={nodeId} workspace={workspace.name} review={review.review} onOpen={open} />
         )}
       </ViewHeader>
       {!review?.review ? (
@@ -530,7 +517,7 @@ export function ReviewView({ nodeId, workspace, review }: { nodeId: string; work
             <span className="font-mono text-[11px] text-diff-addition-foreground">+{review.added}</span>
             <span className="font-mono text-[11px] text-diff-deletion-foreground">−{review.removed}</span>
           </p>
-          <ReviewFileList files={files!} onOpen={(path) => panes.showFile(key, path)} className="pane-scroll min-h-0 flex-1 px-2 text-[13px]" />
+          <ReviewFileList nodeId={nodeId} workspace={workspace.name} review={review.review} onOpen={open} className="pane-scroll min-h-0 flex-1 px-2 text-[13px]" />
         </>
       )}
     </div>

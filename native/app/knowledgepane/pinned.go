@@ -28,6 +28,11 @@ var kindWords = map[knowledge.Tab]string{knowledge.Notes: "笔记", knowledge.Pl
 // (PinnedKnowledgeBar), but those the workspace no longer has: each opens
 // in the knowledge pane, or comes off the session.
 func Pinned(m *state.App, se *state.Session) {
+	PinnedIn(m, se, se.Key)
+}
+
+// PinnedIn keeps the pins on se while opening them in the host workbench.
+func PinnedIn(m *state.App, se *state.Session, host state.SessionKey) {
 	k := knowledge.For(m)
 	info := se.Info.Get
 	ui.Show(func() bool { return len(info().GetKnowledgePins()) > 0 }, func() {
@@ -46,7 +51,7 @@ func Pinned(m *state.App, se *state.Session) {
 					}
 					ui.Row().Style(capsule).Children(func() {
 						ui.Row().Style(capsuleOpen).Label(kindWords[p.Kind] + "：" + p.Title + steps).Tooltip(kindWords[p.Kind] + "：" + p.Title + steps).
-							OnClick(func() { Open(m, se.Key, ws, p.Kind, p.Name) }).Children(func() {
+							OnClick(func() { Open(m, host, ws, p.Kind, p.Name) }).Children(func() {
 							icon.Of(icon.Pin, 12).Style(muted)
 							ui.Text(kindWords[p.Kind]).Style(muted, s.NoShrink(true))
 							ui.Text(p.Title).Style(one, s.MinWidth(0))

@@ -78,6 +78,15 @@ import top.onemolchuan.code.net.Hub
 import top.onemolchuan.code.state.AppState
 import top.onemolchuan.code.state.Store
 
+@Composable
+fun RefreshModelsButton(busy: Boolean, onClick: () -> Unit) {
+    TextButton(enabled = !busy, onClick = onClick) {
+        if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        else Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp))
+        Text(if (busy) "刷新中…" else "刷新模型", Modifier.padding(start = 6.dp))
+    }
+}
+
 /** Picks a machine, a workspace and an agent, and starts a session with a first message (or imports a native CLI session). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,6 +94,7 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
     val online = state.nodes.filterValues { it.node.state == NodeState.NODE_STATE_ONLINE }
     var nodeId by rememberSaveable { mutableStateOf(route.nodeId ?: online.keys.firstOrNull()) }
     val node = nodeId?.let { state.nodes[it] }
+    val attempt = rememberAttempt(node?.node)
     var workspace by rememberSaveable { mutableStateOf(route.workspace) }
     val workspaces = node?.workspaces?.values?.sortedBy { it.createTime.seconds }.orEmpty()
     val chosenWorkspace = workspace?.takeIf { w -> workspaces.any { it.name == w } } ?: workspaces.firstOrNull()?.name
@@ -363,7 +373,17 @@ fun NewSessionScreen(store: Store, hub: Hub, state: AppState, route: Route.NewSe
                 }
             } else {
                 // Agent selector with real brand icons & proper product names
-                item(key = "agents-label") { SectionHeading("AI 智能体", Modifier.padding(start = 0.dp)) }
+                item(key = "agents-label") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        SectionHeading("AI 智能体")
+                        nodeId?.let { id ->
+                            RefreshModelsButton(node?.probingAgents == true) {
+                                attempt("无法刷新模型列表") { store.refreshAgents(id) }
+                            }
+                        }
+                    }
+                    agent?.warning?.takeIf { it.isNotBlank() }?.let { Muted(it, Modifier.padding(horizontal = 12.dp)) }
+                }
                 item(key = "agents-list") {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),

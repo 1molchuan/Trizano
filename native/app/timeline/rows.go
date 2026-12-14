@@ -368,6 +368,10 @@ func (v *view) assistant(sl *slot) {
 		ui.Show(func() bool { return sl.row.Get().Final && !streaming() }, func() {
 			ui.Row().Style(foot).Children(func() {
 				v.copyButton("复制", it.Text.Peek)
+				if !v.o.inner && v.h.QuoteToMain != nil {
+					ui.ButtonBase().Style(copyLook).Label("引用到主会话").Tooltip("引用到主会话").
+						OnClick(func() { v.h.QuoteToMain(it.ID, it.Text.Peek()) }).Children(func() { icon.Of(icon.Quote, 12) })
+				}
 				turn := func() int { return v.ctx.Get().indices[turnOf(it.Value.Get())] }
 				// The overlay forks nothing, nor does a discussion room.
 				if !v.o.inner && v.info.Peek().GetAgent() != discussionAgent {
@@ -569,8 +573,8 @@ var workingWords = map[worklog.Phase]string{
 }
 
 // working is the shimmering line at the bottom of a running turn.
-func working(p worklog.Phase) {
-	ui.Text(workingWords[p]).Style(plain, muted, Shimmer()).Role(ui.RoleStatus)
+func working(sl *slot) {
+	ui.Text(func() string { return workingWords[sl.row.Get().Phase] }).Style(plain, muted, Shimmer()).Role(ui.RoleStatus)
 }
 
 // stopped is the line of a turn the person stopped.

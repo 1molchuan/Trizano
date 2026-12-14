@@ -139,6 +139,7 @@ type Panes struct {
 
 	// What follows lasts as long as the window.
 	views           *table[View]
+	sideSessions    *table[string]
 	gitViews        *table[GitView]
 	markdownModes   *table[MarkdownMode]
 	fileEditing     *table[bool]
@@ -165,6 +166,7 @@ func NewPanes(st *store.Store, after After, closeModel func(wsKey, path string))
 	p.tasksClearedAt = newTable[int64](changed)
 	idle := func() {}
 	p.views = newTable[View](idle)
+	p.sideSessions = newTable[string](idle)
 	p.gitViews = newTable[GitView](idle)
 	p.markdownModes = newTable[MarkdownMode](idle)
 	p.fileEditing = newTable[bool](idle)
@@ -289,15 +291,15 @@ func (p *Panes) layoutOf(scope string) PaneLayout {
 }
 
 // FollowAgent is whether the IDE window's editor follows the files the agent of
-// the scope changes; on unless paused.
+// the scope changes, once the user has opted in.
 func (p *Panes) FollowAgent(scope string) bool {
-	on, ok := p.followAgent.get(scope)
-	return on || !ok
+	on, _ := p.followAgent.get(scope)
+	return on
 }
 
 func (p *Panes) followsAgent(scope string) bool {
-	on, ok := p.followAgent.peek(scope)
-	return on || !ok
+	on, _ := p.followAgent.peek(scope)
+	return on
 }
 
 // Files is the files pane state of the workspace.
@@ -673,6 +675,7 @@ func (p *Panes) FollowFile(scope, wsKey, path string) {
 	}
 	p.setFilesOf(wsKey, func(f *FilesState) {
 		f.Tabs = withTab(f.Tabs, path)
+		f.Reviewing = false
 		f.Active = path
 		if f.Preview == path {
 			f.Preview = ""
@@ -712,7 +715,7 @@ func (p *Panes) PreviewFile(wsKey, path string) {
 		f.Tabs = append(slices.Clone(f.Tabs), path)
 		f.Preview = path
 	}
-	f.Active = path
+	f.Active, f.Reviewing = path, false
 	f.Line, f.Quote = 0, nil
 	f.HunkNonce++
 	p.files.set(wsKey, f)
@@ -750,6 +753,7 @@ func (p *Panes) SelectFile(wsKey, path string) {
 	f := p.filesOf(wsKey)
 	switched := f.Active != path
 	f.Active, f.Line, f.Quote = path, 0, nil
+	f.Reviewing = false
 	p.files.set(wsKey, f)
 	p.pausedFollow(wsKey, switched)
 }
@@ -776,6 +780,20 @@ func (p *Panes) openFile(scope, wsKey, path string, line int, a *annotations.Ann
 // IDE window, showing another than the one shown pauses following the agent.
 func (p *Panes) ShowFile(wsKey, path string, line int) { p.show(wsKey, path, line, 0, 0, nil) }
 
+// ShowReviewFile opens the IDE review without changing the source buffer.
+func (p *Panes) ShowReviewFile(wsKey, path string) {
+	if path == "" || !p.inIDE(wsKey) {
+		return
+	}
+	p.SetFollowAgent(p.ide.scope, false)
+	p.setFilesOf(wsKey, func(f *FilesState) {
+		f.Tabs = withTab(f.Tabs, path)
+		f.Active, f.Reviewing = path, true
+		f.Line, f.Quote = 0, nil
+		f.HunkNonce++
+	})
+}
+
 // ShowMatch is ShowFile at line with the text from byte column col to end of
 // it selected.
 func (p *Panes) ShowMatch(wsKey, path string, line, col, end int) {
@@ -794,6 +812,7 @@ func (p *Panes) show(wsKey, path string, line, col, end int, a *annotations.Anno
 		f.Preview = ""
 	}
 	f.Line, f.Col, f.EndCol, f.Quote = line, col, end, a
+	f.Reviewing = false
 	if line != 0 {
 		f.LineNonce++
 	} else {
@@ -842,6 +861,7 @@ func (p *Panes) CloseFiles(wsKey string, paths []string) {
 		tabs := slices.DeleteFunc(slices.Clone(f.Tabs), dropped)
 		active := f.Active
 		if active != "" && dropped(active) {
+			f.Reviewing = false
 			// The tab after the one closed, else the last.
 			after := f.Tabs[slices.Index(f.Tabs, active)+1:]
 			active = ""
@@ -947,6 +967,25 @@ func (p *Panes) RunTerminalCommand(scope, wsKey, command string, mode TerminalCo
 
 // ConsumeTerminalCommand tells that the terminal took its command.
 func (p *Panes) ConsumeTerminalCommand(wsKey string) { p.pendingCommands.drop(wsKey) }
+
+// SideSession is the resource name bound to the side tab in this window.
+func (p *Panes) SideSession(scope string) string {
+	if name, ok := p.sideSessions.get(scope); ok {
+		return name
+	}
+	name, _ := p.st.Session.Get("trizano:sidechat:" + scope)
+	return name
+}
+
+func (p *Panes) BindSide(scope, name string) {
+	key := "trizano:sidechat:" + scope
+	if name == "" {
+		p.st.Session.Remove(key)
+	} else {
+		p.st.Session.Set(key, name)
+	}
+	p.sideSessions.set(scope, name)
+}
 
 // ShowInTimeline asks the conversation of the scope to scroll to the item,
 // unfolding the turn or work group it is in.

@@ -37,6 +37,7 @@ type uploadedAttachment struct {
 	Name     string `json:"name"`
 	MimeType string `json:"mimeType"`
 	Size     int64  `json:"size"`
+	Path     string `json:"path,omitempty"`
 }
 
 // UploadHandler accepts POST /attachments?name={filename} with the raw file
@@ -65,13 +66,18 @@ func (a *Attachments) UploadHandler() http.Handler {
 			writeUploadError(w, err)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(uploadedAttachment{
+		uploaded := uploadedAttachment{
 			ID:       id,
 			Name:     name,
 			MimeType: mimeType(name, head),
 			Size:     size,
-		})
+		}
+		// A terminal runs on this node and needs the local path, not an HTTP URL.
+		if r.URL.Query().Get("includePath") == "1" {
+			uploaded.Path = filepath.Join(slot, name)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(uploaded)
 	})
 }
 

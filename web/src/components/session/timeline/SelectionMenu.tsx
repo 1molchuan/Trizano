@@ -59,9 +59,11 @@ export function SelectionMenu({
   containerRef,
   onQuote,
   onAskSide,
+  toMain,
 }: {
   containerRef: RefObject<HTMLDivElement | null>;
   onQuote?: (itemId: string, quote: string, note: string) => void;
+  toMain?: boolean;
   onAskSide?: (itemId: string, quote: string) => void;
 }) {
   const [target, setTarget] = useState<SelectionTarget | null>(null);
@@ -276,7 +278,7 @@ export function SelectionMenu({
             className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-foreground text-xs font-medium transition-colors hover:bg-accent"
           >
             <MessageCircleIcon className="size-3.5 text-info-foreground" />
-            <span>在侧栏对话中提问</span>
+            <span>{toMain ? "引用到主会话" : "在侧栏对话中提问"}</span>
           </button>
         </>
       )}

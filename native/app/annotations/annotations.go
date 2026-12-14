@@ -31,6 +31,7 @@ type Location struct {
 // Annotation is a quote of an item (ItemID), or of a file's lines, with
 // the note written on it.
 type Annotation struct {
+	Source                  string
 	ID, ItemID, Quote, Note string
 	Location                *Location
 }
@@ -65,8 +66,13 @@ func Hovered(scope string) *ui.Signal[string] {
 
 // Add takes a quote of an item, or of the lines at loc when not nil.
 func Add(scope, itemID, quote, note string, loc *Location) {
+	AddFrom(scope, "", itemID, quote, note, loc)
+}
+
+// AddFrom records the origin of a cross-session quote separately from its text.
+func AddFrom(scope, source, itemID, quote, note string, loc *Location) {
 	seq++
-	a := &Annotation{ID: fmt.Sprintf("ann-%d", seq), ItemID: itemID, Quote: quote, Note: note, Location: loc}
+	a := &Annotation{Source: source, ID: fmt.Sprintf("ann-%d", seq), ItemID: itemID, Quote: quote, Note: note, Location: loc}
 	sig := Of(scope)
 	sig.Set(append(slices.Clip(sig.Peek()), a))
 }

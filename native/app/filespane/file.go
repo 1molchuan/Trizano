@@ -53,7 +53,9 @@ func (pn *pane) inEditor(path string) bool {
 // file shows the open file at path.
 func (pn *pane) file(path string) {
 	ext, md := IsExternal(path), icon.IsMarkdown(path)
-	reviewing := ui.NewMemo(func() bool { return !ext && pn.reviewFiles.Get()[path] != nil })
+	// The IDE opens a separate read-only review on request. Ordinary tabs
+	// stay in their editor or preview as the pending list changes.
+	reviewing := ui.NewMemo(func() bool { return !pn.ide && !ext && pn.reviewFiles.Get()[path] != nil })
 	mode := func() (layout.MarkdownMode, bool) { return pn.ps.MarkdownMode(pn.wsKey, path) }
 	source := func() bool {
 		m, ok := mode()

@@ -8,6 +8,7 @@ package agentoptions
 import (
 	"regexp"
 	"slices"
+	"strings"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
 )
@@ -88,10 +89,23 @@ func ShortModelTitle(m *nodev1.AgentModel) string {
 	return claudePrefix.ReplaceAllString(t, "")
 }
 
-// ChoiceTitle is the title of the option's choice v, or v itself.
+// ChoiceLabel keeps choices visible when an older node forwards a new
+// effort without a title. The ID is still the value sent to the node.
+func ChoiceLabel(c *nodev1.OptionChoice) string {
+	if title := c.GetTitle(); strings.TrimSpace(title) != "" {
+		return title
+	}
+	if c.GetId() == "persistent" {
+		return "Persistent"
+	}
+	return c.GetId()
+}
+
+// ChoiceTitle uses the same label as the picker, falling back to v when
+// the current catalog no longer contains the choice.
 func ChoiceTitle(o *nodev1.AgentOption, v string) string {
 	if i := slices.IndexFunc(o.GetChoices(), func(c *nodev1.OptionChoice) bool { return c.GetId() == v }); i >= 0 {
-		return o.GetChoices()[i].GetTitle()
+		return ChoiceLabel(o.GetChoices()[i])
 	}
 	return v
 }

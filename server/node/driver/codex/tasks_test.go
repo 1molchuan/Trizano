@@ -269,6 +269,104 @@ func TestOutputTail(t *testing.T) {
 	}
 }
 
+func TestSubAgentActivity(t *testing.T) {
+	c, p := openThread(t, noTerminals)
+	push(p,
+		`{"method":"item/started","params":{"threadId":"th","item":{"type":"subAgentActivity","id":"s1","kind":"started","agentThreadId":"a1","agentPath":"/root/audit","model":"test-model"}}}`,
+		`{"method":"item/completed","params":{"threadId":"th","item":{"type":"subAgentActivity","id":"s1","kind":"started","agentThreadId":"a1","agentPath":"/root/audit","model":"test-model"}}}`,
+		`{"method":"turn/started","params":{"threadId":"a1","turn":{"id":"t2","status":"inProgress"}}}`,
+		`{"method":"item/started","params":{"threadId":"a1","item":{"type":"commandExecution","id":"cmd","command":"ls","status":"inProgress"}}}`,
+		`{"method":"item/completed","params":{"threadId":"a1","item":{"type":"commandExecution","id":"cmd","command":"ls","status":"completed"}}}`,
+		`{"method":"item/completed","params":{"threadId":"a1","item":{"type":"subAgentActivity","id":"s2","kind":"started","agentThreadId":"a2","agentPath":"/root/audit/nested"}}}`,
+		`{"method":"item/completed","params":{"threadId":"a2","item":{"type":"agentMessage","id":"m","phase":"commentary","text":"Checking"}}}`,
+		`{"method":"item/completed","params":{"threadId":"a1","item":{"type":"subAgentActivity","id":"stop","kind":"interrupted","agentThreadId":"a2"}}}`,
+		`{"method":"item/completed","params":{"threadId":"a1","item":{"type":"agentMessage","id":"m","phase":"final_answer","text":"Done"}}}`,
+		`{"method":"turn/completed","params":{"threadId":"a1","turn":{"id":"t2","status":"completed"}}}`,
+		`{"method":"item/completed","params":{"threadId":"th","item":{"type":"subAgentActivity","id":"subagent-completed-t2","kind":"completed","agentThreadId":"a1"}}}`,
+		`{"method":"item/completed","params":{"threadId":"th","item":{"type":"subAgentActivity","id":"ping","kind":"interacted","agentThreadId":"a1"}}}`,
+		`{"method":"turn/completed","params":{"threadId":"th","turn":{"id":"t1","status":"completed"}}}`,
+	)
+	items := map[string]*nodev1.Item{}
+	tasks := map[string]*nodev1.Task{}
+	for {
+		switch ev := next(t, c).(type) {
+		case driver.Upsert:
+			items[ev.Item.Id] = ev.Item
+		case driver.TaskUpdate:
+			if tasks[ev.Task.Name] == nil && ev.Task.State != running {
+				t.Fatalf("first update: %v", ev.Task)
+			}
+			tasks[ev.Task.Name] = ev.Task
+		case driver.TurnEnded:
+			goto done
+		}
+	}
+done:
+	if len(tasks) != 2 || tasks["a1"].GetState() != completed || tasks["a1"].Summary != "Done" || tasks["a2"].GetState() != stopped {
+		t.Fatalf("tasks = %v", tasks)
+	}
+	if len(items) != 5 || tasks["a1"].ToolItem != "s1" || tasks["a2"].ToolItem != "sub-a1-s2" {
+		t.Fatalf("activity should update the original cards: %v", items)
+	}
+	call := items["s1"].GetTool()
+	sub := call.GetSubagent()
+	if call.GetKind() != nodev1.ToolKind_TOOL_KIND_TASK || call.Title != "audit" || call.Status != nodev1.ToolStatus_TOOL_STATUS_COMPLETED ||
+		call.Output != "Done" || sub.GetSubagentId() != "a1" || sub.Model != "test-model" || !sub.Background || sub.ToolUses != 1 {
+		t.Fatalf("parent card = %v", call)
+	}
+	nested := items["sub-a1-s2"]
+	if nested.GetParentToolId() != "s1" || nested.GetTool().GetStatus() != nodev1.ToolStatus_TOOL_STATUS_CANCELED || nested.GetTool().Output != "" {
+		t.Fatalf("nested card = %v", nested)
+	}
+	if items["sub-a1-cmd"].GetParentToolId() != "s1" || items["sub-a1-m"].GetParentToolId() != "s1" || items["sub-a2-m"].GetParentToolId() != nested.Id {
+		t.Fatalf("child steps = %v", items)
+	}
+}
+
+func TestSubAgentActivityFollowup(t *testing.T) {
+	c := newConn(newFakeProcess(silent), driver.Spec{})
+	c.threadID = "th"
+	close(c.ready)
+	feed(t, c,
+		`{"method":"item/completed","params":{"threadId":"th","item":{"type":"subAgentActivity","id":"s","kind":"started","agentThreadId":"child","agentPath":"/root/check","model":"test-model"}}}`,
+		`{"method":"item/completed","params":{"threadId":"child","item":{"type":"agentMessage","id":"m","phase":"final_answer","text":"First answer"}}}`,
+		`{"method":"item/completed","params":{"threadId":"th","item":{"type":"subAgentActivity","id":"end","kind":"completed","agentThreadId":"child","model":null}}}`,
+		`{"method":"item/completed","params":{"threadId":"th","item":{"type":"subAgentActivity","id":"msg","kind":"interacted","agentThreadId":"child","model":null}}}`,
+	)
+	if task := c.task("child"); task.GetState() != completed || task.Summary != "First answer" {
+		t.Fatalf("completed task = %v", task)
+	}
+	feed(t, c, `{"method":"turn/started","params":{"threadId":"child","turn":{"id":"t2","status":"inProgress"}}}`)
+	call := c.items["s"].GetTool()
+	if task := c.task("child"); task.State != running || task.EndTime != nil || task.Summary != "" ||
+		call.Status != nodev1.ToolStatus_TOOL_STATUS_RUNNING || call.GetSubagent().Model != "test-model" || call.Output != "" {
+		t.Fatalf("resumed task = %v, card = %v", task, call)
+	}
+	feed(t, c,
+		`{"method":"turn/completed","params":{"threadId":"child","turn":{"id":"t2","status":"failed"}}}`,
+		`{"method":"item/completed","params":{"threadId":"th","item":{"type":"subAgentActivity","id":"end2","kind":"completed","agentThreadId":"child"}}}`,
+	)
+	if task := c.task("child"); task.State != failed || call.Status != nodev1.ToolStatus_TOOL_STATUS_FAILED {
+		t.Fatalf("failed task = %v, card = %v", task, call)
+	}
+}
+
+func TestSubAgentActivityRoutesBeforeInboxDrains(t *testing.T) {
+	h := newHost(newFakeProcess(silent), nil, poolKey{}, false)
+	a, b := h.openLocked(driver.Spec{}), h.openLocked(driver.Spec{})
+	h.registerThread("a", a)
+	h.registerThread("b", b)
+	if err := h.Notification("item/started", json.RawMessage(`{"threadId":"a","item":{"type":"subAgentActivity","id":"s","kind":"started","agentThreadId":"child"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Notification("item/completed", json.RawMessage(`{"threadId":"b","item":{"type":"subAgentActivity","id":"i","kind":"interacted","agentThreadId":"child"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if h.route("child") != a {
+		t.Fatal("child notifications would not reach the spawning conversation")
+	}
+}
+
 func TestCollabSubagentTrace(t *testing.T) {
 	c, p := openThread(t, noTerminals)
 	push(p,

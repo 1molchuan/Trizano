@@ -306,15 +306,37 @@ describe("panes", () => {
     expect(layoutOf(usePanes.getState(), "a").columns[0]!.panes).toEqual(["files"]);
   });
 
+  it("opens a reusable review only on request, and returns to source even when selecting the same path", async () => {
+    const { panes, usePanes } = await load();
+    const key = "local/w";
+    const files = () => usePanes.getState().files[key]!;
+    panes.showFile(key, "a.ts", 437);
+    panes.showReview(key, "a.ts");
+    panes.showReview(key, "b.ts");
+    expect(files()).toMatchObject({ active: "a.ts", line: 437, tabs: ["a.ts"], review: { path: "b.ts" } });
+    panes.selectFile(key, "a.ts");
+    expect(files().review).toBeUndefined();
+    panes.showReview(key, "a.ts");
+    panes.previewFile(key, "a.ts");
+    expect(files().review).toBeUndefined();
+    panes.showReview(key, "a.ts");
+    panes.showFile(key, "a.ts", 8);
+    expect(files().review).toBeUndefined();
+  });
+
   it("tracks followAgent across followFile, manual tab switches in the IDE window, and re-enabling", async () => {
     const { panes, usePanes, followAgentOf } = await load();
     const key = "local/w";
     const leave = panes.showIde(key, "a");
 
-    // Default on: following opens the file and keeps follow on.
+    // Following is opt-in.
+    expect(followAgentOf(usePanes.getState(), "a")).toBe(false);
+    panes.followFile("a", key, "a.ts");
+    expect(usePanes.getState().files[key]).toBeUndefined();
+    panes.setFollowAgent("a", true);
     expect(followAgentOf(usePanes.getState(), "a")).toBe(true);
     panes.followFile("a", key, "a.ts");
-    expect(usePanes.getState().files[key]).toMatchObject({ tabs: ["a.ts"], active: "a.ts", hunkNonce: 1 });
+    expect(usePanes.getState().files[key]).toMatchObject({ tabs: ["a.ts"], active: "a.ts" });
     expect(followAgentOf(usePanes.getState(), "a")).toBe(true);
 
     // Manually opening another file or switching tabs pauses follow.

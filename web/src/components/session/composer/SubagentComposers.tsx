@@ -44,7 +44,7 @@ export function DelegatedSubagentComposer({
       agent={agent}
       items={timeline?.items}
       onAnswer={handlers.onAnswer}
-      onReview={(path) => (path ? panes.openFile(scope, wsKey(nodeId, session.workspace), path) : panes.open(scope, "files"))}
+      onReview={(path) => (path ? panes.showReview(wsKey(nodeId, session.workspace), path, scope) : panes.open(scope, "files"))}
       markdown={handlers}
       placeholder="继续和子代理对话"
       onOpenSubagent={onOpenSubagent}

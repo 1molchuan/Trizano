@@ -101,6 +101,19 @@ func TestWalksTheSidebarTopToBottomEachSessionOnce(t *testing.T) {
 	equal(t, placedIDs(Order(input(fixture()...))), []string{"pin", "ask", "new", "old", "busy", "wait"})
 }
 
+func TestSideChatsStayInHostHistory(t *testing.T) {
+	const ws = "workspaces/w"
+	side := func(i *nodev1.Session) { i.SideSessionOf = "sessions/host" }
+	in := input(node("a", []string{ws}, session("a", "host", ws, 1, withState(running)),
+		session("a", "side", ws, 3, side, pinned, attention), session("a", "old", ws, 2, side, archive)))
+	in.View.ShowArchived = true
+	for _, group := range []settings.SidebarGroup{settings.GroupMachine, settings.GroupWorkspace, settings.GroupTime, settings.GroupStatus} {
+		in.Group = group
+		equal(t, placedIDs(Order(in)), []string{"host"})
+	}
+	equal(t, placedIDs(AllSessions(in.Nodes)), []string{"host"})
+}
+
 func TestNestsSameNodeAndCrossNodeDelegatedChildrenUnderTheirParentWhileLiftingPinnedChildren(t *testing.T) {
 	nodes := []NodeData{
 		node("mac", []string{"workspaces/w1"},

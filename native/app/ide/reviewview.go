@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/icon"
+	"github.com/1molchuan/trizano/native/app/menu"
 	"github.com/1molchuan/trizano/native/app/review"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/app/toast"
@@ -60,15 +61,11 @@ func reviewItems(tl *state.Timeline) []*nodev1.Item {
 }
 
 func (b *bench) directoryReview() {
-	busy := ui.NewSignal(false)
+	busy := b.queue.busy
 	rs := review.For(b.m, b.act)
 	rv := b.rv.Review
 	files := func() []*nodev1.ReviewFile { return rv.Get().GetFiles() }
 	idle := func(bool) { busy.Set(false) }
-	settle := func(reject bool) {
-		busy.Set(true)
-		rs.Settle(b.rpc, b.node, b.wsName, reject, idle)
-	}
 	rebuild := func() {
 		rev := rv.Peek().GetRev()
 		toast.Confirm(b.c, toast.Request{Title: "以磁盘现状重建审阅基线？",
@@ -80,25 +77,18 @@ func (b *bench) directoryReview() {
 			}
 		})
 	}
-	viewHeader("待审阅", func() {
-		ui.Show(func() bool { return len(files()) > 0 }, func() {
-			viewButton(icon.X, "全部拒绝", func() {
-				if busy.Peek() {
-					return
-				}
-				n := len(files())
-				toast.Confirm(b.c, toast.Request{Title: fmt.Sprintf("拒绝全部 %d 个文件的待审阅改动？", n), Description: "所有待审阅文件将恢复为基线内容，新增的文件将被删除，此操作无法撤销。",
-					Action: "全部拒绝", Destructive: true}, func(yes bool) {
-					if yes {
-						settle(true)
-					}
-				})
-			}).Style(s.Hover(s.TextColor(theme.DiffDel)))
-			viewButton(icon.Check, "全部接受", func() {
-				if !busy.Peek() {
-					settle(false)
-				}
-			}).Style(s.Hover(s.TextColor(theme.DiffAdd)))
+	viewHeader("目录待审阅", func() {
+		ui.DynamicOn(func() int { return len(files()) }, func(n int) {
+			if n == 0 {
+				return
+			}
+			mb := ui.MenuBase(ui.NewSignal(false))
+			mb.Trigger.Label("目录审阅操作").Tooltip("目录审阅操作").Style(viewBtn).Disabled(busy).Children(func() { icon.Of(icon.Ellipsis, 16) })
+			mb.Popup(func(panel ui.Element) {
+				menu.Panel(panel, 210)
+				menu.Item(mb, icon.Check, fmt.Sprintf("保留全部 %d 个文件", n)).OnClick(func() { b.queue.all(false) })
+				menu.Item(mb, icon.X, fmt.Sprintf("还原全部 %d 个文件", n)).OnClick(func() { b.queue.all(true) })
+			}, ui.Placement{Align: s.End})
 		})
 	})
 	ui.DynamicOn(func() [2]bool {
@@ -132,22 +122,35 @@ func (b *bench) directoryReview() {
 				ui.List(ui.NewMemoFunc(files, nil), func(f *nodev1.ReviewFile) string { return f.GetPath() }, func(f *nodev1.ReviewFile, _ ui.ListRow) {
 					path := f.GetPath()
 					cut := strings.LastIndexAny(path, "/\\") + 1
-					ui.ButtonBase().Label(path).Tooltip(path).Style(reviewRow).OnClick(func() { b.ps.ShowFile(b.wsKey, path, 0) }).Children(func() {
-						icon.Seti(path, 14, 13)
-						ui.Text(path[cut:]).Style(s.NoShrink(true), s.MaxWidth(160), oneLine)
-						ui.Text(strings.TrimRight(path[:cut], "/\\")).Style(grow, oneLine, muted).TruncateStart()
-						if f.GetBinary() {
-							ui.Text("二进制").Style(s.FontSize(11), s.FixedLineHeight(16), muted, s.NoShrink(true))
-							return
-						}
-						ui.Row().Style(s.Gap(4), s.NoShrink(true)).Children(func() {
-							if f.GetAdded() > 0 {
-								ui.Text(fmt.Sprintf("+%d", f.GetAdded())).Style(stat, s.TextColor(theme.DiffAdd))
+					ui.Row().Style(row).Children(func() {
+						ui.ButtonBase().Label(path).Tooltip(path).Style(reviewRow, grow, s.Width(0)).OnClick(func() { b.ps.ShowReviewFile(b.wsKey, path) }).Children(func() {
+							icon.Seti(path, 14, 13)
+							ui.Text(path[cut:]).Style(s.MaxWidth(160), oneLine)
+							ui.Text(strings.TrimRight(path[:cut], "/\\")).Style(grow, oneLine, muted).TruncateStart()
+							if f.GetManualConflict() {
+								icon.Of(icon.TriangleAlert, 14).Tooltip("手改与待审阅改动重叠")
 							}
-							if f.GetRemoved() > 0 {
-								ui.Text(fmt.Sprintf("−%d", f.GetRemoved())).Style(stat, s.TextColor(theme.DiffDel))
+							if f.GetBinary() {
+								ui.Text("二进制").Style(s.FontSize(11), s.FixedLineHeight(16), muted, s.NoShrink(true))
+								return
 							}
+							ui.Row().Style(s.Gap(4), s.NoShrink(true)).Children(func() {
+								if f.GetAdded() > 0 {
+									ui.Text(fmt.Sprintf("+%d", f.GetAdded())).Style(stat, s.TextColor(theme.DiffAdd))
+								}
+								if f.GetRemoved() > 0 {
+									ui.Text(fmt.Sprintf("−%d", f.GetRemoved())).Style(stat, s.TextColor(theme.DiffDel))
+								}
+							})
 						})
+						mb := ui.MenuBase(ui.NewSignal(false))
+						mb.Trigger.Label("审阅操作 " + path).Tooltip("文件审阅操作").Style(viewBtn).Disabled(busy).Children(func() { icon.Of(icon.Ellipsis, 14) })
+						mb.Popup(func(panel ui.Element) {
+							menu.Panel(panel, 188)
+							keep, restore := reviewLabels(f)
+							menu.Item(mb, icon.Check, keep).OnClick(func() { b.queue.file(path, false) })
+							menu.Item(mb, icon.X, restore).OnClick(func() { b.queue.file(path, true) })
+						}, ui.Placement{Align: s.End})
 					})
 				}).Label("待审阅文件").EstimatedRowHeight(28).Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 8))
 			})

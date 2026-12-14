@@ -8,7 +8,7 @@ import { EDITOR_LANGUAGES, languageLabel, type EditorLanguage } from "~/componen
 import { editorModels } from "~/components/editor/models";
 import type { EditorTabProps } from "~/components/editor/types";
 
-export type { EditorModels, EditorQuote, EditorTabProps, RejectedHunk } from "~/components/editor/types";
+export type { EditorModels, EditorQuote, EditorTabProps } from "~/components/editor/types";
 export type { EditorLanguage, EditorStatus, EolKind };
 export { activeEditor, EDITOR_LANGUAGES, editorModels, languageLabel, useEditorStatus };
 

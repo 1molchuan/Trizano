@@ -593,13 +593,13 @@ func TestCatalogCache(t *testing.T) {
 
 	// A forced refresh answers at once and probes once in the background.
 	for range 2 {
-		if list := m.RefreshAgents(t.Context(), true); len(list[0].Models) != 2 {
+		if list := m.RefreshAgents(t.Context(), true); len(list[0].Models) != 2 || !list[0].CatalogRefreshing {
 			t.Errorf("refresh %v", list)
 		}
 	}
 	close(d.gate)
 	eventually(t, "the new catalog", func() bool { return len(p.agents()) == 1 })
-	if got := p.agents()[0][0]; len(got.Models) != 1 || got.Models[0].Id != "haiku" {
+	if got := p.agents()[0][0]; len(got.Models) != 1 || got.Models[0].Id != "haiku" || got.CatalogRefreshing {
 		t.Errorf("published %v", got)
 	}
 	if n := d.probes.Load(); n != 1 {
@@ -613,6 +613,21 @@ func TestProbeFails(t *testing.T) {
 	m.Close()
 	if got := p.agents(); len(got) != 1 || got[0][0].Warning == "" || len(got[0][0].Models) != 0 {
 		t.Errorf("published %v", got)
+	}
+}
+
+func TestCatalogOnlyReportsCurrentModel(t *testing.T) {
+	catalog := testCatalog()
+	catalog.Models = nil
+	catalog.DefaultModel = "current"
+	m, p := startManager(t, openStore(t), &fakeDriver{catalog: catalog})
+	eventually(t, "the probe", func() bool { return len(p.agents()) == 1 })
+	a := p.agents()[0][0]
+	if len(a.Models) != 1 || a.Models[0].Id != "current" {
+		t.Fatalf("offered models = %v", a.Models)
+	}
+	if a, _ := m.agent("fake"); len(a.Models) != 0 {
+		t.Fatalf("incomplete list used for validation: %v", a.Models)
 	}
 }
 

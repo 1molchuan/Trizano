@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { claude, codex, opencode } from "./__fixtures__/agents";
 import {
+  choiceTitle,
+  isFast,
   layoutOf,
   modelOf,
   optionChanges,
@@ -14,6 +16,12 @@ import {
 } from "./agentOptions";
 
 describe("agentOptions", () => {
+  it("shows the effort id when an older node has no title for Persistent", () => {
+    const effort = reasoningOf(codex, "gpt-6-sol")!;
+    const unnamed = { ...effort.choices[0]!, id: "persistent", title: "" };
+    expect(choiceTitle({ ...effort, choices: [unnamed] }, "persistent")).toBe("persistent");
+  });
+
   it("reads a value or falls back to the option's default", () => {
     const effort = reasoningOf(claude, "claude-opus-5-5[1m]")!;
     expect(valueOf(effort, {})).toBe("xhigh");
@@ -49,6 +57,14 @@ describe("agentOptions", () => {
     expect(speedOf(codex, "gpt-6-sol")?.defaultValue).toBe("priority");
     expect(speedOf(claude, "claude-sonnet-5-5[1m]")).toBeUndefined();
     expect(optionsOf(opencode, "unknown")).toEqual([]);
+  });
+
+  it("maps legacy Fast to priority and distinguishes Ultrafast from Flex", () => {
+    const option = speedOf(codex, "gpt-6-sol")!;
+    expect(valueOf(option, { serviceTier: "fast" })).toBe("priority");
+    expect(isFast(option, "ultrafast")).toBe(true);
+    expect(isFast(option, "flex")).toBe(false);
+    expect(isFast(option, "default")).toBe(false);
   });
 
   it("lays options out by role and kind", () => {

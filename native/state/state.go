@@ -29,6 +29,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/1molchuan/trizano/native/client"
 	hubv1 "github.com/1molchuan/trizano/server/gen/trizano/hub/v1"
@@ -371,6 +372,23 @@ func (a *App) Session(key SessionKey) *Session {
 	return nil
 }
 
+// TaskForTool finds a subagent's task in its owning session. A tool id
+// alone can match another session on the same node.
+func (a *App) TaskForTool(key SessionKey, tool string) *nodev1.Task {
+	prefix := "sessions/" + key.Session + "/tasks/"
+	for _, n := range a.Nodes.Get() {
+		if n.ID != key.Node {
+			continue
+		}
+		for _, t := range n.Tasks.Get() {
+			if strings.HasPrefix(t.Name, prefix) && t.Info.Get().GetToolItem() == tool {
+				return t.Info.Get()
+			}
+		}
+	}
+	return nil
+}
+
 // Report shows an error to the user.
 func (a *App) Report(err error) { a.Failure.Set(err) }
 
@@ -488,6 +506,11 @@ func (n *Node) PutSession(info *nodev1.Session) {
 	for _, s := range n.Sessions.Peek() {
 		if s.Key == key {
 			if info.GetUpdateTime().AsTime().Compare(s.Info.Peek().GetUpdateTime().AsTime()) >= 0 {
+				// A node predating side chats cannot echo a locally recovered link.
+				if host := s.Info.Peek().GetSideSessionOf(); host != "" && info.GetSideSessionOf() == "" && info.GetArchiveTime() == nil {
+					info = proto.Clone(info).(*nodev1.Session)
+					info.SideSessionOf = host
+				}
 				s.Info.Set(info)
 			}
 			return

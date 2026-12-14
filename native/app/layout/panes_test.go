@@ -330,7 +330,11 @@ func TestPanes(t *testing.T) {
 		files := func() FilesState { f, _ := p.files.peek(key); return f }
 		leave := p.ShowIDE(key, "a")
 
-		// Default on: following opens the file and keeps follow on.
+		// Agent changes cannot take focus until the user opts in.
+		eq(t, p.FollowAgent("a"), false)
+		p.FollowFile("a", key, "a.ts")
+		eq(t, files().Active, "")
+		p.SetFollowAgent("a", true)
 		eq(t, p.FollowAgent("a"), true)
 		p.FollowFile("a", key, "a.ts")
 		eq(t, files().Tabs, []string{"a.ts"})

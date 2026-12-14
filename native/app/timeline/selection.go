@@ -131,7 +131,9 @@ func (v *view) selectionMenu() {
 			v.picked.Set(nil)
 		}
 	})
-	side := func() bool { return v.h.AskSide != nil && v.info.Get().GetAgent() != discussionAgent }
+	side := func() bool {
+		return (v.h.AskSide != nil || v.h.QuoteToMain != nil) && v.info.Get().GetAgent() != discussionAgent
+	}
 	size := v.c.Size()
 	ui.DynamicOn(func() [2]any { return [2]any{v.picked.Get(), v.annotating.Get()} }, func(k [2]any) {
 		p, annotating := k[0].(*picked), k[1].(bool)
@@ -215,11 +217,19 @@ func (v *view) selectionMenu() {
 				if ui.Untrack(side) {
 					ui.Box().Style(selDivider)
 					ui.ButtonBase().Style(selButton).OnClick(func() {
-						v.h.AskSide(p.item, p.text)
+						if v.h.QuoteToMain != nil {
+							v.h.QuoteToMain(p.item, p.text)
+						} else {
+							v.h.AskSide(p.item, p.text)
+						}
 						close()
 					}).Children(func() {
 						icon.Of(icon.MessageCircle, 14).Style(s.TextColor(theme.InfoForeground))
-						ui.Text("在侧栏对话中提问")
+						if v.h.QuoteToMain != nil {
+							ui.Text("引用到主会话")
+						} else {
+							ui.Text("在侧栏对话中提问")
+						}
 					})
 				}
 			})

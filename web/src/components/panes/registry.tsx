@@ -27,6 +27,7 @@ import type { CommandId } from "~/lib/keybindings";
 import type { PaneKind } from "~/state/panes";
 
 export interface PaneProps {
+  paneId?: string;
   scope: string;
   nodeId: string;
   session: Session;

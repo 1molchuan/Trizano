@@ -635,7 +635,7 @@ private fun SessionsPane(
     val hasLiveRunning = remember(state.nodes) {
         state.nodes.values.any { data ->
             data.node.state == NodeState.NODE_STATE_ONLINE &&
-                data.sessions.values.any { !it.hasArchiveTime() && !it.attention && it.state == SessionState.SESSION_STATE_RUNNING && it.hasTurnStartTime() }
+                data.sessions.values.any { it.sideSessionOf.isEmpty() && !it.hasArchiveTime() && !it.attention && it.state == SessionState.SESSION_STATE_RUNNING && it.hasTurnStartTime() }
         }
     }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -652,7 +652,7 @@ private fun SessionsPane(
             for ((nid, data) in state.nodes) {
                 val online = data.node.state == NodeState.NODE_STATE_ONLINE
                 for (s in data.sessions.values) {
-                    if (!s.hasArchiveTime()) {
+                    if (s.sideSessionOf.isEmpty() && !s.hasArchiveTime()) {
                         add(
                             FlatSession(
                                 nodeId = nid,
@@ -851,7 +851,7 @@ private fun SessionsPane(
                 // Machine & workspace hierarchy view
                 for ((id, data) in state.nodes) {
                     val nodeOnline = data.node.state == NodeState.NODE_STATE_ONLINE
-                    val activeSessions = data.sessions.values.filter { !it.hasArchiveTime() }
+                    val activeSessions = data.sessions.values.filter { it.sideSessionOf.isEmpty() && !it.hasArchiveTime() }
                     item(key = "node:$id") {
                         NodeHeaderCard(
                             data = data,
@@ -982,7 +982,7 @@ private fun buildSessionTree(nodes: Map<String, NodeData>): SessionTree {
     val all = HashMap<String, SessionRef>()
     for ((nid, data) in nodes) {
         for (s in data.sessions.values) {
-            if (!s.hasArchiveTime()) all["$nid/${s.name}"] = SessionRef(nid, s)
+            if (s.sideSessionOf.isEmpty() && !s.hasArchiveTime()) all["$nid/${s.name}"] = SessionRef(nid, s)
         }
     }
     val children = HashMap<String, MutableList<SessionRef>>()

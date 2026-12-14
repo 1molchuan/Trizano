@@ -83,9 +83,10 @@ describe("ChangesDock", () => {
     expect(html).toContain("2 个文件待审阅");
     expect(html).toContain("+120");
     expect(html).toContain("−45");
-    expect(html).toContain("查看");
-    expect(html).toContain("全部拒绝");
-    expect(html).toContain("全部接受");
+    expect(html).toContain("审阅更改");
+    expect(html).toContain("目录待审阅操作");
+    expect(html).not.toContain("全部拒绝");
+    expect(html).not.toContain("全部接受");
     expect(html).not.toContain("个文件变更");
   });
 

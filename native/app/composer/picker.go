@@ -116,8 +116,9 @@ type PickerOptions struct {
 // its width, which they give up words below (@container/composer-footer),
 // and whether a finger was used last, as a coarse pointer.
 type Footer struct {
-	Width func() float32
-	Touch func() bool
+	Focused func() bool
+	Width   func() float32
+	Touch   func() bool
 }
 
 // ModelPicker is the chip of the node's agents, models and options, of
@@ -159,7 +160,7 @@ func ModelPicker(act state.Actions, node *state.Node, value func() Choice, chang
 			})
 		}
 	}
-	keys.Handle(keys.ComposerModel, toggle)
+	ui.Show(func() bool { return o.Footer.Focused == nil || o.Footer.Focused() }, func() { keys.Handle(keys.ComposerModel, toggle) })
 	anchor := ui.Button("").Label(func() string { return "模型：" + title() }).Tooltip(title).
 		Style(chipButton, s.When(open.Get, chipOpen), s.MaxWidth(func() s.Length {
 			if win.Get().Width >= phoneMax {
@@ -713,10 +714,11 @@ func (b *body) column() {
 				ui.Column().Style(s.Gap(2)).Role(ui.RoleRadioGroup).Label(o.GetTitle()).Children(func() {
 					for _, ch := range levelsOf(o) {
 						on := func() bool { return agentoptions.ValueOf(o, values()) == ch.GetId() }
-						lvl := ui.Button("").Role(ui.RoleRadio).Label(ch.GetTitle()).Checked(on).Tooltip(ch.GetDescription()).Style(levelRow).
+						label := agentoptions.ChoiceLabel(ch)
+						lvl := ui.Button("").Role(ui.RoleRadio).Label(label).Checked(on).Tooltip(ch.GetDescription()).Style(levelRow).
 							OnClick(func() { b.setOption(o.GetId(), ch.GetId()) })
 						lvl.Children(func() {
-							ui.Text(ch.GetTitle()).Style(oneLine, s.Grow(1))
+							ui.Text(label).Style(oneLine, s.Grow(1))
 							ui.Show(func() bool { return ch.GetId() == o.GetDefaultValue() && !on() }, func() {
 								ui.Text("默认").Style(theme.TextXS, s.TextColor(s.Palette.TextMuted.Alpha(0.7)))
 							})
@@ -758,7 +760,7 @@ func (b *body) menuRow(o *nodev1.AgentOption, values func() map[string]string) u
 		m.MaxWidth(288)
 		v := agentoptions.ValueOf(o, values())
 		for _, ch := range o.GetChoices() {
-			it := m.Item(ch.GetTitle()).Radio(ch.GetId() == v).Subtitle(ch.GetDescription()).OnClick(func() { b.setOption(o.GetId(), ch.GetId()) })
+			it := m.Item(agentoptions.ChoiceLabel(ch)).Radio(ch.GetId() == v).Subtitle(ch.GetDescription()).OnClick(func() { b.setOption(o.GetId(), ch.GetId()) })
 			if ch.GetId() == o.GetDefaultValue() {
 				it.Trailing("默认")
 			}
@@ -796,7 +798,7 @@ func (b *body) footer() {
 					if agentoptions.IsFast(o, ch.GetId()) {
 						icon.Of(icon.ZapFill, 12)
 					}
-					ui.Text(ch.GetTitle())
+					ui.Text(agentoptions.ChoiceLabel(ch))
 				})
 			}
 			for _, o := range l.Toggles {
@@ -846,7 +848,7 @@ func (b *body) footer() {
 func segmented(label string, choices []*nodev1.OptionChoice, value func() string, pick func(string), item func(*nodev1.OptionChoice)) {
 	ui.Row().Style(segGroup).Role(ui.RoleRadioGroup).Label(label).FocusGroup(ui.Horizontal).Children(func() {
 		for _, ch := range choices {
-			ui.ButtonBase().Role(ui.RoleRadio).Label(ch.GetTitle()).Tooltip(ch.GetDescription()).Style(segItem).
+			ui.ButtonBase().Role(ui.RoleRadio).Label(agentoptions.ChoiceLabel(ch)).Tooltip(ch.GetDescription()).Style(segItem).
 				Checked(func() bool { return value() == ch.GetId() }).
 				OnClick(func() {
 					// Pressing the one chosen keeps it.

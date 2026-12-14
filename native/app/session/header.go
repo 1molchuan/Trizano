@@ -225,7 +225,16 @@ func startSession(h *host) {
 // titleMenu is the session's title opening its menu (TitleMenu): the search
 // of its timeline, another session beside it, then its actions; renaming
 // edits the title in place.
+// EmbeddedTitle uses the same session actions without the stage split menu.
+func EmbeddedTitle(se *state.Session, search func()) {
+	titleActions(hosts[ui.Current()], se.Key, se, nil, search)
+}
+
 func titleMenu(h *host, key state.SessionKey, se *state.Session, pane *stage.Pane) {
+	titleActions(h, key, se, pane, func() { h.hooks.Search(key) })
+}
+
+func titleActions(h *host, key state.SessionKey, se *state.Session, pane *stage.Pane, search func()) {
 	info := se.Info.Get
 	renaming := ui.NewSignal(false)
 	open := ui.NewSignal(false)
@@ -258,15 +267,17 @@ func titleMenu(h *host, key state.SessionKey, se *state.Session, pane *stage.Pan
 		ui.Button("").Label(func() string { return info().GetTitle() + " 的操作" }).Style(titleBtn, s.When(open.Get, titleOpen)).
 			PopoverMenuButton(func(m *ui.Menu) {
 				m.Style(s.Width(240)).ItemStyle(menuItemLook)
-				panes.MenuItem(m, icon.Search, "会话内搜索", keys.SessionSearch).OnClick(func() { h.hooks.Search(key) })
-				if !pane.Single() {
+				panes.MenuItem(m, icon.Search, "会话内搜索", keys.SessionSearch).OnClick(search)
+				if pane != nil && !pane.Single() {
 					splitMenu(h, m, pane)
 				}
 				m.Separator()
 				actions := Actions(h.c, key, Opts{Rename: func() { renaming.Set(true) }, Handoff: func() { Handoff(h.c, key, 0, "", nil) }})
 				var shown []Action
 				for _, a := range actions {
-					// Opening this session beside itself shows nothing.
+					if pane == nil && (a.ID == "pin" || a.ID == "unpin" || a.ID == "archive" || a.ID == "handoff") {
+						continue
+					}
 					if a.ID != "split-open" {
 						shown = append(shown, a)
 					}

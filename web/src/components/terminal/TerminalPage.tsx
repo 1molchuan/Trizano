@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronDownIcon, FolderIcon, PencilIcon, PlusIcon, SearchIcon, ServerIcon, SquareTerminalIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, FolderIcon, ImagePlusIcon, PencilIcon, PlusIcon, SearchIcon, ServerIcon, SquareTerminalIcon, XIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -134,6 +134,16 @@ export function TerminalPage({ nodeId, name }: { nodeId: string; name: string })
           </span>
         </span>
         <div className="flex-1" />
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          disabled={!api || terminal.state !== TerminalState.RUNNING}
+          onClick={() => api?.pickImages()}
+          aria-label="上传图片"
+          title="上传图片并插入路径"
+        >
+          <ImagePlusIcon />
+        </Button>
         <div className="flex items-center">
           <Button variant="ghost" size="icon-sm" onClick={() => void createShell()} aria-label="新建终端" title="新建终端">
             <PlusIcon />

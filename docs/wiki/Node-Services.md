@@ -92,10 +92,12 @@ This page lists all Node RPC services defined under `proto/trizano/node/v1/*.pro
 
 | RPC | Purpose |
 |---|---|
-| `GetReview` | Returns the Workspace's pending review file list (change kind, added/removed lines, binary flag, `head_drifted`, and `rev`) |
-| `GetReviewFile` | Returns the baseline text/hash and current on-disk text/hash for one file so the editor can render a diff |
+| `GetReview` | Returns pending paths, change kinds, line counts, binary flags, `manual_conflict`, `head_drifted` and `rev` |
+| `GetReviewFile` | Returns the baseline and saved texts and hashes. When available, `before_manual_text` shows the version preceding the first overlapping manual edit |
+| `DecideReview` | Keeps or restores an explicit, nonempty list of paths at `expected_rev`. A hunk decision includes both hashes and the resulting text. Restoring overlapping manual edits requires `allow_manual_conflict`. Returns the updated list and an undo token |
+| `UndoReview` | Uses `undo_token` to reverse the directory's last decision after checking the affected baselines, disk contents, modes and existence. A node restart or baseline reset expires the token |
 | `AcceptFiles` | Records the current on-disk state of specified files (empty list means all) into the baseline—**never modifies disk or the Git index** |
-| `RejectFiles` | Restores baseline content to disk for specified files (or all); newly created files absent from the baseline are deleted |
+| `RejectFiles` | Restores specified files or all pending files and deletes additions. Overlapping manual edits require confirmation through `DecideReview` |
 | `SetReviewBase` | Updates a single file's baseline text to a client-computed result (for hunk-by-hunk acceptance), guarded by `expected_base_sha256` against concurrent edits |
 | `ResetReview` | Rebuilds the directory baseline from the current on-disk state, clearing all pending review items |
 

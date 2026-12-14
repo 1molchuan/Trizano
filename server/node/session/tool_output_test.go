@@ -13,6 +13,58 @@ import (
 	"github.com/1molchuan/trizano/server/node/driver"
 )
 
+func TestOpenCodeToolResults(t *testing.T) {
+	st := openStore(t)
+	data := &nodev1.Session{Name: "sessions/oc", Agent: "opencode", State: nodev1.SessionState_SESSION_STATE_IDLE}
+	if err := st.PutSession("oc", data, ""); err != nil {
+		t.Fatal(err)
+	}
+	message := func(id, text string, streaming bool) *nodev1.Item {
+		return &nodev1.Item{Id: id, Turn: "t", Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: text, Streaming: streaming}}}
+	}
+	const echo = "[Tool result for read]: Read file a.go\n618: first\n619: sec"
+	const continued = "ond\n620: third"
+	const answer = "Review of [Tool result for read]:\n1: ordinary answer"
+	if err := st.PutItems("oc", []*nodev1.Item{
+		message("echo", echo, false),
+		{Id: "thought", Turn: "t", Body: &nodev1.Item_Reasoning{Reasoning: &nodev1.Reasoning{Text: "thinking"}}},
+		message("more", continued, false),
+		message("answer", answer, false),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := startManager(t, st, &fakeDriver{catalog: testCatalog()})
+	s, err := m.Get(data.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, turns := range []int{1, 0} {
+		v, err := s.GetView(t.Context(), turns, true)
+		if err != nil || len(v.Items) != 4 || v.Items[0].GetTool().GetOutput() != echo ||
+			v.Items[2].GetTool().GetOutput() != continued || v.Items[3].GetText().GetText() != answer {
+			t.Fatalf("turns %d: view = %v, err = %v", turns, v, err)
+		}
+	}
+	if err := s.do(t.Context(), func() error {
+		s.upsertFromDriver(message("live", "", true))
+		s.delta("live", echo[:9])
+		s.flushStreamed()
+		s.delta("live", echo[9:])
+		s.flushStreamed()
+		if tool := s.items[s.index["live"]].GetTool(); tool.GetOutput() != echo || tool.GetStatus() != nodev1.ToolStatus_TOOL_STATUS_RUNNING {
+			t.Errorf("streamed result: %v", tool)
+		}
+		s.upsertFromDriver(message("live", echo, false))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := st.Items("oc")
+	if err != nil || len(stored) != 5 || stored[0].GetText().GetText() != echo || stored[4].GetTool().GetStatus() != nodev1.ToolStatus_TOOL_STATUS_COMPLETED {
+		t.Fatalf("stored = %v, err = %v", stored, err)
+	}
+}
+
 func TestToolOutputCap(t *testing.T) {
 	st := openStore(t)
 	d := &fakeDriver{catalog: testCatalog()}

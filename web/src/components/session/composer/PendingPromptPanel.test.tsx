@@ -40,13 +40,31 @@ function probe(item: Item, text = "") {
     });
     return null;
   }
-  renderToStaticMarkup(<Probe />);
-  return { state, slots: () => slots };
+  const render = () => renderToStaticMarkup(<Probe />);
+  render();
+  return { state, slots: () => slots, render };
 }
 
 describe("a question's single choice", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
+
+  it("submits a Codex choice and a typed reply in question order", () => {
+    const item = question(
+      [{ id: "answer", label: "提交回答", kind: PromptOptionKind.ALLOW_ONCE }],
+      [
+        { question: "点了哪个关闭按钮？", choices: [{ label: "终端标签" }, { label: "终端面板" }] },
+        { question: "托盘能恢复窗口吗？", choices: [{ label: "能恢复" }, { label: "不能恢复" }] },
+      ],
+    );
+    const { state, slots, render } = probe(item);
+    slots().choose!(1);
+    vi.advanceTimersByTime(250);
+    state.text = "  托盘图标也没了  ";
+    render();
+    slots().onSubmit!();
+    expect(state.answers).toEqual([["answer", [["终端面板"], ["托盘图标也没了"]]]]);
+  });
 
   it("moves on to the next question after a moment", () => {
     const { state, slots } = probe(question());

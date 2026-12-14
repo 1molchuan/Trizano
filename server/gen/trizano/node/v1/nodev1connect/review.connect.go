@@ -32,6 +32,10 @@ const (
 	// ReviewServiceGetReviewFileProcedure is the procedure name of the ReviewService's GetReviewFile
 	// RPC.
 	ReviewServiceGetReviewFileProcedure = "/trizano.node.v1.ReviewService/GetReviewFile"
+	// ReviewServiceDecideReviewProcedure is the procedure name of the ReviewService's DecideReview RPC.
+	ReviewServiceDecideReviewProcedure = "/trizano.node.v1.ReviewService/DecideReview"
+	// ReviewServiceUndoReviewProcedure is the procedure name of the ReviewService's UndoReview RPC.
+	ReviewServiceUndoReviewProcedure = "/trizano.node.v1.ReviewService/UndoReview"
 	// ReviewServiceAcceptFilesProcedure is the procedure name of the ReviewService's AcceptFiles RPC.
 	ReviewServiceAcceptFilesProcedure = "/trizano.node.v1.ReviewService/AcceptFiles"
 	// ReviewServiceRejectFilesProcedure is the procedure name of the ReviewService's RejectFiles RPC.
@@ -63,6 +67,20 @@ var (
 			StreamType: connect.StreamTypeUnary,
 			Schema:     v1.File_trizano_node_v1_review_proto.Services().ByName("ReviewService").Methods().ByName("GetReviewFile"),
 			Procedure:  ReviewServiceGetReviewFileProcedure,
+		}
+	})
+	reviewServiceDecideReviewSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_review_proto.Services().ByName("ReviewService").Methods().ByName("DecideReview"),
+			Procedure:  ReviewServiceDecideReviewProcedure,
+		}
+	})
+	reviewServiceUndoReviewSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_trizano_node_v1_review_proto.Services().ByName("ReviewService").Methods().ByName("UndoReview"),
+			Procedure:  ReviewServiceUndoReviewProcedure,
 		}
 	})
 	reviewServiceAcceptFilesSpec = sync.OnceValue(func() connect.Spec {
@@ -102,6 +120,10 @@ type ReviewServiceClient interface {
 	GetReview(context.Context, *v1.GetReviewRequest) (*v1.GetReviewResponse, error)
 	// Both texts of one file, for an editor to show as a diff.
 	GetReviewFile(context.Context, *v1.GetReviewFileRequest) (*v1.GetReviewFileResponse, error)
+	// Resolve the explicit selection seen by the reviewer, or undo the
+	// directory's most recent decision while its targets still match.
+	DecideReview(context.Context, *v1.DecideReviewRequest) (*v1.DecideReviewResponse, error)
+	UndoReview(context.Context, *v1.UndoReviewRequest) (*v1.UndoReviewResponse, error)
 	// Makes the files' state on disk their baseline.
 	AcceptFiles(context.Context, *v1.AcceptFilesRequest) (*v1.AcceptFilesResponse, error)
 	// Writes the files' baseline back to the disk; a file the baseline lacks is
@@ -128,6 +150,10 @@ type ReviewServiceHandler interface {
 	GetReview(context.Context, *v1.GetReviewRequest) (*v1.GetReviewResponse, error)
 	// Both texts of one file, for an editor to show as a diff.
 	GetReviewFile(context.Context, *v1.GetReviewFileRequest) (*v1.GetReviewFileResponse, error)
+	// Resolve the explicit selection seen by the reviewer, or undo the
+	// directory's most recent decision while its targets still match.
+	DecideReview(context.Context, *v1.DecideReviewRequest) (*v1.DecideReviewResponse, error)
+	UndoReview(context.Context, *v1.UndoReviewRequest) (*v1.UndoReviewResponse, error)
 	// Makes the files' state on disk their baseline.
 	AcceptFiles(context.Context, *v1.AcceptFilesRequest) (*v1.AcceptFilesResponse, error)
 	// Writes the files' baseline back to the disk; a file the baseline lacks is
@@ -149,6 +175,8 @@ func RegisterReviewServiceHandler(server *connect.Server, svc ReviewServiceHandl
 		connect.Method{Spec: reviewServiceGetTurnChangesSpec(), Handler: adapter.getTurnChanges},
 		connect.Method{Spec: reviewServiceGetReviewSpec(), Handler: adapter.getReview},
 		connect.Method{Spec: reviewServiceGetReviewFileSpec(), Handler: adapter.getReviewFile},
+		connect.Method{Spec: reviewServiceDecideReviewSpec(), Handler: adapter.decideReview},
+		connect.Method{Spec: reviewServiceUndoReviewSpec(), Handler: adapter.undoReview},
 		connect.Method{Spec: reviewServiceAcceptFilesSpec(), Handler: adapter.acceptFiles},
 		connect.Method{Spec: reviewServiceRejectFilesSpec(), Handler: adapter.rejectFiles},
 		connect.Method{Spec: reviewServiceSetReviewBaseSpec(), Handler: adapter.setReviewBase},
@@ -169,6 +197,14 @@ func (UnimplementedReviewServiceHandler) GetReview(context.Context, *v1.GetRevie
 
 func (UnimplementedReviewServiceHandler) GetReviewFile(context.Context, *v1.GetReviewFileRequest) (*v1.GetReviewFileResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.ReviewService.GetReviewFile is not implemented")
+}
+
+func (UnimplementedReviewServiceHandler) DecideReview(context.Context, *v1.DecideReviewRequest) (*v1.DecideReviewResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.ReviewService.DecideReview is not implemented")
+}
+
+func (UnimplementedReviewServiceHandler) UndoReview(context.Context, *v1.UndoReviewRequest) (*v1.UndoReviewResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "trizano.node.v1.ReviewService.UndoReview is not implemented")
 }
 
 func (UnimplementedReviewServiceHandler) AcceptFiles(context.Context, *v1.AcceptFilesRequest) (*v1.AcceptFilesResponse, error) {
@@ -210,6 +246,22 @@ func (c *reviewServiceClient) GetReview(ctx context.Context, req *v1.GetReviewRe
 func (c *reviewServiceClient) GetReviewFile(ctx context.Context, req *v1.GetReviewFileRequest) (*v1.GetReviewFileResponse, error) {
 	var res v1.GetReviewFileResponse
 	if err := c.client.CallUnary(ctx, reviewServiceGetReviewFileSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *reviewServiceClient) DecideReview(ctx context.Context, req *v1.DecideReviewRequest) (*v1.DecideReviewResponse, error) {
+	var res v1.DecideReviewResponse
+	if err := c.client.CallUnary(ctx, reviewServiceDecideReviewSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *reviewServiceClient) UndoReview(ctx context.Context, req *v1.UndoReviewRequest) (*v1.UndoReviewResponse, error) {
+	var res v1.UndoReviewResponse
+	if err := c.client.CallUnary(ctx, reviewServiceUndoReviewSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -279,6 +331,30 @@ func (h reviewServiceHandler) getReviewFile(ctx context.Context, _ connect.Spec,
 		return err
 	}
 	res, err := h.svc.GetReviewFile(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h reviewServiceHandler) decideReview(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DecideReviewRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DecideReview(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h reviewServiceHandler) undoReview(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.UndoReviewRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.UndoReview(ctx, &req)
 	if err != nil {
 		return err
 	}

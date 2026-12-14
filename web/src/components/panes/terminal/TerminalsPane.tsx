@@ -4,6 +4,7 @@ import {
   ChevronDownIcon,
   EllipsisIcon,
   EraserIcon,
+  ImagePlusIcon,
   PencilIcon,
   PictureInPicture2Icon,
   PlusIcon,
@@ -278,6 +279,12 @@ export function TerminalsPane({
 
   const actions = (
     <>
+      <PaneButton
+        icon={ImagePlusIcon}
+        label="上传图片"
+        disabled={!api || current?.state !== TerminalState.RUNNING}
+        onClick={() => api?.pickImages()}
+      />
       <div className="flex items-center">
         <PaneButton icon={PlusIcon} label={`新终端 · ${keysLabel("ctrl+shift+`")}`} onClick={() => void create()} />
         {shells.length > 1 && (

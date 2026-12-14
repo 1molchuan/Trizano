@@ -55,6 +55,107 @@ func TestCodexThroughHub(t *testing.T) {
 	}
 }
 
+func TestCodexSubagentThroughHub(t *testing.T) {
+	bin := tools(t)
+	build(t, filepath.Join(bin, "codex"), "./testdata/fakecodex")
+	th := startHub(t, bin, hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	probedAgent(t, th, "codex", 14)
+	view := runSession(t, th, &nodev1.CreateSessionRequest{Agent: "codex", Text: "agent v2"})
+	assertTurnEnd(t, view)
+	// User, spawning card, child answer, parent answer, end.
+	if len(view.Items) != 5 {
+		t.Fatalf("timeline = %v", view.Items)
+	}
+	card, reply := view.Items[1], view.Items[2]
+	call := card.GetTool()
+	if call.GetKind() != nodev1.ToolKind_TOOL_KIND_TASK || call.GetSubagent().GetSubagentId() != "agent-v2" ||
+		call.Title != "audit" || call.Status != nodev1.ToolStatus_TOOL_STATUS_COMPLETED || call.Output != "Audit done" ||
+		reply.ParentToolId != card.Id || reply.GetText().GetText() != call.Output || reply.Turn != card.Turn {
+		t.Fatalf("card = %v, child = %v", card, reply)
+	}
+	sessions := nodev1connect.NewSessionServiceClient(th.client("/nodes/" + th.local))
+	list, err := sessions.ListTasks(th.ctx, &nodev1.ListTasksRequest{Session: view.Session.Name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Tasks) != 1 || list.Tasks[0].ToolItem != card.Id || list.Tasks[0].Summary != call.Output ||
+		list.Tasks[0].State != nodev1.TaskState_TASK_STATE_COMPLETED {
+		t.Fatalf("tasks = %v", list.Tasks)
+	}
+}
+
+// Codex 0.177 sends async questions as completed agent messages while the
+// turn continues. Answering must steer that turn and leave Plan enabled.
+func TestCodexAsyncPlanThroughHub(t *testing.T) {
+	bin := tools(t)
+	build(t, filepath.Join(bin, "codex"), "./testdata/fakecodex")
+	logPath := filepath.Join(t.TempDir(), "fakecodex.jsonl")
+	t.Setenv("FAKECODEX_LOG", logPath)
+	th := startHub(t, bin, hub.Config{})
+	waitFor(t, th.events, "local node online", nodeOnline("nodes/"+th.local))
+	probedAgent(t, th, "codex", 14)
+	api := th.client("/nodes/" + th.local)
+	ws, err := nodev1connect.NewWorkspaceServiceClient(api).CreateWorkspace(th.ctx, &nodev1.CreateWorkspaceRequest{Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := nodev1connect.NewSessionServiceClient(api)
+	created, err := sessions.CreateSession(th.ctx, &nodev1.CreateSessionRequest{
+		Workspace: ws.Workspace.Name, Agent: "codex", Mode: "full-access", Plan: true, Text: "ask async",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := created.Session.Name
+	id := pendingPrompt(t, th, name)
+	view := func() *nodev1.GetSessionViewResponse {
+		t.Helper()
+		v, err := sessions.GetSessionView(th.ctx, &nodev1.GetSessionViewRequest{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	v := view()
+	if !v.Session.Attention || !v.Session.Plan || len(v.Items) < 2 {
+		t.Fatalf("missing pending question: %v", v)
+	}
+	q := v.Items[1].GetPrompt()
+	if q.GetKind() != nodev1.PromptKind_PROMPT_KIND_QUESTION || len(q.Questions) != 2 ||
+		len(q.Questions[0].Choices) != 2 || q.Questions[0].Choices[1].Label != "蓝" || len(q.Questions[1].Choices) != 0 {
+		t.Fatalf("questions = %v", q)
+	}
+	_, err = sessions.AnswerPrompt(th.ctx, &nodev1.AnswerPromptRequest{
+		Session: name, Item: id, Option: "answer",
+		Answers: []*nodev1.QuestionAnswer{{Answer: []string{"蓝"}}, {Answer: []string{"小蓝"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, th.events, "turn end", turnEnded(name))
+	waitFor(t, th.events, "idle session", sessionIdle(name))
+	v = view()
+	assertTurnEnd(t, v)
+	if v.Session.Attention || !v.Session.Plan || v.Items[1].GetPrompt().GetState() != nodev1.PromptState_PROMPT_STATE_ANSWERED ||
+		!v.Items[len(v.Items)-2].GetText().GetPlan() {
+		t.Fatalf("expected an answered prompt and a runnable plan: %v", v)
+	}
+	var steer struct {
+		Input []struct{ Text string }
+	}
+	if !requestParams(t, logPath, "turn/steer", &steer) || len(steer.Input) != 1 {
+		t.Fatal("missing turn/steer")
+	}
+	body := strings.TrimSuffix(strings.TrimPrefix(steer.Input[0].Text, "<send_user_message_question_reply>\n"), "\n</send_user_message_question_reply>")
+	var replies []struct{ QuestionItemID, Question, Answer string }
+	if json.Unmarshal([]byte(body), &replies) != nil || len(replies) != 2 ||
+		replies[0].QuestionItemID != `["request_user_input_async","call_questions",0]` || replies[0].Answer != "蓝" ||
+		replies[1].QuestionItemID != `["request_user_input_async","call_questions",1]` || replies[1].Answer != "小蓝" {
+		t.Fatalf("unexpected Codex reply %s", body)
+	}
+}
+
 // TestACPThroughHub starts an OpenCode session with a mode and an effort
 // through the hub, against fakeacp answering from the real session/new fixture.
 func TestACPThroughHub(t *testing.T) {

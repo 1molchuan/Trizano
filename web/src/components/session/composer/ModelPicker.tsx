@@ -3,7 +3,6 @@
 import { SquareTerminalIcon, WorkflowIcon, ZapIcon } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
-import { timestampMs } from "@bufbuild/protobuf/wkt";
 import type { Agent } from "@trizano/proto/node/v1/agent";
 
 import { AgentIcon } from "~/components/AgentIcon";
@@ -26,27 +25,19 @@ import {
 } from "~/lib/agentOptions";
 import { useCommand } from "~/lib/keybindings";
 import { isComposing } from "~/lib/utils";
-import { usePaneFocused } from "~/state/split";
+import { useChatFocused } from "~/components/session/chatFocus";
 import { refreshAgents } from "~/state/sync";
-import { attempt } from "~/state/toast";
 
 import { EffortColumn, focusColumn } from "./EffortColumn";
 import { PickerFooter } from "./PickerFooter";
 import { listRows, ModelPickerList, rowKey, type Row } from "./ModelPickerList";
 import { blockedReason, ModelPickerSidebar } from "./ModelPickerSidebar";
+import { RefreshModels } from "./RefreshModels";
 
 export interface ModelChoice {
   agent: string;
   model: string;
   options: OptionValues;
-}
-
-const STALE_CATALOG_MS = 10 * 60_000;
-
-/** Whether the node should probe its agents again before the picker can be trusted. */
-function stale(agents: Agent[]): boolean {
-  const usable = agents.filter((a) => a.unavailableReason === "");
-  return usable.some((a) => !a.catalogTime || Date.now() - timestampMs(a.catalogTime) > STALE_CATALOG_MS);
 }
 
 /** Picking a model keeps the options it still offers; another agent starts from its defaults. */
@@ -89,9 +80,9 @@ export function ModelPicker({
   const agent = agents.find((a) => a.id === value.agent);
   const onOpenChange = (next: boolean) => {
     setOpen(next);
-    if (next && stale(agents)) void attempt("无法刷新智能体目录", () => refreshAgents(nodeId));
+    if (next) void refreshAgents(nodeId, true);
   };
-  useCommand("composer.model", () => onOpenChange(!open), usePaneFocused(paneId));
+  useCommand("composer.model", () => onOpenChange(!open), useChatFocused(paneId));
   const model = agent && modelOf(agent, value.model);
   const title = `${agent?.title ?? value.agent} · ${model ? shortModelTitle(model) : value.model || "默认模型"}`;
 
@@ -120,6 +111,7 @@ export function ModelPicker({
         className="overflow-hidden rounded-menu bg-popover p-0 shadow-panel before:hidden *:data-[slot=popover-viewport]:p-0"
       >
         <PickerBody
+          nodeId={nodeId}
           agents={agents}
           lockedAgent={lockedAgent}
           onHandoffAgent={onHandoffAgent}
@@ -138,6 +130,7 @@ export function ModelPicker({
 function TriggerLabel({ agent, value }: { agent: Agent; value: ModelChoice }) {
   const model = modelOf(agent, value.model);
   const { reasoning, speed, toggles } = layoutOf(optionsOf(agent, value.model));
+  const tier = speed && valueOf(speed, value.options);
   return (
     <>
       <span className="truncate @max-[20rem]/composer-footer:hidden">{model ? shortModelTitle(model) : value.model || "默认模型"}</span>
@@ -146,13 +139,19 @@ function TriggerLabel({ agent, value }: { agent: Agent; value: ModelChoice }) {
           {choiceTitle(reasoning, valueOf(reasoning, value.options))}
         </span>
       )}
-      {speed && isFast(speed, valueOf(speed, value.options)) && <ZapIcon className="size-3 fill-current" aria-label="Fast" />}
+      {speed && tier && isFast(speed, tier) && (
+        <ZapIcon className="size-3 fill-current" aria-label={isBoolean(speed) ? "Fast" : choiceTitle(speed, tier)} />
+      )}
+      {speed && tier && !isBoolean(speed) && tier !== "default" && tier !== "priority" && tier !== "fast" && (
+        <span className="truncate text-muted-foreground @max-[20rem]/composer-footer:hidden">{choiceTitle(speed, tier)}</span>
+      )}
       {toggles.some((o) => valueOf(o, value.options) === "true" && o.defaultValue !== "true") && <WorkflowIcon className="size-3" />}
     </>
   );
 }
 
 function PickerBody({
+  nodeId,
   agents,
   lockedAgent,
   onHandoffAgent,
@@ -163,6 +162,7 @@ function PickerBody({
   searchRef,
   touch,
 }: {
+  nodeId: string;
   agents: Agent[];
   lockedAgent: string | undefined;
   onHandoffAgent?: (agentId: string) => void;
@@ -182,7 +182,14 @@ function PickerBody({
   const usable = agents.filter((a) => !blockedReason(a, lockedAgent));
   const agent = agents.find((a) => a.id === value.agent) ?? usable[0];
   const [showHidden, setShowHidden] = useState(() => agent !== undefined && (modelOf(agent, value.model)?.hidden ?? false));
-  if (!agent) return <p className="w-72 p-4 text-muted-foreground text-sm">这台机器上没有可用的智能体</p>;
+  if (!agent) {
+    return (
+      <div className="flex w-80 items-center justify-between gap-2 p-3 text-muted-foreground text-sm">
+        这台机器上没有可用的智能体
+        <RefreshModels nodeId={nodeId} />
+      </div>
+    );
+  }
 
   const rows = listRows(agent, usable, query, showHidden);
   // While searching, Enter takes the first match unless the arrows moved on.
@@ -259,6 +266,7 @@ function PickerBody({
             onSelect={selectAgent}
           />
           <ModelPickerList
+            nodeId={nodeId}
             rows={rows}
             query={query}
             onQuery={(q) => {
@@ -267,10 +275,11 @@ function PickerBody({
             }}
             highlight={highlighted?.key}
             selected={selectedKey}
+            onHighlight={setHighlight}
             onPick={pick}
             onKeyDown={onSearchKey}
             searchRef={searchRef}
-            empty={agent.models.length > 0 ? "没有匹配的模型" : agent.warning ? "没能读到模型列表，原因见下方" : "这个智能体还没报告模型（正在探测…）"}
+            empty={emptyModelList(agent)}
           />
         </div>
         <div
@@ -283,7 +292,13 @@ function PickerBody({
             searchRef.current?.focus();
           }}
         >
-          <EffortColumn model={modelOf(targetAgent, target.model)} layout={layout} values={target.options} onChange={setOption} />
+          <EffortColumn
+            agent={targetAgent}
+            model={modelOf(targetAgent, target.model)}
+            layout={layout}
+            values={target.options}
+            onChange={setOption}
+          />
         </div>
       </div>
       <PickerFooter
@@ -312,4 +327,10 @@ function PickerBody({
       />
     </div>
   );
+}
+
+function emptyModelList(agent: Agent): string {
+  if (agent.models.length > 0) return "没有匹配的模型";
+  if (agent.catalogRefreshing) return "正在探测模型…";
+  return agent.warning ? "没能读到模型列表，原因见下方" : "这个智能体没有报告可选模型";
 }

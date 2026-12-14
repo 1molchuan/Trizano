@@ -206,6 +206,9 @@ CREATE TABLE trash_items (
 	items       INTEGER NOT NULL
 );
 CREATE INDEX trash_items_by_workspace ON trash_items (workspace, delete_time);
+`, `
+ALTER TABLE review_overrides ADD COLUMN human_overlap INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE review_overrides ADD COLUMN before_manual_sha TEXT NOT NULL DEFAULT '';
 `}
 
 type Store struct {
@@ -1107,9 +1110,11 @@ type ReviewBaseline struct {
 
 // ReviewOverride records one path's baseline override for a directory.
 type ReviewOverride struct {
-	Path    string
-	Present bool
-	BlobSHA string
+	Path            string
+	Present         bool
+	BlobSHA         string
+	HumanOverlap    bool
+	BeforeManualSHA string
 }
 
 // ReviewBaseline returns the stored baseline for dir, if any.
@@ -1125,7 +1130,7 @@ func (s *Store) ReviewBaseline(dir string) (ReviewBaseline, bool, error) {
 
 // ReviewOverrides returns all stored baseline overrides for dir.
 func (s *Store) ReviewOverrides(dir string) ([]ReviewOverride, error) {
-	rows, err := s.db.Query(`SELECT path, present, blob_sha FROM review_overrides WHERE dir = ?`, dir)
+	rows, err := s.db.Query(`SELECT path, present, blob_sha, human_overlap, before_manual_sha FROM review_overrides WHERE dir = ?`, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -1134,7 +1139,7 @@ func (s *Store) ReviewOverrides(dir string) ([]ReviewOverride, error) {
 	for rows.Next() {
 		var o ReviewOverride
 		var present int
-		if err := rows.Scan(&o.Path, &present, &o.BlobSHA); err != nil {
+		if err := rows.Scan(&o.Path, &present, &o.BlobSHA, &o.HumanOverlap, &o.BeforeManualSHA); err != nil {
 			return nil, err
 		}
 		o.Present = present != 0
@@ -1160,7 +1165,7 @@ func (s *Store) PutReviewBaseline(b ReviewBaseline, overrides []ReviewOverride) 
 		return err
 	}
 	if len(overrides) > 0 {
-		stmt, err := tx.Prepare(`INSERT INTO review_overrides (dir, path, present, blob_sha) VALUES (?, ?, ?, ?)`)
+		stmt, err := tx.Prepare(`INSERT INTO review_overrides (dir, path, present, blob_sha, human_overlap, before_manual_sha) VALUES (?, ?, ?, ?, ?, ?)`)
 		if err != nil {
 			return err
 		}
@@ -1170,7 +1175,7 @@ func (s *Store) PutReviewBaseline(b ReviewBaseline, overrides []ReviewOverride) 
 			if o.Present {
 				p = 1
 			}
-			if _, err := stmt.Exec(b.Dir, o.Path, p, o.BlobSHA); err != nil {
+			if _, err := stmt.Exec(b.Dir, o.Path, p, o.BlobSHA, o.HumanOverlap, o.BeforeManualSHA); err != nil {
 				return err
 			}
 		}
@@ -1190,9 +1195,9 @@ func (s *Store) UpdateReviewOverrides(dir string, upserts []ReviewOverride) erro
 		if o.Present {
 			p = 1
 		}
-		if _, err := tx.Exec(`INSERT INTO review_overrides (dir, path, present, blob_sha) VALUES (?, ?, ?, ?)
-			ON CONFLICT (dir, path) DO UPDATE SET present = excluded.present, blob_sha = excluded.blob_sha`,
-			dir, o.Path, p, o.BlobSHA); err != nil {
+		if _, err := tx.Exec(`INSERT INTO review_overrides (dir, path, present, blob_sha, human_overlap, before_manual_sha) VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT (dir, path) DO UPDATE SET present = excluded.present, blob_sha = excluded.blob_sha, human_overlap = excluded.human_overlap, before_manual_sha = excluded.before_manual_sha`,
+			dir, o.Path, p, o.BlobSHA, o.HumanOverlap, o.BeforeManualSHA); err != nil {
 			return err
 		}
 	}
@@ -1326,6 +1331,7 @@ func (s *Store) DeleteTurnCheckpoints(sessionID string, turns []string) error {
 // turn checkpoint or a discard backup refers to.
 func (s *Store) ReferencedReviewBlobs() (map[string]bool, error) {
 	rows, err := s.db.Query(`SELECT blob_sha FROM review_overrides WHERE blob_sha != ''
+		UNION SELECT before_manual_sha FROM review_overrides WHERE before_manual_sha != ''
 		UNION SELECT blob_sha FROM turn_checkpoint_overrides WHERE blob_sha != ''
 		UNION SELECT blob_sha FROM discard_backup_files WHERE blob_sha != ''`)
 	if err != nil {

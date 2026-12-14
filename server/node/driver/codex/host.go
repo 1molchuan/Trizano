@@ -405,8 +405,8 @@ func (h *host) Notification(method string, params json.RawMessage) error {
 		slog.Debug("codex dropping unmatched notification", "method", method, "threadId", ref.ThreadID)
 		return nil
 	}
-	if (method == "item/started" || method == "item/completed") && bytes.Contains(params, []byte(`"collabAgentToolCall"`)) {
-		h.noteCollabSubagents(target, params)
+	if method == "item/started" || method == "item/completed" {
+		h.noteSubagents(target, params)
 	}
 	target.inbox.push(incoming{method: method, params: params})
 	return nil
@@ -425,17 +425,24 @@ func (h *host) Request(id json.RawMessage, method string, params json.RawMessage
 	return nil
 }
 
-func (h *host) noteCollabSubagents(owner *conn, params json.RawMessage) {
-	var n struct {
-		Item struct {
-			Type              string   `json:"type"`
-			ReceiverThreadIDs []string `json:"receiverThreadIds"`
-		} `json:"item"`
-	}
-	if json.Unmarshal(params, &n) != nil || n.Item.Type != "collabAgentToolCall" || len(n.Item.ReceiverThreadIDs) == 0 {
+// Register before queuing: the next notification may already be from the
+// child, before the owner's inbox has processed the spawn.
+func (h *host) noteSubagents(owner *conn, params json.RawMessage) {
+	if !bytes.Contains(params, []byte(`"collabAgentToolCall"`)) && !bytes.Contains(params, []byte(`"subAgentActivity"`)) {
 		return
 	}
-	h.registerSubagents(owner, n.Item.ReceiverThreadIDs)
+	var n itemNotification
+	if json.Unmarshal(params, &n) != nil {
+		return
+	}
+	switch n.Item.Type {
+	case "collabAgentToolCall":
+		h.registerSubagents(owner, n.Item.ReceiverThreadIDs)
+	case "subAgentActivity":
+		if n.Item.Kind == "started" {
+			h.registerSubagents(owner, []string{n.Item.AgentThreadID})
+		}
+	}
 }
 
 type incoming struct {

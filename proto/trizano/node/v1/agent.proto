@@ -49,6 +49,8 @@ message Agent {
   // Absolute path of the executable the node runs for this agent; empty when
   // it is not installed.
   string path = 15;
+  // A background probe is running. AgentsChanged carries its result.
+  bool catalog_refreshing = 16;
 }
 
 message SlashCommand {

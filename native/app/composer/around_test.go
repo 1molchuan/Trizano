@@ -414,6 +414,43 @@ func TestPickerOptions(t *testing.T) {
 	r.has(t, "搜索模型", "低", "Fast")
 }
 
+// Older nodes forward Codex's seventh effort with an ID and description
+// but no title. It must be selectable and stay visible on the model chip.
+func TestPickerPersistentFromOlderNode(t *testing.T) {
+	r := setupAround(t, 1200)
+	mac := r.node("mac-mini")
+	a := proto.Clone(agentOf(mac.Agents.Peek(), "codex")).(*nodev1.Agent)
+	effort := &nodev1.AgentOption{
+		Id: "reasoningEffort", Title: "思考力度", Role: nodev1.OptionRole_OPTION_ROLE_REASONING, DefaultValue: "medium",
+		Choices: []*nodev1.OptionChoice{
+			{Id: "low", Title: "Low"}, {Id: "medium", Title: "Medium"}, {Id: "high", Title: "High"},
+			{Id: "xhigh", Title: "Extra high"}, {Id: "max", Title: "Max"}, {Id: "ultra", Title: "Ultra"},
+			{Id: "persistent", Description: "Keep working on long-running tasks"},
+		},
+	}
+	a.DefaultModel, a.Options = "gpt-6.3-astra", nil
+	a.Models = []*nodev1.AgentModel{{Id: a.DefaultModel, Title: "GPT-6.3 Astra", Options: []*nodev1.AgentOption{effort}}}
+	mac.Agents.Set([]*nodev1.Agent{a})
+	r.change(s2, func(s *nodev1.Session) {
+		s.Model, s.Options = a.DefaultModel, map[string]string{effort.Id: "ultra"}
+	})
+	r.show(s2)
+	const chip = "模型：Codex · GPT-6.3 Astra"
+	r.open(t, chip)
+	r.has(t, "Ultra", "Persistent")
+	r.click(t, "Persistent")
+	if len(r.a.updates) != 1 || !maps.Equal(r.a.updates[0].GetOptions(), map[string]string{"reasoningEffort": "persistent"}) {
+		t.Fatalf("updates %v", r.a.updates)
+	}
+	r.tt.Key(0, ui.KeyEscape)
+	r.hasNot(t, "搜索模型")
+	r.has(t, "Persistent")
+	r.open(t, chip)
+	if row, ok := r.tt.AccessNamed("Persistent"); !ok || !row.Checked {
+		t.Fatalf("persistent selection: %+v", row)
+	}
+}
+
 func TestPickerShortcut(t *testing.T) {
 	r := setupAround(t, 1200)
 	mac := r.node("mac-mini")
@@ -871,6 +908,10 @@ func TestSubagentComposer(t *testing.T) {
 	}
 	mac := nodeOf(m, "mac-mini")
 	task := mac.Tasks.Peek()[slices.IndexFunc(mac.Tasks.Peek(), func(t *state.Task) bool { return t.Info.Peek().GetKind() == nodev1.TaskKind_TASK_KIND_AGENT })]
+	// Another session's tool may share this id. Stop follows s2 only.
+	other := proto.Clone(task.Info.Peek()).(*nodev1.Task)
+	other.Name = "sessions/s1/tasks/other"
+	mac.Tasks.Set(append([]*state.Task{state.NewNamed(other)}, mac.Tasks.Peek()...))
 	sub.Set(Subagent{Tool: task.Info.Peek().GetToolItem()})
 	tt.Frame()
 	if !tt.HasExactText("原生子代理不支持直接追问，关闭浮层后可在主会话继续") {

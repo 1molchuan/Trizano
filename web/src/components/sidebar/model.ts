@@ -126,9 +126,9 @@ export interface Placed {
   session: Session;
 }
 
-/** Archived sessions are kept but out of the lists. */
+/** Side conversations belong to their host's history, including in archive view. */
 export function listed(session: Session): boolean {
-  return session.archiveTime === undefined;
+  return !session.sideSessionOf && session.archiveTime === undefined;
 }
 
 function timeOf(s: Session, sort: SessionSort): number {
@@ -436,7 +436,7 @@ export function buildSidebar(input: SidebarInput): SidebarModel {
   }
 
   const passes = (p: Placed): boolean => {
-    if (!view.showArchived && !listed(p.session)) return false;
+    if (p.session.sideSessionOf || (!view.showArchived && p.session.archiveTime)) return false;
     if (hiddenAgents.size > 0 && hiddenAgents.has(p.session.agent)) return false;
     const status = statusCat(p.nodeId, p.session, nodes, isUnread);
     if (hideChildSessions && delegation.nested.has(sessionKey(p.nodeId, p.session.name)) && !(grouping === "status" && status === "attn")) return false;

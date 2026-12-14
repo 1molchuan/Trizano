@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
+	"strconv"
 	"strings"
 
 	"connectrpc.com/connect/v2"
@@ -37,6 +38,7 @@ type disk struct {
 	texts     map[fileKey]string
 	bases     map[fileKey]baseline
 	revs      map[[2]string]uint64
+	undo      map[[2]string]reviewUndo
 	encodings map[fileKey]*encoded
 	// drifted are the workspaces whose baseline was taken at a commit that
 	// is no longer HEAD.
@@ -167,6 +169,7 @@ func newDisk() disk {
 		},
 		bases: map[fileKey]baseline{ws("src/server.go"): {serverBase, true}, ws("src/feature.go"): {}},
 		revs:  map[[2]string]uint64{},
+		undo:  map[[2]string]reviewUndo{},
 		// The workspace notes was checked out at another branch since its
 		// baseline, and nobody changed a file.
 		drifted:   map[[2]string]bool{{"mac-mini", "workspaces/notes"}: true},
@@ -387,7 +390,10 @@ func (r review) GetReviewFile(_ context.Context, req *nodev1.GetReviewFileReques
 	if !tracked {
 		b = baseline{text, ok}
 	}
-	res := &nodev1.GetReviewFileResponse{BaseText: b.text, BaseExists: b.exists, Text: text, Exists: ok, Sha256: shaOf(text)}
+	res := &nodev1.GetReviewFileResponse{BaseText: b.text, BaseExists: b.exists, Text: text, Exists: ok}
+	if ok {
+		res.Sha256 = shaOf(text)
+	}
 	if b.exists {
 		res.BaseSha256 = shaOf(b.text)
 	}
@@ -405,6 +411,76 @@ func (r review) paths(workspace string, named []string) []string {
 		all = append(all, f.GetPath())
 	}
 	return all
+}
+
+type reviewUndo struct {
+	token string
+	files map[fileKey]*nodev1.GetReviewFileResponse
+}
+
+func (r review) DecideReview(ctx context.Context, req *nodev1.DecideReviewRequest) (*nodev1.DecideReviewResponse, error) {
+	d := r.a.disk
+	ws := [2]string{r.n.ID, req.Workspace}
+	if req.ExpectedRev != d.revs[ws] || len(req.Paths) == 0 {
+		return nil, connect.NewError(connect.CodeAborted, "待审阅内容已变化")
+	}
+	before := make(map[fileKey]*nodev1.GetReviewFileResponse)
+	for _, p := range req.Paths {
+		k := fileKey{r.n.ID, req.Workspace, p}
+		f, err := r.GetReviewFile(ctx, &nodev1.GetReviewFileRequest{Workspace: req.Workspace, Path: p})
+		if err != nil {
+			return nil, err
+		}
+		if _, ok := d.bases[k]; !ok || req.ExpectedSha256 != nil && *req.ExpectedSha256 != f.Sha256 ||
+			req.ExpectedBaseSha256 != nil && *req.ExpectedBaseSha256 != f.BaseSha256 {
+			return nil, connect.NewError(connect.CodeAborted, "文件已变化")
+		}
+		before[k] = f
+	}
+	switch {
+	case req.ResultText != nil:
+		k := fileKey{r.n.ID, req.Workspace, req.Paths[0]}
+		if req.Reject {
+			d.texts[k] = *req.ResultText
+		} else {
+			d.bases[k] = baseline{*req.ResultText, true}
+		}
+		if d.bases[k].text == d.texts[k] {
+			delete(d.bases, k)
+		}
+		d.changed(k)
+	case req.Reject:
+		if _, err := r.RejectFiles(ctx, &nodev1.RejectFilesRequest{Workspace: req.Workspace, Paths: req.Paths}); err != nil {
+			return nil, err
+		}
+	default:
+		if _, err := r.AcceptFiles(ctx, &nodev1.AcceptFilesRequest{Workspace: req.Workspace, Paths: req.Paths}); err != nil {
+			return nil, err
+		}
+	}
+	token := strconv.FormatUint(d.revs[ws], 10)
+	d.undo[ws] = reviewUndo{token, before}
+	return &nodev1.DecideReviewResponse{Review: r.review(req.Workspace), UndoToken: token}, nil
+}
+
+func (r review) UndoReview(_ context.Context, req *nodev1.UndoReviewRequest) (*nodev1.UndoReviewResponse, error) {
+	d := r.a.disk
+	ws := [2]string{r.n.ID, req.Workspace}
+	u, ok := d.undo[ws]
+	if !ok || req.UndoToken != u.token || strconv.FormatUint(d.revs[ws], 10) != u.token {
+		return nil, connect.NewError(connect.CodeAborted, "文件已变化，无法撤销")
+	}
+	for k, f := range u.files {
+		d.bases[k] = baseline{f.BaseText, f.BaseExists}
+		if f.Exists {
+			d.texts[k] = f.Text
+		} else {
+			delete(d.texts, k)
+		}
+		d.changed(k)
+	}
+	delete(d.undo, ws)
+	return &nodev1.UndoReviewResponse{Review: r.review(req.Workspace)}, nil
 }
 
 func (r review) AcceptFiles(_ context.Context, req *nodev1.AcceptFilesRequest) (*nodev1.AcceptFilesResponse, error) {

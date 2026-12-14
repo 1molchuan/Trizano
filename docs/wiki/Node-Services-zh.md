@@ -92,10 +92,12 @@
 
 | RPC | 作用 |
 |---|---|
-| `GetReview` | 获取工作区待审阅文件清单（变更类型、增删行数、二进制标记、`head_drifted` 与 `rev`） |
-| `GetReviewFile` | 返回单个文件的基线文本/哈希与当前磁盘文本/哈希，供编辑器渲染 diff |
+| `GetReview` | 获取待审阅文件、增删行数、二进制标记、手改重叠标记 `manual_conflict`、`head_drifted` 与 `rev` |
+| `GetReviewFile` | 返回基线与当前磁盘文本及哈希，有重叠时还可提供首次重叠手改前的文本 `before_manual_text` |
+| `DecideReview` | 按非空路径列表和 `expected_rev` 保留或还原改动。逐块处理同时提交两端哈希和结果文本。还原重叠手改需要 `allow_manual_conflict`，成功返回最新清单和撤销令牌 |
+| `UndoReview` | 在同一目录凭 `undo_token` 撤销最近一次决定，校验目标当前的基线、磁盘内容、权限及存在性。节点重启或重建基线后令牌失效 |
 | `AcceptFiles` | 将指定文件（空列表表示全部）的当前磁盘状态写入基线，**不动磁盘，也不碰 git 暂存区** |
-| `RejectFiles` | 将指定文件（或全部）的基线内容写回磁盘；基线中不存在的新建文件会被删除 |
+| `RejectFiles` | 将基线内容写回指定文件或全部文件，删除基线中缺失的新文件。遇到重叠手改时要求改用 `DecideReview` 核对 |
 | `SetReviewBase` | 按客户端计算后的结果更新单文件基线文本（用于逐块 hunk 接受），通过 `expected_base_sha256` 校验并发冲突 |
 | `ResetReview` | 以当前磁盘状态重新建立目录基线，清空所有待审阅项 |
 

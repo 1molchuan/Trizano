@@ -66,10 +66,23 @@ type configReadResponse struct {
 
 // config is the part of the user's config.toml that sets defaults.
 type config struct {
-	Model                 *string `json:"model"`
-	ModelReasoningEffort  *string `json:"model_reasoning_effort"`
-	ModelReasoningSummary *string `json:"model_reasoning_summary"`
-	ServiceTier           *string `json:"service_tier"`
+	Model                 *string       `json:"model"`
+	ModelReasoningEffort  *string       `json:"model_reasoning_effort"`
+	ModelReasoningSummary *string       `json:"model_reasoning_summary"`
+	ServiceTier           *string       `json:"service_tier"`
+	Features              speedFeatures `json:"features"`
+}
+
+type speedFeatures struct {
+	Fast      *bool `json:"fast_mode"`
+	Ultrafast *bool `json:"ultrafast_mode"`
+}
+
+type configRequirementsResponse struct {
+	SupportsIndependentSpeedModes bool `json:"supportsIndependentSpeedModes"`
+	Requirements                  struct {
+		Features speedFeatures `json:"featureRequirements"`
+	} `json:"requirements"`
 }
 
 type accountResponse struct {
@@ -321,7 +334,15 @@ type threadItem struct {
 	ID   string `json:"id"`
 
 	// agentMessage, plan
-	Text string `json:"text"`
+	Text  string `json:"text"`
+	Phase string `json:"phase"`
+
+	// An asynchronous question is an agentMessage, not a JSON-RPC request.
+	Delivery  string `json:"delivery"`
+	Questions []struct {
+		Title   string   `json:"title"`
+		Options []string `json:"options"`
+	} `json:"questions"`
 
 	// reasoning
 	Summary []string        `json:"summary"`
@@ -364,6 +385,11 @@ type threadItem struct {
 	AgentsStates      map[string]agentState `json:"agentsStates"`
 	Model             string                `json:"model"`
 	ReasoningEffort   string                `json:"reasoningEffort"`
+
+	// subAgentActivity
+	Kind          string `json:"kind"`
+	AgentThreadID string `json:"agentThreadId"`
+	AgentPath     string `json:"agentPath"`
 
 	// enteredReviewMode, exitedReviewMode
 	Review string `json:"review"`

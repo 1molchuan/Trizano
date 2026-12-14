@@ -1,7 +1,7 @@
 // Adapted from t3code (MIT License, see web/LICENSE-t3code): apps/web/src/components/chat/ModelPickerContent.tsx, ModelListRow.tsx.
 
 import { CheckIcon, SearchIcon } from "lucide-react";
-import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 
 import type { Agent, AgentModel } from "@trizano/proto/node/v1/agent";
 
@@ -10,6 +10,7 @@ import { shortModelTitle } from "~/lib/agentOptions";
 import { cn } from "~/lib/utils";
 
 import { Hint } from "~/components/ui/hint";
+import { RefreshModels } from "./RefreshModels";
 
 export type Row =
   | { key: string; kind: "model"; agent: Agent; model: AgentModel }
@@ -34,7 +35,7 @@ export function listRows(agent: Agent, searchable: Agent[], query: string, showH
   const q = query.trim().toLowerCase();
   if (q) {
     const found = searchable.flatMap((a) =>
-      a.models.filter((m) => `${m.title} ${m.id}`.toLowerCase().includes(q)).map((m) => modelRow(a, m)),
+      a.models.filter((m) => `${m.title} ${m.id} ${m.resolved}`.toLowerCase().includes(q)).map((m) => modelRow(a, m)),
     );
     if (found.length > 0 || !agent.customModels) return found;
     return [{ key: rowKey(agent.id, query.trim()), kind: "custom", agent, id: query.trim() }];
@@ -46,35 +47,44 @@ export function listRows(agent: Agent, searchable: Agent[], query: string, showH
 }
 
 export function ModelPickerList({
+  nodeId,
   rows,
   query,
   onQuery,
   highlight,
   selected,
+  onHighlight,
   onPick,
   onKeyDown,
   searchRef,
   empty,
 }: {
+  nodeId: string;
   rows: Row[];
   query: string;
   onQuery: (q: string) => void;
   highlight: string | undefined;
   selected: string;
+  onHighlight: (key: string) => void;
   onPick: (row: Row) => void;
   onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void;
   searchRef: RefObject<HTMLInputElement | null>;
   empty: string;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
+  const pointerRow = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    if (highlight) listRef.current?.querySelector(`[data-row="${CSS.escape(highlight)}"]`)?.scrollIntoView({ block: "nearest" });
+    // Hovering a partly visible row should never scroll the list under the pointer.
+    if (highlight && highlight !== pointerRow.current) {
+      listRef.current?.querySelector(`[data-row="${CSS.escape(highlight)}"]`)?.scrollIntoView({ block: "nearest" });
+    }
+    pointerRow.current = undefined;
   }, [highlight]);
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col border-border border-l">
-      <label className="flex h-9 shrink-0 items-center gap-2 border-border border-b px-3 text-sm">
+      <div className="flex h-9 shrink-0 items-center gap-2 border-border border-b ps-3 pe-1 text-sm">
         <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
         <input
           ref={searchRef}
@@ -88,7 +98,8 @@ export function ModelPickerList({
           aria-controls="model-picker-list"
           className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-placeholder"
         />
-      </label>
+        <RefreshModels nodeId={nodeId} />
+      </div>
       <div
         ref={listRef}
         id="model-picker-list"
@@ -102,6 +113,10 @@ export function ModelPickerList({
             row={row}
             highlighted={row.key === highlight}
             selected={row.key === selected}
+            onHighlight={() => {
+              pointerRow.current = row.key;
+              onHighlight(row.key);
+            }}
             onPick={() => onPick(row)}
           />
         ))}
@@ -110,15 +125,24 @@ export function ModelPickerList({
   );
 }
 
-function ListRow({ row, highlighted, selected, onPick }: { row: Row; highlighted: boolean; selected: boolean; onPick: () => void }) {
+function ListRow({ row, highlighted, selected, onHighlight, onPick }: {
+  row: Row;
+  highlighted: boolean;
+  selected: boolean;
+  onHighlight: () => void;
+  onPick: () => void;
+}) {
   const className = cn(
-    "flex h-8 w-full shrink-0 cursor-pointer items-center gap-2 rounded-sm px-2 text-left text-sm outline-none hover:bg-accent",
+    "flex h-8 w-full shrink-0 cursor-pointer items-center gap-2 rounded-sm px-2 text-left text-sm outline-none",
     highlighted && "bg-accent",
   );
   const common = {
     type: "button",
     tabIndex: -1,
     "data-row": row.key,
+    onPointerMove: (e: PointerEvent<HTMLButtonElement>) => {
+      if (!highlighted && e.pointerType === "mouse" && e.buttons === 0) onHighlight();
+    },
     // The search field keeps focus, so typing and arrows still reach it.
     onMouseDown: (e: { preventDefault: () => void }) => e.preventDefault(),
     onClick: onPick,
@@ -144,11 +168,6 @@ function ListRow({ row, highlighted, selected, onPick }: { row: Row; highlighted
             <AgentIcon agent={row.agent.id} className="size-4" />
             <span className="min-w-0 truncate">{shortModelTitle(row.model)}</span>
             {selected && <CheckIcon className="size-3.5 shrink-0" />}
-            {row.model.upgrade && (
-              <span className="ms-auto shrink-0 rounded border border-info/35 bg-info/15 px-1 text-3xs text-info-foreground leading-4">
-                有新版
-              </span>
-            )}
           </button>
         </Hint>
       );

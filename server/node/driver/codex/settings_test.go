@@ -13,6 +13,25 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the golden files")
 
+func TestServiceTierInPlanMode(t *testing.T) {
+	for tier, wire := range map[string]string{"fast": "priority", "priority": "priority", "ultrafast": "ultrafast"} {
+		settings := driver.Settings{Plan: true, Options: map[string]string{optServiceTier: tier}}
+		start := threadParams(driver.Spec{Settings: settings})
+		update := settingsParams("thread", settings, "model")
+		turn := turnParams("thread", textInput("hi"), settings, "model", "auto")
+		if start.ServiceTier != wire || update.ServiceTier != wire || turn.ServiceTier != wire || turn.CollaborationMode.Mode != "plan" {
+			t.Errorf("incorrect tier in Plan mode for %q: %v, %v, %v", tier, start, update, turn)
+		}
+	}
+	var n threadSettingsNotification
+	if err := json.Unmarshal([]byte(`{"threadSettings":{"serviceTier":"fast"}}`), &n); err != nil {
+		t.Fatal(err)
+	}
+	if got := settingsSelection(&n); got.Plan != nil || got.Options[optServiceTier] != "priority" {
+		t.Errorf("partial speed update changed Plan or lost tier: %+v", got)
+	}
+}
+
 // TestTurnParams pins turn/start for every mode, with and without Plan, at
 // Standard and Fast speed.
 func TestTurnParams(t *testing.T) {

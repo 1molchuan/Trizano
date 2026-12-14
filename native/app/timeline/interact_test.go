@@ -61,6 +61,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/1molchuan/trizano/native/app/annotations"
 	"github.com/1molchuan/trizano/native/app/composer"
@@ -406,6 +407,79 @@ func TestSubagentOverlay(t *testing.T) {
 	open()
 	p.tt.ClickAt(ui.Point{X: 20, Y: 400})
 	closed("the page")
+}
+
+// Codex sends subAgentActivity without a prompt. The dock may receive its
+// task first. The overlay should follow the task and the subsequent trace.
+func TestCodexSubagentOverlay(t *testing.T) {
+	p := openPage(t, "mac-mini/s1", 1200, 900)
+	node := p.m.Nodes.Peek()[0]
+	task := state.NewNamed(&nodev1.Task{
+		Name: "sessions/s1/tasks/thread", Kind: nodev1.TaskKind_TASK_KIND_AGENT, ToolItem: "spawn",
+		Title: "audit", State: nodev1.TaskState_TASK_STATE_RUNNING, Summary: "正在检查入口",
+	})
+	node.Tasks.Set([]*state.Task{task})
+	Overlay(p.key).Set(&Subagent{Tool: "spawn", Key: p.key})
+	p.tt.Advance(time.Second)
+	p.has(t, "关闭子代理详情", "audit", "正在检查入口")
+
+	spawn := state.NewItem(&nodev1.Item{Id: "spawn", Turn: "current", Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+		Kind: nodev1.ToolKind_TOOL_KIND_TASK, Name: "subAgentActivity", Title: "audit", Status: nodev1.ToolStatus_TOOL_STATUS_RUNNING,
+		Detail: &nodev1.ToolCall_Subagent{Subagent: &nodev1.SubagentDetail{SubagentId: "thread", SubagentType: "spawnAgent"}},
+	}}})
+	p.tl.Items.Set([]*state.Item{spawn})
+	p.tt.Advance(time.Second)
+	p.has(t, "audit", "spawnAgent", "正在检查入口")
+	p.lacks(t, "等待子代理")
+
+	step := state.NewItem(&nodev1.Item{Id: "read", Turn: "current", ParentToolId: spawn.ID, Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+		Kind: nodev1.ToolKind_TOOL_KIND_READ, Name: "Read", Title: "entry.go", Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED,
+	}}})
+	p.tl.Items.Set([]*state.Item{spawn, step})
+	p.tt.Advance(time.Second)
+	p.has(t, "entry.go")
+	p.lacks(t, "等待子代理")
+
+	nested := state.NewItem(&nodev1.Item{Id: "sub-thread-nested", Turn: "current", ParentToolId: spawn.ID, Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+		Kind: nodev1.ToolKind_TOOL_KIND_TASK, Name: "subAgentActivity", Title: "nested", Status: nodev1.ToolStatus_TOOL_STATUS_RUNNING,
+	}}})
+	p.tl.Items.Set([]*state.Item{spawn, step, nested})
+	p.tt.Advance(time.Second)
+	p.has(t, "nested", "等待子代理")
+	done := proto.Clone(nested.Value.Peek()).(*nodev1.Item)
+	done.GetTool().Status = nodev1.ToolStatus_TOOL_STATUS_COMPLETED
+	nested.Value.Set(done)
+	p.tt.Advance(time.Second)
+	p.lacks(t, "等待子代理")
+
+	reply := state.NewItem(&nodev1.Item{Id: "reply", Turn: "current", ParentToolId: spawn.ID, Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Streaming: true}}})
+	p.tl.Items.Set([]*state.Item{spawn, step, nested, reply})
+	p.tt.Advance(time.Second)
+	reply.Text.Set("检查结果已就绪")
+	p.tt.Advance(time.Second)
+	p.has(t, "检查结果已就绪")
+
+	finished := proto.Clone(task.Info.Peek()).(*nodev1.Task)
+	finished.State = nodev1.TaskState_TASK_STATE_COMPLETED
+	task.Info.Set(finished)
+	spawn.Text.Set(reply.Text.Peek())
+	p.tt.Advance(time.Second)
+	if n := p.count("检查结果已就绪"); n != 1 {
+		t.Fatalf("the reply appeared %d times: %q", n, p.tt.Texts())
+	}
+	p.click(t, "关闭子代理详情")
+	p.lacks(t, "检查结果已就绪", "entry.go")
+
+	// A recovered card has no task or separate child items.
+	node.Tasks.Set(nil)
+	recovered := proto.Clone(spawn.Value.Peek()).(*nodev1.Item)
+	recovered.GetTool().Status = nodev1.ToolStatus_TOOL_STATUS_COMPLETED
+	recovered.GetTool().GetSubagent().Prompt = "检查终端日志"
+	recovered.GetTool().Output = "终端日志检查完成"
+	p.tl.Items.Set([]*state.Item{state.NewItem(recovered)})
+	Overlay(p.key).Set(&Subagent{Tool: "spawn", Key: p.key})
+	p.tt.Advance(time.Second)
+	p.has(t, "检查终端日志", "终端日志检查完成")
 }
 
 func TestDelegatedOverlay(t *testing.T) {

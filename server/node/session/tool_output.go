@@ -38,6 +38,62 @@ const (
 
 var diffHunkRe = regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@`)
 
+const openCodeResultName = "opencode_tool_result"
+
+var openCodeResultHeader = regexp.MustCompile(`^\[Tool result for [\w.:-]+\]:`)
+var openCodeLineNumber = regexp.MustCompile(`^([0-9]+):`)
+
+// Some OpenCode providers echo tool results as assistant text, sometimes
+// interrupted by thoughts mid-line. Only fold a continuation if the next
+// numbered source line follows the previous result in the same turn.
+func openCodeResult(it *nodev1.Item, previous []*nodev1.Item) bool {
+	t := it.GetText()
+	if t == nil || t.Plan || it.ParentToolId != "" || t.Text == "" {
+		return false
+	}
+	if !openCodeResultHeader.MatchString(strings.TrimSpace(t.Text)) && !continuesOpenCodeRead(it, previous) {
+		return false
+	}
+	status := nodev1.ToolStatus_TOOL_STATUS_COMPLETED
+	if t.Streaming {
+		status = nodev1.ToolStatus_TOOL_STATUS_RUNNING
+	}
+	it.Body = &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+		Kind: nodev1.ToolKind_TOOL_KIND_OTHER, Name: openCodeResultName,
+		Title: "OpenCode 工具输出", Output: t.Text, Status: status,
+	}}
+	return true
+}
+
+func continuesOpenCodeRead(it *nodev1.Item, previous []*nodev1.Item) bool {
+	for i := len(previous) - 1; i >= 0; i-- {
+		prev := previous[i]
+		if prev.Turn != it.Turn {
+			return false
+		}
+		if prev.GetReasoning() != nil {
+			continue
+		}
+		tool := prev.GetTool()
+		if tool.GetName() != openCodeResultName {
+			return false
+		}
+		output := tool.Output
+		if tool.OutputTail != "" {
+			output = tool.OutputTail
+		}
+		_, next, _ := strings.Cut(it.GetText().Text, "\n")
+		before := openCodeLineNumber.FindStringSubmatch(output[strings.LastIndexByte(output, '\n')+1:])
+		after := openCodeLineNumber.FindStringSubmatch(next)
+		if before == nil || after == nil {
+			return false
+		}
+		line, err := strconv.Atoi(before[1])
+		return err == nil && strconv.Itoa(line+1) == after[1]
+	}
+	return false
+}
+
 // diffStat counts added and removed lines in a unified diff, matching web's
 // workLog.ts diffStat: "+++ " and "--- " are file headers only outside a hunk.
 func diffStat(unifiedDiff string) (adds, dels int32) {

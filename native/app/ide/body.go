@@ -124,6 +124,7 @@ func (b *bench) backToEditor(area ui.Element) {
 func (b *bench) editorArea() ui.Element {
 	key := b.wsKey
 	active := func() string { return b.ps.Files(key).Active }
+	reviewing := func() bool { return b.ps.Files(key).Reviewing }
 	settingsFile := func() bool { return settings.IsDocument(active()) }
 	external := func() bool { return filespane.IsExternal(active()) }
 	return ui.Column().Role(ui.RoleRegion).Label("编辑器").Style(editorBox).Children(func() {
@@ -131,8 +132,8 @@ func (b *bench) editorArea() ui.Element {
 			ui.Row().Style(tabsBox).Children(func() {
 				ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
 					b.part.Tabs()
-					ui.Show(func() bool { return active() != "" }, b.part.MarkdownButton)
-					ui.Show(func() bool { return active() != "" && !external() && !settingsFile() }, b.part.RunButton)
+					ui.Show(func() bool { return active() != "" && !reviewing() }, b.part.MarkdownButton)
+					ui.Show(func() bool { return active() != "" && !reviewing() && !external() && !settingsFile() }, b.part.RunButton)
 				})
 				ui.Show(func() bool { return b.place.Get().Session != "" }, b.followToggle)
 			})
@@ -150,13 +151,21 @@ func (b *bench) editorArea() ui.Element {
 						ui.Text(func() string { return path.Base(active()) }).Style(oneLine, s.FontSize(13), s.TextColor(theme.Subtle))
 					})
 				}, func() { ui.Show(external, b.part.External, b.part.Crumb) })
-				b.part.Menu()
+				ui.Show(func() bool { return !reviewing() }, func() {
+					ui.Show(func() bool { return b.queue.pending(active()) != nil }, func() {
+						ui.Button("审阅此文件").Style(followButton).OnClick(func() { b.ps.ShowReviewFile(key, active()) })
+					})
+					b.part.Menu()
+				})
 			})
-			b.modeBar()
-			ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Position(s.Relative)).Children(b.part.File)
+			ui.Show(reviewing, b.queue.view, func() {
+				b.modeBar()
+				ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Position(s.Relative)).Children(b.part.File)
+			})
 		}, func() {
 			ui.Column().Style(emptyBox).Children(func() {
 				ui.Image(icon.Logo).Style(s.Width(80), s.Height(80), s.Opacity(0.15))
+				ui.Show(func() bool { return b.place.Get().Session != "" }, b.followToggle)
 				ui.Column().Style(s.Gap(10)).Children(func() {
 					for _, h := range hints {
 						ui.DynamicOn(func() string { return keys.KeysOf(h.cmd) }, func(on string) {

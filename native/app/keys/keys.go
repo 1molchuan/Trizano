@@ -383,8 +383,9 @@ func terminalOwns(keys string) bool {
 // window is a window's handlers and the elements that said they are a
 // terminal or an editor.
 type window struct {
-	c        *ui.Context
-	handlers map[Command][]*func()
+	sideFocus *ui.Signal[string]
+	c         *ui.Context
+	handlers  map[Command][]*func()
 	// counts are how many handlers each command has, which its shortcuts
 	// follow.
 	counts             map[Command]*ui.Signal[int]
@@ -398,7 +399,7 @@ func win() *window {
 	c := ui.Current()
 	w, ok := windows[c]
 	if !ok {
-		w = &window{c: c, handlers: map[Command][]*func(){}, counts: map[Command]*ui.Signal[int]{}}
+		w = &window{sideFocus: ui.NewSignal("").OwnedWrite(), c: c, handlers: map[Command][]*func(){}, counts: map[Command]*ui.Signal[int]{}}
 		for _, b := range Bindings {
 			// Set as the components that handle it come and go.
 			w.counts[b.Command] = ui.NewSignal(0).OwnedWrite()
@@ -408,6 +409,10 @@ func win() *window {
 	}
 	return w
 }
+
+// SideFocus selects the chat that owns shortcuts inside a split leaf.
+// A retained, hidden side tab must never receive approvals or stop commands.
+func SideFocus() *ui.Signal[string] { return win().sideFocus }
 
 // Handlers is how many handlers the windows have, of all commands: as many
 // as the pages and panes open ask for, whatever the time.

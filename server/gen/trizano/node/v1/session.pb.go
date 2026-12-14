@@ -589,7 +589,10 @@ type Session struct {
 	// queued messages. When absent, sort by create_time.
 	LastPromptTime *timestamppb.Timestamp `protobuf:"bytes,34,opt,name=last_prompt_time,json=lastPromptTime,proto3" json:"last_prompt_time,omitempty"`
 	// Last delivery transition, with a stable id across queue and steer.
-	Delivery      *MessageDelivery `protobuf:"bytes,35,opt,name=delivery,proto3" json:"delivery,omitempty"`
+	Delivery *MessageDelivery `protobuf:"bytes,35,opt,name=delivery,proto3" json:"delivery,omitempty"`
+	// Host session on this node. Side conversations appear only in its side panel.
+	// When present, handoff is the fixed snapshot taken at creation.
+	SideSessionOf string `protobuf:"bytes,36,opt,name=side_session_of,json=sideSessionOf,proto3" json:"side_session_of,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -860,6 +863,13 @@ func (x *Session) GetDelivery() *MessageDelivery {
 		return x.Delivery
 	}
 	return nil
+}
+
+func (x *Session) GetSideSessionOf() string {
+	if x != nil {
+		return x.SideSessionOf
+	}
+	return ""
 }
 
 type MessageDelivery struct {
@@ -2531,9 +2541,15 @@ type CreateSessionRequest struct {
 	ReadOnly bool `protobuf:"varint,16,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
 	// Runs the session in this linked work tree of the workspace's repository,
 	// a Worktree.path from GitService.ListWorktrees; not with worktree_branch.
-	WorktreePath  string `protobuf:"bytes,17,opt,name=worktree_path,json=worktreePath,proto3" json:"worktree_path,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	WorktreePath string `protobuf:"bytes,17,opt,name=worktree_path,json=worktreePath,proto3" json:"worktree_path,omitempty"`
+	// Workspace notes and plans attached before the first message is sent.
+	KnowledgePins []string `protobuf:"bytes,18,rep,name=knowledge_pins,json=knowledgePins,proto3" json:"knowledge_pins,omitempty"`
+	// Create a side conversation within this session's workspace and worktree.
+	SideSessionOf string `protobuf:"bytes,19,opt,name=side_session_of,json=sideSessionOf,proto3" json:"side_session_of,omitempty"`
+	// Start without the host transcript. Only applies to a side conversation.
+	SkipSideContext bool `protobuf:"varint,20,opt,name=skip_side_context,json=skipSideContext,proto3" json:"skip_side_context,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *CreateSessionRequest) Reset() {
@@ -2683,6 +2699,27 @@ func (x *CreateSessionRequest) GetWorktreePath() string {
 		return x.WorktreePath
 	}
 	return ""
+}
+
+func (x *CreateSessionRequest) GetKnowledgePins() []string {
+	if x != nil {
+		return x.KnowledgePins
+	}
+	return nil
+}
+
+func (x *CreateSessionRequest) GetSideSessionOf() string {
+	if x != nil {
+		return x.SideSessionOf
+	}
+	return ""
+}
+
+func (x *CreateSessionRequest) GetSkipSideContext() bool {
+	if x != nil {
+		return x.SkipSideContext
+	}
+	return false
 }
 
 type CreateSessionResponse struct {
@@ -6796,7 +6833,7 @@ var File_trizano_node_v1_session_proto protoreflect.FileDescriptor
 
 const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"\n" +
-	"\x1dtrizano/node/v1/session.proto\x12\x0ftrizano.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1btrizano/node/v1/agent.proto\x1a\x1atrizano/node/v1/item.proto\x1a\x1ctrizano/node/v1/review.proto\"\xfe\v\n" +
+	"\x1dtrizano/node/v1/session.proto\x12\x0ftrizano.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1btrizano/node/v1/agent.proto\x1a\x1atrizano/node/v1/item.proto\x1a\x1ctrizano/node/v1/review.proto\"\xa6\f\n" +
 	"\aSession\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\tworkspace\x18\x02 \x01(\tR\tworkspace\x12\x14\n" +
@@ -6837,7 +6874,8 @@ const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"\x0fturn_start_time\x18  \x01(\v2\x1a.google.protobuf.TimestampR\rturnStartTime\x12%\n" +
 	"\x0eknowledge_pins\x18! \x03(\tR\rknowledgePins\x12D\n" +
 	"\x10last_prompt_time\x18\" \x01(\v2\x1a.google.protobuf.TimestampR\x0elastPromptTime\x12<\n" +
-	"\bdelivery\x18# \x01(\v2 .trizano.node.v1.MessageDeliveryR\bdelivery\x1a:\n" +
+	"\bdelivery\x18# \x01(\v2 .trizano.node.v1.MessageDeliveryR\bdelivery\x12&\n" +
+	"\x0fside_session_of\x18$ \x01(\tR\rsideSessionOf\x1a:\n" +
 	"\fOptionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"m\n" +
@@ -6978,7 +7016,7 @@ const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"\x06tokens\x18\x02 \x01(\x03R\x06tokens\"\x15\n" +
 	"\x13ListSessionsRequest\"L\n" +
 	"\x14ListSessionsResponse\x124\n" +
-	"\bsessions\x18\x01 \x03(\v2\x18.trizano.node.v1.SessionR\bsessions\"\xcd\x05\n" +
+	"\bsessions\x18\x01 \x03(\v2\x18.trizano.node.v1.SessionR\bsessions\"\xc8\x06\n" +
 	"\x14CreateSessionRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
 	"\x05agent\x18\x02 \x01(\tR\x05agent\x12\x14\n" +
@@ -6999,7 +7037,10 @@ const file_trizano_node_v1_session_proto_rawDesc = "" +
 	"discussion\x18\x0f \x01(\v2!.trizano.node.v1.DiscussionConfigR\n" +
 	"discussion\x12\x1b\n" +
 	"\tread_only\x18\x10 \x01(\bR\breadOnly\x12#\n" +
-	"\rworktree_path\x18\x11 \x01(\tR\fworktreePath\x1a:\n" +
+	"\rworktree_path\x18\x11 \x01(\tR\fworktreePath\x12%\n" +
+	"\x0eknowledge_pins\x18\x12 \x03(\tR\rknowledgePins\x12&\n" +
+	"\x0fside_session_of\x18\x13 \x01(\tR\rsideSessionOf\x12*\n" +
+	"\x11skip_side_context\x18\x14 \x01(\bR\x0fskipSideContext\x1a:\n" +
 	"\fOptionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"K\n" +

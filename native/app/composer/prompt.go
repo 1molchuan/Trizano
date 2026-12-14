@@ -253,7 +253,7 @@ func newPrompts(k *composer, hooks Hooks) *prompts {
 			hooks.ToEnd()
 		}
 	})
-	p.keys()
+	ui.Show(k.focused, p.keys)
 	return p
 }
 

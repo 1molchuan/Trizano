@@ -329,6 +329,51 @@ func TestUserInput(t *testing.T) {
 	}
 }
 
+func TestAsyncQuestionsLifecycle(t *testing.T) {
+	proc := newFakeProcess(func(method string, params json.RawMessage) any {
+		if method == "turn/steer" {
+			return &rpc.Error{Code: -32600, Message: "steer refused"}
+		}
+		return thread(method, params)
+	})
+	c := start(proc, driver.Spec{Cwd: "/w"})
+	defer c.Close()
+	<-c.events // handle
+	<-c.events // selection
+	notify := func(line string) { proc.lines <- []byte(line) }
+	notify(`{"method":"turn/started","params":{"threadId":"th","turn":{"id":"t1"}}}`)
+	const question = `{"threadId":"th","turnId":"t1","item":{"type":"agentMessage","delivery":"async","id":"q1","questions":[{"title":"Which?"}]}}`
+	notify(`{"method":"item/started","params":` + question + `}`)
+	it := (<-c.events).(driver.Upsert).Item
+	it.GetPrompt().Questions[0].Answer = []string{"A"}
+	if err := c.Answer(it, optionAnswer, ""); err == nil || !strings.Contains(err.Error(), "steer refused") {
+		t.Fatalf("steer failure: %v", err)
+	}
+	if err := c.Answer(it, optionDecline, ""); err != nil {
+		t.Fatal(err)
+	}
+	// A child finishing between the two notifications must not drop the
+	// parent's record of the skipped question and allow it to reappear.
+	notify(`{"method":"turn/completed","params":{"threadId":"child","turn":{"id":"c1","status":"completed"}}}`)
+	notify(`{"method":"item/completed","params":` + question + `}`)
+	notify(`{"method":"item/completed","params":{"threadId":"th","turnId":"t1","item":{"type":"agentMessage","delivery":"async","id":"note","text":"Update"}}}`)
+	if got := (<-c.events).(driver.Upsert).Item.GetText().GetText(); got != "Update" {
+		t.Fatalf("expected ordinary message, got %q", got)
+	}
+	notify(`{"method":"item/completed","params":{"threadId":"th","turnId":"t1","item":{"type":"agentMessage","id":"q2","delivery":null,"questions":[{"title":"Which?","options":["A","B"]}],"text":"Which?\n- A\n- B"}}}`)
+	expired := (<-c.events).(driver.Upsert).Item
+	if qs := expired.GetPrompt().GetQuestions(); len(qs) != 1 || len(qs[0].Choices) != 2 {
+		t.Fatalf("expected an answerable prompt, got %v", expired)
+	}
+	notify(`{"method":"turn/completed","params":{"threadId":"th","turn":{"id":"t1","status":"interrupted"}}}`)
+	if _, ok := (<-c.events).(driver.TurnEnded); !ok {
+		t.Fatal("missing turn end")
+	}
+	if err := c.Answer(expired, optionAnswer, ""); !errors.Is(err, driver.ErrPromptNotPending) {
+		t.Fatalf("expired question: %v", err)
+	}
+}
+
 // thread answers the handshake as app-server does.
 func thread(method string, params json.RawMessage) any {
 	switch method {

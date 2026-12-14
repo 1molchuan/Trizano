@@ -15,7 +15,9 @@ export function optionsOf(agent: Agent, modelId: string): AgentOption[] {
 }
 
 export function valueOf(opt: AgentOption, values: OptionValues): string {
-  return values[opt.id] ?? opt.defaultValue;
+  const value = values[opt.id] ?? opt.defaultValue;
+  if (opt.role === OptionRole.SPEED && value === "fast" && accepts(opt, "priority")) return "priority";
+  return value;
 }
 
 export function isBoolean(opt: AgentOption): boolean {
@@ -57,7 +59,7 @@ export function speedOf(agent: Agent, modelId: string): AgentOption | undefined 
 }
 
 export function choiceTitle(opt: AgentOption, value: string): string {
-  return opt.choices.find((c) => c.id === value)?.title ?? value;
+  return opt.choices.find((c) => c.id === value)?.title || value;
 }
 
 /** Display text of an option value: 开/关 for booleans, the choice title otherwise. */
@@ -66,9 +68,10 @@ export function valueTitle(opt: AgentOption, value: string): string {
   return choiceTitle(opt, value);
 }
 
-/** A speed option is fast when switched on, or set to any tier but "default". */
+/** Other service tiers, such as Flex, do not imply acceleration. */
 export function isFast(opt: AgentOption, value: string): boolean {
-  return isBoolean(opt) ? value === "true" : value !== "default";
+  if (isBoolean(opt)) return value === "true";
+  return value === "priority" || value === "fast" || value === "ultrafast";
 }
 
 /** Where the picker shows each option of a model. */
