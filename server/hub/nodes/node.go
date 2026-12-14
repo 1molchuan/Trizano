@@ -45,6 +45,16 @@ var (
 	linkTimeout = 5 * time.Second
 )
 
+// A link that came up and held this long before it was lost is dialed again
+// after redialAfter, however many were lost before it: what breaks links that
+// work, as a path under them that changes or cuts them every half minute, is
+// no reason to stay away longer each time. One that never comes up, or goes
+// at once, waits twice as long each time, up to maxBackoff.
+var (
+	heldFor     = 5 * time.Second
+	redialAfter = minBackoff
+)
+
 var (
 	// ErrOffline is returned for requests to a node the hub is not connected to.
 	ErrOffline = errors.New("node is offline")
@@ -77,6 +87,8 @@ type Node struct {
 	info     *nodev1.NodeInfo
 	cc       *http2.ClientConn
 	lastSeen time.Time
+	// up is when the node last came online.
+	up time.Time
 	// The build an online node should run but does not, yet.
 	pendingBuild string
 }
@@ -187,6 +199,9 @@ func (n *Node) run(ctx context.Context) {
 		}
 		slog.Warn("node disconnected", "node", n.id, "err", err)
 		n.dialer.Reset()
+		n.mu.Lock()
+		up := n.up
+		n.mu.Unlock()
 		wasOnline := n.online()
 		var seen time.Time
 		if wasOnline {
@@ -201,8 +216,8 @@ func (n *Node) run(ctx context.Context) {
 		if !seen.IsZero() {
 			n.onSeen(seen)
 		}
-		if time.Since(start) > stableAfter {
-			backoff = minBackoff
+		if !up.Before(start) && time.Since(up) > heldFor {
+			backoff = redialAfter
 		}
 		select {
 		case <-time.After(backoff):
@@ -293,6 +308,7 @@ func (n *Node) connect(ctx context.Context) error {
 	now := time.Now()
 	n.update(func() {
 		n.state, n.phase, n.err, n.info, n.cc, n.lastSeen, n.pendingBuild = hubv1.NodeState_NODE_STATE_ONLINE, "", "", res.Info, cc, now, pending
+		n.up = now
 	})
 	n.onSeen(now)
 	go n.onRoster().Online(n.proto())
