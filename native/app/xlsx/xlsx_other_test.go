@@ -178,6 +178,9 @@ func TestViewSwitchAndCopy(t *testing.T) {
 	if err := tt.Click("明细"); err != nil {
 		t.Fatal(err)
 	}
+	if !tt.HasText("预算") || !tt.HasText("明细") || tt.HasText("正在打开…") {
+		t.Fatalf("sheet switch interrupted the preview: %v", tt.Texts())
+	}
 	wait(t, tt, func() bool { return tt.HasText("另一张表") })
 	if tt.HasText("项目1") {
 		t.Fatal("previous sheet still visible")
@@ -199,9 +202,9 @@ func TestBadInput(t *testing.T) {
 	for _, v := range []struct {
 		data []byte
 		want string
-	}{{[]byte{0xd0, 0xcf, 0x11, 0xe0}, "这是加密的或旧版 Excel 文件，无法预览"}, {[]byte("not zip"), "文件已损坏或不是 Excel 文件"}} {
+	}{{[]byte{0xd0, 0xcf, 0x11, 0xe0}, "这是加密的或旧版 Excel 文件，无法预览"}, {[]byte("not zip"), "文件已损坏或不是 Excel 文件："}} {
 		tt := preview(t, v.data)
-		if !tt.HasText(v.want) {
+		if !tt.HasText(v.want) || tt.HasText("重试") {
 			t.Fatalf("texts %v", tt.Texts())
 		}
 		if _, ok := tt.Find("用本机默认程序打开"); !ok {

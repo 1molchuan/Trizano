@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
 	"path"
 	"strconv"
@@ -69,8 +70,8 @@ func Read(ctx context.Context, data []byte, selected string) (sheet *Sheet, name
 		return nil, nil, errLegacy
 	}
 	defer func() {
-		if err != nil && !errors.Is(err, context.Canceled) && err != errLarge && err != errLegacy {
-			err = errInvalid
+		if err != nil && !errors.Is(err, context.Canceled) && err != errInvalid {
+			err = fmt.Errorf("%w：%v", errInvalid, err)
 		}
 	}()
 	f, err := excelize.OpenReader(bytes.NewReader(data), excelize.Options{UnzipSizeLimit: unzipLimit, UnzipXMLSizeLimit: xmlMemoryLimit})
@@ -90,7 +91,6 @@ func Read(ctx context.Context, data []byte, selected string) (sheet *Sheet, name
 	if err != nil {
 		return nil, nil, err
 	}
-	part := ""
 	visibleParts := map[string]string{}
 	for _, ref := range refs {
 		visible, e := f.GetSheetVisible(ref.Name)
@@ -111,7 +111,7 @@ func Read(ctx context.Context, data []byte, selected string) (sheet *Sheet, name
 			selected = names[0]
 		}
 	}
-	part = visibleParts[selected]
+	part := visibleParts[selected]
 	if part == "" {
 		return nil, nil, errInvalid
 	}
@@ -137,6 +137,7 @@ func Read(ctx context.Context, data []byte, selected string) (sheet *Sheet, name
 		if e != nil {
 			return nil, nil, e
 		}
+		values = values[:min(len(values), MaxColumns)]
 		cells := sheet.Rows[r]
 		for c := range cells {
 			if cells[c].Covered {
@@ -202,7 +203,6 @@ type xmlCell struct {
 	Type    string `xml:"t,attr"`
 	Formula string `xml:"f"`
 	Value   string `xml:"v"`
-	Inner   string `xml:",innerxml"`
 }
 type merge struct {
 	Ref string `xml:"ref,attr"`
@@ -222,10 +222,6 @@ func (sht *Sheet) metadata(ctx context.Context, z *zip.Reader, part string, f *e
 		widths[i] = columnWidth(8.43)
 	}
 	var merges []merge
-	// Feed Rows only bounded cells, so excess columns are never formatted or allocated.
-	var bounded bytes.Buffer
-	bounded.WriteString(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>`)
-	encoder := xml.NewEncoder(&bounded)
 	for {
 		tok, e := d.Token()
 		if e == io.EOF {
@@ -233,11 +229,6 @@ func (sht *Sheet) metadata(ctx context.Context, z *zip.Reader, part string, f *e
 		}
 		if e != nil {
 			return e
-		}
-		if end, ok := tok.(xml.EndElement); ok && end.Name.Local == "row" && row <= MaxRows {
-			if e = encoder.EncodeToken(xml.EndElement{Name: xml.Name{Local: "row"}}); e != nil {
-				return e
-			}
 		}
 		el, ok := tok.(xml.StartElement)
 		if !ok {
@@ -293,82 +284,43 @@ func (sht *Sheet) metadata(ctx context.Context, z *zip.Reader, part string, f *e
 				}
 				continue
 			}
-			if e = encoder.EncodeToken(xml.StartElement{Name: xml.Name{Local: "row"}, Attr: []xml.Attr{{Name: xml.Name{Local: "r"}, Value: strconv.Itoa(row)}}}); e != nil {
-				return e
-			}
 			for len(sht.Rows) < row {
 				sht.Rows = append(sht.Rows, nil)
 			}
-		case "c":
-			var cell xmlCell
-			if e = d.DecodeElement(&cell, &el); e != nil {
-				return e
+			var record struct {
+				Cells []xmlCell `xml:"c"`
 			}
-			c, _, e := excelize.CellNameToCoordinates(cell.Ref)
-			if e != nil {
-				return e
-			}
-			cols = max(cols, min(c, MaxColumns))
-			if c > MaxColumns {
-				continue
-			}
-			if row < 1 {
-				return errInvalid
-			}
-			// Preserve values, cached formulas and inline strings for excelize's formatter.
-			output := struct {
-				XMLName xml.Name `xml:"c"`
-				Ref     string   `xml:"r,attr"`
-				Style   int32    `xml:"s,attr"`
-				Type    string   `xml:"t,attr,omitempty"`
-				Inner   string   `xml:",innerxml"`
-			}{Ref: cell.Ref, Style: cell.Style, Type: cell.Type, Inner: cell.Inner}
-			if e = encoder.Encode(output); e != nil {
+			if e = d.DecodeElement(&record, &el); e != nil {
 				return e
 			}
 			cells := sht.Rows[row-1]
-			for len(cells) < c {
-				cells = append(cells, Cell{Span: 1})
-			}
-			text := ""
-			if cell.Formula != "" && cell.Value == "" {
-				text = "=" + cell.Formula
-			}
-			cells[c-1] = Cell{Text: text, Style: cell.Style, Span: 1, Right: text == "" && (cell.Type == "" || cell.Type == "n" || cell.Type == "d")}
-			sht.Rows[row-1] = cells
-			cols = max(cols, c)
-			if _, ok := sht.Styles[cell.Style]; !ok {
-				style, e := f.GetStyle(int(cell.Style))
+			for _, cell := range record.Cells {
+				c, _, e := excelize.CellNameToCoordinates(cell.Ref)
 				if e != nil {
 					return e
 				}
-				st := CellStyle{}
-				if style.Font != nil {
-					st.Bold = style.Font.Bold
-					if style.Font.ColorIndexed < 0 {
-						return errInvalid
-					}
-					st.Foreground = f.GetBaseColor(style.Font.Color, style.Font.ColorIndexed, style.Font.ColorTheme)
-					if st.Foreground != "" {
-						if _, e = s.ParseHex(st.Foreground); e != nil {
-							return e
-						}
-						st.Foreground = strings.TrimPrefix(excelize.ThemeColor(st.Foreground, style.Font.ColorTint), "FF")
-					}
+				cols = max(cols, min(c, MaxColumns))
+				if c > MaxColumns {
+					continue
 				}
-				if len(style.Fill.Color) > 0 {
-					st.Fill = style.Fill.Color[0]
+				for len(cells) < c {
+					cells = append(cells, Cell{Span: 1})
 				}
-				if style.Alignment != nil {
-					st.Align = style.Alignment.Horizontal
+				text := ""
+				if cell.Formula != "" && cell.Value == "" {
+					text = "=" + cell.Formula
 				}
-				if st.Fill != "" {
-					if _, e = s.ParseHex(st.Fill); e != nil {
+				cells[c-1] = Cell{Text: text, Style: cell.Style, Span: 1, Right: cell.Value != "" && (cell.Type == "" || cell.Type == "n" || cell.Type == "d")}
+
+				if _, ok := sht.Styles[cell.Style]; !ok {
+					style, e := f.GetStyle(int(cell.Style))
+					if e != nil {
 						return e
 					}
+					sht.Styles[cell.Style] = displayStyle(f, style)
 				}
-				sht.Styles[cell.Style] = st
 			}
+			sht.Rows[row-1] = cells
 		case "mergeCell":
 			var m merge
 			if e = d.DecodeElement(&m, &el); e != nil {
@@ -377,12 +329,6 @@ func (sht *Sheet) metadata(ctx context.Context, z *zip.Reader, part string, f *e
 			merges = append(merges, m)
 		}
 	}
-	if err = encoder.Flush(); err != nil {
-		return err
-	}
-	bounded.WriteString("</sheetData></worksheet>")
-	// Pkg is excelize's public XML part store, read by Rows before its disk spill.
-	f.Pkg.Store(part, bounded.Bytes())
 	for _, m := range merges {
 		from, to, ok := strings.Cut(m.Ref, ":")
 		if !ok {
@@ -430,4 +376,26 @@ func (sht *Sheet) cell(row, col int) Cell {
 		return Cell{Span: 1}
 	}
 	return sht.Rows[row][col]
+}
+
+func displayStyle(f *excelize.File, style *excelize.Style) CellStyle {
+	var st CellStyle
+	if font := style.Font; font != nil {
+		st.Bold = font.Bold
+		if font.ColorIndexed >= 0 {
+			color := f.GetBaseColor(font.Color, font.ColorIndexed, font.ColorTheme)
+			if _, err := s.ParseHex(color); len(color) == 6 && err == nil {
+				st.Foreground = strings.TrimPrefix(excelize.ThemeColor(color, font.ColorTint), "FF")
+			}
+		}
+	}
+	if colors := style.Fill.Color; len(colors) > 0 {
+		if _, err := s.ParseHex(colors[0]); err == nil {
+			st.Fill = colors[0]
+		}
+	}
+	if style.Alignment != nil {
+		st.Align = style.Alignment.Horizontal
+	}
+	return st
 }

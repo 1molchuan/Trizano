@@ -15,13 +15,33 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/1molchuan/trizano/native/app/icon"
 	"github.com/1molchuan/trizano/native/app/panes"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
 	"github.com/xuri/excelize/v2"
 )
 
-var toolbar = s.Of(s.Height(36), s.NoShrink(true), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), theme.TextXS, s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider))
+var (
+	// Keep these toolbar styles in sync with native/app/{docx,pdf}/view_other.go.
+	toolbarStyle = s.Of(
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true),
+		s.Padding(4, 12), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
+		s.Background(theme.Sidebar.Alpha(0.5)), theme.TextXS, s.TextColor(s.Palette.TextMuted),
+	)
+	toolbarTitle = s.Of(s.SingleLine(true), s.MinWidth(0), s.TextColor(s.Palette.Text))
+	toolButton   = s.Of(
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Height(24),
+		s.Padding(0, 8), s.Radius(theme.RadiusSM), s.TextColor(s.Palette.TextMuted),
+		s.NoShrink(true), s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
+	)
+	stateBox = s.Of(
+		s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center),
+		s.Gap(12), s.Padding(24), theme.TextSM, s.TextColor(s.Palette.TextMuted),
+	)
+	stateText = s.TextAlign(s.Center)
+)
 var gridCell = s.Of(theme.TextXS, s.NoShrink(true), s.Padding(0, 8), s.Justify(s.Center), s.Overflow(s.Clip), s.BorderWidth(0, 1, 1, 0), s.BorderColor(theme.Divider))
 var sheetTab = s.Of(theme.Ghost, theme.ButtonXS, s.NoShrink(true), s.Radius(theme.RadiusMD), s.TextColor(theme.Subtle), s.Checked(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)))
 
@@ -30,99 +50,155 @@ type selection struct {
 	active         bool
 }
 
+type preview struct {
+	sheet     *Sheet
+	err       error
+	retryable bool
+}
+
 func View(act state.Actions, opts Options) {
 	c := ui.Current()
 	scope := act.Scope()
-	current := ui.NewSignal[*Sheet](nil)
-	failure := ui.NewSignal("")
+	current := ui.NewSignal(preview{})
+	names := ui.NewSignalFunc([]string(nil), nil)
+	active := ui.NewSignal("")
 	var data []byte
-	var names []string
 	cancel := func() {}
 	ui.OnCleanup(func() { cancel() })
-	var load func(string, bool)
-	load = func(name string, download bool) {
+
+	load := func(name string) {
 		cancel()
-		failure.Set("")
-		current.Set(nil)
-		src := opts.Src()
+		active.Set(name)
+		download := name == ""
+		var src string
+		if download {
+			current.Set(preview{})
+			names.Set(nil)
+			src = ui.Untrack(opts.Src)
+			if strings.HasPrefix(src, "/") {
+				src = act.Hub().URL + src
+			}
+		}
 		nextData := data
 		var next *Sheet
 		var nextNames []string
+		retryable := false
 		cancel = scope.Do(func(ctx context.Context) error {
+			var err error
 			if download {
-				req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
+				nextData, err = fetch(ctx, act, src)
 				if err != nil {
+					retryable = err != errLarge
 					return err
 				}
-				resp, err := act.Hub().HTTP.Do(req)
-				if err != nil {
-					return fmt.Errorf("读取文件失败：%w", err)
-				}
-				defer resp.Body.Close()
-				if resp.StatusCode != http.StatusOK {
-					return fmt.Errorf("读取文件失败（HTTP %d）", resp.StatusCode)
-				}
-				size, _ := strconv.ParseInt(resp.Header.Get("Content-Length"), 10, 64)
-				if max(resp.ContentLength, size) > MaxFileBytes {
-					return errLarge
-				}
-				nextData, err = io.ReadAll(io.LimitReader(resp.Body, MaxFileBytes+1))
-				if err != nil {
-					return fmt.Errorf("读取文件失败：%w", err)
-				}
 			}
-			var err error
 			next, nextNames, err = Read(ctx, nextData, name)
 			return err
 		}, func(err error) {
 			if err != nil {
-				failure.Set(err.Error())
+				current.Set(preview{err: err, retryable: retryable})
 				return
 			}
-			data = nextData
-			names = nextNames
-			current.Set(next)
+			if download {
+				data = nextData
+				names.Set(nextNames)
+				active.Set(next.Name)
+			}
+			current.Set(preview{sheet: next})
 		})
 	}
-	ui.Watch(opts.Version, func(int, int) { load("", true) })
+	reload := func() { load("") }
+	ui.Watch(opts.Version, func(int, int) { reload() })
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Background(s.Palette.Background)).Children(func() {
-		ui.Row().Style(toolbar).Children(func() {
-			ui.Text(opts.Title).Style(s.SingleLine(true))
-			ui.Text(func() string {
-				sheet := current.Get()
-				if sheet == nil {
-					return ""
-				}
-				text := fmt.Sprintf("%d × %d", len(sheet.Rows), len(sheet.Widths))
-				if sheet.Truncated {
-					text += " · 只显示前 100,000 行"
-				}
-				return text
-			}).Style(s.TextColor(theme.Subtle))
-			ui.Box().Style(s.Grow(1))
-			ui.Button(opts.FallbackLabel).Style(theme.Outline, theme.ButtonXS).OnClick(opts.Fallback)
-		})
-		ui.DynamicOn(failure.Get, func(msg string) {
-			if msg != "" {
-				panes.Empty(nil, msg, opts.FallbackLabel, opts.Fallback)
+		ui.DynamicOn(current.Get, func(result preview) {
+			switch {
+			case result.err != nil:
+				showError(opts, result, reload)
+			case result.sheet == nil:
+				ui.Column().Style(stateBox).Children(func() {
+					icon.Of(icon.FileText, 24).Style(s.Opacity(0.5))
+					ui.Text("正在打开…").Style(stateText)
+				})
+			default:
+				toolbar(opts, result.sheet)
+				sheetView(c, result.sheet)
 			}
 		})
-		ui.DynamicOn(current.Get, func(sheet *Sheet) {
-			if sheet == nil {
-				ui.Show(func() bool { return failure.Get() == "" }, func() { ui.Text("正在打开…").Style(theme.TextSM, s.Padding(16)) })
-				return
-			}
-			sheetView(c, sheet)
+		ui.Show(func() bool { return len(names.Get()) > 0 }, func() {
 			ui.Row().Style(s.NoShrink(true), s.Padding(4), s.Gap(2), s.Overflow(s.ScrollX)).Role(ui.RoleTabList).Label("工作表").Children(func() {
-				for _, name := range names {
-					ui.Button(name).Style(sheetTab).Role(ui.RoleTab).Checked(name == sheet.Name).OnClick(func() { load(name, false) })
-				}
+				ui.For(names.Get, func(name string) string { return name }, func(name string) {
+					ui.Button(name).Style(sheetTab).Role(ui.RoleTab).Checked(func() bool { return name == active.Get() }).OnClick(func() { load(name) })
+				})
 			})
 		})
 	})
 }
 
+func fetch(ctx context.Context, act state.Actions, src string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
+	if err != nil {
+		return nil, fmt.Errorf("读取文件失败：%w", err)
+	}
+	resp, err := act.Hub().HTTP.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("读取文件失败：%w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("读取文件失败（HTTP %d）", resp.StatusCode)
+	}
+	if resp.ContentLength > MaxFileBytes {
+		return nil, errLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxFileBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("读取文件失败：%w", err)
+	}
+	return data, nil
+}
+
+func showError(opts Options, result preview, retry func()) {
+	msg := result.err.Error()
+	if !result.retryable {
+		ic := icon.FileQuestionMark
+		if result.err == errLegacy {
+			ic = icon.Lock
+		}
+		panes.Empty(ic, msg, opts.FallbackLabel, opts.Fallback)
+		return
+	}
+	ui.Column().Style(stateBox).Children(func() {
+		icon.Of(icon.FileQuestionMark, 24).Style(s.Opacity(0.6))
+		ui.Text(msg).Style(stateText)
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			ui.Button("重试").Style(theme.Outline, theme.ButtonXS).OnClick(retry)
+			ui.Button(opts.FallbackLabel).Style(theme.Outline, theme.ButtonXS).OnClick(opts.Fallback)
+		})
+	})
+}
+
+func toolbar(opts Options, sheet *Sheet) {
+	ui.Row().Style(toolbarStyle).Children(func() {
+		icon.Of(icon.FileText, 14).Style(s.NoShrink(true))
+		ui.Text(opts.Title).Style(toolbarTitle)
+		dimensions := fmt.Sprintf("%d × %d", len(sheet.Rows), len(sheet.Widths))
+		if sheet.Truncated {
+			dimensions += " · 只显示前 100,000 行"
+		}
+		ui.Text(dimensions).Style(s.SingleLine(true))
+		ui.ButtonBase().Style(toolButton, s.Margin(0, 0, 0, s.AutoMargin)).
+			Label(opts.FallbackLabel).Tooltip(opts.FallbackLabel).OnClick(opts.Fallback).Children(func() {
+			icon.Of(icon.ExternalLink, 13)
+			ui.Text(opts.FallbackLabel)
+		})
+	})
+}
+
 func sheetView(c *ui.Context, sheet *Sheet) {
+	if len(sheet.Rows) == 0 || len(sheet.Widths) == 0 {
+		panes.Empty(nil, "这张表是空的", "", nil)
+		return
+	}
 	sel := ui.NewSignal(selection{})
 	scrollX, scrollY := ui.NewScrollState(), ui.NewScrollState()
 	// Theme spacing sizes the row and its fixed number gutter.
@@ -262,9 +338,6 @@ func sheetView(c *ui.Context, sheet *Sheet) {
 				dragging := false
 				body.OnPointer(func(ev ui.PointerEvent) {
 					if ev.Button != 0 {
-						return
-					}
-					if len(sheet.Rows) == 0 || len(sheet.Widths) == 0 {
 						return
 					}
 					switch ev.Kind {
