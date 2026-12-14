@@ -13,6 +13,7 @@ require (
 	github.com/firede/limu v0.5.2
 	github.com/go-text/typesetting v0.3.5
 	github.com/klippa-app/go-pdfium v1.21.6
+	github.com/polestorm/gomathgo v0.0.0-20261202113617-650a163ea8d8
 	github.com/tetratelabs/wazero v1.12.0
 	golang.org/x/image v0.46.0
 	google.golang.org/protobuf v1.36.12

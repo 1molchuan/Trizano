@@ -1,11 +1,6 @@
 package markdown
 
 import (
-	"errors"
-	"html"
-	"regexp"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -16,27 +11,14 @@ import (
 	"github.com/1molchuan/trizano/native/app/theme"
 )
 
-// Math. MathJax typesets a formula's TeX into an SVG of its glyphs' paths,
-// which MyGo draws as it does an icon, in the color of the text, so that a
-// formula is typeset once, whatever the theme, the color or the size it is
-// shown in. Browsers use the page's MathJax, loaded as the first formula
-// asks for it (math_js.go); desktops a child process that loads it in a web
-// view it never shows (mermaid_other.go).
-//
-// A formula shows as its TeX until it is typeset, and again if MathJax says
-// it is wrong, as KaTeX shows what it cannot typeset on the web (rehype-katex
-// leaves its source in KaTeX's errorColor).
-
+// Desktop formulas are laid out synchronously in this process. Browsers load
+// the page's MathJax on demand and lay formulas out asynchronously. Until a
+// formula is ready, Markdown shows its TeX, and shows it in red when it fails.
 const (
-	// mathScale is a formula's size against the text around it: .katex is
-	// font-size 1.21em of KaTeX's fonts, which MathJax's glyphs match at 1.3
-	// (measured against the web's formulas in the parity bench).
+	// .katex is 1.21em. MathJax glyphs align at 1.3, and measured STIX widths
+	// match MathJax at the same scale.
 	mathScale = 1.3
-	// emUnits is the units of MathJax's SVG to the em: its view box is in
-	// thousandths of the font's size.
-	emUnits = 1000
-	// settleFor is how long a view waits after a formula it showed as TeX is
-	// typeset before it shows them: the formulas of a reply come together.
+	// settleFor groups formulas from one streamed reply into a single redraw.
 	settleFor = 120 * time.Millisecond
 	// kept is how many formulas stay typeset: a reply that streams a formula
 	// asks for each of its beginnings.
@@ -51,10 +33,31 @@ var errorColor = s.RGB(0xcc, 0, 0)
 // above the baseline and below it.
 type formula struct {
 	svg     *ui.SVG
+	runs    []mathRun
 	w, h, d float32
 }
 
-// setting is a formula being typeset, or typeset.
+type mathRun struct {
+	text        string
+	x, y, scale float32
+}
+
+// Painting the SVG first releases the font-atlas lock before fallback text is measured.
+func (f *formula) draw(p *ui.Painter, r ui.Rect, color s.Color) {
+	p.Icon(f.svg, r, color)
+	em := r.W / f.w
+	for _, run := range f.runs {
+		l := p.ShapeText(run.text, s.Of(s.Font(theme.Font), s.FontSize(em*run.scale/mathScale)), 0)
+		p.Text(l, r.X+run.x*em, r.Y+(f.h+run.y)*em-l.Lines[0].Baseline, color)
+	}
+}
+
+func (f *formula) display(k float32, color s.Color) {
+	ui.Box().Style(s.Width(f.w*k), s.Height((f.h+f.d)*k), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
+		f.draw(p, r, color)
+	})
+}
+
 type setting struct {
 	done chan struct{}
 	f    *formula
@@ -89,46 +92,10 @@ func lookup(tex string, display bool) *setting {
 			}
 			delete(formulas.m, old)
 		}
-		e = &setting{done: make(chan struct{})}
+		e = startMath(tex, display)
 		formulas.m[k] = e
-		go func() {
-			text, err := typeset(tex, display)
-			if err == nil {
-				e.f, err = parseFormula(text)
-			}
-			e.err = err
-			close(e.done)
-		}()
 	}
 	return e
-}
-
-var (
-	viewBox   = regexp.MustCompile(`viewBox="(-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)"`)
-	sizeAttrs = regexp.MustCompile(` (?:width|height|style)="[^"]*"`)
-	// mathError is what MathJax puts in the SVG of a formula it cannot read.
-	mathError = regexp.MustCompile(`data-mjx-error="([^"]*)"`)
-)
-
-// parseFormula reads the SVG MathJax typeset: its view box, whose origin is
-// the baseline of the formula, gives its box. Its own width and height are
-// in ex, which MyGo does not read.
-func parseFormula(text string) (*formula, error) {
-	if m := mathError.FindStringSubmatch(text); m != nil {
-		return nil, errors.New(html.UnescapeString(m[1]))
-	}
-	m := viewBox.FindStringSubmatch(text)
-	var v [4]float32
-	for i := range v {
-		f, _ := strconv.ParseFloat(m[i+1], 32)
-		v[i] = float32(f)
-	}
-	head, rest, _ := strings.Cut(text, ">")
-	svg, err := ui.ParseSVG([]byte(sizeAttrs.ReplaceAllString(head, "") + ">" + rest))
-	if err != nil {
-		return nil, err
-	}
-	return &formula{svg: svg, w: v[2] / emUnits, h: -v[1] / emUnits, d: (v[1] + v[3]) / emUnits}, nil
 }
 
 // mathState is what a view waits for: the formulas it showed as TeX, and
@@ -149,8 +116,26 @@ type failedKey struct {
 	size float32
 }
 
-// formula returns the formula of tex, ok false while it is being typeset:
-// the view is made anew once it is.
+// inlineMath makes the math within text an object of it, standing on the
+// baseline: the formula, or its TeX in the error's color where it failed,
+// none while it is typeset (Options.InlineMath).
+func (v *view) inlineMath(tex string, size float32) (markdown.InlineObject, bool) {
+	e, ok := v.formula(tex, false)
+	switch {
+	case !ok:
+		return markdown.InlineObject{}, false
+	case e.err != nil:
+		return v.failedMath(tex, size), true
+	}
+	f, k := e.f, size*mathScale
+	return markdown.InlineObject{
+		Width: f.w * k, Height: f.h * k, Depth: f.d * k,
+		Draw: func(p *ui.Painter, r ui.Rect) { f.draw(p, r, themeText(v.o)) },
+	}, true
+}
+
+// formula returns a typeset formula, waiting for it on the next redraw when
+// the browser's asynchronous MathJax has not finished yet.
 func (v *view) formula(tex string, display bool) (*setting, bool) {
 	e := lookup(tex, display)
 	select {
@@ -168,8 +153,6 @@ func (v *view) formula(tex string, display bool) (*setting, bool) {
 	return e, false
 }
 
-// settled is a formula the view waited for being typeset: the view shows it
-// after the others that come with it.
 func (v *view) settled(e *setting) {
 	delete(v.math.waiting, e)
 	if v.math.gone || v.math.pending {
@@ -180,24 +163,6 @@ func (v *view) settled(e *setting) {
 		v.math.pending = false
 		v.math.epoch.Update(func(n int) int { return n + 1 })
 	})
-}
-
-// inlineMath makes the math within text an object of it, standing on the
-// baseline: the formula, or its TeX in the error's color where it failed,
-// none while it is typeset (Options.InlineMath).
-func (v *view) inlineMath(tex string, size float32) (markdown.InlineObject, bool) {
-	e, ok := v.formula(tex, false)
-	switch {
-	case !ok:
-		return markdown.InlineObject{}, false
-	case e.err != nil:
-		return v.failedMath(tex, size), true
-	}
-	f, k := e.f, size*mathScale
-	return markdown.InlineObject{
-		Width: f.w * k, Height: f.h * k, Depth: f.d * k,
-		Draw: func(p *ui.Painter, r ui.Rect) { p.Icon(f.svg, r, themeText(v.o)) },
-	}, true
 }
 
 // failedMath is the TeX of a formula that failed, as text of the error's
@@ -237,7 +202,7 @@ func (v *view) mathDisplay(tex string) {
 				ui.Text(tex).Style(s.Font(theme.Font), s.FontSize(v.size), s.TextColor(errorColor), s.NoWrap(true))
 			default:
 				f, k := e.f, v.size*mathScale
-				ui.Icon(f.svg).Style(s.Width(f.w*k), s.Height((f.h+f.d)*k), s.NoShrink(true), s.TextColor(themeText(v.o)))
+				f.display(k, themeText(v.o))
 			}
 		})
 	})

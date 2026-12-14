@@ -5,24 +5,16 @@ package desktop
 import (
 	"os"
 
-	"github.com/1molchuan/trizano/native/app/markdown"
 	"github.com/1molchuan/trizano/native/app/pdf"
 )
 
-// Subcommand runs the subcommand the program's own is (formula typesetting or
-// PDF rendering), and reports whether one was named. A desktop program calls
-// it first, before it makes anything of its own.
+// Subcommand runs the subcommand the program's own is, the one that renders
+// PDF pages, and reports whether it was named. A desktop program calls it
+// first, before it makes anything of its own.
 func Subcommand() bool {
-	if len(os.Args) < 2 {
+	if len(os.Args) < 2 || os.Args[1] != pdf.WorkerSubcommand {
 		return false
 	}
-	switch os.Args[1] {
-	case markdown.MathSubcommand:
-		serveMath()
-		return true
-	case pdf.WorkerSubcommand:
-		servePDF()
-		return true
-	}
-	return false
+	servePDF()
+	return true
 }

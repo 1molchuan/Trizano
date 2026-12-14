@@ -23,7 +23,8 @@ desktop-go/                       独立 Go 模块，replace 引用 ../server �
   internal/desktop/               standalone 与 forward 的接口定义
   scripts/                        build.sh（出包）、stage-resources.sh（各平台节点程序）、nsis/（安装脚本补丁）
 native/                           界面与连接层（见 CLAUDE.md 的“native/ 模块”）
-  desktop/                        桌面程序共用的窗口入口、弹出的终端窗口、托盘数据、通知点击解析、子进程（公式排版与 PDF 渲染）；浏览器版不含
+  desktop/                        桌面程序共用的窗口入口、弹出的终端窗口、托盘数据、通知点击解析、PDF 渲染子进程；浏览器版不含
+  app/markdown/                   桌面端用 gomathgo 在进程内同步排版公式，浏览器版用 MathJax
   app/shell/                      界面向外壳要东西的接口（已存的 hub、本机端点、更新、开终端窗口、未保存状态）；外壳实现它，浏览器里没有
 ```
 
@@ -37,7 +38,7 @@ native/                           界面与连接层（见 CLAUDE.md 的“nativ
 | Windows | Windows 10 或更高，x64；不再需要 WebView2 才能出界面 |
 | Linux | GTK 4.14 或更高（Debian 13、Ubuntu 24.04 起），x64；托盘走 D-Bus 的 StatusNotifierItem，不再依赖 `libayatana-appindicator3-1`；更老的发行版装不上 deb/rpm（包管理器按依赖拒绝，不会装坏） |
 
-WebKitGTK 6.0 仍在 deb/rpm 的依赖里，因为公式排版、Word 文档预览、网页预览这几处要用系统 WebView（PDF 预览已改为原生 PDFium WASM 子进程渲染）；它们只在用到时才起，缺了只影响这几处。GNOME 没装 AppIndicator 扩展时没有托盘图标，这时关窗口仍然只隐藏，再次启动程序（单实例的二次启动）把它唤回来。
+WebKitGTK 6.0 仍在 deb/rpm 的依赖里，因为 Word 文档预览、网页预览这几处要用系统 WebView（公式已改为进程内排版，PDF 预览已改为原生 PDFium WASM 子进程渲染）；它们只在用到时才起，缺了只影响这几处。GNOME 没装 AppIndicator 扩展时没有托盘图标，这时关窗口仍然只隐藏，再次启动程序（单实例的二次启动）把它唤回来。
 
 ## 4. 数据与升级
 
@@ -78,7 +79,7 @@ make desktop-go                                   # 本机平台
 make desktop-go DESKTOP_PLATFORM=linux/amd64,windows/amd64
 ```
 
-`make desktop-go` 先跑 `make native-web`（旧网页加原生浏览器版，放进 `server/hub/webui/dist`，进程内的 hub 用 `-tags embedweb` 内嵌它们），再调 `desktop-go/scripts/build.sh`：放好 mermaid 和 Word 页的第三方文件（`native/web/prepare-embeds.sh`，来自 `web/node_modules`，缺了会出空白页，所以构建前必须就位）、组装六个平台的 `trizano-h3`（`stage-resources.sh`）、调 `mygo build`（版本 `v1.0.0-beta.10`，`go run` 取；beta.10 写出的 `install.sh` 在 GTK 低于 4.14 的系统上拒绝安装并说明原因）。Windows 安装包经 `scripts/nsis/makensis` 补丁后编译，补丁的匹配次数和 MyGo 写出的不一致时构建直接失败。
+`make desktop-go` 先跑 `make native-web`（旧网页加原生浏览器版，放进 `server/hub/webui/dist`，进程内的 hub 用 `-tags embedweb` 内嵌它们），再调 `desktop-go/scripts/build.sh`：放好 Word 页的第三方文件（`native/web/prepare-embeds.sh`，来自 `web/node_modules`，缺了会出空白页，所以构建前必须就位）、组装六个平台的 `trizano-h3`（`stage-resources.sh`）、调 `mygo build`（版本 `v1.0.0-beta.10`，`go run` 取；beta.10 写出的 `install.sh` 在 GTK 低于 4.14 的系统上拒绝安装并说明原因）。Windows 安装包经 `scripts/nsis/makensis` 补丁后编译，补丁的匹配次数和 MyGo 写出的不一致时构建直接失败。
 
 `mygo.json` 的字段在 1.0 里没有改名；相对旧版改了两处：`macos.minimumSystemVersion` 为 `13.0`，Linux 的 `depends` 去掉了 `libayatana-appindicator3-1`（GTK 和 WebKitGTK 的依赖由 MyGo 自己写进包里）。`NSAllowsLocalNetworking` 保留：预览转发的 WebView 要访问 `http://127.0.0.1:<端口>`。
 
@@ -100,7 +101,7 @@ CI 是 `.github/workflows/desktop-go.yml`（main 上改到 `desktop-go/**` 或 `
 - 自绘标题栏的拖动、双击最大化、系统按钮让位（macOS 红绿灯、Windows 右上角三键、Linux 按钮）。
 - 更新：从 v0.13 覆盖安装、自动更新到新版、有任务时的三选一。
 - 多入口断一个再连；新窗口里的终端；退出前未保存改动的确认框。
-- Windows 与 macOS 上的公式排版子进程、PDF 原生渲染子进程（含慢链路按需加载）、Word 预览、端口转发预览。
+- Windows 与 macOS 上的 mermaid 出图、PDF 原生渲染子进程（含慢链路按需加载）、Word 预览、端口转发预览。
 - 中文输入法在启动页地址框和配对码框里的候选框位置。
 - 带补丁的 MyGo 在真机上的表现：Windows 上 CPU 绘制只送变化的部分后画面是否完整、空闲放掉画面后第一次重画有没有卡顿、显卡绘制藏起再打开是否正常；macOS 上画面缓冲是否真的少了一两张（`footprint -p <pid>` 看 IOSurface）、有没有掉帧。
 
