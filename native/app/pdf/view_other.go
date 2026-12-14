@@ -58,6 +58,8 @@ const (
 )
 
 var (
+	// toolbarStyle and toolButton are mirrored in native/app/docx/view_other.go
+	// so PDF and Word previews share the same compact top bar; keep them in sync.
 	toolbarStyle = s.Of(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.NoShrink(true),
 		s.Padding(4, 8), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),

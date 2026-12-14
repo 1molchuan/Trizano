@@ -38,7 +38,7 @@ native/                           界面与连接层（见 CLAUDE.md 的“nativ
 | Windows | Windows 10 或更高，x64；不再需要 WebView2 才能出界面 |
 | Linux | GTK 4.14 或更高（Debian 13、Ubuntu 24.04 起），x64；托盘走 D-Bus 的 StatusNotifierItem，不再依赖 `libayatana-appindicator3-1`；更老的发行版装不上 deb/rpm（包管理器按依赖拒绝，不会装坏） |
 
-WebKitGTK 6.0 仍在 deb/rpm 的依赖里，因为 Word 文档预览、网页预览这几处要用系统 WebView（公式已改为进程内排版，PDF 预览已改为原生 PDFium WASM 子进程渲染）；它们只在用到时才起，缺了只影响这几处。GNOME 没装 AppIndicator 扩展时没有托盘图标，这时关窗口仍然只隐藏，再次启动程序（单实例的二次启动）把它唤回来。
+WebKitGTK 6.0 仍在 deb/rpm 的依赖里，因为网页预览这一处要用系统 WebView（公式已改为进程内排版，PDF 预览已改为原生 PDFium WASM 子进程渲染，Word 预览已改为纯 Go 原生流式渲染）；它只在用到时才起，缺了只影响这一处。GNOME 没装 AppIndicator 扩展时没有托盘图标，这时关窗口仍然只隐藏，再次启动程序（单实例的二次启动）把它唤回来。
 
 ## 4. 数据与升级
 
@@ -101,7 +101,7 @@ CI 是 `.github/workflows/desktop-go.yml`（main 上改到 `desktop-go/**` 或 `
 - 自绘标题栏的拖动、双击最大化、系统按钮让位（macOS 红绿灯、Windows 右上角三键、Linux 按钮）。
 - 更新：从 v0.13 覆盖安装、自动更新到新版、有任务时的三选一。
 - 多入口断一个再连；新窗口里的终端；退出前未保存改动的确认框。
-- Windows 与 macOS 上的 mermaid 出图、PDF 原生渲染子进程（含慢链路按需加载）、Word 预览、端口转发预览。
+- Windows 与 macOS 上的 mermaid 出图、PDF 原生渲染子进程（含慢链路按需加载）、Word 原生预览、端口转发预览。
 - 中文输入法在启动页地址框和配对码框里的候选框位置。
 - 带补丁的 MyGo 在真机上的表现：Windows 上 CPU 绘制只送变化的部分后画面是否完整、空闲放掉画面后第一次重画有没有卡顿、显卡绘制藏起再打开是否正常；macOS 上画面缓冲是否真的少了一两张（`footprint -p <pid>` 看 IOSurface）、有没有掉帧。
 
