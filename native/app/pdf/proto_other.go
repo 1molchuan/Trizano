@@ -93,9 +93,6 @@ type Frame struct {
 
 // WriteFrame writes a single framed message to w.
 func WriteFrame(w io.Writer, f Frame) error {
-	if len(f.Payload) > MaxFrameBytes {
-		return fmt.Errorf("frame payload too large: %d", len(f.Payload))
-	}
 	var hdr [9]byte
 	binary.BigEndian.PutUint32(hdr[0:4], uint32(len(f.Payload)))
 	hdr[4] = f.Kind

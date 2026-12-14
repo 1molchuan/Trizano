@@ -26,27 +26,6 @@ const (
 	smallFileLimit = 2 << 20
 )
 
-// BytesSource serves an in-memory PDF slice as a ReadSource.
-type BytesSource struct {
-	data []byte
-}
-
-// NewBytesSource wraps data as a ReadSource.
-func NewBytesSource(data []byte) *BytesSource { return &BytesSource{data: data} }
-
-func (b *BytesSource) Size() int64 { return int64(len(b.data)) }
-
-func (b *BytesSource) ReadAt(_ context.Context, offset int64, length int) ([]byte, error) {
-	if offset < 0 || length < 0 {
-		return nil, fmt.Errorf("无效的读取范围：%d+%d", offset, length)
-	}
-	if offset >= int64(len(b.data)) || length == 0 {
-		return nil, nil
-	}
-	end := min(offset+int64(length), int64(len(b.data)))
-	return b.data[offset:end], nil
-}
-
 type cachedBlock struct {
 	idx  int64
 	data []byte
@@ -160,9 +139,6 @@ func (r *RangeSource) BytesRead() int64 { return r.bytesRead.Load() }
 func (r *RangeSource) Requests() int64 { return r.requests.Load() }
 
 func (r *RangeSource) ReadAt(ctx context.Context, offset int64, length int) ([]byte, error) {
-	if offset < 0 || length < 0 {
-		return nil, fmt.Errorf("无效的读取范围：%d+%d", offset, length)
-	}
 	if offset >= r.size || length == 0 {
 		return nil, nil
 	}

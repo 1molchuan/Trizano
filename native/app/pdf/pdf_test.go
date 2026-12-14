@@ -55,6 +55,18 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+type bytesSource struct{ data []byte }
+
+func (b *bytesSource) Size() int64 { return int64(len(b.data)) }
+
+func (b *bytesSource) ReadAt(_ context.Context, offset int64, length int) ([]byte, error) {
+	if offset >= int64(len(b.data)) || length == 0 {
+		return nil, nil
+	}
+	end := min(offset+int64(length), int64(len(b.data)))
+	return b.data[offset:end], nil
+}
+
 func hasNonWhitePixels(img *image.RGBA) bool {
 	b := img.Bounds()
 	for y := b.Min.Y; y < b.Max.Y; y++ {
@@ -74,7 +86,7 @@ func TestWorkerProtocol(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	doc, err := pdf.Open(ctx, pdf.NewBytesSource(fixture.SamplePDF()))
+	doc, err := pdf.Open(ctx, &bytesSource{fixture.SamplePDF()})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -467,7 +479,7 @@ func TestWorkerIdleExitAndRestart(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	doc1, err := pdf.Open(ctx, pdf.NewBytesSource(fixture.SamplePDF()))
+	doc1, err := pdf.Open(ctx, &bytesSource{fixture.SamplePDF()})
 	if err != nil {
 		t.Fatalf("first Open: %v", err)
 	}
@@ -488,7 +500,7 @@ func TestWorkerIdleExitAndRestart(t *testing.T) {
 		t.Fatalf("worker still alive (pid %d) after idle timeout", pid)
 	}
 
-	doc2, err := pdf.Open(ctx, pdf.NewBytesSource(fixture.SamplePDF()))
+	doc2, err := pdf.Open(ctx, &bytesSource{fixture.SamplePDF()})
 	if err != nil {
 		t.Fatalf("second Open after idle exit: %v", err)
 	}

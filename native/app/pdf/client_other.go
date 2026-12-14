@@ -83,20 +83,11 @@ func init() {
 	mgr.docs = map[uint32]*Doc{}
 }
 
-// cacheBaseDir returns the base directory for wazero's compilation cache, under
-// the application data directory when configured.
 func cacheBaseDir() string {
 	if CacheDir != "" {
 		return CacheDir
 	}
-	if store.Path != "" {
-		return filepath.Join(filepath.Dir(store.Path), "pdfium-cache")
-	}
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return filepath.Join(os.TempDir(), "top.onemolchuan.code.native", "pdfium-cache")
-	}
-	return filepath.Join(dir, "top.onemolchuan.code.native", "pdfium-cache")
+	return filepath.Join(filepath.Dir(store.Path), "pdfium-cache")
 }
 
 // WorkerPID returns the running pdf-worker PID, or 0 if no worker is active.

@@ -318,7 +318,7 @@ func (v *viewer) open(keepPage int) {
 		v.phase.Set(phaseReady)
 		if target > 0 {
 			v.c.Post(func() {
-				if v.list != nil && !v.closed && gen == v.docGen {
+				if !v.closed && gen == v.docGen {
 					v.list.ScrollTo(target, s.Start)
 				}
 			})
@@ -452,7 +452,7 @@ func (v *viewer) pumpRender() {
 			return
 		}
 		pages := v.pages.Peek()
-		if idx < len(pages) && actualSize != pages[idx].size.Peek() {
+		if actualSize != pages[idx].size.Peek() {
 			pages[idx].size.Set(actualSize)
 			if actualSize.Width > v.maxPtW.Peek() {
 				v.maxPtW.Set(actualSize.Width)
@@ -473,9 +473,6 @@ func (v *viewer) pumpRender() {
 
 func (v *viewer) storeBitmap(idx int, img *image.RGBA, gen int) {
 	pages := v.pages.Peek()
-	if idx < 0 || idx >= len(pages) {
-		return
-	}
 	bm := ui.NewBitmap(img)
 	size := int64(len(img.Pix))
 	if prev, ok := v.cache[idx]; ok {
@@ -563,9 +560,7 @@ func (v *viewer) submitPage() {
 	}
 	n = max(1, min(n, len(pages)))
 	v.curPage.Set(n)
-	if v.list != nil {
-		v.list.ScrollTo(n-1, s.Start)
-	}
+	v.list.ScrollTo(n-1, s.Start)
 	v.onVisible(n-1, min(len(pages), n))
 }
 

@@ -49,23 +49,17 @@ func WasmHash() string {
 // prepareCacheDir creates <baseDir>/<wasmHash> and removes stale hash
 // directories left by earlier versions of pdfium.wasm.
 func prepareCacheDir(baseDir string) (string, error) {
-	if baseDir == "" {
-		dir, err := os.UserCacheDir()
-		if err != nil {
-			dir = os.TempDir()
-		}
-		baseDir = filepath.Join(dir, "top.onemolchuan.code.native", "pdfium-cache")
-	}
 	if err := os.MkdirAll(baseDir, 0o755); err != nil {
 		return "", err
 	}
 	hash := WasmHash()
 	entries, err := os.ReadDir(baseDir)
-	if err == nil {
-		for _, e := range entries {
-			if e.Name() != hash {
-				_ = os.RemoveAll(filepath.Join(baseDir, e.Name()))
-			}
+	if err != nil {
+		return "", err
+	}
+	for _, e := range entries {
+		if e.Name() != hash {
+			_ = os.RemoveAll(filepath.Join(baseDir, e.Name()))
 		}
 	}
 	dir := filepath.Join(baseDir, hash)
@@ -311,26 +305,12 @@ func (s *server) handle(f pdf.Frame) {
 		s.handleRender(f)
 	case pdf.MsgClose:
 		s.handleClose(f)
-	default:
-		s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("未知的请求类型：%d", f.Kind))
 	}
 }
 
 func (s *server) handleOpen(f pdf.Frame) {
-	if len(f.Payload) != 12 {
-		s.writeError(f.ReqID, pdf.ErrCodeGeneral, "无效的打开请求")
-		return
-	}
 	docID := binary.BigEndian.Uint32(f.Payload[0:4])
 	size := int64(binary.BigEndian.Uint64(f.Payload[4:12]))
-	if size <= 0 {
-		s.writeError(f.ReqID, pdf.ErrCodeGeneral, "文件为空")
-		return
-	}
-	if old, ok := s.docs[docID]; ok {
-		_, _ = s.inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: old.ref})
-		delete(s.docs, docID)
-	}
 	rr := &remoteReader{srv: s, docID: docID, size: size}
 	res, err := s.inst.OpenDocument(&requests.OpenDocument{
 		FileReader:     rr,
@@ -370,22 +350,10 @@ func translateOpenError(err error) string {
 }
 
 func (s *server) handlePageSizes(f pdf.Frame) {
-	if len(f.Payload) != 12 {
-		s.writeError(f.ReqID, pdf.ErrCodeGeneral, "无效的页面尺寸请求")
-		return
-	}
 	docID := binary.BigEndian.Uint32(f.Payload[0:4])
 	start := int(binary.BigEndian.Uint32(f.Payload[4:8]))
 	count := int(binary.BigEndian.Uint32(f.Payload[8:12]))
 	d := s.docs[docID]
-	if d == nil {
-		s.writeError(f.ReqID, pdf.ErrCodeGeneral, "文档未打开")
-		return
-	}
-	if start < 0 || start > d.pages {
-		s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("页码越界：%d", start))
-		return
-	}
 	if count == 0 || start+count > d.pages {
 		count = d.pages - start
 	}
@@ -409,23 +377,11 @@ func (s *server) handlePageSizes(f pdf.Frame) {
 }
 
 func (s *server) handleRender(f pdf.Frame) {
-	if len(f.Payload) != 16 {
-		s.writeError(f.ReqID, pdf.ErrCodeGeneral, "无效的渲染请求")
-		return
-	}
 	docID := binary.BigEndian.Uint32(f.Payload[0:4])
 	pageIndex := int(binary.BigEndian.Uint32(f.Payload[4:8]))
 	width := int(binary.BigEndian.Uint32(f.Payload[8:12]))
 	height := int(binary.BigEndian.Uint32(f.Payload[12:16]))
-	if width < 1 || height < 1 || width > pdf.MaxRenderSide || height > pdf.MaxRenderSide {
-		s.writeError(f.ReqID, pdf.ErrCodeGeneral, fmt.Sprintf("无效的渲染尺寸：%dx%d", width, height))
-		return
-	}
 	d := s.docs[docID]
-	if d == nil {
-		s.writeError(f.ReqID, pdf.ErrCodeGeneral, "文档未打开")
-		return
-	}
 	r, err := s.inst.RenderPageInPixels(&requests.RenderPageInPixels{
 		Width:       width,
 		Height:      height,
@@ -454,10 +410,6 @@ func (s *server) handleRender(f pdf.Frame) {
 }
 
 func (s *server) handleClose(f pdf.Frame) {
-	if len(f.Payload) != 4 {
-		s.writeError(f.ReqID, pdf.ErrCodeGeneral, "无效的关闭请求")
-		return
-	}
 	docID := binary.BigEndian.Uint32(f.Payload[0:4])
 	if d, ok := s.docs[docID]; ok {
 		_, _ = s.inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: d.ref})
