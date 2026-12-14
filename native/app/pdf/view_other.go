@@ -16,7 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/1molchuan/trizano/native/app/icon"
-	"github.com/1molchuan/trizano/native/app/panes"
+	"github.com/1molchuan/trizano/native/app/keys"
 	"github.com/1molchuan/trizano/native/app/theme"
 	"github.com/1molchuan/trizano/native/state"
 )
@@ -40,6 +40,9 @@ const (
 // Visible pages are never evicted even when they exceed it on their own.
 var maxBitmapBytes int64 = 32 << 20
 
+// maxMetaBytes caps cached per-page text and link metadata outside the viewport.
+var maxMetaBytes int64 = 8 << 20
+
 // onPageRendered is set by tests to count completed page renders.
 var onPageRendered func(pageIndex int)
 
@@ -48,20 +51,22 @@ var zoomSteps = []float64{0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0}
 const (
 	phaseOpening uint8 = iota
 	phaseReady
+	phasePassword
 	phaseError
 )
 
 var (
 	toolbarStyle = s.Of(
-		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true),
-		s.Padding(4, 12), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.NoShrink(true),
+		s.Padding(4, 8), s.BorderWidth(0, 0, 1, 0), s.BorderColor(theme.Divider),
 		s.Background(theme.Sidebar.Alpha(0.5)), theme.TextXS, s.TextColor(s.Palette.TextMuted),
+		s.Overflow(s.Clip),
 	)
 	tnum       = s.FontFeatures("tnum")
 	toolButton = s.Of(
-		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(4), s.Height(24),
-		s.Padding(0, 6), s.Radius(theme.RadiusSM), s.TextColor(s.Palette.TextMuted),
-		s.Cursor(s.CursorPointer),
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(3), s.Height(24),
+		s.Padding(0, 5), s.Radius(theme.RadiusSM), s.TextColor(s.Palette.TextMuted),
+		s.Cursor(s.CursorPointer), s.NoShrink(true),
 		s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
 		s.Disabled(s.Opacity(0.45), s.Cursor(s.CursorDefault)),
 	)
@@ -69,24 +74,44 @@ var (
 		toolButton, s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text),
 	)
 	pagePill = s.Of(
-		s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24), s.Padding(0, 8),
+		s.Direction(s.Horizontal), s.Align(s.Center), s.Height(24), s.Padding(0, 6),
 		s.Radius(theme.RadiusSM), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(s.Palette.Background), s.TextColor(s.Palette.Text),
-		s.Cursor(s.CursorPointer),
+		s.Cursor(s.CursorPointer), s.NoShrink(true),
 		s.Hover(s.BorderColor(s.Palette.BorderStrong)),
 	)
 	pageField = s.Of(
-		s.Width(48), s.Height(24), s.MinHeight(0), s.Padding(0, 6),
+		s.Width(44), s.Height(24), s.MinHeight(0), s.Padding(0, 5),
 		s.Radius(theme.RadiusSM), s.BorderWidth(1), s.BorderColor(s.Palette.Focus),
 		s.Background(s.Palette.Background), theme.TextXS, s.TextAlign(s.End), tnum,
 	)
-	zoomLabel = s.Of(s.Width(44), s.TextAlign(s.Center), tnum)
-	canvasBox = s.Of(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Background(theme.Sidebar))
+	zoomLabel = s.Of(s.Width(36), s.TextAlign(s.Center), s.NoShrink(true), tnum)
+	canvasBox = s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Height(s.Fill), s.Background(theme.Sidebar))
 	pageRow   = s.Of(s.Width(s.Fill), s.Padding(pageGap/2, pageMarginH))
 	pageBox   = s.Of(s.BorderWidth(1), s.BorderColor(s.Palette.Border), theme.ShadowCard, s.Overflow(s.Clip))
 	stateBox  = s.Of(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(12), s.Padding(24), theme.TextSM, s.TextColor(s.Palette.TextMuted))
 	stateText = s.TextAlign(s.Center)
 	paperBg   = s.Hex("#ffffff")
+
+	passCard = s.Of(
+		s.Width(320), s.Padding(20), s.Gap(12), s.Align(s.Center),
+		s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(theme.Divider),
+		s.Background(theme.Card), theme.ShadowPanelSM,
+	)
+	passInput = s.Of(
+		s.Width(s.Fill), s.Height(30), s.MinHeight(0), s.Padding(0, 10),
+		s.Radius(theme.RadiusSM), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Background(s.Palette.Background), theme.TextSM, s.TextColor(s.Palette.Text),
+		s.Focused(s.BorderColor(s.Palette.Focus)),
+	)
+	passErrText = s.Of(theme.TextXS, s.TextColor(theme.DestructiveForeground))
+	urlPill     = s.Of(
+		s.Position(s.Absolute), s.Bottom(8), s.Left(8), s.MaxWidth(480),
+		s.Padding(3, 8), s.Radius(theme.RadiusSM),
+		s.BorderWidth(1), s.BorderColor(theme.Divider),
+		s.Background(theme.Popover.Alpha(0.94)), theme.TextXS,
+		s.TextColor(s.Palette.TextMuted), s.MaxLines(1), theme.ShadowPanelSM,
+	)
 )
 
 type pageItem struct {
@@ -94,6 +119,7 @@ type pageItem struct {
 	index  int
 	size   *ui.Signal[PageSize]
 	bitmap *ui.Signal[*ui.Bitmap]
+	el     ui.Element
 }
 
 type cachedPage struct {
@@ -102,15 +128,34 @@ type cachedPage struct {
 	gen   int
 }
 
+type cachedMeta struct {
+	text  *PageText
+	links []PageLink
+	bytes int64
+}
+
+type textPos struct {
+	page int
+	char int
+}
+
+type docSearchHit struct {
+	page  int
+	start int
+	count int
+	rects []NormRect
+}
+
 type viewer struct {
 	c    *ui.Context
 	act  state.Actions
 	rpc  state.Scope
 	opts Options
 
-	phase       *ui.Signal[uint8]
-	errMsg      *ui.Signal[string]
-	errPassword *ui.Signal[bool]
+	phase     *ui.Signal[uint8]
+	errMsg    *ui.Signal[string]
+	passDraft *ui.Signal[string]
+	passErr   *ui.Signal[string]
 
 	pages       *ui.Signal[[]*pageItem]
 	curPage     *ui.Signal[int]
@@ -124,6 +169,44 @@ type viewer struct {
 	maxPtW        *ui.Signal[float64]
 	effectiveZoom *ui.Memo[float64]
 
+	// Bookmarks / TOC state.
+	hasBookmarks *ui.Signal[bool]
+	tocOpen      *ui.Signal[bool]
+	tocLoading   *ui.Signal[bool]
+	tocLoaded    bool
+	tocErr       *ui.Signal[string]
+	tocRoots     *ui.Signal[[]*tocNode]
+	tocExpanded  *ui.Signal[int] // version bump when expand/collapse changes
+
+	// Search state.
+	searchOpen    *ui.Signal[bool]
+	searchQuery   *ui.Signal[string]
+	searchCase    *ui.Signal[bool]
+	searchStatus  *ui.Signal[string]
+	searchErr     *ui.Signal[string]
+	searchCount   *ui.Signal[int]
+	searchActive  int
+	searchHits    []docSearchHit
+	searchByPage  map[int][]int // page -> indices into searchHits
+	searchPending []int
+	searchGen     int
+	searchBusy    bool
+	cancelSearch  func()
+	searchInput   ui.Element
+
+	// Selection & pointer interaction state.
+	selAnchor        textPos
+	selFocus         textPos
+	hasSel           bool
+	dragging         bool
+	dragMoved        bool
+	keepSelOnRelease bool
+	pressPt          ui.Point
+	pressLink        *PageLink
+	hoverCur         *ui.Signal[s.CursorShape]
+	hoverURL         *ui.Signal[string]
+
+	rootEl       ui.Element
 	list         *ui.ListElement[*pageItem, uint64]
 	displayScale float32
 
@@ -135,14 +218,19 @@ type viewer struct {
 	visLast      int
 	cache        map[int]*cachedPage
 	cacheBytes   int64
+	metaCache    map[int]*cachedMeta
+	metaLoading  map[int]bool
+	metaBytes    int64
 	workerBusy   bool
 	closed       bool
 	cancelOpen   func()
 	cancelRender func()
+	cancelTOC    func()
 	stopDebounce func()
 }
 
-// View mounts the native PDF viewer with virtualized pages and on-demand rendering.
+// View mounts the native PDF viewer with virtualized pages, text selection,
+// search, table of contents, links, password prompt, and keyboard shortcuts.
 func View(act state.Actions, opts Options) {
 	c := ui.Current()
 	v := &viewer{
@@ -152,7 +240,8 @@ func View(act state.Actions, opts Options) {
 		opts:         opts,
 		phase:        ui.NewSignal(phaseOpening),
 		errMsg:       ui.NewSignal(""),
-		errPassword:  ui.NewSignal(false),
+		passDraft:    ui.NewSignal(""),
+		passErr:      ui.NewSignal(""),
 		pages:        ui.NewSignalFunc([]*pageItem(nil), nil),
 		curPage:      ui.NewSignal(1),
 		editingPage:  ui.NewSignal(false),
@@ -162,11 +251,31 @@ func View(act state.Actions, opts Options) {
 		manualZoom:   ui.NewSignal(1.0),
 		viewWidth:    ui.NewSignal[float32](600),
 		maxPtW:       ui.NewSignal[float64](0),
+		hasBookmarks: ui.NewSignal(false),
+		tocOpen:      ui.NewSignal(false),
+		tocLoading:   ui.NewSignal(false),
+		tocErr:       ui.NewSignal(""),
+		tocRoots:     ui.NewSignalFunc([]*tocNode(nil), nil),
+		tocExpanded:  ui.NewSignal(0),
+		searchOpen:   ui.NewSignal(false),
+		searchQuery:  ui.NewSignal(""),
+		searchCase:   ui.NewSignal(false),
+		searchStatus: ui.NewSignal(""),
+		searchErr:    ui.NewSignal(""),
+		searchCount:  ui.NewSignal(0),
+		searchActive: -1,
+		searchByPage: map[int][]int{},
+		hoverCur:     ui.NewSignal(s.CursorDefault),
+		hoverURL:     ui.NewSignal(""),
 		displayScale: 1,
 		visLast:      1,
 		cache:        map[int]*cachedPage{},
+		metaCache:    map[int]*cachedMeta{},
+		metaLoading:  map[int]bool{},
 		cancelOpen:   func() {},
 		cancelRender: func() {},
+		cancelSearch: func() {},
+		cancelTOC:    func() {},
 		stopDebounce: func() {},
 	}
 	v.effectiveZoom = ui.NewMemo(func() float64 {
@@ -183,6 +292,22 @@ func View(act state.Actions, opts Options) {
 
 	ui.OnCleanup(v.cleanup)
 
+	// Register customizable PDF shortcuts with the window keymap.
+	keys.Handle(keys.PDFFind, v.openSearch)
+	keys.Handle(keys.PDFPageDown, func() { v.stepPage(1) })
+	keys.Handle(keys.PDFPageUp, func() { v.stepPage(-1) })
+	keys.Handle(keys.PDFScrollDown, func() { v.scrollViewport(0.85) })
+	keys.Handle(keys.PDFScrollUp, func() { v.scrollViewport(-0.85) })
+	keys.Handle(keys.PDFHome, func() { v.jumpToPage(0) })
+	keys.Handle(keys.PDFEnd, func() {
+		if n := len(v.pages.Peek()); n > 0 {
+			v.jumpToPage(n - 1)
+		}
+	})
+	keys.Handle(keys.PDFZoomIn, v.zoomIn)
+	keys.Handle(keys.PDFZoomOut, v.zoomOut)
+	keys.Handle(keys.PDFZoomFit, v.setFitWidth)
+
 	// Open initially and reload whenever the file version changes, keeping the
 	// current page as closely as possible.
 	ui.Watch(opts.Version, func(ver, prev int) {
@@ -190,7 +315,9 @@ func View(act state.Actions, opts Options) {
 		if v.phase.Peek() == phaseReady {
 			keepPage = max(0, v.curPage.Peek()-1)
 		}
-		v.open(keepPage)
+		v.passDraft.Set("")
+		v.passErr.Set("")
+		v.open(keepPage, "")
 	})
 
 	// Debounce zoom and width changes so old bitmaps stretch immediately and
@@ -209,6 +336,18 @@ func View(act state.Actions, opts Options) {
 		}
 	})
 
+	ui.Watch(v.searchQuery.Get, func(q, prev string) {
+		if v.searchOpen.Peek() && v.phase.Peek() == phaseReady {
+			v.startSearch()
+		}
+	})
+
+	ui.Watch(v.searchCase.Get, func(cs, prev bool) {
+		if v.searchOpen.Peek() && v.phase.Peek() == phaseReady {
+			v.startSearch()
+		}
+	})
+
 	v.renderUI()
 }
 
@@ -220,10 +359,15 @@ func (v *viewer) cleanup() {
 	v.closed = true
 	v.docGen++
 	v.renderGen++
+	v.searchGen++
 	v.stopDebounce()
 	v.cancelOpen()
 	v.cancelRender()
+	v.cancelSearch()
+	v.cancelTOC()
+	v.passDraft.Set("")
 	v.clearCache()
+	v.clearMetaCache()
 	if v.doc != nil {
 		d := v.doc
 		v.doc = nil
@@ -238,14 +382,39 @@ func (v *viewer) clearCache() {
 	v.cacheBytes = 0
 }
 
-func (v *viewer) open(keepPage int) {
+func (v *viewer) clearMetaCache() {
+	for k := range v.metaCache {
+		delete(v.metaCache, k)
+	}
+	for k := range v.metaLoading {
+		delete(v.metaLoading, k)
+	}
+	v.metaBytes = 0
+}
+
+func (v *viewer) open(keepPage int, password string) {
 	v.docGen++
 	v.renderGen++
+	v.searchGen++
 	v.stopDebounce()
 	v.cancelOpen()
 	v.cancelRender()
+	v.cancelSearch()
+	v.cancelTOC()
 	v.workerBusy = false
+	v.searchBusy = false
 	v.clearCache()
+	v.clearMetaCache()
+	v.clearSelection()
+	v.resetSearchState()
+	v.tocLoaded = false
+	v.tocOpen.Set(false)
+	v.tocLoading.Set(false)
+	v.tocErr.Set("")
+	v.tocRoots.Set(nil)
+	v.hasBookmarks.Set(false)
+	v.hoverURL.Set("")
+	v.hoverCur.Set(s.CursorDefault)
 	if v.doc != nil {
 		old := v.doc
 		v.doc = nil
@@ -254,7 +423,6 @@ func (v *viewer) open(keepPage int) {
 
 	v.phase.Set(phaseOpening)
 	v.errMsg.Set("")
-	v.errPassword.Set(false)
 
 	gen := v.docGen
 	hub := v.act.Hub()
@@ -266,7 +434,7 @@ func (v *viewer) open(keepPage int) {
 		if err != nil {
 			return err
 		}
-		doc, err := Open(ctx, src)
+		doc, err := OpenWithPassword(ctx, src, password)
 		if err != nil {
 			return err
 		}
@@ -284,9 +452,20 @@ func (v *viewer) open(keepPage int) {
 			return
 		}
 		if err != nil {
+			if errors.Is(err, ErrPassword) {
+				if password != "" {
+					v.passErr.Set("密码不对")
+				} else {
+					v.passErr.Set("")
+				}
+				v.phase.Set(phasePassword)
+				return
+			}
 			v.showError(err)
 			return
 		}
+		v.passDraft.Set("")
+		v.passErr.Set("")
 		sizes := opened.Pages()
 		if len(sizes) == 0 {
 			go opened.Close()
@@ -294,6 +473,7 @@ func (v *viewer) open(keepPage int) {
 			return
 		}
 		v.doc = opened
+		v.hasBookmarks.Set(opened.HasBookmarks())
 		items := make([]*pageItem, len(sizes))
 		maxW := 0.0
 		for i, sz := range sizes {
@@ -326,15 +506,24 @@ func (v *viewer) open(keepPage int) {
 	})
 }
 
+func (v *viewer) submitPassword() {
+	pw := v.passDraft.Peek()
+	if pw == "" {
+		v.passErr.Set("请输入密码")
+		return
+	}
+	v.passErr.Set("")
+	v.open(0, pw)
+}
+
 func (v *viewer) showError(err error) {
-	v.errPassword.Set(errors.Is(err, ErrPassword))
 	v.errMsg.Set(err.Error())
 	v.phase.Set(phaseError)
 }
 
 func (v *viewer) retry() {
 	keep := max(0, v.curPage.Peek()-1)
-	v.open(keep)
+	v.open(keep, "")
 }
 
 func (v *viewer) scheduleRerender() {
@@ -417,6 +606,8 @@ func (v *viewer) pumpRender() {
 	}
 	idx := v.nextPageToRender()
 	if idx < 0 {
+		// Once visible bitmaps are ready, lazily fetch text & links for visible pages.
+		v.ensureVisibleMeta()
 		return
 	}
 	zoom := v.effectiveZoom.Peek()
@@ -468,6 +659,82 @@ func (v *viewer) pumpRender() {
 		}
 		v.c.Post(v.pumpRender)
 	})
+}
+
+func (v *viewer) ensureVisibleMeta() {
+	for i := v.visFirst; i < v.visLast; i++ {
+		v.ensurePageMeta(i)
+	}
+}
+
+func (v *viewer) ensurePageMeta(idx int) {
+	if v.closed || v.doc == nil || idx < 0 || idx >= len(v.pages.Peek()) {
+		return
+	}
+	if _, ok := v.metaCache[idx]; ok || v.metaLoading[idx] {
+		return
+	}
+	doc := v.doc
+	docGen := v.docGen
+	v.metaLoading[idx] = true
+	var (
+		pt    *PageText
+		links []PageLink
+	)
+	v.rpc.Do(func(ctx context.Context) error {
+		var err error
+		pt, err = doc.PageText(ctx, idx)
+		if err != nil {
+			return err
+		}
+		links, err = doc.PageLinks(ctx, idx)
+		return err
+	}, func(err error) {
+		delete(v.metaLoading, idx)
+		if v.closed || docGen != v.docGen || err != nil {
+			return
+		}
+		v.storeMeta(idx, pt, links)
+	})
+}
+
+func (v *viewer) storeMeta(idx int, pt *PageText, links []PageLink) {
+	var sz int64
+	if pt != nil {
+		sz += int64(len(pt.Chars)) * 24
+	}
+	for _, lk := range links {
+		sz += int64(len(lk.URL)) + int64(len(lk.Rects))*16 + 32
+	}
+	if prev, ok := v.metaCache[idx]; ok {
+		v.metaBytes -= prev.bytes
+	}
+	v.metaCache[idx] = &cachedMeta{text: pt, links: links, bytes: sz}
+	v.metaBytes += sz
+
+	center := (v.visFirst + v.visLast - 1) / 2
+	for v.metaBytes > maxMetaBytes {
+		farIdx := -1
+		farDist := -1
+		for k := range v.metaCache {
+			if k == idx || (k >= v.visFirst && k < v.visLast) {
+				continue
+			}
+			d := k - center
+			if d < 0 {
+				d = -d
+			}
+			if d > farDist {
+				farDist = d
+				farIdx = k
+			}
+		}
+		if farIdx < 0 {
+			break
+		}
+		v.metaBytes -= v.metaCache[farIdx].bytes
+		delete(v.metaCache, farIdx)
+	}
 }
 
 func (v *viewer) storeBitmap(idx int, img *image.RGBA, gen int) {
@@ -547,20 +814,101 @@ func (v *viewer) setFitWidth() {
 	v.fitWidth.Set(true)
 }
 
+func (v *viewer) jumpToPage(idx int) {
+	pages := v.pages.Peek()
+	if len(pages) == 0 {
+		return
+	}
+	idx = max(0, min(idx, len(pages)-1))
+	v.curPage.Set(idx + 1)
+	if v.list != nil {
+		v.list.ScrollTo(idx, s.Start)
+	}
+	v.onVisible(idx, min(len(pages), idx+1))
+}
+
+func (v *viewer) stepPage(delta int) {
+	v.jumpToPage(v.curPage.Peek() - 1 + delta)
+}
+
+func (v *viewer) scrollViewport(fraction float32) {
+	if v.list == nil {
+		return
+	}
+	h := v.list.Bounds().H
+	if h <= 0 {
+		h = 600
+	}
+	v.list.ScrollBy(h * fraction)
+}
+
 func (v *viewer) submitPage() {
 	raw := strings.TrimSpace(v.pageDraft.Peek())
 	v.editingPage.Set(false)
 	v.pageDraft.Set("")
 	v.pageFocus.Set(false)
 	n, err := strconv.Atoi(raw)
-	pages := v.pages.Peek()
-	if err != nil || len(pages) == 0 {
+	if err != nil {
 		return
 	}
-	n = max(1, min(n, len(pages)))
-	v.curPage.Set(n)
-	v.list.ScrollTo(n-1, s.Start)
-	v.onVisible(n-1, min(len(pages), n))
+	v.jumpToPage(n - 1)
+}
+
+func (v *viewer) handleKey(ev ui.KeyEvent) bool {
+	if v.phase.Peek() != phaseReady {
+		return false
+	}
+	// Copy selected PDF text when not inside a text input.
+	if ev.Mods == ui.Cmd && ev.Key == ui.KeyC && !v.c.FocusTakesText() && v.hasSel {
+		v.copySelection()
+		return true
+	}
+	if ev.Key == ui.KeyEscape && v.searchOpen.Peek() {
+		v.closeSearch()
+		return true
+	}
+	if keys.Matches(ev, keys.PDFFind) {
+		v.openSearch()
+		return true
+	}
+	if keys.Matches(ev, keys.PDFZoomIn) || (ev.Mods == ui.Cmd|ui.Shift && ev.Key == ui.KeyEqual) {
+		v.zoomIn()
+		return true
+	}
+	if keys.Matches(ev, keys.PDFZoomOut) {
+		v.zoomOut()
+		return true
+	}
+	if keys.Matches(ev, keys.PDFZoomFit) {
+		v.setFitWidth()
+		return true
+	}
+	if v.c.FocusTakesText() {
+		return false
+	}
+	switch {
+	case keys.Matches(ev, keys.PDFPageDown):
+		v.stepPage(1)
+		return true
+	case keys.Matches(ev, keys.PDFPageUp):
+		v.stepPage(-1)
+		return true
+	case keys.Matches(ev, keys.PDFScrollDown):
+		v.scrollViewport(0.85)
+		return true
+	case keys.Matches(ev, keys.PDFScrollUp):
+		v.scrollViewport(-0.85)
+		return true
+	case keys.Matches(ev, keys.PDFHome):
+		v.jumpToPage(0)
+		return true
+	case keys.Matches(ev, keys.PDFEnd):
+		if n := len(v.pages.Peek()); n > 0 {
+			v.jumpToPage(n - 1)
+		}
+		return true
+	}
+	return false
 }
 
 func (v *viewer) renderUI() {
@@ -571,6 +919,8 @@ func (v *viewer) renderUI() {
 				icon.Of(icon.FileText, 24).Style(s.Opacity(0.5))
 				ui.Text("正在打开…").Style(stateText)
 			})
+		case phasePassword:
+			v.passwordView()
 		case phaseError:
 			v.errorView()
 		case phaseReady:
@@ -579,12 +929,31 @@ func (v *viewer) renderUI() {
 	})
 }
 
+func (v *viewer) passwordView() {
+	ui.Column().Style(stateBox).Children(func() {
+		ui.Column().Style(passCard).Children(func() {
+			icon.Of(icon.Lock, 24).Style(s.Opacity(0.75))
+			ui.Text("此 PDF 受密码保护").Style(theme.TextSM, s.FontWeight(s.Medium), s.TextColor(s.Palette.Text))
+			ui.TextInput(v.passDraft).
+				Password(true).
+				Placeholder("请输入密码").
+				OnSubmit(v.submitPassword).
+				AutoFocus().
+				Label("PDF 密码").
+				Style(passInput)
+			ui.Show(func() bool { return v.passErr.Get() != "" }, func() {
+				ui.Text(v.passErr.Get).Style(passErrText)
+			})
+			ui.Row().Style(s.Gap(8)).Children(func() {
+				ui.Button("打开").Style(theme.Primary, theme.ButtonXS).OnClick(v.submitPassword)
+				ui.Button(v.opts.FallbackLabel).Style(theme.Outline, theme.ButtonXS).OnClick(v.opts.Fallback)
+			})
+		})
+	})
+}
+
 func (v *viewer) errorView() {
 	msg := v.errMsg.Peek()
-	if v.errPassword.Peek() {
-		panes.Empty(icon.Lock, msg, v.opts.FallbackLabel, v.opts.Fallback)
-		return
-	}
 	ui.Column().Style(stateBox).Children(func() {
 		icon.Of(icon.FileQuestionMark, 24).Style(s.Opacity(0.6))
 		ui.Text("无法预览此文件。\n" + msg).Style(stateText)
@@ -596,14 +965,40 @@ func (v *viewer) errorView() {
 }
 
 func (v *viewer) readyView() {
-	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Background(s.Palette.Background)).Children(func() {
-		v.toolbar()
-		v.pageList()
-	})
+	root := ui.Column().
+		Focusable().
+		OnKey(v.handleKey).
+		Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Background(s.Palette.Background)).
+		Ref(&v.rootEl).
+		Children(func() {
+			v.toolbar()
+			ui.Show(v.searchOpen.Get, func() {
+				v.searchBar()
+			})
+			ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+				ui.Show(v.tocOpen.Get, func() {
+					v.tocPanel()
+				})
+				v.pageList()
+			})
+		})
+	keys.PDF(root)
 }
 
 func (v *viewer) toolbar() {
 	ui.Row().Style(toolbarStyle).Children(func() {
+		ui.Show(v.hasBookmarks.Get, func() {
+			ui.ButtonBase().Style(s.Dynamic(func() s.Attr {
+				if v.tocOpen.Get() {
+					return toolButtonActive
+				}
+				return toolButton
+			})).Label("目录").Tooltip("目录").Checked(v.tocOpen).OnClick(v.toggleTOC).Children(func() {
+				icon.Of(icon.ListTree, 14)
+				ui.Text("目录")
+			})
+		})
+
 		ui.Show(v.editingPage.Get, func() {
 			var input ui.Element
 			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
@@ -627,6 +1022,19 @@ func (v *viewer) toolbar() {
 		})
 
 		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Margin(0, 0, 0, s.AutoMargin)).Children(func() {
+			ui.ButtonBase().Style(s.Dynamic(func() s.Attr {
+				if v.searchOpen.Get() {
+					return toolButtonActive
+				}
+				return toolButton
+			})).Label("查找").Tooltip(func() string {
+				if k := keys.KeysOf(keys.PDFFind); k != "" {
+					return "查找 (" + keys.Label(k) + ")"
+				}
+				return "查找"
+			}).OnClick(v.openSearch).Children(func() {
+				icon.Of(icon.Search, 14)
+			})
 			ui.ButtonBase().Style(toolButton).Label("缩小").Tooltip("缩小").
 				Disabled(func() bool { return v.effectiveZoom.Get() <= minZoom+0.001 }).
 				OnClick(v.zoomOut).
@@ -671,26 +1079,42 @@ func (v *viewer) pageList() {
 			})).Children(func() {
 				w := func() float32 { return v.pageDIPWidth(p.size.Get()) }
 				h := func() float32 { return v.pageDIPHeight(p.size.Get()) }
-				ui.Box().Label(fmt.Sprintf("第 %d 页", p.index+1)).Style(
-					pageBox,
-					s.Width(w),
-					s.Height(h),
-					s.Background(func() s.Color {
-						if p.bitmap.Get() != nil {
-							return paperBg
-						}
-						return theme.Muted
-					}),
-				).Children(func() {
-					ui.Show(func() bool { return p.bitmap.Get() != nil }, func() {
-						ui.Image(func() ui.ImageSource {
-							if bm := p.bitmap.Get(); bm != nil {
-								return bm
+				ui.Box().Label(fmt.Sprintf("第 %d 页", p.index+1)).
+					Ref(&p.el).
+					Style(
+						pageBox,
+						s.Width(w),
+						s.Height(h),
+						s.Dynamic(func() s.Attr { return s.Cursor(v.hoverCur.Get()) }),
+						s.Background(func() s.Color {
+							if p.bitmap.Get() != nil {
+								return paperBg
 							}
-							return nil
-						}).Fit(ui.FillBox).Style(s.Width(s.Fill), s.Height(s.Fill))
+							return theme.Muted
+						}),
+					).
+					OnPointer(func(ev ui.PointerEvent) { v.onPagePointer(p, ev) }).
+					OnPointerMove(func(x, y float32) { v.onPageHover(p, x, y) }).
+					OnHover(func(inside bool) {
+						if !inside {
+							v.hoverURL.Set("")
+							v.hoverCur.Set(s.CursorDefault)
+						}
+					}).
+					ContextMenu(func(m *ui.Menu) {
+						m.Item("复制").Shortcut(ui.Cmd, ui.KeyC).Disabled(!v.hasSel).OnClick(v.copySelection)
+					}).
+					DrawOver(func(pt *ui.Painter, r ui.Rect) { v.drawPageOverlay(p.index, pt, r) }).
+					Children(func() {
+						ui.Show(func() bool { return p.bitmap.Get() != nil }, func() {
+							ui.Image(func() ui.ImageSource {
+								if bm := p.bitmap.Get(); bm != nil {
+									return bm
+								}
+								return nil
+							}).Fit(ui.FillBox).Style(s.Width(s.Fill), s.Height(s.Fill))
+						})
 					})
-				})
 			})
 		}).Overscan(1).RowWidth(rowWidth).OnWidth(func(w float32) {
 			if w > 0 && w != v.viewWidth.Peek() {
@@ -704,6 +1128,10 @@ func (v *viewer) pageList() {
 				v.c.Post(func() { v.onVisible(first, last) })
 			}
 			return nil
+		})
+
+		ui.Show(func() bool { return v.hoverURL.Get() != "" }, func() {
+			ui.Text(v.hoverURL.Get).Style(urlPill)
 		})
 	})
 }
