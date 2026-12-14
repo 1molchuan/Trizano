@@ -72,6 +72,7 @@ func main() {
 	accent := flag.String("accent", "", "a custom accent color, #rrggbb")
 	pairing := flag.Bool("connect", false, "the pairing screen")
 	md := flag.Bool("markdown", false, "every kind of element of Markdown, as markdown.md has them")
+	docxPath := flag.String("docx", "", "a local .docx file to render in the native Word viewer")
 	diagram := flag.String("diagram", "", "a sample diagram of fixture.Diagrams, as flowchart, drawn as a reply holds it")
 	pair := flag.Bool("pair", false, "the pairing screen showing a code")
 	file := flag.String("editor", "", "a file of the sample workspace trizano, as src/server.go, in the editor alone")
@@ -126,6 +127,10 @@ func main() {
 			markdownPage(m, fixture.NewInstant(m))
 			return
 		}
+		if *docxPath != "" {
+			docxPage(m, *docxPath)
+			return
+		}
 		ps = panes.Use()
 		act = fixture.NewInstant(m)
 		if *lsp {
@@ -136,7 +141,7 @@ func main() {
 	if *bar != "" {
 		tt.SetTitleBar(map[string]ui.TitleBar{"mac": {Height: 28, Left: 78, Bottom: 28}, "win": {Height: 36, Right: 138, Bottom: 36}}[*bar])
 	}
-	if !*pairing && !*pair && *file == "" {
+	if !*pairing && !*pair && *file == "" && *docxPath == "" {
 		n.Go(nav.Parse(*route))
 	}
 	if *desktop == "remote" && m != nil {
@@ -244,6 +249,14 @@ func main() {
 		if time.Now().After(deadline) {
 			log.Fatalf("no diagram: %q", tt.Texts())
 		}
+		tt.Frame()
+	}
+	if *docxPath != "" {
+		for deadline := time.Now().Add(pairWait); tt.HasText("正在打开…") && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			tt.Frame()
+		}
+		// Give background image decoding a moment to settle before capturing.
+		time.Sleep(250 * time.Millisecond)
 		tt.Frame()
 	}
 	if *find {
