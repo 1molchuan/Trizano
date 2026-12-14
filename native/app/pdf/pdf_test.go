@@ -381,6 +381,79 @@ func TestViewerUI(t *testing.T) {
 	}
 }
 
+// Visible pages exceeding maxBitmapBytes are never evicted and do not thrash.
+func TestVisiblePagesDoNotThrashCache(t *testing.T) {
+	oldCap := *pdf.TestMaxBitmapBytes
+	*pdf.TestMaxBitmapBytes = 100 << 10 // 100 KiB: far smaller than two zoomed pages combined
+	var renders int
+	*pdf.TestOnPageRendered = func(int) { renders++ }
+	t.Cleanup(func() {
+		*pdf.TestMaxBitmapBytes = oldCap
+		*pdf.TestOnPageRendered = nil
+	})
+
+	// Tall viewport so two zoomed pages are visible simultaneously.
+	tt := ui.NewTester(func() {
+		theme.Use()
+		m := state.New()
+		act := fixture.NewInstant(m)
+		v := ui.NewSignal(0)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			pdf.View(act, pdf.Options{
+				Src:           func() string { return "/nodes/mac-mini/raw?workspace=workspaces%2Ftrizano&path=docs%2Fspec.pdf" },
+				Version:       v.Get,
+				Title:         "spec.pdf",
+				FallbackLabel: "用本机默认程序打开",
+				Fallback:      func() {},
+			})
+		})
+	}, 900, 1600)
+	tt.SetLocale(theme.Locale)
+	t.Cleanup(tt.Close)
+
+	tt.Advance(500 * time.Millisecond)
+	if err := tt.Click("放大"); err != nil {
+		t.Fatalf("click zoom in: %v", err)
+	}
+	tt.Advance(500 * time.Millisecond)
+
+	p1, ok1 := tt.Find("第 1 页")
+	p2, ok2 := tt.Find("第 2 页")
+	if !ok1 || !ok2 {
+		t.Fatalf("expected pages 1 and 2 visible together: ok1=%v ok2=%v", ok1, ok2)
+	}
+	// Verify both visible pages rendered actual non-uniform image pixels.
+	img := tt.Image()
+	for name, r := range map[string]ui.Rect{"page 1": p1, "page 2": p2} {
+		box := image.Rect(int(r.X)+4, int(r.Y)+4, int(r.X+r.W)-4, int(r.Y+r.H)-4).Intersect(img.Bounds())
+		first := img.RGBAAt(box.Min.X, box.Min.Y)
+		inked := false
+		for y := box.Min.Y; y < box.Max.Y && !inked; y += 2 {
+			for x := box.Min.X; x < box.Max.X; x += 2 {
+				if img.RGBAAt(x, y) != first {
+					inked = true
+					break
+				}
+			}
+		}
+		if !inked {
+			t.Fatalf("%s has no rendered bitmap pixels (evicted?)", name)
+		}
+	}
+
+	settled := renders
+	if settled == 0 {
+		t.Fatal("expected renders > 0")
+	}
+	// Advance more frames: render count must stay flat (no eviction thrash loop).
+	for range 5 {
+		tt.Advance(200 * time.Millisecond)
+	}
+	if renders != settled {
+		t.Fatalf("cache thrashing: renders grew from %d to %d after settling", settled, renders)
+	}
+}
+
 // 4. Worker exits after idle timeout and restarts cleanly when opening the same
 // file again.
 func TestWorkerIdleExitAndRestart(t *testing.T) {

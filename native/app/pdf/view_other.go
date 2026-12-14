@@ -30,13 +30,18 @@ const (
 	// zoomDebounce delays high-res re-rendering after zoom changes while old
 	// bitmaps stretch as placeholders.
 	zoomDebounce = 120 * time.Millisecond
-	// maxBitmapBytes caps total decoded RGBA page bitmaps in memory at 32 MiB.
-	maxBitmapBytes = 32 << 20
 	// pageMarginH is horizontal padding around pages in the scroll canvas.
 	pageMarginH = 16
 	// pageGap is vertical spacing between consecutive pages.
 	pageGap = 12
 )
+
+// maxBitmapBytes caps total decoded RGBA bitmaps kept outside the viewport.
+// Visible pages are never evicted even when they exceed it on their own.
+var maxBitmapBytes int64 = 32 << 20
+
+// onPageRendered is set by tests to count completed page renders.
+var onPageRendered func(pageIndex int)
 
 var zoomSteps = []float64{0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0}
 
@@ -463,6 +468,9 @@ func (v *viewer) pumpRender() {
 			return
 		}
 		v.storeBitmap(idx, img, rGen)
+		if onPageRendered != nil {
+			onPageRendered(idx)
+		}
 		v.c.Post(v.pumpRender)
 	})
 }
@@ -482,11 +490,13 @@ func (v *viewer) storeBitmap(idx int, img *image.RGBA, gen int) {
 	pages[idx].bitmap.Set(bm)
 
 	center := (v.visFirst + v.visLast - 1) / 2
-	for v.cacheBytes > maxBitmapBytes && len(v.cache) > 1 {
+	for v.cacheBytes > maxBitmapBytes {
 		farIdx := -1
 		farDist := -1
 		for k := range v.cache {
-			if k == idx {
+			// Visible pages are never evicted; otherwise two large visible
+			// pages would evict and re-render each other in a loop.
+			if k == idx || (k >= v.visFirst && k < v.visLast) {
 				continue
 			}
 			d := k - center
@@ -503,9 +513,7 @@ func (v *viewer) storeBitmap(idx int, img *image.RGBA, gen int) {
 		}
 		v.cacheBytes -= v.cache[farIdx].bytes
 		delete(v.cache, farIdx)
-		if farIdx < len(pages) {
-			pages[farIdx].bitmap.Set(nil)
-		}
+		pages[farIdx].bitmap.Set(nil)
 	}
 }
 
