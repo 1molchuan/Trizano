@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 
 	s "github.com/egoist/mygo/style"
@@ -15,7 +16,17 @@ import (
 	"github.com/1molchuan/trizano/native/app/theme"
 )
 
-// Styles match the IDE file find bar (native/app/editor/parts.go).
+// maxTotalSearchHits caps total matches accumulated across a document so a
+// 1-character query on a 1000-page PDF cannot allocate millions of rects.
+var maxTotalSearchHits = 5000
+
+// hitRange is a half-open [start, end) slice into viewer.searchHits for one page.
+type hitRange struct {
+	start, end int
+}
+
+// Keep these find bar styles visually in sync with native/app/editor/parts.go
+// (findPanel/findField/findOption/findCount/findButton); change both together.
 var (
 	findBarWrap = s.Of(
 		s.Width(s.Fill), s.NoShrink(true),
@@ -80,9 +91,10 @@ func (v *viewer) closeSearch() {
 
 func (v *viewer) resetSearchState() {
 	v.searchHits = nil
-	v.searchByPage = map[int][]int{}
+	v.searchByPage = map[int]hitRange{}
 	v.searchPending = nil
 	v.searchActive = -1
+	v.searchCapped = false
 	v.searchCount.Set(0)
 	v.searchStatus.Set("")
 	v.searchErr.Set("")
@@ -90,10 +102,6 @@ func (v *viewer) resetSearchState() {
 
 // outwardPageOrder returns 0..n-1 ordered starting at start and expanding outward.
 func outwardPageOrder(n, start int) []int {
-	if n <= 0 {
-		return nil
-	}
-	start = max(0, min(start, n-1))
 	order := make([]int, 0, n)
 	order = append(order, start)
 	for d := 1; len(order) < n; d++ {
@@ -116,17 +124,17 @@ func (v *viewer) startSearch() {
 
 	q := v.searchQuery.Peek()
 	pages := v.pages.Peek()
-	if q == "" || len(pages) == 0 || v.doc == nil {
+	if q == "" || len(pages) == 0 {
 		return
 	}
-	start := max(0, v.curPage.Peek()-1)
+	start := v.curPage.Peek() - 1
 	v.searchPending = outwardPageOrder(len(pages), start)
 	v.searchStatus.Set("搜索中…")
 	v.c.Post(v.pumpSearch)
 }
 
 func (v *viewer) pumpSearch() {
-	if v.closed || v.searchBusy || v.doc == nil || len(v.searchPending) == 0 {
+	if v.closed || v.searchBusy || len(v.searchPending) == 0 {
 		return
 	}
 	pg := v.searchPending[0]
@@ -166,43 +174,50 @@ func (v *viewer) pumpSearch() {
 }
 
 func (v *viewer) mergeSearchHits(pg int, pageHits []SearchHit) {
-	// Remember the currently selected hit (if any) so inserting earlier pages keeps it active.
-	var prevActive docSearchHit
-	hadActive := v.searchActive >= 0 && v.searchActive < len(v.searchHits)
-	if hadActive {
-		prevActive = v.searchHits[v.searchActive]
+	rem := maxTotalSearchHits - len(v.searchHits)
+	if len(pageHits) > rem {
+		pageHits = pageHits[:rem]
+		v.searchCapped = true
+		v.searchPending = nil
+	} else if len(pageHits) == rem && len(v.searchPending) > 0 {
+		v.searchCapped = true
+		v.searchPending = nil
+	}
+	if len(pageHits) == 0 {
+		return
 	}
 
-	for _, h := range pageHits {
-		v.searchHits = append(v.searchHits, docSearchHit{
+	block := make([]docSearchHit, len(pageHits))
+	for i, h := range pageHits {
+		block[i] = docSearchHit{
 			page:  pg,
 			start: h.Start,
 			count: h.Count,
 			rects: h.Rects,
-		})
-	}
-	sort.Slice(v.searchHits, func(i, j int) bool {
-		if v.searchHits[i].page != v.searchHits[j].page {
-			return v.searchHits[i].page < v.searchHits[j].page
 		}
-		return v.searchHits[i].start < v.searchHits[j].start
+	}
+
+	// Binary search for page insertion point; pages arrive as sorted blocks.
+	pos := sort.Search(len(v.searchHits), func(i int) bool {
+		return v.searchHits[i].page > pg
 	})
+	v.searchHits = slices.Insert(v.searchHits, pos, block...)
 
-	v.searchByPage = make(map[int][]int)
-	for i, h := range v.searchHits {
-		v.searchByPage[h.page] = append(v.searchByPage[h.page], i)
-	}
-
-	if hadActive {
-		for i, h := range v.searchHits {
-			if h.page == prevActive.page && h.start == prevActive.start {
-				v.searchActive = i
-				break
-			}
+	delta := len(block)
+	for p, r := range v.searchByPage {
+		if r.start >= pos {
+			v.searchByPage[p] = hitRange{start: r.start + delta, end: r.end + delta}
 		}
-	} else if len(v.searchHits) > 0 {
+	}
+	v.searchByPage[pg] = hitRange{start: pos, end: pos + delta}
+
+	if v.searchActive >= 0 {
+		if v.searchActive >= pos {
+			v.searchActive += delta
+		}
+	} else {
 		// Jump to the first hit on this newly matched page (nearest current page).
-		v.searchActive = v.searchByPage[pg][0]
+		v.searchActive = pos
 		v.scrollToHit(v.searchHits[v.searchActive])
 	}
 	v.searchCount.Set(len(v.searchHits))
@@ -212,7 +227,11 @@ func (v *viewer) mergeSearchHits(pg int, pageHits []SearchHit) {
 func (v *viewer) updateSearchStatus() {
 	n := len(v.searchHits)
 	if n > 0 {
-		v.searchStatus.Set(fmt.Sprintf("第 %d 个，共 %d 个", v.searchActive+1, n))
+		if v.searchCapped {
+			v.searchStatus.Set(fmt.Sprintf("第 %d 个，共 %d+ 个", v.searchActive+1, n))
+		} else {
+			v.searchStatus.Set(fmt.Sprintf("第 %d 个，共 %d 个", v.searchActive+1, n))
+		}
 		return
 	}
 	if len(v.searchPending) > 0 {
@@ -239,28 +258,24 @@ func (v *viewer) stepSearch(delta int) {
 
 func (v *viewer) scrollToHit(h docSearchHit) {
 	pages := v.pages.Peek()
-	if h.page < 0 || h.page >= len(pages) {
-		return
-	}
+	v.pinnedPage = h.page
 	v.curPage.Set(h.page + 1)
-	if v.list != nil {
-		viewH := v.list.Bounds().H
-		if len(h.rects) > 0 && viewH > 0 {
-			sz := pages[h.page].size.Peek()
-			pageH := float32(sz.Height * ptToDIP * v.effectiveZoom.Peek())
-			nr := h.rects[0]
-			y := pageGap/2 + nr.Top*pageH
-			bandH := max(24, (nr.Bottom-nr.Top)*pageH+24)
-			if y+bandH <= viewH-24 {
-				// Match is near the top of the page: align the page at viewport top
-				// so the target page becomes the active current page cleanly.
-				v.list.ScrollTo(h.page, s.Start)
-			} else {
-				v.list.Reveal(h.page, max(0, y-80), bandH+160)
-			}
-		} else {
+	viewH := v.list.Bounds().H
+	if len(h.rects) > 0 && viewH > 0 {
+		sz := pages[h.page].size.Peek()
+		pageH := float32(sz.Height * ptToDIP * v.effectiveZoom.Peek())
+		nr := h.rects[0]
+		y := pageGap/2 + nr.Top*pageH
+		bandH := max(24, (nr.Bottom-nr.Top)*pageH+24)
+		if y+bandH <= viewH-24 {
+			// Match is near the top of the page: align the page at viewport top
+			// so the target page becomes the active current page cleanly.
 			v.list.ScrollTo(h.page, s.Start)
+		} else {
+			v.list.Reveal(h.page, max(0, y-80), bandH+160)
 		}
+	} else {
+		v.list.ScrollTo(h.page, s.Start)
 	}
 	v.onVisible(h.page, min(len(pages), h.page+1))
 }

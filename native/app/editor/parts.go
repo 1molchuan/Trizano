@@ -76,7 +76,8 @@ var (
 		s.Hover(s.Background(s.Palette.SurfaceHover)), dimmed)
 
 	// The find and go to line bars, as Monaco's widgets (findWidget.css): the
-	// popover's face in a border-line ring.
+	// popover's face in a border-line ring. Keep visually in sync with the PDF
+	// viewer's find bar styles in native/app/pdf/search_other.go.
 	widget    = s.Of(s.Background(theme.Popover), s.BorderColor(theme.Divider), s.TextColor(s.Palette.Text), theme.ShadowPanel)
 	findPanel = s.Of(widget, s.Direction(s.Horizontal), s.Align(s.Stretch), s.Gap(0), s.Padding(0, 4, 0, 0), s.MinHeight(findHeight),
 		s.BorderWidth(1), s.Radius(theme.RadiusMD))

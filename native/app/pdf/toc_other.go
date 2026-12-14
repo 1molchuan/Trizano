@@ -21,10 +21,22 @@ type tocNode struct {
 	children  []*tocNode
 }
 
+const (
+	// tocDefaultWidth is wide enough for typical paper section titles while
+	// leaving room for the page canvas; users can drag the right handle within
+	// [tocMinWidth, tocMaxWidth].
+	tocDefaultWidth float32 = 260
+	tocMinWidth     float32 = 180
+	tocMaxWidth     float32 = 480
+)
+
+func clampTOCWidth(w float32) float32 {
+	return max(tocMinWidth, min(tocMaxWidth, w))
+}
+
 var (
 	tocSidebar = s.Of(
-		s.Width(200), s.NoShrink(true), s.Height(s.Fill), s.MinHeight(0),
-		s.BorderWidth(0, 1, 0, 0), s.BorderColor(theme.Divider),
+		s.NoShrink(true), s.Height(s.Fill), s.MinHeight(0),
 		s.Background(theme.Sidebar.Alpha(0.65)), s.Overflow(s.Scroll),
 		s.Padding(6, 4), s.Gap(2),
 	)
@@ -76,6 +88,35 @@ func buildTOCTree(items []Bookmark) []*tocNode {
 	return roots
 }
 
+// activeTOCNode returns the single visible outline item representing curPageIdx:
+// the last entry in document order whose target page <= curPageIdx, mapped up
+// to its outermost collapsed ancestor when that entry is hidden inside a
+// collapsed subtree.
+func activeTOCNode(roots []*tocNode, curPageIdx int) *tocNode {
+	var best *tocNode
+	var walk func(nodes []*tocNode, collapsedAncestor *tocNode)
+	walk = func(nodes []*tocNode, collapsedAncestor *tocNode) {
+		for _, n := range nodes {
+			visible := n
+			if collapsedAncestor != nil {
+				visible = collapsedAncestor
+			}
+			if n.pageIndex >= 0 && n.pageIndex <= curPageIdx {
+				best = visible
+			}
+			if len(n.children) > 0 {
+				nextCollapsed := collapsedAncestor
+				if nextCollapsed == nil && !n.expanded {
+					nextCollapsed = n
+				}
+				walk(n.children, nextCollapsed)
+			}
+		}
+	}
+	walk(roots, nil)
+	return best
+}
+
 func (v *viewer) toggleTOC() {
 	next := !v.tocOpen.Peek()
 	v.tocOpen.Set(next)
@@ -85,7 +126,7 @@ func (v *viewer) toggleTOC() {
 }
 
 func (v *viewer) loadBookmarks() {
-	if v.closed || v.doc == nil {
+	if v.closed {
 		return
 	}
 	doc := v.doc
@@ -114,7 +155,11 @@ func (v *viewer) loadBookmarks() {
 }
 
 func (v *viewer) tocPanel() {
-	ui.Column().Style(tocSidebar).Role(ui.RoleTree).Label("PDF 目录").Children(func() {
+	active := ui.NewMemo(func() *tocNode {
+		_ = v.tocExpanded.Get()
+		return activeTOCNode(v.tocRoots.Get(), v.curPage.Get()-1)
+	})
+	ui.Column().Style(tocSidebar, s.Width(v.tocWidth.Get)).Role(ui.RoleTree).Label("PDF 目录").Children(func() {
 		ui.Show(v.tocLoading.Get, func() {
 			ui.Text("正在加载目录…").Style(tocHint)
 		}, func() {
@@ -125,23 +170,24 @@ func (v *viewer) tocPanel() {
 					_ = v.tocRoots.Get()
 					return v.tocExpanded.Get()
 				}, func(_ int) {
-					v.renderTOCNodes(v.tocRoots.Peek())
+					v.renderTOCNodes(v.tocRoots.Peek(), active.Get)
 				})
 			})
 		})
 	})
 }
 
-func (v *viewer) renderTOCNodes(nodes []*tocNode) {
+func (v *viewer) renderTOCNodes(nodes []*tocNode, activeNode func() *tocNode) {
 	for _, node := range nodes {
 		n := node
 		indent := s.Padding(3, 6, 3, float32(6+n.depth*14))
+		isActive := func() bool { return activeNode() == n }
 		ui.Row().Style(s.Dynamic(func() s.Attr {
-			if n.pageIndex >= 0 && v.curPage.Get() == n.pageIndex+1 {
+			if isActive() {
 				return s.Of(tocRowActive, indent)
 			}
 			return s.Of(tocRow, indent)
-		})).Role(ui.RoleTreeItem).Label(n.title).Children(func() {
+		})).Role(ui.RoleTreeItem).Checked(isActive).Label(n.title).Children(func() {
 			if len(n.children) > 0 {
 				ui.ButtonBase().Style(tocChev).Label("展开或折叠 " + n.title).OnClick(func() {
 					n.expanded = !n.expanded
@@ -155,20 +201,16 @@ func (v *viewer) renderTOCNodes(nodes []*tocNode) {
 			} else {
 				ui.Box().Style(tocLeafSpacer)
 			}
-			ui.ButtonBase().Style(tocTitle, s.Direction(s.Horizontal), s.Align(s.Center), s.Cursor(s.CursorPointer)).
-				Label(n.title).
+			ui.Text(n.title).Style(tocTitle, s.Cursor(s.CursorPointer)).
 				Tooltip(n.title).
 				OnClick(func() {
 					if n.pageIndex >= 0 {
 						v.jumpToPage(n.pageIndex)
 					}
-				}).
-				Children(func() {
-					ui.Text(n.title).Style(tocTitle)
 				})
 		})
 		if n.expanded && len(n.children) > 0 {
-			v.renderTOCNodes(n.children)
+			v.renderTOCNodes(n.children, activeNode)
 		}
 	}
 }
