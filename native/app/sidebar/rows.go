@@ -27,6 +27,9 @@ import (
 // under its parent's title.
 const indent = 24
 
+// actionRoom is the width of a session row's two hover buttons.
+const actionRoom = 48
+
 // confirmFor is how long the archive button asks to be clicked again, as
 // the web's CONFIRM_MS.
 const confirmFor = 3 * time.Second
@@ -62,7 +65,9 @@ var (
 	kidsOpen    = s.Of(kidsBase, s.Padding(0, 2), s.TextColor(s.Palette.TextMuted.Alpha(0.7)))
 	kidsWaiting = s.Of(kidsBase, s.Padding(0, 4), s.Radius(theme.RadiusSM), s.Background(theme.WaitingBadge), s.TextColor(theme.Statuses[theme.Waiting].Text))
 	kidsShut    = s.Of(kidsBase, s.Padding(0, 4), s.Radius(theme.RadiusSM), s.Background(s.Palette.SurfaceHover.Alpha(0.7)), toneMuted)
-	// The button over the end of a row while it is hovered.
+	// The buttons over the end of a row while it is hovered: pin and
+	// archive, which the row's end makes room for (actionRoom) so that they
+	// lie over none of the title.
 	action      = s.Of(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Right(6), s.Direction(s.Horizontal), s.Align(s.Center))
 	actionHover = s.Of(s.Invisible(true), s.GroupHover(s.Invisible(false)))
 	actionIcon  = s.Of(theme.Ghost, theme.ButtonIconXS, toneMuted, s.Hover(s.Background(s.Palette.SurfaceHover), toneText))
@@ -202,7 +207,7 @@ func (sb *side) childPage(r row) {
 // the state as a dot on its corner, the title, and the state in words or
 // the time. Its place, branch and delegation show in its tip; right click
 // for its actions, double click the title of the one shown to rename it,
-// hover for the archive button. A row with children swaps its mark for the
+// hover for the pin and archive buttons. A row with children swaps its mark for the
 // arrow showing them as it is hovered; open, they hang under it on rails.
 func (sb *side) sessionLine(r row, depth int) {
 	se, n := r.session, r.node
@@ -357,7 +362,7 @@ func (sb *side) sessionLine(r row, depth int) {
 				if confirming.Get() {
 					return s.Invisible(true)
 				}
-				return s.GroupHover(s.Invisible(true))
+				return s.GroupHover(s.Invisible(true), s.MinWidth(actionRoom))
 			})).Children(func() {
 				if par := se.Info.Peek().GetParent(); r.depth > 0 && par.GetNodeId() != "" && par.GetNodeId() != n.ID {
 					ui.Text(func() string { return "@" + n.Info.Get().GetTitle() }).Style(away)
@@ -430,6 +435,13 @@ func (sb *side) sessionLine(r row, depth int) {
 					ui.OnCleanup(sb.c.After(confirmFor, func() { confirming.Set(false) }))
 					ui.Button("确认归档").Style(confirmBtn).OnClick(func() { session.SetArchived(sb.c, se.Key, true) })
 				}, func() {
+					ui.Show(func() bool { return info().GetPinned() }, func() {
+						hint(ui.Button("").Label("取消置顶").Style(actionIcon).OnClick(func() { session.SetPinned(sb.c, se.Key, false) }).
+							Children(func() { icon.Of(icon.PinOff, 14) }), "取消置顶")
+					}, func() {
+						hint(ui.Button("").Label("置顶").Style(actionIcon).OnClick(func() { session.SetPinned(sb.c, se.Key, true) }).
+							Children(func() { icon.Of(icon.Pin, 14) }), "置顶")
+					})
 					hint(ui.Button("").Label("归档").Style(actionIcon).OnClick(func() {
 						if sb.set.ConfirmArchive.Peek() {
 							confirming.Set(true)
