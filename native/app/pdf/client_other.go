@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/1molchuan/trizano/native/app/store"
@@ -34,15 +35,25 @@ type ReadSource interface {
 	ReadAt(ctx context.Context, offset int64, length int) ([]byte, error)
 }
 
+// Request scheduling priorities for the serial pdf-worker process.
+// High-priority rendering always cuts in front of normal metadata and low-priority search.
+const (
+	prioHigh   = 0
+	prioNormal = 1
+	prioLow    = 2
+)
+
 // Doc is a PDF document opened in pdf-worker.
 type Doc struct {
-	id     uint32
-	src    ReadSource
-	mu     sync.Mutex
-	pages  []PageSize
-	known  []bool
-	proc   *workerProc
-	closed bool
+	id           uint32
+	src          ReadSource
+	password     string
+	hasBookmarks bool
+	mu           sync.Mutex
+	pages        []PageSize
+	known        []bool
+	proc         *workerProc
+	closed       bool
 }
 
 // Pages returns each page's size in PDF points (placeholders beyond page 1 for
@@ -53,12 +64,28 @@ func (d *Doc) Pages() []PageSize {
 	return append([]PageSize(nil), d.pages...)
 }
 
+// HasBookmarks reports whether the document has at least one outline entry.
+func (d *Doc) HasBookmarks() bool {
+	return d.hasBookmarks
+}
+
+type workerReq struct {
+	kind      uint8
+	payload   []byte
+	prio      int
+	respCh    chan Frame
+	errCh     chan error
+	cancelled atomic.Bool
+}
+
 type workerProc struct {
 	cmd         *exec.Cmd
 	pid         int
 	in          io.WriteCloser
 	writeMu     sync.Mutex
 	waiting     map[uint32]chan Frame
+	queues      [3][]*workerReq
+	wake        chan struct{}
 	inflight    int
 	idle        *time.Timer
 	idleStopped bool
@@ -111,19 +138,26 @@ func warmWorker() {
 // acquiring its handle and sending a request, so callers restart cleanly.
 var errIdleStopped = errors.New("worker stopped while idle")
 
-// Open opens src in pdf-worker and fetches its initial page sizes.
+// Open opens src in pdf-worker without a password and fetches its initial page sizes.
 func Open(ctx context.Context, src ReadSource) (*Doc, error) {
+	return OpenWithPassword(ctx, src, "")
+}
+
+// OpenWithPassword opens src in pdf-worker with an optional password kept only
+// in memory for this open document.
+func OpenWithPassword(ctx context.Context, src ReadSource, password string) (*Doc, error) {
 	mgr.mu.Lock()
 	mgr.nextDoc++
-	doc := &Doc{id: mgr.nextDoc, src: src}
+	doc := &Doc{id: mgr.nextDoc, src: src, password: password}
 	mgr.docs[doc.id] = doc
 	mgr.mu.Unlock()
 
 	var (
-		p         *workerProc
-		pageCount int
-		sizes     []PageSize
-		err       error
+		p            *workerProc
+		pageCount    int
+		hasBookmarks bool
+		sizes        []PageSize
+		err          error
 	)
 	for {
 		mgr.mu.Lock()
@@ -131,13 +165,14 @@ func Open(ctx context.Context, src ReadSource) (*Doc, error) {
 		if err != nil {
 			delete(mgr.docs, doc.id)
 			doc.closed = true
+			doc.password = ""
 			mgr.mu.Unlock()
 			return nil, err
 		}
 		doc.proc = p
 		mgr.mu.Unlock()
 
-		pageCount, err = openOnProc(ctx, p, doc)
+		pageCount, hasBookmarks, err = openOnProc(ctx, p, doc)
 		if errors.Is(err, errIdleStopped) {
 			continue
 		}
@@ -145,6 +180,7 @@ func Open(ctx context.Context, src ReadSource) (*Doc, error) {
 			mgr.mu.Lock()
 			delete(mgr.docs, doc.id)
 			doc.closed = true
+			doc.password = ""
 			mgr.mu.Unlock()
 			return nil, err
 		}
@@ -167,6 +203,7 @@ func Open(ctx context.Context, src ReadSource) (*Doc, error) {
 		}
 		break
 	}
+	doc.hasBookmarks = hasBookmarks
 	if pageCount > 0 {
 		doc.pages = make([]PageSize, pageCount)
 		doc.known = make([]bool, pageCount)
@@ -191,7 +228,7 @@ func runOnDoc(ctx context.Context, d *Doc, fn func(p *workerProc) error) error {
 			return err
 		}
 		if reopen {
-			if _, err := openOnProc(ctx, p, d); err != nil {
+			if _, _, err := openOnProc(ctx, p, d); err != nil {
 				if errors.Is(err, errIdleStopped) {
 					continue
 				}
@@ -245,7 +282,7 @@ func (d *Doc) Render(ctx context.Context, pageIndex, width, height int) (*image.
 	var resp Frame
 	err := runOnDoc(ctx, d, func(p *workerProc) error {
 		var err error
-		resp, err = p.call(ctx, MsgRender, payload[:])
+		resp, err = p.call(ctx, prioHigh, MsgRender, payload[:])
 		return err
 	})
 	if err != nil {
@@ -266,7 +303,197 @@ func (d *Doc) Render(ctx context.Context, pageIndex, width, height int) (*image.
 	}, nil
 }
 
-// Close releases the document in pdf-worker.
+// Bookmarks returns the flattened outline tree for the document.
+func (d *Doc) Bookmarks(ctx context.Context) ([]Bookmark, error) {
+	var payload [4]byte
+	binary.BigEndian.PutUint32(payload[0:4], d.id)
+
+	var resp Frame
+	err := runOnDoc(ctx, d, func(p *workerProc) error {
+		var err error
+		resp, err = p.call(ctx, prioNormal, MsgBookmarks, payload[:])
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if resp.Kind != MsgBookmarksResp || len(resp.Payload) < 4 {
+		return nil, errors.New("PDF 渲染进程返回了无效的目录数据")
+	}
+	n := int(binary.BigEndian.Uint32(resp.Payload[0:4]))
+	out := make([]Bookmark, 0, n)
+	off := 4
+	for range n {
+		if off+10 > len(resp.Payload) {
+			return nil, errors.New("PDF 目录数据不完整")
+		}
+		depth := int(binary.BigEndian.Uint16(resp.Payload[off : off+2]))
+		pageIdx := int(int32(binary.BigEndian.Uint32(resp.Payload[off+2 : off+6])))
+		tLen := int(binary.BigEndian.Uint32(resp.Payload[off+6 : off+10]))
+		off += 10
+		if off+tLen > len(resp.Payload) {
+			return nil, errors.New("PDF 目录标题长度越界")
+		}
+		out = append(out, Bookmark{
+			Title:     string(resp.Payload[off : off+tLen]),
+			PageIndex: pageIdx,
+			Depth:     depth,
+		})
+		off += tLen
+	}
+	return out, nil
+}
+
+// PageText returns all characters and normalized bounding boxes on pageIndex.
+func (d *Doc) PageText(ctx context.Context, pageIndex int) (*PageText, error) {
+	var payload [8]byte
+	binary.BigEndian.PutUint32(payload[0:4], d.id)
+	binary.BigEndian.PutUint32(payload[4:8], uint32(pageIndex))
+
+	var resp Frame
+	err := runOnDoc(ctx, d, func(p *workerProc) error {
+		var err error
+		resp, err = p.call(ctx, prioNormal, MsgPageText, payload[:])
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if resp.Kind != MsgPageTextResp || len(resp.Payload) < 4 {
+		return nil, errors.New("PDF 渲染进程返回了无效的文字数据")
+	}
+	n := int(binary.BigEndian.Uint32(resp.Payload[0:4]))
+	if len(resp.Payload) != 4+n*20 {
+		return nil, errors.New("PDF 文字数据长度不匹配")
+	}
+	chars := make([]TextChar, n)
+	for i := range n {
+		off := 4 + i*20
+		chars[i] = TextChar{
+			Rune: rune(binary.BigEndian.Uint32(resp.Payload[off : off+4])),
+			Box: NormRect{
+				Left:   math.Float32frombits(binary.BigEndian.Uint32(resp.Payload[off+4 : off+8])),
+				Top:    math.Float32frombits(binary.BigEndian.Uint32(resp.Payload[off+8 : off+12])),
+				Right:  math.Float32frombits(binary.BigEndian.Uint32(resp.Payload[off+12 : off+16])),
+				Bottom: math.Float32frombits(binary.BigEndian.Uint32(resp.Payload[off+16 : off+20])),
+			},
+		}
+	}
+	return &PageText{Chars: chars}, nil
+}
+
+// PageLinks returns all annotation and plain-text web links on pageIndex.
+func (d *Doc) PageLinks(ctx context.Context, pageIndex int) ([]PageLink, error) {
+	var payload [8]byte
+	binary.BigEndian.PutUint32(payload[0:4], d.id)
+	binary.BigEndian.PutUint32(payload[4:8], uint32(pageIndex))
+
+	var resp Frame
+	err := runOnDoc(ctx, d, func(p *workerProc) error {
+		var err error
+		resp, err = p.call(ctx, prioNormal, MsgPageLinks, payload[:])
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if resp.Kind != MsgPageLinksResp || len(resp.Payload) < 4 {
+		return nil, errors.New("PDF 渲染进程返回了无效的链接数据")
+	}
+	n := int(binary.BigEndian.Uint32(resp.Payload[0:4]))
+	out := make([]PageLink, 0, n)
+	off := 4
+	for range n {
+		if off+9 > len(resp.Payload) {
+			return nil, errors.New("PDF 链接数据不完整")
+		}
+		kind := LinkKind(resp.Payload[off])
+		pageIdx := int(int32(binary.BigEndian.Uint32(resp.Payload[off+1 : off+5])))
+		uLen := int(binary.BigEndian.Uint32(resp.Payload[off+5 : off+9]))
+		off += 9
+		if off+uLen+2 > len(resp.Payload) {
+			return nil, errors.New("PDF 链接地址越界")
+		}
+		url := string(resp.Payload[off : off+uLen])
+		off += uLen
+		rCount := int(binary.BigEndian.Uint16(resp.Payload[off : off+2]))
+		off += 2
+		if off+rCount*16 > len(resp.Payload) {
+			return nil, errors.New("PDF 链接区域越界")
+		}
+		rects := make([]NormRect, rCount)
+		for ri := range rCount {
+			rects[ri] = decodeNormRect(resp.Payload[off : off+16])
+			off += 16
+		}
+		out = append(out, PageLink{
+			Kind:      kind,
+			PageIndex: pageIdx,
+			URL:       url,
+			Rects:     rects,
+		})
+	}
+	return out, nil
+}
+
+// SearchPage searches a single page at low worker priority so interactive
+// page renders can always cut in ahead of background search batches.
+func (d *Doc) SearchPage(ctx context.Context, pageIndex int, query string, matchCase bool) ([]SearchHit, error) {
+	payload := make([]byte, 13+len(query))
+	binary.BigEndian.PutUint32(payload[0:4], d.id)
+	binary.BigEndian.PutUint32(payload[4:8], uint32(pageIndex))
+	if matchCase {
+		payload[8] = SearchFlagMatchCase
+	}
+	binary.BigEndian.PutUint32(payload[9:13], uint32(len(query)))
+	copy(payload[13:], query)
+
+	var resp Frame
+	err := runOnDoc(ctx, d, func(p *workerProc) error {
+		var err error
+		resp, err = p.call(ctx, prioLow, MsgSearchPage, payload)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if resp.Kind != MsgSearchPageResp || len(resp.Payload) < 4 {
+		return nil, errors.New("PDF 渲染进程返回了无效的搜索结果")
+	}
+	n := int(binary.BigEndian.Uint32(resp.Payload[0:4]))
+	out := make([]SearchHit, 0, n)
+	off := 4
+	for range n {
+		if off+10 > len(resp.Payload) {
+			return nil, errors.New("PDF 搜索结果不完整")
+		}
+		start := int(binary.BigEndian.Uint32(resp.Payload[off : off+4]))
+		count := int(binary.BigEndian.Uint32(resp.Payload[off+4 : off+8]))
+		rCount := int(binary.BigEndian.Uint16(resp.Payload[off+8 : off+10]))
+		off += 10
+		if off+rCount*16 > len(resp.Payload) {
+			return nil, errors.New("PDF 搜索高亮区域越界")
+		}
+		rects := make([]NormRect, rCount)
+		for ri := range rCount {
+			rects[ri] = decodeNormRect(resp.Payload[off : off+16])
+			off += 16
+		}
+		out = append(out, SearchHit{Start: start, Count: count, Rects: rects})
+	}
+	return out, nil
+}
+
+func decodeNormRect(b []byte) NormRect {
+	return NormRect{
+		Left:   math.Float32frombits(binary.BigEndian.Uint32(b[0:4])),
+		Top:    math.Float32frombits(binary.BigEndian.Uint32(b[4:8])),
+		Right:  math.Float32frombits(binary.BigEndian.Uint32(b[8:12])),
+		Bottom: math.Float32frombits(binary.BigEndian.Uint32(b[12:16])),
+	}
+}
+
+// Close releases the document in pdf-worker and clears any in-memory password.
 func (d *Doc) Close() {
 	mgr.mu.Lock()
 	if d.closed {
@@ -274,6 +501,7 @@ func (d *Doc) Close() {
 		return
 	}
 	d.closed = true
+	d.password = ""
 	delete(mgr.docs, d.id)
 	p := d.proc
 	active := p != nil && mgr.proc == p && !p.exited && !p.idleStopped
@@ -286,7 +514,7 @@ func (d *Doc) Close() {
 	binary.BigEndian.PutUint32(payload[0:4], d.id)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, _ = p.call(ctx, MsgClose, payload[:])
+	_, _ = p.call(ctx, prioHigh, MsgClose, payload[:])
 }
 
 func prepareProcForDoc(d *Doc) (*workerProc, bool, error) {
@@ -311,18 +539,20 @@ func prepareProcForDoc(d *Doc) (*workerProc, bool, error) {
 	return p, true, nil
 }
 
-func openOnProc(ctx context.Context, p *workerProc, d *Doc) (int, error) {
-	var payload [12]byte
+func openOnProc(ctx context.Context, p *workerProc, d *Doc) (int, bool, error) {
+	payload := make([]byte, 16+len(d.password))
 	binary.BigEndian.PutUint32(payload[0:4], d.id)
 	binary.BigEndian.PutUint64(payload[4:12], uint64(d.src.Size()))
-	resp, err := p.call(ctx, MsgOpen, payload[:])
+	binary.BigEndian.PutUint32(payload[12:16], uint32(len(d.password)))
+	copy(payload[16:], d.password)
+	resp, err := p.call(ctx, prioHigh, MsgOpen, payload)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	if resp.Kind != MsgOpenResp || len(resp.Payload) != 4 {
-		return 0, errors.New("PDF 渲染进程返回了无效的打开响应")
+	if resp.Kind != MsgOpenResp || len(resp.Payload) != 5 {
+		return 0, false, errors.New("PDF 渲染进程返回了无效的打开响应")
 	}
-	return int(binary.BigEndian.Uint32(resp.Payload[0:4])), nil
+	return int(binary.BigEndian.Uint32(resp.Payload[0:4])), resp.Payload[4] != 0, nil
 }
 
 func fetchPageSizes(ctx context.Context, p *workerProc, docID uint32, start, count int) ([]PageSize, error) {
@@ -330,7 +560,7 @@ func fetchPageSizes(ctx context.Context, p *workerProc, docID uint32, start, cou
 	binary.BigEndian.PutUint32(payload[0:4], docID)
 	binary.BigEndian.PutUint32(payload[4:8], uint32(start))
 	binary.BigEndian.PutUint32(payload[8:12], uint32(count))
-	resp, err := p.call(ctx, MsgPageSizes, payload[:])
+	resp, err := p.call(ctx, prioHigh, MsgPageSizes, payload[:])
 	if err != nil {
 		return nil, err
 	}
@@ -386,10 +616,12 @@ func ensureWorkerLocked() (*workerProc, error) {
 		pid:     cmd.Process.Pid,
 		in:      in,
 		waiting: map[uint32]chan Frame{},
+		wake:    make(chan struct{}, 1),
 		done:    make(chan struct{}),
 	}
 	mgr.proc = p
 	go p.readLoop(out)
+	go p.dispatchLoop()
 	return p, nil
 }
 
@@ -406,7 +638,25 @@ func (p *workerProc) writeFrame(f Frame) error {
 	return WriteFrame(p.in, f)
 }
 
-func (p *workerProc) call(ctx context.Context, kind uint8, payload []byte) (Frame, error) {
+func (p *workerProc) signalWake() {
+	select {
+	case p.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (p *workerProc) call(ctx context.Context, prio int, kind uint8, payload []byte) (Frame, error) {
+	if err := ctx.Err(); err != nil {
+		return Frame{}, err
+	}
+	req := &workerReq{
+		kind:    kind,
+		payload: payload,
+		prio:    prio,
+		respCh:  make(chan Frame, 1),
+		errCh:   make(chan error, 1),
+	}
+
 	mgr.mu.Lock()
 	if p.idleStopped {
 		mgr.mu.Unlock()
@@ -422,37 +672,100 @@ func (p *workerProc) call(ctx context.Context, kind uint8, payload []byte) (Fram
 		p.idle = nil
 	}
 	p.inflight++
-	mgr.nextReq++
-	reqID := mgr.nextReq
-	ch := make(chan Frame, 1)
-	p.waiting[reqID] = ch
+	p.queues[prio] = append(p.queues[prio], req)
 	mgr.mu.Unlock()
-
-	defer func() {
-		mgr.mu.Lock()
-		delete(p.waiting, reqID)
-		p.inflight--
-		if p.inflight == 0 && mgr.proc == p && !p.exited {
-			p.idle = time.AfterFunc(IdleTimeout, func() { stopIdle(p) })
-		}
-		mgr.mu.Unlock()
-	}()
-
-	if err := p.writeFrame(Frame{Kind: kind, ReqID: reqID, Payload: payload}); err != nil {
-		return Frame{}, fmt.Errorf("%w：%v", ErrWorkerExited, err)
-	}
+	p.signalWake()
 
 	select {
-	case resp, ok := <-ch:
-		if !ok {
-			return Frame{}, p.exitError()
-		}
+	case resp := <-req.respCh:
 		if resp.Kind == MsgError {
 			return Frame{}, decodeWorkerError(resp.Payload)
 		}
 		return resp, nil
+	case err := <-req.errCh:
+		return Frame{}, err
 	case <-ctx.Done():
+		req.cancelled.Store(true)
+		p.signalWake()
 		return Frame{}, ctx.Err()
+	}
+}
+
+func (p *workerProc) finishOneLocked() {
+	p.inflight--
+	if p.inflight == 0 && mgr.proc == p && !p.exited && !p.idleStopped {
+		p.idle = time.AfterFunc(IdleTimeout, func() { stopIdle(p) })
+	}
+}
+
+func (p *workerProc) popNextLocked() *workerReq {
+	for pr := range len(p.queues) {
+		for len(p.queues[pr]) > 0 {
+			req := p.queues[pr][0]
+			p.queues[pr] = p.queues[pr][1:]
+			if req.cancelled.Load() {
+				p.finishOneLocked()
+				continue
+			}
+			return req
+		}
+	}
+	return nil
+}
+
+func (p *workerProc) failQueuedLocked(err error) {
+	for pr := range len(p.queues) {
+		for _, req := range p.queues[pr] {
+			req.errCh <- err
+			p.inflight--
+		}
+		p.queues[pr] = nil
+	}
+}
+
+func (p *workerProc) dispatchLoop() {
+	for {
+		mgr.mu.Lock()
+		req := p.popNextLocked()
+		if req == nil {
+			stopped := p.exited || p.idleStopped
+			mgr.mu.Unlock()
+			if stopped {
+				return
+			}
+			select {
+			case <-p.wake:
+			case <-p.done:
+				return
+			}
+			continue
+		}
+		mgr.nextReq++
+		reqID := mgr.nextReq
+		ch := make(chan Frame, 1)
+		p.waiting[reqID] = ch
+		mgr.mu.Unlock()
+
+		if err := p.writeFrame(Frame{Kind: req.kind, ReqID: reqID, Payload: req.payload}); err != nil {
+			mgr.mu.Lock()
+			delete(p.waiting, reqID)
+			p.finishOneLocked()
+			mgr.mu.Unlock()
+			req.errCh <- fmt.Errorf("%w：%v", ErrWorkerExited, err)
+			continue
+		}
+
+		resp, ok := <-ch
+		mgr.mu.Lock()
+		delete(p.waiting, reqID)
+		exitErr := p.exitError()
+		p.finishOneLocked()
+		mgr.mu.Unlock()
+		if !ok {
+			req.errCh <- exitErr
+			continue
+		}
+		req.respCh <- resp
 	}
 }
 
@@ -492,6 +805,8 @@ func (p *workerProc) readLoop(out io.Reader) {
 	}
 	p.exited = true
 	p.exitErr = waitErr
+	err := p.exitError()
+	p.failQueuedLocked(err)
 	for id, ch := range p.waiting {
 		delete(p.waiting, id)
 		close(ch)
@@ -549,4 +864,5 @@ func stopIdle(p *workerProc) {
 	mgr.proc = nil
 	p.in.Close()
 	mgr.mu.Unlock()
+	p.signalWake()
 }
