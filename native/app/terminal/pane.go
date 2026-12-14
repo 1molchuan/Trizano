@@ -68,9 +68,11 @@ type Hooks struct {
 	// Away says the sidebar is away, which leaves the header's start to the
 	// window's buttons.
 	Away func() bool
-	// OpenFile opens a file outside the workspace that a line of a pane's
-	// terminal shows, at line (0 for none): the session's (the web's
-	// useSessionHandlers onOpenFile).
+	// Draft is the new-session panel. It takes focus when opened and
+	// hands every file link to OpenFile since it has no files pane.
+	Draft bool
+	// OpenFile opens a path from the terminal at line (0 for none).
+	// A session or the IDE handles relative paths in its own files pane.
 	OpenFile func(p panes.Props, path string, line int)
 	// PopOut shows a terminal of the node's in a window of its own, the
 	// page of its id (the web's popup of /t/<node>/<id>).
@@ -134,7 +136,7 @@ func newPane(p panes.Props, hooks Hooks) *paneState {
 		place:  ui.NewSignalFunc(map[string]int64{}, maps.Equal),
 		shells: ui.NewSignalFunc[[]*nodev1.Shell](nil, nil), loaded: ui.NewSignal(false),
 		api: ui.NewSignal[*Screen](nil).OwnedWrite(), attachment: ui.NewSignal(0), status: ui.NewSignal(viewStatus{}), ready: ui.NewSignal(""),
-		renaming: ui.NewSignal(false), finding: ui.NewSignal(false), starting: ui.NewSignal(false), picked: ui.NewSignal(false),
+		renaming: ui.NewSignal(false), finding: ui.NewSignal(false), starting: ui.NewSignal(false), picked: ui.NewSignal(hooks.Draft),
 	}
 	t.terminals = ui.NewMemoFunc(func() []*state.Terminal {
 		place := t.place.Get()
@@ -192,6 +194,13 @@ func newPane(p panes.Props, hooks Hooks) *paneState {
 		}
 		autoCreating[t.key] = true
 		t.starting.Set(true)
+		// Changing the workspace or closing its panel cancels the call
+		// along with its completion callback.
+		ui.OnCleanup(func() {
+			if t.starting.Peek() {
+				delete(autoCreating, t.key)
+			}
+		})
 		t.create(nil, "", nil, func(*nodev1.Terminal) {
 			delete(autoCreating, t.key)
 			t.starting.Set(false)
@@ -398,7 +407,7 @@ func (t *paneState) rename(name, title string) {
 // lies.
 func (t *paneState) openPath(path string, line int) {
 	path = slashPath(path)
-	if strings.HasPrefix(path, "/") || strings.HasPrefix(path, "~/") || driveRoot(path) {
+	if t.hooks.Draft || strings.HasPrefix(path, "/") || strings.HasPrefix(path, "~/") || driveRoot(path) {
 		t.hooks.OpenFile(t.p, path, line)
 		return
 	}

@@ -410,7 +410,17 @@ func (sh *shell) stageHooks(m *state.App, act state.Actions) stage.Hooks {
 		Composer: func(key state.SessionKey) { sh.composerView(m, act, key) },
 		NewSession: func(hints layout.Hints, pane *stage.Pane, created func(state.SessionKey)) {
 			newsession.View(m, act, hints, pane, created, newsession.Hooks{
-				Sidebar:    side,
+				Sidebar: side,
+				Terminal: func(p panes.Props) {
+					hooks := sh.terminalHooks()
+					hooks.Draft = true
+					hooks.OpenFile = func(p panes.Props, path string, line int) {
+						ws := p.Workspace.Peek()
+						target := filespane.TargetOf(ws, "", path)
+						sh.nav.Go(ide.LinkTo(p.Key.Node, ws.GetName(), target.Path, line, ""))
+					}
+					terminal.Pane(p, hooks)
+				},
 				Discussion: sh.discussionHooks(),
 			})
 		},

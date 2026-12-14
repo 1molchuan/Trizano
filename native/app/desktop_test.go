@@ -146,6 +146,29 @@ func TestHeaderAtTheTopRightKeepsClearOfTheButtons(t *testing.T) {
 	}
 }
 
+func TestNewSessionToolsBelowWindowButtons(t *testing.T) {
+	tt, _ := desktopWin(t, windowButtons, "/")
+	if !drags(tt, 700) {
+		t.Error("workspace title no longer drags the window")
+	}
+	var last ui.Rect
+	for _, label := range []string{"IDE", "导入会话", "分屏与面板", "打开右侧面板"} {
+		box, ok := tt.Find(label)
+		if !ok || box.Y < windowButtons.Bottom || box.X < last.X+last.W || last.W > 0 && box.Center().Y != last.Center().Y {
+			t.Errorf("tool %q at %v after %v", label, box, last)
+		}
+		last = box
+	}
+	if last.X < 1200-windowButtons.Right {
+		t.Errorf("tools still reserve the window buttons' width: %v", last)
+	}
+	tt.SetTitleBar(ui.TitleBar{})
+	tt.Frame()
+	if box, ok := tt.Find("打开右侧面板"); !ok || box.Y >= windowButtons.Bottom {
+		t.Errorf("unexpected second row in fullscreen: %v", box)
+	}
+}
+
 func TestDoubleClickOnAColumnHeaderMaximizesTheWindowNotThePane(t *testing.T) {
 	tt, _ := desktopWin(t, trafficLights, "/s/mac-mini/s1")
 	click(t, tt, "打开右侧面板")

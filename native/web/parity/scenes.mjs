@@ -1594,7 +1594,7 @@ export default [
     },
     native: async (n) => {
       await n.home();
-      await n.click("导入本机会话");
+      await n.click("导入会话");
       await n.see(/共发现 [1-9]/);
     },
   },

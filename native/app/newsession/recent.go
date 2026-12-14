@@ -74,15 +74,9 @@ func (p *page) recentsOf() []recent {
 
 // recent is the strip of sessions to go back to.
 func (p *page) recent() {
-	window := p.c.Size()
 	ui.Column().Style(stripBox).Children(func() {
 		ui.Text("最近会话").Style(stripTitle)
-		ui.Box().Style(cardsNarrow, s.Dynamic(func() s.Attr {
-			if window.Get().Width >= windowSM {
-				return cardsWide
-			}
-			return s.Of()
-		})).Children(func() {
+		ui.Box().Style(cardsNarrow, s.When(func() bool { return p.bodyWidth() >= windowSM }, cardsWide)).Children(func() {
 			ui.For(p.recents.Get, func(r recent) recent { return r }, p.card)
 		})
 	})
@@ -92,12 +86,8 @@ func (p *page) recent() {
 // workspace, machine and age.
 func (p *page) card(r recent) {
 	info := r.se.Info.Get
-	ui.Column().Style(card, s.Dynamic(func() s.Attr {
-		if p.c.Size().Get().Width >= windowSM {
-			return cardWide
-		}
-		return s.Of()
-	})).Group().Role(ui.RoleButton).Label(func() string { return info().GetTitle() }).
+	ui.Column().Style(card, s.When(func() bool { return p.bodyWidth() >= windowSM }, cardWide)).
+		Group().Role(ui.RoleButton).Label(func() string { return info().GetTitle() }).
 		OnClick(func() { p.nav.Go(nav.SessionOf(r.se.Key)) }).Children(func() {
 		ui.Row().Style(cardHead).Children(func() {
 			ui.DynamicOn(func() string { return info().GetAgent() }, func(a string) { icon.Agent(a, 16) })
