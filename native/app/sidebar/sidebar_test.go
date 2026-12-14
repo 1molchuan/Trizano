@@ -32,6 +32,7 @@ package sidebar
 // 14. While the sidebar is away, archiving offers the undo in a toast.
 // 15. A row's menu has the web's actions; pinning puts the session on the
 //     shelf, which tells its place, and unpinning takes it off.
+//     The row's hover button pins and unpins as the menu does.
 // 16. Renaming in place keeps what Enter ends, and Escape keeps the title.
 // 17. A double click renames only the row already shown.
 // 18. Deleting asks first as the setting says, or deletes at once.
@@ -525,6 +526,19 @@ func TestArchiveOffersAToastWhileAway(t *testing.T) {
 	b.want("已归档「部署脚本」")
 	b.click("撤销")
 	b.want("部署脚本")
+}
+
+func TestRowButtonPinsAndUnpins(t *testing.T) {
+	b := open(t, false, nil)
+	b.hover("部署脚本")
+	b.click("置顶")
+	b.want("VPS / site")
+	if b.y("部署脚本") > b.y("Mac mini") {
+		t.Fatal("the pinned session is not on the shelf")
+	}
+	b.hover("部署脚本")
+	b.click("取消置顶")
+	b.wantNo("VPS / site")
 }
 
 func TestRowMenuPinsAndUnpins(t *testing.T) {
