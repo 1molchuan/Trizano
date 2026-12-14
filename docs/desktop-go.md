@@ -23,7 +23,7 @@ desktop-go/                       独立 Go 模块，replace 引用 ../server �
   internal/desktop/               standalone 与 forward 的接口定义
   scripts/                        build.sh（出包）、stage-resources.sh（各平台节点程序）、nsis/（安装脚本补丁）
 native/                           界面与连接层（见 CLAUDE.md 的“native/ 模块”）
-  desktop/                        桌面程序共用的窗口入口、弹出的终端窗口、托盘数据、通知点击解析、出图子进程（mermaid 与公式）；浏览器版不含
+  desktop/                        桌面程序共用的窗口入口、弹出的终端窗口、托盘数据、通知点击解析、子进程（公式排版与 PDF 渲染）；浏览器版不含
   app/shell/                      界面向外壳要东西的接口（已存的 hub、本机端点、更新、开终端窗口、未保存状态）；外壳实现它，浏览器里没有
 ```
 
@@ -37,7 +37,7 @@ native/                           界面与连接层（见 CLAUDE.md 的“nativ
 | Windows | Windows 10 或更高，x64；不再需要 WebView2 才能出界面 |
 | Linux | GTK 4.14 或更高（Debian 13、Ubuntu 24.04 起），x64；托盘走 D-Bus 的 StatusNotifierItem，不再依赖 `libayatana-appindicator3-1`；更老的发行版装不上 deb/rpm（包管理器按依赖拒绝，不会装坏） |
 
-WebKitGTK 6.0 仍在 deb/rpm 的依赖里，因为 mermaid 出图、PDF 与 Word 文档预览、网页预览这几处要用系统 WebView；它们只在用到时才起，缺了只影响这几处。GNOME 没装 AppIndicator 扩展时没有托盘图标，这时关窗口仍然只隐藏，再次启动程序（单实例的二次启动）把它唤回来。
+WebKitGTK 6.0 仍在 deb/rpm 的依赖里，因为公式排版、Word 文档预览、网页预览这几处要用系统 WebView（PDF 预览已改为原生 PDFium WASM 子进程渲染）；它们只在用到时才起，缺了只影响这几处。GNOME 没装 AppIndicator 扩展时没有托盘图标，这时关窗口仍然只隐藏，再次启动程序（单实例的二次启动）把它唤回来。
 
 ## 4. 数据与升级
 
@@ -52,6 +52,7 @@ WebKitGTK 6.0 仍在 deb/rpm 的依赖里，因为 mermaid 出图、PDF 与 Word
 | 更新偏好 | `updater.json` |
 | 界面设置 | `storage.json` |
 | 绘制方式（`cpu` 或 `gpu`，没选过就没有这个文件） | `drawing` |
+| PDFium WASM 编译缓存（按 wasm 哈希分目录，旧哈希启动时清理） | `pdfium-cache/` |
 
 从 v0.13 的 WebView 版覆盖安装后：登录和配对、已存的 hub、单机模式的会话、窗口位置都原样保留，不会出现配对页；通知方式从 `hubs.json` 带过来一次。**网页里的界面设置（主题、字体、快捷键、侧栏宽度、已读状态等）存在 WebView 的 localStorage 里，原生读不了，升级后回到默认值。** 要迁移得在主进程里起一次 WebView（常驻多一百多 MB），为少点几下设置不值得，所以接受重置（Tauri 换 MyGo 那次也出现过同样的情况）。
 
@@ -99,7 +100,7 @@ CI 是 `.github/workflows/desktop-go.yml`（main 上改到 `desktop-go/**` 或 `
 - 自绘标题栏的拖动、双击最大化、系统按钮让位（macOS 红绿灯、Windows 右上角三键、Linux 按钮）。
 - 更新：从 v0.13 覆盖安装、自动更新到新版、有任务时的三选一。
 - 多入口断一个再连；新窗口里的终端；退出前未保存改动的确认框。
-- Windows 与 macOS 上的 mermaid 出图子进程、PDF 与 Word 预览、端口转发预览。
+- Windows 与 macOS 上的公式排版子进程、PDF 原生渲染子进程（含慢链路按需加载）、Word 预览、端口转发预览。
 - 中文输入法在启动页地址框和配对码框里的候选框位置。
 - 带补丁的 MyGo 在真机上的表现：Windows 上 CPU 绘制只送变化的部分后画面是否完整、空闲放掉画面后第一次重画有没有卡顿、显卡绘制藏起再打开是否正常；macOS 上画面缓冲是否真的少了一两张（`footprint -p <pid>` 看 IOSurface）、有没有掉帧。
 
