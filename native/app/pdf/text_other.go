@@ -8,40 +8,34 @@ import (
 	"unicode"
 )
 
-// Text returns the full page text with line breaks normalized to '\n'.
+// Text returns the full page text with line breaks normalized to '\n' and
+// PDFium internal control markers stripped.
 func (pt *PageText) Text() string {
-	if pt == nil || len(pt.Chars) == 0 {
-		return ""
-	}
 	return pt.SliceText(0, len(pt.Chars)-1)
 }
 
-// SliceText returns the text for inclusive character range [start, end],
-// normalizing CRLF/CR line breaks to '\n'.
+// SliceText returns the text for inclusive character range [start, end].
+// Line breaks are normalized to '\n'. Control characters below 0x20 (other than
+// '\n') and Unicode noncharacters U+FFFE/U+FFFF are dropped: PDFium emits
+// U+0002 in FPDFText_GetUnicode (mapped to U+FFFE in FPDFText_GetText) for
+// line-end soft hyphens, and stripping it matches Chromium's
+// PDFiumRange::GetText (IsIgnorableCharacter) so wrapped words rejoin cleanly.
 func (pt *PageText) SliceText(start, end int) string {
-	if pt == nil || len(pt.Chars) == 0 {
-		return ""
-	}
-	if start > end {
-		start, end = end, start
-	}
-	if start < 0 {
-		start = 0
-	}
-	if end >= len(pt.Chars) {
-		end = len(pt.Chars) - 1
-	}
 	var b strings.Builder
 	for i := start; i <= end; i++ {
 		r := pt.Chars[i].Rune
-		if r == 0 {
-			continue
-		}
 		if r == '\r' {
 			if i+1 <= end && pt.Chars[i+1].Rune == '\n' {
 				continue
 			}
 			b.WriteByte('\n')
+			continue
+		}
+		if r == '\n' {
+			b.WriteByte('\n')
+			continue
+		}
+		if r < 0x20 || r == 0xFFFE || r == 0xFFFF {
 			continue
 		}
 		b.WriteRune(r)
@@ -52,9 +46,6 @@ func (pt *PageText) SliceText(start, end int) string {
 // CharAt hit-tests normalized page coordinates (nx, ny) against character boxes.
 // Returns (-1, false) when the point is outside any text on the page.
 func (pt *PageText) CharAt(nx, ny float32) (int, bool) {
-	if pt == nil || len(pt.Chars) == 0 {
-		return -1, false
-	}
 	// Exact hit first (small pad bridges sub-pixel gaps between adjacent glyphs).
 	const exactPad = 0.002
 	for i, c := range pt.Chars {
@@ -94,9 +85,6 @@ func (pt *PageText) CharAt(nx, ny float32) (int, bool) {
 // if the page has no positioned characters. Used while dragging selection so
 // moving into margins still tracks the nearest line and character cleanly.
 func (pt *PageText) NearestChar(nx, ny float32) int {
-	if pt == nil || len(pt.Chars) == 0 {
-		return -1
-	}
 	if idx, ok := pt.CharAt(nx, ny); ok {
 		return idx
 	}
@@ -142,9 +130,6 @@ func wordClass(r rune) int {
 
 // WordRange expands character index idx to the inclusive bounds of its word.
 func (pt *PageText) WordRange(idx int) (int, int) {
-	if pt == nil || idx < 0 || idx >= len(pt.Chars) {
-		return -1, -1
-	}
 	cls := wordClass(pt.Chars[idx].Rune)
 	if cls == 0 {
 		return idx, idx
@@ -161,18 +146,6 @@ func (pt *PageText) WordRange(idx int) (int, int) {
 
 // Rects returns merged line rectangles covering inclusive range [start, end].
 func (pt *PageText) Rects(start, end int) []NormRect {
-	if pt == nil || len(pt.Chars) == 0 {
-		return nil
-	}
-	if start > end {
-		start, end = end, start
-	}
-	if start < 0 {
-		start = 0
-	}
-	if end >= len(pt.Chars) {
-		end = len(pt.Chars) - 1
-	}
 	var out []NormRect
 	for i := start; i <= end; i++ {
 		box := pt.Chars[i].Box

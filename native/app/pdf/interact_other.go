@@ -5,9 +5,18 @@ package pdf
 import (
 	"math"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+)
+
+const (
+	// dragScrollEdge is the top/bottom viewport band (in DIPs) that triggers
+	// auto-scrolling while dragging a text selection across pages.
+	dragScrollEdge = 24
+	// dragScrollInterval matches a 60 Hz frame step for smooth edge auto-scroll.
+	dragScrollInterval = 16 * time.Millisecond
 )
 
 func comparePos(a, b textPos) int {
@@ -36,11 +45,17 @@ func (v *viewer) orderedSelection() (textPos, textPos, bool) {
 	return v.selFocus, v.selAnchor, true
 }
 
+func (v *viewer) isSelectedPage(pageIdx int) bool {
+	start, end, ok := v.orderedSelection()
+	return ok && pageIdx >= start.page && pageIdx <= end.page
+}
+
 func (v *viewer) clearSelection() {
 	if !v.hasSel {
 		return
 	}
 	v.hasSel = false
+	v.evictMeta(-1)
 	v.repaintVisiblePages()
 }
 
@@ -60,7 +75,7 @@ func (v *viewer) selectedText() string {
 	var parts []string
 	for pg := start.page; pg <= end.page; pg++ {
 		meta := v.metaCache[pg]
-		if meta == nil || meta.text == nil || len(meta.text.Chars) == 0 {
+		if meta == nil || meta.text == nil {
 			continue
 		}
 		lo := 0
@@ -85,16 +100,11 @@ func (v *viewer) copySelection() {
 }
 
 func (v *viewer) activateLink(lk *PageLink) {
-	if lk == nil {
-		return
-	}
 	switch lk.Kind {
 	case LinkGoTo:
-		if lk.PageIndex >= 0 {
-			v.jumpToPage(lk.PageIndex)
-		}
+		v.jumpToPage(lk.PageIndex)
 	case LinkURI:
-		if lk.URL != "" && ui.SafeToOpen(lk.URL) {
+		if ui.SafeToOpen(lk.URL) {
 			if v.opts.OpenURL != nil {
 				v.opts.OpenURL(lk.URL)
 			} else {
@@ -104,12 +114,9 @@ func (v *viewer) activateLink(lk *PageLink) {
 	}
 }
 
-func (v *viewer) pageNormCoords(p *pageItem, localX, localY float32) (float32, float32, bool) {
+func (v *viewer) pageNormCoords(p *pageItem, localX, localY float32) (float32, float32) {
 	b := p.el.Bounds()
-	if b.W <= 0 || b.H <= 0 {
-		return 0, 0, false
-	}
-	return localX / b.W, localY / b.H, true
+	return localX / b.W, localY / b.H
 }
 
 // pageAtWindow finds the mounted page closest to window point pt (for cross-page dragging).
@@ -148,6 +155,79 @@ func (v *viewer) pageAtWindow(pt ui.Point) (*pageItem, float32, float32, bool) {
 	return best, nx, ny, true
 }
 
+func (v *viewer) updateDragSelection(winPt ui.Point) {
+	target, nx, ny, ok := v.pageAtWindow(winPt)
+	if !ok {
+		return
+	}
+	meta := v.metaCache[target.index]
+	if meta == nil {
+		v.ensurePageMeta(target.index)
+		return
+	}
+	if meta.text == nil {
+		return
+	}
+	if ch := meta.text.NearestChar(nx, ny); ch >= 0 {
+		next := textPos{page: target.index, char: ch}
+		if !v.hasSel || next != v.selFocus {
+			v.selFocus = next
+			v.hasSel = true
+			v.repaintVisiblePages()
+		}
+	}
+}
+
+func (v *viewer) dragScrollDelta(winY float32) float32 {
+	b := v.list.Bounds()
+	if winY < b.Y+dragScrollEdge {
+		depth := min(float32(dragScrollEdge), b.Y+dragScrollEdge-winY)
+		return -(4 + 12*depth/dragScrollEdge)
+	}
+	if winY > b.Y+b.H-dragScrollEdge {
+		depth := min(float32(dragScrollEdge), winY-(b.Y+b.H-dragScrollEdge))
+		return 4 + 12*depth/dragScrollEdge
+	}
+	return 0
+}
+
+func (v *viewer) stopDragAutoScroll() {
+	v.stopDragScroll()
+	v.stopDragScroll = func() {}
+	v.dragScrolling = false
+}
+
+func (v *viewer) maybeDragScroll() {
+	if !v.dragging || !v.dragMoved {
+		v.stopDragAutoScroll()
+		return
+	}
+	if v.dragScrollDelta(v.dragWinPt.Y) == 0 {
+		v.stopDragAutoScroll()
+		return
+	}
+	if v.dragScrolling {
+		return
+	}
+	v.dragScrolling = true
+	v.stopDragScroll = v.c.After(dragScrollInterval, v.tickDragScroll)
+}
+
+func (v *viewer) tickDragScroll() {
+	v.dragScrolling = false
+	v.stopDragScroll = func() {}
+	if v.closed || !v.dragging || !v.dragMoved {
+		return
+	}
+	dy := v.dragScrollDelta(v.dragWinPt.Y)
+	if dy == 0 || !v.list.ScrollBy(dy) {
+		return
+	}
+	v.updateDragSelection(v.dragWinPt)
+	v.dragScrolling = true
+	v.stopDragScroll = v.c.After(dragScrollInterval, v.tickDragScroll)
+}
+
 func (v *viewer) onPageHover(p *pageItem, x, y float32) {
 	if v.dragging {
 		return
@@ -157,10 +237,10 @@ func (v *viewer) onPageHover(p *pageItem, x, y float32) {
 		v.ensurePageMeta(p.index)
 		return
 	}
-	nx, ny, ok := v.pageNormCoords(p, x, y)
-	if !ok {
+	if meta.failed {
 		return
 	}
+	nx, ny := v.pageNormCoords(p, x, y)
 	if lk := LinkAt(meta.links, nx, ny); lk != nil {
 		v.hoverCur.Set(s.CursorPointer)
 		if lk.Kind == LinkURI {
@@ -186,37 +266,38 @@ func (v *viewer) onPagePointer(p *pageItem, ev ui.PointerEvent) {
 	}
 	switch ev.Kind {
 	case ui.PointerPress:
+		v.markActive()
 		if v.rootEl.Valid() {
 			v.rootEl.Focus()
 		}
-		nx, ny, ok := v.pageNormCoords(p, ev.X, ev.Y)
-		if !ok {
-			return
-		}
+		nx, ny := v.pageNormCoords(p, ev.X, ev.Y)
 		meta := v.metaCache[p.index]
 		if meta == nil {
 			v.ensurePageMeta(p.index)
 			return
 		}
+		if meta.failed {
+			return
+		}
 		if ev.Clicks >= 2 {
 			v.dragging = false
+			v.stopDragAutoScroll()
 			v.pressLink = nil
 			v.keepSelOnRelease = true
 			if meta.text != nil {
 				if ch, hit := meta.text.CharAt(nx, ny); hit {
 					a, b := meta.text.WordRange(ch)
-					if a >= 0 && b >= 0 {
-						v.selAnchor = textPos{page: p.index, char: a}
-						v.selFocus = textPos{page: p.index, char: b}
-						v.hasSel = true
-						v.repaintVisiblePages()
-					}
+					v.selAnchor = textPos{page: p.index, char: a}
+					v.selFocus = textPos{page: p.index, char: b}
+					v.hasSel = true
+					v.repaintVisiblePages()
 				}
 			}
 			return
 		}
 		v.keepSelOnRelease = false
 		v.pressPt = ev.Window
+		v.dragWinPt = ev.Window
 		v.dragMoved = false
 		v.pressLink = LinkAt(meta.links, nx, ny)
 		v.dragging = false
@@ -232,32 +313,15 @@ func (v *viewer) onPagePointer(p *pageItem, ev ui.PointerEvent) {
 		if !v.dragging {
 			return
 		}
+		v.dragWinPt = ev.Window
 		dx := ev.Window.X - v.pressPt.X
 		dy := ev.Window.Y - v.pressPt.Y
 		if !v.dragMoved && dx*dx+dy*dy < 9 {
 			return
 		}
 		v.dragMoved = true
-		target, nx, ny, ok := v.pageAtWindow(ev.Window)
-		if !ok {
-			return
-		}
-		meta := v.metaCache[target.index]
-		if meta == nil {
-			v.ensurePageMeta(target.index)
-			return
-		}
-		if meta.text == nil {
-			return
-		}
-		if ch := meta.text.NearestChar(nx, ny); ch >= 0 {
-			next := textPos{page: target.index, char: ch}
-			if !v.hasSel || next != v.selFocus {
-				v.selFocus = next
-				v.hasSel = true
-				v.repaintVisiblePages()
-			}
-		}
+		v.updateDragSelection(ev.Window)
+		v.maybeDragScroll()
 
 	case ui.PointerRelease:
 		wasMoved := v.dragMoved
@@ -267,6 +331,7 @@ func (v *viewer) onPagePointer(p *pageItem, ev ui.PointerEvent) {
 		v.dragMoved = false
 		v.keepSelOnRelease = false
 		v.pressLink = nil
+		v.stopDragAutoScroll()
 		if !wasMoved && !keepSel {
 			v.clearSelection()
 			if lk != nil {
@@ -279,19 +344,17 @@ func (v *viewer) onPagePointer(p *pageItem, ev ui.PointerEvent) {
 		v.dragMoved = false
 		v.keepSelOnRelease = false
 		v.pressLink = nil
+		v.stopDragAutoScroll()
 	}
 }
 
 func (v *viewer) drawPageOverlay(pageIdx int, pt *ui.Painter, r ui.Rect) {
-	if r.W <= 0 || r.H <= 0 {
-		return
-	}
 	// 1. Search highlights (active match drawn stronger).
-	if indices := v.searchByPage[pageIdx]; len(indices) > 0 {
+	if hr, ok := v.searchByPage[pageIdx]; ok {
 		hitBg := s.Palette.Warning.Alpha(0.32)
 		activeBg := s.Palette.Warning.Alpha(0.62)
 		activeBorder := s.Palette.Warning
-		for _, idx := range indices {
+		for idx := hr.start; idx < hr.end; idx++ {
 			hit := v.searchHits[idx]
 			isActive := idx == v.searchActive
 			col := hitBg
@@ -313,10 +376,10 @@ func (v *viewer) drawPageOverlay(pageIdx int, pt *ui.Painter, r ui.Rect) {
 		}
 	}
 
-	// 2. Text selection overlay in translucent theme accent color.
+	// 2. Text selection overlay in translucent theme selection color.
 	if start, end, ok := v.orderedSelection(); ok && pageIdx >= start.page && pageIdx <= end.page {
 		meta := v.metaCache[pageIdx]
-		if meta == nil || meta.text == nil || len(meta.text.Chars) == 0 {
+		if meta == nil || meta.text == nil {
 			return
 		}
 		lo := 0
