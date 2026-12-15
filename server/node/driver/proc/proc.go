@@ -24,15 +24,23 @@ const (
 	closeTimeout = 3 * time.Second
 )
 
-// Process is a running CLI. Writes may come from any goroutine; stdout is
-// read by one goroutine through ReadLines.
+// Process is a running CLI. Writes may come from any goroutine, the one
+// reading stdout included, and none waits for the CLI to read: the CLI may
+// itself be waiting for its stdout to be read. stdout is read by one
+// goroutine through ReadLines.
 type Process struct {
 	name   string
 	group  *sysproc.Group
 	stdout *bufio.Reader
+	// stdin belongs to the write goroutine.
+	stdin io.WriteCloser
 
-	writeMu sync.Mutex
-	stdin   io.WriteCloser
+	// The lines WriteJSON left for the write goroutine, and why it takes no
+	// more: a write failed, or Close or the CLI's exit ended them.
+	writeMu  sync.Mutex
+	queued   *sync.Cond
+	lines    [][]byte
+	writeErr error
 
 	stderr *tail
 	exited chan struct{}
@@ -90,10 +98,12 @@ func StartWithEnv(dir string, extraEnv []string, name string, args ...string) (*
 		stderr: &tail{max: stderrTail},
 		exited: make(chan struct{}),
 	}
+	p.queued = sync.NewCond(&p.writeMu)
 	cmd.Stderr = p.stderr
 	if p.group, err = sysproc.Start(cmd); err != nil {
 		return nil, fmt.Errorf("start %s: %w", name, err)
 	}
+	go p.write()
 	go p.wait()
 	return p, nil
 }
@@ -105,9 +115,12 @@ func (p *Process) wait() {
 	}
 	p.err = err
 	close(p.exited)
+	p.endWrites()
 }
 
-// WriteJSON sends v as one line.
+// WriteJSON queues v as one line for the CLI, in the order of the calls. It
+// fails once a write to the CLI failed, or Close or the CLI's exit ended
+// them.
 func (p *Process) WriteJSON(v any) error {
 	line, err := json.Marshal(v)
 	if err != nil {
@@ -115,8 +128,52 @@ func (p *Process) WriteJSON(v any) error {
 	}
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
-	_, err = p.stdin.Write(append(line, '\n'))
-	return err
+	if p.writeErr != nil {
+		return p.writeErr
+	}
+	p.lines = append(p.lines, append(line, '\n'))
+	p.queued.Signal()
+	return nil
+}
+
+// write is the write goroutine: it writes the queued lines to stdin, and
+// closes it once no more come and those queued are written.
+func (p *Process) write() {
+	defer p.stdin.Close()
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
+	for {
+		for len(p.lines) == 0 && p.writeErr == nil {
+			p.queued.Wait()
+		}
+		if len(p.lines) == 0 {
+			return
+		}
+		lines := p.lines
+		p.lines = nil
+		p.writeMu.Unlock()
+		var err error
+		for _, line := range lines {
+			if _, err = p.stdin.Write(line); err != nil {
+				break
+			}
+		}
+		p.writeMu.Lock()
+		if err != nil {
+			p.writeErr, p.lines = err, nil
+			return
+		}
+	}
+}
+
+// endWrites has WriteJSON take no more lines.
+func (p *Process) endWrites() {
+	p.writeMu.Lock()
+	if p.writeErr == nil {
+		p.writeErr = os.ErrClosed
+	}
+	p.writeMu.Unlock()
+	p.queued.Signal()
 }
 
 // ReadLines calls fn with every stdout line until stdout closes or fn fails.
@@ -147,12 +204,10 @@ func (p *Process) Wait() error {
 // Exited is closed once the process has exited.
 func (p *Process) Exited() <-chan struct{} { return p.exited }
 
-// Close ends stdin so the CLI can exit on its own, then kills the process
-// group if it is still running after a grace period.
+// Close ends stdin after the lines queued so the CLI can exit on its own,
+// then kills the process group if it is still running after a grace period.
 func (p *Process) Close() error {
-	p.writeMu.Lock()
-	p.stdin.Close()
-	p.writeMu.Unlock()
+	p.endWrites()
 	select {
 	case <-p.exited:
 	case <-time.After(closeTimeout):
