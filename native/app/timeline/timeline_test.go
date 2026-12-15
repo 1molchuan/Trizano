@@ -562,6 +562,39 @@ func TestBackToBottom(t *testing.T) {
 	}
 }
 
+// A notch of the wheel up a long reply, as a row comes at the end on its
+// way, moves the reply by the notch: not back to the end.
+func TestWheelKeepsPlaceAsRowsCome(t *testing.T) {
+	x := open(t, "mac-mini/s1", 900, 600)
+	var reply strings.Builder
+	for i := range 80 {
+		fmt.Fprintf(&reply, "第 %d 段的话。\n\n", i)
+	}
+	items := append(slices.Clone(x.tl.Items.Peek()),
+		state.NewItem(&nodev1.Item{Id: "zu", Turn: "z1", Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: "写长一点"}}}),
+		state.NewItem(&nodev1.Item{Id: "zt", Turn: "z1", Body: &nodev1.Item_Text{Text: &nodev1.AssistantText{Text: reply.String()}}}),
+		state.NewItem(&nodev1.Item{Id: "ze", Turn: "z1", Body: &nodev1.Item_TurnEnd{TurnEnd: &nodev1.TurnEnd{Outcome: nodev1.TurnOutcome_TURN_OUTCOME_COMPLETED}}}),
+		state.NewItem(&nodev1.Item{Id: "yu", Turn: "y1", Body: &nodev1.Item_User{User: &nodev1.UserMessage{Text: "继续"}}}))
+	x.tl.Items.Set(items)
+	x.tt.Advance(time.Second)
+	p := ui.Point{X: 450, Y: 300}
+	x.tt.Wheel(p, 0, -900, true, 0)
+	x.tt.Advance(time.Second)
+	before, ok := x.tt.Find("第 60 段的话。")
+	if !ok {
+		t.Fatalf("no paragraph 60 in %q", x.tt.Texts())
+	}
+	x.tt.Wheel(p, 0, -100, false, 0)
+	x.tt.Advance(48 * time.Millisecond)
+	x.tl.Items.Set(append(items, state.NewItem(&nodev1.Item{Id: "yr", Turn: "y1", Body: &nodev1.Item_Tool{Tool: &nodev1.ToolCall{
+		Kind: nodev1.ToolKind_TOOL_KIND_READ, Name: "Read", Title: "entry.go", Status: nodev1.ToolStatus_TOOL_STATUS_COMPLETED,
+	}}})))
+	x.tt.Advance(time.Second)
+	if after, _ := x.tt.Find("第 60 段的话。"); after.Y != before.Y+100 {
+		t.Errorf("paragraph 60 went from %v to %v", before.Y, after.Y)
+	}
+}
+
 func TestUserMessageSticks(t *testing.T) {
 	x := open(t, "mac-mini/s1", 900, 600)
 	// At the end, inside the last turn, which is taller than the view.
