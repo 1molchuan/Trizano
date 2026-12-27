@@ -320,6 +320,8 @@ type threadItem struct {
 
 	// agentMessage, plan
 	Text string `json:"text"`
+	// agentMessage: what request_user_input_async asks; Text spells it out.
+	Questions []asyncQuestion `json:"questions"`
 
 	// reasoning
 	Summary []string        `json:"summary"`
@@ -479,9 +481,17 @@ type approvalResult struct {
 	Decision any `json:"decision"`
 }
 
+// asyncQuestion is answered by a later user message instead of a reply.
+type asyncQuestion struct {
+	Title   string   `json:"title"`
+	Options []string `json:"options"`
+}
+
 type userInputParams struct {
-	ItemID    string `json:"itemId"`
-	Questions []struct {
+	ItemID string `json:"itemId"`
+	// Codex before 0.180 leaves it out and blocks.
+	IsBlocking *bool `json:"isBlocking"`
+	Questions  []struct {
 		ID       string `json:"id"`
 		Header   string `json:"header"`
 		Question string `json:"question"`

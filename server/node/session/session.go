@@ -539,7 +539,7 @@ func (s *Session) SendWatchNotice(ctx context.Context, callbacks []*nodev1.Watch
 		if len(filtered) == 0 {
 			return nil
 		}
-		if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING || s.pendingPrompt() || len(s.data.QueuedMessages) > 0 || s.pendingSteer != nil {
+		if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING || s.awaitingPrompt() || len(s.data.QueuedMessages) > 0 || s.pendingSteer != nil {
 			busy = true
 			return nil
 		}
@@ -554,7 +554,7 @@ func (s *Session) SendWatchNotice(ctx context.Context, callbacks []*nodev1.Watch
 func (s *Session) sendExclusiveTurn(ctx context.Context, text string, resolved []driver.Attachment, skipMentionRewrite bool) (int64, error) {
 	var turnSeq int64
 	err := s.do(ctx, func() error {
-		if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING || s.pendingPrompt() || len(s.data.QueuedMessages) > 0 || s.pendingSteer != nil {
+		if s.data.State == nodev1.SessionState_SESSION_STATE_RUNNING || s.awaitingPrompt() || len(s.data.QueuedMessages) > 0 || s.pendingSteer != nil {
 			return connect.NewError(connect.CodeFailedPrecondition, "参与者会话当前正忙，无法派发新轮次")
 		}
 		if err := s.beginTurnLocked(ctx, text, resolved, nil, skipMentionRewrite); err != nil {
@@ -754,6 +754,11 @@ func protoAttachments(resolved []driver.Attachment) []*nodev1.Attachment {
 }
 
 func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []driver.Attachment, callbacks []*nodev1.WatchCallback, skipMentionRewrite bool) error {
+	return s.beginTurnShowing(ctx, text, text, resolved, callbacks, skipMentionRewrite)
+}
+
+// beginTurnShowing starts a turn with text, which the timeline shows as shown.
+func (s *Session) beginTurnShowing(ctx context.Context, shown, text string, resolved []driver.Attachment, callbacks []*nodev1.WatchCallback, skipMentionRewrite bool) error {
 	var (
 		pinBlock    string
 		pinnedItems []*nodev1.PinnedKnowledge
@@ -794,7 +799,7 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 		})
 	}
 	s.upsert(&nodev1.Item{Id: "user-" + ids.New(), Body: &nodev1.Item_User{User: &nodev1.UserMessage{
-		Text:           text,
+		Text:           shown,
 		Attachments:    pbAttachments,
 		WatchCallbacks: callbacks,
 		Pinned:         pinnedItems,
@@ -843,9 +848,9 @@ func (s *Session) beginTurnLocked(ctx context.Context, text string, resolved []d
 	if !s.titleLocked && !s.titleAutoRan && len(callbacks) == 0 && !isSlashOnlyMessage(text) {
 		s.titleAutoRan = true
 		if strings.TrimSpace(s.data.Title) == "" || s.data.Title == "新会话" {
-			s.data.Title = titleFrom(text, resolved)
+			s.data.Title = titleFrom(shown, resolved)
 		}
-		s.scheduleAutoTitleLocked(false, text, resolved, false)
+		s.scheduleAutoTitleLocked(false, shown, resolved, false)
 	}
 	s.setState(nodev1.SessionState_SESSION_STATE_RUNNING, "")
 	return nil
@@ -1064,6 +1069,19 @@ func (s *Session) Answer(ctx context.Context, itemID, option, text string, answe
 		if origID, ok := s.sessionToDriver[itemID]; ok {
 			forDriver.Id = origID
 		}
+		if p.Detached {
+			if answering(p, option) {
+				if err := s.sendDetachedAnswer(ctx, forDriver); err != nil {
+					return err
+				}
+			}
+			p.State, p.AnswerOption, p.AnswerText = nodev1.PromptState_PROMPT_STATE_ANSWERED, option, text
+			s.upsert(answered)
+			if s.mgr.watches != nil {
+				s.mgr.watches.trigger()
+			}
+			return nil
+		}
 		if s.conn == nil {
 			p.State = nodev1.PromptState_PROMPT_STATE_CANCELED
 			s.upsert(answered)
@@ -1085,6 +1103,45 @@ func (s *Session) Answer(ctx context.Context, itemID, option, text string, answe
 		}
 		return nil
 	})
+}
+
+// sendDetachedAnswer hands the answers of a detached prompt to the agent as
+// a user message: into the running turn, or as a turn of its own.
+func (s *Session) sendDetachedAnswer(ctx context.Context, prompt *nodev1.Item) error {
+	message := s.mgr.driver(s.data.Agent).(driver.DetachedAnswerer).DetachedAnswer(prompt)
+	if s.data.State != nodev1.SessionState_SESSION_STATE_RUNNING {
+		if err := s.beginTurnShowing(ctx, detachedAnswerText(prompt.GetPrompt()), message, nil, nil, true); err != nil {
+			return errUndelivered(err)
+		}
+		return nil
+	}
+	steerer, ok := s.conn.(driver.Steerer)
+	if !ok {
+		return connect.NewError(connect.CodeUnavailable, "智能体正在工作，请等这一轮结束后再回答")
+	}
+	if err := steerer.Steer(driver.Input{Text: message}); err != nil {
+		return errUndelivered(err)
+	}
+	s.lastProgress = s.mgr.now()
+	return nil
+}
+
+// errUndelivered keeps the prompt answerable: clients take FailedPrecondition
+// for a prompt that has been settled.
+func errUndelivered(err error) error {
+	return connect.NewError(connect.CodeUnavailable, "回答没有送达，请重试："+err.Error())
+}
+
+// detachedAnswerText is how the message that answers a detached prompt reads
+// in the timeline.
+func detachedAnswerText(p *nodev1.Prompt) string {
+	var parts []string
+	for _, q := range p.Questions {
+		if len(q.Answer) > 0 {
+			parts = append(parts, "> "+strings.ReplaceAll(q.Question, "\n", "\n> ")+"\n\n"+strings.Join(q.Answer, "\n"))
+		}
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 // defaultAllowOption resolves the prompt's primary ALLOW_ONCE option id (e.g.
@@ -1580,9 +1637,11 @@ func (s *Session) connExited() {
 	s.turnEnded(errors.New(msg), driver.Usage{}, nil)
 }
 
+// cancelPrompts settles the prompts the agent no longer waits on. Detached
+// ones it can still be told the answer of.
 func (s *Session) cancelPrompts() {
 	for _, it := range s.items {
-		if p := it.GetPrompt(); p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING {
+		if p := it.GetPrompt(); p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING && !p.Detached {
 			canceled := proto.Clone(it).(*nodev1.Item)
 			canceled.GetPrompt().State = nodev1.PromptState_PROMPT_STATE_CANCELED
 			s.upsert(canceled)
@@ -1856,6 +1915,17 @@ func (s *Session) flushStreamed() {
 	s.streamed = nil
 }
 
+// awaitingPrompt tells whether the agent holds a request open for an answer.
+func (s *Session) awaitingPrompt() bool {
+	for _, it := range s.items {
+		if p := it.GetPrompt(); p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING && !p.Detached {
+			return true
+		}
+	}
+	return false
+}
+
+// pendingPrompt tells whether any prompt can still be answered.
 func (s *Session) pendingPrompt() bool {
 	for _, it := range s.items {
 		if p := it.GetPrompt(); p != nil && p.State == nodev1.PromptState_PROMPT_STATE_PENDING {

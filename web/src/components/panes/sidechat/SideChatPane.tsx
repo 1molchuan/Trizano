@@ -305,8 +305,8 @@ export function SideChatPane({ scope, nodeId, session, workspace }: PaneProps) {
           <div className={cn("flex items-end gap-1.5 rounded-xl border border-input bg-card px-2.5 py-1.5", slots.attached && "rounded-t-none")}>
             <textarea
               ref={inputRef}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              value={slots.text ?? draft}
+              onChange={(e) => (slots.setText ?? setDraft)(e.target.value)}
               onKeyDown={(e) => {
                 if (isComposing(e.nativeEvent) || !isSendKey(e, sendShortcut)) return;
                 e.preventDefault();

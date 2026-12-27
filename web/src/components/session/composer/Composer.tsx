@@ -878,8 +878,8 @@ export function SessionComposer({
             : "继续对话")
       }
       running={running}
-      text={text}
-      onTextChange={setText}
+      text={slots.text ?? text}
+      onTextChange={slots.setText ?? setText}
       attachments={attachments}
       onAttachmentsChange={setAttachments}
       uploadNodeId={nodeId}

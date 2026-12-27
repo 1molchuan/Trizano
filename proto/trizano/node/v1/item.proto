@@ -225,6 +225,12 @@ message Prompt {
   // Questions answered together with the option of kind ALLOW_ONCE, as the
   // agent asked them; the DENY option declines to answer.
   repeated PromptQuestion questions = 9;
+  // The person may put the prompt aside and keep sending messages.
+  bool non_blocking = 10;
+  // The answer goes to the agent as a message rather than as the reply to a
+  // request it holds open, so the prompt outlives its turn and the agent's
+  // process, and stays pending until answered.
+  bool detached = 11;
 }
 
 message PromptQuestion {
@@ -242,6 +248,8 @@ message PromptQuestion {
 message PromptChoice {
   string label = 1;
   string description = 2;
+  // The agent recommends it.
+  bool recommended = 3;
 }
 
 enum PromptKind {

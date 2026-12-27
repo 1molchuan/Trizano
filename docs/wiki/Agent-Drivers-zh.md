@@ -52,6 +52,7 @@ flowchart LR
 | `RateLimitReader` | `Driver` | `ReadRateLimits(ctx)` | 主动查询当前账号的订阅额度窗口 | `claude`、`codex`、`acp`（仅 Antigravity） |
 | `Tasks` | `Conn` | `StopTask(id)`、`TaskOutput(id)` | 停止后台任务并读取尾部输出 | `claude`、`codex` |
 | `Steerer` | `Conn` | `Steer(in Input)` | 轮次进行中直接插话而不中断当前轮次（不可插话时可返回 `ErrSteerQueue` 退回排队） | `claude`、`codex`、讨论室 `Conn` |
+| `DetachedAnswerer` | `Driver` | `DetachedAnswer(prompt) string` | 智能体提问后不挂起请求时，把答案编码成一条用户消息 | `codex` |
 | `WatchReceiver` | `Conn` | `DeliverWatch(callbacks)` | 会话处于 `RUNNING` 时直接消费 watch 回调，不必等轮次空闲 | 讨论室 `Conn` |
 | `Forker` | `Conn` | `Fork(ctx) (string, error)` | 在活跃会话上原地分叉并返回新原生句柄 | `codex` |
 | `Rollbacker` | `Conn` | `Rollback(ctx, numTurns)` | 原生回退最近 `numTurns` 轮 | `codex` |
@@ -77,6 +78,7 @@ Codex 驱动拉起 `codex app-server`，经共用包 `server/node/driver/rpc` �
 
 - **会话握手与轮次**：依次调用 `initialize`、通知 `initialized`、读取 `config/read`，再执行 `thread/start` 或 `thread/resume`。发消息走 `turn/start`，插话走 `turn/steer`，中断走 `turn/interrupt`，在线修改设置走 `thread/settings/update`，分叉与回退分别走 `thread/fork` 和 `thread/revert`。
 - **权限模式映射**（`server/node/driver/codex/settings.go`）：提供四种模式：`read-only`（只读沙箱、`untrusted`）、`default`（`workspace-write`、`on-request`）、`auto`（`workspace-write` + `auto_review` 审核员）、`full-access`（`danger-full-access` + 细粒度放行策略，保留 MCP elicitation 提示）。
+- **两种提问**（`server/node/driver/codex/prompts.go`）：`item/tool/requestUserInput` 是挂起的请求，答案直接回给它，轮次结束即失效；带 `questions` 的 `agentMessage`（`request_user_input_async`）没有挂起的请求，归一化为 `non_blocking` + `detached` 的 `Prompt`，答案按 Codex 客户端的 `<send_user_message_question_reply>` 格式作为用户消息送出（轮次中用 `turn/steer`，空闲时新开一轮），所以轮次结束或节点重启后仍可回答。
 - **后台任务**：仅后台 shell 命令声明 `Task.stoppable = true`，可通过 `Tasks` 接口停止和读输出。
 
 ### `acp`（`server/node/driver/acp/`）

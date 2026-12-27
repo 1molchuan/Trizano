@@ -20,15 +20,16 @@ export interface DraftAttachment {
   uploaded?: UploadedAttachment;
 }
 
-/** The answers of a prompt with several questions, while they are being written. */
+/** The answers of a question prompt, while they are being written. */
 export interface PromptDraft {
   item: string;
-  /** The question shown. */
+  /** The question shown; past the last one, the overview of all answers. */
   index: number;
   /** Labels picked, per question. */
   chosen: string[][];
-  /** Free answers of the questions not shown; the shown one's is the composer text. */
+  /** Free answers, per question; the composer edits the shown one's. */
   own: string[];
+  /** Folded, or for a question the agent does not wait on, put off for later. */
   collapsed: boolean;
 }
 

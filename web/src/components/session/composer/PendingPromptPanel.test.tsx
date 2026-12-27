@@ -21,9 +21,12 @@ function question(options = [
   });
 }
 
+/** The draft of item with its first question answered in the composer. */
+const answeredWith = (item: Item, text: string): PromptDraft => ({ item: item.id, index: 0, chosen: [[]], own: [text], collapsed: false });
+
 /** Renders the slots once and records what they do to the held draft, the text and the node. */
-function probe(item: Item, text = "") {
-  const state = { held: undefined as PromptDraft | undefined, text, answers: [] as unknown[][] };
+function probe(item: Item, text = "", held?: PromptDraft) {
+  const state = { held, text, answers: [] as unknown[][] };
   let slots: PromptSlots & { choose?: (i: number) => void; allow?: () => void; deny?: () => void } = {};
   function Probe() {
     slots = usePromptSlots({
@@ -82,22 +85,73 @@ describe("a question's single choice", () => {
 
 describe("a question prompt", () => {
   it("submits through the node's default option when it has no submit option", () => {
-    const { state, slots } = probe(question([], [{ question: "随便说点？", choices: [] }]), "好的");
+    const item = question([], [{ question: "随便说点？", choices: [] }]);
+    const { state, slots } = probe(item, "", answeredWith(item, "好的"));
     slots().onSubmit!();
     expect(state.answers).toEqual([["", [["好的"]]]]);
   });
 
   it("with no questions takes the composer's text as its answer", () => {
-    const { state, slots } = probe(question(undefined, []), "  用 Token  ");
+    const item = question(undefined, []);
+    const { state, slots } = probe(item, "", answeredWith(item, "  用 Token  "));
     expect(slots().placeholder).toBe("写下你的回答");
     slots().onSubmit!();
     expect(state.answers).toEqual([["allow", [], "用 Token"]]);
   });
 
   it("with no questions does not spend the question on an empty answer", () => {
-    const { state, slots } = probe(question(undefined, []), "   ");
+    const item = question(undefined, []);
+    const { state, slots } = probe(item, "", answeredWith(item, "   "));
     slots().onSubmit!();
     expect(state.answers).toEqual([]);
+  });
+
+  it("keeps the answer apart from the message being written", async () => {
+    const { state, slots } = probe(question(undefined, [{ question: "随便说点？", choices: [] }]), "下一条消息的草稿");
+    expect(slots().text).toBe("");
+    slots().setText!("好的");
+    expect(state.held?.own).toEqual(["好的"]);
+    expect(state.text).toBe("下一条消息的草稿");
+  });
+
+  it("shows all answers before several go together", () => {
+    const item = question();
+    const chosen = [["OAuth"], ["要"]];
+    const last = probe(item, "", { item: item.id, index: 1, chosen, own: ["", ""], collapsed: false });
+    last.slots().onSubmit!();
+    expect(last.state.answers).toEqual([]);
+    expect(last.state.held?.index).toBe(2);
+    const review = probe(item, "", last.state.held);
+    expect(renderToStaticMarkup(<>{review.slots().attached}</>)).toContain("OAuth");
+    review.slots().onSubmit!();
+    expect(review.state.answers).toEqual([["allow", chosen]]);
+  });
+});
+
+describe("a question the agent does not wait on", () => {
+  const nonBlocking = () => {
+    const item = question();
+    if (item.body.case === "prompt") item.body.value.nonBlocking = true;
+    return item;
+  };
+
+  it("leaves the composer to messages while put off", () => {
+    const item = nonBlocking();
+    const { state, slots } = probe(item, "", { item: item.id, index: 0, chosen: [[], []], own: ["", ""], collapsed: true });
+    expect(slots().onSubmit).toBeUndefined();
+    expect(slots().text).toBeUndefined();
+    expect(renderToStaticMarkup(<>{slots().attached}</>)).toContain("稍后回答");
+    expect(state.answers).toEqual([]);
+  });
+
+  it("does not take the input from a message half written", () => {
+    expect(probe(nonBlocking(), "写到一半").slots().onSubmit).toBeUndefined();
+    expect(probe(nonBlocking()).slots().onSubmit).toBeDefined();
+  });
+
+  it("comes after those it waits on", () => {
+    const later = nonBlocking();
+    expect(pendingPrompts([later, approval("a")]).map((it) => it.id)).toEqual(["a", "q1"]);
   });
 });
 

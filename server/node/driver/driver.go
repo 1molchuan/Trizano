@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -265,6 +266,22 @@ type TaskOutput struct {
 	Text string
 	Err  error
 }
+
+// DetachedAnswerer is a Driver whose agent also asks questions it does not
+// hold a request open for. Their prompts are Detached, and DetachedAnswer is
+// the user message that carries the answers of one.
+type DetachedAnswerer interface {
+	DetachedAnswer(prompt *nodev1.Item) string
+}
+
+// RecommendedChoice tells whether a choice's label marks it as the agent's
+// recommendation: question tools ask for the suffix "(Recommended)", which
+// agents translate along with the rest.
+func RecommendedChoice(label string) bool {
+	return recommendedSuffix.MatchString(label)
+}
+
+var recommendedSuffix = regexp.MustCompile(`(?i)[（(](recommended|推荐)[)）]\s*$`)
 
 // Steerer is a Conn that can inject a follow-up user message mid-turn without
 // interrupting the active turn (e.g. Codex turn/steer, Claude priority="now").
