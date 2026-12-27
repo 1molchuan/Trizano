@@ -57,6 +57,9 @@ describe("terminalKeyAction", () => {
     expect(terminalKeyAction(key("c", { ctrlKey: true }), opts)).toBe("xterm");
     expect(terminalKeyAction(key("C", { ctrlKey: true, shiftKey: true }), opts)).toBe("xterm");
     expect(terminalKeyAction(key("f", { metaKey: true }), opts)).toBe("find");
+    expect(terminalKeyAction(key("c", { metaKey: true }), opts)).toBe("xterm");
+    expect(terminalKeyAction(key("c", { metaKey: true }), { ...opts, hasSelection: false })).toBe("consume");
+    expect(terminalKeyAction(key("c", { ctrlKey: true }), { ...opts, hasSelection: false })).toBe("xterm");
   });
 
   it("handles find shortcut and ignores keyup and AltGr", async () => {

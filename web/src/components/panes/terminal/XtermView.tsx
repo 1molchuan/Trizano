@@ -11,14 +11,19 @@ import { useEffect, useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { TerminalSizeSchema, type TerminalSize } from "@trizano/proto/node/v1/terminal";
 
+import { copyText } from "~/components/panes/terminal/copyText";
 import { planTerminalInsert } from "~/components/panes/terminal/insert";
 import { terminalKeyAction } from "~/components/panes/terminal/keyHandler";
 import { pathLinks, type Cell } from "~/components/panes/terminal/pathLinks";
 import { isTerminalResponse } from "~/components/panes/terminal/replayFilter";
-import { attachTerminal, type TerminalStatus } from "~/components/panes/terminal/socket";
+import { attachTerminal, type TerminalSocket, type TerminalStatus } from "~/components/panes/terminal/socket";
+import { TerminalNotice } from "~/components/panes/terminal/TerminalNotice";
+import { WHEEL_END, WheelLines } from "~/components/panes/terminal/tmuxWheel";
+import { logOpen, logStep } from "~/components/panes/terminal/timing";
 import { xtermTheme } from "~/components/panes/terminal/xtermTheme";
 import { ContextMenu, ContextMenuItem, ContextMenuPopup, ContextMenuSeparator, ContextMenuTrigger } from "~/components/ui/context-menu";
 import { desktopOpenExternal, isDesktop } from "~/lib/desktop";
+import { isMac } from "~/lib/platform";
 import { getSetting, onSettingsChange } from "~/lib/settings";
 import { attempt } from "~/state/toast";
 
@@ -54,6 +59,9 @@ function settingsOptions(): ITerminalOptions {
     scrollback: getSetting("terminalScrollback"),
   };
 }
+
+/** How long opening waits for the web fonts; one that comes later is measured then. */
+const FONTS_MS = 500;
 
 /** Loads the terminal's web fonts (matching @font-face in index.css) before xterm measures cell widths. */
 function loadTerminalFonts(fontSize: number, fontFamily: string): Promise<unknown> {
@@ -108,6 +116,31 @@ function openUrl(uri: string) {
   else window.open(uri, "_blank", "noopener");
 }
 
+/**
+ * Keeps a selection in place while the program in the terminal has the mouse.
+ * xterm drops the selection with every mouse event it reports, so one forced
+ * with Option or Shift would be gone at the next move of the pointer, or at the
+ * right click that is to copy it. A plain click still reaches the program and
+ * clears it. On a Mac, Ctrl+click is a right click that xterm takes for a left one.
+ */
+function keepSelection(t: Terminal, host: HTMLElement): () => void {
+  const onMove = (e: MouseEvent) => {
+    if (e.buttons === 0 && t.modes.mouseTrackingMode !== "none" && t.hasSelection()) e.stopPropagation();
+  };
+  const onDown = (e: MouseEvent) => {
+    if ((e.button === 2 || (isMac && e.button === 0 && e.ctrlKey)) && t.hasSelection()) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+  host.addEventListener("mousemove", onMove, { capture: true });
+  host.addEventListener("mousedown", onDown, { capture: true });
+  return () => {
+    host.removeEventListener("mousemove", onMove, { capture: true });
+    host.removeEventListener("mousedown", onDown, { capture: true });
+  };
+}
+
 /** A touch screen types through MobileTerminalBar: focusing xterm's hidden textarea would raise a keyboard without IME. */
 const touch = () => matchMedia("(pointer: coarse)").matches;
 
@@ -118,6 +151,8 @@ const touch = () => matchMedia("(pointer: coarse)").matches;
 export function XtermView(p: {
   nodeId: string;
   name: string;
+  /** The node's tmux has its history and takes the wheel's own keys. */
+  wheelKeys: boolean;
   /** Takes the keyboard when set, at mount or later, then calls onFocused. */
   autoFocus?: boolean;
   onFocused?: () => void;
@@ -126,8 +161,8 @@ export function XtermView(p: {
   onOpenPath?: (path: string, line?: number) => void;
   /** Called on TERMINAL_FIND_KEYS in the terminal (⌘F on a Mac, Ctrl+Shift+F elsewhere), instead of the browser's find. */
   onFind?: () => void;
-  /** How the connection stands, for a notice while it is down. */
-  onStatus?: (status: TerminalStatus) => void;
+  /** When opening it began, by performance.now(), if that was before the view mounted. */
+  openedAt?: number;
   /** Fired once the terminal is attached and has finished rendering its first non-empty snapshot or prompt output. */
   onReady?: () => void;
 }) {
@@ -135,10 +170,16 @@ export function XtermView(p: {
   const term = useRef<Terminal>(null);
   const callbacks = useRef(p);
   callbacks.current = p;
-  const [selected, setSelected] = useState(false);
+  // The selection the context menu opened on, which output or a reconnect may clear before 复制 is picked.
+  const [selected, setSelected] = useState("");
+  const socketRef = useRef<TerminalSocket>(null);
+  const [status, setStatus] = useState<TerminalStatus>({ kind: "connecting" });
   const { nodeId, name, autoFocus } = p;
 
   useEffect(() => {
+    const mounted = performance.now();
+    logOpen(name);
+    setStatus({ kind: "connecting" });
     const initial = settingsOptions();
     const t = new Terminal({
       allowProposedApi: true,
@@ -146,6 +187,8 @@ export function XtermView(p: {
       lineHeight: 1.0,
       drawBoldTextInBrightColors: false,
       macOptionIsMeta: true,
+      // Option+drag selects while a program has the mouse, as Shift+drag does elsewhere.
+      macOptionClickForcesSelection: true,
       theme: xtermTheme(),
       ...initial,
     });
@@ -157,6 +200,9 @@ export function XtermView(p: {
     t.loadAddon(new Unicode11Addon());
     t.unicode.activeVersion = "11";
     term.current = t;
+
+    const element = host.current!;
+    const releaseSelection = keepSelection(t, element);
 
     // Fitted only while shown: a hidden pane measures 0×0, which fits to 2×1 and would squash the shell's lines.
     let disposed = false;
@@ -183,11 +229,23 @@ export function XtermView(p: {
       t.clearTextureAtlas();
       if (host.current!.clientWidth > 0 && host.current!.clientHeight > 0) fit.fit();
     };
-    document.fonts.addEventListener("loadingdone", remeasure);
+    // Not on the set's loadingdone event: Safari never fires it, and elsewhere it waits for every font of the page.
+    for (const face of document.fonts) {
+      if (face.status === "loaded") continue;
+      const family = face.family.replace(/["']/g, "");
+      face.loaded.then(
+        () => t.options.fontFamily!.includes(family) && remeasure(),
+        () => {}, // the fallback font stays
+      );
+    }
 
     // Open and attach once sized and measured in the web font: the start tells the node how big to make the pty.
-    const ready = Promise.all([sized, loadTerminalFonts(initial.fontSize!, initial.fontFamily!)]).then(() => {
+    // Fonts still on their way on a slow network are measured by remeasure, each once it is in.
+    const fonts = loadTerminalFonts(initial.fontSize!, initial.fontFamily!).then(() => logStep(name, "fonts loaded", mounted));
+    const fontsWait = new Promise<void>((resolve) => setTimeout(resolve, FONTS_MS));
+    const ready = Promise.all([sized, Promise.race([fonts, fontsWait])]).then(() => {
       if (disposed) return;
+      logStep(name, "sized, fonts loaded or given up on", mounted);
       t.open(host.current!);
       opened = true;
       const webgl = new WebglAddon();
@@ -215,8 +273,11 @@ export function XtermView(p: {
         case "copy":
         case "copy-clear":
           e.preventDefault();
-          void attempt("无法复制", () => navigator.clipboard.writeText(t.getSelection()));
-          if (action === "copy-clear") t.clearSelection();
+          void attempt("无法复制", async () => {
+            await copyText(t.getSelection(), t.textarea!);
+            // Only once copied: a refused copy can be tried again.
+            if (action === "copy-clear") t.clearSelection();
+          });
           return false;
         case "consume":
           e.preventDefault();
@@ -247,6 +308,17 @@ export function XtermView(p: {
       }
       graceTimer ??= setTimeout(notifyInsertReady, INSERT_GRACE_MS);
     };
+    let drawn = false;
+    const logFirstDraw = () => {
+      if (drawn) return;
+      drawn = true;
+      const sub = t.onRender(() => {
+        sub.dispose();
+        logStep(name, "first screen drawn", mounted);
+      });
+    };
+    // Whether tmux may be showing its history, where typed keys would be its own.
+    let mayBeScrolled = true;
     const socket = attachTerminal(
       nodeId,
       name,
@@ -254,6 +326,9 @@ export function XtermView(p: {
         size,
         snapshot: (data) => {
           t.reset();
+          // tmux stays where it was scrolled to while nobody is attached.
+          mayBeScrolled = true;
+          logFirstDraw();
           if (data.length === 0) return;
           replayPending++;
           t.write(data, () => {
@@ -266,13 +341,59 @@ export function XtermView(p: {
           else t.write(data);
         },
         exited: (code) => t.write(`\r\n\x1b[2m[进程已退出，退出码 ${code}]\x1b[0m`),
-        status: (status) => callbacks.current.onStatus?.(status),
+        status: setStatus,
       },
       ready,
     );
+    socketRef.current = socket;
+    // A program that has the mouse gets the wheel from xterm; without tmux, xterm scrolls its own history.
+    const tmuxTakesWheel = () =>
+      callbacks.current.wheelKeys && t.buffer.active.type === "alternate" && t.modes.mouseTrackingMode === "none";
+    const wheel = new WheelLines();
+    let wheelFrame = 0;
+    const sendWheel = () => {
+      cancelAnimationFrame(wheelFrame);
+      wheelFrame = 0;
+      const keys = wheel.take(t.rows);
+      if (keys === "" || !socket.attached()) return;
+      // The text under the highlight is about to move.
+      t.clearSelection();
+      mayBeScrolled = true;
+      socket.input(encoder.encode(keys));
+    };
+    // Typing returns to the prompt first, as it does in a terminal that scrolls by itself.
+    const type = (data: string) => {
+      if (wheelFrame !== 0) sendWheel();
+      const end = mayBeScrolled && callbacks.current.wheelKeys;
+      mayBeScrolled = false;
+      socket.input(encoder.encode(end ? WHEEL_END + data : data));
+    };
+    t.attachCustomWheelEventHandler((e) => {
+      const mouse = t.modes.mouseTrackingMode !== "none";
+      // Input waits for a reconnect, but scrolling is for the screen of now: replayed later it would jump about.
+      if ((mouse || t.buffer.active.type === "alternate") && !socket.attached()) {
+        e.preventDefault();
+        return false;
+      }
+      // Sideways or with Shift there is nothing to scroll.
+      if (!tmuxTakesWheel() || e.deltaY === 0 || e.shiftKey) return true;
+      e.preventDefault();
+      wheel.add(e, t.element!.clientHeight / t.rows, t.rows);
+      wheelFrame ||= requestAnimationFrame(sendWheel);
+      return false;
+    });
+    // Ctrl+wheel, a pinch on a trackpad too, is the browser's zoom unless a program has the mouse:
+    // xterm would scroll with it and keep it from the browser.
+    const zoom = (e: WheelEvent) => {
+      if (e.ctrlKey && t.modes.mouseTrackingMode === "none") e.stopPropagation();
+    };
+    element.addEventListener("wheel", zoom, { capture: true, passive: true });
     t.onData((data) => {
-      if (replayPending > 0 && isTerminalResponse(data)) return;
-      socket.input(encoder.encode(data));
+      if (isTerminalResponse(data)) {
+        if (replayPending === 0) socket.input(encoder.encode(data));
+        return;
+      }
+      type(data);
     });
     t.onBinary((data) => {
       if (replayPending > 0) return;
@@ -310,10 +431,10 @@ export function XtermView(p: {
         const plan = planTerminalInsert(text, t.modes.bracketedPasteMode);
         if (plan.kind === "refuse") return { ok: false, reason: plan.reason };
         if (plan.kind === "paste") t.paste(plan.text);
-        else socket.input(encoder.encode(plan.text));
+        else type(plan.text);
         return { ok: true };
       },
-      send: (data) => socket.input(encoder.encode(data)),
+      send: type,
       search,
     });
 
@@ -323,10 +444,12 @@ export function XtermView(p: {
       clearTimeout(graceTimer);
       clearTimeout(resizing);
       cancelAnimationFrame(frame);
-      document.fonts.removeEventListener("loadingdone", remeasure);
+      cancelAnimationFrame(wheelFrame);
+      element.removeEventListener("wheel", zoom, { capture: true });
       unsubscribe();
       themed.disconnect();
       resized.disconnect();
+      releaseSelection();
       links?.dispose();
       socket.close();
       t.dispose();
@@ -344,9 +467,9 @@ export function XtermView(p: {
     action(term.current!);
     term.current!.focus();
   };
-  // The clipboard may be refused: an insecure page, a denied permission, a WebView without it.
+  // The clipboard may be refused: a denied permission, or a WebView without it.
   const copy = () => {
-    void attempt("无法复制", () => navigator.clipboard.writeText(term.current!.getSelection()));
+    void attempt("无法复制", () => copyText(selected, term.current!.textarea!));
     term.current!.focus();
   };
   const paste = async () => {
@@ -354,32 +477,44 @@ export function XtermView(p: {
     if (text !== undefined) run((t) => t.paste(text))();
   };
 
+  const retry = () => {
+    socketRef.current!.retry();
+    if (!touch()) term.current!.focus();
+  };
+
   return (
-    <ContextMenu onOpenChange={(open) => open && setSelected(term.current!.hasSelection())}>
-      <ContextMenuTrigger
-        render={<div data-terminal={name} className="h-full w-full overflow-hidden bg-(--terminal-background) px-3 pt-3 pb-1" />}
-      >
-        <div ref={host} className="h-full w-full overflow-hidden" />
-      </ContextMenuTrigger>
-      <ContextMenuPopup className="w-40">
-        <ContextMenuItem disabled={!selected} onClick={copy}>
-          <CopyIcon />
-          复制
-        </ContextMenuItem>
-        <ContextMenuItem onClick={() => void paste()}>
-          <ClipboardPasteIcon />
-          粘贴
-        </ContextMenuItem>
-        <ContextMenuItem onClick={run((t) => t.selectAll())}>
-          <TextSelectIcon />
-          全选
-        </ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem onClick={run((t) => t.clear())}>
-          <EraserIcon />
-          清空
-        </ContextMenuItem>
-      </ContextMenuPopup>
-    </ContextMenu>
+    <div className="relative h-full w-full">
+      <TerminalNotice status={status} since={p.openedAt} onRetry={retry} />
+      <ContextMenu onOpenChange={(open) => {
+          if (open) setSelected(term.current!.getSelection());
+          // xterm put the selection in its textarea for the browser's own menu; left there, it could be copied later.
+          else term.current!.textarea!.value = "";
+        }}>
+        <ContextMenuTrigger
+          render={<div data-terminal={name} className="h-full w-full overflow-hidden bg-(--terminal-background) px-3 pt-3 pb-1" />}
+        >
+          <div ref={host} className="h-full w-full overflow-hidden" />
+        </ContextMenuTrigger>
+        <ContextMenuPopup className="w-40">
+          <ContextMenuItem disabled={!selected} onClick={copy}>
+            <CopyIcon />
+            复制
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => void paste()}>
+            <ClipboardPasteIcon />
+            粘贴
+          </ContextMenuItem>
+          <ContextMenuItem onClick={run((t) => t.selectAll())}>
+            <TextSelectIcon />
+            全选
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem onClick={run((t) => t.clear())}>
+            <EraserIcon />
+            清空
+          </ContextMenuItem>
+        </ContextMenuPopup>
+      </ContextMenu>
+    </div>
   );
 }

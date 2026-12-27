@@ -50,6 +50,7 @@ You can open a real interactive shell on any remote Node at any time:
 
 - **Three ways to open**: From a Workspace menu in the sidebar, the **Terminal** (「终端」) button in the **New Session** (「新会话」) header, or the **Terminal** (「终端」) pane in the right workbench (`` Ctrl+` `` to toggle, `` Ctrl+Shift+` `` for a new terminal). The first two open standalone terminals, listed under their Workspace in the sidebar; terminals opened in the right pane or the IDE's bottom panel stay in that pane and are left out of the sidebar.
 - **tmux persistence**: If `tmux` is installed on the Node host, Trizano places terminals inside a dedicated Node tmux session. Long builds, log tails, and interactive programs survive browser disconnects and automatic Node upgrades and reattach automatically. (Without `tmux`, terminals exit when the Node daemon restarts.)
+- **Select and copy**: Drag to select in a shell; the selection stays after you release, and `⌘C` (`Ctrl+C` or `Ctrl+Shift+C` on Windows and Linux) or the context menu copies it. In programs that use the mouse, such as some TUIs, hold `Option` (macOS) or `Shift` (Windows, Linux) while dragging. The wheel scrolls back through earlier output; scroll to the bottom or start typing to return to the prompt.
 - **Native agent CLI**: To drop into an agent's own TUI, select **Open native CLI in terminal** (「在终端打开原版 CLI」) from the Session header menu or sidebar context menu. The Node opens a new terminal running that agent's interactive command.
 
 ---

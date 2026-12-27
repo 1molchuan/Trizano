@@ -105,7 +105,7 @@ flowchart LR
 
 - **Unix PTY 与 tmux 持久化（`pty_unix.go`、`terminal.go`）**：
   - 使用 `creack/pty` 启动伪终端并自动补齐 `TERM=xterm-256color`、`COLORTERM=truecolor` 与 UTF-8 `LANG`。
-  - 若宿主机装有 `tmux`，`EnablePersistence` 会启用隔离的节点专用 socket `run/tmux.sock`（固定加 `-u -f /dev/null` 忽略用户自定义配置，并幂等探测 `tmux-256color`/`screen-256color`）。终端会话实际运行在后台 tmux 中，元数据写入 SQLite `terminals` 表；守护进程升级或重启后，新进程遍历表项，对仍存活的 tmux 会话调用 `reattachTmux` 并用 `capture-pane -p -e -S -500` 恢复首屏缓冲。无 tmux 时终端随守护进程结束。
+  - 若宿主机装有 `tmux`，`EnablePersistence` 会启用隔离的节点专用 socket `run/tmux.sock`（固定加 `-u -f /dev/null` 忽略用户自定义配置，并幂等探测 `tmux-256color`/`screen-256color`）。tmux 的 `mouse` 固定关闭，让普通 Shell 的拖选留给客户端，程序自己请求的鼠标事件照常传递；滚轮由 Web 端换成专用按键发来，`tmux_wheel.go` 把它们绑定为翻看历史，全屏程序里则转成上下方向键（需要 tmux 3.0 及以上；绑定成功后 `Terminal.wheel_keys` 才为 true，Web 端据此决定是否发送）。终端会话实际运行在后台 tmux 中，元数据写入 SQLite `terminals` 表；守护进程升级或重启后，新进程遍历表项，对仍存活的 tmux 会话调用 `reattachTmux` 并用 `capture-pane -p -e -S -500` 恢复首屏缓冲。无 tmux 时终端随守护进程结束。
 - **Windows ConPTY（`pty_windows.go`、`shells_windows.go`）**：
   - 通过 Windows `CreatePseudoConsole` 与 `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE` 启动伪控制台；子进程以挂起状态创建并绑定至独立 `sysproc.Job` 后恢复，保证子进程树不逃逸。
   - `ListShells` 自动探测 PowerShell 7（`pwsh`）、Windows PowerShell、`cmd.exe`、Git Bash（注入 `CHERE_INVOKING=1` 保留工作目录）以及注册表 `Lxss` 中的非 Docker Desktop WSL 分发。
