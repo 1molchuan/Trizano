@@ -1,4 +1,5 @@
 import { CheckIcon, CodeIcon, CopyIcon, EyeIcon, Maximize2Icon, PlayIcon, TerminalIcon } from "lucide-react";
+import katex from "katex";
 import {
   createContext,
   memo,
@@ -10,16 +11,18 @@ import {
   useSyncExternalStore,
   type ComponentProps,
   type ReactElement,
+  type ReactNode,
 } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
-import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 
 import { SessionState } from "@trizano/proto/node/v1/session";
 
 import { codeBlockActions, prepareTerminalCommand, type TerminalCommandMode } from "~/components/markdownCode";
+import { anchorTarget, documentPlugin } from "~/components/markdownDocument";
 import { SubagentDoneMark, SubagentSpinner } from "~/components/SubagentMarks";
+import { escapeOpener, escapeOpenMath, mathCloser, mathOpener, texMathPlugin } from "~/components/texMath";
 import { confirm } from "~/components/ui/confirm";
 import { Dialog, DialogPopup } from "~/components/ui/dialog";
 import { ImageLightbox, type ImageLightboxTarget } from "~/components/ui/ImageLightbox";
@@ -178,8 +181,45 @@ function useDark(): boolean {
   );
 }
 
+/** The formula as KaTeX draws it, or null when it does not take it. */
+function texHtml(tex: string, displayMode: boolean): string | null {
+  try {
+    return katex.renderToString(tex, { displayMode, throwOnError: true, strict: "ignore", trust: false });
+  } catch {
+    return null;
+  }
+}
+
+/** A formula on its own: wider than the text it scrolls, and its LaTeX can be copied. */
+const DisplayMath = memo(function DisplayMath({ tex, line, children }: { tex: string; line?: number; children: ReactNode }) {
+  const html = useMemo(() => texHtml(tex, true), [tex]);
+  const { copyToClipboard, isCopied } = useCopyToClipboard();
+  const Icon = isCopied ? CheckIcon : CopyIcon;
+  if (html === null) return children;
+  // Spans, as a formula may stand within a paragraph.
+  return (
+    <span className="chat-markdown-math" data-line={line}>
+      <span className="chat-markdown-math-scroll" dangerouslySetInnerHTML={{ __html: html }} />
+      <button
+        type="button"
+        aria-label={isCopied ? "已复制" : "复制 LaTeX"}
+        title="复制 LaTeX"
+        onClick={() => copyToClipboard(tex)}
+        className="chat-markdown-math-copy inline-flex size-6 cursor-pointer items-center justify-center rounded-md bg-background/80 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      >
+        <Icon className="size-3" />
+      </button>
+    </span>
+  );
+});
+
+const InlineMath = memo(function InlineMath({ tex, raw }: { tex: string; raw: string }) {
+  const html = useMemo(() => texHtml(tex, false), [tex]);
+  return html === null ? raw : <span dangerouslySetInnerHTML={{ __html: html }} />;
+});
+
 /** Lazily loads mermaid only when a diagram block is actually rendered; a fence still being streamed shows its source. */
-function MermaidBlock({ code, pending }: { code: string; pending: boolean }) {
+function MermaidBlock({ code, pending, line }: { code: string; pending: boolean; line: number | undefined }) {
   const id = useId().replace(/:/g, "");
   const dark = useDark();
   const [svg, setSvg] = useState<string>();
@@ -220,7 +260,7 @@ function MermaidBlock({ code, pending }: { code: string; pending: boolean }) {
   }, [code, id, dark, pending]);
 
   return (
-    <div className="chat-markdown-codeblock">
+    <div className="chat-markdown-codeblock" data-line={line}>
       <div className="flex h-8 items-center justify-between ps-3.5 pe-2">
         <span className="font-mono text-2xs text-muted-foreground">mermaid</span>
         <div className="flex items-center gap-1">
@@ -279,7 +319,7 @@ function MermaidBlock({ code, pending }: { code: string; pending: boolean }) {
 }
 
 /** Fenced block: language label, optional terminal runner, and copy button over highlighted code. */
-function CodeBlock({ children }: ComponentProps<"pre">) {
+function CodeBlock({ children, "data-line": line }: ComponentProps<"pre"> & { "data-line"?: number }) {
   const code = children as CodeElement;
   const language = /language-(\S+)/.exec(code.props.className ?? "")?.[1];
   const text = String(code.props.children ?? "").replace(/\n$/, "");
@@ -289,11 +329,12 @@ function CodeBlock({ children }: ComponentProps<"pre">) {
   const Icon = isCopied ? CheckIcon : CopyIcon;
 
   if (language?.toLowerCase() === "mermaid") {
-    return <MermaidBlock code={text} pending={openFence} />;
+    return <MermaidBlock code={text} pending={openFence} line={line} />;
   }
 
-  return (
+  const block = (
     <HighlightedCodeBlock
+      line={line}
       codeClassName={code.props.className}
       language={language}
       text={text}
@@ -304,9 +345,16 @@ function CodeBlock({ children }: ComponentProps<"pre">) {
       onRunCommand={actions.onRunCommand}
     />
   );
+  if (language !== "math" || openFence) return block;
+  return (
+    <DisplayMath tex={text} line={line}>
+      {block}
+    </DisplayMath>
+  );
 }
 
 function HighlightedCodeBlock({
+  line,
   codeClassName,
   language,
   text,
@@ -316,6 +364,7 @@ function HighlightedCodeBlock({
   copyToClipboard,
   onRunCommand,
 }: {
+  line: number | undefined;
   codeClassName?: string;
   language?: string;
   text: string;
@@ -350,7 +399,7 @@ function HighlightedCodeBlock({
   };
 
   return (
-    <div className="chat-markdown-codeblock">
+    <div className="chat-markdown-codeblock" data-line={line}>
       <div className="flex h-8 items-center justify-between ps-3.5 pe-2">
         <span className="font-mono text-2xs text-muted-foreground">{language}</span>
         <div className="flex items-center gap-1">
@@ -395,8 +444,27 @@ function HighlightedCodeBlock({
   );
 }
 
-function InlineCode({ node: _node, className, children, ...props }: ComponentProps<"code"> & { node?: unknown }) {
+function InlineCode({
+  node: _node,
+  className,
+  children,
+  "data-raw": raw,
+  "data-line": line,
+  ...props
+}: ComponentProps<"code"> & { node?: unknown; "data-raw"?: string; "data-line"?: number }) {
   const { onOpenFile, resolveMediaUrl, onPreviewImage } = use(MarkdownActionsContext);
+  // A formula, as texMath marks it; one KaTeX does not take shows as written.
+  if (raw !== undefined) {
+    const tex = String(children);
+    if (!className!.includes("math-display")) return <InlineMath tex={tex} raw={raw} />;
+    return (
+      <DisplayMath tex={tex} line={line}>
+        <span className="chat-markdown-math-raw" data-line={line}>
+          {raw}
+        </span>
+      </DisplayMath>
+    );
+  }
   if (!className && typeof children === "string") {
     const trimmed = children.trim();
     const isAbsImage =
@@ -536,6 +604,24 @@ function MarkdownLink({ node: _node, href, children, onClick, ...props }: Compon
     );
   }
 
+  // A heading or footnote of this text: scrolled to, without touching the page's address.
+  if (href?.startsWith("#")) {
+    return (
+      <a
+        {...props}
+        href={href}
+        onClick={(e) => {
+          onClick?.(e);
+          const root = e.currentTarget.closest(".chat-markdown")!;
+          e.preventDefault();
+          anchorTarget(root, href.slice(1))?.scrollIntoView({ block: "start" });
+        }}
+      >
+        {children}
+      </a>
+    );
+  }
+
   const local = parseLocalLinkHref(href);
 
   // 1. Local or `file://` image link -> open full-size ImageLightbox immediately.
@@ -667,8 +753,8 @@ function MarkdownImage({ node: _node, src, alt, className, ...props }: Component
 }
 
 const components: Components = { pre: CodeBlock, code: InlineCode, a: MarkdownLink, img: MarkdownImage };
-const REMARK_PLUGINS = [remarkGfm, remarkMath];
-const REHYPE_PLUGINS = [rehypeKatex];
+const REMARK_PLUGINS = [remarkGfm, remarkMath, texMathPlugin];
+const DOCUMENT_PLUGINS = [documentPlugin];
 
 const FENCE_OPEN_RE = /^(`{3,}|~{3,})(.*)$/;
 const FENCE_CLOSE_RE = /^(`{3,}|~{3,})\s*$/;
@@ -682,22 +768,35 @@ function continuesBlock(block: string[], next: string): boolean {
   return next.trimStart().startsWith(">") && block.at(-1)!.trimStart().startsWith(">");
 }
 
+interface Scan {
+  /** The text with openers of math that nothing closes as plain text. */
+  text: string;
+  blocks: string[];
+  /** Whether the text ends inside a code fence. */
+  open: boolean;
+  /** Streaming: the math block at the end that is not closed yet, as written. */
+  pending: string;
+}
+
 /**
  * Splits markdown at the blank lines between top-level blocks, never inside
  * a fenced code block (closed only by a fence of its character at least as
- * long) or a $$ math block, and not within a list or quote. open tells
- * whether the text ends inside a fence or math block.
+ * long) or a $$ or \[ math block, and not within a list or quote.
  */
-function scanBlocks(text: string): { blocks: string[]; open: boolean } {
+function scanBlocks(text: string, streaming = false): Scan {
   const whole = DEFINITION_RE.test(text);
   const blocks: string[] = [];
   let buf: string[] = [];
   let blanks: string[] = [];
   let fence: { char: string; len: number } | null = null;
-  let inMath = false;
+  let mathEnd = -1; // the line closing the math block the scan is in
+  let pending = "";
 
-  for (const line of text.split("\n")) {
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
     const trimmed = line.trim();
+    const inMath = i <= mathEnd;
     if (!fence && !inMath && trimmed === "") {
       if (buf.length > 0) blanks.push(line);
       continue;
@@ -710,19 +809,30 @@ function scanBlocks(text: string): { blocks: string[]; open: boolean } {
       }
       blanks = [];
     }
-    buf.push(line);
     if (fence) {
       const close = FENCE_CLOSE_RE.exec(trimmed);
       if (close && close[1]![0] === fence.char && close[1]!.length >= fence.len) fence = null;
-      continue;
+    } else if (!inMath) {
+      const open = FENCE_OPEN_RE.exec(trimmed);
+      // A backtick fence's info string has no backticks: ```a``` on one line is inline code.
+      if (open && !(open[1]![0] === "`" && open[2]!.includes("`"))) fence = { char: open[1]![0]!, len: open[1]!.length };
+      // Indented by four outside a list is code.
+      const math = !fence && (!/^(?: {4}|\t)/.test(line) || buf.some((l) => LIST_ITEM_RE.test(l))) ? mathOpener(line) : undefined;
+      if (math) {
+        const end = mathCloser(lines, i, math.opener);
+        if (end === "never" && streaming) {
+          pending = lines.slice(i).join("\n");
+          break;
+        }
+        if (typeof end === "number") mathEnd = end;
+        else lines[i] = escapeOpener(line, math.at, math.opener);
+      }
     }
-    const open = FENCE_OPEN_RE.exec(trimmed);
-    // A backtick fence's info string has no backticks: ```a``` on one line is inline code.
-    if (open && !(open[1]![0] === "`" && open[2]!.includes("`"))) fence = { char: open[1]![0]!, len: open[1]!.length };
-    else if (trimmed === "$$") inMath = !inMath;
+    buf.push(lines[i]!);
   }
   if (buf.length > 0) blocks.push(buf.join("\n"));
-  return { blocks, open: fence !== null || inMath };
+  if (streaming && !fence && !pending && blocks.length > 0) blocks.push(escapeOpenMath(blocks.pop()!));
+  return { text: lines.join("\n"), blocks, open: fence !== null, pending };
 }
 
 /** The settled top-level blocks of markdown, rendered one by one so a streaming reply only redraws its last. */
@@ -730,14 +840,25 @@ export function splitSettledBlocks(text: string): string[] {
   return scanBlocks(text).blocks;
 }
 
-const MarkdownSegment = memo(function MarkdownSegment({ text, openFence = false }: { text: string; openFence?: boolean }) {
+const MarkdownSegment = memo(function MarkdownSegment({
+  text,
+  openFence = false,
+  document = false,
+  skipHtml = false,
+}: {
+  text: string;
+  openFence?: boolean;
+  document?: boolean;
+  skipHtml?: boolean;
+}) {
   return (
     <OpenFenceContext value={openFence}>
       <ReactMarkdown
         components={components}
         urlTransform={markdownUrlTransform}
         remarkPlugins={REMARK_PLUGINS}
-        rehypePlugins={REHYPE_PLUGINS}
+        rehypePlugins={document ? DOCUMENT_PLUGINS : null}
+        skipHtml={skipHtml}
       >
         {text}
       </ReactMarkdown>
@@ -750,6 +871,8 @@ export function Markdown({
   text,
   className,
   streaming = false,
+  document = false,
+  skipHtml = false,
   onOpenFile,
   onRunCommand,
   resolveMediaUrl,
@@ -758,6 +881,10 @@ export function Markdown({
   text: string;
   className?: string;
   streaming?: boolean;
+  /** A file rather than a message: blocks carry their source line (data-line) and headings their anchors. */
+  document?: boolean;
+  /** Leaves HTML (and JSX) out instead of showing its source. */
+  skipHtml?: boolean;
   onOpenFile?: (path: string, line?: number) => void;
   onOpenSubagent?: (ref: SubagentRef) => void;
   onRunCommand?: (command: string, mode?: TerminalCommandMode) => void;
@@ -771,17 +898,20 @@ export function Markdown({
   // A reply that streamed stays in blocks once it is done, so nothing it drew is mounted again.
   const [streamed, setStreamed] = useState(streaming);
   if (streaming && !streamed) setStreamed(true);
-  const split = useMemo(() => (streamed || streaming ? scanBlocks(text) : undefined), [streamed, streaming, text]);
+  const scan = useMemo(() => scanBlocks(text, streaming), [streaming, text]);
 
   return (
     <MarkdownActionsContext value={actions}>
       <div className={cn("chat-markdown text-foreground", className)}>
-        {split ? (
-          split.blocks.map((block, i) => (
-            <MarkdownSegment key={i} text={block} openFence={streaming && split.open && i === split.blocks.length - 1} />
-          ))
+        {streamed || streaming ? (
+          <>
+            {scan.blocks.map((block, i) => (
+              <MarkdownSegment key={i} text={block} openFence={streaming && scan.open && i === scan.blocks.length - 1} />
+            ))}
+            {scan.pending && <p className="whitespace-pre-wrap">{scan.pending}</p>}
+          </>
         ) : (
-          <MarkdownSegment text={text} />
+          <MarkdownSegment text={scan.text} document={document} skipHtml={skipHtml} />
         )}
       </div>
       <ImageLightbox target={preview} onClose={() => setPreview(null)} />

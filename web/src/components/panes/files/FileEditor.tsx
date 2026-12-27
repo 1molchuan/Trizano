@@ -9,7 +9,8 @@ import type { Item } from "@trizano/proto/node/v1/item";
 import { SessionState } from "@trizano/proto/node/v1/session";
 import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
-import { EditorTab, editorModels, type RejectedHunk } from "~/components/editor";
+import { EditorTab, editorModels, type EditorScroll, type RejectedHunk } from "~/components/editor";
+import { IDE_MARKDOWN, MarkdownSplit } from "~/components/ide/MarkdownSplit";
 import { FilePreview } from "~/components/panes/files/FilePreview";
 import {
   absolutePath,
@@ -29,7 +30,7 @@ import { isIdeSettingsPath } from "~/lib/ideSettings";
 import { isExternalPath } from "~/lib/paths";
 import { changesOf } from "~/lib/workLog";
 import { annotationsStore } from "~/state/annotations";
-import { panes, wsKey, type FilesState } from "~/state/panes";
+import { panes, wsKey, type FilesState, type FileView } from "~/state/panes";
 import type { ReviewEntry } from "~/state/review";
 import { useAppStore } from "~/state/store";
 import { toast } from "~/state/toast";
@@ -154,6 +155,11 @@ export function OpenFile(props: {
   review: ReviewEntry | undefined;
   /** Markdown as source rather than rendered. */
   source: boolean;
+  /**
+   * In the IDE window: how the file shows, other than as source for Markdown
+   * only. Given for every file, so that switching tabs keeps the editor.
+   */
+  view?: FileView;
   onOpen: (path: string, line?: number) => void;
   onUserEdit?: () => void;
   onCursor?: (line: number, column: number) => void;
@@ -186,49 +192,58 @@ export function OpenFile(props: {
       lineNonce={files.lineNonce}
       version={version}
       source={props.source}
+      markdownClassName={props.view && IDE_MARKDOWN}
       onOpenLink={openLink}
     />
   );
   const edits = useEditsFile(path);
   if (!edits) return preview;
+  const editor = (onScroller?: (scroller: EditorScroll | null) => void) => (
+    <EditorTab
+      nodeId={nodeId}
+      workspace={workspace.name}
+      wsKey={key}
+      path={path}
+      line={files.line}
+      lineNonce={files.lineNonce}
+      revealHunkNonce={files.hunkNonce}
+      reviewing={!virtualSettings && reviewList.some((f) => f.path === path)}
+      reviewRev={Number(review?.rev ?? 0n)}
+      fallback={virtualSettings ? null : preview}
+      onQuote={(q) =>
+        scope !== undefined &&
+        annotationsStore.add(scope, `file:${q.path}:${q.startLine}-${q.endLine}`, q.text, "", {
+          path: q.path,
+          startLine: q.startLine,
+          endLine: q.endLine,
+        })
+      }
+      hasNextReviewFile={nextReview !== undefined}
+      onNextReviewFile={nextReview ? () => onOpen(nextReview) : undefined}
+      onRejectWithReason={
+        scope === undefined
+          ? undefined
+          : (h) => {
+              annotationsStore.add(scope, `reject:${h.path}:${h.startLine}-${h.endLine}`, formatRejectedHunkQuote(h), "已拒绝此处改动", {
+                path: h.path,
+                startLine: h.startLine,
+                endLine: h.endLine,
+              });
+              requestAnimationFrame(() => focusSessionComposer(box.current));
+            }
+      }
+      onUserEdit={props.onUserEdit}
+      onCursor={props.onCursor}
+      onScroller={onScroller}
+    />
+  );
   return (
     <div ref={box} className="contents">
-      <EditorTab
-        nodeId={nodeId}
-        workspace={workspace.name}
-        wsKey={key}
-        path={path}
-        line={files.line}
-        lineNonce={files.lineNonce}
-        revealHunkNonce={files.hunkNonce}
-        reviewing={!virtualSettings && reviewList.some((f) => f.path === path)}
-        reviewRev={Number(review?.rev ?? 0n)}
-        fallback={virtualSettings ? null : preview}
-        onQuote={(q) =>
-          scope !== undefined &&
-          annotationsStore.add(scope, `file:${q.path}:${q.startLine}-${q.endLine}`, q.text, "", {
-            path: q.path,
-            startLine: q.startLine,
-            endLine: q.endLine,
-          })
-        }
-        hasNextReviewFile={nextReview !== undefined}
-        onNextReviewFile={nextReview ? () => onOpen(nextReview) : undefined}
-        onRejectWithReason={
-          scope === undefined
-            ? undefined
-            : (h) => {
-                annotationsStore.add(scope, `reject:${h.path}:${h.startLine}-${h.endLine}`, formatRejectedHunkQuote(h), "已拒绝此处改动", {
-                  path: h.path,
-                  startLine: h.startLine,
-                  endLine: h.endLine,
-                });
-                requestAnimationFrame(() => focusSessionComposer(box.current));
-              }
-        }
-        onUserEdit={props.onUserEdit}
-        onCursor={props.onCursor}
-      />
+      {props.view === undefined ? (
+        editor()
+      ) : (
+        <MarkdownSplit nodeId={nodeId} workspace={workspace} wsKey={key} path={path} view={props.view} onOpenLink={openLink} editor={editor} />
+      )}
     </div>
   );
 }

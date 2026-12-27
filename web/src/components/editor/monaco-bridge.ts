@@ -1,5 +1,7 @@
 // Connects a mounted Monaco code editor to the lazy-safe activeEditor bridge.
 
+import { panes } from "~/state/panes";
+
 import { registerActiveEditor, type EditorStatus } from "./bridge";
 import { modelPool, type ModelEntry } from "./models";
 import { ensureLanguageId, monaco } from "./monaco";
@@ -11,6 +13,11 @@ export function bindActiveEditor(
   entry: ModelEntry<monaco.editor.ITextModel>,
 ): { dispose(): void } {
   const model = entry.model;
+  // Behind a full Markdown preview the editor cannot take the focus: the source shows first.
+  const onceShown = (run: () => void) => {
+    if (!panes.showSource(wsKey, path)) return run();
+    requestAnimationFrame(() => editor.getModel() === model && run());
+  };
   const readStatus = (): EditorStatus => {
     const pos = editor.getPosition() ?? { lineNumber: 1, column: 1 };
     const opts = model.getOptions();
@@ -29,10 +36,12 @@ export function bindActiveEditor(
   const reg = registerActiveEditor({
     status: readStatus,
     trigger(actionId) {
-      editor.focus();
-      const action = editor.getAction(actionId);
-      if (action) void action.run();
-      else editor.trigger("menu", actionId, null);
+      onceShown(() => {
+        editor.focus();
+        const action = editor.getAction(actionId);
+        if (action) void action.run();
+        else editor.trigger("menu", actionId, null);
+      });
     },
     setIndentation(opts) {
       model.updateOptions(opts);
@@ -52,9 +61,11 @@ export function bindActiveEditor(
     revealPosition(line, column = 1) {
       const clamped = Math.max(1, Math.min(line, model.getLineCount()));
       const col = Math.max(1, Math.min(column, model.getLineMaxColumn(clamped)));
-      editor.setPosition({ lineNumber: clamped, column: col });
-      editor.revealLineInCenter(clamped);
-      editor.focus();
+      onceShown(() => {
+        editor.setPosition({ lineNumber: clamped, column: col });
+        editor.revealLineInCenter(clamped);
+        editor.focus();
+      });
     },
   });
 

@@ -3,7 +3,7 @@
 // statically importing Monaco.
 
 import { Code, ConnectError } from "@connectrpc/connect";
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import type { EditorModels } from "~/components/editor/types";
 import { isIdeSettingsPath, saveIdeSettingsJson } from "~/lib/ideSettings";
@@ -86,6 +86,11 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
     const entry = this.entries.get(modelKey(wsKey, path));
     if (entry) entry.lastUsed = ++this.tick;
     return entry;
+  }
+
+  /** The file's model, without counting as a use of it. */
+  peek(wsKey: string, path: string): M | undefined {
+    return this.entries.get(modelKey(wsKey, path))?.model;
   }
 
   register(opts: {
@@ -281,6 +286,17 @@ export class ModelPool<M extends TextModelLike = TextModelLike> {
 
 export const modelPool = new ModelPool();
 
+/** Edits closer together than this are shown at once by what follows the text. */
+const TEXT_DELAY_MS = 150;
+
+function useModel(wsKey: string, path: string): TextModelLike | undefined {
+  return useSyncExternalStore(
+    modelPool.subscribe,
+    () => modelPool.peek(wsKey, path),
+    () => undefined,
+  );
+}
+
 export const editorModels: EditorModels = {
   useDirty(wsKey, path) {
     return useSyncExternalStore(
@@ -291,6 +307,36 @@ export const editorModels: EditorModels = {
   },
   dirtyPaths(wsKey) {
     return modelPool.dirtyPaths(wsKey);
+  },
+  useOpen(wsKey, path) {
+    return useModel(wsKey, path) !== undefined;
+  },
+  useText(wsKey, path) {
+    const model = useModel(wsKey, path);
+    const [read, setRead] = useState<{ model: TextModelLike; text: string }>();
+    useEffect(() => {
+      if (!model) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const update = () => setRead({ model, text: model.getValue() });
+      update();
+      const sub = model.onDidChangeContent(() => {
+        clearTimeout(timer);
+        timer = setTimeout(update, TEXT_DELAY_MS);
+      });
+      return () => {
+        clearTimeout(timer);
+        sub.dispose();
+      };
+    }, [model]);
+    if (!model) return "";
+    return read?.model === model ? read.text : model.getValue();
+  },
+  useConflicted(wsKey, path) {
+    return useSyncExternalStore(
+      modelPool.subscribe,
+      () => modelPool.conflictOf(wsKey, path) !== null,
+      () => false,
+    );
   },
   save(wsKey, path) {
     return modelPool.save(wsKey, path);

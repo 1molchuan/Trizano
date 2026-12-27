@@ -21,6 +21,8 @@ export interface IdeLayout {
   /** The bottom panel, with the terminals. */
   panel: boolean;
   panelHeight: number;
+  /** The share of the editor's width its source takes beside a Markdown preview. */
+  previewRatio: number;
 }
 
 interface StoredGeometry {
@@ -29,13 +31,16 @@ interface StoredGeometry {
   sidebarWidth: number;
   auxWidth: number;
   panelHeight: number;
+  previewRatio: number;
 }
 
 const KEY = "trizano:ide-layout:v1";
-const DEFAULT_GEOMETRY: StoredGeometry = { view: "files", sidebar: true, sidebarWidth: 260, auxWidth: 420, panelHeight: 260 };
+const DEFAULT_GEOMETRY: StoredGeometry = { view: "files", sidebar: true, sidebarWidth: 260, auxWidth: 420, panelHeight: 260, previewRatio: 0.5 };
 
 /** Stored transient geometry, when it has this version's shape. */
-function geometryOf(raw: unknown): StoredGeometry | undefined {
+function geometryOf(stored: unknown): StoredGeometry | undefined {
+  // Geometry stored before the preview split lacks its ratio.
+  const raw = isRecord(stored) ? { previewRatio: DEFAULT_GEOMETRY.previewRatio, ...stored } : stored;
   if (!isRecord(raw) || !VIEWS.includes(raw.view as IdeView)) return undefined;
   const fits = (Object.keys(DEFAULT_GEOMETRY) as (keyof StoredGeometry)[]).every(
     (k) => typeof raw[k] === typeof DEFAULT_GEOMETRY[k],
@@ -47,6 +52,7 @@ function geometryOf(raw: unknown): StoredGeometry | undefined {
     sidebarWidth: raw.sidebarWidth as number,
     auxWidth: raw.auxWidth as number,
     panelHeight: raw.panelHeight as number,
+    previewRatio: raw.previewRatio as number,
   };
 }
 
@@ -67,6 +73,7 @@ useIdeLayout.subscribe((s) =>
     sidebarWidth: s.sidebarWidth,
     auxWidth: s.auxWidth,
     panelHeight: s.panelHeight,
+    previewRatio: s.previewRatio,
   } satisfies StoredGeometry),
 );
 

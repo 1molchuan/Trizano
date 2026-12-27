@@ -208,6 +208,15 @@ export function resolveNodeMediaUrl(
   return workspace ? rawUrl(nodeId, workspace.name, trimmed.replace(/^\.\//, ""), opts) : null;
 }
 
+/** Resolves the images and links of the Markdown file at path, which it may name relative to itself. */
+export function markdownMediaResolver(nodeId: string, workspace: Workspace, path: string, version: number) {
+  return (ref: string, opts?: { download?: boolean }): string | null => {
+    const target = isRelativeRef(ref.trim()) ? joinPath(dirName(path), ref.trim()) : ref;
+    const src = resolveNodeMediaUrl(nodeId, isExternalPath(path) ? undefined : workspace, target, opts);
+    return src && versioned(src, opts?.download ? 0 : version);
+  };
+}
+
 export function download(url: string) {
   const a = document.createElement("a");
   a.href = url;

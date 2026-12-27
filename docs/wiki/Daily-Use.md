@@ -99,6 +99,7 @@ Click **IDE ↗** (「IDE ↗」) in the top-right Session header to switch to a
 
 - Left activity bar with five views: **Explorer** (「资源管理器」), **Search** (「搜索」), **Pending Review** (「待审阅」), **Source Control** (「源代码管理」), and **Extensions** (「扩展」);
 - Tabbed Monaco code editor in the center with a collapsible terminal drawer below;
+- For `.md`, `.markdown`, and `.mdx` files, buttons at the right of the tab bar switch between **Source** (「源码」), **Split** (「左右分栏」), and **Preview** (「完整预览」); the preview follows unsaved edits and both sides of the split scroll together (`.mdx` previews static Markdown only and never runs JSX);
 - Docked agent conversation pane on the right so you can steer the agent while reading code;
 - Layout and editor preferences are editable via the settings dialog or directly in JSON via **Open settings.json** (「打开 settings.json」) (or the command palette).
 

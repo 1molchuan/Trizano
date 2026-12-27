@@ -2,7 +2,7 @@
 // path, and the file in the editor; with none open, the shortcuts to start
 // from, as VS Code's empty editor shows them.
 
-import { EllipsisIcon, LocateFixedIcon, WrapTextIcon } from "lucide-react";
+import { CodeIcon, Columns2Icon, EllipsisIcon, EyeIcon, LocateFixedIcon, WrapTextIcon } from "lucide-react";
 import { useMemo } from "react";
 
 import type { Workspace } from "@trizano/proto/node/v1/workspace";
@@ -18,12 +18,13 @@ import { filesView } from "~/components/panes/files/files";
 import { Hint } from "~/components/ui/hint";
 import { Kbd } from "~/components/ui/kbd";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuSeparator, MenuTrigger } from "~/components/ui/menu";
+import { isMarkdown } from "~/lib/fileIcon";
 import { isIdeSettingsPath } from "~/lib/ideSettings";
 import { keysOf, useCommand } from "~/lib/keybindings";
 import { isExternalPath } from "~/lib/paths";
 import { setSetting, useSetting } from "~/lib/settings";
 import { cn } from "~/lib/utils";
-import { panes, useFiles, useFollowAgent, wsKey } from "~/state/panes";
+import { panes, useFiles, useFollowAgent, wsKey, type FileView } from "~/state/panes";
 import type { ReviewEntry } from "~/state/review";
 
 const HINTS: { title: string; keys: string }[] = [
@@ -52,6 +53,10 @@ export function EditorArea(props: {
   const reviewList = review?.review?.files ?? [];
   const reviewFiles = useMemo(() => new Map(reviewList.map((f) => [f.path, f])), [reviewList]);
   const edits = useEditsFile(files.active);
+  const markdown = files.active !== null && isMarkdown(files.active);
+  const chosen = (markdown && files.views?.[files.active!]) || "source";
+  // A file shown read-only has no editor to put beside its preview.
+  const view: FileView = chosen === "split" && !edits ? "preview" : chosen;
   useCommand("file.save", () => saveFile(key, files.active!), edits);
 
   const showInTree = (path: string) => {
@@ -72,6 +77,7 @@ export function EditorArea(props: {
             onSelect={(path) => panes.selectFile(key, path)}
             onClose={(path) => void closeFileTab(key, path)}
           />
+          {markdown && <ViewToggle view={view} split={edits} onChange={(next) => panes.setFileView(key, files.active!, next)} />}
           {files.active && !isExternalPath(files.active) && !isIdeSettingsPath(files.active) && (
             <RunButton nodeId={nodeId} scope={props.scope ?? `ide:${key}`} workspace={workspace} path={files.active} active />
           )}
@@ -109,7 +115,9 @@ export function EditorArea(props: {
               files={{ ...files, active: files.active }}
               scope={props.scope}
               review={review}
-              source={files.line !== undefined}
+              // The preview stands in for a file too long for the editor, which has no source beside it.
+              source={view !== "preview"}
+              view={view}
               onOpen={(path, line) => panes.showFile(key, path, line)}
               onUserEdit={() => props.scope !== undefined && panes.setFollowAgent(props.scope, false)}
               onCursor={(line, column) => props.onCursor({ path: files.active!, line, column })}
@@ -132,6 +140,36 @@ export function EditorArea(props: {
         </div>
       )}
     </section>
+  );
+}
+
+const VIEWS: { view: FileView; label: string; icon: typeof CodeIcon }[] = [
+  { view: "source", label: "源码", icon: CodeIcon },
+  { view: "split", label: "左右分栏", icon: Columns2Icon },
+  { view: "preview", label: "完整预览", icon: EyeIcon },
+];
+
+/** How the open Markdown file shows. */
+function ViewToggle({ view, split, onChange }: { view: FileView; split: boolean; onChange: (view: FileView) => void }) {
+  return (
+    <div role="group" aria-label="Markdown 视图" className="flex shrink-0 items-center gap-0.5">
+      {VIEWS.filter((v) => split || v.view !== "split").map(({ view: to, label, icon: Icon }) => (
+        <Hint key={to} label={label} side="bottom">
+          <button
+            type="button"
+            aria-label={label}
+            aria-pressed={view === to}
+            onClick={() => onChange(to)}
+            className={cn(
+              "inline-flex size-6 cursor-pointer items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+              view === to ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/70 hover:text-foreground",
+            )}
+          >
+            <Icon className="size-3.5" />
+          </button>
+        </Hint>
+      ))}
+    </div>
   );
 }
 

@@ -54,6 +54,24 @@ export interface EditorTabProps {
   onUserEdit?: () => void;
   /** Called with the cursor's 1-based line and column when the editor shows and whenever the cursor moves. */
   onCursor?: (line: number, column: number) => void;
+  /** Called with the editor's scroll position once it shows the file where it was left, and with null when it goes. */
+  onScroller?: (scroller: EditorScroll | null) => void;
+}
+
+/** Where the editor is scrolled to, for a view that scrolls along. Lines are 1-based and may be fractional. */
+export interface EditorScroll {
+  lineCount(): number;
+  /** In px: the scroll position, the height of the content and that of the view. */
+  metrics(): { top: number; height: number; view: number };
+  /** The line at y px from the top of the content. */
+  lineAt(y: number): number;
+  topOf(line: number): number;
+  scrollTo(top: number): void;
+  onScroll(listener: () => void): () => void;
+  /** Called when the content changes its height. */
+  onContentResize(listener: () => void): () => void;
+  /** Called when the view changes its size. */
+  onViewResize(listener: () => void): () => void;
 }
 
 /** The open files' models, which outlive the tabs' components. */
@@ -61,6 +79,12 @@ export interface EditorModels {
   /** Whether the file has edits that were not saved. */
   useDirty(wsKey: string, path: string): boolean;
   dirtyPaths(wsKey: string): string[];
+  /** Whether the file is open in the editor, its text there. */
+  useOpen(wsKey: string, path: string): boolean;
+  /** The text of a file open in the editor, following edits with a short delay. */
+  useText(wsKey: string, path: string): string;
+  /** Whether the file changed on disk under unsaved edits. */
+  useConflicted(wsKey: string, path: string): boolean;
   /** Writes the file to the node; rejects as WriteFile does. */
   save(wsKey: string, path: string): Promise<void>;
   /** Subscribes to successful file saves across the workspace model pool. */
