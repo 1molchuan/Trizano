@@ -248,11 +248,17 @@ func TestRosterReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	admin := &http.Server{Handler: h.AdminHandler()}
-	go admin.Serve(ln)
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		admin.Serve(ln)
+	}()
 	if _, err := ResetRoster(dataDir, []string{"devices/phone"}); err == nil {
 		t.Error("reset while the hub runs")
 	}
 	admin.Close()
+	// Close misses a listener Serve has not taken up yet; Serve closes it itself.
+	<-served
 	cancel()
 	h.Close()
 

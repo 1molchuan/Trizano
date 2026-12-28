@@ -99,7 +99,11 @@ type Terminal struct {
 	Shell string `protobuf:"bytes,13,opt,name=shell,proto3" json:"shell,omitempty"`
 	// Opened in a session's terminal pane or the IDE panel, which list only
 	// docked terminals; the sidebar lists the others.
-	Docked        bool `protobuf:"varint,14,opt,name=docked,proto3" json:"docked,omitempty"`
+	Docked bool `protobuf:"varint,14,opt,name=docked,proto3" json:"docked,omitempty"`
+	// tmux on the node took the bindings for the mouse wheel's own keys, so a
+	// client may send them (server/node/terminal/tmux_wheel.go). False on nodes
+	// that do not know them, where a shell would show them as text.
+	WheelKeys     bool `protobuf:"varint,15,opt,name=wheel_keys,json=wheelKeys,proto3" json:"wheel_keys,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -228,6 +232,13 @@ func (x *Terminal) GetShell() string {
 func (x *Terminal) GetDocked() bool {
 	if x != nil {
 		return x.Docked
+	}
+	return false
+}
+
+func (x *Terminal) GetWheelKeys() bool {
+	if x != nil {
+		return x.WheelKeys
 	}
 	return false
 }
@@ -1143,7 +1154,7 @@ var File_trizano_node_v1_terminal_proto protoreflect.FileDescriptor
 
 const file_trizano_node_v1_terminal_proto_rawDesc = "" +
 	"\n" +
-	"\x1etrizano/node/v1/terminal.proto\x12\x0ftrizano.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xbb\x03\n" +
+	"\x1etrizano/node/v1/terminal.proto\x12\x0ftrizano.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xda\x03\n" +
 	"\bTerminal\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\tworkspace\x18\x02 \x01(\tR\tworkspace\x12\x14\n" +
@@ -1162,7 +1173,9 @@ const file_trizano_node_v1_terminal_proto_rawDesc = "" +
 	"\x10attention_reason\x18\v \x01(\tR\x0fattentionReason\x12\x12\n" +
 	"\x04busy\x18\f \x01(\bR\x04busy\x12\x14\n" +
 	"\x05shell\x18\r \x01(\tR\x05shell\x12\x16\n" +
-	"\x06docked\x18\x0e \x01(\bR\x06docked\"L\n" +
+	"\x06docked\x18\x0e \x01(\bR\x06docked\x12\x1d\n" +
+	"\n" +
+	"wheel_keys\x18\x0f \x01(\bR\twheelKeys\"L\n" +
 	"\x05Shell\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1d\n" +

@@ -19,7 +19,9 @@ export function terminalKeyAction(
 ): TerminalKeyAction {
   if (e.type !== "keydown") return "xterm";
   if (opts.canFind && matches(e, TERMINAL_FIND_KEYS)) return "find";
-  if (isMac) return "xterm";
+  // ⌘C with a selection is the browser's copy event, which xterm fills in. Without one it
+  // would copy what an earlier right click left in xterm's textarea.
+  if (isMac) return !opts.hasSelection && matches(e, "meta+c") ? "consume" : "xterm";
 
   // Native paste: returning false without preventDefault lets the browser fire
   // a paste event on xterm's textarea (bracketed paste, works off secure context).
@@ -32,7 +34,7 @@ export function terminalKeyAction(
     return opts.hasSelection ? "copy" : "consume";
   }
 
-  // Ctrl+C copies and clears selection when text is selected, otherwise sends ^C.
+  // Ctrl+C copies and then clears the selection when text is selected, otherwise sends ^C.
   if (matches(e, "ctrl+c")) {
     return opts.hasSelection ? "copy-clear" : "xterm";
   }

@@ -179,7 +179,7 @@ export function TerminalPage({ nodeId, name }: { nodeId: string; name: string })
       </PageHeader>
       {finding && api && <FindBar api={api} onClose={() => setFinding(false)} />}
       <div className="min-h-0 flex-1 bg-background">
-        <XtermView key={name} nodeId={nodeId} name={name} autoFocus onApi={setApi} onFind={() => setFinding(true)} />
+        <XtermView key={name} nodeId={nodeId} name={name} wheelKeys={terminal.wheelKeys} autoFocus onApi={setApi} onFind={() => setFinding(true)} />
       </div>
       <MobileTerminalBar api={api} />
     </div>

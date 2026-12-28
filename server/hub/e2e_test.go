@@ -69,6 +69,10 @@ func tools(t *testing.T) string {
 func startHub(t *testing.T, bin string, cfg hub.Config) *testHub {
 	t.Helper()
 	local := node.Layout{Root: t.TempDir()}
+	// Terminals in tmux outlive the daemon.
+	t.Cleanup(func() {
+		_ = exec.Command("tmux", "-S", filepath.Join(local.Root, "run", "tmux.sock"), "kill-server").Run()
+	})
 	t.Cleanup(func() { stopDaemon(t, local) })
 	cfg.DataDir = t.TempDir()
 	cfg.Local = nodes.LocalDialer{Bin: filepath.Join(bin, "trizano-h3"+exe), Root: local.Root}

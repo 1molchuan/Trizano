@@ -74,12 +74,16 @@ func (m *Manager) EnablePersistence(st Store, tmuxSocket string) {
 		slog.Warn("load persisted terminals", "err", err)
 		return
 	}
+	wheelKeys, bound := false, false
 	for _, rec := range saved {
 		if rec.TmuxSession == "" || !m.tmuxHasSession(rec.TmuxSession) {
 			_ = m.store.DeleteTerminal(rec.ID)
 			continue
 		}
-		if err := m.reattachTmux(rec); err != nil {
+		if !bound {
+			wheelKeys, bound = m.bindTmuxWheel(), true
+		}
+		if err := m.reattachTmux(rec, wheelKeys); err != nil {
 			slog.Warn("reattach persisted tmux terminal", "id", rec.ID, "session", rec.TmuxSession, "err", err)
 			_ = m.store.DeleteTerminal(rec.ID)
 		}
@@ -109,8 +113,9 @@ func (m *Manager) tmuxHasSession(name string) bool {
 	return m.tmuxCmd("has-session", "-t", name).Run() == nil
 }
 
-func (m *Manager) reattachTmux(rec store.StoredTerminal) error {
-	cmd := m.tmuxCmd("attach-session", "-t", rec.TmuxSession)
+func (m *Manager) reattachTmux(rec store.StoredTerminal, wheelKeys bool) error {
+	// The surviving tmux server may have been started by a build that left the mouse on.
+	cmd := m.tmuxCmd("set-option", "-g", "mouse", "off", ";", "attach-session", "-t", rec.TmuxSession)
 	cmd.Dir = rec.Dir
 	cmd.Env = terminalEnv(os.Environ(), runtime.GOOS)
 	proc, err := startPTY(cmd, size{Cols: 80, Rows: 24})
@@ -130,6 +135,7 @@ func (m *Manager) reattachTmux(rec store.StoredTerminal) error {
 		docked:       rec.Docked,
 		tmuxSession:  rec.TmuxSession,
 		tmuxExitFile: m.tmuxExitFile(rec.ID),
+		wheelKeys:    wheelKeys,
 		resizeTmux:   m.resizeTmuxWindow,
 		title:        rec.Title,
 		created:      time.Unix(0, rec.CreateTime),
@@ -170,6 +176,7 @@ type Terminal struct {
 	docked       bool
 	tmuxSession  string // non-empty when backed by a persistent tmux session
 	tmuxExitFile string
+	wheelKeys    bool // tmux has the wheel's keys bound, see tmux_wheel.go
 	resizeTmux   func(session string, ws size)
 	created      time.Time
 	// dir is where the shell started.
@@ -230,7 +237,13 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 	)
 	if spec.Agent != nil {
 		title = spec.Agent.Title
-		argv = spec.Argv
+		// The one the node found, wherever a shell on the way would look: tmux
+		// runs a lone word through $SHELL -c, whose startup files may set PATH.
+		path, err := exec.LookPath(spec.Argv[0])
+		if err != nil {
+			return nil, err
+		}
+		argv = append([]string{path}, spec.Argv[1:]...)
 	} else {
 		sh, err := resolveShell(probeShells(), spec.Shell)
 		if err != nil {
@@ -259,6 +272,7 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 		err          error
 		tmuxSession  string
 		tmuxExitFile string
+		wheelKeys    bool
 	)
 
 	if m.tmuxBin != "" && m.store != nil {
@@ -272,6 +286,9 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 			"start-server",
 			";", "set-option", "-s", "escape-time", "10",
 			";", "set-option", "-s", "-q", "terminal-overrides", "xterm-256color:Tc",
+			// Newer tmux turns the mouse on by default and would take the drags that
+			// select text in the client; programs that ask for the mouse still get it.
+			";", "set-option", "-g", "mouse", "off",
 		}
 		if m.tmuxDefaultTerm != "" {
 			tmuxArgs = append(tmuxArgs, ";", "set-option", "-g", "default-terminal", m.tmuxDefaultTerm)
@@ -287,10 +304,15 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 			tmuxArgs = append(tmuxArgs, "-e", "LANG="+lang)
 		}
 		tmuxArgs = append(tmuxArgs, "--")
-		tmuxArgs = append(tmuxArgs, argv...)
+		if len(argv) == 1 {
+			tmuxArgs = append(tmuxArgs, shellQuoteSingle(argv[0]))
+		} else {
+			tmuxArgs = append(tmuxArgs, argv...)
+		}
 		createCmd := m.tmuxCmd(tmuxArgs...)
 		createCmd.Env = env
 		if cerr := createCmd.Run(); cerr == nil {
+			wheelKeys = m.bindTmuxWheel()
 			hook := fmt.Sprintf("run-shell \"printf %%s #{pane_dead_status} > %s\" ; kill-session -t %s", shellQuoteSingle(exitFile), candidate)
 			_ = m.tmuxCmd(
 				"set-option", "-t", candidate, "status", "off",
@@ -331,6 +353,7 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 		docked:       spec.Docked,
 		tmuxSession:  tmuxSession,
 		tmuxExitFile: tmuxExitFile,
+		wheelKeys:    tmuxSession != "" && wheelKeys,
 		resizeTmux:   m.resizeTmuxWindow,
 		title:        title,
 		created:      now,
@@ -376,6 +399,7 @@ func (m *Manager) Create(spec Spec) (*nodev1.Terminal, error) {
 		go func() {
 			select {
 			case <-t.spoke:
+				m.awaitPrompt(t, argv[0])
 				t.Write([]byte(initialCmd + "\r"))
 			case <-t.done:
 			}
@@ -592,6 +616,7 @@ func (t *Terminal) proto() *nodev1.Terminal {
 		Shell:           t.shell,
 		Docked:          t.docked,
 		Persistent:      t.tmuxSession != "",
+		WheelKeys:       t.wheelKeys,
 		Attention:       t.attention,
 		AttentionReason: t.attentionReason,
 		Busy:            t.busy,

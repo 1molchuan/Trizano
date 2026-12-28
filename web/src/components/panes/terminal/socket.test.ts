@@ -59,7 +59,7 @@ beforeEach(() => {
 });
 
 describe("attachTerminal", () => {
-  it("connects once the screen is ready, and sends what was typed before right after the start", async () => {
+  it("connects once the screen is ready, and sends what was typed before once the snapshot is in", async () => {
     let ready!: () => void;
     const socket = attachTerminal("n1", "terminals/t1", sink(), new Promise<void>((r) => (ready = r)));
     socket.input(text("npm test\r"));
@@ -70,6 +70,8 @@ describe("attachTerminal", () => {
     socket.input(text("ls\r"));
     latest().open();
     socket.input(text("pwd\r"));
+    expect(latest().sent).toEqual(["start"]);
+    latest().answer({ kind: { case: "snapshot", value: text("") } });
     expect(latest().sent).toEqual(["start", "input:npm test\r", "input:ls\r", "input:pwd\r"]);
   });
 
@@ -83,8 +85,54 @@ describe("attachTerminal", () => {
     vi.advanceTimersByTime(500);
     expect(FakeSocket.all).toHaveLength(2);
     latest().open();
+    latest().answer({ kind: { case: "snapshot", value: text("") } });
     expect(latest().sent).toEqual(["start", "input:echo hi\r"]);
-    expect(statuses).toEqual(["connecting", "attached", "reconnecting", "reconnecting"]);
+    expect(statuses).toEqual(["connecting", "attached", "reconnecting", "attached"]);
+  });
+
+  it("gives up on a handshake or a snapshot that does not come, and ignores the old connection after", async () => {
+    const socket = attachTerminal("n1", "terminals/t1", sink(), Promise.resolve());
+    await vi.waitFor(() => expect(FakeSocket.all).toHaveLength(1));
+    socket.input(text("ls\r"));
+    vi.advanceTimersByTime(8_000 + 500);
+    expect(FakeSocket.all).toHaveLength(2);
+    const second = latest();
+    second.open();
+    // Waits twice as long after a timeout, then twice the backoff.
+    vi.advanceTimersByTime(20_000 + 1_000);
+    expect(FakeSocket.all).toHaveLength(3);
+    second.answer({ kind: { case: "snapshot", value: text("") } });
+    second.drop(1006);
+    expect(second.sent).toEqual(["start"]);
+    expect(shown).toEqual([]);
+    latest().open();
+    latest().answer({ kind: { case: "snapshot", value: text("") } });
+    expect(latest().sent).toEqual(["start", "input:ls\r"]);
+    expect(statuses).toEqual(["connecting", "reconnecting", "reconnecting", "attached"]);
+  });
+
+  it("attaches at once on retry, leaving one connection in use", async () => {
+    const socket = attachTerminal("n1", "terminals/t1", sink(), Promise.resolve());
+    await vi.waitFor(() => expect(FakeSocket.all).toHaveLength(1));
+    vi.advanceTimersByTime(8_000);
+    socket.retry();
+    expect(FakeSocket.all).toHaveLength(2);
+    latest().open();
+    latest().answer({ kind: { case: "snapshot", value: text("") } });
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.all).toHaveLength(2);
+  });
+
+  it("tells whether input goes out now, so that scrolling is not kept for later", async () => {
+    const socket = attachTerminal("n1", "terminals/t1", sink(), Promise.resolve());
+    expect(socket.attached()).toBe(false);
+    await vi.waitFor(() => expect(FakeSocket.all).toHaveLength(1));
+    latest().open();
+    expect(socket.attached()).toBe(false);
+    latest().answer({ kind: { case: "snapshot", value: text("") } });
+    expect(socket.attached()).toBe(true);
+    latest().drop(1006);
+    expect(socket.attached()).toBe(false);
   });
 
   it("stops when the hub closes it for good, and says why", async () => {

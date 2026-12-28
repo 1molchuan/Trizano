@@ -7,7 +7,6 @@ import {
   PencilIcon,
   PictureInPicture2Icon,
   PlusIcon,
-  RefreshCwIcon,
   RotateCcwIcon,
   SearchIcon,
   TypeIcon,
@@ -23,13 +22,12 @@ import { PaneButton, PaneFrame, PanePlacementContext } from "~/components/panes/
 import { PaneTabs } from "~/components/panes/PaneTabs";
 import type { PaneProps } from "~/components/panes/registry";
 import { MobileTerminalBar } from "~/components/panes/terminal/MobileTerminalBar";
-import type { TerminalStatus } from "~/components/panes/terminal/socket";
+import { TerminalNotice } from "~/components/panes/terminal/TerminalNotice";
+import { timed } from "~/components/panes/terminal/timing";
 import { XtermView, type XtermApi } from "~/components/panes/terminal/XtermView";
 import { useSessionHandlers } from "~/components/session/useSessionHandlers";
-import { Button } from "~/components/ui/button";
 import { confirm } from "~/components/ui/confirm";
 import { Input } from "~/components/ui/input";
-import { Spinner } from "~/components/ui/spinner";
 import {
   Menu,
   MenuItem,
@@ -56,6 +54,7 @@ import { attempt, toast } from "~/state/toast";
 const LEGACY_SHELLS = new Set(["bash", "zsh", "sh", "fish", "dash", "ksh", "tcsh", "nu", "pwsh", "powershell", "cmd"]);
 const FONT_SIZES = [12, 13, 14, 16];
 const NONE: Record<string, Terminal> = {};
+const CONNECTING = { kind: "connecting" } as const;
 
 function terminalLabel(t: Terminal, i: number, shells: Shell[]): string {
   if (t.script) return t.title;
@@ -100,17 +99,15 @@ export function TerminalsPane({
   const chosen = useTerminal(key);
   const current = terminals.find((t) => t.name === chosen) ?? terminals.at(-1);
   const [api, setApi] = useState<XtermApi>();
-  // Bumped by "重新连接", which attaches the shown terminal afresh after the hub closed it for good.
-  const [attachment, setAttachment] = useState(0);
-  // Of the view it came from: a terminal switched to starts with no notice.
-  const [status, setStatus] = useState<{ of: string; status: TerminalStatus }>();
-  // View key whose XtermView has attached and rendered its initial snapshot or prompt output.
+  // Name of the terminal whose XtermView has attached and rendered its initial snapshot or prompt output.
   const [readyView, setReadyView] = useState<string>();
   const pendingInsertCreate = useRef<number | null>(null);
   const { onOpenFile } = useSessionHandlers(nodeId, session?.name ?? "", scope);
   const [renaming, setRenaming] = useState(false);
   const [finding, setFinding] = useState(false);
   const [starting, setStarting] = useState(false);
+  // When the pane began to open its first terminal, until that is ready: the wait counts from there.
+  const [openingSince, setOpeningSince] = useState<number | undefined>(() => performance.now());
   // The shell takes the keyboard when the pane, or a terminal in it, is asked for; not when the pane mounts again.
   const asked = usePaneViewOf(scope).asked === "terminal";
   const [picked, setPicked] = useState(false);
@@ -126,7 +123,7 @@ export function TerminalsPane({
     let alive = true;
     setShells([]);
     setShellsLoaded(false);
-    void attempt("无法获取 Shell 列表", () => rpc.listShells({}))
+    void attempt("无法获取 Shell 列表", () => timed("listShells", rpc.listShells({})))
       .then((res) => {
         if (alive && res) setShells(res.shells);
       })
@@ -149,19 +146,24 @@ export function TerminalsPane({
   const show = (name: string) => {
     panes.setTerminal(key, name);
     setPicked(true);
+    // One opened beside others is waited for from its own start.
+    if (current) setOpeningSince(undefined);
   };
 
   const create = async (from?: Terminal, command?: string, shellOverride?: string) => {
     const shell = shellOverride ?? (from ? from.shell : preferredShell);
     const res = await attempt("无法新建终端", () =>
-      rpc.createTerminal({
-        workspace: workspace.name,
-        size: api?.size(),
-        script: from?.script ?? "",
-        command: command ?? "",
-        shell,
-        docked: true,
-      }),
+      timed(
+        "createTerminal",
+        rpc.createTerminal({
+          workspace: workspace.name,
+          size: api?.size(),
+          script: from?.script ?? "",
+          command: command ?? "",
+          shell,
+          docked: true,
+        }),
+      ),
     );
     if (!res) return;
     const made = res.terminal!;
@@ -180,14 +182,14 @@ export function TerminalsPane({
     if (!shellsLoaded || terminals.length > 0 || autoCreating.has(key) || pendingCmd) return;
     autoCreating.add(key);
     setStarting(true);
+    setOpeningSince((at) => at ?? performance.now());
     void create().finally(() => {
       autoCreating.delete(key);
       setStarting(false);
     });
   }, [key, shellsLoaded]);
 
-  const view = current && `${current.name}#${attachment}`;
-  const terminalReady = !!api && !!view && readyView === view;
+  const terminalReady = !!api && !!current && readyView === current.name;
 
   // Handles a command sent from a Markdown code block ("插入" or "运行").
   useEffect(() => {
@@ -256,8 +258,6 @@ export function TerminalsPane({
     if (isExternalPath(path)) onOpenFile(path, line);
     else panes.openFile(scope, key, path.replace(/^\.\//, ""), line);
   };
-
-  const notice = status && status.of === view ? status.status : undefined;
 
   const tabs =
     renaming && current ? (
@@ -371,34 +371,17 @@ export function TerminalsPane({
     >
       {current ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="relative min-h-0 flex-1">
-            {(notice?.kind === "reconnecting" || notice?.kind === "closed") && (
-              <div
-                role="status"
-                className="absolute inset-x-2 top-2 z-10 flex items-center gap-2 rounded-lg border border-border bg-popover/95 px-3 py-1.5 text-popover-foreground text-xs shadow-sm"
-              >
-                {notice.kind === "reconnecting" ? (
-                  <>
-                    <Spinner className="size-3" />
-                    连接已断开，正在重新连接…
-                  </>
-                ) : (
-                  <>
-                    <span className="min-w-0 flex-1 truncate">终端连接已结束：{notice.reason}</span>
-                    <Button size="xs" variant="outline" onClick={() => setAttachment((n) => n + 1)}>
-                      <RefreshCwIcon />
-                      重新连接
-                    </Button>
-                  </>
-                )}
-              </div>
-            )}
+          <div className="min-h-0 flex-1">
             <XtermView
-              key={view}
+              key={current.name}
               nodeId={nodeId}
               name={current.name}
-              onStatus={(s) => setStatus({ of: view!, status: s })}
-              onReady={() => setReadyView(view)}
+              wheelKeys={current.wheelKeys}
+              openedAt={openingSince}
+              onReady={() => {
+                setReadyView(current.name);
+                setOpeningSince(undefined);
+              }}
               autoFocus={asked || picked}
               onFocused={() => {
                 if (asked) panes.focused(scope);
@@ -411,10 +394,13 @@ export function TerminalsPane({
           </div>
           <MobileTerminalBar api={api} />
         </div>
+      ) : starting || !shellsLoaded ? (
+        // Its first terminal is on its way: listing the shells, then making one.
+        <div className="relative min-h-0 flex-1">
+          <TerminalNotice status={CONNECTING} since={openingSince} />
+        </div>
       ) : (
-        !starting && (
-          <PaneEmpty action={{ label: "新建终端", run: () => void create() }}>这个工作区还没有终端。</PaneEmpty>
-        )
+        <PaneEmpty action={{ label: "新建终端", run: () => void create() }}>这个工作区还没有终端。</PaneEmpty>
       )}
     </PaneFrame>
   );
