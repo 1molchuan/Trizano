@@ -12,16 +12,14 @@ import type { ReadFileResponse } from "@trizano/proto/node/v1/file";
 import type { Workspace } from "@trizano/proto/node/v1/workspace";
 
 import { Markdown } from "~/components/Markdown";
+import { documentText } from "~/components/markdownDocument";
 import { PaneEmpty } from "~/components/panes/PaneEmpty";
 import {
   baseName,
-  dirName,
   download,
-  isRelativeRef,
-  joinPath,
+  markdownMediaResolver,
   mediaUrl,
   rawUrl,
-  resolveNodeMediaUrl,
   takeExternal,
   versioned,
 } from "~/components/panes/files/files";
@@ -59,6 +57,8 @@ export function FilePreview(props: {
   version: number;
   /** Markdown as source rather than rendered. */
   source: boolean;
+  /** How rendered Markdown is laid out. */
+  markdownClassName?: string;
   /** Opens a file a Markdown link names, as the link gives it. */
   onOpenLink: (from: string, ref: string, line?: number) => void;
 }) {
@@ -68,11 +68,6 @@ export function FilePreview(props: {
   // What the page shows carries the refresh, so a changed image loads again; a download needs none.
   const url = (opts?: { download?: boolean }) =>
     versioned(external ? mediaUrl(nodeId, path, opts) : rawUrl(nodeId, workspace.name, path, opts), opts?.download ? 0 : version);
-  // Images a Markdown file names relative to itself are beside it.
-  const resolveMediaUrl = (ref: string, opts?: { download?: boolean }) => {
-    const src = resolveNodeMediaUrl(nodeId, external ? undefined : workspace, isRelativeRef(ref.trim()) ? joinPath(dirName(path), ref.trim()) : ref, opts);
-    return src && versioned(src, opts?.download ? 0 : version);
-  };
 
   useEffect(() => {
     let live = true;
@@ -128,10 +123,12 @@ export function FilePreview(props: {
         {isMarkdown(path) && !props.source ? (
           <div className="pane-scroll h-full overflow-auto">
             <Markdown
-              text={file.text}
-              resolveMediaUrl={resolveMediaUrl}
+              text={documentText(path, file.text)}
+              document
+              skipHtml={/\.mdx$/i.test(path)}
+              resolveMediaUrl={markdownMediaResolver(nodeId, workspace, path, version)}
               onOpenFile={(ref, line) => props.onOpenLink(path, ref, line)}
-              className="mx-auto max-w-[720px] px-4 py-4"
+              className={props.markdownClassName ?? "mx-auto max-w-[720px] px-4 py-4"}
             />
           </div>
         ) : (

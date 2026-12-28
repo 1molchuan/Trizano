@@ -21,6 +21,7 @@ import { editorUriString, modelPool, type ConflictKind, type ModelEntry } from "
 import { ensureJsonSchema, ensureLanguage, ensureLanguageId, ensureMonacoReady, monaco } from "./monaco";
 import { bindActiveEditor } from "./monaco-bridge";
 import { ConflictBanner, ReviewBar } from "./ReviewBar";
+import { editorScroll } from "./scroll";
 import type { EditorTabProps } from "./types";
 
 /** Thresholds above which syntax highlighting and word wrap are turned off (docs/ide.md §7). */
@@ -195,6 +196,7 @@ export default function EditorView(props: EditorTabProps) {
     onRejectWithReason,
     onUserEdit,
     onCursor,
+  onScroller,
   } = props;
   const tabKey = `${wsKey}\0${path}`;
 
@@ -246,6 +248,8 @@ export default function EditorView(props: EditorTabProps) {
   onUserEditRef.current = onUserEdit;
   const onCursorRef = useRef(onCursor);
   onCursorRef.current = onCursor;
+  const onScrollerRef = useRef(onScroller);
+  onScrollerRef.current = onScroller;
   const lastRevealNonceRef = useRef(revealHunkNonce ?? 0);
   const pendingRevealHunkRef = useRef((revealHunkNonce ?? 0) > 0 && !getEntry(wsKey, path)?.viewState);
 
@@ -887,6 +891,7 @@ export default function EditorView(props: EditorTabProps) {
     const at = activeEditor.getPosition()!;
     entry.cursorLine = at.lineNumber;
     onCursorRef.current?.(at.lineNumber, at.column);
+    onScrollerRef.current?.(editorScroll(activeEditor));
 
     activeEditor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
       void actionsRef.current.handleSave();
@@ -949,6 +954,7 @@ export default function EditorView(props: EditorTabProps) {
 
     return () => {
       entry.viewState = activeEditor.saveViewState();
+      onScrollerRef.current?.(null);
       for (const d of disposables) d.dispose();
       if (diffEditorRef.current) {
         diffEditorRef.current.setModel(null);

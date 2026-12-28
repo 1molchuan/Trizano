@@ -1210,6 +1210,52 @@ html.dark .shiki mark {
     mask-image: linear-gradient(to left, transparent, black 16px);
   }
 
+  /* A formula on its own: scrolls when wider than the text, with a copy button at its corner. */
+  .chat-markdown .chat-markdown-math {
+    position: relative;
+    display: block;
+    margin: 0.75rem 0;
+  }
+
+  .chat-markdown .chat-markdown-math-scroll {
+    display: block;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0.25rem 1.75rem;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+
+  .chat-markdown .chat-markdown-math .katex-display {
+    margin: 0;
+  }
+
+  .chat-markdown .chat-markdown-math-copy {
+    position: absolute;
+    top: 0;
+    right: 0;
+    opacity: 0;
+    transition: opacity 150ms;
+  }
+
+  .chat-markdown .chat-markdown-math:hover .chat-markdown-math-copy,
+  .chat-markdown .chat-markdown-math-copy:focus-visible {
+    opacity: 1;
+  }
+
+  /* Touch has no hover to reveal it. */
+  @media (hover: none) {
+    .chat-markdown .chat-markdown-math-copy {
+      opacity: 0.7;
+    }
+  }
+
+  /* One KaTeX does not take, as it was written. */
+  .chat-markdown .chat-markdown-math-raw {
+    display: block;
+    white-space: pre-wrap;
+  }
+
   .chat-markdown table {
     display: block;
     max-width: 100%;
@@ -1228,6 +1274,66 @@ html.dark .shiki mark {
   .chat-markdown th {
     background: var(--inline-code);
     font-weight: 580;
+  }
+
+  /* A Markdown file in the IDE window: a document to read, set larger and looser than a message. */
+  .chat-markdown.ide-markdown {
+    font-size: 0.875rem;
+    line-height: 1.65;
+  }
+
+  .ide-markdown :is(h1, h2, h3, h4, h5, h6) {
+    margin: 1.75em 0 0.6em;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .ide-markdown h1 {
+    border-bottom: 1px solid var(--border-line);
+    padding-bottom: 0.3em;
+    font-size: 1.75em;
+  }
+
+  .ide-markdown h2 {
+    border-bottom: 1px solid var(--border-line);
+    padding-bottom: 0.3em;
+    font-size: 1.4em;
+  }
+
+  .ide-markdown h3 {
+    font-size: 1.2em;
+  }
+
+  .ide-markdown h4 {
+    font-size: 1.05em;
+  }
+
+  .ide-markdown :is(h5, h6) {
+    font-size: 1em;
+  }
+
+  .ide-markdown h6 {
+    color: var(--text-secondary);
+  }
+
+  .ide-markdown :is(p, ul, ol, blockquote, table, .chat-markdown-codeblock, .chat-markdown-math) {
+    margin: 0.9em 0;
+  }
+
+  .ide-markdown li > :is(p, ul, ol) {
+    margin: 0.3em 0;
+  }
+
+  .ide-markdown hr {
+    margin: 1.75em 0;
+  }
+
+  .ide-markdown img {
+    max-height: none;
+  }
+
+  .ide-markdown :is(th, td) {
+    padding: 6px 12px;
   }
 
   /* Working label shimmer: one sweep every 3s (2.1s sweep, 0.9s hold). */

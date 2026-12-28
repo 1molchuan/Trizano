@@ -36,6 +36,9 @@ export interface GitView {
   tab: GitTab;
   worktree?: string;
 }
+/** How a Markdown file shows in the IDE window. */
+export type FileView = "source" | "split" | "preview";
+
 export interface FilesState {
   tabs: string[];
   active: string | null;
@@ -48,6 +51,8 @@ export interface FilesState {
   lineNonce?: number;
   /** Bumped when opening or following a file without a line, so review mode scrolls to its first hunk. */
   hunkNonce?: number;
+  /** By open tab: how its Markdown shows in the IDE window; as source when unset. */
+  views?: Record<string, FileView>;
 }
 
 export interface PanesState {
@@ -140,9 +145,15 @@ function isFiles(v: unknown): v is FilesState {
     isStrings(v.tabs) &&
     (v.active === null || typeof v.active === "string") &&
     (v.preview === undefined || typeof v.preview === "string") &&
+    (v.views === undefined || (isRecord(v.views) && Object.values(v.views).every((x) => x === "source" || x === "split" || x === "preview"))) &&
     typeof v.tree === "boolean" &&
     isNumber(v.treeWidth)
   );
+}
+
+/** views with only the open tabs' left: a file opened again shows as source. */
+function viewsOf(f: FilesState, tabs: readonly string[]): FilesState["views"] {
+  return f.views && Object.fromEntries(Object.entries(f.views).filter(([path]) => tabs.includes(path)));
 }
 
 /** The entries of a stored record that check accepts. */
@@ -498,6 +509,7 @@ export const panes = {
             tabs,
             active: path,
             preview: existing ? f.preview : path,
+            views: viewsOf(f, tabs),
             line: undefined,
             hunkNonce: (f.hunkNonce ?? 0) + 1,
           },
@@ -542,6 +554,8 @@ export const panes = {
             tabs: f.tabs.includes(path) ? f.tabs : [...f.tabs, path],
             active: path,
             preview: f.preview === path ? undefined : f.preview,
+            // A line is looked at in the source; beside a preview it already shows.
+            views: line !== undefined && f.views?.[path] === "preview" ? { ...f.views, [path]: "source" } : f.views,
             line,
             lineNonce: line !== undefined ? (f.lineNonce ?? 0) + 1 : f.lineNonce,
             hunkNonce: line === undefined ? (f.hunkNonce ?? 0) + 1 : f.hunkNonce,
@@ -550,6 +564,16 @@ export const panes = {
         ...pausedFollow(s, wsKey, switched),
       };
     });
+  },
+  /** Sets how the Markdown of an open tab shows in the IDE window. */
+  setFileView(wsKey: string, path: string, view: FileView) {
+    setFilesOf(wsKey, (f) => ({ views: { ...f.views, [path]: view } }));
+  },
+  /** Brings a file's source back from behind its full preview; returns whether it was. */
+  showSource(wsKey: string, path: string): boolean {
+    if (ideWindow?.wsKey !== wsKey || usePanes.getState().files[wsKey]?.views?.[path] !== "preview") return false;
+    panes.setFileView(wsKey, path, "source");
+    return true;
   },
   /** The IDE window shows the workspace of wsKey, and the session of scope in its agent panel, until the returned function is called. */
   showIde(wsKey: string, scope: string | undefined): () => void {
@@ -572,7 +596,7 @@ export const panes = {
         active = f.tabs.slice(i + 1).find((t) => !drop.has(t)) ?? tabs.at(-1) ?? null;
       }
       const preview = f.preview !== undefined && drop.has(f.preview) ? undefined : f.preview;
-      return { tabs, active, preview, line: active === f.active ? f.line : undefined };
+      return { tabs, active, preview, views: viewsOf(f, tabs), line: active === f.active ? f.line : undefined };
     });
   },
   closeFile(wsKey: string, path: string) {
