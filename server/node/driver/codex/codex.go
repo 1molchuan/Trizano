@@ -477,6 +477,13 @@ func (c *conn) Notification(method string, params json.RawMessage) error {
 		if err := json.Unmarshal(params, &n); err != nil {
 			return err
 		}
+		if len(n.Item.Questions) > 0 {
+			// Started and completed come together, with the same questions.
+			if method == "item/completed" {
+				c.emitItem(asyncQuestionItem(&n.Item))
+			}
+			return nil
+		}
 		if it := renderItem(&n.Item, method == "item/completed"); it != nil {
 			c.items[it.Id] = it
 			c.emitItem(it)

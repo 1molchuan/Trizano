@@ -1940,7 +1940,13 @@ type Prompt struct {
 	AnswerText   string `protobuf:"bytes,8,opt,name=answer_text,json=answerText,proto3" json:"answer_text,omitempty"`
 	// Questions answered together with the option of kind ALLOW_ONCE, as the
 	// agent asked them; the DENY option declines to answer.
-	Questions     []*PromptQuestion `protobuf:"bytes,9,rep,name=questions,proto3" json:"questions,omitempty"`
+	Questions []*PromptQuestion `protobuf:"bytes,9,rep,name=questions,proto3" json:"questions,omitempty"`
+	// The person may put the prompt aside and keep sending messages.
+	NonBlocking bool `protobuf:"varint,10,opt,name=non_blocking,json=nonBlocking,proto3" json:"non_blocking,omitempty"`
+	// The answer goes to the agent as a message rather than as the reply to a
+	// request it holds open, so the prompt outlives its turn and the agent's
+	// process, and stays pending until answered.
+	Detached      bool `protobuf:"varint,11,opt,name=detached,proto3" json:"detached,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2038,6 +2044,20 @@ func (x *Prompt) GetQuestions() []*PromptQuestion {
 	return nil
 }
 
+func (x *Prompt) GetNonBlocking() bool {
+	if x != nil {
+		return x.NonBlocking
+	}
+	return false
+}
+
+func (x *Prompt) GetDetached() bool {
+	if x != nil {
+		return x.Detached
+	}
+	return false
+}
+
 type PromptQuestion struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// A short label, e.g. "Auth method".
@@ -2126,9 +2146,11 @@ func (x *PromptQuestion) GetOptional() bool {
 }
 
 type PromptChoice struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Label         string                 `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
-	Description   string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Label       string                 `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
+	Description string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
+	// The agent recommends it.
+	Recommended   bool `protobuf:"varint,3,opt,name=recommended,proto3" json:"recommended,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2175,6 +2197,13 @@ func (x *PromptChoice) GetDescription() string {
 		return x.Description
 	}
 	return ""
+}
+
+func (x *PromptChoice) GetRecommended() bool {
+	if x != nil {
+		return x.Recommended
+	}
+	return false
 }
 
 type PromptOption struct {
@@ -3234,7 +3263,7 @@ const file_trizano_node_v1_item_proto_rawDesc = "" +
 	"background\x12\x17\n" +
 	"\anode_id\x18\t \x01(\tR\x06nodeId\x12\x18\n" +
 	"\asession\x18\n" +
-	" \x01(\tR\asession\"\xf2\x02\n" +
+	" \x01(\tR\asession\"\xb1\x03\n" +
 	"\x06Prompt\x12/\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1b.trizano.node.v1.PromptKindR\x04kind\x122\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x1c.trizano.node.v1.PromptStateR\x05state\x12\x14\n" +
@@ -3245,17 +3274,21 @@ const file_trizano_node_v1_item_proto_rawDesc = "" +
 	"\ranswer_option\x18\a \x01(\tR\fanswerOption\x12\x1f\n" +
 	"\vanswer_text\x18\b \x01(\tR\n" +
 	"answerText\x12=\n" +
-	"\tquestions\x18\t \x03(\v2\x1f.trizano.node.v1.PromptQuestionR\tquestions\"\xd4\x01\n" +
+	"\tquestions\x18\t \x03(\v2\x1f.trizano.node.v1.PromptQuestionR\tquestions\x12!\n" +
+	"\fnon_blocking\x18\n" +
+	" \x01(\bR\vnonBlocking\x12\x1a\n" +
+	"\bdetached\x18\v \x01(\bR\bdetached\"\xd4\x01\n" +
 	"\x0ePromptQuestion\x12\x16\n" +
 	"\x06header\x18\x01 \x01(\tR\x06header\x12\x1a\n" +
 	"\bquestion\x18\x02 \x01(\tR\bquestion\x127\n" +
 	"\achoices\x18\x03 \x03(\v2\x1d.trizano.node.v1.PromptChoiceR\achoices\x12!\n" +
 	"\fmulti_select\x18\x04 \x01(\bR\vmultiSelect\x12\x16\n" +
 	"\x06answer\x18\x05 \x03(\tR\x06answer\x12\x1a\n" +
-	"\boptional\x18\x06 \x01(\bR\boptional\"F\n" +
+	"\boptional\x18\x06 \x01(\bR\boptional\"h\n" +
 	"\fPromptChoice\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12 \n" +
-	"\vdescription\x18\x02 \x01(\tR\vdescription\"k\n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12 \n" +
+	"\vrecommended\x18\x03 \x01(\bR\vrecommended\"k\n" +
 	"\fPromptOption\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x125\n" +

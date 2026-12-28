@@ -342,7 +342,7 @@ type RateLimitReader interface {
 }
 ```
 
-会话层和节点层用类型断言检测可选能力接口：`Driver` 可选实现 `Importer`、`RateLimitReader`；`Conn` 可选实现 `Tasks`（停止后台任务、读输出）、`Steerer`（轮次中插话，如 Codex `turn/steer`、Claude `priority="now"`、讨论室插话与 `/summarize`）、`WatchReceiver`（直接接收 `watchManager` 投递的监控事件，供讨论室驱动参与者轮次）、`Forker`（如 Codex `thread/fork`）、`Rollbacker`（如 Codex `thread/revert`）。
+会话层和节点层用类型断言检测可选能力接口：`Driver` 可选实现 `Importer`、`RateLimitReader`、`DetachedAnswerer`（智能体提问后不挂起请求，答案作为用户消息送出，如 Codex 的 `request_user_input_async`；这类 `Prompt` 标 `detached`，轮次结束不作废）；`Conn` 可选实现 `Tasks`（停止后台任务、读输出）、`Steerer`（轮次中插话，如 Codex `turn/steer`、Claude `priority="now"`、讨论室插话与 `/summarize`）、`WatchReceiver`（直接接收 `watchManager` 投递的监控事件，供讨论室驱动参与者轮次）、`Forker`（如 Codex `thread/fork`）、`Rollbacker`（如 Codex `thread/revert`）。
 
 ### 5.2 内置驱动
 

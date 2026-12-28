@@ -52,6 +52,7 @@ All optional interfaces are defined in `server/node/driver/driver.go` and implem
 | `RateLimitReader` | `Driver` | `ReadRateLimits(ctx)` | Actively query subscription rate-limit windows for the current account | `claude`, `codex`, `acp` (Antigravity only) |
 | `Tasks` | `Conn` | `StopTask(id)`, `TaskOutput(id)` | Stop a background task and read its trailing output | `claude`, `codex` |
 | `Steerer` | `Conn` | `Steer(in Input)` | Inject a mid-turn instruction without interrupting the active Turn (may return `ErrSteerQueue` to fall back to queuing) | `claude`, `codex`, Discussion Room `Conn` |
+| `DetachedAnswerer` | `Driver` | `DetachedAnswer(prompt) string` | Encode the answers to a question the agent holds no request open for as a user message | `codex` |
 | `WatchReceiver` | `Conn` | `DeliverWatch(callbacks)` | Consume watch callbacks while the Session is `RUNNING` without waiting for idle | Discussion Room `Conn` |
 | `Forker` | `Conn` | `Fork(ctx) (string, error)` | Fork an active Session in place and return a new native handle | `codex` |
 | `Rollbacker` | `Conn` | `Rollback(ctx, numTurns)` | Natively roll back the latest `numTurns` Turns | `codex` |
@@ -77,6 +78,7 @@ The Codex driver runs `codex app-server` and exchanges JSONL JSON-RPC messages (
 
 - **Handshake and Turns**: Calls `initialize`, sends the `initialized` notification, reads `config/read`, and invokes `thread/start` or `thread/resume`. Messages use `turn/start`, steering uses `turn/steer`, cancellation uses `turn/interrupt`, live setting updates use `thread/settings/update`, and fork/rollback use `thread/fork` and `thread/revert`.
 - **Permission mode mapping** (`server/node/driver/codex/settings.go`): Exposes four modes: `read-only` (read-only sandbox, `untrusted`), `default` (`workspace-write`, `on-request`), `auto` (`workspace-write` + `auto_review` reviewer), and `full-access` (`danger-full-access` with fine-grained approval policy while preserving MCP elicitation prompts).
+- **Two kinds of questions** (`server/node/driver/codex/prompts.go`): `item/tool/requestUserInput` is a held request that takes the answer as its response and dies with the Turn. An `agentMessage` with `questions` (`request_user_input_async`) holds no request; it becomes a `Prompt` that is `non_blocking` and `detached`, and its answers go out as a user message in the `<send_user_message_question_reply>` format of Codex's own clients (`turn/steer` during a Turn, a new Turn when idle), so it can still be answered after the Turn ends or the Node restarts.
 - **Background tasks**: Only background shell commands declare `Task.stoppable = true` and support stopping and reading output through the `Tasks` interface.
 
 ### `acp` (`server/node/driver/acp/`)

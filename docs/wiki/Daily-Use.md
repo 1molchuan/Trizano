@@ -40,7 +40,8 @@ Whenever an agent requests an **Approval** (to run a command or edit files), ask
 
 - Approval cards display **Approval required: …** (「需要批准：…」) and **Waiting for your approval** (「等待你的批准」), with buttons to deny, always allow, or allow once. Multiple pending requests can be cycled left and right.
 - When focus is outside the composer, press `Enter` to allow once or `Esc` to deny.
-- Multi-question cards step through each question with **Next** (「下一题」) and finish with **Submit** (「提交」).
+- Question cards badge the option the agent recommends (「推荐」); pick an option or type your own answer in the composer. Multi-question cards step through each question with **Next** (「下一题」), then list all answers: click one to change it, and send them together with **Submit** (「提交」).
+- Questions the agent does not stop for (Codex asks some while it keeps working) can be put off with **Answer later** (「稍后回答」); the composer sends messages as usual until you reopen the card with **Answer** (「回答」). An unsent message draft survives answering a question.
 
 ---
 

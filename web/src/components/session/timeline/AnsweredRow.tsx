@@ -1,5 +1,6 @@
 import { PromptKind, type Item, type Prompt } from "@trizano/proto/node/v1/item";
 
+import { answerText } from "~/lib/prompts";
 import { cn } from "~/lib/utils";
 import { entryLabel, refused } from "~/lib/workLog";
 
@@ -38,9 +39,15 @@ export function AnsweredRow({ item, prompt }: { item: Item; prompt: Prompt }) {
         {prompt.questions.map((q) => (
           <div key={q.question}>
             <dt className="text-muted-foreground">{q.question}</dt>
-            <dd className="text-foreground">{q.answer.length > 0 ? q.answer.join("、") : "—"}</dd>
+            <dd className="whitespace-pre-wrap text-foreground">{answerText(q, q.answer) || "—"}</dd>
           </div>
         ))}
+        {prompt.questions.length === 0 && (
+          <div>
+            <dt className="text-muted-foreground">{prompt.body || prompt.title}</dt>
+            <dd className="whitespace-pre-wrap text-foreground">{prompt.answerText || "—"}</dd>
+          </div>
+        )}
       </dl>
     </div>
   );

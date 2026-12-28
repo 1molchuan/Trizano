@@ -94,6 +94,13 @@ func ExtractTurns(items []*nodev1.Item) []TurnRecord {
 			if b.Prompt.Kind == nodev1.PromptKind_PROMPT_KIND_PLAN && b.Prompt.Body != "" {
 				t.PlanText = b.Prompt.Body
 			}
+			// What the agent asks without waiting is part of what it said.
+			if b.Prompt.Detached {
+				if t.AssistantText != "" {
+					t.AssistantText += "\n\n"
+				}
+				t.AssistantText += questionsText(b.Prompt.Questions)
+			}
 		case *nodev1.Item_Tool:
 			t.Activities = append(t.Activities, toolActivities(b.Tool)...)
 		case *nodev1.Item_TurnEnd:
@@ -101,6 +108,18 @@ func ExtractTurns(items []*nodev1.Item) []TurnRecord {
 		}
 	}
 	return turns
+}
+
+func questionsText(questions []*nodev1.PromptQuestion) string {
+	var parts []string
+	for _, q := range questions {
+		lines := []string{q.Question}
+		for _, c := range q.Choices {
+			lines = append(lines, "- "+c.Label)
+		}
+		parts = append(parts, strings.Join(lines, "\n"))
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 func formatDiscussionEntryForTurn(e *nodev1.DiscussionEntry) string {

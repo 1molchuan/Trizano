@@ -9,6 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/node/driver"
 	"github.com/1molchuan/trizano/server/node/driver/elicitation"
 	"github.com/1molchuan/trizano/server/node/driver/rpc"
 )
@@ -282,24 +283,80 @@ const (
 	optionDecline = "decline"
 )
 
-// questionPrompt renders request_user_input, which Codex asks in Plan mode,
-// and returns the ids of its questions in order.
-func questionPrompt(p *userInputParams) (*nodev1.Prompt, []string) {
-	prompt := &nodev1.Prompt{
-		Kind:     nodev1.PromptKind_PROMPT_KIND_QUESTION,
-		State:    nodev1.PromptState_PROMPT_STATE_PENDING,
-		Title:    "Codex 想问你",
-		ToolItem: p.ItemID,
+func newQuestionPrompt() *nodev1.Prompt {
+	return &nodev1.Prompt{
+		Kind:  nodev1.PromptKind_PROMPT_KIND_QUESTION,
+		State: nodev1.PromptState_PROMPT_STATE_PENDING,
+		Title: "Codex 想问你",
 		Options: []*nodev1.PromptOption{
 			{Id: optionAnswer, Label: "提交回答", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_ALLOW_ONCE},
 			{Id: optionDecline, Label: "不回答", Kind: nodev1.PromptOptionKind_PROMPT_OPTION_KIND_DENY},
 		},
 	}
+}
+
+// asyncQuestionItem renders an agentMessage that carries structured questions
+// (request_user_input_async). Codex works on, or ends the turn, without the
+// answer; the first of a question's options is the one it recommends.
+func asyncQuestionItem(t *threadItem) *nodev1.Item {
+	prompt := newQuestionPrompt()
+	prompt.NonBlocking, prompt.Detached = true, true
+	for _, q := range t.Questions {
+		question := &nodev1.PromptQuestion{Question: q.Title}
+		for i, label := range q.Options {
+			question.Choices = append(question.Choices, &nodev1.PromptChoice{Label: label, Recommended: i == 0 && len(q.Options) > 1})
+		}
+		prompt.Questions = append(prompt.Questions, question)
+	}
+	return &nodev1.Item{Id: t.ID, Body: &nodev1.Item_Prompt{Prompt: prompt}}
+}
+
+var _ driver.DetachedAnswerer = (*Driver)(nil)
+
+// maxReplyQuestionBytes bounds the question an async answer repeats, as
+// Codex's own clients do.
+const maxReplyQuestionBytes = 512
+
+// DetachedAnswer wraps the answers in the envelope Codex's own clients send
+// for request_user_input_async, which names each question by its tool, item
+// and index.
+func (d *Driver) DetachedAnswer(prompt *nodev1.Item) string {
+	// Codex scans raw message text for $skill and @plugin mentions; only the
+	// person's answer may hold any.
+	inert := strings.NewReplacer("$", `\u0024`, "@", `\u0040`)
+	quote := func(v any) string {
+		raw, _ := json.Marshal(v)
+		return string(raw)
+	}
+	var entries []string
+	for i, q := range prompt.GetPrompt().Questions {
+		answer := strings.TrimSpace(strings.Join(q.Answer, "\n"))
+		if answer == "" {
+			continue
+		}
+		id := quote([]any{"request_user_input_async", prompt.Id, i})
+		question := q.Question
+		if len(question) > maxReplyQuestionBytes {
+			question = strings.ToValidUTF8(question[:maxReplyQuestionBytes], "")
+		}
+		question = strings.NewReplacer("\n", " ", "\r", " ").Replace(question)
+		entries = append(entries, fmt.Sprintf(`{"answer":%s,"question":%s,"questionItemId":%s}`,
+			quote(answer), inert.Replace(quote(question)), inert.Replace(quote(id))))
+	}
+	return "<send_user_message_question_reply>\n[" + strings.Join(entries, ",") + "]\n</send_user_message_question_reply>"
+}
+
+// questionPrompt renders request_user_input, which Codex asks in Plan mode,
+// and returns the ids of its questions in order.
+func questionPrompt(p *userInputParams) (*nodev1.Prompt, []string) {
+	prompt := newQuestionPrompt()
+	prompt.ToolItem = p.ItemID
+	prompt.NonBlocking = p.IsBlocking != nil && !*p.IsBlocking
 	var ids []string
 	for _, q := range p.Questions {
 		question := &nodev1.PromptQuestion{Header: q.Header, Question: q.Question}
 		for _, o := range q.Options {
-			question.Choices = append(question.Choices, &nodev1.PromptChoice{Label: o.Label, Description: o.Description})
+			question.Choices = append(question.Choices, &nodev1.PromptChoice{Label: o.Label, Description: o.Description, Recommended: driver.RecommendedChoice(o.Label)})
 		}
 		prompt.Questions = append(prompt.Questions, question)
 		ids = append(ids, q.ID)

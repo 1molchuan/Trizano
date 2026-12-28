@@ -1,6 +1,6 @@
 // Adapted from t3code (MIT License, see web/LICENSE-t3code): apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx.
 
-import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, ShieldQuestionIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, PencilIcon, ShieldQuestionIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { create } from "zustand";
 
@@ -11,6 +11,7 @@ import { STATUS, StatusDot } from "~/components/SessionBits";
 import { Button } from "~/components/ui/button";
 import { Kbd } from "~/components/ui/kbd";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import { answerText, choiceText, promptSummary } from "~/lib/prompts";
 import { cn, isComposing } from "~/lib/utils";
 import type { PromptDraft } from "~/state/drafts";
 import { isTopOverlay, useOverlay } from "~/state/overlay";
@@ -31,6 +32,9 @@ export interface PromptSlots {
   placeholder?: string;
   primary?: ReactNode; // in place of the send button
   onSubmit?: () => void; // what Enter and the send button do instead of sending
+  /** What the input holds instead of the message being written, which is there again once the question went. */
+  text?: string;
+  setText?: (next: string | ((prev: string) => string)) => void;
 }
 
 function isPendingPrompt(it: Item): boolean {
@@ -43,9 +47,12 @@ function isPendingPrompt(it: Item): boolean {
   );
 }
 
-/** The prompts the agent waits on (questions, plans, tool approvals), oldest first. */
+const isNonBlocking = (it: Item) => it.body.case === "prompt" && it.body.value.nonBlocking;
+
+/** The pending prompts (questions, plans, tool approvals), oldest first; those the agent does not wait on come last. */
 export function pendingPrompts(items: Item[] | undefined): Item[] {
-  return items?.filter(isPendingPrompt) ?? [];
+  const pending = items?.filter(isPendingPrompt) ?? [];
+  return [...pending.filter((it) => !isNonBlocking(it)), ...pending.filter(isNonBlocking)];
 }
 
 /** Which pending prompt shows: the one picked while it still waits, else the one now at its place, else the first. */
@@ -98,18 +105,21 @@ export function usePendingPrompts(items: Item[] | undefined, onReveal?: () => vo
 
 type Draft = PromptDraft;
 
-const freshDraft = (item: Item, prompt: Prompt): Draft => ({
+/** A question the agent does not wait on leaves a message half written alone, and opens once that went. */
+const freshDraft = (item: Item, prompt: Prompt, text: string): Draft => ({
   item: item.id,
   index: 0,
   chosen: prompt.questions.map(() => []),
-  own: prompt.questions.map(() => ""),
-  collapsed: false,
+  // A question prompt with no questions takes one free answer.
+  own: prompt.questions.length > 0 ? prompt.questions.map(() => "") : [""],
+  collapsed: prompt.nonBlocking && text.trim() !== "",
 });
 
 /**
- * Turns the pending prompt into composer slots. The composer's text is the
- * free answer to the shown question, or the feedback that sends a plan back;
- * a tool approval leaves it alone. Once an answer is on its way the panel
+ * Turns the pending prompt into composer slots. While a question shows, the
+ * composer's input holds the free answer to it instead of the message being
+ * written; that text is the feedback that sends a plan back, and a tool
+ * approval leaves it alone. Once an answer is on its way the panel
  * takes no other until the prompt goes, or the answer failed. The answers
  * being written are held by the caller, so they outlive the view.
  */
@@ -151,9 +161,6 @@ export function usePromptSlots({
     advanceTimer.current = setTimeout(move, ADVANCE_MS);
   };
   useEffect(() => () => clearTimeout(advanceTimer.current), [item?.id]);
-  useEffect(() => {
-    if (text) clearTimeout(advanceTimer.current);
-  }, [text]);
   const slots: Slots | undefined = (() => {
     if (!item || !prompt) return undefined;
     if (onBackToBottom) {
@@ -161,20 +168,20 @@ export function usePromptSlots({
         attached: <CollapsedPromptBar prompt={prompt} agentTitle={agentTitle} nav={nav} onBackToBottom={onBackToBottom} />,
       };
     }
-    const draft = held?.item === item.id ? held : freshDraft(item, prompt);
-    const update = (f: (d: Draft) => Draft) => setHeld((h) => f(h?.item === item.id ? h : freshDraft(item, prompt)));
+    const draft = held?.item === item.id ? held : freshDraft(item, prompt, text);
+    const update = (f: (d: Draft) => Draft) => setHeld((h) => f(h?.item === item.id ? h : freshDraft(item, prompt, text)));
     const busy = answering === item.id;
     const answer: AnswerFn = async (...args) => {
       if (busy) return false;
       cancelAdvance();
       setAnswering(item.id);
       const ok = await onAnswer(...args);
-      // The text answered a question or sent a plan back; beside an approval it is a draft of the next message.
-      if (ok && prompt.kind !== PromptKind.TOOL_APPROVAL) setText("");
+      // The text sent a plan back; beside anything else it is a draft of the next message.
+      if (ok && prompt.kind === PromptKind.PLAN) setText("");
       if (!ok) setAnswering(undefined);
       return ok;
     };
-    const args = { item, prompt, draft, update, text, setText, busy, nav, onAnswer: answer, md: markdown, later, cancelAdvance };
+    const args = { item, prompt, draft, update, text, busy, nav, onAnswer: answer, md: markdown, later, cancelAdvance };
     if (prompt.kind === PromptKind.TOOL_APPROVAL) return approvalSlots(args);
     const own = prompt.kind === PromptKind.PLAN ? planSlots({ ...args, agentTitle }) : questionSlots(args);
     // An approval shows the way to the others in its header; a question or plan above itself.
@@ -241,7 +248,7 @@ function CollapsedPromptBar({
     prompt.kind === PromptKind.PLAN
       ? `${agentTitle} 提出了计划`
       : prompt.kind === PromptKind.QUESTION
-        ? prompt.questions[0]?.question || prompt.title
+        ? promptSummary(prompt)
         : prompt.title;
   const info = STATUS[status];
   return (
@@ -308,8 +315,7 @@ interface SlotArgs {
   prompt: Prompt;
   draft: Draft;
   update: (f: (d: Draft) => Draft) => void;
-  text: string;
-  setText: (text: string) => void;
+  text: string; // the message being written
   busy: boolean; // an answer is on its way
   nav: PendingNav | undefined;
   onAnswer: AnswerFn;
@@ -326,25 +332,22 @@ const SUBMIT_BUTTON =
   "h-7 cursor-pointer rounded-full bg-primary px-4 font-medium text-primary-foreground text-sm transition-opacity hover:bg-primary/90 disabled:cursor-default disabled:opacity-40";
 
 /** A question prompt that came with no questions: its text asks, and the composer's text answers. */
-function freeAnswerSlots({ item, prompt, text, busy, onAnswer, md }: SlotArgs): Slots {
+function freeAnswerSlots(args: SlotArgs): Slots {
+  const { item, prompt, draft, busy, onAnswer, md } = args;
   // With no submit option the node takes its default one.
   const submit = prompt.options.find((o) => o.kind === PromptOptionKind.ALLOW_ONCE)?.id ?? "";
-  const decline = prompt.options.find((o) => o.kind === PromptOptionKind.DENY);
-  const answer = text.trim();
+  const answer = draft.own[0]!.trim();
   // An empty answer would spend the question.
   const send = () => {
     if (answer) void onAnswer(item, submit, [], answer);
   };
   return {
+    ...ownText(args, 0),
     placeholder: "写下你的回答",
     onSubmit: send,
     primary: (
       <div className="flex shrink-0 items-center gap-1">
-        {decline && (
-          <Button variant="ghost" size="xs" className="text-muted-foreground" disabled={busy} onClick={() => void onAnswer(item, decline.id)}>
-            跳过
-          </Button>
-        )}
+        {declineButton(args)}
         <button type="button" disabled={busy || !answer} onClick={send} className={SUBMIT_BUTTON}>
           提交
         </button>
@@ -360,120 +363,234 @@ function freeAnswerSlots({ item, prompt, text, busy, onAnswer, md }: SlotArgs): 
 }
 
 function questionSlots(args: SlotArgs): Slots {
-  if (args.prompt.questions.length === 0) return freeAnswerSlots(args);
-  const { item, prompt, draft, update, text, setText, busy, onAnswer, md, later, cancelAdvance } = args;
+  const { item, prompt, draft, update, busy, onAnswer, md, later, cancelAdvance } = args;
+  // Put off for later: the composer writes messages again, and the bar leads back.
+  if (prompt.nonBlocking && draft.collapsed) {
+    return { attached: <DeferredQuestionBar prompt={prompt} onOpen={() => update((d) => ({ ...d, collapsed: false }))} /> };
+  }
+  if (prompt.questions.length === 0) return freeAnswerSlots(args);
   const { index, chosen, own } = draft;
-  const question = prompt.questions[index]!;
-  const last = index === prompt.questions.length - 1;
-  const ownAt = (i: number) => (i === index ? text : own[i]!).trim();
+  const { questions } = prompt;
+  const several = questions.length > 1;
   const answerAt = (i: number) => {
-    const typed = ownAt(i);
+    const typed = own[i]!.trim();
     if (!typed) return chosen[i]!;
-    return prompt.questions[i]!.multiSelect ? [...chosen[i]!, typed] : [typed];
+    return questions[i]!.multiSelect ? [...chosen[i]!, typed] : [typed];
   };
-  const canAdvance = question.optional || answerAt(index).length > 0;
+  const answered = (i: number) => questions[i]!.optional || answerAt(i).length > 0;
+  const allAnswered = questions.every((_, i) => answered(i));
   // With no submit option the node takes its default one.
   const submit = prompt.options.find((o) => o.kind === PromptOptionKind.ALLOW_ONCE)?.id ?? "";
-  const decline = prompt.options.find((o) => o.kind === PromptOptionKind.DENY);
-
-  const go = (to: number, typed = text) => {
-    cancelAdvance();
-    update((d) => ({ ...d, index: to, own: d.own.with(index, typed) }));
-    setText(own[to]!);
+  const send = () => {
+    if (allAnswered) void onAnswer(item, submit, questions.map((_, i) => answerAt(i)));
   };
+  const go = (to: number) => {
+    cancelAdvance();
+    update((d) => ({ ...d, index: to }));
+  };
+  const buttons = (label: string, enabled: boolean, onClick: () => void) => (
+    <div className="flex shrink-0 items-center gap-1">
+      {declineButton(args)}
+      {index > 0 && (
+        <Button variant="ghost" size="xs" disabled={busy} onClick={() => go(index - 1)}>
+          上一题
+        </Button>
+      )}
+      {allAnswered && index < questions.length - 1 && (
+        <Button variant="ghost" size="xs" disabled={busy} onClick={() => go(questions.length)}>
+          查看全部
+        </Button>
+      )}
+      <button type="button" disabled={busy || !enabled} onClick={onClick} className={SUBMIT_BUTTON}>
+        {label}
+      </button>
+    </div>
+  );
+
+  // Past the last of several questions: every answer at once, to change or to submit.
+  if (index === questions.length) {
+    return {
+      text: "",
+      setText: () => {},
+      placeholder: "确认后提交，点某一题可以修改",
+      onSubmit: send,
+      primary: buttons("提交", allAnswered, send),
+      attached: (
+        <QuestionPanel args={args} heading="确认回答" position={`共 ${questions.length} 题`}>
+          <ol className="-ms-2 flex flex-col">
+            {questions.map((q, i) => (
+              <li key={i}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={`修改第 ${i + 1} 题`}
+                  onClick={() => go(i)}
+                  className="group flex w-full cursor-pointer items-start gap-2.5 rounded-md py-1.5 ps-2 pe-2 text-left outline-none transition-colors hover:bg-foreground/[0.04] focus-visible:ring-1 focus-visible:ring-primary/25 focus-visible:ring-inset"
+                >
+                  <span className="shrink-0 text-muted-foreground text-xs leading-5 tabular-nums">{i + 1}.</span>
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="text-muted-foreground text-xs leading-5">{q.question}</span>
+                    <span className={cn("whitespace-pre-wrap break-words text-sm", answered(i) ? "text-foreground" : "text-warning-foreground")}>
+                      {answerText(q, answerAt(i)) || (q.optional ? "未填写" : "还没有回答")}
+                    </span>
+                  </span>
+                  <PencilIcon className="mt-1 size-3 shrink-0 text-muted-foreground opacity-60 group-hover:opacity-100" />
+                </button>
+              </li>
+            ))}
+          </ol>
+        </QuestionPanel>
+      ),
+    };
+  }
+
+  const question = questions[index]!;
+  const text = own[index]!;
   const advance = () => {
-    if (!canAdvance) return;
-    if (!last) return go(index + 1);
-    void onAnswer(item, submit, prompt.questions.map((_, i) => answerAt(i)));
+    if (!answered(index)) return;
+    if (several) go(index + 1);
+    else send();
   };
   const choose = (i: number) => {
     if (i >= question.choices.length || draft.collapsed || busy) return;
     const label = question.choices[i]!.label;
-    const labels = chosen[index]!;
-    const next = !question.multiSelect ? [label] : labels.includes(label) ? labels.filter((l) => l !== label) : [...labels, label];
-    update((d) => ({ ...d, chosen: d.chosen.with(index, next) }));
-    // For single-select, a picked choice answers instead of the typed text.
-    if (!question.multiSelect) setText("");
-    if (!question.multiSelect && !last) later(() => go(index + 1, ""));
-    else cancelAdvance();
+    cancelAdvance();
+    update((d) => {
+      const labels = d.chosen[index]!;
+      if (question.multiSelect) {
+        const next = labels.includes(label) ? labels.filter((l) => l !== label) : [...labels, label];
+        return { ...d, chosen: d.chosen.with(index, next) };
+      }
+      // The picked choice answers instead of the typed text.
+      return { ...d, chosen: d.chosen.with(index, [label]), own: d.own.with(index, "") };
+    });
+    if (!question.multiSelect && several) later(() => go(index + 1));
   };
   const picked = (label: string) => (question.multiSelect || !text.trim()) && chosen[index]!.includes(label);
 
   return {
     choose,
+    ...ownText(args, index),
     placeholder: question.choices.length > 0 ? "选一个，或者直接写你的回答" : question.optional ? "选填，留空可直接继续" : "写下你的回答",
     onSubmit: advance,
-    primary: (
-      <div className="flex shrink-0 items-center gap-1">
-        {decline && (
-          <Button variant="ghost" size="xs" className="text-muted-foreground" disabled={busy} onClick={() => void onAnswer(item, decline.id)}>
-            跳过
-          </Button>
-        )}
-        {index > 0 && (
-          <Button variant="ghost" size="xs" disabled={busy} onClick={() => go(index - 1)}>
-            上一题
-          </Button>
-        )}
-        <button type="button" disabled={busy || !canAdvance} onClick={advance} className={SUBMIT_BUTTON}>
-          {last ? "提交" : "下一题"}
-        </button>
-      </div>
-    ),
+    primary: buttons(!several ? "提交" : index === questions.length - 1 ? "确认回答" : "下一题", answered(index), advance),
     attached: (
-      <div>
-        <button
-          type="button"
-          onClick={() => update((d) => ({ ...d, collapsed: !d.collapsed }))}
-          aria-expanded={!draft.collapsed}
-          className="flex w-full cursor-pointer items-center gap-2 px-4 py-1.5 text-left text-sm"
-        >
-          <span className="shrink-0 text-muted-foreground">{question.header || prompt.title}</span>
-          {draft.collapsed && <span className="min-w-0 flex-1 truncate text-foreground/80">{question.question}</span>}
-          <span className="ms-auto flex shrink-0 items-center gap-1 text-muted-foreground text-xs tabular-nums">
-            {prompt.questions.length > 1 && `${index + 1}/${prompt.questions.length}`}
-            <ChevronDownIcon className={cn("size-3.5 transition-transform", draft.collapsed && "rotate-180")} />
-          </span>
-        </button>
-        {!draft.collapsed && (
-          <div className="max-h-[40dvh] overflow-y-auto ps-4 pe-3 pb-1">
-            <Markdown text={question.question} className="text-foreground/85" {...md} />
-            {question.multiSelect && <p className="mt-0.5 text-muted-foreground text-xs">可多选</p>}
-            {question.choices.length > 0 && (
-              <div className="-ms-2 mt-1.5">
-                {question.choices.map((c, i) => (
-                  <button
-                    key={`${i}-${c.label}`}
-                    type="button"
-                    aria-pressed={picked(c.label)}
-                    disabled={busy}
-                    onClick={() => choose(i)}
-                    className={cn(
-                      "flex w-full cursor-pointer items-start gap-2.5 rounded-md py-1.5 ps-2 text-left outline-none transition-colors focus-visible:ring-1 focus-visible:ring-primary/25 focus-visible:ring-inset",
-                      picked(c.label) ? "text-foreground" : "text-foreground/70 hover:bg-foreground/[0.04]",
+      <QuestionPanel
+        args={args}
+        heading={question.header || prompt.title}
+        summary={question.question}
+        position={several ? `${index + 1}/${questions.length}` : undefined}
+      >
+        <Markdown text={question.question} className="text-foreground/85" {...md} />
+        {question.multiSelect && <p className="mt-0.5 text-muted-foreground text-xs">可多选</p>}
+        {question.choices.length > 0 && (
+          <div className="-ms-2 mt-1.5">
+            {question.choices.map((c, i) => (
+              <button
+                key={`${i}-${c.label}`}
+                type="button"
+                aria-pressed={picked(c.label)}
+                disabled={busy}
+                onClick={() => choose(i)}
+                className={cn(
+                  "flex w-full cursor-pointer items-start gap-2.5 rounded-md py-1.5 ps-2 text-left outline-none transition-colors focus-visible:ring-1 focus-visible:ring-primary/25 focus-visible:ring-inset",
+                  picked(c.label) ? "text-foreground" : "text-foreground/70 hover:bg-foreground/[0.04]",
+                )}
+              >
+                <span className="flex h-5 shrink-0 items-center">
+                  <Mark multi={question.multiSelect} checked={picked(c.label)} />
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="font-medium text-sm">
+                    {choiceText(c)}
+                    {c.recommended && (
+                      <span className="ms-1.5 inline-block rounded-full bg-primary/10 px-1.5 align-middle font-normal text-2xs text-primary">推荐</span>
                     )}
-                  >
-                    <span className="flex h-5 shrink-0 items-center">
-                      <Mark multi={question.multiSelect} checked={picked(c.label)} />
-                    </span>
-                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span className="font-medium text-sm">{c.label}</span>
-                      {c.description && c.description !== c.label && <span className="text-2xs text-subtle">{c.description}</span>}
-                    </span>
-                    {i < 9 && (
-                      <span className="flex h-5 w-7 shrink-0 items-center justify-center">
-                        <Kbd>{i + 1}</Kbd>
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
+                  </span>
+                  {c.description && c.description !== c.label && <span className="text-2xs text-subtle">{c.description}</span>}
+                </span>
+                {i < 9 && (
+                  <span className="flex h-5 w-7 shrink-0 items-center justify-center">
+                    <Kbd>{i + 1}</Kbd>
+                  </span>
+                )}
+              </button>
+            ))}
           </div>
         )}
-      </div>
+      </QuestionPanel>
     ),
   };
+}
+
+/** The composer's input as the free answer to the question at index, kept apart from the message being written. */
+function ownText({ draft, update, cancelAdvance }: SlotArgs, index: number): Pick<PromptSlots, "text" | "setText"> {
+  return {
+    text: draft.own[index]!,
+    setText: (next) => {
+      cancelAdvance();
+      update((d) => ({ ...d, own: d.own.with(index, typeof next === "function" ? next(d.own[index]!) : next) }));
+    },
+  };
+}
+
+function declineButton({ item, prompt, busy, onAnswer }: SlotArgs): ReactNode {
+  const decline = prompt.options.find((o) => o.kind === PromptOptionKind.DENY);
+  return decline && (
+    <Button variant="ghost" size="xs" className="text-muted-foreground" disabled={busy} onClick={() => void onAnswer(item, decline.id)}>
+      跳过
+    </Button>
+  );
+}
+
+/** The question card's frame: its header folds a question the agent waits on, and puts off one it does not. */
+function QuestionPanel({
+  args: { prompt, draft, update },
+  heading,
+  summary,
+  position,
+  children,
+}: {
+  args: SlotArgs;
+  heading: string;
+  /** Stands in for the content while folded. */
+  summary?: string;
+  position?: string | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => update((d) => ({ ...d, collapsed: !d.collapsed }))}
+        aria-expanded={!draft.collapsed}
+        className="flex w-full cursor-pointer items-center gap-2 px-4 py-1.5 text-left text-sm"
+      >
+        <span className="shrink-0 text-muted-foreground">{heading}</span>
+        {draft.collapsed && summary && <span className="min-w-0 flex-1 truncate text-foreground/80">{summary}</span>}
+        <span className="ms-auto flex shrink-0 items-center gap-1 text-muted-foreground text-xs tabular-nums">
+          {position}
+          {prompt.nonBlocking && <span className="ms-1">稍后回答</span>}
+          <ChevronDownIcon className={cn("size-3.5 transition-transform", draft.collapsed && "rotate-180")} />
+        </span>
+      </button>
+      {!draft.collapsed && <div className="max-h-[40dvh] overflow-y-auto ps-4 pe-3 pb-1">{children}</div>}
+    </div>
+  );
+}
+
+/** A question put off for later, over a composer that writes messages meanwhile. */
+function DeferredQuestionBar({ prompt, onOpen }: { prompt: Prompt; onOpen: () => void }) {
+  return (
+    <div role="region" aria-label={prompt.title} className="-mb-2 flex items-center gap-2 px-3.5 py-2 text-xs">
+      <StatusDot status="question" />
+      <span className={cn("shrink-0 font-semibold", STATUS.question.text)}>稍后回答</span>
+      <span className="min-w-0 flex-1 truncate text-foreground/85">{promptSummary(prompt)}</span>
+      <Button variant="secondary" size="xs" className="h-6 shrink-0 px-2 text-[11px]" onClick={onOpen}>
+        回答
+      </Button>
+    </div>
+  );
 }
 
 function Mark({ multi, checked }: { multi: boolean; checked: boolean }) {

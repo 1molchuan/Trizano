@@ -8,6 +8,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 
 	nodev1 "github.com/1molchuan/trizano/server/gen/trizano/node/v1"
+	"github.com/1molchuan/trizano/server/node/driver"
 	"github.com/1molchuan/trizano/server/node/driver/diff"
 )
 
@@ -225,7 +226,7 @@ func questionPrompt(req *controlRequest) *nodev1.Prompt {
 	for _, q := range in.Questions {
 		question := &nodev1.PromptQuestion{Header: q.Header, Question: q.Question, MultiSelect: q.MultiSelect}
 		for _, o := range q.Options {
-			question.Choices = append(question.Choices, &nodev1.PromptChoice{Label: o.Label, Description: o.Description})
+			question.Choices = append(question.Choices, &nodev1.PromptChoice{Label: o.Label, Description: o.Description, Recommended: driver.RecommendedChoice(o.Label)})
 		}
 		prompt.Questions = append(prompt.Questions, question)
 	}
